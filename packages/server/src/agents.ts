@@ -1,9 +1,28 @@
-import { MODES, SURFACES } from '@grokbot/protocol'
-import type { Agent, AgentInput, AgentStatus } from '@grokbot/protocol'
+import { DEFAULT_PROACTIVITY, MODES, SURFACES } from '@grokbot/protocol'
+import type { Agent, AgentInput, AgentStatus, Proactivity } from '@grokbot/protocol'
 import { Coll, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Transcript } from './transcript.js'
 import { HttpError, uid } from './util.js'
+
+/** The Bot's proactivity settings, defaulted (older Bots have none stored). */
+export const proactivityOf = (a: Agent): Proactivity => a.proactivity ?? DEFAULT_PROACTIVITY
+
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/
+const hm = (v: unknown, what: string): string => {
+  if (typeof v !== 'string' || !HM.test(v)) throw new HttpError(400, `${what} must be HH:MM`)
+  return v
+}
+/** P3: validate + normalize an owner-edited proactivity block. Heartbeat interval is at least 30 min. */
+function cleanProactivity(p: Proactivity): Proactivity {
+  const every = Number(p.heartbeat?.everyMinutes)
+  if (!Number.isFinite(every)) throw new HttpError(400, 'heartbeat.everyMinutes must be a number')
+  return {
+    heartbeat: { enabled: !!p.heartbeat.enabled, everyMinutes: Math.max(30, Math.round(every)) },
+    activeHours: p.activeHours ? { start: hm(p.activeHours.start, 'activeHours.start'), end: hm(p.activeHours.end, 'activeHours.end') } : null,
+    digestTime: p.digestTime ? hm(p.digestTime, 'digestTime') : null,
+  }
+}
 
 export class Agents {
   private coll: Coll<Agent>
@@ -37,6 +56,7 @@ export class Agents {
       currentSessionId: uid(),
       createdAt: Date.now(),
     }
+    if (kind === 'bot') agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     this.coll.put(agent)
     this.hub.publish('agent', agent)
@@ -53,6 +73,7 @@ export class Agents {
     if (patch.instructions !== undefined) next.instructions = patch.instructions
     if (patch.model !== undefined) next.model = patch.model
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)
+    if (patch.proactivity !== undefined && a.kind === 'bot') next.proactivity = cleanProactivity(patch.proactivity)
     if (patch.memberAgentIds !== undefined && a.kind === 'room') {
       this.checkMembers(patch.memberAgentIds)
       next.memberAgentIds = patch.memberAgentIds
@@ -72,6 +93,15 @@ export class Agents {
     const a = this.get(id)
     if (!a || a.status === status) return
     a.status = status
+    this.coll.put(a)
+    this.hub.publish('agent', a)
+  }
+
+  /** P3: heartbeat status tick. */
+  setHeartbeat(id: string, at: number): void {
+    const a = this.get(id)
+    if (!a) return
+    a.lastHeartbeatAt = at
     this.coll.put(a)
     this.hub.publish('agent', a)
   }

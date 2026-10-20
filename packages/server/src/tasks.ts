@@ -36,7 +36,8 @@ export class Tasks {
     if (status !== 'cancelled') {
       // Hand the result back to the Bot as a new turn.
       const text = `[Background ${task.kind} task "${task.title}" ${status === 'done' ? 'finished' : 'failed'}]\n${result ?? ''}`
-      void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task' }).catch(() => {})
+      const why = `${task.kind === 'subagent' ? 'Subagent' : 'Background command'} "${task.title}" ${status === 'done' ? 'finished' : 'failed'}`
+      void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why }).catch(() => {})
     }
   }
 

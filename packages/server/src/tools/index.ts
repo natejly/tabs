@@ -1,5 +1,6 @@
 import type { ToolParam } from '../claude.js'
 import { boxTools } from './box.js'
+import { conversationTools } from './conversation.js'
 import { documentTools } from './documents.js'
 import { hostTools } from './host.js'
 import { memoryTools } from './memory.js'
@@ -9,7 +10,7 @@ import type { ToolDef } from './types.js'
 
 /** Fixed order so the tools prefix stays byte-stable (prompt caching). */
 export function toolSet(child = false): ToolDef[] {
-  return child ? [...boxTools, ...memoryTools] : [...boxTools, ...hostTools, ...memoryTools, ...routineTools, ...subagentTools, ...documentTools]
+  return child ? [...boxTools, ...memoryTools, ...conversationTools] : [...boxTools, ...hostTools, ...memoryTools, ...conversationTools, ...routineTools, ...subagentTools, ...documentTools]
 }
 
 /** Claude tool params: our strict client tools plus Anthropic's server-side web tools. */

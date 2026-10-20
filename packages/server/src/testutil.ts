@@ -54,6 +54,7 @@ export function makeCtx(claude: ClaudeClient, box: Box = new FakeBox()): { ctx: 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grokbot-test-'))
   const ctx = createCtx({ claude, box, cfg: loadConfig({}, root) })
   ctx.agents.ensureMain()
+  ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
   return { ctx, root, cleanup: () => (ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }
 }
 

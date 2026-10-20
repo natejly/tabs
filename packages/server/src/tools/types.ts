@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Surface } from '@grokbot/protocol'
+import type { Agent, AuthorizedBy, Initiator, Surface } from '@grokbot/protocol'
 import type { Ctx } from '../ctx.js'
 
 /** Where a turn's output goes, and whose persona/box/memory it uses. For a room, entries land in the room's transcript. */
@@ -18,6 +18,8 @@ export interface ToolCtx {
   authorizedBy: AuthorizedBy
   /** Push live output (replaces the entry's outputTail). */
   tail(s: string): void
+  /** Who started the run this call belongs to. */
+  source: Initiator
   /** Subagent children may not spawn more subagents. */
   isChild: boolean
 }
