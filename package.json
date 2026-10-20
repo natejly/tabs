@@ -1,0 +1,13 @@
+{
+  "name": "grokbot-clone",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "dev": "concurrently -n server,desktop -c blue,green \"pnpm --filter @grokbot/server dev\" \"pnpm --filter @grokbot/desktop dev\"",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck"
+  },
+  "devDependencies": { "concurrently": "^9.1.0" },
+  "pnpm": { "onlyBuiltDependencies": ["electron", "better-sqlite3", "esbuild"] }
+}
