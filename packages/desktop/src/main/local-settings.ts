@@ -19,6 +19,13 @@ export const getLocalToolPermission = (): PermissionLevel => {
   return isPermission(p) ? p : 'ask'
 }
 
+export const getHalted = (): boolean => read().halted === true
+
+/** Written first by Stop all so the daemon halts even when the server is unreachable. */
+export function setHalted(halted: boolean): void {
+  writeFileSync(dataFile('settings.json'), JSON.stringify({ ...read(), halted }, null, 2), { mode: 0o600 })
+}
+
 /** Keeps other keys (ceiling, localRoot) intact. */
 export function setLocalToolPermission(p: PermissionLevel): void {
   writeFileSync(dataFile('settings.json'), JSON.stringify({ ...read(), localToolPermission: p }, null, 2), { mode: 0o600 })

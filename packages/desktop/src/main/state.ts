@@ -1,0 +1,15 @@
+// Main-process view of the world, fed by the global SSE client. No electron imports.
+import type { AgentStatus } from '@grokbot/protocol'
+
+export const lifecycle = { isQuitting: false }
+
+export const state = {
+  halted: false,
+  agents: new Map<string, { name: string; status: AgentStatus }>(),
+  approvals: new Set<string>(), // pending approvalIds
+}
+
+const listeners = new Set<() => void>()
+export const onStateChange = (fn: () => void): void => void listeners.add(fn)
+export const emitState = (): void => listeners.forEach((fn) => fn())
+export const agentName = (id: string): string => state.agents.get(id)?.name ?? 'Bot'

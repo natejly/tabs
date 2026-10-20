@@ -1,4 +1,5 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { resume, stopAll } from './control'
 import { SERVER_URL } from './paths'
 import { getLocalToolPermission, isPermission, setLocalToolPermission } from './local-settings'
 import { readToken } from './server'
@@ -22,6 +23,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!isPermission(p)) throw new Error('Invalid permission')
     setLocalToolPermission(p)
   })
+  handle('desktop:stopAll', () => stopAll())
+  handle('desktop:resume', () => resume())
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })

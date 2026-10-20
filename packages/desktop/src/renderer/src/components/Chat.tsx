@@ -1,41 +1,43 @@
-import type { Entry, ImageInput } from '@grokbot/protocol'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Entry } from '@grokbot/protocol'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
+import { on } from '../lib/bus'
+import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { useEvents } from '../useEvents'
+import { Avatar, Banner, EmptyState, Kbd, SkeletonList } from '../ui'
+import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
+import { ToolGroup } from './entries/ToolGroup'
+import { WorkingIndicator } from './entries/WorkingIndicator'
+import { Icon } from './icons'
 import { RightPane } from './RightPane'
 
 const PAGE = 100
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
-
-const toBase64 = (file: File) =>
-  new Promise<ImageInput>((resolve, reject) => {
-    const r = new FileReader()
-    r.onload = () => {
-      const url = String(r.result)
-      resolve({ mediaType: file.type, dataBase64: url.slice(url.indexOf(',') + 1) })
-    }
-    r.onerror = () => reject(r.error)
-    r.readAsDataURL(file)
-  })
+const STARTERS = [
+  'What can you help me with?',
+  'Summarize what you know about me.',
+  'Set up a daily routine for me.',
+]
 
 export function Chat() {
-  const { selected: agent, setEditor } = useApp()
+  const { selected: agent, setEditor, halted } = useApp()
   const [entries, setEntries] = useState<Entry[]>([])
   const [loaded, setLoaded] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const [paneOpen, setPaneOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [seed, setSeed] = useState<{ text: string } | null>(null)
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
   const agentId = agent!.id
 
   const add = useCallback((incoming: Entry[]) => setEntries((cur) => mergeEntries(cur, incoming)), [])
 
-  useEffect(() => {
+  const load = useCallback(() => {
     let cancelled = false
+    setError(null)
     api.transcript(agentId, undefined, PAGE)
       .then((r) => {
         if (cancelled) return
@@ -43,9 +45,11 @@ export function Chat() {
         setHasMore(r.entries.length >= PAGE)
         setLoaded(true)
       })
-      .catch((e) => !cancelled && (setError(errText(e)), setLoaded(true)))
+      .catch((e) => { if (!cancelled) { setError(errText(e)); setLoaded(true) } })
     return () => { cancelled = true }
   }, [agentId, add])
+  useEffect(() => load(), [load])
+  useEffect(() => { api.prewarm(agentId) }, [agentId])
 
   // Wait for the transcript so `since` starts from what we already have.
   useEvents(
@@ -56,6 +60,12 @@ export function Chat() {
     },
     [agentId, loaded],
   )
+
+  useEffect(() => {
+    const offNew = on('new-conversation', () => { api.freshSession(agentId).catch((e) => setError(errText(e))) })
+    const offStop = on('stop-run', () => { api.interrupt(agentId).catch((e) => setError(errText(e))) })
+    return () => { offNew(); offStop() }
+  }, [agentId])
 
   const loadEarlier = async () => {
     const first = entries[0]
@@ -79,116 +89,67 @@ export function Chat() {
   useLayoutEffect(() => {
     const el = scroller.current
     if (el && atBottom.current) el.scrollTop = el.scrollHeight
-  }, [entries])
+  }, [entries, agent?.status])
+
+  const items = useMemo(() => groupEntries(entries), [entries])
 
   if (!agent) return null
   const busy = agent.status !== 'idle'
   const isRoom = agent.kind === 'room'
 
-  const fresh = async () => {
-    try { await api.freshSession(agentId) } catch (e) { setError(errText(e)) }
-  }
-
   return (
     <div className="chat-layout">
       <section className="chat" aria-label={`Chat with ${agent.name}`}>
         <header className="chat-head">
-          <span className="avatar" style={{ background: agent.color }} aria-hidden>{agent.emoji}</span>
-          <h1>{agent.name}</h1>
-          <span className={`status ${agent.status}`}><span className="dot" aria-hidden /> {agent.status}</span>
+          <Avatar agent={agent} />
+          <div className="chat-title">
+            <h1 className="truncate">{agent.name}</h1>
+            <span className="status"><span className={`dot ${agent.status}`} aria-hidden="true" /> {agentStatusLabel(agent.status)}</span>
+          </div>
           <span className="spacer" />
-          <button className="btn small" onClick={fresh}>New conversation</button>
-          <button className="btn small" onClick={() => setEditor({ mode: agent.kind, agent })}>Edit</button>
-          <button className="btn small" aria-pressed={paneOpen} onClick={() => setPaneOpen((v) => !v)}>
-            {paneOpen ? 'Hide panel' : 'Panel'}
+          <button className="btn ghost icon" aria-label="New conversation" title="New conversation (⌘N)"
+            onClick={() => api.freshSession(agentId).catch((e) => setError(errText(e)))}>
+            <Icon name="newchat" />
+          </button>
+          <button className="btn ghost icon" aria-label="Edit Bot" title="Edit"
+            onClick={() => setEditor({ mode: agent.kind, agent })}>
+            <Icon name="edit" />
+          </button>
+          <button className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide panel' : 'Show panel'}
+            title={paneOpen ? 'Hide panel' : 'Show panel'} aria-pressed={paneOpen} onClick={() => setPaneOpen((v) => !v)}>
+            <Icon name="panel" />
           </button>
         </header>
-        <div className="transcript" ref={scroller} onScroll={onScroll} role="log" aria-live="polite">
-          {hasMore && <button className="btn small center" onClick={loadEarlier}>Load earlier messages</button>}
-          {loaded && entries.length === 0 && <p className="empty">Say hello to {agent.name}.</p>}
-          {entries.map((e) => <EntryView key={e.entryId} entry={e} showAuthor={isRoom} />)}
+
+        <div className="transcript" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
+          <div className="transcript-col">
+            {hasMore && <button className="btn sm ghost center load-earlier" onClick={loadEarlier}>Load earlier messages</button>}
+            {!loaded && <SkeletonList rows={4} />}
+            {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
+            {loaded && !error && entries.length === 0 && (
+              <EmptyState
+                icon={<Avatar agent={agent} size="lg" ring={false} />}
+                title={`Say hello to ${agent.name}`}
+                description={<>Ask a question, hand off a task, or try one of these. <Kbd>Enter</Kbd> sends.</>}
+                action={
+                  <div className="starters">
+                    {STARTERS.map((s) => (
+                      <button key={s} className="chip" onClick={() => setSeed({ text: s })}>{s}</button>
+                    ))}
+                  </div>
+                }
+              />
+            )}
+            {items.map((it) => it.type === 'tools'
+              ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
+              : <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`}><EntryView entry={it.entry} showAuthor={isRoom} /></div>)}
+            <WorkingIndicator agent={agent} entries={entries} />
+          </div>
         </div>
-        {error && <div className="error-text banner" role="alert">{error}</div>}
-        <Composer agentId={agentId} busy={busy} onError={setError} />
+
+        <Composer agentId={agentId} agentName={agent.name} busy={busy} halted={halted} seed={seed} />
       </section>
       {paneOpen && <RightPane agent={agent} />}
     </div>
-  )
-}
-
-function Composer({ agentId, busy, onError }: { agentId: string; busy: boolean; onError(m: string | null): void }) {
-  const [text, setText] = useState('')
-  const [images, setImages] = useState<ImageInput[]>([])
-  const [sending, setSending] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
-
-  const addFiles = async (files: File[]) => {
-    const imgs = files.filter((f) => IMAGE_TYPES.includes(f.type))
-    if (!imgs.length) return
-    const added = await Promise.all(imgs.map(toBase64))
-    setImages((cur) => [...cur, ...added])
-  }
-
-  const send = async () => {
-    const t = text.trim()
-    if ((!t && images.length === 0) || sending) return
-    setSending(true)
-    onError(null)
-    try {
-      await api.sendPrompt(agentId, t, images)
-      setText('')
-      setImages([])
-    } catch (e) {
-      onError(errText(e))
-    } finally {
-      setSending(false)
-    }
-  }
-
-  return (
-    <form
-      className="composer"
-      onSubmit={(e) => { e.preventDefault(); void send() }}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => { e.preventDefault(); void addFiles([...e.dataTransfer.files]) }}
-    >
-      {images.length > 0 && (
-        <div className="attachments">
-          {images.map((im, i) => (
-            <span className="attachment" key={i}>
-              <img alt={`Attachment ${i + 1}`} src={`data:${im.mediaType};base64,${im.dataBase64}`} />
-              <button type="button" aria-label={`Remove attachment ${i + 1}`} onClick={() => setImages((c) => c.filter((_, j) => j !== i))}>×</button>
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="composer-row">
-        <button type="button" className="btn icon" aria-label="Attach image" onClick={() => fileInput.current?.click()}>+</button>
-        <input ref={fileInput} type="file" accept={IMAGE_TYPES.join(',')} multiple hidden
-          onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-        <textarea
-          aria-label="Message"
-          placeholder="Message your Bot…"
-          rows={1}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onPaste={(e) => {
-            const files = [...e.clipboardData.files]
-            if (files.some((f) => IMAGE_TYPES.includes(f.type))) { e.preventDefault(); void addFiles(files) }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() }
-          }}
-        />
-        {busy && (
-          <button type="button" className="btn danger" onClick={() => api.interrupt(agentId).catch((e) => onError(errText(e)))}>
-            Stop
-          </button>
-        )}
-        <button type="submit" className="btn primary" disabled={sending || (!text.trim() && images.length === 0)}>
-          {busy ? 'Queue' : 'Send'}
-        </button>
-      </div>
-    </form>
   )
 }

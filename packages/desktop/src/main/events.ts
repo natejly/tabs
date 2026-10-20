@@ -1,0 +1,75 @@
+// Global SSE client for the main process: keeps `state` fresh and reports fresh entries.
+import type { Agent, Entry } from '@grokbot/protocol'
+import { parseSse, sseBackoffMs } from './logic'
+import { getHalted } from './local-settings'
+import { SERVER_URL } from './paths'
+import { readToken } from './server'
+import { emitState, lifecycle, state } from './state'
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+function applyEntry(e: Entry, connectedAt: number): boolean {
+  const b = e.body
+  if (b.kind !== 'approval') return false
+  if (b.status !== 'pending') state.approvals.delete(b.approvalId)
+  else if (e.createdAt >= connectedAt - 10 * 60_000) state.approvals.add(b.approvalId)
+  return true
+}
+
+export function startEvents(onFreshEntry: (e: Entry) => void): void {
+  void (async () => {
+    for (let attempt = 0; !lifecycle.isQuitting; ) {
+      try {
+        const connectedAt = Date.now()
+        const res = await fetch(`${SERVER_URL}/events?token=${encodeURIComponent(readToken())}`)
+        if (!res.ok || !res.body) throw new Error(`events ${res.status}`)
+        attempt = 0
+        try { // seed bot names for notification titles
+          const r = await fetch(`${SERVER_URL}/api/agents`, { headers: { authorization: `Bearer ${readToken()}` } })
+          for (const a of (await r.json()) as Agent[]) state.agents.set(a.id, { name: a.name, status: a.status })
+          emitState()
+        } catch { /* names fall back to "Bot" */ }
+        const dec = new TextDecoder()
+        let buf = ''
+        for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+          const parsed = parseSse(buf + dec.decode(chunk, { stream: true }))
+          buf = parsed.rest
+          for (const f of parsed.frames) {
+            let data: any
+            try { data = JSON.parse(f.data) } catch { continue }
+            if (f.event === 'agent') {
+              const a = data as Agent
+              state.agents.set(a.id, { name: a.name, status: a.status })
+              emitState()
+            } else if (f.event === 'entry') {
+              const e = data as Entry
+              if (applyEntry(e, connectedAt)) emitState()
+              if (e.createdAt >= connectedAt - 30_000) onFreshEntry(e)
+            }
+          }
+        }
+      } catch (e) {
+        if (lifecycle.isQuitting) return
+        console.error('[desktop] events:', (e as Error).message)
+      }
+      await sleep(sseBackoffMs(attempt++))
+    }
+  })()
+}
+
+/** Refreshes `halted` from the local file and (best effort) the server every 15 s. */
+export function startHaltedPoll(): void {
+  const tick = async () => {
+    let halted = getHalted()
+    try {
+      const res = await fetch(`${SERVER_URL}/api/settings`, {
+        headers: { authorization: `Bearer ${readToken()}` },
+        signal: AbortSignal.timeout(3000),
+      })
+      if (res.ok) halted = halted || ((await res.json()) as { halted?: boolean }).halted === true
+    } catch { /* server down: local file only */ }
+    if (halted !== state.halted) { state.halted = halted; emitState() }
+  }
+  void tick()
+  setInterval(() => void tick(), 15_000).unref()
+}

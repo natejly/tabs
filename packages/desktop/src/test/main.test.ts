@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Entry } from '@grokbot/protocol'
+import { scrubEnv } from '../main/env'
+import { daemonBackoffMs, notificationFor, parseSse, statusLabel } from '../main/logic'
+
+test('scrubEnv drops secrets, keeps the rest', () => {
+  const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', GROKBOT_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
+  assert.deepEqual(out, { PATH: '/bin', HOME: '/h' })
+})
+
+test('statusLabel', () => {
+  assert.equal(statusLabel({ halted: false, pending: 0 }), 'Running')
+  assert.equal(statusLabel({ halted: false, pending: 2 }), '2 waiting for approval')
+  assert.equal(statusLabel({ halted: true, pending: 2 }), 'Stopped')
+})
+
+test('parseSse handles partial frames, comments, CRLF', () => {
+  const a = parseSse(': hi\n\nevent: entry\ndata: {"a":1}\n\nevent: agent\ndata: {"b"')
+  assert.deepEqual(a.frames, [{ event: 'entry', data: '{"a":1}' }])
+  assert.equal(a.rest, 'event: agent\ndata: {"b"')
+  const b = parseSse(a.rest + ':2}\r\n\r\n')
+  assert.deepEqual(b.frames, [{ event: 'agent', data: '{"b":2}' }])
+  assert.equal(b.rest, '')
+})
+
+const entry = (body: Entry['body']): Entry => ({ seq: 1, updatedSeq: 1, entryId: 'e1', agentId: 'a', sessionId: 's', createdAt: 1, body })
+
+test('notificationFor', () => {
+  const ap = { kind: 'approval', approvalId: 'x', toolUseId: 't', surface: 'host_shell', title: 'Run', summary: 'ls', detail: '', status: 'pending' } as const
+  assert.equal(notificationFor(entry(ap), 'Bob')?.title, 'Bob needs approval')
+  assert.equal(notificationFor(entry(ap), 'Bob')?.body, 'Run: ls')
+  assert.equal(notificationFor(entry({ ...ap, status: 'approved' }), 'Bob'), null)
+  const pro = { kind: 'assistant_text', text: 'x'.repeat(300), streaming: false, proactive: { source: 'routine', why: 'w' } } as const
+  assert.equal(notificationFor(entry(pro), 'Bob')?.body.length, 140)
+  assert.equal(notificationFor(entry({ ...pro, held: true }), 'Bob'), null)
+  assert.equal(notificationFor(entry({ ...pro, streaming: true }), 'Bob'), null)
+  assert.equal(notificationFor(entry({ kind: 'assistant_text', text: 'hi', streaming: false }), 'Bob'), null)
+  assert.ok(notificationFor(entry({ kind: 'error', message: 'Daily spend limit reached' }), 'Bob'))
+  assert.equal(notificationFor(entry({ kind: 'error', message: 'boom' }), 'Bob'), null)
+})
+
+test('daemonBackoffMs 2s -> 60s', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 10].map(daemonBackoffMs), [2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000])
+})

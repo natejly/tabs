@@ -1,4 +1,6 @@
 import type { EntryBody } from '@grokbot/protocol'
+import { useState } from 'react'
+import { Icon, type IconName } from '../icons'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
@@ -40,24 +42,49 @@ const STATUS_LABEL: Record<Tool['status'], string> = {
   cancelled: 'Cancelled',
 }
 
-const TAIL_CHARS = 4000
+const toolIcon = (name: string): IconName =>
+  /shell$/.test(name) ? 'terminal'
+  : /_(read_file|write_file|list_directory)$/.test(name) || name === 'write_document' ? 'file'
+  : name.startsWith('web_') ? 'globe'
+  : name.startsWith('memory_') || name === 'conversation_search' ? 'brain'
+  : 'tool'
 
+export function StatusGlyph({ status }: { status: Tool['status'] }) {
+  const label = STATUS_LABEL[status]
+  if (status === 'running') return <span className="spinner sm" role="img" aria-label={label} />
+  if (status === 'pending_approval') return <span className="dot waiting" role="img" aria-label={label} />
+  const [cls, icon]: [string, IconName] =
+    status === 'done' ? ['ok', 'check'] : status === 'error' ? ['bad', 'x'] : ['muted', 'ban']
+  return <span className={`glyph ${cls}`} role="img" aria-label={label}><Icon name={icon} size={13} /></span>
+}
+
+const TAIL_CHARS = 4000
+const tailOf = (s: string | undefined) => (s && s.length > TAIL_CHARS ? '…' + s.slice(-TAIL_CHARS) : s)
+
+/** Compact, expandable one-line tool row. */
 export function ToolCard({ tool }: { tool: Tool }) {
+  const [open, setOpen] = useState(false)
   const { label, preview, mono } = describeTool(tool)
-  const out = tool.status === 'running' ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail)
-  const tail = out && out.length > TAIL_CHARS ? '…' + out.slice(-TAIL_CHARS) : out
+  const running = tool.status === 'running'
+  const out = tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
   return (
-    <div className={`card tool status-${tool.status}`}>
-      <div className="card-head">
-        <span className="card-label">{label}</span>
-        <span className={`badge ${tool.status}`}>{STATUS_LABEL[tool.status]}</span>
-      </div>
-      {preview && <div className={mono ? 'tool-preview mono' : 'tool-preview'}>{preview}</div>}
-      {tail ? <pre className="output">{tail}</pre> : null}
-      <details className="raw">
-        <summary>Input</summary>
-        <pre>{JSON.stringify(tool.input, null, 2)}</pre>
-      </details>
+    <div className={`tool-row status-${tool.status}${open ? ' open' : ''}`}>
+      <button type="button" className="tool-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className="tool-ico"><Icon name={toolIcon(tool.name)} size={14} /></span>
+        <span className="tool-label">{label}</span>
+        {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
+        <span className="spacer" />
+        <StatusGlyph status={tool.status} />
+        <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
+      </button>
+      {running && out && !open && <pre className="tool-tail" aria-label="Live output">{out.split('\n').slice(-4).join('\n')}</pre>}
+      {open && (
+        <div className="tool-body">
+          <div className="tool-sect">Input</div>
+          <pre>{JSON.stringify(tool.input, null, 2)}</pre>
+          {out ? (<><div className="tool-sect">Output</div><pre>{out}</pre></>) : null}
+        </div>
+      )}
     </div>
   )
 }
