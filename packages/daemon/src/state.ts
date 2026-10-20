@@ -10,13 +10,19 @@ function readJson<T>(file: string): T | null {
   try { return JSON.parse(readFileSync(file, 'utf8')) as T } catch { return null }
 }
 
-export function writePrivate(file: string, data: unknown) {
+export const writePrivate = (file: string, data: unknown) => writePrivateText(file, JSON.stringify(data))
+
+/** Atomic 0600 write of raw text. */
+export function writePrivateText(file: string, text: string) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
   const tmp = `${file}.${process.pid}.tmp`
-  writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 })
+  writeFileSync(tmp, text, { mode: 0o600 })
   chmodSync(tmp, 0o600)
   renameSync(tmp, file)
 }
+
+/** Read a text file written by writePrivateText (or legacy writePrivate: strips JSON-style surrounding quotes). */
+export const readPrivateText = (file: string) => readFileSync(file, 'utf8').trim().replace(/^"(.*)"$/, '$1')
 
 const daemonFile = (root: string) => join(root, 'local-exec-daemon.json')
 export const readDaemonState = (root = dataRoot()) => readJson<LocalExecDaemonState>(daemonFile(root))

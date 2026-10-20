@@ -6,7 +6,7 @@ import type { CredentialIpcMessage, CredentialResponse, UcHelloRequest } from '@
 import { createExecutor } from './executor.js'
 import { effectivePermission } from './permission.js'
 import { dataRoot, loadSettings } from './settings.js'
-import { STATE_CHECK_MS, claimDaemonState, exitReason, readDaemonState, readSupervisor, writePrivate } from './state.js'
+import { STATE_CHECK_MS, claimDaemonState, exitReason, readDaemonState, readPrivateText, readSupervisor, writePrivateText } from './state.js'
 import { createTransport } from './transport.js'
 
 const log = (m: string) => console.log(`[daemon ${new Date().toISOString()}] ${m}`)
@@ -17,12 +17,12 @@ const root = dataRoot()
 function machineId(): string {
   if (process.env.GROKBOT_MACHINE_ID) return process.env.GROKBOT_MACHINE_ID
   const f = join(root, 'machine-id')
-  try { return readFileSync(f, 'utf8').trim() || mint() } catch { return mint() }
-  function mint() { const id = randomUUID(); writePrivate(f, id); return id }
+  try { return readPrivateText(f) || mint() } catch { return mint() }
+  function mint() { const id = randomUUID(); writePrivateText(f, id); return id }
 }
 
 /** Env, else IPC handoff from the desktop app, else mint via the owner token in server.json. */
-async function getCredential(): Promise<{ credential: string; machineId: string }> {
+async function getCredential(): Promise<{ credential: string; machineId: string; standalone?: boolean }> {
   if (process.env.GROKBOT_UC_CREDENTIAL) return { credential: process.env.GROKBOT_UC_CREDENTIAL, machineId: machineId() }
   if (process.send && process.connected) {
     const msg = await new Promise<CredentialIpcMessage | null>((res) => {
@@ -38,17 +38,21 @@ async function getCredential(): Promise<{ credential: string; machineId: string 
   if (!existsSync(sj)) throw new Error(`no credential: set GROKBOT_UC_CREDENTIAL or start the server (missing ${sj})`)
   const { token } = JSON.parse(readFileSync(sj, 'utf8')) as { token: string }
   const id = machineId()
+  return { credential: await mint(token, id), machineId: id, standalone: true }
+}
+
+async function mint(token: string, id: string): Promise<string> {
   const r = await fetch(serverUrl.replace(/\/+$/, '') + '/api/uc/credential', {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ machineId: id, label: hostname() }),
   })
   if (!r.ok) throw new Error(`credential mint failed: HTTP ${r.status}`)
-  return { credential: ((await r.json()) as CredentialResponse).credential, machineId: id }
+  return ((await r.json()) as CredentialResponse).credential
 }
 
 async function main() {
-  const { credential, machineId: id } = await getCredential()
+  const { credential, machineId: id, standalone } = await getCredential()
   const me = claimDaemonState(root)
   log(`serving ${serverUrl} as ${id} (pid ${me.pid}, generation ${me.generation}${supervised ? ', supervised' : ''})`)
 
@@ -60,7 +64,17 @@ async function main() {
       capabilities: { shell: true, read: true, ls: true, upload: true, download: true },
     }
   }
-  const transport = createTransport({ serverUrl, credential, machineId: id, hello, signal: ac.signal, log })
+  let reminted = false
+  const onUnauthorized = async (): Promise<string> => {
+    if (standalone && !reminted) {
+      reminted = true
+      log('server rejected credential (401); re-minting once')
+      return mint((JSON.parse(readFileSync(join(root, 'server.json'), 'utf8')) as { token: string }).token, id)
+    }
+    log('server rejected credential (401); exiting')
+    process.exit(3)
+  }
+  const transport = createTransport({ serverUrl, credential, machineId: id, hello, signal: ac.signal, log, onUnauthorized })
   const executor = createExecutor({ getSettings: () => loadSettings(root), send: transport.send })
 
   const quit = (why: string) => {

@@ -136,3 +136,20 @@ test('SseParser: CRLF, comments, split chunks, multi-line data', () => {
     { event: 'x', data: 'y' },
   ])
 })
+
+test('401 triggers onUnauthorized and continues with the fresh credential', async () => {
+  const s = stubServer([])
+  await new Promise<void>((r) => s.srv.listen(0, '127.0.0.1', r))
+  const ac = new AbortController()
+  let calls = 0
+  const t = createTransport({
+    serverUrl: `http://127.0.0.1:${(s.srv.address() as AddressInfo).port}`, credential: 'stale', machineId: 'm1', signal: ac.signal,
+    minBackoffMs: 20, maxBackoffMs: 50,
+    onUnauthorized: async () => { calls++; return 'cred' },
+    hello: () => ({ label: 't', localRoot: '/', supervised: false, localToolPermission: 'ask', capabilities: { shell: true, read: true, ls: true, upload: true, download: true } }) as any,
+  })
+  const running = t.run(async () => {})
+  try { await until(() => s.got.hellos.length > 0); assert.equal(calls, 1) } finally {
+    ac.abort(); await running; s.watchers.forEach((w) => w.end()); s.srv.closeAllConnections(); s.srv.close()
+  }
+})

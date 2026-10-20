@@ -41,6 +41,8 @@ export interface TransportOpts {
   watchStallMs?: number // reconnect if the stream is silent this long (server heartbeats every 10 s)
   minBackoffMs?: number
   maxBackoffMs?: number
+  /** Called on HTTP 401 (single-flight). Return a fresh credential to continue, or never return (e.g. exit). */
+  onUnauthorized?: () => Promise<string>
   log?: (m: string) => void
 }
 
@@ -54,8 +56,16 @@ export function createTransport(o: TransportOpts) {
   const base = o.serverUrl.replace(/\/+$/, '')
   const log = o.log ?? (() => {})
   const headers = { authorization: `Bearer ${o.credential}`, 'x-machine-id': o.machineId }
+  let reauth: Promise<void> | null = null
+  const unauthorized = (used: string) => {
+    if (!o.onUnauthorized || used !== headers.authorization) return
+    reauth ??= o.onUnauthorized().then((c) => { headers.authorization = `Bearer ${c}` }).finally(() => { reauth = null })
+    return reauth
+  }
   const post = async (path: string, body: unknown, signal = o.signal) => {
+    const used = headers.authorization
     const r = await fetch(base + path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
+    if (r.status === 401) await unauthorized(used)
     if (!r.ok) throw new Error(`${path} -> HTTP ${r.status}`)
     return r
   }
@@ -114,7 +124,9 @@ export function createTransport(o: TransportOpts) {
     const safety = setInterval(triggerPoll, o.safetyPollMs ?? UC_SAFETY_POLL_MS)
     try {
       await post('/uc/hello', o.hello())
+      const used = headers.authorization
       const r = await fetch(base + '/uc/watch', { headers: { ...headers, accept: 'text/event-stream' }, signal: ac.signal })
+      if (r.status === 401) await unauthorized(used)
       if (!r.ok || !r.body) throw new Error(`/uc/watch -> HTTP ${r.status}`)
       arm()
       const parser = new SseParser()
