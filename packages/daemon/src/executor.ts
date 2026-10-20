@@ -1,6 +1,8 @@
 import { lstat, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { MAX_FILE_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@grokbot/protocol'
+import type { AuditFn } from './audit.js'
+import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath, type DenyCtx } from './deny.js'
 import { OUTSIDE, resolveScoped } from './paths.js'
 import { decide } from './permission.js'
 import { startShell } from './shell.js'
@@ -10,7 +12,11 @@ export interface ExecutorOpts {
   getSettings: () => DaemonSettings // called per request
   send: (f: ResponseFrame) => void
   shell?: string
+  audit?: AuditFn
+  deny?: DenyCtx // injectable home/data root for tests
 }
+export const HALTED = 'Grok Bot is stopped on this computer'
+const HALT_CHECK_MS = 1000
 
 const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file' } as const satisfies Record<string, LocalAction>
 const DEFAULT_TIMEOUT_SEC = 120
@@ -18,11 +24,29 @@ const MAX_TIMEOUT_SEC = 3600
 
 export function createExecutor(o: ExecutorOpts) {
   const inflight = new Map<string, () => void>() // requestId -> cancel
+  const audit: AuditFn = o.audit ?? (() => {})
+  const bytes = new Map<string, number>()
+  const cancelAll = () => { for (const c of inflight.values()) c() }
+  // every outgoing frame is audited by size only; terminal frames close the request's audit trail
+  const send = (f: ResponseFrame) => {
+    const id = (f as { requestId: string }).requestId
+    if (f.type === 'client') bytes.set(id, (bytes.get(id) ?? 0) + Buffer.byteLength(f.chunk))
+    else if (f.type === 'file') bytes.set(id, (bytes.get(id) ?? 0) + (f.contentBase64?.length ?? 0))
+    else if (f.type === 'refused') audit({ ev: 'refused', requestId: id, reason: f.reason })
+    else if (f.type === 'file_error') audit({ ev: 'file_error', requestId: id, message: f.message })
+    if (f.type === 'control' && f.event === 'exit') audit({ ev: 'exit', requestId: id, exitCode: f.exitCode, signal: f.signal, outBytes: bytes.get(id) ?? 0 })
+    if (f.type !== 'client' && !(f.type === 'control' && f.event === 'started')) bytes.delete(id)
+    o.send(f)
+  }
+  const refuse = (requestId: string, reason: string) => send({ type: 'refused', requestId, reason })
+  // kill switch: also polled so a running shell is cancelled without waiting for a new request
+  setInterval(() => { if (o.getSettings().halted && inflight.size) { audit({ ev: 'halted-cancel', count: inflight.size }); cancelAll() } }, HALT_CHECK_MS).unref()
 
   async function run(f: Exclude<RequestFrame, { type: 'cancel' }>, settings: DaemonSettings) {
     const id = f.requestId
-    const fileError = (message: string) => o.send({ type: 'file_error', requestId: id, message })
+    const fileError = (message: string) => send({ type: 'file_error', requestId: id, message })
     if (f.type === 'exec') {
+      if (deniedCommand(f.command, o.deny)) return refuse(id, DENIED_COMMAND)
       let cwd = settings.localRoot
       let note = ''
       if (f.cwd) {
@@ -34,24 +58,25 @@ export function createExecutor(o: ExecutorOpts) {
       const sh = startShell({
         command: f.command, cwd, timeoutSec: t, shell: o.shell,
         onStarted: () => {
-          o.send({ type: 'control', requestId: id, event: 'started' })
-          if (note) o.send({ type: 'client', requestId: id, stream: 'stderr', chunk: note })
+          send({ type: 'control', requestId: id, event: 'started' })
+          if (note) send({ type: 'client', requestId: id, stream: 'stderr', chunk: note })
         },
-        onChunk: (stream, chunk) => o.send({ type: 'client', requestId: id, stream, chunk }),
+        onChunk: (stream, chunk) => send({ type: 'client', requestId: id, stream, chunk }),
       })
       inflight.set(id, sh.cancel)
       const r = await sh.done
-      if (r.timedOut) o.send({ type: 'client', requestId: id, stream: 'stderr', chunk: `Command timed out after ${t}s\n` })
-      o.send({ type: 'control', requestId: id, event: 'exit', exitCode: r.exitCode, signal: r.signal })
+      if (r.timedOut) send({ type: 'client', requestId: id, stream: 'stderr', chunk: `Command timed out after ${t}s\n` })
+      send({ type: 'control', requestId: id, event: 'exit', exitCode: r.exitCode, signal: r.signal })
       return
     }
     try {
       const path = await resolveScoped(settings.localRoot, f.path)
+      if (deniedPath(path, o.deny)) return refuse(id, DENIED_PATH)
       if (f.type === 'read') {
         const st = await stat(path)
         if (!st.isFile()) return fileError('Not a regular file')
         if (st.size > MAX_FILE_BYTES) return fileError('File exceeds the 100 MiB limit')
-        o.send({ type: 'file', requestId: id, path, contentBase64: (await readFile(path)).toString('base64') })
+        send({ type: 'file', requestId: id, path, contentBase64: (await readFile(path)).toString('base64') })
       } else if (f.type === 'ls') {
         const names = await readdir(path, { withFileTypes: true })
         const entries = await Promise.all(names.map(async (d) => ({
@@ -59,12 +84,12 @@ export function createExecutor(o: ExecutorOpts) {
           type: d.isDirectory() ? 'directory' : d.isSymbolicLink() ? 'symlink' : d.isFile() ? 'file' : 'other',
           size: await lstat(`${path}/${d.name}`).then((s) => s.size, () => 0),
         })))
-        o.send({ type: 'file', requestId: id, path, entries })
+        send({ type: 'file', requestId: id, path, entries })
       } else {
         if (Math.floor((f.contentBase64.length * 3) / 4) > MAX_FILE_BYTES) return fileError('File exceeds the 100 MiB limit')
         await mkdir(dirname(path), { recursive: true })
         await writeFile(path, Buffer.from(f.contentBase64, 'base64'))
-        o.send({ type: 'file', requestId: id, path })
+        send({ type: 'file', requestId: id, path })
       }
     } catch (e) {
       const err = e as NodeJS.ErrnoException
@@ -74,12 +99,20 @@ export function createExecutor(o: ExecutorOpts) {
 
   return {
     get inflight() { return inflight.size },
-    cancelAll() { for (const c of inflight.values()) c() },
+    cancelAll,
     async handle(f: RequestFrame): Promise<void> {
+      audit({
+        ev: 'frame', type: f.type, requestId: f.requestId,
+        ...('authorizedBy' in f && { authorizedBy: f.authorizedBy }),
+        ...(f.type === 'exec' && { cmdBytes: f.command.length, cwd: f.cwd }),
+        ...('path' in f && { path: f.path }),
+        ...(f.type === 'upload' && { contentBytes: Math.floor((f.contentBase64.length * 3) / 4) }),
+      })
       if (f.type === 'cancel') { inflight.get(f.requestId)?.(); return }
       const settings = o.getSettings()
+      if (settings.halted) { cancelAll(); return refuse(f.requestId, HALTED) }
       const d = decide(ACTION[f.type],f.authorizedBy, settings)
-      if (!d.allow) { o.send({ type: 'refused', requestId: f.requestId, reason: d.reason }); return }
+      if (!d.allow) { send({ type: 'refused', requestId: f.requestId, reason: d.reason }); return }
       if (inflight.has(f.requestId)) return // duplicate delivery
       inflight.set(f.requestId, () => {})
       try { await run(f, settings) } finally { inflight.delete(f.requestId) }
