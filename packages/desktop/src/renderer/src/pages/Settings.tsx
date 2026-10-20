@@ -37,7 +37,7 @@ export function Settings() {
         <h2>General</h2>
         <label>Model
           <input list="models" value={settings.model} onChange={(e) => save({ model: e.target.value })} />
-          <datalist id="models"><option value={DEFAULT_MODEL} /><option value={REVIEWER_MODEL} /></datalist>
+          <datalist id="models"><option value={DEFAULT_MODEL} /><option value="claude-opus-5-5" /><option value={REVIEWER_MODEL} /></datalist>
         </label>
         <label>Effort
           <select value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>

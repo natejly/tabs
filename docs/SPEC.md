@@ -24,7 +24,7 @@ so they can be split later.
 - Claude key: `ANTHROPIC_API_KEY`, falling back to `CLAUDE_KEY`. The server loads `.env` from the repo root and
   then from `../../.env` relative to the repo root is NOT assumed — document `cp ../.env .env` instead. Use
   `dotenv` or `process.loadEnvFile` (Node 20.12+ has it).
-- Default model `claude-opus-5-5`; reviewer model `claude-haiku-5-5`. Use the official `@anthropic-ai/sdk`
+- Default model `claude-sonnet-5-5`; reviewer model `claude-haiku-5-5`. Use the official `@anthropic-ai/sdk`
   only. Before writing any Claude code read these skill docs (they override memory):
   `/private/tmp/claude-501/bundled-skills/2.1.305/662100b820e0a723a478b9a098fad9d8/claude-api/typescript/claude-api/README.md`,
   `.../typescript/claude-api/tool-use.md`, `.../typescript/claude-api/streaming.md`,
