@@ -1,0 +1,66 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { Box } from './box.js'
+import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, TurnRequest } from './claude.js'
+import { loadConfig } from './config.js'
+import { createCtx, type Ctx } from './ctx.js'
+
+/** Scripted Claude: stream() pops the next scripted message; review() uses `reviewer`. */
+export class FakeClaude implements ClaudeClient {
+  calls: TurnRequest[] = []
+  reviews: ReviewRequest[] = []
+  constructor(
+    private script: Array<Block[] | ((req: TurnRequest) => Block[])>,
+    public reviewer: (r: ReviewRequest) => unknown = () => ({ verdict: 'allow', reason: 'looks fine' }),
+  ) {}
+
+  async stream(req: TurnRequest, h: StreamHandlers): Promise<BetaMessage> {
+    const next = this.script[this.calls.length]
+    this.calls.push(req)
+    if (!next) throw new Error('FakeClaude: script exhausted')
+    const content = typeof next === 'function' ? next(req) : next
+    for (const b of content) {
+      if (b.type === 'text') (h.start('text'), h.delta('text', b.text))
+    }
+    const stop_reason = content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn'
+    return { id: 'msg_fake', type: 'message', role: 'assistant', model: req.model, content, stop_reason } as unknown as BetaMessage
+  }
+  async review(r: ReviewRequest): Promise<unknown> {
+    this.reviews.push(r)
+    return this.reviewer(r)
+  }
+}
+
+export const text = (t: string): Block => ({ type: 'text', text: t, citations: null }) as unknown as Block
+export const toolUse = (id: string, name: string, input: Record<string, unknown>): Block =>
+  ({ type: 'tool_use', id, name, input }) as unknown as Block
+
+/** Box that records commands and answers without Docker. */
+export class FakeBox implements Box {
+  commands: string[] = []
+  state = async () => 'running' as const
+  async exec(_a: string, command: string) {
+    this.commands.push(command)
+    return { output: `ran: ${command}\n`, exitCode: 0 }
+  }
+  readFile = async () => ''
+  writeFile = async () => {}
+  list = async () => ''
+  reset = async () => {}
+}
+
+export function makeCtx(claude: ClaudeClient, box: Box = new FakeBox()): { ctx: Ctx; root: string; cleanup(): void } {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grokbot-test-'))
+  const ctx = createCtx({ claude, box, cfg: loadConfig({}, root) })
+  ctx.agents.ensureMain()
+  return { ctx, root, cleanup: () => (ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }
+}
+
+export async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
+  const end = Date.now() + ms
+  while (!cond()) {
+    if (Date.now() > end) throw new Error('waitFor timed out')
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}

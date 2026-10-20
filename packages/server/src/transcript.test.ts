@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { Hub } from './events.js'
+import { openDb } from './db.js'
+import { Messages, Transcript } from './transcript.js'
+
+test('seq is per-agent monotonic; updates bump updatedSeq but not seq', () => {
+  const hub = new Hub()
+  const seen: number[] = []
+  hub.subscribe((ch, p) => ch === 'entry' && seen.push((p as { updatedSeq: number }).updatedSeq))
+  const tx = new Transcript(openDb(':memory:'), hub)
+
+  const a1 = tx.add('a', 's', { kind: 'notice', text: 'one' })
+  const b1 = tx.add('b', 's', { kind: 'notice', text: 'b one' })
+  const a2 = tx.add('a', 's', { kind: 'assistant_text', text: 'hel', streaming: true })
+  assert.deepEqual([a1.seq, b1.seq, a2.seq], [1, 1, 2])
+  assert.deepEqual([a1.updatedSeq, b1.updatedSeq, a2.updatedSeq], [1, 2, 3])
+
+  const upd = tx.update(a2.entryId, { text: 'hello', streaming: false })!
+  assert.equal(upd.seq, 2)
+  assert.equal(upd.updatedSeq, 4)
+  assert.deepEqual(upd.body, { kind: 'assistant_text', text: 'hello', streaming: false })
+  assert.deepEqual(seen, [1, 2, 3, 4]) // every add/update is published
+
+  // replay: only entries touched after `since`
+  assert.deepEqual(tx.since(2, 'a').map((e) => e.entryId), [a2.entryId])
+  assert.deepEqual(tx.since(0).map((e) => e.entryId), [a1.entryId, b1.entryId, a2.entryId])
+  // paging: newest last, `before` is exclusive
+  assert.deepEqual(tx.page('a').map((e) => e.seq), [1, 2])
+  assert.deepEqual(tx.page('a', 2).map((e) => e.seq), [1])
+  assert.equal(tx.update('missing', { text: 'x' } as never), undefined)
+})
+
+test('updatedSeq survives a restart (counter reloaded from the db)', () => {
+  const db = openDb(':memory:')
+  const t1 = new Transcript(db, new Hub())
+  t1.add('a', 's', { kind: 'notice', text: 'x' })
+  const t2 = new Transcript(db, new Hub())
+  assert.equal(t2.add('a', 's', { kind: 'notice', text: 'y' }).updatedSeq, 2)
+})
+
+test('messages.repair answers dangling tool_use blocks', () => {
+  const m = new Messages(openDb(':memory:'))
+  m.append('s', { role: 'user', content: 'hi' })
+  m.append('s', { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'x', input: {} }] })
+  m.repair('s')
+  const last = m.load('s').at(-1)!
+  assert.equal(last.role, 'user')
+  assert.deepEqual((last.content as { tool_use_id: string }[])[0].tool_use_id, 't1')
+  m.repair('s') // idempotent
+  assert.equal(m.load('s').length, 3)
+})

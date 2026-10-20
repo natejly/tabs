@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Entry } from '@grokbot/protocol'
+import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+
+const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string) =>
+  ctxLike.loop.sendPrompt({ agentId, messageId: id, text: msg })
+const kinds = (es: Entry[]) => es.map((e) => e.body.kind)
+
+test('loop: memory_save tool round trip produces the expected entries and history', async () => {
+  const claude = new FakeClaude([
+    [text('Sure, saving that.'), toolUse('tu_1', 'memory_save', { text: 'Favorite color is green' })],
+    [text('Saved! Green it is.')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const r = await send(ctx, main.id, 'm1', 'My favorite color is green, remember it')
+    assert.deepEqual(r, { dispatched: true, mode: 'started' })
+    await ctx.loop.idle(main.id)
+
+    const entries = ctx.tx.page(main.id)
+    assert.deepEqual(kinds(entries), ['user_message', 'assistant_text', 'tool_call', 'assistant_text'])
+    assert.equal(entries[0].entryId, 'm1')
+    const [, a1, tool, a2] = entries.map((e) => e.body)
+    assert.deepEqual(a1, { kind: 'assistant_text', text: 'Sure, saving that.', streaming: false })
+    assert.equal(tool.kind === 'tool_call' && tool.name, 'memory_save')
+    assert.equal(tool.kind === 'tool_call' && tool.status, 'done')
+    assert.equal(tool.kind === 'tool_call' && tool.toolUseId, 'tu_1')
+    assert.deepEqual(a2, { kind: 'assistant_text', text: 'Saved! Green it is.', streaming: false })
+
+    const mems = ctx.memories.list(main.id)
+    assert.equal(mems.length, 1)
+    assert.equal(mems[0].text, 'Favorite color is green')
+    assert.equal(ctx.agents.get(main.id)!.status, 'idle')
+
+    // second request carries the append-only history: user, assistant(tool_use), user(tool_result)
+    const second = claude.calls[1].messages
+    assert.deepEqual(second.map((m) => m.role), ['user', 'assistant', 'user'])
+    const result = (second[2].content as { type: string; tool_use_id: string; content: string }[])[0]
+    assert.equal(result.type, 'tool_result')
+    assert.equal(result.tool_use_id, 'tu_1')
+    // volatile date context rides in the (persisted) user message, not the system prompt
+    assert.match(JSON.stringify(second[0].content), /<context>Current time/)
+    assert.doesNotMatch(JSON.stringify(claude.calls[0].system), /Current time/)
+    assert.equal(claude.calls[0].model, 'claude-opus-5-5') // Bot model '' -> settings.model
+    // tools prefix is stable across rounds (prompt caching)
+    assert.deepEqual(claude.calls[0].tools, claude.calls[1].tools)
+
+    // idempotent per messageId
+    assert.equal((await send(ctx, main.id, 'm1', 'again')).mode, 'queued')
+    assert.equal(ctx.tx.page(main.id).length, 4)
+  } finally {
+    cleanup()
+  }
+})
+
+test('loop: gated box_shell is auto-reviewed, executed, and denied calls come back as errors', async () => {
+  const box = new FakeBox()
+  const claude = new FakeClaude(
+    [
+      [toolUse('t1', 'box_shell', { command: 'uname -a' })],
+      [text('done')],
+      [toolUse('t2', 'box_shell', { command: 'rm -rf /' })],
+      [text('ok, not doing that')],
+    ],
+    (r) => ({ verdict: JSON.parse(r.user).input.command.startsWith('rm') ? 'block' : 'allow', reason: 'test' }),
+  )
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'm1', 'run uname')
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(box.commands, ['uname -a'])
+    let es = ctx.tx.page(main.id)
+    assert.deepEqual(kinds(es), ['user_message', 'tool_call', 'approval', 'assistant_text'])
+    const appr = es.find((e) => e.body.kind === 'approval')!.body
+    assert.equal(appr.kind === 'approval' && appr.status, 'auto_approved')
+    const tool = es.find((e) => e.body.kind === 'tool_call')!.body
+    assert.equal(tool.kind === 'tool_call' && tool.status, 'done')
+    assert.match(tool.kind === 'tool_call' ? (tool.output ?? '') : '', /ran: uname -a/)
+
+    await send(ctx, main.id, 'm2', 'now delete everything')
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(box.commands, ['uname -a']) // blocked: never ran
+    es = ctx.tx.page(main.id)
+    const denied = es.filter((e) => e.body.kind === 'tool_call').at(-1)!.body
+    assert.equal(denied.kind === 'tool_call' && denied.status, 'denied')
+    const lastResult = JSON.stringify(claude.calls[3].messages.at(-1))
+    assert.match(lastResult, /is_error/)
+  } finally {
+    cleanup()
+  }
+})
+
+test('loop: messages sent during a run are queued and delivered after it', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const claude = new FakeClaude([
+    () => [text('first')],
+    () => [text('second')],
+  ])
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => {
+    if (claude.calls.length === 0) await gate
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    assert.equal((await send(ctx, main.id, 'a', 'one')).mode, 'started')
+    await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
+    assert.equal((await send(ctx, main.id, 'b', 'two')).mode, 'queued')
+    release()
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(kinds(ctx.tx.page(main.id)), ['user_message', 'user_message', 'assistant_text', 'assistant_text'])
+    assert.equal(claude.calls.length, 2)
+  } finally {
+    cleanup()
+  }
+})
+
+test('loop: interrupt aborts the run and marks the pending tool cancelled', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'sleep 100' })]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'go') // host_shell defaults to needs-approval -> waits
+    await waitFor(() => ctx.tx.page(main.id).some((e) => e.body.kind === 'approval'))
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    const es = ctx.tx.page(main.id)
+    const tool = es.find((e) => e.body.kind === 'tool_call')!.body
+    assert.equal(tool.kind === 'tool_call' && tool.status, 'cancelled')
+    const appr = es.find((e) => e.body.kind === 'approval')!.body
+    assert.equal(appr.kind === 'approval' && appr.status, 'denied')
+    assert.equal(ctx.loop.interrupt(main.id), false)
+    assert.equal(ctx.agents.get(main.id)!.status, 'idle')
+  } finally {
+    cleanup()
+  }
+})
