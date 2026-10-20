@@ -1,0 +1,60 @@
+import { BrowserWindow, session, shell } from 'electron'
+import { join } from 'node:path'
+
+const OPEN_EXTERNALLY = new Set(['http:', 'https:', 'mailto:'])
+
+export function openExternalSafe(raw: string): boolean {
+  try {
+    if (!OPEN_EXTERNALLY.has(new URL(raw).protocol)) return false
+  } catch {
+    return false
+  }
+  void shell.openExternal(raw)
+  return true
+}
+
+export function lockDownSession(): void {
+  const s = session.defaultSession
+  const allow = (p: string) => p === 'clipboard-sanitized-write'
+  s.setPermissionRequestHandler((_wc, permission, cb) => cb(allow(permission)))
+  s.setPermissionCheckHandler((_wc, permission) => allow(permission))
+}
+
+export function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 760,
+    minHeight: 480,
+    backgroundColor: '#0a0a0a',
+    show: false,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  win.once('ready-to-show', () => win.show())
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  const appOrigin = devUrl ? new URL(devUrl).origin : 'file://'
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openExternalSafe(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    let origin = ''
+    try {
+      origin = url.startsWith('file://') ? 'file://' : new URL(url).origin
+    } catch { /* unparsable: treat as off-origin */ }
+    if (origin !== appOrigin) {
+      e.preventDefault()
+      openExternalSafe(url)
+    }
+  })
+
+  if (devUrl) void win.loadURL(devUrl)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  return win
+}

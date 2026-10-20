@@ -1,0 +1,28 @@
+import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { SERVER_URL } from './paths'
+import { getLocalToolPermission, isPermission, setLocalToolPermission } from './local-settings'
+import { readToken } from './server'
+import { openExternalSafe } from './window'
+
+/** `ready` resolves when the server is up (rejects if it could not be started). */
+export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>): void {
+  const handle = (channel: string, fn: (...args: any[]) => unknown) =>
+    ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
+      const win = getWindow()
+      if (!win || event.sender !== win.webContents) throw new Error('Untrusted sender')
+      return fn(...args)
+    })
+
+  handle('desktop:getServerConnection', async () => {
+    await ready
+    return { url: SERVER_URL, token: readToken() }
+  })
+  handle('desktop:getLocalToolPermission', () => getLocalToolPermission())
+  handle('desktop:setLocalToolPermission', (p) => {
+    if (!isPermission(p)) throw new Error('Invalid permission')
+    setLocalToolPermission(p)
+  })
+  handle('desktop:openExternal', (url) => {
+    if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
+  })
+}
