@@ -10,6 +10,7 @@ const DECIDED: Record<Approval['status'], string> = {
   denied: 'Denied',
   auto_approved: 'Auto-approved',
   auto_blocked: 'Auto-blocked',
+  expired: 'Expired',
 }
 const BY = { user: 'by you', 'auto-review': 'by auto-review', mode: 'by approval settings' } as const
 

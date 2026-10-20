@@ -43,7 +43,11 @@ export interface Settings {
   theme: 'dark' | 'light'
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
+  budget: Budget
+  halted: boolean
 }
+export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
+export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
   effort: 'medium',
@@ -51,6 +55,8 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
+  budget: DEFAULT_BUDGET,
+  halted: false,
 }
 
 // ---- 1.1 Agents ----
@@ -68,8 +74,22 @@ export interface Agent {
   status: AgentStatus
   currentSessionId: string
   approvalModes?: Partial<Record<Surface, Mode>>
+  proactivity?: Proactivity
+  lastHeartbeatAt?: number
   createdAt: number
 }
+export interface Proactivity {
+  heartbeat: { enabled: boolean; everyMinutes: number }
+  activeHours: { start: string; end: string } | null
+  digestTime: string | null
+}
+export const DEFAULT_PROACTIVITY: Proactivity = {
+  heartbeat: { enabled: false, everyMinutes: 120 },
+  activeHours: { start: '09:00', end: '21:00' },
+  digestTime: '08:30',
+}
+export const MIN_ROUTINE_INTERVAL_MIN = 15
+export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
   Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes'>
 >
@@ -98,7 +118,15 @@ export interface Routine {
   lastRunAt: number | null
   nextRunAt: number | null
 }
-export interface Memory { id: string; agentId: string; text: string; createdAt: number }
+export interface Memory {
+  id: string
+  agentId: string
+  text: string
+  createdAt: number
+  pinned?: boolean
+  invalidAt?: number
+  supersededBy?: string
+}
 export interface LibraryDocument {
   id: string
   title: string
@@ -118,6 +146,7 @@ export interface Machine {
   localRoot: string
   supervised: boolean
   lastSeen: number
+  online?: boolean
   localToolPermission: PermissionLevel
 }
 
@@ -126,7 +155,7 @@ export const TOOL_NAMES = [
   'box_shell', 'box_read_file', 'box_write_file', 'box_list_directory',
   'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
   'web_search', 'web_fetch',
-  'memory_save', 'memory_search', 'memory_delete',
+  'memory_save', 'memory_search', 'memory_delete', 'memory_update', 'conversation_search',
   'routine_create', 'routine_update', 'routine_delete', 'routine_list',
   'spawn_subagent', 'write_document',
 ] as const
@@ -146,16 +175,16 @@ export const TOOL_SURFACES: Partial<Record<ToolName, Surface>> = {
 }
 
 // ---- 1.2 Transcript entries ----
-export type Initiator = 'user' | 'routine' | 'task'
+export type Initiator = 'user' | 'routine' | 'task' | 'heartbeat'
 export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
-export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked'
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
 
 /** Discriminated on `kind`. */
 export type EntryBody =
   | { kind: 'user_message'; text: string; images?: ImageInput[]; initiator: Initiator }
-  | { kind: 'assistant_text'; text: string; streaming: boolean }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'
@@ -180,12 +209,15 @@ export type EntryBody =
       status: ApprovalStatus
       decidedBy?: DecidedBy
       reason?: string
+      expiresAt?: number
+      unattended?: boolean
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
   | { kind: 'error'; message: string; code?: string }
   | { kind: 'notice'; text: string }
+  | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
 
 export type EntryKind = EntryBody['kind']
 /** `body.kind` is the entry kind. */
@@ -210,6 +242,23 @@ export interface ResolveApprovalRequest { resolution: ApprovalResolution }
 export interface TranscriptResponse { entries: Entry[] }
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
 export interface BoxResponse { state: BoxState; containerName: string }
+export interface UsageRow {
+  day: string
+  agentId: string
+  source: Initiator | 'reviewer' | 'prewarm'
+  model: string
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  usd: number
+}
+export interface UsageResponse {
+  rows: UsageRow[]
+  today: { total: number; perBot: Record<string, number> }
+  budget: Settings['budget']
+}
+export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
 export interface CredentialRequest { machineId: string; label: string }
 export interface CredentialResponse { credential: string }
 
@@ -269,6 +318,7 @@ export interface LocalSettings {
   localToolPermission: PermissionLevel
   localToolPermissionCeiling?: PermissionLevel
   localRoot?: string
+  halted?: boolean
 }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file'
@@ -284,4 +334,7 @@ export interface DesktopApi {
   getLocalToolPermission(): Promise<PermissionLevel>
   setLocalToolPermission(p: PermissionLevel): Promise<void>
   openExternal(url: string): Promise<void>
+  stopAll?(): Promise<void>
+  resume?(): Promise<void>
+  onNavigate?(cb: (view: string) => void): void
 }
