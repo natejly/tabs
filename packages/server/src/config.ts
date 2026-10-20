@@ -16,10 +16,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, dataRoot?: stri
   return { dataRoot: root, port: Number(env.PORT ?? 4000), boxImage: env.GROKBOT_BOX_IMAGE ?? 'node:20-bookworm' }
 }
 
-/** Load .env from cwd, then repo root. Never overrides vars already set. */
-export function loadEnvFiles(): void {
+/** .env files checked in order: cwd, repo root, repo's parent folder. */
+export const envPaths = (): string[] => {
   const here = import.meta.dirname // packages/server/src
-  for (const f of [path.resolve('.env'), path.resolve(here, '../../../.env')]) {
+  return [path.resolve('.env'), path.resolve(here, '../../../.env'), path.resolve(here, '../../../../.env')]
+}
+
+/** Load .env files in order. Never overrides vars already set. */
+export function loadEnvFiles(): void {
+  for (const f of envPaths()) {
     try {
       if (fs.existsSync(f)) process.loadEnvFile(f)
     } catch {

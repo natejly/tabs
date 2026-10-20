@@ -27,7 +27,7 @@ export const SURFACE_TITLES: Record<Surface, string> = {
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
-export const DEFAULT_MODEL = 'claude-opus-5-5'
+export const DEFAULT_MODEL = 'claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'claude-haiku-5-5'
 
 export interface AutoReviewSettings {

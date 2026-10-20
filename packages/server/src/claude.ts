@@ -37,7 +37,13 @@ export interface ClaudeClient {
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 const COMPACT_BETA = 'compact-2026-01-12'
 
-export function createClaude(apiKey: string): ClaudeClient {
+export const NO_KEY_MESSAGE = 'No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY in .env'
+
+export function createClaude(apiKey: string | undefined): ClaudeClient {
+  if (!apiKey) {
+    const fail = () => Promise.reject(new Error(NO_KEY_MESSAGE))
+    return { stream: fail, review: fail }
+  }
   const client = new Anthropic({ apiKey, maxRetries: 3 })
   // Optional betas: if the API rejects one with a 400 we log once and stop sending it.
   let fallbackOn = true

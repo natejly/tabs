@@ -1,5 +1,5 @@
 import { serve } from '@hono/node-server'
-import { apiKey, ensureToken, loadConfig, loadEnvFiles } from './config.js'
+import { apiKey, ensureToken, envPaths, loadConfig, loadEnvFiles } from './config.js'
 import { createClaude } from './claude.js'
 import { createCtx, recover } from './ctx.js'
 import { createApp } from './http.js'
@@ -7,9 +7,9 @@ import { createApp } from './http.js'
 loadEnvFiles()
 const cfg = loadConfig()
 const key = apiKey()
-if (!key) console.warn('[server] No ANTHROPIC_API_KEY / CLAUDE_KEY set: chats will fail until you add one (see README: cp ../.env .env).')
+if (!key) console.error(`[server] ERROR: No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY. Checked .env files:\n  ${envPaths().join('\n  ')}`)
 
-const ctx = createCtx({ cfg, claude: createClaude(key ?? 'missing-key') })
+const ctx = createCtx({ cfg, claude: createClaude(key) })
 recover(ctx)
 const token = ensureToken(cfg.dataRoot)
 const server = serve({ fetch: createApp(ctx, token).fetch, port: cfg.port, hostname: '127.0.0.1' }, (i) =>
