@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
+import { scrubEnv } from './env.js'
 
 export interface ShellOpts {
   command: string
@@ -13,6 +14,8 @@ export interface ShellOpts {
 export interface ShellResult { exitCode: number | null; signal: string | null; timedOut: boolean }
 
 const FLUSH_MS = 100
+const live = new Set<number>() // pgids of running shells
+process.on('exit', () => { for (const pid of live) try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } })
 
 /** zsh -lc in its own process group; output batched every 100 ms; timeout/cancel kill the whole group. */
 export function startShell(o: ShellOpts): { done: Promise<ShellResult>; cancel: () => void } {
@@ -21,9 +24,10 @@ export function startShell(o: ShellOpts): { done: Promise<ShellResult>; cancel: 
     cwd: o.cwd,
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, GROKBOT_AGENT: '1' },
+    env: { ...scrubEnv(process.env), GROKBOT_AGENT: '1' },
   })
   let timedOut = false
+  if (child.pid) live.add(child.pid)
   const kill = () => {
     try { if (child.pid) process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
   }
@@ -40,7 +44,7 @@ export function startShell(o: ShellOpts): { done: Promise<ShellResult>; cancel: 
   }
   const done = new Promise<ShellResult>((res) => {
     const fin = (exitCode: number | null, signal: string | null) => {
-      clearInterval(tick); clearTimeout(timer); flush()
+      clearInterval(tick); clearTimeout(timer); flush(); if (child.pid) live.delete(child.pid)
       res({ exitCode, signal, timedOut })
     }
     child.on('error', (e) => { bufs.stderr += `spawn failed: ${e.message}\n`; fin(127, null) })

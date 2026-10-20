@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { CredentialIpcMessage, CredentialResponse, UcHelloRequest } from '@grokbot/protocol'
+import { createAudit } from './audit.js'
+import { scrubProcessEnv } from './env.js'
 import { createExecutor } from './executor.js'
 import { effectivePermission } from './permission.js'
 import { dataRoot, loadSettings } from './settings.js'
@@ -13,6 +15,8 @@ const log = (m: string) => console.log(`[daemon ${new Date().toISOString()}] ${m
 const supervised = process.argv.includes('--supervised')
 const serverUrl = process.env.GROKBOT_SERVER_URL || 'http://localhost:4000'
 const root = dataRoot()
+const envCredential = process.env.GROKBOT_UC_CREDENTIAL
+scrubProcessEnv() // D2: nothing secret stays in the daemon's own env (or leaks into shells)
 
 function machineId(): string {
   if (process.env.GROKBOT_MACHINE_ID) return process.env.GROKBOT_MACHINE_ID
@@ -23,7 +27,7 @@ function machineId(): string {
 
 /** Env, else IPC handoff from the desktop app, else mint via the owner token in server.json. */
 async function getCredential(): Promise<{ credential: string; machineId: string; standalone?: boolean }> {
-  if (process.env.GROKBOT_UC_CREDENTIAL) return { credential: process.env.GROKBOT_UC_CREDENTIAL, machineId: machineId() }
+  if (envCredential) return { credential: envCredential, machineId: machineId() }
   if (process.send && process.connected) {
     const msg = await new Promise<CredentialIpcMessage | null>((res) => {
       const t = setTimeout(() => res(null), 10_000)
@@ -75,7 +79,7 @@ async function main() {
     process.exit(3)
   }
   const transport = createTransport({ serverUrl, credential, machineId: id, hello, signal: ac.signal, log, onUnauthorized })
-  const executor = createExecutor({ getSettings: () => loadSettings(root), send: transport.send })
+  const executor = createExecutor({ getSettings: () => loadSettings(root), send: transport.send, audit: createAudit(root) })
 
   const quit = (why: string) => {
     log(`exiting: ${why}`)

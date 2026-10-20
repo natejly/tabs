@@ -13,10 +13,13 @@ const lvl = (v: unknown): PermissionLevel | undefined => (v === 'ask' || v === '
 export function loadSettings(root = dataRoot()): LocalSettings & { localRoot: string } {
   let j: Record<string, unknown> = {}
   try { j = JSON.parse(readFileSync(join(root, 'settings.json'), 'utf8')) ?? {} } catch { /* defaults */ }
+  let h: Record<string, unknown> = {}
+  try { h = JSON.parse(readFileSync(join(root, 'local-settings.json'), 'utf8')) ?? {} } catch { /* none */ }
   const ceiling = j.localToolPermissionCeiling === undefined ? undefined : (lvl(j.localToolPermissionCeiling) ?? 'never')
   return {
     localToolPermission: lvl(j.localToolPermission) ?? 'ask',
     ...(ceiling && { localToolPermissionCeiling: ceiling }),
+    halted: j.halted === true || h.halted === true, // desktop kill switch; either file
     localRoot: typeof j.localRoot === 'string' && j.localRoot ? j.localRoot : homedir(),
   }
 }

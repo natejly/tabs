@@ -1,0 +1,76 @@
+import { realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join, sep } from 'node:path'
+import { dataRoot } from './settings.js'
+
+export const DENIED_PATH = 'Boathouse never touches that location'
+export const DENIED_COMMAND = 'That command is blocked on this computer'
+
+export interface DenyCtx { home?: string; dataRoot?: string }
+
+/** Home-relative locations; `prefix` entries also match siblings that start with the name (e.g. .credentials.json). */
+const HOME_REL: { rel: string; prefix?: boolean }[] = [
+  { rel: '.grokbot' }, { rel: '.ssh' }, { rel: '.gnupg' }, { rel: '.aws' }, { rel: '.config/gcloud' },
+  { rel: 'Library/Keychains' },
+  { rel: 'Library/Application Support/Google/Chrome' },
+  { rel: 'Library/Application Support/BraveSoftware' },
+  { rel: 'Library/Application Support/Firefox' },
+  { rel: 'Library/Safari' }, { rel: 'Library/Cookies' }, { rel: 'Library/Messages' },
+  { rel: '.claude/.credentials', prefix: true },
+]
+
+const real = (p: string) => { try { return realpathSync(p) } catch { return p } }
+const isEnvFile = (p: string) => /^\.env(\.(?!example$|sample$|template$)[\w.-]+)?$/.test(basename(p))
+
+function roots(ctx: DenyCtx) {
+  const home = ctx.home ?? homedir()
+  const data = ctx.dataRoot ?? dataRoot()
+  const list = HOME_REL.map((e) => ({ rel: e.rel, prefix: !!e.prefix, abs: join(home, e.rel), tilde: true }))
+  list.push({ rel: '', prefix: false, abs: data, tilde: false })
+  return { home, list }
+}
+
+/** `realPath` must already be symlink-resolved. Matches the lexical and the realpath'd form of each protected root. */
+export function deniedPath(realPath: string, ctx: DenyCtx = {}): boolean {
+  if (isEnvFile(realPath)) return true
+  const { list } = roots(ctx)
+  for (const r of list) for (const abs of new Set([r.abs, real(r.abs)])) {
+    if (realPath === abs || realPath.startsWith(abs + sep)) return true
+    if (r.prefix && realPath.startsWith(abs)) return true
+  }
+  return false
+}
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const CMD: RegExp[] = [
+  /\bsecurity\s+(find|dump|export)-/,
+  /dump-keychain/,
+  /\bcsrutil\b/,
+  /\bdiskutil\s+(erase|zero|secureErase)/,
+  /\bmkfs/,
+  /\bdd\b.*\bof=\/dev\//,
+  /\brm\s+(-\S+\s+)*-\w*[rR]\w*\s+(-\S+\s+)*(\/|~|\$HOME|\$\{HOME\})\/?\*?(\s|$|[;&|])/,
+  /\blaunchctl\s+(load|bootstrap|unload|bootout)/,
+  /\bdefaults\s+write\b.*grokbot/i,
+  /\bosascript\b.*(System Events|keystroke)/,
+  /(^|[\s;&|(`])sudo\s/,
+  /(^|[\s/'"=])\.env(\.(?!example\b|sample\b|template\b)[\w.-]+)?(?![\w.-])/,
+]
+
+/**
+ * Shell-command deny check. This is a TRIPWIRE, NOT A SANDBOX: it catches literal references to protected
+ * locations and a few destructive patterns. Variable indirection, globbing, base64, `cd` + relative paths, etc.
+ * all bypass it. The real boundaries are the permission level, localRoot scoping for file ops, and env scrubbing.
+ */
+export function deniedCommand(cmd: string, ctx: DenyCtx = {}): boolean {
+  if (CMD.some((re) => re.test(cmd))) return true
+  const { list } = roots(ctx)
+  for (const r of list) {
+    const forms = [r.abs, real(r.abs)]
+    if (r.tilde) forms.push(`~/${r.rel}`, `$HOME/${r.rel}`, `\${HOME}/${r.rel}`)
+    for (const f of forms) {
+      if (new RegExp(esc(f) + (r.prefix ? '' : '(?![\\w.-])')).test(cmd)) return true
+    }
+  }
+  return false
+}
