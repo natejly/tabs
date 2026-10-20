@@ -1,10 +1,12 @@
 import { DEFAULT_SETTINGS, type Agent, type Machine, type Routine, type Settings, type Task } from '@grokbot/protocol'
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
+import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
 import { useEvents } from './useEvents'
 
-export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'settings'
+export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings'
+const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'activity', 'usage', 'settings']
 export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent }
 
 interface AppState {
@@ -14,6 +16,19 @@ interface AppState {
   machines: Machine[]
   settings: Settings
   saveSettings(s: Settings): Promise<void>
+  /** Shallow-merges onto the latest settings and saves (PUT whole object). */
+  patchSettings(patch: Partial<Settings>): Promise<void>
+  halted: boolean
+  stopAll(): Promise<void>
+  resume(): Promise<void>
+  anyRunning: boolean
+  waitingCount: number
+  unread: Set<string>
+  markRead(id: string): void
+  switcherOpen: boolean
+  setSwitcherOpen(open: boolean): void
+  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings' */
+  navigate(view: string): void
   selectedId: string | null
   selected: Agent | null
   select(id: string): void
@@ -47,6 +62,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<View>('chat')
   const [libraryDocId, setLibraryDocId] = useState<string | null>(null)
   const [editor, setEditor] = useState<BotEditorState>(null)
+  const [unread, setUnread] = useState<Set<string>>(() => new Set())
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const startedAt = useRef(Date.now())
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
+  const agentsRef = useRef(agents)
+  agentsRef.current = agents
+  const viewRef = useRef({ view, selectedId })
+  viewRef.current = { view, selectedId }
 
   const load = useCallback(async () => {
     const [a, t, r, m, s] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings()])
@@ -62,11 +86,79 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { document.documentElement.dataset.theme = settings.theme }, [settings.theme])
 
+  const refreshSettings = useCallback(async () => {
+    const s = await api.settings()
+    setSettings({ ...DEFAULT_SETTINGS, ...s })
+  }, [])
+  // While halted, poll so the banner clears if resumed from elsewhere.
+  useEffect(() => {
+    if (!ready || !settings.halted) return
+    const t = setInterval(() => { void refreshSettings().catch(() => {}) }, 20_000)
+    return () => clearInterval(t)
+  }, [ready, settings.halted, refreshSettings])
+
+  const markRead = useCallback((id: string) => {
+    setUnread((u) => { if (!u.has(id)) return u; const n = new Set(u); n.delete(id); return n })
+  }, [])
+  const select = useCallback((id: string) => { setSelectedId(id); setView('chat'); markRead(id) }, [markRead])
+  useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
+
+  const navigate = useCallback((target: string) => {
+    if (target.startsWith('chat:')) return select(target.slice(5))
+    if (target === 'chat') {
+      const a = agentsRef.current
+      const main = a.find((x) => x.isMain) ?? a[0]
+      return main ? select(main.id) : setView('chat')
+    }
+    if ((VIEWS as string[]).includes(target)) setView(target as View)
+  }, [select])
+  const navRef = useRef(navigate)
+  navRef.current = navigate
+  useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+
+  const stopAll = useCallback(async () => {
+    setSettings((s) => ({ ...s, halted: true }))
+    try { await api.stopAll() } catch (e) { setSettings((s) => ({ ...s, halted: false })); throw e }
+    await refreshSettings().catch(() => {})
+  }, [refreshSettings])
+  const resume = useCallback(async () => {
+    setSettings((s) => ({ ...s, halted: false }))
+    try { await api.resume() } catch (e) { setSettings((s) => ({ ...s, halted: true })); throw e }
+    await refreshSettings().catch(() => {})
+  }, [refreshSettings])
+
+  // Global shortcuts: ⌘K switcher, ⌘N new conversation, ⌘, settings, ⌘. stop current run (ctrl on non-mac).
+  useEffect(() => {
+    if (!ready) return
+    const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
+    const onKey = (e: KeyboardEvent) => {
+      if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
+      if (e.key === 'k') { e.preventDefault(); setSwitcherOpen((o) => !o) }
+      else if (e.key === 'n') {
+        e.preventDefault()
+        if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-conversation'), 50) }
+        else emit('new-conversation')
+      }
+      else if (e.key === ',') { e.preventDefault(); setView('settings') }
+      else if (e.key === '.') { e.preventDefault(); emit('stop-run') }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [ready])
+
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
   useEvents({
     onOpen: () => { if (ready) void load().catch(() => {}) },
     onMessage: (m) => {
-      if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
+      if (m.channel === 'entry') {
+        const e = m.data
+        const b = e.body
+        const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
+        const { view: v, selectedId: sel } = viewRef.current
+        if (notable && e.createdAt >= startedAt.current && !(v === 'chat' && sel === e.agentId)) {
+          setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
+        }
+      } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
@@ -75,10 +167,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(() => ({
     agents, tasks, routines, machines, settings,
-    saveSettings: async (s) => { setSettings(s); setSettings(await api.saveSettings(s)) },
+    saveSettings: async (s) => { setSettings(s); setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(s)) }) },
+    patchSettings: async (patch) => {
+      const next = { ...settingsRef.current, ...patch }
+      setSettings(next)
+      setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
+    },
+    halted: settings.halted === true,
+    stopAll, resume,
+    anyRunning: agents.some((a) => a.status !== 'idle'),
+    waitingCount: agents.filter((a) => a.status === 'waiting').length,
+    unread, markRead, switcherOpen, setSwitcherOpen, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
-    select: (id) => { setSelectedId(id); setView('chat') },
+    select,
     view, setView,
     libraryDocId,
     openDocument: (id) => { setLibraryDocId(id); setView('library') },
@@ -86,7 +188,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, editor])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, editor, unread, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (
@@ -97,6 +199,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       </div>
     )
   }
-  if (!ready) return <div className="splash" aria-busy="true">Starting Grok Bot…</div>
+  if (!ready) {
+    return (
+      <div className="splash" role="status" aria-busy="true">
+        <span className="spinner" aria-hidden="true" />
+        <p>Starting Grok Bot…</p>
+      </div>
+    )
+  }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

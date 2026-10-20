@@ -1,10 +1,13 @@
 import type { CredentialIpcMessage } from '@grokbot/protocol'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
+import { scrubEnv } from './env'
+import { daemonBackoffMs } from './logic'
 import { SERVER_URL, dataFile, logsDir, packageDir } from './paths'
 import { mintCredential } from './server'
+import { lifecycle } from './state'
 
 function machineId(): string {
   const f = dataFile('machine-id')
@@ -23,8 +26,8 @@ function writeSupervisor() {
   writeFileSync(dataFile('local-exec-supervisor.json'), JSON.stringify({ pid: process.pid, at: Date.now() }), { mode: 0o600 })
 }
 
-/** Spawns the supervised daemon, hands over a credential via IPC, then lets go of it. */
-export async function startDaemon(): Promise<void> {
+/** Spawns the daemon with a fresh credential (handed over via IPC, then disconnected). */
+async function spawnOnce(): Promise<ChildProcess> {
   const id = machineId()
   const credential = await mintCredential(id, hostname())
   writeSupervisor()
@@ -33,7 +36,7 @@ export async function startDaemon(): Promise<void> {
     cwd: packageDir('daemon'),
     detached: true,
     stdio: ['ignore', log, log, 'ipc'],
-    env: { ...process.env, GROKBOT_SERVER_URL: SERVER_URL },
+    env: { ...scrubEnv(process.env), GROKBOT_SERVER_URL: SERVER_URL },
   })
   closeSync(log)
   const msg: CredentialIpcMessage = { type: 'grokbot-local-exec-credential', credential, machineId: id }
@@ -42,8 +45,30 @@ export async function startDaemon(): Promise<void> {
     child.send(msg, (err) => (err ? reject(err) : resolve()))
   })
   child.disconnect()
-  child.unref()
+  child.unref() // 'exit' still fires while the app runs
+  return child
+}
+
+/** Starts the daemon and respawns it whenever it exits (2 s -> 60 s backoff; exit 3 = credential rejected, retry fast). */
+export function startDaemon(): void {
   beat ??= setInterval(writeSupervisor, 30_000)
+  const run = async (attempt: number): Promise<void> => {
+    if (lifecycle.isQuitting) return
+    const startedAt = Date.now()
+    const again = (code: number | null) => {
+      if (lifecycle.isQuitting) return
+      const next = Date.now() - startedAt > 60_000 || code === 3 ? 0 : attempt + 1
+      setTimeout(() => void run(next), code === 3 ? 500 : daemonBackoffMs(next === 0 ? 0 : attempt))
+    }
+    try {
+      const child = await spawnOnce()
+      child.once('exit', again)
+    } catch (e) {
+      console.error('[desktop] daemon:', e)
+      again(null)
+    }
+  }
+  void run(0)
 }
 
 export function stopHeartbeat(): void {

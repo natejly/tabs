@@ -1,3 +1,4 @@
+import { DEFAULT_BUDGET, type AuditEvent, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, ApprovalResolution, BoxResponse, ImageInput, InterruptResponse, LibraryDocument, Machine,
   Memory, Routine, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
@@ -20,7 +21,14 @@ export function getConnection(): Promise<ServerConnection> {
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
+  /** Server too old for this endpoint: show "This isn't available yet — update the server". */
+  get notImplemented(): boolean { return this.status === 404 || this.status === 405 || this.status === 501 }
 }
+
+export type AgentPatch = AgentInput & { proactivity?: Proactivity }
+
+const PREWARM_MIN_GAP_MS = 60_000
+const lastPrewarm = new Map<string, number>()
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const conn = await getConnection()
@@ -52,7 +60,7 @@ export const api = {
   // agents
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
   createAgent: (input: AgentInput) => req<Agent>('POST', '/api/agents', input),
-  updateAgent: (id: string, input: AgentInput) => req<Agent>('PATCH', `/api/agents/${id}`, input),
+  updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${id}`, input),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
   transcript: (id: string, before?: number, limit = 100) =>
@@ -65,6 +73,33 @@ export const api = {
   interrupt: (agentId: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution) =>
     req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution }),
+  /** Fire-and-forget; at most once per 60 s per agent; never throws. */
+  prewarm: (agentId: string): void => {
+    const now = Date.now()
+    if (now - (lastPrewarm.get(agentId) ?? 0) < PREWARM_MIN_GAP_MS) return
+    lastPrewarm.set(agentId, now)
+    void req('POST', `/api/agents/${agentId}/prewarm`).catch(() => {})
+  },
+  makeRule: (approvalId: string) => req<{ rule?: string }>('POST', `/api/approvals/${approvalId}/rule`),
+  // audit / usage / safety
+  audit: async (opts: { agentId?: string; limit?: number; before?: number | string } = {}) =>
+    list<AuditEvent>(await req('GET', `/api/audit${q(opts)}`), 'events'),
+  usage: async (days = 7): Promise<UsageResponse> => {
+    const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
+    return {
+      rows: u?.rows ?? [],
+      today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {} },
+      budget: { ...DEFAULT_BUDGET, ...(u?.budget ?? {}) },
+    }
+  },
+  stopAll: async (): Promise<void> => {
+    if (window.desktop.stopAll) await window.desktop.stopAll()
+    else await req('POST', '/api/stop-all')
+  },
+  resume: async (): Promise<void> => {
+    if (window.desktop.resume) await window.desktop.resume()
+    else await req('POST', '/api/resume')
+  },
   // tasks / routines / memories
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
   cancelTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/cancel`),

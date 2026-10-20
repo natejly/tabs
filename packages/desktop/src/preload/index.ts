@@ -7,5 +7,10 @@ const api: DesktopApi = {
   getLocalToolPermission: () => ipcRenderer.invoke('desktop:getLocalToolPermission'),
   setLocalToolPermission: (p) => ipcRenderer.invoke('desktop:setLocalToolPermission', p),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
+  stopAll: () => ipcRenderer.invoke('desktop:stopAll'),
+  resume: () => ipcRenderer.invoke('desktop:resume'),
+  onNavigate: (cb) => {
+    ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
+  },
 }
 contextBridge.exposeInMainWorld('desktop', api)

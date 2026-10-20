@@ -1,0 +1,40 @@
+const P = {
+  tasks: 'M5.5 4h8M5.5 8h8M5.5 12h8M2 4h.01M2 8h.01M2 12h.01',
+  routines: 'M13 8a5 5 0 1 1-1.5-3.5M13 2.5V5h-2.5',
+  library: 'M3 2.5h7.5a2 2 0 0 1 2 2V13.5H5a2 2 0 0 1-2-2zM3 11.5a2 2 0 0 1 2-2h7.5',
+  activity: 'M1.5 8h3l2-5 3 10 2-5h3',
+  usage: 'M3 13V8M8 13V3M13 13V6',
+  settings: 'M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM13 8l1.2-.8-1-1.7-1.4.4a4.5 4.5 0 0 0-1.2-.7L9.3 3.7h-2l-.3 1.5c-.4.2-.8.4-1.2.7l-1.4-.4-1 1.7L4.6 8l-1.2.8 1 1.7 1.4-.4c.4.3.8.5 1.2.7l.3 1.5h2l.3-1.5c.4-.2.8-.4 1.2-.7l1.4.4 1-1.7z',
+  search: 'M7 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM14 14l-3.5-3.5',
+  plus: 'M8 3v10M3 8h10',
+  chevron: 'M6 3.5 10.5 8 6 12.5',
+  panel: 'M2.5 3h11v10h-11zM10 3v10',
+  edit: 'M10.5 2.5l3 3L5 14H2v-3zM9 4l3 3',
+  newchat: 'M12.5 9v3.5a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1H7M11.5 2l2.5 2.5L9 9.5H6.5V7z',
+  send: 'M8 13V3M3.5 7.5 8 3l4.5 4.5',
+  stop: 'M4.5 4.5h7v7h-7z',
+  attach: 'M13 7.5 8 12.5a3 3 0 0 1-4.2-4.2l5.2-5.2a2 2 0 0 1 2.8 2.8L6.7 11.2a1 1 0 0 1-1.4-1.4L10 5',
+  check: 'M3 8.5 6.5 12 13 4.5',
+  x: 'M4 4l8 8M12 4l-8 8',
+  ban: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM3.8 3.8l8.4 8.4',
+  copy: 'M5.5 5.5h7v8h-7zM3.5 10.5v-8h7',
+  terminal: 'M2.5 3.5h11v9h-11zM5 6.5 7 8.5 5 10.5M8.5 10.5H11',
+  file: 'M4 2h5l3 3v9H4zM9 2v3h3',
+  globe: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12',
+  brain: 'M8 13.5V3M5.5 3.5A2.5 2.5 0 0 0 3 6c0 .8.4 1.5 1 2-.6.5-1 1.2-1 2a2.5 2.5 0 0 0 2.5 2.5M10.5 3.5A2.5 2.5 0 0 1 13 6c0 .8-.4 1.5-1 2 .6.5 1 1.2 1 2a2.5 2.5 0 0 1-2.5 2.5',
+  tool: 'M10 3.5a3 3 0 0 0-3.5 4L2.5 11.5l2 2 4-4a3 3 0 0 0 4-3.5L11 8 9 6z',
+  sparkle: 'M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z',
+  stopall: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM6 6h4v4H6z',
+} as const
+export type IconName = keyof typeof P
+
+export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" style={{ flex: 'none' }}
+    >
+      <path d={P[name]} />
+    </svg>
+  )
+}
