@@ -4,7 +4,7 @@ import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
 import { Bridge } from './bridge.js'
 import { createDockerBox, type Box } from './box.js'
-import type { ClaudeClient } from './claude.js'
+import { withGuards, type ClaudeClient } from './claude.js'
 import { loadConfig, type Config } from './config.js'
 import { Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
@@ -12,6 +12,7 @@ import { Loop } from './loop.js'
 import { Scheduler } from './scheduler.js'
 import { SettingsStore } from './settings.js'
 import { Tasks } from './tasks.js'
+import { Usage } from './usage.js'
 import { Messages, Transcript } from './transcript.js'
 
 /** Everything wired together. Modules take the parts they need from here. */
@@ -19,6 +20,7 @@ export interface Ctx {
   cfg: Config
   db: DB
   audit: Audit
+  usage: Usage
   hub: Hub
   tx: Transcript
   msgs: Messages
@@ -40,15 +42,25 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box }):
   const db = openDb(cfg.dataRoot)
   const hub = new Hub()
   const tx = new Transcript(db, hub)
+  const audit = new Audit(db, cfg.dataRoot)
+  const settings = new SettingsStore(db)
+  const usage = new Usage(db, () => settings.get())
   const ctx = {
-    cfg, db, hub, tx,
-    audit: new Audit(db, cfg.dataRoot),
+    cfg, db, hub, tx, audit, usage, settings,
     msgs: new Messages(db),
     agents: new Agents(db, hub, tx),
-    settings: new SettingsStore(db),
-    claude: o.claude,
+    // H1/H7: every model call is budget- and kill-switch-checked here.
+    claude: withGuards(o.claude, {
+      usage,
+      settings: () => settings.get(),
+      audit: (k, a, d) => audit.log(k, a, d),
+      // Pause routines of the Bot (or all Bots when the total cap is hit). Heartbeats read usage.isPaused().
+      onBudgetRefusal: (scope, agentId) => {
+        for (const r of ctx.scheduler.list(scope === 'total' ? undefined : agentId)) if (!r.paused) ctx.scheduler.update(r.id, { paused: true })
+      },
+    }),
     box: o.box ?? createDockerBox(cfg.boxImage),
-    bridge: new Bridge(db, hub),
+    bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
     memories: new Coll<Memory>(db, 'memories'),
     docs: new Coll<LibraryDocument>(db, 'documents'),
   } as Ctx

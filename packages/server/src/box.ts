@@ -24,19 +24,21 @@ export interface Box {
 
 export const boxName = (agentId: string): string => `grokbot-box-${agentId}`
 
-interface RunOpts {
+export interface RunOpts {
   input?: string
   signal?: AbortSignal
   killAfterMs?: number
   onChunk?: (s: string) => void
 }
-interface RunResult {
+export interface RunResult {
   stdout: string
   stderr: string
   /** stdout+stderr interleaved in arrival order, capped. */
   combined: string
   code: number | null
 }
+
+export type DockerFn = (args: string[], o?: RunOpts) => Promise<RunResult>
 
 function docker(args: string[], o: RunOpts = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
@@ -66,12 +68,44 @@ function docker(args: string[], o: RunOpts = {}): Promise<RunResult> {
   })
 }
 
-export function createDockerBox(image: string): Box {
+/** H9: container hardening flags. No host mounts (only the named volume) and no env passthrough (no -e). */
+export const HARDENING_FLAGS = [
+  '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'grokbot.clone=1',
+]
+export const BOX_IDLE_MS = 15 * 60_000
+
+export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn } = {}): Box {
+  const run: DockerFn = o.docker ?? docker
+  const idleMs = o.idleMs ?? BOX_IDLE_MS
   const ensuring = new Map<string, Promise<void>>()
+  const idle = new Map<string, NodeJS.Timeout>()
+  const inflight = new Map<string, number>()
+
+  /** H9: (re)arm the idle stop. A box with a running tool call is never stopped. */
+  function touch(agentId: string): void {
+    clearTimeout(idle.get(agentId))
+    const t = setTimeout(() => {
+      if (inflight.get(agentId)) return touch(agentId)
+      idle.delete(agentId)
+      void run(['stop', boxName(agentId)]).catch(() => {})
+    }, idleMs)
+    t.unref()
+    idle.set(agentId, t)
+  }
+  async function busy<T>(agentId: string, fn: () => Promise<T>): Promise<T> {
+    inflight.set(agentId, (inflight.get(agentId) ?? 0) + 1)
+    touch(agentId)
+    try {
+      return await fn()
+    } finally {
+      inflight.set(agentId, (inflight.get(agentId) ?? 1) - 1)
+      touch(agentId)
+    }
+  }
 
   async function state(agentId: string): Promise<BoxState> {
     try {
-      const r = await docker(['inspect', '-f', '{{.State.Running}}', boxName(agentId)])
+      const r = await run(['inspect', '-f', '{{.State.Running}}', boxName(agentId)])
       if (r.code === 0) return r.stdout.trim() === 'true' ? 'running' : 'stopped'
       return /no such (object|container)/i.test(r.stderr) ? 'absent' : 'unavailable'
     } catch {
@@ -86,8 +120,8 @@ export function createDockerBox(image: string): Box {
     if (s === 'unavailable') throw new Error('Docker is not available (is Docker running?). The box cannot start.')
     const r =
       s === 'stopped'
-        ? await docker(['start', name])
-        : await docker(['run', '-d', '--name', name, '-v', `${name}:/home/box`, '-w', '/home/box', '--memory', '2g', '--cpus', '2', image, 'sleep', 'infinity'])
+        ? await run(['start', name])
+        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, '-w', '/home/box', '--memory', '2g', '--cpus', '2', ...HARDENING_FLAGS, image, 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 
@@ -101,11 +135,13 @@ export function createDockerBox(image: string): Box {
     return p
   }
 
-  async function exec(agentId: string, command: string, o: BoxExecOpts = {}): Promise<BoxExecResult> {
+  const exec = (agentId: string, command: string, o: BoxExecOpts = {}): Promise<BoxExecResult> => busy(agentId, () => exec1(agentId, command, o))
+
+  async function exec1(agentId: string, command: string, o: BoxExecOpts): Promise<BoxExecResult> {
     await ensure(agentId)
     const sec = Math.max(1, Math.min(o.timeoutSec ?? 120, 3600))
     // `timeout` inside the container kills the command itself; the host-side kill is only a backstop.
-    const r = await docker(['exec', boxName(agentId), 'timeout', '-k', '5', String(sec), 'bash', '-lc', command], {
+    const r = await run(['exec', boxName(agentId), 'timeout', '-k', '5', String(sec), 'bash', '-lc', command], {
       signal: o.signal,
       killAfterMs: (sec + 15) * 1000,
       onChunk: o.onChunk,
@@ -114,12 +150,13 @@ export function createDockerBox(image: string): Box {
     return { output: r.combined, exitCode: r.code }
   }
 
-  async function mustRun(agentId: string, args: string[], input?: string): Promise<string> {
-    await ensure(agentId)
-    const r = await docker(['exec', '-i', boxName(agentId), ...args], { input })
-    if (r.code !== 0) throw new Error(r.stderr.trim() || `exit code ${r.code}`)
-    return r.stdout
-  }
+  const mustRun = (agentId: string, args: string[], input?: string): Promise<string> =>
+    busy(agentId, async () => {
+      await ensure(agentId)
+      const r = await run(['exec', '-i', boxName(agentId), ...args], { input })
+      if (r.code !== 0) throw new Error(r.stderr.trim() || `exit code ${r.code}`)
+      return r.stdout
+    })
 
   return {
     state,
@@ -131,8 +168,10 @@ export function createDockerBox(image: string): Box {
     list: (a, p) => mustRun(a, ['ls', '-la', '--', p]),
     async reset(agentId) {
       const name = boxName(agentId)
-      await docker(['rm', '-f', name]).catch((e) => console.warn('[box] rm failed:', errMsg(e)))
-      await docker(['volume', 'rm', '-f', name]).catch(() => {})
+      clearTimeout(idle.get(agentId))
+      idle.delete(agentId)
+      await run(['rm', '-f', name]).catch((e) => console.warn('[box] rm failed:', errMsg(e)))
+      await run(['volume', 'rm', '-f', name]).catch(() => {})
     },
   }
 }

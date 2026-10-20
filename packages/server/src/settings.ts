@@ -15,6 +15,7 @@ const patchSchema = z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
+    budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
   })
   .partial()
   .strict()
@@ -30,6 +31,7 @@ export class SettingsStore {
       ...s,
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes },
+      budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
     }
   }
 
@@ -44,9 +46,15 @@ export class SettingsStore {
       ...p,
       autoReview: { ...cur.autoReview, ...p.autoReview },
       approvalModes: { ...cur.approvalModes, ...p.approvalModes },
+      budget: { ...cur.budget, ...p.budget },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return next
+  }
+
+  /** H7 kill switch flag; deliberately not settable through put(). */
+  setHalted(halted: boolean): void {
+    kvSet(this.db, 'settings', JSON.stringify({ ...this.get(), halted }))
   }
 
   /** Per-Bot override, then global setting. */

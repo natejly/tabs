@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
-import type { Effort } from '@grokbot/protocol'
+import type { Effort, Initiator, Settings } from '@grokbot/protocol'
+import { tokensOf, type Tokens, type Usage } from './usage.js'
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage
 export type Msg = Anthropic.Beta.Messages.BetaMessageParam
@@ -14,6 +15,9 @@ export interface TurnRequest {
   tools: ToolParam[]
   effort: Effort
   signal?: AbortSignal
+  /** For usage + budget accounting (H1). Omitted = unattributed. */
+  agentId?: string
+  source?: Initiator | 'prewarm'
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -25,6 +29,9 @@ export interface ReviewRequest {
   system: string
   user: string
   schema: Record<string, unknown>
+  agentId?: string
+  /** Set by the budget wrapper; the real client reports the call's token usage through it. */
+  onUsage?: (t: Tokens) => void
 }
 
 /** Everything the server needs from Claude. Tests inject a fake. */
@@ -32,6 +39,8 @@ export interface ClaudeClient {
   stream(req: TurnRequest, h: StreamHandlers): Promise<BetaMessage>
   /** One-shot structured output; returns the parsed JSON. */
   review(req: ReviewRequest): Promise<unknown>
+  /** P8: cache pre-warm, one request with max_tokens 0 over the Bot's real prefix. Optional so fakes can omit it. */
+  prewarm?(req: TurnRequest): Promise<BetaMessage>
 }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
@@ -42,7 +51,7 @@ export const NO_KEY_MESSAGE = 'No Claude API key: set ANTHROPIC_API_KEY or CLAUD
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {
     const fail = () => Promise.reject(new Error(NO_KEY_MESSAGE))
-    return { stream: fail, review: fail }
+    return { stream: fail, review: fail, prewarm: fail }
   }
   const client = new Anthropic({ apiKey, maxRetries: 3 })
   // Optional betas: if the API rejects one with a 400 we log once and stop sending it.
@@ -106,12 +115,76 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       messages: [{ role: 'user', content: req.user }],
       output_config: { effort: 'low', format: { type: 'json_schema', schema: req.schema } },
     })
+    req.onUsage?.(tokensOf(r as unknown as BetaMessage))
     const text = r.content.find((b) => b.type === 'text')
     if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
     return JSON.parse(text.text)
   }
 
-  return { stream, review }
+  /** Same model/thinking/effort/tools as real traffic, explicit cache breakpoint on the last system block (not top-level). */
+  async function prewarm(req: TurnRequest): Promise<BetaMessage> {
+    const system = req.system.map((b, i) => (i === req.system.length - 1 ? { ...b, cache_control: { type: 'ephemeral' as const } } : b))
+    const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(compactOn ? [COMPACT_BETA] : [])]
+    return client.beta.messages.create(
+      {
+        model: req.model,
+        max_tokens: 0,
+        thinking: { type: 'adaptive', display: 'summarized' },
+        output_config: { effort: req.effort },
+        system,
+        messages: req.messages,
+        tools: req.tools,
+        ...(betas.length ? { betas } : {}),
+      },
+      { signal: req.signal },
+    )
+  }
+
+  return { stream, review, prewarm }
+}
+
+export interface Guards {
+  usage: Usage
+  settings(): Settings
+  /** A call was refused for budget: pause that Bot's routines/heartbeat. */
+  onBudgetRefusal(scope: 'total' | 'bot', agentId: string | undefined, message: string): void
+  audit(kind: string, agentId: string | undefined, data: Record<string, unknown>): void
+}
+
+/** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
+export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
+  const before = (agentId: string | undefined, source: string): void => {
+    if (g.settings().halted) throw new Error('Grok Bot is stopped. Resume in Settings.')
+    const over = g.usage.check(agentId)
+    if (!over) return
+    g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope })
+    g.usage.pause(over.scope === 'total' ? '' : agentId!)
+    g.onBudgetRefusal(over.scope, agentId, over.message)
+    throw new Error(over.message)
+  }
+  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage) =>
+    g.usage.record({ agentId, source, model, tokens: tokensOf(m) })
+  return {
+    async stream(req, h) {
+      const source = req.source ?? 'user'
+      before(req.agentId, source)
+      const m = await inner.stream(req, h)
+      record(req.agentId, source, req.model, m)
+      return m
+    },
+    async review(req) {
+      before(req.agentId, 'reviewer')
+      return inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source: 'reviewer', model: req.model, tokens }) })
+    },
+    ...(inner.prewarm && {
+      async prewarm(req: TurnRequest) {
+        before(req.agentId, 'prewarm')
+        const m = await inner.prewarm!(req)
+        record(req.agentId, 'prewarm', req.model, m)
+        return m
+      },
+    }),
+  }
 }
 
 /** Human-readable message for the transcript `error` entry. */

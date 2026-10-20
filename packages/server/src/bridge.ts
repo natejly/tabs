@@ -8,8 +8,20 @@ import type { Hub } from './events.js'
 import { uid } from './util.js'
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
-const CONNECTED_WINDOW_MS = 45_000
+const ONLINE_WINDOW_MS = 30_000 // H8: online = watch stream open or polled within this window
+const PICKUP_MS = 30_000 // H8: a request the daemon has not picked up by then fails
+const CRED_TTL_MS = 12 * 3600_000 // H11
 const REDELIVER_MS = 30_000
+export const OFFLINE_MESSAGE = 'Your computer is offline or not responding'
+
+export interface BridgeOpts {
+  /** H7: refuse requests while the kill switch is on. */
+  halted?: () => boolean
+  audit?: (kind: string, agentId: string | undefined, data: Record<string, unknown>) => void
+  /** Overridable for tests. */
+  pickupMs?: number
+  onlineMs?: number
+}
 
 interface Pending {
   id: string
@@ -30,7 +42,7 @@ export class Bridge {
   private waiting = new Map<string, (f: ResponseFrame) => void>() // requestId -> handler
   private watchers = new Map<string, Set<(e: UcWatchEvent) => void>>()
 
-  constructor(private db: DB, private hub: Hub) {
+  constructor(private db: DB, private hub: Hub, private opts: BridgeOpts = {}) {
     this.machines = new Coll<Machine>(db, 'machines', 'machineId')
   }
 
@@ -43,11 +55,12 @@ export class Bridge {
          ON CONFLICT(machine_id) DO UPDATE SET hash=excluded.hash, label=excluded.label, created_at=excluded.created_at`,
       )
       .run(machineId, sha(credential), label, Date.now())
+    this.opts.audit?.('credential_mint', undefined, { machineId, label }) // never the credential itself
     return credential
   }
   verify(credential: string, machineId: string): boolean {
-    const r = this.db.prepare('SELECT hash FROM credentials WHERE machine_id=?').get(machineId) as { hash: string } | undefined
-    if (!r) return false
+    const r = this.db.prepare('SELECT hash, created_at FROM credentials WHERE machine_id=?').get(machineId) as { hash: string; created_at: number } | undefined
+    if (!r || Date.now() - r.created_at > CRED_TTL_MS) return false
     const a = Buffer.from(r.hash), b = Buffer.from(sha(credential))
     return a.length === b.length && crypto.timingSafeEqual(a, b)
   }
@@ -60,15 +73,20 @@ export class Bridge {
       lastSeen: Date.now(), localToolPermission: h.localToolPermission,
     }
     this.machines.put(m)
-    this.hub.publish('machine', m)
-    return m
+    const out = { ...m, online: true }
+    this.hub.publish('machine', out)
+    return out
   }
   touch(machineId: string): void {
     const m = this.machines.get(machineId)
     if (m) this.machines.put({ ...m, lastSeen: Date.now() })
   }
   private isConnected(m: Machine): boolean {
-    return (this.watchers.get(m.machineId)?.size ?? 0) > 0 || Date.now() - m.lastSeen < CONNECTED_WINDOW_MS
+    return (this.watchers.get(m.machineId)?.size ?? 0) > 0 || Date.now() - m.lastSeen < (this.opts.onlineMs ?? ONLINE_WINDOW_MS)
+  }
+  /** Machines with `online` computed (H8). */
+  listMachines(): Machine[] {
+    return this.machines.list().map((m) => ({ ...m, online: this.isConnected(m) }))
   }
   /** Most recently seen machine that is currently connected. */
   connectedMachine(): Machine | undefined {
@@ -113,12 +131,18 @@ export class Bridge {
     frame: RequestFrame,
     o: { onFrame?: (f: ResponseFrame) => void; signal?: AbortSignal; timeoutMs: number },
   ): Promise<ResponseFrame> {
+    if (this.opts.halted?.()) return Promise.reject(new Error('Grok Bot is stopped. Resume in Settings.'))
     const machine = this.connectedMachine()
-    if (!machine) return Promise.reject(new Error('No computer is connected. Open the desktop app.'))
+    if (!machine)
+      return Promise.reject(new Error(this.machines.list().length ? OFFLINE_MESSAGE : 'No computer is connected. Open the desktop app.'))
     const rid = 'requestId' in frame ? frame.requestId : uid()
+    const audit = (kind: string, extra: Record<string, unknown> = {}) =>
+      this.opts.audit?.(kind, undefined, { machineId: machine.machineId, requestId: rid, type: frame.type, ...extra })
+    audit('bridge_request', frame.type === 'upload' ? { path: frame.path } : { ...frame, contentBase64: undefined })
     return new Promise((resolve, reject) => {
       const done = (fn: () => void) => {
         clearTimeout(timer)
+        clearTimeout(pickupTimer)
         this.waiting.delete(rid)
         o.signal?.removeEventListener('abort', onAbort)
         fn()
@@ -130,8 +154,18 @@ export class Bridge {
       }
       const timer = setTimeout(() => {
         cancel()
-        done(() => reject(new Error(`Timed out waiting for the computer after ${Math.round(o.timeoutMs / 1000)}s`)))
+        audit('bridge_expired', { reason: 'timeout', timeoutMs: o.timeoutMs })
+        done(() => reject(new Error(OFFLINE_MESSAGE)))
       }, o.timeoutMs)
+      // H8: the daemon never picked it up -> drop it from the queue and fail fast.
+      const pickupTimer = setTimeout(() => {
+        const q = this.queues.get(machine.machineId) ?? []
+        const p = q.find((x) => x.frame === frame)
+        if (!p || p.deliveredAt) return
+        this.queues.set(machine.machineId, q.filter((x) => x !== p))
+        audit('bridge_expired', { reason: 'not picked up' })
+        done(() => reject(new Error(OFFLINE_MESSAGE)))
+      }, this.opts.pickupMs ?? PICKUP_MS)
       this.waiting.set(rid, (f) => {
         o.onFrame?.(f)
         if (isTerminal(f)) done(() => resolve(f))
@@ -152,13 +186,16 @@ export class Bridge {
 }
 
 /** Routes under /uc, authenticated with the machine credential (not the owner token). */
-export function bridgeRoutes(bridge: Bridge): Hono<{ Variables: { machineId: string } }> {
+export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record<string, unknown>) => void): Hono<{ Variables: { machineId: string } }> {
   const app = new Hono<{ Variables: { machineId: string } }>()
 
   app.use('*', async (c, next) => {
     const machineId = c.req.header('x-machine-id')
     const cred = c.req.header('authorization')?.replace(/^Bearer /, '')
-    if (!machineId || !cred || !bridge.verify(cred, machineId)) return c.json({ error: 'unauthorized' }, 401)
+    if (!machineId || !cred || !bridge.verify(cred, machineId)) {
+      audit?.('auth_failure', { scope: 'machine', machineId: machineId?.slice(0, 200), path: new URL(c.req.url).pathname }) // H6: never the credential
+      return c.json({ error: 'unauthorized' }, 401)
+    }
     c.set('machineId', machineId)
     await next()
   })
