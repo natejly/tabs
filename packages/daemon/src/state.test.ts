@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { claimDaemonState, exitReason, readDaemonState } from './state.js'
+import { claimDaemonState, exitReason, readDaemonState, readPrivateText, writePrivateText } from './state.js'
 
 const base = { ownPid: 10, supervised: true, startedAt: 0, inflight: 0, now: 1_000_000 }
 const sup = (at: number) => ({ pid: 1, at })
@@ -29,4 +29,13 @@ test('claimDaemonState bumps generation and writes 0600', () => {
   assert.equal(claimDaemonState(root, 6).generation, 2)
   assert.equal(readDaemonState(root)?.pid, 6)
   assert.equal(statSync(join(root, 'local-exec-daemon.json')).mode & 0o777, 0o600)
+})
+
+test('machine-id: raw write at 0600, and legacy JSON-quoted file reads back unquoted', () => {
+  const f = join(mkdtempSync(join(tmpdir(), 'gb-mid-')), 'machine-id')
+  writePrivateText(f, 'abc-123')
+  assert.equal(readFileSync(f, 'utf8'), 'abc-123')
+  assert.equal(statSync(f).mode & 0o777, 0o600)
+  writeFileSync(f, '"abc-123"')
+  assert.equal(readPrivateText(f), 'abc-123')
 })
