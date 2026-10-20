@@ -3,14 +3,28 @@ import type { BetaMessage, Block, Msg, StreamHandlers } from './claude.js'
 import { describeApiError } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
+import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat.js'
+import { wrapRoutinePayload } from './payload.js'
 import { contextLine, systemBlocks } from './prompt.js'
 import { toolParams, toolSet } from './tools/index.js'
+import { coreMemories } from './tools/memory.js'
 import type { Target, ToolDef } from './tools/types.js'
-import { HttpError, cap, errMsg } from './util.js'
+import { HttpError, cap, errMsg, uid } from './util.js'
 
 const MAX_ROUNDS = 40
+const MAX_CHILD_ROUNDS = 15 // H2: subagents
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 const ENTRY_OUTPUT_MAX = 20_000
+
+// P1: inbound turn priority; a higher one preempts a running lower one.
+const PRIORITY: Record<Initiator, number> = { user: 3, task: 2, routine: 1, heartbeat: 0 }
+const BATCH_MS = 1500 // P2
+// P4 wake limits
+const WAKE_GAP_MS = 30_000
+const FLOOD_MAX = 5
+const FLOOD_WINDOW_MS = 60_000
+const FLOOD_PAUSE_MS = 300_000
+const PREWARM_MS = 240_000 // P8
 
 type ToolUse = Extract<Block, { type: 'tool_use' }>
 type ToolResult = { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
@@ -21,12 +35,36 @@ interface Queued {
   text: string
   images?: ImageInput[]
   initiator: Initiator
+  at: number
+  /** Proactive "why you're seeing this" for non-user turns. */
+  why?: string
+  /** Deliver `text` to the model wrapped as untrusted data under this name (H10). */
+  wrapAs?: string
 }
 class Run {
   abort = new AbortController()
-  queue: Queued[] = []
+  queue: Queued[] = [] // priority, then arrival
   done: Promise<void> = Promise.resolve()
+  /** Source of the turn executing right now (undefined between turns / before start). */
+  current?: Initiator
+  lastUserAt = 0
+  resume?: { source: Initiator }
 }
+
+/** H2/H3 per-run counters. */
+class Guard {
+  last = ''
+  streak = 0
+  perTool = new Map<string, number>()
+  denied = 0
+  consecutiveDenied = 0
+}
+const canon = (v: unknown): string =>
+  v && typeof v === 'object'
+    ? Array.isArray(v)
+      ? `[${v.map(canon).join(',')}]`
+      : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(',')}}`
+    : JSON.stringify(v) ?? 'null'
 
 export interface ConversationOpts {
   t: Target
@@ -34,21 +72,28 @@ export interface ConversationOpts {
   /** Subagent child: reduced toolset, no subagents. */
   child?: boolean
   effort?: Effort
-  /** No assistant_text/thinking entries and no agent status changes (subagents). */
+  /** No assistant_text/thinking entries and no agent status changes (subagents, heartbeats). */
   quiet?: boolean
+  /** Who started this run (usage attribution, H3 unattended rule, approvals). Default user. */
+  source?: Initiator
+  /** Why-you're-seeing-this for proactive output. */
+  why?: string
+  /** Restrict to these client tools (heartbeat). */
+  tools?: string[]
 }
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
 class BlockStreams implements StreamHandlers {
   private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout }[] = []
-  constructor(private ctx: Ctx, private t: Target, private quiet: boolean) {}
+  /** `pro` set = proactive turn: text is held back until final, NO_REPLY dropped, entries marked (P5). */
+  constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }) {}
 
   start(kind: 'text' | 'thinking'): void {
     this.blocks.push({ kind, buf: '', last: 0 })
   }
   delta(kind: 'text' | 'thinking', text: string): void {
     const b = this.blocks.at(-1)
-    if (this.quiet || !b || b.kind !== kind) return
+    if (this.quiet || !b || b.kind !== kind || (this.pro && kind === 'text')) return
     b.buf += text
     if (!b.entryId) {
       if (b.buf.trim()) {
@@ -71,6 +116,10 @@ class BlockStreams implements StreamHandlers {
       const b = (this.blocks[i] ??= { kind: fb.type as 'text' | 'thinking', buf: '', last: 0 })
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
       if (this.quiet) return
+      if (this.pro && b.kind === 'text' && b.buf.trim() === 'NO_REPLY') {
+        this.ctx.audit.log('no_reply', this.t.tAgentId, { source: this.pro.source, why: this.pro.why })
+        return
+      }
       if (b.entryId) this.flush(b, false)
       else if (b.buf.trim()) b.entryId = this.ctx.tx.add(this.t.tAgentId, this.t.tSessionId, this.body(b, false), this.t.author).entryId
     })
@@ -82,37 +131,118 @@ class BlockStreams implements StreamHandlers {
     if (b.entryId) this.ctx.tx.update(b.entryId, this.body(b, streaming))
   }
   private body(b: (typeof this.blocks)[number], streaming: boolean) {
-    return b.kind === 'text'
-      ? ({ kind: 'assistant_text', text: b.buf, streaming } as const)
-      : ({ kind: 'thinking', summary: b.buf, streaming } as const)
+    if (b.kind === 'thinking') return { kind: 'thinking', summary: b.buf, streaming } as const
+    const extras = this.pro ? proactiveExtras(this.ctx, this.t.agent, this.pro.source, this.pro.why) : {}
+    if ('held' in extras) this.ctx.audit.log('proactive_held', this.t.tAgentId, { source: this.pro?.source })
+    return { kind: 'assistant_text', text: b.buf, streaming, ...extras } as const
   }
 }
 
 export class Loop {
   private runs = new Map<string, Run>()
+  private starts = new Map<string, number[]>() // P4: recent non-user run starts
+  private lastWake = new Map<string, number>()
+  private floodUntil = new Map<string, number>()
+  private warmed = new Map<string, number>()
+  /** P2 window in ms (tests shrink it). */
+  batchMs = BATCH_MS
   constructor(private ctx: Ctx) {}
 
+  hasActiveRun = (agentId: string): boolean => this.runs.has(agentId)
+
   /** Start a turn, or queue the message behind the active run. Idempotent per messageId. */
-  async sendPrompt(req: SendPromptRequest & { initiator?: Initiator }): Promise<SendPromptResponse> {
+  async sendPrompt(req: SendPromptRequest & { initiator?: Initiator; why?: string; wrapAs?: string }): Promise<SendPromptResponse> {
     const { ctx } = this
     const agent = ctx.agents.get(req.agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
+    const initiator = req.initiator ?? 'user'
+
+    // P1: an owner message preempts a running lower-priority turn (routine/heartbeat/task); its queued followers survive.
+    let carry: Queued[] = []
+    const cur = this.runs.get(agent.id)
+    if (initiator === 'user' && cur?.current && PRIORITY[cur.current] < PRIORITY.user && !cur.abort.signal.aborted) {
+      carry = cur.queue.splice(0)
+      ctx.audit.log('preempted', agent.id, { running: cur.current })
+      cur.abort.abort()
+    }
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session.
     for (let r = this.runs.get(agent.id); r?.abort.signal.aborted; r = this.runs.get(agent.id)) await r.done
 
-    const q: Queued = { messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, initiator: req.initiator ?? 'user' }
-    ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), initiator: q.initiator }, undefined, q.messageId)
-    const active = this.runs.get(agent.id)
-    if (active) {
-      active.queue.push(q)
-      return { dispatched: true, mode: 'queued' }
+    if (!this.allowWake(agent.id, initiator)) return { dispatched: true, mode: 'queued' }
+    const q: Queued = {
+      messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, initiator, at: Date.now(),
+      ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}),
     }
-    const run = new Run()
-    run.queue.push(q)
+    if (initiator !== 'heartbeat')
+      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), initiator }, undefined, q.messageId)
+    const active = this.runs.get(agent.id)
+    const run = active ?? new Run()
+    for (const c of [q, ...carry]) this.enqueue(agent.id, run, c)
+    if (active) return { dispatched: true, mode: 'queued' }
     this.runs.set(agent.id, run)
     run.done = this.drain(agent.id, run)
     return { dispatched: true, mode: 'started' }
+  }
+
+  /** P3: a heartbeat wake. Skipped (not queued) when the Bot has any active run. */
+  async heartbeat(agentId: string): Promise<boolean> {
+    const agent = this.ctx.agents.get(agentId)
+    if (!agent || agent.kind !== 'bot' || this.runs.has(agentId)) return false
+    const mins = agent.proactivity?.heartbeat.everyMinutes ?? 120
+    const why = `Heartbeat check (every ${mins % 60 === 0 ? `${mins / 60} h` : `${mins} min`})`
+    const r = await this.sendPrompt({ agentId, messageId: uid(), text: '', initiator: 'heartbeat', why })
+    return r.mode === 'started'
+  }
+
+  /** P4: may this non-user source start a new run now? Records the start. Queued behind an active run is not a new wake. */
+  private allowWake(agentId: string, source: Initiator): boolean {
+    if (source === 'user' || this.runs.has(agentId)) return true
+    const now = Date.now()
+    const recent = (this.starts.get(agentId) ?? []).filter((t) => now - t < FLOOD_WINDOW_MS)
+    // Subagent/shell results (task) are never dropped: the work is done and the result must reach the Bot.
+    const why = source === 'task' ? undefined : now < (this.floodUntil.get(agentId) ?? 0) ? 'flood' : now - (this.lastWake.get(agentId) ?? 0) < WAKE_GAP_MS ? 'gap' : undefined
+    if (why) {
+      this.ctx.audit.log('wake_dropped', agentId, { source, why })
+      return false
+    }
+    recent.push(now)
+    this.starts.set(agentId, recent)
+    if (source !== 'task') this.lastWake.set(agentId, now)
+    if (recent.length > FLOOD_MAX && now >= (this.floodUntil.get(agentId) ?? 0)) {
+      this.floodUntil.set(agentId, now + FLOOD_PAUSE_MS)
+      this.ctx.audit.log('wake_flood', agentId, { starts: recent.length, pausedMs: FLOOD_PAUSE_MS })
+    }
+    return true
+  }
+
+  /** Insert by priority, then arrival; persist (P6). */
+  private enqueue(agentId: string, run: Run, q: Queued): void {
+    let i = run.queue.length
+    while (i > 0 && PRIORITY[run.queue[i - 1].initiator] < PRIORITY[q.initiator]) i--
+    run.queue.splice(i, 0, q)
+    if (q.initiator === 'user') run.lastUserAt = q.at
+    this.save(agentId, run)
+  }
+  private save(agentId: string, run: Run): void {
+    // Heartbeats are cheap to skip and are never replayed after a restart.
+    kvSet(this.ctx.db, `queue:${agentId}`, JSON.stringify(run.queue.filter((q) => q.initiator !== 'heartbeat')))
+  }
+
+  /** Next message to run; consecutive owner messages less than the batch window apart merge into one (P2). */
+  private next(agentId: string, run: Run): Queued | undefined {
+    let m = run.queue.shift()
+    if (m?.initiator === 'user') {
+      let prev = m
+      while (run.queue[0]?.initiator === 'user' && run.queue[0].at - prev.at < this.batchMs) {
+        const n = run.queue.shift() as Queued
+        const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
+        m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined }
+        prev = n
+      }
+    }
+    this.save(agentId, run)
+    return m
   }
 
   /** Abort the stream and running tools, drop queued messages. */
@@ -120,8 +250,14 @@ export class Loop {
     const run = this.runs.get(agentId)
     if (!run) return false
     run.queue.length = 0
+    this.save(agentId, run)
     run.abort.abort()
     return true
+  }
+
+  /** H7 kill switch: stop every run. */
+  interruptAll(): number {
+    return [...this.runs.keys()].filter((id) => this.interrupt(id)).length
   }
 
   /** Resolves when the agent has no active run (tests). */
@@ -129,17 +265,86 @@ export class Loop {
     while (this.runs.has(agentId)) await this.runs.get(agentId)?.done
   }
 
-  private async drain(agentId: string, run: Run): Promise<void> {
+  /** P8: warm the prompt cache with the Bot's real prefix (tools + system). Debounced to once per 4 min; pointless while a run keeps it warm. */
+  async prewarm(agentId: string): Promise<{ warmed: boolean }> {
+    const { ctx } = this
+    const agent = ctx.agents.get(agentId)
+    if (!agent) throw new HttpError(404, 'No such agent')
+    const now = Date.now()
+    if (agent.kind !== 'bot' || !ctx.claude.prewarm || this.runs.has(agentId) || now - (this.warmed.get(agentId) ?? 0) < PREWARM_MS) return { warmed: false }
+    this.warmed.set(agentId, now)
+    const settings = ctx.settings.get()
     try {
-      for (let m = run.queue.shift(); m; m = run.abort.signal.aborted ? undefined : run.queue.shift()) {
-        const agent = this.ctx.agents.get(agentId)
+      await ctx.claude.prewarm({
+        model: agent.model || settings.model,
+        system: systemBlocks(agent, coreMemories(ctx.memories.list(agent.id))),
+        messages: [{ role: 'user', content: 'warmup' }],
+        tools: toolParams(toolSet()),
+        effort: settings.effort,
+        agentId,
+      })
+      return { warmed: true }
+    } catch (e) {
+      ctx.audit.log('prewarm_failed', agentId, { error: errMsg(e) })
+      return { warmed: false }
+    }
+  }
+
+  /**
+   * P6: after a restart, resume Bots whose turn was in flight (history ends with an unanswered user message or dangling tool_use)
+   * and restore queued messages. Completed tools are never re-run; their recorded results are reused.
+   */
+  resume(): void {
+    const { ctx } = this
+    for (const agent of ctx.agents.list()) {
+      if (this.runs.has(agent.id)) continue
+      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat')
+      const f = JSON.parse(kvGet(ctx.db, `inflight:${agent.id}`) || 'null') as { session: string; source: Initiator } | null
+      const last = agent.kind === 'bot' && f?.session === agent.currentSessionId ? ctx.msgs.last(agent.currentSessionId) : undefined
+      const unanswered = !!last && (last.role === 'user' || (Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use')))
+      if (!queue.length && !unanswered) continue
+      const run = new Run()
+      run.queue = queue
+      if (unanswered && f) run.resume = { source: f.source }
+      this.runs.set(agent.id, run)
+      ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: unanswered })
+      run.done = this.drain(agent.id, run)
+    }
+  }
+
+  private async drain(agentId: string, run: Run): Promise<void> {
+    const { ctx } = this
+    try {
+      if (run.resume) {
+        const agent = ctx.agents.get(agentId)
+        if (agent) {
+          run.current = run.resume.source
+          const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+          await this.safeTurn(t, undefined, run, run.resume.source)
+          run.current = undefined
+        }
+      }
+      // P2: let a burst of owner messages land before the turn starts.
+      while (run.queue[0]?.initiator === 'user' && !run.abort.signal.aborted && Date.now() - run.lastUserAt < this.batchMs) {
+        ctx.agents.setStatus(agentId, 'thinking')
+        await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - run.lastUserAt))))
+      }
+      for (let m = run.abort.signal.aborted ? undefined : this.next(agentId, run); m; m = run.abort.signal.aborted ? undefined : this.next(agentId, run)) {
+        const agent = ctx.agents.get(agentId)
         if (!agent) break
-        if (agent.kind === 'room') await this.roomTurn(agent, m, run)
-        else await this.safeTurn({ agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, m, run)
+        run.current = m.initiator
+        try {
+          if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, run.abort.signal, m.why ?? 'Heartbeat check')
+          else if (agent.kind === 'room') await this.roomTurn(agent, m, run)
+          else await this.safeTurn({ agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, m, run, m.initiator, m.why)
+        } finally {
+          run.current = undefined
+        }
       }
     } finally {
       if (this.runs.get(agentId) === run) this.runs.delete(agentId)
-      this.ctx.agents.setStatus(agentId, 'idle')
+      this.save(agentId, run)
+      ctx.agents.setStatus(agentId, 'idle')
     }
   }
 
@@ -161,30 +366,57 @@ export class Loop {
         return []
       })
       const text = `You are in the group chat "${room.name}". New messages since your last turn:\n\n${lines.join('\n')}\n\nReply to the group as ${member.name}. Keep it brief; other members take their turn after you.`
-      await this.safeTurn(t, { text, images: m.images }, run)
+      await this.safeTurn(t, { text, images: m.images }, run, m.initiator, m.why)
       ctx.agents.setStatus(member.id, 'idle')
     }
   }
 
-  private async safeTurn(t: Target, m: { text: string; images?: ImageInput[] }, run: Run): Promise<void> {
+  /** `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). */
+  private async safeTurn(t: Target, m: { text: string; images?: ImageInput[]; wrapAs?: string } | undefined, run: Run, source: Initiator, why?: string): Promise<void> {
     const { ctx } = this
+    const inflight = `inflight:${t.tAgentId}`
     try {
-      ctx.msgs.repair(t.mSessionId)
-      const content: Content = [
-        { type: 'text', text: contextLine(ctx.settings.get().timezone) },
-        ...(m.images ?? []).map((i) => ({
-          type: 'image' as const,
-          source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 },
-        })),
-        { type: 'text', text: m.text },
-      ]
-      ctx.msgs.append(t.mSessionId, { role: 'user', content })
-      await this.runConversation({ t, signal: run.abort.signal })
+      ctx.msgs.repair(t.mSessionId, (id) => this.recorded(id), m ? undefined : 'Interrupted by restart')
+      kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source }))
+      if (m) {
+        const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : m.text // H10
+        const content: Content = [
+          { type: 'text', text: contextLine(ctx.settings.get().timezone) },
+          ...(m.images ?? []).map((i) => ({
+            type: 'image' as const,
+            source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 },
+          })),
+          { type: 'text', text: body },
+        ]
+        ctx.msgs.append(t.mSessionId, { role: 'user', content })
+      } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return
+      await this.runConversation({ t, signal: run.abort.signal, source, why })
     } catch (e) {
       if (run.abort.signal.aborted) return
       const err = describeApiError(e)
       ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message: err.message, ...(err.code ? { code: err.code } : {}) }, t.author)
+    } finally {
+      kvSet(ctx.db, inflight, '')
     }
+  }
+
+  /** P6: what a tool that was in flight when the server died actually produced, per its transcript card. */
+  private recorded(toolUseId: string): { content: string; isError: boolean } | undefined {
+    const e = this.ctx.tx.toolCall(toolUseId)
+    const b = e?.body
+    if (!e || b?.kind !== 'tool_call') return undefined
+    if (b.status === 'done' || b.status === 'error' || b.status === 'denied') return { content: b.output ?? '', isError: b.status !== 'done' }
+    this.ctx.tx.update(e.entryId, { status: 'cancelled', output: 'Interrupted by restart', endedAt: Date.now() })
+    return undefined
+  }
+
+  /** Stop the run with a visible error (H2/H3). Quiet runs throw so their task fails with the message. */
+  private halt(o: ConversationOpts, message: string, auditKind: string, data: Record<string, unknown>, finalText: string): string {
+    const { t } = o
+    this.ctx.audit.log(auditKind, t.agent.id, { ...data, source: o.source ?? 'user' })
+    if (o.quiet) throw new Error(message)
+    this.ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code: auditKind }, t.author)
+    return finalText
   }
 
   /**
@@ -195,9 +427,13 @@ export class Loop {
     const { ctx } = this
     const { t, signal } = o
     const quiet = o.quiet ?? false
-    const defs = toolSet(o.child)
-    const tools = toolParams(defs)
-    const system = systemBlocks(t.agent)
+    const source = o.source ?? 'user'
+    const defs = o.tools ? toolSet().filter((d) => o.tools?.includes(d.name)) : toolSet(o.child)
+    const tools = toolParams(defs).filter((p) => !o.tools || o.tools.includes((p as { name: string }).name))
+    const system = systemBlocks(t.agent, coreMemories(ctx.memories.list(t.agent.id)))
+    const pro = !quiet && source !== 'user' && source !== 'heartbeat' ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
+    const guard = new Guard()
+    const maxRounds = o.child ? MAX_CHILD_ROUNDS : MAX_ROUNDS
     const status = (s: AgentStatus) => {
       if (quiet) return
       ctx.agents.setStatus(t.agent.id, s)
@@ -205,15 +441,15 @@ export class Loop {
     }
     let finalText = ''
 
-    for (let round = 0; round < MAX_ROUNDS; round++) {
+    for (let round = 0; round < maxRounds; round++) {
       if (signal.aborted) return finalText
       status('thinking')
       const settings = ctx.settings.get()
-      const streams = new BlockStreams(ctx, t, quiet)
+      const streams = new BlockStreams(ctx, t, quiet, pro)
       let msg: BetaMessage
       try {
         msg = await ctx.claude.stream(
-          { model: t.agent.model || settings.model, system, messages: ctx.msgs.load(t.mSessionId), tools, effort: o.effort ?? settings.effort, signal },
+          { model: t.agent.model || settings.model, system, messages: ctx.msgs.load(t.mSessionId), tools, effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source },
           streams,
         )
       } catch (e) {
@@ -242,15 +478,35 @@ export class Loop {
       if (msg.stop_reason === 'pause_turn') continue
       if (!uses.length) return finalText
 
-      const results = await Promise.all(uses.map((u) => this.runTool(o, defs, u, status)))
+      // H2: identical call 3x in a row, or more than 25 calls to one tool, stops the run before anything else runs.
+      const repeated = uses.find((u) => {
+        const key = `${u.name}:${canon(u.input)}`
+        guard.streak = key === guard.last ? guard.streak + 1 : 1
+        guard.last = key
+        const n = (guard.perTool.get(u.name) ?? 0) + 1
+        guard.perTool.set(u.name, n)
+        return guard.streak >= 3 || n > 25
+      })
+      if (repeated) {
+        const results = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Stopped: repeated action' }))
+        ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
+        return this.halt(o, 'Stopped: the Bot repeated the same action', 'loop_detected', { tool: repeated.name, input: repeated.input }, finalText)
+      }
+
+      const results = await Promise.all(uses.map((u) => this.runTool(o, defs, u, status, guard)))
       ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
+
+      // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
+      if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 1)) && !signal.aborted)
+        return this.halt(o, 'Stopped after repeated denials — tell the Bot how you\'d like to proceed.', 'denials_stop', { denied: guard.denied }, finalText)
     }
-    throw new Error(`Stopped after ${MAX_ROUNDS} tool rounds`)
+    throw new Error(`Stopped after ${maxRounds} tool rounds`)
   }
 
-  private async runTool(o: ConversationOpts, defs: ToolDef[], u: ToolUse, status: (s: AgentStatus) => void): Promise<ToolResult> {
+  private async runTool(o: ConversationOpts, defs: ToolDef[], u: ToolUse, status: (s: AgentStatus) => void, guard: Guard): Promise<ToolResult> {
     const { ctx } = this
     const { t, signal } = o
+    const source = o.source ?? 'user'
     const def = defs.find((d) => d.name === u.name)
     const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
     const entry = ctx.tx.add(
@@ -259,19 +515,25 @@ export class Loop {
       t.author,
     )
     let closed = false
+    let authorizedBy: AuthorizedBy | undefined
     const finish = (s: ToolStatus, output: string, isError: boolean): ToolResult => {
       closed = true
+      if (s === 'denied') {
+        guard.denied++
+        guard.consecutiveDenied++
+      } else if (s !== 'cancelled') guard.consecutiveDenied = 0
       ctx.tx.update(entry.entryId, { status: s, output: cap(output, ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now() })
+      ctx.audit.log('tool_call', t.agent.id, { tool: u.name, input, surface: def?.surface, authorizedBy, status: s, outputSize: output.length, source })
       return { type: 'tool_result', tool_use_id: u.id, content: output || '(empty)', ...(isError ? { is_error: true } : {}) }
     }
     if (!def) return finish('error', `Unknown tool "${u.name}"`, true)
 
     try {
-      let authorizedBy: AuthorizedBy = 'standing'
+      authorizedBy = 'standing'
       if (def.surface) {
         const g = await ctx.approvals.gate({
           t, surface: def.surface, toolName: u.name, toolUseId: u.id, toolEntryId: entry.entryId, input,
-          summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal,
+          summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source,
         })
         if (!g.ok) return finish(signal.aborted ? 'cancelled' : 'denied', g.reason, true)
         authorizedBy = g.authorizedBy
@@ -280,7 +542,7 @@ export class Loop {
       status('working')
       let lastTail = 0
       const out = await def.run(input, {
-        ctx, t, signal, authorizedBy, toolUseId: u.id, isChild: !!o.child,
+        ctx, t, signal, authorizedBy, toolUseId: u.id, isChild: !!o.child, source,
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return
           lastTail = Date.now()

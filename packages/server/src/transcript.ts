@@ -69,6 +69,29 @@ export class Transcript {
     return b?.kind === 'user_message' ? b.text : ''
   }
 
+  /** The tool_call entry for a Claude tool_use id (restart recovery). */
+  toolCall(toolUseId: string): Entry | undefined {
+    const r = this.db.prepare("SELECT data FROM entries WHERE kind='tool_call' AND json_extract(data,'$.body.toolUseId')=? LIMIT 1").get(toolUseId)
+    return r ? row(r) : undefined
+  }
+
+  /** P7: past user/assistant text containing any query word, best match then newest first. ponytail: LIKE scan of the newest 3000 rows, FTS5 if this gets slow. */
+  search(agentId: string, query: string, sinceMs: number, limit = 20): Entry[] {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    const rows = this.db
+      .prepare("SELECT data FROM entries WHERE agent_id=? AND kind IN ('user_message','assistant_text') ORDER BY seq DESC LIMIT 3000")
+      .all(agentId)
+      .map(row)
+    const textOf = (e: Entry) => (e.body.kind === 'user_message' || e.body.kind === 'assistant_text' ? e.body.text.toLowerCase() : '')
+    return rows
+      .filter((e) => e.createdAt >= sinceMs && !(e.body.kind === 'assistant_text' && e.body.streaming))
+      .map((e) => ({ e, n: words.filter((w) => textOf(e).includes(w)).length }))
+      .filter((x) => x.n > 0)
+      .sort((a, b) => b.n - a.n) // stable: newest first within equal scores
+      .slice(0, limit)
+      .map((x) => x.e)
+  }
+
   removeAgent(agentId: string): void {
     this.db.prepare('DELETE FROM entries WHERE agent_id=?').run(agentId)
   }
@@ -86,20 +109,36 @@ export class Messages {
       .all(sessionId)
       .map((r) => JSON.parse((r as { data: string }).data) as Msg)
   }
-  /** If the session ends with unanswered tool_use blocks (crash/restart), answer them so the next request is valid. */
-  repair(sessionId: string): void {
-    const last = this.load(sessionId).at(-1)
+  last(sessionId: string): Msg | undefined {
+    const r = this.db.prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId)
+    return r ? (JSON.parse((r as { data: string }).data) as Msg) : undefined
+  }
+  /**
+   * If the session ends with unanswered tool_use blocks (crash/restart), answer them so the next request is valid.
+   * `known` may supply the real result of a tool that finished before the crash (P6: never re-run it).
+   */
+  repair(sessionId: string, known?: (toolUseId: string) => { content: string; isError: boolean } | undefined, why = 'Interrupted before the tool finished.'): void {
+    const last = this.last(sessionId)
     if (last?.role !== 'assistant' || !Array.isArray(last.content)) return
     const uses = last.content.filter((b) => b.type === 'tool_use')
     if (!uses.length) return
     this.append(sessionId, {
       role: 'user',
-      content: uses.map((u) => ({
-        type: 'tool_result' as const,
-        tool_use_id: (u as { id: string }).id,
-        is_error: true,
-        content: 'Interrupted before the tool finished.',
-      })),
+      content: uses.map((u) => {
+        const id = (u as { id: string }).id
+        const k = known?.(id)
+        return { type: 'tool_result' as const, tool_use_id: id, content: k ? k.content || '(empty)' : why, ...(k && !k.isError ? {} : { is_error: true }) }
+      }),
     })
+  }
+  /** Keep only the last `turns` exchanges (a turn starts at a user message that is not a tool_result). Isolated sessions only (heartbeat). */
+  trim(sessionId: string, turns: number): void {
+    const rows = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]
+    const starts = rows.filter((r) => {
+      const m = JSON.parse(r.data) as Msg
+      return m.role === 'user' && (typeof m.content === 'string' || m.content.some((b) => b.type !== 'tool_result'))
+    })
+    if (starts.length <= turns) return
+    this.db.prepare('DELETE FROM messages WHERE session_id=? AND id<?').run(sessionId, starts[starts.length - turns].id)
   }
 }

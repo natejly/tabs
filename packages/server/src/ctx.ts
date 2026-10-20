@@ -78,4 +78,5 @@ export function recover(ctx: Ctx): void {
   ctx.agents.resetStatuses()
   ctx.agents.ensureMain()
   ctx.scheduler.start()
+  ctx.loop.resume() // P6
 }
