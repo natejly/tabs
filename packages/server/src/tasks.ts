@@ -1,0 +1,64 @@
+import type { Task, TaskKind, TaskStatus } from '@grokbot/protocol'
+import type { Ctx } from './ctx.js'
+import { Coll } from './db.js'
+import { uid } from './util.js'
+
+/** Async work (background shell commands, subagents). Results come back as a task_event plus a queued turn. */
+export class Tasks {
+  private coll: Coll<Task>
+  private ctrls = new Map<string, AbortController>()
+  constructor(private ctx: Ctx) {
+    this.coll = new Coll<Task>(ctx.db, 'tasks')
+  }
+
+  list = (agentId?: string): Task[] => this.coll.list(agentId)
+
+  start(agentId: string, kind: TaskKind, title: string): { task: Task; signal: AbortSignal } {
+    const task: Task = { id: uid(), agentId, kind, title, status: 'running', startedAt: Date.now() }
+    this.coll.put(task)
+    const ctrl = new AbortController()
+    this.ctrls.set(task.id, ctrl)
+    this.ctx.hub.publish('task', task)
+    this.event(task, 'started')
+    return { task, signal: ctrl.signal }
+  }
+
+  finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string): void {
+    const task = this.coll.get(id)
+    if (!task || task.status !== 'running') return
+    task.status = status
+    task.endedAt = Date.now()
+    if (result !== undefined) task.result = result
+    this.coll.put(task)
+    this.ctrls.delete(id)
+    this.ctx.hub.publish('task', task)
+    this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
+    if (status !== 'cancelled') {
+      // Hand the result back to the Bot as a new turn.
+      const text = `[Background ${task.kind} task "${task.title}" ${status === 'done' ? 'finished' : 'failed'}]\n${result ?? ''}`
+      void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task' }).catch(() => {})
+    }
+  }
+
+  cancel(id: string): boolean {
+    const task = this.coll.get(id)
+    if (!task || task.status !== 'running') return false
+    this.ctrls.get(id)?.abort()
+    this.finish(id, 'cancelled', 'Cancelled')
+    return true
+  }
+
+  /** Tasks cannot outlive the process. */
+  recover(): void {
+    for (const t of this.coll.list()) if (t.status === 'running') this.finish(t.id, 'cancelled', 'server restarted')
+  }
+
+  private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled'): void {
+    const a = this.ctx.agents.get(task.agentId)
+    if (!a) return
+    this.ctx.tx.add(a.id, a.currentSessionId, {
+      kind: 'task_event', taskId: task.id, taskKind: task.kind, title: task.title, event,
+      ...(task.result !== undefined && event !== 'started' ? { result: task.result.slice(0, 4000) } : {}),
+    })
+  }
+}

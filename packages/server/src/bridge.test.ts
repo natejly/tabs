@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict'
+import type { Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { test } from 'node:test'
+import { serve } from '@hono/node-server'
+import type { RequestFrame, ResponseFrame, UcHelloRequest } from '@grokbot/protocol'
+import { ensureToken } from './config.js'
+import { createApp } from './http.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+
+/** Minimal daemon: hello, hold the watch SSE, poll on notify, execute fake commands, submit frames. */
+async function runFakeDaemon(base: string, ownerToken: string, signal: AbortSignal) {
+  const machineId = 'm-test'
+  const post = async (path: string, body: unknown, headers: Record<string, string>) => {
+    const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+    assert.equal(r.status, 200, `${path} -> ${r.status}`)
+    return r.json() as Promise<any>
+  }
+  const { credential } = await post('/api/uc/credential', { machineId, label: 'Test Mac' }, { authorization: `Bearer ${ownerToken}` })
+  const h = { authorization: `Bearer ${credential}`, 'x-machine-id': machineId }
+  const hello: UcHelloRequest = {
+    label: 'Test Mac', localRoot: '/tmp', supervised: false, localToolPermission: 'always',
+    capabilities: { shell: true, read: true, ls: true, upload: true, download: true },
+  }
+  await post('/uc/hello', hello, h)
+
+  const events: string[] = []
+  const executed: RequestFrame[] = []
+  let acks: string[] = []
+  const pollOnce = async () => {
+    const { requests } = await post('/uc/poll', { ackIds: acks, limit: 10 }, h)
+    acks = []
+    for (const { id, frame } of requests as { id: string; frame: RequestFrame }[]) {
+      acks.push(id)
+      if (frame.type !== 'exec') continue
+      executed.push(frame)
+      const rid = frame.requestId
+      const frames: ResponseFrame[] = [
+        { type: 'control', requestId: rid, event: 'started' },
+        { type: 'client', requestId: rid, stream: 'stdout', chunk: 'hello from the ' },
+        { type: 'client', requestId: rid, stream: 'stdout', chunk: 'fake mac\n' },
+        { type: 'control', requestId: rid, event: 'exit', exitCode: 0 },
+      ]
+      await post('/uc/submit', { frames }, h)
+    }
+  }
+
+  const res = await fetch(base + '/uc/watch', { headers: h, signal })
+  assert.equal(res.status, 200)
+  const reader = res.body!.getReader()
+  const dec = new TextDecoder()
+  void (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) return
+        const chunk = dec.decode(value)
+        for (const m of chunk.matchAll(/^event: (\w+)$/gm)) {
+          events.push(m[1])
+          if (m[1] === 'notify') await pollOnce()
+        }
+      }
+    } catch {
+      /* aborted at the end of the test */
+    }
+  })()
+  await waitFor(() => events.includes('connected'))
+  return { events, executed }
+}
+
+test('bridge: fake daemon completes a host_shell call end to end through the agent loop', async () => {
+  const claude = new FakeClaude([[toolUse('h1', 'host_shell', { command: 'echo hello' })], [text('The Mac says hello.')]])
+  const { ctx, root, cleanup } = makeCtx(claude)
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const stop = new AbortController()
+  try {
+    // auth: owner endpoints reject missing/wrong tokens; daemon endpoints reject the owner token
+    assert.equal((await fetch(base + '/api/agents')).status, 401)
+    assert.equal((await fetch(base + '/api/agents', { headers: { authorization: 'Bearer nope' } })).status, 401)
+    assert.equal((await fetch(base + '/uc/poll', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'x-machine-id': 'm-test' } })).status, 401)
+    assert.equal((await fetch(base + '/health')).status, 200)
+
+    // No machine yet -> the tool reports it
+    const main = ctx.agents.ensureMain()
+    ctx.settings.put({ approvalModes: { host_shell: 'always-allow' } })
+    const noMachine = new FakeClaude([[toolUse('h0', 'host_shell', { command: 'x' })], [text('ok')]])
+    ctx.claude = noMachine
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'pre', text: 'try' })
+    await ctx.loop.idle(main.id)
+    const failed = ctx.tx.page(main.id).find((e) => e.body.kind === 'tool_call')!.body
+    assert.equal(failed.kind === 'tool_call' && failed.status, 'error')
+    assert.equal(failed.kind === 'tool_call' && failed.output, 'No computer is connected. Open the desktop app.')
+
+    // With a daemon connected
+    ctx.claude = claude
+    const daemon = await runFakeDaemon(base, token, stop.signal)
+    assert.equal((await (await fetch(base + '/api/machines', { headers: { authorization: `Bearer ${token}` } })).json() as any[])[0].label, 'Test Mac')
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'go', text: 'say hello on my mac' })
+    await ctx.loop.idle(main.id)
+
+    assert.equal(daemon.executed.length, 1)
+    const frame = daemon.executed[0]
+    assert.equal(frame.type === 'exec' && frame.command, 'echo hello')
+    assert.equal(frame.type === 'exec' && frame.authorizedBy, 'standing')
+    assert.ok(daemon.events.includes('notify'))
+
+    const tool = ctx.tx.page(main.id).filter((e) => e.body.kind === 'tool_call').at(-1)!.body
+    assert.equal(tool.kind === 'tool_call' && tool.status, 'done')
+    assert.equal(tool.kind === 'tool_call' && tool.output, 'hello from the fake mac\n\n[exit code: 0]')
+    const result = JSON.stringify(claude.calls[1].messages.at(-1))
+    assert.match(result, /hello from the fake mac/)
+    assert.equal(ctx.tx.page(main.id).at(-1)!.body.kind, 'assistant_text')
+  } finally {
+    stop.abort()
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})
