@@ -1,5 +1,6 @@
 import type { LibraryDocument, Memory } from '@grokbot/protocol'
 import { Agents } from './agents.js'
+import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
 import { Bridge } from './bridge.js'
 import { createDockerBox, type Box } from './box.js'
@@ -17,6 +18,7 @@ import { Messages, Transcript } from './transcript.js'
 export interface Ctx {
   cfg: Config
   db: DB
+  audit: Audit
   hub: Hub
   tx: Transcript
   msgs: Messages
@@ -40,6 +42,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box }):
   const tx = new Transcript(db, hub)
   const ctx = {
     cfg, db, hub, tx,
+    audit: new Audit(db, cfg.dataRoot),
     msgs: new Messages(db),
     agents: new Agents(db, hub, tx),
     settings: new SettingsStore(db),
