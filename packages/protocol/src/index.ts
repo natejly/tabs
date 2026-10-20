@@ -1,0 +1,287 @@
+// Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
+
+// ---- 1.6 Settings / Surface / Mode ----
+export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent'
+export type Mode = 'auto-review' | 'always-allow' | 'needs-approval' | 'blocked'
+export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent']
+export const MODES: Mode[] = ['auto-review', 'always-allow', 'needs-approval', 'blocked']
+
+export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
+  host_shell: 'needs-approval',
+  host_read: 'needs-approval',
+  host_write: 'needs-approval',
+  box_shell: 'auto-review',
+  automation_write: 'auto-review',
+  subagent: 'always-allow',
+}
+
+// host_read/host_write titles are not in the original spec; chosen to match the pattern.
+export const SURFACE_TITLES: Record<Surface, string> = {
+  host_shell: 'Run a command on your local computer',
+  host_read: 'Read files on your local computer',
+  host_write: 'Write files on your local computer',
+  box_shell: "Run a command on Boathouse's computer",
+  automation_write: 'Create or change a routine',
+  subagent: 'Start a subagent',
+}
+
+export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
+
+export const DEFAULT_MODEL = 'claude-opus-5-5'
+export const REVIEWER_MODEL = 'claude-haiku-5-5'
+
+export interface AutoReviewSettings {
+  isEnabled: boolean
+  allowInstructions: string[]
+  blockInstructions: string[]
+}
+export type Effort = 'low' | 'medium' | 'high'
+export interface Settings {
+  model: string
+  effort: Effort
+  timezone: string
+  theme: 'dark' | 'light'
+  autoReview: AutoReviewSettings
+  approvalModes: Record<Surface, Mode>
+}
+export const DEFAULT_SETTINGS: Settings = {
+  model: DEFAULT_MODEL,
+  effort: 'medium',
+  timezone: 'UTC',
+  theme: 'dark',
+  autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
+  approvalModes: DEFAULT_APPROVAL_MODES,
+}
+
+// ---- 1.1 Agents ----
+export type AgentStatus = 'idle' | 'thinking' | 'working' | 'waiting'
+export interface Agent {
+  id: string
+  name: string
+  emoji: string
+  color: string
+  instructions: string
+  model: string
+  kind: 'bot' | 'room'
+  memberAgentIds: string[]
+  isMain: boolean
+  status: AgentStatus
+  currentSessionId: string
+  approvalModes?: Partial<Record<Surface, Mode>>
+  createdAt: number
+}
+export type AgentInput = Partial<
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes'>
+>
+
+// ---- 1.7 Routines / Tasks / Memory / Library / Machines ----
+export type TaskKind = 'subagent' | 'shell'
+export type TaskStatus = 'running' | 'done' | 'failed' | 'cancelled'
+export interface Task {
+  id: string
+  agentId: string
+  kind: TaskKind
+  title: string
+  status: TaskStatus
+  result?: string
+  startedAt: number
+  endedAt?: number
+}
+export interface Routine {
+  id: string
+  agentId: string
+  name: string
+  prompt: string
+  cron: string
+  timezone: string
+  paused: boolean
+  lastRunAt: number | null
+  nextRunAt: number | null
+}
+export interface Memory { id: string; agentId: string; text: string; createdAt: number }
+export interface LibraryDocument {
+  id: string
+  title: string
+  format: 'markdown' | 'html'
+  content: string
+  createdAt: number
+  updatedAt: number
+}
+
+export type PermissionLevel = 'ask' | 'always' | 'never'
+/** never < ask < always; effective permission = min(permission, ceiling). */
+export const PERMISSION_ORDER: Record<PermissionLevel, number> = { never: 0, ask: 1, always: 2 }
+
+export interface Machine {
+  machineId: string
+  label: string
+  localRoot: string
+  supervised: boolean
+  lastSeen: number
+  localToolPermission: PermissionLevel
+}
+
+// ---- 1.5 Tool names ----
+export const TOOL_NAMES = [
+  'box_shell', 'box_read_file', 'box_write_file', 'box_list_directory',
+  'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
+  'web_search', 'web_fetch',
+  'memory_save', 'memory_search', 'memory_delete',
+  'routine_create', 'routine_update', 'routine_delete', 'routine_list',
+  'spawn_subagent', 'write_document',
+] as const
+export type ToolName = (typeof TOOL_NAMES)[number]
+/** Tools that go through approval; tools absent here (and routine_list) run ungated. */
+export const TOOL_SURFACES: Partial<Record<ToolName, Surface>> = {
+  box_shell: 'box_shell',
+  box_write_file: 'box_shell',
+  host_shell: 'host_shell',
+  host_read_file: 'host_read',
+  host_list_directory: 'host_read',
+  host_write_file: 'host_write',
+  routine_create: 'automation_write',
+  routine_update: 'automation_write',
+  routine_delete: 'automation_write',
+  spawn_subagent: 'subagent',
+}
+
+// ---- 1.2 Transcript entries ----
+export type Initiator = 'user' | 'routine' | 'task'
+export interface ImageInput { mediaType: string; dataBase64: string }
+export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked'
+export type DecidedBy = 'user' | 'auto-review' | 'mode'
+
+/** Discriminated on `kind`. */
+export type EntryBody =
+  | { kind: 'user_message'; text: string; images?: ImageInput[]; initiator: Initiator }
+  | { kind: 'assistant_text'; text: string; streaming: boolean }
+  | { kind: 'thinking'; summary: string; streaming: boolean }
+  | {
+      kind: 'tool_call'
+      toolUseId: string
+      name: string
+      surface?: Surface
+      input: unknown
+      status: ToolStatus
+      output?: string
+      outputTail?: string
+      startedAt: number
+      endedAt?: number
+    }
+  | {
+      kind: 'approval'
+      approvalId: string
+      toolUseId: string
+      surface: Surface
+      title: string
+      summary: string
+      detail: string
+      status: ApprovalStatus
+      decidedBy?: DecidedBy
+      reason?: string
+    }
+  | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' }
+  | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
+  | { kind: 'document'; documentId: string; title: string }
+  | { kind: 'error'; message: string; code?: string }
+  | { kind: 'notice'; text: string }
+
+export type EntryKind = EntryBody['kind']
+/** `body.kind` is the entry kind. */
+export interface Entry {
+  seq: number
+  updatedSeq: number
+  entryId: string
+  agentId: string
+  sessionId: string
+  authorAgentId?: string
+  body: EntryBody
+  createdAt: number
+}
+
+// ---- 1.3 HTTP API shapes ----
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[] }
+export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' }
+export interface InterruptRequest { agentId: string }
+export interface InterruptResponse { hadActiveRun: boolean }
+export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
+export interface ResolveApprovalRequest { resolution: ApprovalResolution }
+export interface TranscriptResponse { entries: Entry[] }
+export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
+export interface BoxResponse { state: BoxState; containerName: string }
+export interface CredentialRequest { machineId: string; label: string }
+export interface CredentialResponse { credential: string }
+
+// ---- SSE channels (1.3) ----
+export interface SseChannelMap {
+  entry: Entry
+  agent: Agent
+  task: Task
+  routine: Routine
+  machine: Machine
+}
+export type SseChannel = keyof SseChannelMap
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine']
+export const SSE_HEARTBEAT_MS = 15_000
+
+// ---- 2. Bridge frames ----
+export type AuthorizedBy = 'approval' | 'standing' | 'auto-review'
+
+export type RequestFrame =
+  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy }
+  | { type: 'read'; requestId: string; path: string; authorizedBy: AuthorizedBy }
+  | { type: 'ls'; requestId: string; path: string; authorizedBy: AuthorizedBy }
+  | { type: 'upload'; requestId: string; path: string; contentBase64: string; authorizedBy: AuthorizedBy }
+  | { type: 'cancel'; requestId: string }
+
+export interface DirEntry { name: string; type: string; size: number }
+
+export type ResponseFrame =
+  | { type: 'client'; requestId: string; stream: 'stdout' | 'stderr'; chunk: string }
+  | { type: 'control'; requestId: string; event: 'started' | 'exit'; exitCode?: number | null; signal?: string | null }
+  | { type: 'file'; requestId: string; path: string; contentBase64?: string; entries?: DirEntry[] }
+  | { type: 'file_error'; requestId: string; message: string }
+  | { type: 'refused'; requestId: string; reason: string }
+
+export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true }
+export interface UcHelloRequest {
+  label: string
+  localRoot: string
+  supervised: boolean
+  localToolPermission: PermissionLevel
+  capabilities: UcCapabilities
+}
+export interface UcPollRequest { ackIds: string[]; limit: number }
+export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
+export interface UcSubmitRequest { frames: ResponseFrame[] }
+/** SSE `event:` names on GET /uc/watch, with their data payloads. */
+export type UcWatchEvent =
+  | { type: 'connected'; serverTime: number }
+  | { type: 'notify'; pendingCount: number }
+  | { type: 'heartbeat'; pendingCount: number }
+export const UC_HEARTBEAT_MS = 10_000
+export const UC_SAFETY_POLL_MS = 15_000
+export const MAX_FILE_BYTES = 100 * 1024 * 1024
+
+// ---- 3. Daemon local settings / state ----
+export interface LocalSettings {
+  localToolPermission: PermissionLevel
+  localToolPermissionCeiling?: PermissionLevel
+  localRoot?: string
+}
+export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
+export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file'
+export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
+export interface LocalExecSupervisorState { pid: number; at: number }
+export interface CredentialIpcMessage { type: 'grokbot-local-exec-credential'; credential: string; machineId: string }
+
+// ---- Desktop preload API (section 5) ----
+export interface ServerConnection { url: string; token: string }
+export interface DesktopApi {
+  environment: { platform: string; isDesktop: true }
+  getServerConnection(): Promise<ServerConnection>
+  getLocalToolPermission(): Promise<PermissionLevel>
+  setLocalToolPermission(p: PermissionLevel): Promise<void>
+  openExternal(url: string): Promise<void>
+}

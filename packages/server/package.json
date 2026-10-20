@@ -1,0 +1,22 @@
+{
+  "name": "@grokbot/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "test": "tsx --test src/**/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@grokbot/protocol": "workspace:*",
+    "@anthropic-ai/sdk": "latest",
+    "hono": "^4",
+    "@hono/node-server": "^1",
+    "better-sqlite3": "^11",
+    "croner": "^9",
+    "zod": "^3"
+  },
+  "devDependencies": { "@types/better-sqlite3": "^7", "@types/node": "^20", "tsx": "^4", "typescript": "^5.6.0" }
+}
