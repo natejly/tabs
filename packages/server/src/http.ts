@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
@@ -11,9 +11,11 @@ import type { Ctx } from './ctx.js'
 import { HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
+const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
 const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
 const agentPatch = z.object({
   name: z.string().min(1).max(100),
   emoji: z.string().max(16),
@@ -23,6 +25,11 @@ const agentPatch = z.object({
   kind: z.enum(['bot', 'room']),
   memberAgentIds: z.array(z.string()).max(50),
   approvalModes: modes,
+  proactivity: z.object({
+    heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
+    activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
+    digestTime: hhmm.nullable(),
+  }),
 })
 const sendPrompt = z.object({
   agentId: z.string(),
@@ -47,14 +54,19 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true }))
-  app.route('/uc', bridgeRoutes(ctx.bridge)) // machine-credential auth, not the owner token
+  app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
 
+  // H6: failures are audited with path only, never the presented token.
+  const deny = (c: Context) => {
+    ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: new URL(c.req.url).pathname })
+    return c.json({ error: 'unauthorized' }, 401)
+  }
   app.use('/api/*', async (c, next) => {
-    if (!authed(c.req.header('authorization')?.replace(/^Bearer /, ''))) return c.json({ error: 'unauthorized' }, 401)
+    if (!authed(c.req.header('authorization')?.replace(/^Bearer /, ''))) return deny(c)
     await next()
   })
   app.use('/events', async (c, next) => {
-    if (!authed(c.req.header('authorization')?.replace(/^Bearer /, '') ?? c.req.query('token'))) return c.json({ error: 'unauthorized' }, 401)
+    if (!authed(c.req.header('authorization')?.replace(/^Bearer /, '') ?? c.req.query('token'))) return deny(c)
     await next()
   })
 
@@ -114,11 +126,46 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
 
   // ---- runs ----
-  app.post('/api/sendPrompt', async (c) => c.json(await ctx.loop.sendPrompt(sendPrompt.parse(await c.req.json()))))
+  app.post('/api/sendPrompt', async (c) => {
+    const body = sendPrompt.parse(await c.req.json())
+    if (ctx.settings.get().halted) throw new HttpError(409, HALTED_MESSAGE) // H7
+    return c.json(await ctx.loop.sendPrompt(body))
+  })
+  // H7 kill switch. Order matters: halt first so nothing new starts while we tear down.
+  app.post('/api/stop-all', (c) => {
+    ctx.settings.setHalted(true)
+    const loop = ctx.loop as unknown as { interruptAll?(): unknown }
+    const interrupted = loop.interruptAll?.()
+    const deniedApprovals = ctx.approvals.denyAll('Stopped by the kill switch')
+    let pausedRoutines = 0
+    for (const r of ctx.scheduler.list()) if (!r.paused) (ctx.scheduler.update(r.id, { paused: true }), pausedRoutines++)
+    ctx.audit.log('kill_switch', undefined, { action: 'stop-all', interrupted: interrupted ?? null, deniedApprovals, pausedRoutines })
+    return c.json({ halted: true, deniedApprovals, pausedRoutines })
+  })
+  app.post('/api/resume', (c) => {
+    ctx.settings.setHalted(false)
+    ctx.usage.clearPauses()
+    const stillPaused = ctx.scheduler.list().filter((r) => r.paused).map((r) => r.id) // routines stay paused until resumed one by one
+    ctx.audit.log('kill_switch', undefined, { action: 'resume', stillPausedRoutines: stillPaused.length })
+    return c.json({ halted: false, pausedRoutineIds: stillPaused })
+  })
+  app.post('/api/agents/:id/prewarm', async (c) => {
+    const id = c.req.param('id')
+    if (!ctx.agents.get(id)) throw new HttpError(404, 'No such agent')
+    if (ctx.settings.get().halted) return c.json({ ok: false, skipped: 'halted' })
+    const loop = ctx.loop as unknown as { prewarm?(id: string): unknown }
+    void Promise.resolve(loop.prewarm?.(id)).catch(() => {}) // debounced inside the loop; never blocks the UI
+    return c.json({ ok: true })
+  })
+  app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
+  app.get('/api/audit', (c) =>
+    c.json(ctx.audit.list({ agentId: c.req.query('agentId') || undefined, limit: Number(c.req.query('limit')) || 200, before: c.req.query('before') || undefined })),
+  )
   app.post('/api/interrupt', async (c) => {
     const { agentId } = z.object({ agentId: z.string() }).parse(await c.req.json())
     return c.json({ hadActiveRun: ctx.loop.interrupt(agentId) })
   })
+  app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
     const { resolution } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']) }).parse(await c.req.json())
     if (!ctx.approvals.resolve(c.req.param('id'), resolution)) throw new HttpError(404, 'No pending approval with that id')
@@ -156,8 +203,15 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   // ---- settings / machines / bridge credential ----
   app.get('/api/settings', (c) => c.json(ctx.settings.get()))
-  app.put('/api/settings', async (c) => c.json(ctx.settings.put(await c.req.json())))
-  app.get('/api/machines', (c) => c.json(ctx.bridge.machines.list() satisfies Machine[]))
+  app.put('/api/settings', async (c) => {
+    const before = ctx.settings.get() as unknown as Record<string, unknown>
+    const next = ctx.settings.put(await c.req.json())
+    const changes: Record<string, { from: unknown; to: unknown }> = {}
+    for (const [k, to] of Object.entries(next)) if (JSON.stringify(before[k]) !== JSON.stringify(to)) changes[k] = { from: before[k], to }
+    if (Object.keys(changes).length) ctx.audit.log('settings_change', undefined, { changes })
+    return c.json(next)
+  })
+  app.get('/api/machines', (c) => c.json(ctx.bridge.listMachines() satisfies Machine[]))
   app.post('/api/uc/credential', async (c) => {
     const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
     return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)

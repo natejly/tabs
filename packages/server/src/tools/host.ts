@@ -9,6 +9,12 @@ function failure(f: ResponseFrame): string | undefined {
   return undefined
 }
 
+/** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
+const raw = (i: Record<string, unknown>): string =>
+  Object.entries(i)
+    .map(([k, v]) => `${k}: ${typeof v === 'string' ? v.slice(0, 4000) : JSON.stringify(v)}`)
+    .join('\n')
+
 const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64')
 
 export const hostTools: ToolDef[] = [
@@ -24,7 +30,7 @@ export const hostTools: ToolDef[] = [
     required: ['command'],
     surface: 'host_shell',
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
-    detail: (i) => `${i.cwd ? `cd ${i.cwd}\n` : ''}${i.command}`,
+    detail: raw,
     async run(i, c) {
       const timeoutSec = optNum(i.timeoutSec) ?? 120
       const out = new Capture()
@@ -55,6 +61,7 @@ export const hostTools: ToolDef[] = [
     required: ['path'],
     surface: 'host_read',
     summary: (i) => `Read ${i.path}`,
+    detail: raw,
     async run(i, c) {
       const f = await one(c, { type: 'read', requestId: uid(), path: str(i.path, 'path'), authorizedBy: c.authorizedBy })
       if (f.type !== 'file' || f.contentBase64 === undefined) throw new Error('Unexpected response from the computer')
@@ -68,6 +75,7 @@ export const hostTools: ToolDef[] = [
     required: ['path'],
     surface: 'host_read',
     summary: (i) => `List ${i.path}`,
+    detail: raw,
     async run(i, c) {
       const f = await one(c, { type: 'ls', requestId: uid(), path: str(i.path, 'path'), authorizedBy: c.authorizedBy })
       if (f.type !== 'file' || !f.entries) throw new Error('Unexpected response from the computer')
@@ -81,7 +89,7 @@ export const hostTools: ToolDef[] = [
     required: ['path', 'content'],
     surface: 'host_write',
     summary: (i) => `Write ${i.path}`,
-    detail: (i) => `${i.path}\n\n${String(i.content).slice(0, 4000)}`,
+    detail: raw,
     async run(i, c) {
       const content = str(i.content, 'content')
       await one(c, { type: 'upload', requestId: uid(), path: str(i.path, 'path'), contentBase64: b64(content), authorizedBy: c.authorizedBy })

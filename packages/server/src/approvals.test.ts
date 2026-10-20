@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SURFACES, SURFACE_TITLES } from '@grokbot/protocol'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry, Initiator } from '@grokbot/protocol'
 import { autoReview, decide } from './approvals.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { Target } from './tools/types.js'
@@ -23,15 +23,16 @@ test('decide() matrix', () => {
 })
 
 function setup(reviewer: ConstructorParameters<typeof FakeClaude>[1]) {
-  const m = makeCtx(new FakeClaude([], reviewer))
+  const fake = new FakeClaude([], reviewer)
+  const m = makeCtx(fake)
   const agent = m.ctx.agents.ensureMain()
   const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-  const gate = (surface: 'box_shell' | 'host_shell' = 'box_shell', signal = new AbortController().signal) => {
+  const gate = (surface: 'box_shell' | 'host_shell' = 'box_shell', signal = new AbortController().signal, source?: Initiator) => {
     const toolEntry = m.ctx.tx.add(agent.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
-    return m.ctx.approvals.gate({ t, surface, toolName: 'box_shell', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal })
+    return m.ctx.approvals.gate({ t, surface, toolName: 'box_shell', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal, source })
   }
   const approvalEntries = () => m.ctx.tx.page(agent.id).filter((e): e is Entry => e.body.kind === 'approval')
-  return { ...m, agent, gate, approvalEntries }
+  return { ...m, fake, agent, gate, approvalEntries }
 }
 
 test('auto-review falls back to ask when the reviewer errors; owner then resolves', async () => {
@@ -39,7 +40,7 @@ test('auto-review falls back to ask when the reviewer errors; owner then resolve
     throw new Error('reviewer down')
   })
   try {
-    assert.equal((await autoReview(s.ctx, { surface: 'box_shell', toolName: 'box_shell', input: {}, lastUserText: '' })).verdict, 'ask')
+    assert.equal((await autoReview(s.ctx, { surface: 'box_shell', toolName: 'box_shell', input: {}, ownerMessages: [], botInstructions: '' })).verdict, 'ask')
 
     const p = s.gate()
     await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
@@ -64,7 +65,7 @@ test('auto-review verdicts: allow runs, block denies with reason', async () => {
     assert.deepEqual(await allow.gate(), { ok: true, authorizedBy: 'auto-review' })
     const b = allow.approvalEntries()[0].body
     assert.equal(b.kind === 'approval' && b.status, 'auto_approved')
-    assert.equal(allow.ctx.claude && (allow.ctx.claude as FakeClaude).reviews.length, 1)
+    assert.equal(allow.fake.reviews.length, 1)
   } finally {
     allow.cleanup()
   }
@@ -114,6 +115,76 @@ test('pending approvals are denied on restart', async () => {
     const b = s.approvalEntries()[0].body
     assert.equal(b.kind === 'approval' && b.status, 'denied')
     assert.equal(b.kind === 'approval' && b.reason, 'server restarted')
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('H5: reviewer sees only owner texts, instructions, tool, surface, raw input and rules', async () => {
+  const s = setup(() => ({ verdict: 'allow', reason: 'ok' }))
+  try {
+    s.agent.instructions = 'Be helpful' // same object the gate's Target holds
+    const t = (body: Parameters<typeof s.ctx.tx.add>[2]) => s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, body)
+    for (const n of [1, 2, 3, 4]) t({ kind: 'user_message', text: `owner ${n}`, initiator: 'user' })
+    t({ kind: 'user_message', text: 'ROUTINE-PAYLOAD', initiator: 'routine' })
+    t({ kind: 'assistant_text', text: 'ASSISTANT-SECRET', streaming: false })
+    t({ kind: 'thinking', summary: 'THINKING-SECRET', streaming: false })
+    t({ kind: 'tool_call', toolUseId: 'x', name: 'web_fetch', input: {}, status: 'done', output: 'TOOL-OUTPUT-SECRET', startedAt: 0 })
+    await s.gate()
+    const sent = s.fake.reviews[0].user
+    const parsed = JSON.parse(sent)
+    assert.deepEqual(parsed.ownerMessages, ['owner 2', 'owner 3', 'owner 4'])
+    assert.equal(parsed.botInstructions, 'Be helpful')
+    assert.deepEqual(parsed.input, { command: 'ls' })
+    assert.equal(parsed.surface, 'box_shell')
+    for (const bad of ['ASSISTANT-SECRET', 'THINKING-SECRET', 'TOOL-OUTPUT-SECRET', 'ROUTINE-PAYLOAD', 'owner 1']) assert.ok(!sent.includes(bad), bad)
+    assert.ok(!s.fake.reviews[0].system.includes('SECRET'))
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('H5: reviewer allow on a host surface becomes ask', async () => {
+  assert.deepEqual(decide('host_shell', 'auto-review', { verdict: 'allow', reason: 'x' }), { outcome: 'ask', title: SURFACE_TITLES.host_shell })
+  assert.equal(decide('host_read', 'auto-review', { verdict: 'block', reason: 'x' }).outcome, 'deny')
+  const s = setup(() => ({ verdict: 'allow', reason: 'ok' }))
+  try {
+    s.ctx.settings.put({ approvalModes: { host_shell: 'auto-review' } })
+    void s.gate('host_shell')
+    await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+    assert.equal(s.fake.reviews.length, 1)
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('H4: unattended approval expires; owner turns do not; make-rule creates an allow rule without running', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    s.ctx.approvals.ttlMs = 40
+    const r = await s.gate('box_shell', new AbortController().signal, 'routine')
+    assert.deepEqual(r, { ok: false, reason: 'The approval request expired; the action did not run.' })
+    const b = s.approvalEntries()[0].body
+    assert.ok(b.kind === 'approval' && b.status === 'expired' && b.unattended && typeof b.expiresAt === 'number')
+    assert.ok(s.ctx.audit.list().some((e) => e.kind === 'approval_decided' && e.data.status === 'expired'))
+
+    // make-rule on the expired request: rule added, nothing executed
+    const id = b.kind === 'approval' ? b.approvalId : ''
+    assert.deepEqual(s.ctx.approvals.makeRule(id), { rule: 'Allow box_shell with command="ls"' })
+    assert.deepEqual(s.ctx.settings.get().autoReview.allowInstructions, ['Allow box_shell with command="ls"'])
+
+    // owner turn: still waiting after the ttl; make-rule on a pending one denies it
+    s.ctx.settings.put({ autoReview: { allowInstructions: [] } })
+    const p = s.gate('box_shell', new AbortController().signal, 'user')
+    await waitFor(() => s.approvalEntries().length === 2)
+    await new Promise((r) => setTimeout(r, 100))
+    const pend = s.approvalEntries()[1].body
+    assert.ok(pend.kind === 'approval' && pend.status === 'pending' && pend.expiresAt === undefined)
+    s.ctx.approvals.makeRule(pend.kind === 'approval' ? pend.approvalId : '')
+    const res = await p
+    assert.equal(res.ok, false)
+    assert.equal(s.ctx.settings.get().autoReview.allowInstructions.length, 1)
+    assert.throws(() => s.ctx.approvals.makeRule(id + 'x'), /No such approval/)
   } finally {
     s.cleanup()
   }
