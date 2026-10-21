@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@grokbot/protocol'
-import type { ApprovalResolution, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@grokbot/protocol'
+import type { Presentation, ApprovalResolution, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { auditView } from './toolpipeline.js'
@@ -142,6 +142,13 @@ export function describeEdits(before: Record<string, unknown>, after: Record<str
 /** `steered`: the owner replied in chat instead; not a denial (nothing counts against the Bot). */
 export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** Set when the owner edited: run with this. */ input?: Record<string, unknown>; /** Tell the model (tool result). */ note?: string } | { ok: false; reason: string; steered?: true }
 
+/**
+ * Inbox rows get Approve/Deny buttons only for these low-risk surfaces. Never host_* (the owner's Mac) or outbound (data leaving),
+ * and never strict, forced (taint/policy) or Touch ID cards: those open the full card.
+ */
+const INLINE_SURFACES = new Set<Surface>(['box_shell', 'writes', 'subagent', 'automation_write'])
+const inlineOk = (w: { surface: Surface; forced?: boolean; strength?: ApprovalStrength }): boolean => !w.forced && w.strength !== 'touchid' && INLINE_SURFACES.has(w.surface)
+
 export const EXPIRED_REASON = 'The approval request expired; the action did not run.'
 
 export class Approvals {
@@ -171,6 +178,8 @@ export class Approvals {
     auditRedact?: readonly string[]
     summary: string
     detail: string
+    /** Human-readable card content (see present.ts); stored on the entry and in the audit row. */
+    presentation?: Presentation
     signal: AbortSignal
     /** Who started this turn; non-user turns are unattended (H4). */
     source?: Initiator
@@ -201,14 +210,14 @@ export class Approvals {
     if (d.outcome === 'review') {
       d = decide(p.surface, mode, await autoReview(ctx, { surface: p.surface, toolName: p.toolName, input: p.input, ownerMessages: ownerTexts(ctx, t.tAgentId), botInstructions: t.agent.instructions, agentId: t.agent.id }))
     }
-    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: p.summary, detail: p.detail, ...(p.card as object) }
+    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: p.summary, detail: p.detail, ...(p.presentation ? { presentation: p.presentation } : {}), ...(p.card as object) }
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
     const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean; review?: { type: string; data: unknown } }, approvalId = uid()) => {
       const e = ctx.tx.add(t.tAgentId, t.tSessionId, { ...base, approvalId, status, ...(touchid ? { strength: 'touchid' as const, ...(status === 'pending' ? { nonce } : {}) } : {}), ...extra }, t.author)
       this.coll.put({ id: approvalId, agentId: t.tAgentId, entryId: e.entryId, toolEntryId: p.toolEntryId, surface: p.surface, status, rule: ruleFor(p.toolName, p.auditInput ?? p.input) })
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
-        approvalId, toolName: p.toolName, surface: p.surface, input: p.auditInput ?? p.input, status, ...extra,
+        approvalId, toolName: p.toolName, surface: p.surface, input: p.auditInput ?? p.input, status, ...(p.presentation && !p.auditRedact?.length ? { presentation: p.presentation } : {}), ...extra, // a tool whose audit input is redacted (message bodies) keeps its card out of the audit log too
       })
       return approvalId
     }
@@ -234,6 +243,13 @@ export class Approvals {
     const review = rv && JSON.stringify(rv.data).length <= REVIEW_MAX ? rv : undefined
     const approvalId = addEntry('pending', { ...(expiresAt ? { expiresAt } : {}), ...(unattended ? { unattended: true } : {}), ...(review ? { review: { type: review.type, data: review.data } } : {}) })
     p.onAsk?.(approvalId)
+    ctx.inbox.publish({
+      id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: p.presentation?.title || base.title, summary: (p.presentation?.summary || p.summary).slice(0, 300), actionable: true, // the same human wording as the card
+      href: `chat/${t.tAgentId}?entry=${this.coll.get(approvalId)!.entryId}`,
+      ...(inlineOk({ surface: p.surface, forced: p.force || p.strict, strength: p.strength })
+        ? { actions: [{ id: 'allow-once', label: 'Approve', style: 'primary' as const }, { id: 'deny', label: 'Deny', style: 'danger' as const }] }
+        : {}),
+    })
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'waiting') // a shared thread's approval also flags the Bot that asked
     const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped'; why?: string; edited?: Record<string, unknown> }>((resolve) => {
@@ -315,6 +331,12 @@ export class Approvals {
     return `The owner didn't approve this. Instead they said: ${ms.map((m) => m.text).join('\n\n')}`
   }
 
+  /** Server-side recheck for the inbox buttons: a crafted request must not approve a strict, forced or Touch ID card. */
+  inlineSafe(approvalId: string): boolean {
+    const w = this.waiters.get(approvalId)
+    return !!w && inlineOk(w)
+  }
+
   /** H4: turn a pending/expired request into an auto-review allow rule. Executes nothing. */
   makeRule(approvalId: string): { rule: string } {
     const rec = this.coll.get(approvalId)
@@ -337,6 +359,7 @@ export class Approvals {
   /** First resolution wins: false when the approval was already settled. */
   private finish(approvalId: string, status: 'approved' | 'denied' | 'expired' | 'skipped', reason: string | undefined, decidedBy: DecidedBy, edit?: { input: Record<string, unknown>; keys: string[] }): boolean {
     if (!this.waiters.has(approvalId)) return false
+    this.ctx.inbox.retract(`approval:${approvalId}`) // the one sink: chat, inbox, phone, expiry, abort, denyAll and a steer all end here
     const rec = this.coll.get(approvalId)
     const edited = edit?.keys.length ? { edited: edit.keys } : {}
     if (rec) {
@@ -353,6 +376,7 @@ export class Approvals {
     for (const rec of this.coll.list()) {
       if (rec.status !== 'pending') continue
       this.coll.put({ ...rec, status: 'denied' })
+      this.ctx.inbox.retract(`approval:${rec.id}`)
       this.ctx.tx.update(rec.entryId, { status: 'denied', decidedBy: 'mode', reason: 'server restarted' })
       this.ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: Date.now() })
     }

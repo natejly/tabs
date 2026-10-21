@@ -1,3 +1,4 @@
+import type { InboxPublish } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'
@@ -39,6 +40,7 @@ export const outbox = (ctx: Ctx) => ctx.store<Held>('google_outbox')
 
 const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string, url?: string): void => {
   const cur = outbox(ctx).get(h.id)
+  if (status !== 'held') ctx.inbox.retract(`held:${h.id}`)
   if (cur) outbox(ctx).put({ ...cur, status }) // never re-create a row that was removed meanwhile (account removed during a send)
   ctx.tx.update(h.entryId, { status: status === 'sending' ? 'held' : status, ...(error ? { error: error.slice(0, 300) } : {}), ...(url ? { url } : {}) } as never)
 }
@@ -109,6 +111,7 @@ export async function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, a: Account, m: { t
   if (holdMs > 0) {
     row.entryId = ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { ...shown, status: 'held' }, c.t.author).entryId
     outbox(ctx).put(row)
+    ctx.inbox.publish(heldItem(ctx, row))
     return `Queued; sends in ${holdMs / 1000} s unless cancelled`
   }
   inflight.add(id) // not stored yet, so the sweep cannot see it; the guard is for symmetry
@@ -161,19 +164,36 @@ export function startOutbox(ctx: Ctx): () => void {
   return () => clearInterval(t)
 }
 
-export function outboxRoutes(app: Hono, ctx: Ctx): void {
-  const held = (id: string): Held => {
-    const h = outbox(ctx).get(id)
-    if (!h) throw new HttpError(404, 'No such outgoing message')
-    if (h.status !== 'held' || inflight.has(id)) throw new HttpError(409, h.status === 'sent' || h.status === 'sending' || inflight.has(id) ? 'Too late: it was already sent' : `Already ${h.status}`)
-    return h
+
+const heldItem = (ctx: Ctx, h: Held): InboxPublish => {
+  const from = accounts(ctx).get(h.accountId ?? 'main')?.email
+  return {
+    id: `held:${h.id}`, pluginId: 'google', agentId: h.agentId, kind: 'held', title: 'Email about to send',
+    summary: `Email to ${h.to.join(', ')}: ${h.subject}${from ? ` (from ${from})` : ''}`.slice(0, 200),
+    actionable: true, href: `chat/${h.tAgentId}?entry=${h.entryId}`, actions: [{ id: 'cancel', label: 'Cancel send', style: 'danger' }], createdAt: h.dueAt - (h.holdMs ?? HOLD_MS),
   }
-  app.post('/api/apps/google/outbox/:id/cancel', (c) => {
-    const h = held(c.req.param('id'))
-    setStatus(ctx, h, 'cancelled')
-    ctx.audit.log('google_send_cancelled', h.agentId, { id: h.id, why: 'owner' })
-    return c.json({ ok: true })
-  })
+}
+
+/** Boot reconcile: sends still inside their hold window. */
+export const heldInbox = (ctx: Ctx): InboxPublish[] => outbox(ctx).list().filter((h) => h.status === 'held').map((h) => heldItem(ctx, h))
+
+const heldOrThrow = (ctx: Ctx, id: string): Held => {
+  const h = outbox(ctx).get(id)
+  if (!h) throw new HttpError(404, 'No such outgoing message')
+  if (h.status !== 'held' || inflight.has(id)) throw new HttpError(409, h.status === 'sent' || h.status === 'sending' || inflight.has(id) ? 'Too late: it was already sent' : `Already ${h.status}`)
+  return h
+}
+
+/** Owner cancels a held send (the cancel route and the inbox button). */
+export function cancelHeld(ctx: Ctx, id: string): void {
+  const h = heldOrThrow(ctx, id)
+  setStatus(ctx, h, 'cancelled')
+  ctx.audit.log('google_send_cancelled', h.agentId, { id: h.id, why: 'owner' })
+}
+
+export function outboxRoutes(app: Hono, ctx: Ctx): void {
+  const held = (id: string): Held => heldOrThrow(ctx, id)
+  app.post('/api/apps/google/outbox/:id/cancel', (c) => (cancelHeld(ctx, c.req.param('id')), c.json({ ok: true })))
 
   // Skip the rest of the hold. Same send path as the sweep; the claim makes a double click or a sweep tick at the same moment send exactly once.
   app.post('/api/apps/google/outbox/:id/send-now', async (c) => {

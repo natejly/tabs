@@ -64,16 +64,25 @@ function quit() {
   app.quit()
 }
 
+/** A navigate request that arrived before the app or the renderer was ready (cold start from a phone-notification link). */
+let pendingNav: string | null = null
+function sendNav(view: string) {
+  const wc = mainWindow?.webContents
+  if (!wc) return void (pendingNav = view)
+  if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:navigate', view), 1500)) // let React subscribe
+  wc.send('desktop:navigate', view)
+}
 function navigate(view: string) {
+  if (!app.isReady()) return void (pendingNav = view)
   showMain()
-  mainWindow?.webContents.send('desktop:navigate', view)
+  sendNav(view)
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', showMain)
-  app.on('open-url', (e) => { e.preventDefault(); showMain() }) // grokbot-clone:// just focuses
+  app.on('open-url', (e, url) => { e.preventDefault(); if (url.startsWith('grokbot-clone://inbox')) navigate(`inbox${url.slice('grokbot-clone://inbox'.length)}`); else showMain() }) // grokbot-clone:// focuses; grokbot-clone://inbox/<id> opens the Agent inbox
   app.setAsDefaultProtocolClient('grokbot-clone')
 
   void app.whenReady().then(() => {
@@ -84,6 +93,7 @@ if (!app.requestSingleInstanceLock()) {
     ready.catch((e) => console.error('[desktop] server:', e))
     recordingGuard = registerIpc(() => mainWindow, ready, { quick, openMain: (id) => navigate(`chat:${id}`) })
     const win = open()
+    if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     createTray(showMain, quit)
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
     const q = quick.start()

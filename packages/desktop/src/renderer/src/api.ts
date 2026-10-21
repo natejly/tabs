@@ -1,6 +1,6 @@
 import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState } from '@grokbot/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
@@ -8,7 +8,7 @@ import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
 import type { ImsgPermissions } from './lib/imessage'
 import type { Meeting, MeetingSegment, MeetingSetup, UpcomingMeeting, ThemTrack } from '@grokbot/protocol'
 import { MOCK_SETUP } from './lib/meetings/mock'
-import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
+import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 
 declare global {
   interface Window { desktop: DesktopApi }
@@ -190,6 +190,13 @@ export const api = {
   },
   // tasks / routines / memories
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
+  inbox: async () => (isMock() ? mockInboxList((await api.agents()).map((a) => a.id)) : req<InboxList>('GET', '/api/inbox?includeArchived=1')),
+  inboxReadAll: async () => { if (isMock()) mockInboxPatch(null, { read: true }); else await req<unknown>('POST', '/api/inbox/read-all') },
+  inboxRead: async (id: string, read: boolean) => { if (isMock()) mockInboxPatch(id, { read }); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/read`, { read }) },
+  inboxArchive: async (id: string, archived: boolean) => { if (isMock()) mockInboxPatch(id, { archived }); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/archive`, { archived }) },
+  inboxDelete: async (id: string) => { if (isMock()) mockInboxPatch(id, null); else await req<unknown>('DELETE', `/api/inbox/${encodeURIComponent(id)}`) },
+  /** Server resolves the source thing and retracts the row over SSE. */
+  inboxAction: async (id: string, action: string) => { if (isMock()) mockInboxPatch(id, null); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/action`, { action }) },
   cancelTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/cancel`),
   routines: async (agentId?: string) => list<Routine>(await req('GET', `/api/routines${q({ agentId })}`), 'routines'),
   setRoutinePaused: (id: string, paused: boolean) => req<Routine>('PATCH', `/api/routines/${id}`, { paused }),
@@ -336,6 +343,17 @@ export const api = {
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${agentId}/box`),
   resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${agentId}/box/reset`),
+  // live view (the `computer` plugin)
+  display: (agentId: string) => req<DisplayResponse>('GET', `/api/agents/${agentId}/display`),
+  wakeDisplay: (agentId: string) => req<DisplayResponse>('POST', `/api/agents/${agentId}/display/wake`),
+  setDisplayControl: (agentId: string, on: boolean) => req<{ control: boolean }>('POST', `/api/agents/${agentId}/display/control`, { on }),
+  /** A current screenshot as an object URL (revoke it when done). */
+  displayShot: async (agentId: string): Promise<string> => {
+    const conn = await getConnection()
+    const res = await fetch(`${conn.url}/api/agents/${agentId}/display/screenshot`, { headers: { authorization: `Bearer ${conn.token}` } })
+    if (!res.ok) throw new ApiError(res.status, 'No screenshot right now')
+    return URL.createObjectURL(await res.blob())
+  },
   // meetings
   meetingsSetup: (client: string) => (isMock() ? Promise.resolve(MOCK_SETUP) : req<MeetingSetup>('GET', `/api/meetings/setup${q({ client })}`)),
   meetingsUpcoming: async () => (isMock() ? [] : list<UpcomingMeeting>(await req('GET', '/api/meetings/upcoming'), 'meetings')),

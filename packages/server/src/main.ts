@@ -4,6 +4,7 @@ import { createCtx, recover, type Ctx } from './ctx.js'
 import { resolveKey } from './providers/keys.js'
 import { createRouter } from './providers/router.js'
 import { createApp } from './http.js'
+import { upgradeListener } from './upgrade.js'
 import { createFakeClaude } from './providers/fake.js'
 
 loadEnvFiles()
@@ -17,6 +18,7 @@ const token = ensureToken(cfg.dataRoot)
 const server = serve({ fetch: createApp(ctx, token).fetch, port: cfg.port, hostname: '127.0.0.1' }, (i) =>
   console.log(`[server] listening on http://127.0.0.1:${i.port} (data: ${cfg.dataRoot})`),
 )
+server.on('upgrade', upgradeListener(ctx))
 
 const shutdown = () => {
   ctx.plugins.stop()

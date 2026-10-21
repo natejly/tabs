@@ -50,7 +50,7 @@ const mk = () => {
   const main = m.ctx.agents.ensureMain()
   const toolCtx = (): ToolCtx => ({
     ctx: m.ctx, t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId },
-    signal: new AbortController().signal, toolUseId: 't', toolEntryId: '', authorizedBy: 'standing', widget: () => '', tail() {}, source: 'user', isChild: false,
+    signal: new AbortController().signal, toolUseId: 't', toolEntryId: '', authorizedBy: 'standing', widget: () => '', tail() {}, attach() {}, source: 'user', isChild: false,
     turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' },
   })
   const post = (p: string, body?: unknown) => app.request(p, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })

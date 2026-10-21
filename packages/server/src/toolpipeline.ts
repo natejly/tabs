@@ -1,7 +1,7 @@
-import type { AuthorizedBy, Initiator, Surface, ToolStatus } from '@grokbot/protocol'
+import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
-import type { Target, ToolCtx, ToolDef, TurnState } from './tools/types.js'
+import { toolSurface, type Target, type ToolCtx, type ToolDef, type TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
 export const ENTRY_OUTPUT_MAX = 20_000
@@ -10,8 +10,8 @@ export const WIDGET_PER_CALL = 5
 const FALLBACK_MAX = 600
 
 /** The surface a tool_call card shows: its own, outbound, or writes. */
-export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: string): Surface | undefined =>
-  def?.surface ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
+export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: string, input: Record<string, unknown> = {}): Surface | undefined =>
+  toolSurface(def, input) ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
 
 /** The running card every tool call starts with. */
 export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author' | 'via'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string =>
@@ -29,8 +29,8 @@ export function auditView(redact: readonly string[] | undefined, input: Record<s
 }
 
 /** Close the card and write the audit row (the one place both the model loop and widget clicks finish a tool call). */
-export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; auditRedact?: ToolDef['auditRedact']; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string }): void {
-  ctx.tx.update(entryId, { status: a.status, output: cap(a.output, ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now() })
+export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; auditRedact?: ToolDef['auditRedact']; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string; thumb?: Thumb }): void {
+  ctx.tx.update(entryId, { status: a.status, output: cap(a.output, ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now(), ...(a.thumb ? { thumb: a.thumb } : {}) })
   ctx.audit.log('tool_call', agentId, { tool: a.tool, input: a.input && typeof a.input === 'object' ? auditView(a.auditRedact, a.input as Record<string, unknown>) : a.input, surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
 }
 
@@ -71,14 +71,14 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   const { t } = o
   const source = o.source ?? 'user'
   const toolUseId = uid()
-  const surface = surfaceOf(def, m.outbound.includes(o.tool), policy)
+  const surface = surfaceOf(def, m.outbound.includes(o.tool), policy, o.input)
   const entryId = openCall(ctx, t, { toolUseId, name: o.tool, surface, input: o.input })
   const authorizedBy: AuthorizedBy = 'owner'
   const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, auditRedact: def.auditRedact, surface, authorizedBy, source, status, output })
   try {
     const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source }
     const out = await def.run(o.input, {
-      ctx, t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, trusted: o.trusted,
+      ctx, t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, trusted: o.trusted, attach() {},
       widget: widgetPoster(ctx, o.plugin, t, turn, toolUseId),
     })
     fin('done', out)

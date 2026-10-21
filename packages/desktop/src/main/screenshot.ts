@@ -11,6 +11,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   const wc = win.webContents
   const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'approvals') {
+    await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Tweaker mode
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'gaccounts') {
     await gaccountsStep(wc, dir, setTheme) // fast path: Apps > Google (accounts + per-Bot) and a Google card with an account chip, both themes
     console.log('screenshots done')
@@ -24,6 +29,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') await sleep(1500) // mock gallery: needs no server, so do not wait for one
   else if (!['mark', 'botid'].includes(process.env.GROKBOT_SCREENSHOT_ONLY ?? '')) await ready // the mark and botid galleries need no server
   await sleep(2500)
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'liveview') {
+    await liveViewStep(wc, dir) // needs a server whose main Bot's screen is awake (see the live view guide)
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'crew') {
     await crewStep(wc, dir, setTheme) // fast path: crews, @mentions, Bot-to-Bot cards, concierge, Bench (needs packages/server/scripts/crew-demo.ts)
     console.log('screenshots done')
@@ -104,6 +114,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'steer') {
     await steerStep(wc, dir, setTheme) // fast path: steering (pending card + hint + tooltip, skipped badge, Steering chip), both themes; needs a Bot that proposes host_shell and then keeps thinking (see the stub in the steer PR notes)
+    console.log('screenshots done')
+    return
+  }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'inbox') {
+    await inboxStep(wc, dir) // fast path: the #mock Agent inbox, both themes
     console.log('screenshots done')
     return
   }
@@ -202,6 +217,36 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   await wc.executeJavaScript(`window.desktop.setAdvancedMode(${wasTweaker === true})`)
   await viewersStep(wc, dir)
   console.log('screenshots done')
+}
+
+/** The Computer tab's Screen card in both themes: live and view-only, then with control on. Run against a server whose Bot's screen is already up. */
+async function liveViewStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  const shot = async (name: string, ms = 800) => {
+    await sleep(ms)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const click = (label: string) => wc.executeJavaScript(`[...document.querySelectorAll('button,[role=tab]')].find((b) => b.textContent?.trim() === ${JSON.stringify(label)})?.click()`)
+  await wc.executeJavaScript('(window.confirm = () => true, 0)') // the take-control confirm dialog would block a headless run
+  wc.on('console-message', (_e, level, message) => { if (level >= 2) console.log('[renderer]', message.slice(0, 300)) })
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label*="lose"]')?.click()`) // the first-run welcome tour
+  for (const type of ['keyDown', 'keyUp'] as const) wc.sendInputEvent({ type, keyCode: 'Escape' })
+  await sleep(500)
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1000)
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    await click('Computer')
+    await shot(`liveview-${theme}`, 6000)
+    await wc.executeJavaScript(`document.querySelector('.screen-card input[role=switch]')?.click()`)
+    await shot(`liveview-control-${theme}`, 2500)
+    await wc.executeJavaScript(`document.querySelector('.screen-card input[role=switch]')?.click()`)
+    await sleep(500)
+  }
 }
 
 /** `#botid`: rail-10-bots, rail-tooltip, chat-header, mention-picker and duplicate-dialog per theme, each cropped to its element. */
@@ -442,6 +487,34 @@ async function calendarStep(wc: BrowserWindow['webContents'], dir: string): Prom
       const file = join(dir, `${name}-${theme}.png`)
       writeFileSync(file, (await wc.capturePage()).toPNG())
       console.log(file)
+    }
+  }
+  await wc.executeJavaScript("location.hash = ''")
+}
+
+/** The Agent inbox from #mock fixtures (no server data needed), both themes. */
+async function inboxStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  await wc.executeJavaScript("location.hash = '#mock'")
+  wc.reload()
+  await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+  await sleep(3000)
+  wc.send('desktop:navigate', 'inbox')
+  await sleep(1200)
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label*="lose"]')?.click()`) // fresh data root shows the welcome tour
+  await sleep(500)
+  const scroller = `(() => { let e = document.querySelector('.page'); while (e && !(e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return e })()`
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    // Whole page: the viewport is shorter than the list, so scroll by (almost) a screen at a time until the bottom.
+    for (let i = 0; ; i++) {
+      const more = await wc.executeJavaScript(`(() => { const s = ${scroller}; if (!s) return false; s.scrollTop = ${i} * s.clientHeight * 0.85; return s.scrollTop + s.clientHeight < s.scrollHeight - 1 })()`)
+      await sleep(500)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `inbox-${theme}-${i + 1}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+      if (!more || i >= 5) break
     }
   }
   await wc.executeJavaScript("location.hash = ''")
@@ -748,4 +821,26 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
     await js(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'saffron'); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
     await shot(`library-search-${theme}`, 1200)
   }
+}
+
+/** Mock approval cards from the #approvals gallery: light and dark, with and without Tweaker mode's Technical details. */
+async function approvalsStep(win: BrowserWindow, dir: string): Promise<void> {
+  const wc = win.webContents
+  for (const hash of ['#approvals-a', '#approvals-b', '#approvals-b-tweaker']) {
+    await wc.executeJavaScript(`location.hash = '${hash}'`)
+    await sleep(800)
+    for (const theme of ['light', 'dark']) {
+      await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+      await sleep(400)
+      const h = await wc.executeJavaScript('document.querySelector(".approval-gallery").scrollHeight') as number
+      win.setContentSize(760, Math.min(Math.max(h + 8, 600), 2600))
+      await sleep(500)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `${hash.slice(1)}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+  }
+  await wc.executeJavaScript("location.hash = ''")
 }

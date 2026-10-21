@@ -531,6 +531,79 @@
         "defer_loading": true
       },
       {
+        "name": "computer",
+        "description": "See and operate your computer's screen (1280x800 pixels, origin top left). Start with action \"screenshot\". Every action that changes something returns a fresh screenshot. Start programs from box_shell with DISPLAY=:1 (e.g. `DISPLAY=:1 box-browser <url>` opens Chromium). Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. The owner may be watching, and may take control: if you are told they did, stop and wait.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "screenshot",
+                "left_click",
+                "right_click",
+                "middle_click",
+                "double_click",
+                "triple_click",
+                "mouse_move",
+                "left_click_drag",
+                "type",
+                "key",
+                "scroll",
+                "wait",
+                "cursor_position"
+              ],
+              "description": "What to do"
+            },
+            "coordinate": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "[x, y] for clicks, mouse_move, scroll and the end of a drag"
+            },
+            "start_coordinate": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "[x, y] where a left_click_drag starts"
+            },
+            "text": {
+              "type": "string",
+              "description": "Text to type (action \"type\"), or key names such as \"Return\" or \"ctrl+l\" (action \"key\")"
+            },
+            "scroll_direction": {
+              "type": "string",
+              "enum": [
+                "up",
+                "down",
+                "left",
+                "right"
+              ],
+              "description": "For action \"scroll\""
+            },
+            "scroll_amount": {
+              "type": "number",
+              "description": "Wheel clicks for \"scroll\" (default 3)"
+            },
+            "duration": {
+              "type": "number",
+              "description": "Seconds for \"wait\" (max 10)"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "defer_loading": true
+      },
+      {
         "name": "conversation_search",
         "description": "Search your past conversations with the owner (their messages and your replies, with dates). Use for \"what did we do last week\" or to recall earlier details. Matches any word of the query; best match first.",
         "input_schema": {

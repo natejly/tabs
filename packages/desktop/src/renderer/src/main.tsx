@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { ApprovalGallery } from './components/ApprovalGallery'
 import { CalendarGallery } from './components/CalendarGallery'
 import { ImsgGallery } from './components/ImsgGallery'
 import { QuickEntry } from './components/QuickEntry'
@@ -20,6 +21,7 @@ function Root() {
     window.addEventListener('hashchange', f)
     return () => window.removeEventListener('hashchange', f)
   }, [])
+  if (hash.startsWith('#approvals')) return <ApprovalGallery />
   if (hash.startsWith('#mock-imessage-')) return <ImsgGallery key={hash} hash={hash} />
   return hash === '#rowers' ? <RowerGallery /> : hash === '#calendar' ? <CalendarGallery /> : hash.startsWith('#botid') ? <BotIdGallery /> : hash === '#marks' ? <MarkGallery /> : <App />
 }

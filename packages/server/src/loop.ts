@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, ToolStatus, TurnStats, ViewingRef } from '@grokbot/protocol'
+import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@grokbot/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers, TurnRequest } from './claude.js'
 import { describeApiError, isImageError } from './claude.js'
 import { checkImage } from './image.js'
@@ -11,6 +11,7 @@ import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { describeModel, providerOf, splitModel } from './providers/models.js'
 import { MAX_ATTACHMENTS } from './uploads/limits.js'
+import { pruneImages } from './transcript.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
@@ -19,6 +20,8 @@ import { describeEdits } from './approvals.js'
 import { auditView, closeCall, recheckFor, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
+import { buildPresentation } from './present.js'
+import { SURFACE_TITLES } from '@grokbot/protocol'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
@@ -32,8 +35,11 @@ const FLOOD_WINDOW_MS = 60_000
 const FLOOD_PAUSE_MS = 300_000
 const PREWARM_MS = 240_000 // P8
 
+/** A tool result's text (a result with images is a list of blocks). */
+const textOf = (c: ToolResult['content'] | undefined): string => (c === undefined ? '' : typeof c === 'string' ? c : c.map((b) => (b.type === 'text' ? b.text : '')).join(''))
+
 type ToolUse = Extract<Block, { type: 'tool_use' }>
-type ToolResult = { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
+type ToolResult = { type: 'tool_result'; tool_use_id: string; content: Extract<Exclude<Msg['content'], string>[number], { type: 'tool_result' }>['content']; is_error?: boolean }
 type Content = Exclude<Msg['content'], string>
 
 interface Queued {
@@ -693,7 +699,7 @@ export class Loop {
       let msg: BetaMessage
       try {
         const call = () => {
-          const history = withNative(ctx.msgs.load(t.mSessionId), o.native)
+          const history = pruneImages(withNative(ctx.msgs.load(t.mSessionId), o.native))
           const request: TurnRequest = {
               model: ctx.settings.modelFor(t.agent), system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
               effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
@@ -793,8 +799,9 @@ export class Loop {
       if (uses.length > 1) for (const u of uses) if (risky(u) && !snap.untrusted.has(u.name)) { turn.tainted = true; turn.sources.add(snap.owner.get(u.name) ?? u.name) }
       const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
       ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...((await o.steer?.()) ?? [])] }) // the owner's steers ride in after the tool results
+      ctx.msgs.pruneToolImages(t.mSessionId)
       if (!quiet && !o.child) {
-        uses.forEach((u, i) => { if (!results[i]?.is_error) addItems(manifest, openedItems(ctx, t.agent, snap, u.name, (u.input ?? {}) as Record<string, unknown>, results[i]?.content ?? '')) })
+        uses.forEach((u, i) => { if (!results[i]?.is_error) addItems(manifest, openedItems(ctx, t.agent, snap, u.name, (u.input ?? {}) as Record<string, unknown>, textOf(results[i]?.content)))  })
         saveManifest(ctx, t.tSessionId, manifest)
       }
       // A tool that ends the turn (pass): keep the history alternating and stop without another model round.
@@ -826,13 +833,15 @@ export class Loop {
     let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
     const outbound = snap.outbound.has(u.name) || (!!def?.outboundWhenTainted && softTaint)
     const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
-    const surface = surfaceOf(def, outbound, policy)
+    const surface = surfaceOf(def, outbound, policy, input)
     const entryId = openCall(ctx, t, { toolUseId: u.id, name: u.name, surface, input })
     let closed = false
     let full: Snapshot | undefined
     let used: string[] = []
     const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
     let authorizedBy: AuthorizedBy | undefined
+    const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png'; data: string } }[] = []
+    let thumb: Thumb | undefined
     let editNote: string | undefined
     let edited: string[] = []
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
@@ -842,9 +851,11 @@ export class Loop {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
-      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source })
+      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source, thumb })
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
-      return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
+      const text = forModel ?? (output || '(empty)')
+      // Images go to the model only on a direct call: a bridged call (code mode) hands its result to a program, which gets the text.
+      return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError && !bridged ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
     }
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
@@ -858,7 +869,8 @@ export class Loop {
       }
       if (surface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
-        const tainted = outbound && turn.tainted
+        // A tool that gates once content was read must not gate itself for being the thing that read it: only earlier (or sibling) reads count.
+        const tainted = (outbound && turn.tainted) || (!!def.gateWhenTainted && softTaint)
         const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
         if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
         // A tool may waive the prompt (the owner's allow-list), but only on an attended owner turn: never past Ask, a blocked surface,
@@ -867,9 +879,10 @@ export class Loop {
         const skip = !force && source === 'user' && !o.child && !def.vault && ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, surface) !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
         if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redacted })
         if (!skip) {
+          const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[surface] })
           const g = await ctx.approvals.gate({
             t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-            summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), signal, source, force,
+            summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal),
           })
@@ -888,6 +901,10 @@ export class Loop {
       const out = scrub(await def.run(sealed?.input ?? input, {
         ctx, t, signal, authorizedBy, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
+        attach(imgs, th) {
+          for (const i of imgs) images.push({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.dataBase64 } })
+          if (th) thumb = th
+        },
         // A tool that calls other tools (callsTools): same pipeline per call, against a snapshot with nothing deferred. Results are not spilled.
         callTool: async (name, input) => {
           full ??= buildSnapshot(ctx, t.agent, { child: o.child, only: o.tools, provider: providerOf(ctx.settings.modelFor(t.agent)), session: t.mSessionId, all: true })

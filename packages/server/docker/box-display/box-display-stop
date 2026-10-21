@@ -1,0 +1,2 @@
+#!/bin/bash
+pkill -x chromium; pkill -x x11vnc; pkill -x openbox; pkill -x Xvfb; exit 0

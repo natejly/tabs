@@ -3,17 +3,27 @@ import { accessSync, constants } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import type { Browser } from '../../slots.js'
 import type { ToolDef, TurnState } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
+import { controlFor } from './control.js'
+import { createBoxBrowser } from './browser.js'
+import { closeViewers, displayRoutes, displayUpgrades } from './display.js'
+import { boxName, createDockerBox, dockerCli } from './docker.js'
+import { createDockerDisplay } from './docker-display.js'
+import { sandboxFor } from './sandbox.js'
+import { computerTool } from './tool.js'
 import { deliveredIn, deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
-import { createDockerBox } from './docker.js'
 import { boxTools } from './tools.js'
 import { computerWidgets, plainName } from './widgets.js'
 
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
-const docker = (ctx: Ctx) => createDockerBox(ctx.cfg.boxImage, { mounts: (id) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } }) })
+const docker = (ctx: Ctx) => {
+  const box = createDockerBox(ctx.cfg.boxImage, { mounts: (id) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } }) })
+  // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container.
+  const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: ctx.cfg.boxImage })
+  return Object.assign(box, { display, pipe: display.openPipe })
+}
 
 /** Is the docker CLI on PATH? Status is read on every render and turn, so the answer is cached for 30 s. */
 let dockerSeen: { at: number; path: string; ok: boolean } | null = null
@@ -26,13 +36,11 @@ export const dockerInstalled = (): boolean => {
   return ok
 }
 
-/** Stub until the box browser lands. */
-const boxBrowser: Browser = { ensure: async () => 'unavailable', cdp: async () => null, onStart: () => () => {} }
-
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
 const usedBox = new WeakSet<TurnState>()
 const marked = (t: ToolDef): ToolDef => ({ ...t, run: (i, c) => (usedBox.add(c.turn), t.run(i, c)) })
 
+const base = [...boxTools, deliverTool].map(marked)
 const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '))
 
 const computer: PluginManifest = {
@@ -40,25 +48,38 @@ const computer: PluginManifest = {
   name: "Bot's computer",
   icon: 'terminal',
   version: '1.1.0',
-  description: "Shell and files on the Bot's own Linux computer, and delivering what it makes to you",
-  tools: [...boxTools, deliverTool].map(marked),
+  description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
+  tools: [...base, computerTool],
+  // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools only.
+  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: base }),
   hot: ['box_shell', 'box_read_file', 'box_write_file', 'box_list_directory', 'deliver'],
   outbound: [],
+  // Screenshots show web pages: reading one taints the turn like web_fetch does.
+  untrusted: ['computer'],
   defaultEnabled: true,
   requires: 'box',
   consumes: ['sandbox'],
   provides: [
     { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: docker,
       status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: 'Install Docker to give Bots their own computer' }) },
-    { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: boxBrowser,
+    { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: (ctx) => createBoxBrowser((id) => sandboxFor(ctx, id)),
       status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: "Runs in the Bot's computer, which needs Docker" }) },
   ],
   // ponytail: resets the Bot's chosen sandbox only; a box left on another provider after a switch is not reaped.
+  upgrades: displayUpgrades,
+  // Prompt bytes stay as they were: the how-to lives in the tool description, and this block appears only after the owner took the screen.
+  context(ctx, agent, has) {
+    return has('computer') && controlFor(ctx).takenSinceAction(agent.id) !== undefined
+      ? 'The owner took control of your screen since you last acted. Take a fresh screenshot before you act.'
+      : undefined
+  },
   onAgentDelete: (ctx, id) => {
+    closeViewers(id, 'Bot deleted')
     const agent = ctx.agents.get(id)
     if (agent?.kind === 'bot') void Promise.resolve().then(() => ctx.slots.get('sandbox', { agent }).reset(id)).catch(() => {})
   },
   routes(app, ctx) {
+    displayRoutes(app, ctx)
     const answer = async (id: string, reset: boolean): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)
       const provider = ctx.slots.chosen('sandbox', agent)

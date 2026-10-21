@@ -28,7 +28,7 @@ const PAGE = 100
  * which supplies its own header.
  */
 export function Chat({ embedded = false }: { embedded?: boolean }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, advancedMode } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, advancedMode, focusEntry, setFocusEntry } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
@@ -119,7 +119,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   useEffect(() => {
     const offNew = on('new-conversation', startFresh)
     const offStop = on('stop-run', () => { (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
-    return () => { offNew(); offStop() }
+    const offComputer = on('open-computer', () => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab: 'Computer', n: (r?.n ?? 0) + 1 })) })
+    return () => { offNew(); offStop(); offComputer() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
@@ -164,6 +165,19 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
 
   useSpeakReplies(agentId, entries, loaded, !!agent && agent.status !== 'idle')
+  // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
+  useEffect(() => {
+    if (!loaded || focusEntry?.agentId !== agentId) return
+    const el = document.getElementById(`entry-${focusEntry.entryId}`)
+    setFocusEntry(null)
+    if (!el) return
+    el.scrollIntoView({ block: 'center' })
+    el.classList.remove('entry-flash')
+    void el.offsetWidth // restart the animation if the same card is opened again
+    el.classList.add('entry-flash')
+    setTimeout(() => el.classList.remove('entry-flash'), 2200) // no cleanup: clearing the request re-runs this effect
+  }, [loaded, focusEntry, agentId, setFocusEntry])
+
   if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : agent!.status !== 'idle'
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')

@@ -12,6 +12,7 @@ import { BotFiles } from './BotFiles'
 import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
 import { RoutineList, TaskList } from './Lists'
+import { ScreenCard } from './ScreenCard'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
@@ -214,6 +215,7 @@ function Computer({ agent }: { agent: Agent }) {
   }
   const label = box ? BOX_LABEL[box.state] ?? { text: box.state, badge: '' } : null
   return (
+    <>
     <section className="pane-section">
       <ErrorBanner error={err} onRetry={() => { setErr(null); void loadBox() }} onDismiss={() => setErr(null)} />
       <h3 className="pane-title">Bot's computer</h3>
@@ -230,5 +232,7 @@ function Computer({ agent }: { agent: Agent }) {
         </div>
       </div>
     </section>
+    {agent.kind === 'bot' && <ScreenCard key={agent.id} agent={agent} />}
+    </>
   )
 }

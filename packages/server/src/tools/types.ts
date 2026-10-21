@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Initiator, Surface } from '@grokbot/protocol'
+import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb } from '@grokbot/protocol'
 import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
 
@@ -57,6 +57,11 @@ export interface ToolCtx {
   trusted?: Record<string, unknown>
   /** Set only inside an isolated triggered-routine run; the tool takes the routine id from here, never from model input. */
   routine?: { id: string; runId: string }
+  /**
+   * Hand the model images with this call's result (the text `run` returns stays the text). `thumb` is the only thing stored on the
+   * transcript entry; the full images live in the message history, which keeps just the latest few (`pruneImages`).
+   */
+  attach?(images: { mediaType: 'image/jpeg' | 'image/png'; dataBase64: string }[], thumb?: Thumb): void
 }
 
 /** What a vault-like plugin installs on `ctx.vault`; the loop calls it around tools that opted in with `ToolDef.vault`. */
@@ -71,13 +76,17 @@ export interface VaultHooks {
   scrubAll?(text: string): string
 }
 
+export type { Presentation }
+
 export interface ToolDef {
   name: string
   description: string
   properties: Record<string, object>
   required: string[]
-  /** Gated through approvals when set. */
-  surface?: Surface
+  /** Gated through approvals when set. A function decides per call; `undefined` means this call is not gated (e.g. a screenshot). Resolve it with `toolSurface`. */
+  surface?: Surface | ((input: Record<string, unknown>) => Surface | undefined)
+  /** Once the turn has read untrusted content, a gated call of this tool always asks the owner, whatever the mode (also inside code mode's bridged calls). */
+  gateWhenTainted?: boolean
   /** Offered only while this returns true (default: always). */
   when?(ctx: Ctx, agent: Agent): boolean
   /** A successful call ends the turn right away: no further model round (`pass`). */
@@ -117,9 +126,19 @@ export interface ToolDef {
   /** One line for the approval card. `x` is the calling Bot, for tools whose card names a resolved account. May throw: the call then fails before asking. */
   summary(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
   /** Full detail for the approval card (defaults to pretty JSON). */
-  detail?(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
+    detail?(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
+  /**
+   * Human-readable approval card (real subjects/names instead of ids). Wrap lookups in `lookupTimeout`.
+   * SECURITY: must never hide what the tool does. An input id that fails to resolve must be shown (e.g. "Not found: <id>"),
+   * not silently dropped. Errors/timeouts fall back to a generic card (see present.ts).
+   */
+  present?(ctx: Ctx, input: Record<string, unknown>, o: { agent: Agent }): Promise<Presentation>
   run(input: Record<string, unknown>, c: ToolCtx): Promise<string>
 }
+
+/** A tool's own surface for this input, if it has one. */
+export const toolSurface = (def: Pick<ToolDef, 'surface'> | undefined, input: Record<string, unknown>): Surface | undefined =>
+  typeof def?.surface === 'function' ? def.surface(input) : def?.surface
 
 export const str = (v: unknown, name: string): string => {
   if (typeof v !== 'string') throw new Error(`"${name}" must be a string`)
