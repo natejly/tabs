@@ -1379,11 +1379,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
   .bubble.incoming { max-width: 94%; }
 }
 /* ===== meetings ===== */
-.mt-pill { -webkit-app-region: no-drag; width: 60px; padding: var(--s-1) 0; display: grid; justify-items: center; gap: 1px; border: 1px solid color-mix(in srgb, var(--bad) 55%, var(--border)); border-radius: var(--radius-lg); background: var(--bad-soft); color: var(--text); cursor: pointer; position: relative; }
-.mt-pill:hover { background: color-mix(in srgb, var(--bad) 22%, transparent); }
-.mt-top { display: inline-flex; align-items: center; gap: 5px; }
 .mt-time { font-size: var(--fs-1); font-weight: 600; }
-.mt-who { font-size: 10px; color: var(--text-2); white-space: nowrap; }
 .mt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; animation: mt-pulse 1.6s ease-in-out infinite; }
 @keyframes mt-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .mt-dot { animation: none; } }
