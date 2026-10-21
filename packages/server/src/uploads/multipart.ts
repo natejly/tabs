@@ -18,7 +18,7 @@ export async function readUpload(body: AsyncIterable<Uint8Array> | null | undefi
   type Part = { name: string; filename?: string; sink?: Awaited<ReturnType<typeof openSink>>; field?: Buffer[]; fieldLen: number; skip: boolean }
   let state: 'start' | 'headers' | 'body' | 'done' = 'start'
   let part: Part | undefined
-  let buf = Buffer.alloc(0)
+  let buf: Buffer = Buffer.alloc(0)
   const write = async (c: Buffer) => {
     if (!part || !c.length) return
     if (part.sink) await part.sink.write(c)
@@ -32,7 +32,8 @@ export async function readUpload(body: AsyncIterable<Uint8Array> | null | undefi
   }
   try {
     for await (const chunk of body) {
-      buf = buf.length ? Buffer.concat([buf, chunk]) : Buffer.from(chunk)
+      const c = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.length) // no copy
+      buf = buf.length ? Buffer.concat([buf, c]) : c
       for (;;) {
         if (state === 'start') {
           const i = buf.indexOf(delim)

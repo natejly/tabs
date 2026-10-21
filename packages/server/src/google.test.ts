@@ -542,28 +542,26 @@ test('drive_read extracts PDF and DOCX files to text (by mime or extension), ref
   handler = (r) => {
     if (r.url.pathname === '/drive/v3/files/pdf') return r.url.searchParams.get('alt') === 'media' ? { bytes: fix('hello.pdf') } : { json: { id: 'pdf', name: 'Report', mimeType: 'application/pdf', size: '858' } }
     if (r.url.pathname === '/drive/v3/files/dx') return r.url.searchParams.get('alt') === 'media' ? { bytes: fix('memo.docx') } : { json: { id: 'dx', name: 'memo.docx', mimeType: 'application/octet-stream' } }
-    if (r.url.pathname === '/drive/v3/files/huge') return { json: { id: 'huge', name: 'big.pdf', mimeType: 'application/pdf', size: String(99 * 1_048_576) } }
     return undefined
   }
   const pdf = JSON.parse(await s.run('drive_read', { id: 'pdf' })) as { text: string; kind: string }
   assert.equal(pdf.kind, 'pdf')
   assert.match(pdf.text, /\S/)
   assert.match((JSON.parse(await s.run('drive_read', { id: 'dx' })) as { text: string }).text, /\S/)
-  await assert.rejects(s.run('drive_read', { id: 'huge' }), /too large/)
   s.cleanup()
 })
 
-test('attachment and Drive downloads are capped while streaming; a hostile attachmentId is refused', async () => {
+test('attachment and Drive downloads have no size gate (a 33 MB file reaches type detection); a hostile attachmentId is refused', async () => {
   const s = mk()
   await signIn(s)
-  const big = Buffer.alloc(33 * 1_048_576, 65) // over the 32 MB PDF cap, no Content-Length-sized metadata to warn us
+  const big = Buffer.alloc(33 * 1_048_576, 65) // over the old 32 MB PDF cap
   handler = (r) => {
     if (r.url.pathname.endsWith('/attachments/BIG')) return { json: { data: big.toString('base64url') } }
     if (r.url.pathname === '/drive/v3/files/nosize') return r.url.searchParams.get('alt') === 'media' ? { bytes: big } : { json: { id: 'nosize', name: 'x.pdf', mimeType: 'application/pdf' } }
     return undefined
   }
-  await assert.rejects(s.run('gmail_attachment', { id: 'mm', attachmentId: 'BIG', filename: 'a.pdf' }), /too large/)
-  await assert.rejects(s.run('drive_read', { id: 'nosize' }), /too large/)
+  await assert.rejects(s.run('gmail_attachment', { id: 'mm', attachmentId: 'BIG', filename: 'a.pdf' }), /isn't a real pdf/)
+  await assert.rejects(s.run('drive_read', { id: 'nosize' }), /isn't a real pdf/)
   await assert.rejects(s.run('gmail_attachment', { id: 'mm', attachmentId: 'a b\n', filename: 'a.pdf' }), /not valid/)
   s.cleanup()
 })
