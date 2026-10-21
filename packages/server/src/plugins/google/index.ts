@@ -3,6 +3,7 @@ import { account, accounts, creds, forget, NEED_CREDS, remember, sealRefresh, st
 import { open } from '../../secrets.js'
 import { clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
+import { presenters } from './present.js'
 import { googleTools } from './tools.js'
 import { drafts, googleWidgets } from './widgets.js'
 
@@ -19,7 +20,7 @@ const google: PluginManifest = {
   icon: 'mail',
   version: '1.0.0',
   description: 'Gmail, Calendar, Tasks, Drive, Docs and Sheets',
-  tools: googleTools,
+  tools: googleTools.map((t) => (presenters[t.name] ? { ...t, present: presenters[t.name] } : t)),
   hot: ['gmail_search', 'calendar_events', 'tasks_list'],
   outbound: ['gmail_send', 'calendar_create', 'calendar_rsvp'],
   untrusted: ['gmail_search', 'gmail_read', 'drive_read', 'docs_read', 'sheets_read'],
