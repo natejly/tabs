@@ -1,9 +1,9 @@
 import { DEFAULT_SETTINGS, type Agent, type Machine, type Routine, type Settings, type Task } from '@grokbot/protocol'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
-import type { PanelItem } from './lib/panel'
+import { panelsReducer, type PanelAction, type PanelItem, type PanelState } from './lib/panel'
 import { useEvents } from './useEvents'
 
 export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings'
@@ -42,9 +42,9 @@ interface AppState {
   view: View
   setView(v: View): void
   libraryItem: PanelItem | null
-  /** Item for the chat's side panel; the chat consumes (clears) it. */
-  pendingOpen: PanelItem | null
-  clearPendingOpen(): void
+  /** Side-panel tab state per Bot; survives leaving the chat view. */
+  panels: Record<string, PanelState>
+  panelDispatch(agentId: string, a: PanelAction): void
   /** Select that Bot's chat and open the item in its side panel. */
   openBeside(item: PanelItem, agentId: string): void
   /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
@@ -75,7 +75,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<View>('chat')
   const [libraryItem, setLibraryItem] = useState<PanelItem | null>(null)
-  const [pendingOpen, setPendingOpen] = useState<PanelItem | null>(null)
+  const [panels, dispatchPanels] = useReducer(panelsReducer, {})
+  const panelDispatch = useCallback((agentId: string, a: PanelAction) => dispatchPanels({ agentId, a }), [])
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const [editor, setEditor] = useState<BotEditorState>(null)
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
@@ -187,7 +188,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
-      else if (m.channel === 'canvas') canvasSubs.current.forEach((cb) => cb(m.data))
+      else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
   }, [ready])
@@ -210,16 +211,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     select,
     view, setView,
     libraryItem,
-    pendingOpen,
-    clearPendingOpen: () => setPendingOpen(null),
-    openBeside: (item, agentId) => { setPendingOpen(item); select(agentId) },
+    panels, panelDispatch,
+    openBeside: (item, agentId) => { dispatchPanels({ agentId, a: { t: 'open', item } }); select(agentId) },
     subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
     openInLibrary: (item) => { setLibraryItem(item); setView('library') },
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryItem, pendingOpen, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryItem, panels, panelDispatch, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (

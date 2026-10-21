@@ -1,6 +1,6 @@
 import type { Canvas, CanvasVersion, LibraryDocument } from '@grokbot/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { api, errText } from '../api'
+import { api, ApiError, errText } from '../api'
 import { canvasUrl } from '../lib/canvasUrl'
 import { formatRelative } from '../lib/format'
 import type { PanelItem } from '../lib/panel'
@@ -14,6 +14,7 @@ export function Viewer({ item, onClose, onLibrary, actions }: { item: PanelItem;
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [gone, setGone] = useState(false)
   const [mode, setMode] = useState<'view' | 'source' | 'history'>('view')
   const [versions, setVersions] = useState<Versions | null>(null)
   const [nonce, setNonce] = useState(0)
@@ -24,7 +25,8 @@ export function Viewer({ item, onClose, onLibrary, actions }: { item: PanelItem;
   // Refetch when the tab's version changes (live update) so the frame URL, source and header stay coherent.
   const load = useCallback(() => {
     setErr(null)
-    return (isCanvas ? api.canvas(item.id).then(setCanvas) : api.document(item.id).then(setDoc)).catch((e) => setErr(errText(e)))
+    setGone(false)
+    return (isCanvas ? api.canvas(item.id).then(setCanvas) : api.document(item.id).then(setDoc)).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
   }, [isCanvas, item.id])
   useEffect(() => { void load() }, [load, item.version])
   useEffect(() => { setMode('view'); setCanvas(null); setDoc(null) }, [item.id])
@@ -71,7 +73,7 @@ export function Viewer({ item, onClose, onLibrary, actions }: { item: PanelItem;
       </header>
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-body">
-        {mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
+        {gone ? <p className="hint">This {isCanvas ? 'canvas' : 'document'} was deleted.</p> : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
           : mode === 'history' ? (
             <ul className="list viewer-history">
               {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => (

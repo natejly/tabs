@@ -1,4 +1,4 @@
-// Side-panel tab state. Pure so it's unit-tested; Chat owns one via useReducer.
+// Side-panel tab state. Pure so it's unit-tested; the app context keeps one per Bot so tabs survive leaving the chat view.
 export type PanelItem = { type: 'canvas' | 'doc'; id: string; title: string; version?: number }
 export interface PanelState { tabs: PanelItem[]; active: string | null; suppressed: boolean }
 export type PanelAction =
@@ -49,4 +49,17 @@ export function panelReducer(s: PanelState, a: PanelAction): PanelState {
     }
     case 'deleted': return drop(s, (t) => t.id !== a.id, false)
   }
+}
+
+/** One PanelState per Bot. `agentId` omitted = broadcast (canvas SSE updated/deleted). */
+export type PanelsState = Record<string, PanelState>
+export function panelsReducer(s: PanelsState, m: { agentId?: string; a: PanelAction }): PanelsState {
+  const ids = m.agentId ? [m.agentId] : Object.keys(s)
+  let out = s
+  for (const id of ids) {
+    const cur = s[id] ?? panelInit
+    const next = panelReducer(cur, m.a)
+    if (next !== cur) out = { ...out, [id]: next }
+  }
+  return out
 }

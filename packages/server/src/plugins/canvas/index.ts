@@ -1,4 +1,4 @@
-import { canvasTools, deleteCanvas } from '../../canvas.js'
+import { canvasTools } from '../../canvas.js'
 import type { PluginManifest } from '../types.js'
 
 const canvas: PluginManifest = {
@@ -11,6 +11,5 @@ const canvas: PluginManifest = {
   hot: ['canvas_create', 'canvas_edit'],
   outbound: [],
   defaultEnabled: true,
-  purge: (ctx) => void ctx.canvases.list().filter((c) => c.source === 'canvas').forEach((c) => deleteCanvas(ctx, c.id)),
 }
 export default canvas
