@@ -2,7 +2,7 @@ import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getShowAvatars, isPermission, setLocalToolPermission, setShowAvatars } from './local-settings'
 import { normalizeServerUrl } from './remote'
-import { serverToken, serverUrl, testServer } from './server'
+import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { openExternalSafe } from './window'
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
@@ -15,7 +15,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     })
 
   handle('desktop:getServerConnection', async () => {
-    await ready
+    // Remote server down at startup: fail fast so the renderer shows the retry state; ensureServer keeps polling.
+    if (remoteServer()) await Promise.race([ready, new Promise<void>((_, rej) => setTimeout(() => rej(new Error(`Can't reach ${serverUrl()} — retrying…`)), 3000))])
+    else await ready
     return { url: serverUrl(), token: serverToken() }
   })
   handle('desktop:getLocalToolPermission', () => getLocalToolPermission())

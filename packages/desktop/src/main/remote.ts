@@ -19,9 +19,11 @@ export function resolveServer(remote: RemoteServer | null, localToken: () => str
   return remote ?? { url: LOCAL_URL, token: localToken() }
 }
 
-/** Page CSP; connect-src is the only part that varies (self + local + configured remote origin). */
-export function pageCsp(remoteUrl?: string): string {
+/** Page CSP; connect-src varies (self + local + remote origin). In dev (devUrl) vite's inline refresh script and HMR websocket are allowed. */
+export function pageCsp(remoteUrl?: string, devUrl?: string): string {
   const origins = ['http://127.0.0.1:4000', LOCAL_URL]
   if (remoteUrl) origins.push(new URL(remoteUrl).origin)
-  return `default-src 'self'; connect-src 'self' ${origins.join(' ')}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'none'`
+  if (devUrl) origins.push(`ws://${new URL(devUrl).host}`)
+  const inline = devUrl ? " 'unsafe-inline'" : ''
+  return `default-src 'self'${inline}; script-src 'self'${inline}; connect-src 'self' ${origins.join(' ')}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'none'`
 }

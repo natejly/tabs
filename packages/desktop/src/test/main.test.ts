@@ -65,3 +65,10 @@ test('pageCsp adds only the remote origin', () => {
   assert.match(pageCsp(), /connect-src 'self' http:\/\/127\.0\.0\.1:4000 http:\/\/localhost:4000;/)
   assert.match(pageCsp('https://h.ts.net/base'), /localhost:4000 https:\/\/h\.ts\.net;/)
 })
+
+test('pageCsp dev variant allows inline scripts and the HMR websocket', () => {
+  const dev = pageCsp(undefined, 'http://localhost:5173')
+  assert.match(dev, /default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';/)
+  assert.match(dev, /localhost:4000 ws:\/\/localhost:5173;/)
+  assert.doesNotMatch(pageCsp(), /(default|script)-src[^;]*unsafe-inline/)
+})

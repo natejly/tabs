@@ -31,4 +31,4 @@ Host (the machine that runs the agents):
 3. Expose it on your tailnet: `tailscale serve --bg 4000` (gives `https://<host>.<tailnet>.ts.net`).
 4. Copy the owner token from `token` in the host's `~/.grokbot-clone/server.json`.
 
-Client: Settings -> Server -> Remote, enter the URL and token, Test connection, Save, restart Boathouse. The desktop then spawns no local server; its daemon connects to the remote one. Choose Local to go back.
+Client: Settings -> Server -> Remote, enter the URL and token, Test connection, Save, restart Boathouse. The desktop then spawns no local server; its daemon connects to the remote one. Choose Local to go back. The event stream passes the token as a `?token=` query, so over a network use the `tailscale serve` HTTPS URL, not plain http.

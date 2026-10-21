@@ -90,6 +90,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     getConnection().then(load).then(() => setReady(true)).catch((e) => setError(errText(e)))
   }, [load])
   useEffect(boot, [boot])
+  // Keep the error splash up while retrying quietly (remote server down at startup).
+  useEffect(() => {
+    if (!error) return
+    const t = setTimeout(() => { getConnection().then(load).then(() => { setReady(true); setError(null) }).catch((e) => setError(errText(e))) }, 3000)
+    return () => clearTimeout(t)
+  }, [error, load])
 
   useEffect(() => { window.desktop.getShowAvatars?.().then(setShowAvatarsState).catch(() => {}) }, [])
   const setShowAvatars = useCallback(async (show: boolean) => {

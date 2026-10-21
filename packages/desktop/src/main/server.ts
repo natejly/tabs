@@ -1,8 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, openSync, readFileSync } from 'node:fs'
 import { getRemoteServer } from './local-settings'
+import { sseBackoffMs } from './logic'
 import { dataFile, logsDir, packageDir } from './paths'
-import { normalizeServerUrl, resolveServer } from './remote'
+import { LOCAL_URL, normalizeServerUrl, resolveServer, type RemoteServer } from './remote'
+import { lifecycle } from './state'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let spawned: ChildProcess | null = null
@@ -15,10 +17,16 @@ async function healthy(): Promise<boolean> {
   }
 }
 
-/** Resolves once the server answers /health; spawns it if it is down. Rejects after 20 s. */
+/** Resolves once the server answers /health; spawns it if it is down (rejects after 20 s). Remote mode never spawns: it retries with backoff until the app quits. */
 export async function ensureServer(): Promise<void> {
   if (await healthy()) return
-  if (getRemoteServer()) throw new Error('Remote server is unreachable (check Settings > Server)')
+  if (remoteServer()) {
+    for (let attempt = 0; !lifecycle.isQuitting; ) {
+      await sleep(sseBackoffMs(attempt++))
+      if (await healthy()) return
+    }
+    throw new Error('Quit while waiting for the remote server')
+  }
   const log = openSync(`${logsDir()}/server.log`, 'a')
   const child = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
     cwd: packageDir('server'),
@@ -49,8 +57,12 @@ function readLocalToken(): string {
   return raw.token
 }
 
-const current = () => resolveServer(getRemoteServer(), readLocalToken)
-export const serverUrl = () => current().url
+// Resolved once per run: saving a new server in Settings only takes effect after a restart.
+let remote: RemoteServer | null | undefined
+export const remoteServer = (): RemoteServer | null => (remote === undefined ? (remote = getRemoteServer()) : remote)
+let resolved: RemoteServer | undefined
+const current = () => (resolved ??= resolveServer(remoteServer(), readLocalToken)) // local token is read after the server is up
+export const serverUrl = () => remoteServer()?.url ?? LOCAL_URL
 export const serverToken = () => current().token
 
 /** Checks /health, then an authed endpoint. Errors never include the token. */

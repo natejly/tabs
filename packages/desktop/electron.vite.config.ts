@@ -12,13 +12,12 @@ export default defineConfig({
     plugins: [
       react(),
       {
-        // dev only: the React refresh preamble is an inline script and HMR uses a websocket
-        name: 'dev-csp',
+        // dev only: the React refresh preamble is an inline script; the meta's script-src would otherwise block it (the header CSP handles the rest)
+        name: 'dev-meta-csp',
         apply: 'serve',
         transformIndexHtml: (html) =>
           html
-            .replace("default-src 'self';", "default-src 'self' 'unsafe-inline';")
-            .replace("connect-src 'self'", "connect-src 'self' ws://localhost:5173"),
+            .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'"),
       },
     ],
     server: { port: 5173, strictPort: true },
