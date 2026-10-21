@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
-import type { Box, DockerFn } from '../../box.js'
+import type { Sandbox } from '../../slots.js'
+import type { DockerFn } from './docker.js'
 import { createDockerDisplay, xdotoolArgs } from './docker-display.js'
 
 const ok = { stdout: '', stderr: '', combined: '', code: 0 }
@@ -10,7 +11,7 @@ function setup(reply: (a: string[]) => Partial<typeof ok> = () => ({})) {
   const calls: string[][] = []
   const execs: string[] = []
   const run: DockerFn = async (a) => (calls.push(a), { ...ok, ...reply(a) })
-  const box = { exec: async (_i: string, c: string) => (execs.push(c), { output: '', exitCode: 0 }), state: async () => 'running' } as unknown as Box
+  const box = { exec: async (_i: string, c: string) => (execs.push(c), { output: '', exitCode: 0 }), state: async () => 'running' } as unknown as Sandbox
   const children: (EventEmitter & { stdin: PassThrough; stdout: PassThrough; killed: boolean; kill(): void; args: string[] })[] = []
   const spawn = ((cmd: string, args: string[]) => {
     const c = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), killed: false, args: [cmd, ...args], kill() { c.killed = true; c.emit('close', 0) } })

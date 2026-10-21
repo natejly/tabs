@@ -45,7 +45,7 @@ test('pruneImages keeps the latest 2, stubs older ones, leaves user images alone
 const shot = (calls: string[]): PluginManifest => {
   const tool = (name: string, extra: Partial<ToolDef> = {}): ToolDef => ({
     name, description: name, properties: { action: S('a') }, required: [], summary: () => name,
-    async run(i, c) { calls.push(`${name}:${String(i.action)}`); c.attach([{ mediaType: 'image/jpeg', dataBase64: 'QUJD' }], { dataBase64: 'dGh1bWI=', width: 2, height: 1 }); return 'did it' },
+    async run(i, c) { calls.push(`${name}:${String(i.action)}`); c.attach?.([{ mediaType: 'image/jpeg', dataBase64: 'QUJD' }], { dataBase64: 'dGh1bWI=', width: 2, height: 1 }); return 'did it' },
     ...extra,
   })
   return {

@@ -1,14 +1,123 @@
+import type { Agent } from '@grokbot/protocol'
+import type { Ctx } from '../../ctx.js'
+import { TOOL_SEARCH_THRESHOLD } from '../../snapshot.js'
+import { loadedTools, rank } from '../../toolsearch.js'
+import { S, str, type ToolDef } from '../../tools/types.js'
+import { uid } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { LIMITS, runCode, type Bridge } from './run.js'
+import { sandboxOf } from './sandbox.js'
 
-/** Stub (V3 section C). Phase 2: add the `execute` tool to `tools`, set `requires: 'box'`; nothing else changes. */
+const NAME = 'execute'
+
+interface Avail { name: string; def: ToolDef; hot: boolean }
+/** The tools code may call: this Bot's enabled, non-blocked, non-outbound tools (never `execute` itself). */
+export function callable(ctx: Ctx, agent: Agent, isChild = false): Avail[] {
+  const out: Avail[] = []
+  for (const m of ctx.plugins.activeFor(agent)) {
+    for (const def of m.tools) {
+      if (def.name === NAME || m.outbound.includes(def.name) || (isChild && def.parentOnly) || def.when?.(ctx, agent) === false || ctx.plugins.policy(m.id, def.name) === 'block') continue
+      out.push({ name: def.name, def, hot: m.hot.includes(def.name) })
+    }
+  }
+  return out.sort((a, b) => (a.name < b.name ? -1 : 1))
+}
+
+const firstSentence = (s: string, n: number): string => {
+  const one = s.split(/(?<=[.!?])\s/)[0]!.replace(/\s+/g, ' ')
+  return one.length > n ? `${one.slice(0, n - 1)}…` : one
+}
+/** JSON schema -> compact TypeScript type. */
+export function tsType(sch: unknown, depth = 0): string {
+  const s = (sch && typeof sch === 'object' ? sch : {}) as { type?: string; enum?: unknown[]; items?: unknown; properties?: Record<string, unknown>; required?: string[] }
+  if (Array.isArray(s.enum) && s.enum.length) return s.enum.map((v) => JSON.stringify(v)).join('|')
+  if (s.type === 'string') return 'string'
+  if (s.type === 'number' || s.type === 'integer') return 'number'
+  if (s.type === 'boolean') return 'boolean'
+  if (s.type === 'array') return `${tsType(s.items, depth + 1).replace(/^(.*\|.*)$/, '($1)')}[]`
+  if (s.type === 'object' || s.properties) {
+    if (depth >= 3 || !s.properties) return 'object'
+    return `{${Object.entries(s.properties).map(([k, v]) => `${/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k)}${s.required?.includes(k) ? '' : '?'}: ${tsType(v, depth + 1)}`).join(', ')}}`
+  }
+  return 'any'
+}
+export const stubOf = (d: ToolDef): string => {
+  const sch = d.inputSchema ?? { type: 'object', properties: d.properties, required: d.required }
+  return `${d.name}(${tsType(sch)}): Promise<string>`
+}
+
+const STUB_BUDGET = 6000
+const BASE = `Run TypeScript/JavaScript in a locked-down sandbox (Deno in your computer: no network, no files, no env) that can call your tools as async functions. \`const r = await tools.gmail_search({...})\` resolves to the tool's text result. \`return\` a value and/or console.log; both come back.
+Use it when a job needs 3 or more dependent tool calls, a fan-out over many items (Promise.all), or filtering/aggregating big results so only the answer reaches you. For one or two calls, call the tool directly.
+Every tool call from code goes through the same approvals, audit and secret handling as a normal call. Tools that send or publish (outbound) cannot be called from code; call them directly. Limits: ${LIMITS.timeoutMs / 1000} s of run time, ${LIMITS.maxCalls} tool calls, ${LIMITS.maxOutput / 1000} KB of output. No import statements.
+tools.list() returns [{name, description}] and tools.search(query) returns the best matches with their signatures, including tools not shown below.`
+
+function describe(ctx: Ctx, agent: Agent, o: { session?: string }): string {
+  const all = callable(ctx, agent)
+  const loaded = o.session ? loadedTools(ctx, o.session) : []
+  const shown = all.filter((a) => all.length <= TOOL_SEARCH_THRESHOLD || a.hot || loaded.includes(a.name))
+  let used = 0
+  const lines: string[] = []
+  for (const a of shown) {
+    const l = `${stubOf(a.def)} // ${firstSentence(a.def.description, 70)}`
+    if (used + l.length > STUB_BUDGET) break
+    used += l.length
+    lines.push(l)
+  }
+  const more = all.length - lines.length
+  return `${BASE}\n\ndeclare const tools: {\n${lines.map((l) => `  ${l}`).join('\n')}\n}${more > 0 ? `\n// ${more} more tools: tools.search("what you need")` : ''}`
+}
+
+/** The bridge for one run: every call goes through the loop's own tool pipeline (`callTool`). */
+function bridgeFor(ctx: Ctx, agent: Agent, isChild: boolean, callTool: NonNullable<import('../../tools/types.js').ToolCtx['callTool']>): Bridge {
+  const avail = () => callable(ctx, agent, isChild)
+  return {
+    async call(name, input) {
+      if (!avail().some((a) => a.name === name)) {
+        const outbound = ctx.plugins.activeFor(agent).some((m) => m.outbound.includes(name))
+        throw new Error(outbound ? `${name} sends or publishes, so it cannot be called from code. Ask the Bot to call it directly.` : `Unknown tool "${name}". Use tools.search("...") to find the right name.`)
+      }
+      const r = await callTool(name, input)
+      if (r.isError) throw new Error(r.text)
+      return r.text
+    },
+    meta(which, q) {
+      const a = avail()
+      if (which === 'list') return JSON.stringify(a.map((x) => ({ name: x.name, description: firstSentence(x.def.description, 100) })))
+      const hits = rank(a.map((x) => ({ name: x.name, description: x.def.description })), q ?? '', 8)
+      return JSON.stringify(hits.map((h) => ({ name: h.name, description: firstSentence(h.description, 140), signature: stubOf(a.find((x) => x.name === h.name)!.def) })))
+    },
+  }
+}
+
+const execute: ToolDef = {
+  name: NAME,
+  description: BASE,
+  describe,
+  callsTools: true,
+  properties: {
+    code: S('TypeScript/JavaScript body (runs inside an async function: use await, return a value). No imports.'),
+    description: S('One line: what this code does'),
+  },
+  required: ['code', 'description'],
+  summary: (i) => `Run code: ${String(i.description ?? '').slice(0, 160)}`,
+  detail: (i) => String(i.code ?? ''),
+  async run(i, c) {
+    const code = str(i.code, 'code')
+    str(i.description, 'description')
+    if (!c.callTool) throw new Error('Code mode can only run inside a Bot turn')
+    return runCode({ sandbox: sandboxOf(c.ctx, c.t.agent), agentId: c.t.agent.id, code, bridge: bridgeFor(c.ctx, c.t.agent, c.isChild, c.callTool), signal: c.signal, tail: c.tail, runId: uid().replace(/[^a-z0-9]/gi, '').slice(0, 16) })
+  },
+}
+
 const code: PluginManifest = {
   id: 'code',
   name: 'Code mode',
   icon: 'code',
-  version: '0.0.0',
+  version: '1.0.0',
   description: 'Run TypeScript that calls your tools in one step',
-  tools: [],
-  hot: [],
+  tools: [execute],
+  hot: [NAME],
   outbound: [],
   defaultEnabled: false,
   requires: 'box',

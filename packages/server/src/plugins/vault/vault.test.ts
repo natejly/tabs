@@ -8,7 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
-import { boxTools } from '../../tools/box.js'
+import { boxTools } from '../computer/tools.js'
 import { webFetchTool } from '../web/tools.js'
 import { deps, vaultFetch } from './http.js'
 import vault from './index.js'
@@ -129,9 +129,9 @@ test('resolve: every disallowed case fails with the secret named and no value', 
     // wrong Bot
     s.add({ name: 'mine', useWithoutAsking: true, tools: ['box_shell'], agents: ['someone-else'] })
     await assert.rejects(bad(box, { command: '{{vault:mine}}' }), /not allowed for this Bot/)
-    // room
-    const room = s.ctx.agents.create({ name: 'R', kind: 'room', memberAgentIds: [s.agent.id] } as never)
-    await assert.rejects(bad(box, { command: '{{vault:gh}}' }, { t: { ...s.t, tAgentId: room.id } }), /group chats/)
+    // crew thread
+    s.ctx.store('crews').put({ id: 'c1', name: 'R', color: 'blue', collapsed: false, memberIds: [s.agent.id], instructions: '', threadSessionId: 'x', createdAt: 1 })
+    await assert.rejects(bad(box, { command: '{{vault:gh}}' }, { t: { ...s.t, tAgentId: 'c1' } }), /crew threads/)
     // a call whose tool did not opt in: caller (loop) never calls resolve; placeholder stays literal
     assert.equal(webFetchTool.vault, undefined)
   } finally { s.cleanup() }
@@ -252,7 +252,7 @@ test('loop: an error carrying the value is scrubbed; a tool without opt-in keeps
   const s = setup([[toolUse('t1', 'box_shell', { command: 'x {{vault:gh}}' }), toolUse('t2', 'memory_note', { text: 'k {{vault:gh}}' })], [text('ok')]])
   try {
     s.add({ useWithoutAsking: true })
-    s.ctx.box.exec = async (_a: string, c: string) => { throw new Error(`failed: ${c}`) }
+    s.ctx.slots.get('sandbox').exec = async (_a: string, c: string) => { throw new Error(`failed: ${c}`) }
     await s.ctx.loop.sendPrompt({ agentId: s.agent.id, messageId: 'm1', text: 'go' })
     await s.ctx.loop.idle(s.agent.id)
     const all = dump(s.ctx, s.root) + JSON.stringify(s.fake.calls)
@@ -631,6 +631,22 @@ test('vault_request: bad names, collision between two open requests, owner edits
   } finally { s.cleanup() }
 })
 
+test('vault_request: a steered (skipped) request cannot be saved afterwards (404) and the Bot is told what the owner said', async () => {
+  const s = setup()
+  try {
+    const tool = vaultToolDefs.find((t) => t.name === 'vault_request')!
+    const app = createApp(s.ctx, 'tok')
+    const c = s.call(tool, { name: 'steered', kind: 'api_key', note: 'n', tools: ['vault_http'], sites: ['a.com'] })
+    const p = tool.run(c.input, { ctx: s.ctx, t: s.t, signal: c.signal, toolUseId: 'tu', toolEntryId: c.toolEntryId, widget: () => '', authorizedBy: 'standing', tail() {}, source: 'user', isChild: false, turn: c.turn } as never)
+    const ap = await s.asked()
+    assert.equal(s.ctx.approvals.steer(s.agent.id, { id: 'm1', text: 'use the other key' }), 1)
+    assert.match(await p, /Instead they said: use the other key/)
+    const r = await app.request(`/api/vault/requests/${ap.approvalId}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ value: 'late-value-1234567' }) })
+    assert.equal(r.status, 404)
+    assert.equal(byName(s.ctx, 'steered'), undefined)
+  } finally { s.cleanup() }
+})
+
 test('vault_list: only secrets for this Bot, empty state, parked wording', async () => {
   const s = setup()
   try {
@@ -668,7 +684,7 @@ test('loop: a rotated secret and a host shell tool without opt-in; subagent allo
   try {
     s.add({ useWithoutAsking: true })
     // Rotated mid-call: the tool prints the OLD value after the owner replaced it.
-    s.ctx.box.exec = async (_a: string, c: string) => {
+    s.ctx.slots.get('sandbox').exec = async (_a: string, c: string) => {
       const row = byName(s.ctx, 'gh')!
       upsert(s.ctx, { value: 'rotated-value-0123456789' }, row)
       return { stdout: c, stderr: '', code: 0 } as never

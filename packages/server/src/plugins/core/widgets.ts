@@ -36,7 +36,7 @@ async function answer(ctx: Ctx, w: WidgetEntry, label: string): Promise<{ state:
   const agent = ctx.agents.get(w.agentId)
   if (!agent || agent.currentSessionId !== w.sessionId) throw new HttpError(409, 'Conversation closed')
   const title = (w.body.data as { title: string }).title
-  await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"] ${label}`, initiator: 'user' })
+  await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"] ${label}`, initiator: 'user', queue: true }) // a tap answers its card; it never steers a turn or skips other cards
   return { state: 'done', note: label }
 }
 
@@ -61,6 +61,12 @@ export const coreWidgets: Record<string, WidgetType> = {
       decline: { run: (ctx, w) => answer(ctx, w, 'No') },
     },
   },
+}
+
+/** The owner answered in chat instead: open confirm/choice cards of the steered turn are closed (the reply is the answer; nothing is chosen for them). */
+export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string; since: number }): void {
+  for (const e of ctx.tx.page(t.agentId, undefined, 100, t.sessionId))
+    if (e.createdAt >= t.since && e.body.kind === 'widget' && e.body.pluginId === 'core' && e.body.state === 'active' && Object.hasOwn(coreWidgets, e.body.type)) ctx.tx.update(e.entryId, { state: 'done', note: 'Skipped. You replied in chat' })
 }
 
 export const askOwner: ToolDef = {
@@ -125,7 +131,7 @@ export function widgetRoutes(app: Hono, ctx: Ctx): void {
       const input = cleanInput(act.input, b.input)
       const data = wt.parse(w.body.data)
       const t = targetOf(ctx, w)
-      const runTool = (tool: string, inp: Record<string, unknown>) => runOwnerTool(ctx, { t, plugin: m.id, tool, input: inp })
+      const runTool = (tool: string, inp: Record<string, unknown>, trusted?: Record<string, unknown>) => runOwnerTool(ctx, { t, plugin: m.id, tool, input: inp, trusted })
       let patch: { data?: unknown; state?: WidgetEntry['body']['state']; note?: string }
       if (act.run) patch = await act.run(ctx, { ...w, body: { ...w.body, data } }, input, runTool)
       else if (act.tool) {

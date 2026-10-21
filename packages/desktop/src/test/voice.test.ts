@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { createQuickShortcut, createSpeaker, filterVoices, mediaAllowed, parseVoices, validateAccelerator, validateVoicePatch, voiceWithDefaults, type ExecFileFn, type SayChild } from '../main/voice'
+
+test('validateAccelerator', () => {
+  for (const ok of ['Alt+Space', 'CommandOrControl+Shift+K', 'Option+Space', 'Ctrl+Alt+F5']) assert.equal(validateAccelerator(ok).ok, true, ok)
+  for (const bad of ['Space', 'K', 'Shift+K', 'Alt', 'Alt+Shift', 'Alt+', '', 'Hyper+K']) assert.equal(validateAccelerator(bad).ok, false, bad)
+  for (const stop of ['CommandOrControl+Alt+Shift+.', 'Cmd+Option+Shift+.', 'control+shift+alt+.', 'CmdOrCtrl+Shift+Alt+.', 'Ctrl+Alt+Shift+.']) {
+    const r = validateAccelerator(stop)
+    assert.equal(r.ok, false, stop)
+    assert.match((r as { error: string }).error, /Stop all/)
+  }
+  assert.equal(validateAccelerator('CommandOrControl+Alt+Shift+,').ok, true)
+})
+
+function fakeGs(taken: string[] = []) {
+  const bound = new Map<string, () => void>()
+  return {
+    bound,
+    register: (a: string, cb: () => void) => { if (taken.includes(a)) return false; bound.set(a, cb); return true },
+    unregister: (a: string) => void bound.delete(a),
+  }
+}
+
+test('quick shortcut: success, conflict keeps previous, change unregisters only the old one', () => {
+  const gs = fakeGs(['Alt+Q'])
+  gs.bound.set('CommandOrControl+Alt+Shift+.', () => {}) // the stop-all chord belongs to index.ts
+  let fired = 0
+  const q = createQuickShortcut(gs, () => fired++)
+  assert.deepEqual(q.register('Alt+Space'), { ok: true })
+  gs.bound.get('Alt+Space')!()
+  assert.equal(fired, 1)
+  assert.deepEqual(q.register('Alt+Q'), { ok: false, error: 'in use' })
+  assert.equal(q.current, 'Alt+Space')
+  assert.ok(gs.bound.has('Alt+Space'))
+  assert.equal(q.register('CommandOrControl+Alt+Shift+.').ok, false)
+  assert.deepEqual(q.register('Alt+W'), { ok: true })
+  assert.deepEqual([...gs.bound.keys()].sort(), ['Alt+W', 'CommandOrControl+Alt+Shift+.'])
+  q.release()
+  assert.deepEqual([...gs.bound.keys()], ['CommandOrControl+Alt+Shift+.'])
+})
+
+test('mediaAllowed: audio only, own windows, main frame at the app origin, clipboard stays', () => {
+  const ids = new Set([1, 2])
+  const req = (mediaTypes: string[] | undefined, extra: object = {}) => ({ mediaTypes, requestingUrl: 'file:///app/index.html', isMainFrame: true, ...extra })
+  assert.equal(mediaAllowed('media', 1, req(['audio']), ids), true)
+  assert.equal(mediaAllowed('media', 2, req(['audio']), ids), true)
+  assert.equal(mediaAllowed('media', 1, { mediaType: 'audio', requestingUrl: 'file:///app/index.html', isMainFrame: true }, ids), true) // check handler shape
+  assert.equal(mediaAllowed('media', 1, req(['video']), ids), false)
+  assert.equal(mediaAllowed('media', 1, req(['audio', 'video']), ids), false)
+  assert.equal(mediaAllowed('media', 1, req([]), ids), false)
+  assert.equal(mediaAllowed('media', 1, req(undefined), ids), false)
+  assert.equal(mediaAllowed('media', 9, req(['audio']), ids), false)
+  assert.equal(mediaAllowed('media', null, req(['audio']), ids), false)
+  // canvas: frames, sub-frames and remote content in our window never get the mic
+  assert.equal(mediaAllowed('media', 1, req(['audio'], { requestingUrl: 'canvas://c/abc/1', isMainFrame: false }), ids), false)
+  assert.equal(mediaAllowed('media', 1, req(['audio'], { isMainFrame: false }), ids), false)
+  assert.equal(mediaAllowed('media', 1, req(['audio'], { requestingUrl: 'https://evil.example/' }), ids), false)
+  assert.equal(mediaAllowed('media', 1, req(['audio'], { requestingUrl: 'http://localhost:5173/' }), ids, 'http://localhost:5173'), true)
+  assert.equal(mediaAllowed('media', 1, req(['audio'], { requestingUrl: 'http://localhost:9999/' }), ids, 'http://localhost:5173'), false)
+  assert.equal(mediaAllowed('clipboard-sanitized-write', null, undefined, ids), true)
+  for (const p of ['geolocation', 'notifications', 'display-capture', 'clipboard-read', 'midi']) assert.equal(mediaAllowed(p, 1, req(['audio']), ids), false, p)
+})
+
+const VOICE_LIST = `Alex                en_US    # Most people recognize me by my voice.
+Eddy (English (US)) en_US    # Hello! My name is Eddy.
+Amelie              fr_CA    # Bonjour!
+Kyoko               ja_JP    # Konnichiwa
+`
+
+interface Call { file: string; args: string[]; stdin?: string; killed: boolean; finish: (err?: Error | null) => void }
+function fakeExec(calls: Call[]): ExecFileFn {
+  return (file, args, cb) => {
+    if (args[0] === '-v' && args[1] === '?') { queueMicrotask(() => cb(null, VOICE_LIST)); return { stdin: null, kill() {} } }
+    const call: Call = { file, args, killed: false, finish: (err = null) => cb(err, '') }
+    calls.push(call)
+    const child: SayChild = {
+      stdin: { end: (d: string) => { call.stdin = d } },
+      kill: () => { call.killed = true; queueMicrotask(() => call.finish(new Error('killed'))) },
+    }
+    return child
+  }
+}
+const speaker = (calls: Call[], voice?: string) => createSpeaker({ execFile: fakeExec(calls), getVoice: () => voice, locale: 'en-US', platform: 'darwin' })
+
+test('parseVoices / filterVoices', () => {
+  const v = parseVoices(VOICE_LIST)
+  assert.deepEqual(v.map((x) => x.name), ['Alex', 'Eddy (English (US))', 'Amelie', 'Kyoko'])
+  assert.deepEqual(filterVoices(v, 'fr-CA').map((x) => x.name), ['Alex', 'Eddy (English (US))', 'Amelie'])
+  assert.equal(filterVoices(Array.from({ length: 60 }, () => ({ name: 'a', lang: 'en_US' })), 'en').length, 40)
+})
+
+test('say: text on stdin, never argv; allowlisted voice only', async () => {
+  const calls: Call[] = []
+  const s = speaker(calls, 'Alex')
+  const p = s.say('-v evil; rm -rf')
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(calls[0].file, '/usr/bin/say')
+  assert.deepEqual(calls[0].args, ['-v', 'Alex', '-f', '-'])
+  assert.equal(calls[0].stdin, '-v evil; rm -rf')
+  calls[0].finish()
+  await p // resolves on normal exit
+
+  const calls2: Call[] = []
+  const s2 = speaker(calls2, '../../bin/sh')
+  const p2 = s2.say('hi')
+  await new Promise((r) => setTimeout(r, 5))
+  assert.deepEqual(calls2[0].args, ['-f', '-'], 'unknown voice dropped')
+  calls2[0].finish()
+  await p2
+})
+
+test('say: a second call kills the first; stopSaying kills and resolves', async () => {
+  const calls: Call[] = []
+  const s = speaker(calls)
+  const first = s.say('one')
+  await new Promise((r) => setTimeout(r, 5))
+  const second = s.say('two')
+  await first // resolved because it was killed
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(calls[0].killed, true)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].killed, false)
+  s.stop()
+  await second
+  assert.equal(calls[1].killed, true)
+  await s.say('   ') // blank: nothing spawned
+  assert.equal(calls.length, 2)
+})
+
+test('say: exec failure still resolves; non-darwin is a no-op', async () => {
+  const calls: Call[] = []
+  const s = speaker(calls)
+  const p = s.say('x')
+  await new Promise((r) => setTimeout(r, 5))
+  calls[0].finish(new Error('boom'))
+  await p
+  const off = createSpeaker({ execFile: fakeExec(calls), getVoice: () => undefined, platform: 'linux' })
+  await off.say('x')
+  assert.deepEqual(await off.listVoices(), [])
+  assert.equal(calls.length, 1)
+})
+
+test('say: stopSaying while the voice list is still loading means it never starts', async () => {
+  const calls: Call[] = []
+  const s = speaker(calls, 'Alex')
+  const p = s.say('hello') // awaits the voice list
+  s.stop() // barge-in lands before the process exists
+  await p
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(calls.length, 0)
+})
+
+test('voice patch validation', () => {
+  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700 })
+  assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 700)
+  assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300, talk: true }), { patch: { vadSilenceMs: 300, talk: true } })
+  for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: 1 }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])
+    assert.ok('error' in validateVoicePatch(bad), JSON.stringify(bad))
+})
+
+test('local settings: defaults, 0600, invalid patch rejected, rejected shortcut persists nothing', async () => {
+  process.env.GROKBOT_DATA_ROOT = mkdtempSync(join(tmpdir(), 'voice-ls-'))
+  const ls = await import('../main/local-settings')
+  assert.equal(ls.getVoice().shortcut, 'Alt+Space')
+  const bad = ls.setVoice({ vadSilenceMs: 10 })
+  assert.equal(bad.ok, false)
+  assert.equal(ls.getVoice().vadSilenceMs, 700)
+  const r = ls.setVoice({ talk: true, sayVoice: 'Alex' })
+  assert.ok(r.ok && r.settings.talk && r.settings.sayVoice === 'Alex')
+  assert.equal(statSync(join(process.env.GROKBOT_DATA_ROOT, 'settings.json')).mode & 0o777, 0o600)
+  const conflict = ls.setVoice({ shortcut: 'Alt+Q', talk: false }, () => ({ ok: false, error: 'in use' }))
+  assert.deepEqual(conflict, { ok: false, error: 'That shortcut is in use' })
+  assert.equal(ls.getVoice().talk, true)
+  assert.equal(ls.getVoice().shortcut, 'Alt+Space')
+  ls.setAdvancedMode(true)
+  assert.equal(ls.getVoice().sayVoice, 'Alex', 'other writers keep voice')
+  assert.equal(ls.setVoice({ sayVoice: '' }).ok, true)
+  assert.equal(ls.getVoice().sayVoice, undefined)
+})

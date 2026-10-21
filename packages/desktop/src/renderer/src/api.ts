@@ -1,11 +1,14 @@
-import { DEFAULT_BUDGET, type AuditEvent, type ContextOverride, type ContextResponse, type Proactivity, type UsageResponse, type WidgetActionResponse } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState } from '@grokbot/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, BoxResponse, Canvas, DisplayResponse, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
-import type { DesktopApi } from '@grokbot/protocol'
+import type { DesktopApi, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
 import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
-import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockUpload } from './lib/mock'
+import type { ImsgPermissions } from './lib/imessage'
+import type { Meeting, MeetingSegment, MeetingSetup, UpcomingMeeting, ThemTrack } from '@grokbot/protocol'
+import { MOCK_SETUP } from './lib/meetings/mock'
+import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 
 declare global {
   interface Window { desktop: DesktopApi }
@@ -29,18 +32,55 @@ export class ApiError extends Error {
 
 /** `GET /api/apps/mcp/servers/:id` */
 export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: { added: string[]; removed: string[]; changed: string[] } }
+/** `GET /api/apps/google/accounts` (holdSeconds arrives with a later server; missing means 90) */
+export interface GoogleAccount { id: string; email: string; label?: string; color: string; invalid: boolean; connectedAt: number; holdSeconds?: number }
+export interface GoogleBotPrefs { allowed: string[] | null; default: string | null }
 /** `GET /api/apps/notify` (the topic is masked) */
 export interface NotifyView { configured: boolean; provider: string; server: string; topic?: string }
+export interface BotIdSuggestion {
+  name: string; role: string; color: string; blade: BladePattern
+  overlap?: { agentId: string; name: string; role: string; score: number }
+}
 export type AgentPatch = AgentInput & { proactivity?: Proactivity }
 
 const PREWARM_MIN_GAP_MS = 60_000
 const lastPrewarm = new Map<string, number>()
 
-async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }): Promise<T> {
+/** Authenticated fetch against the server with no JSON handling (audio upload / audio download). */
+export async function rawFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const conn = await getConnection()
+  const headers = new Headers(init.headers)
+  headers.set('authorization', `Bearer ${conn.token}`)
+  return fetch(conn.url + path, { ...init, headers })
+}
+
+async function rawOk(res: Response): Promise<Response> {
+  if (res.ok) return res
+  const text = await res.text()
+  let msg = text || res.statusText
+  try { const j = JSON.parse(text); msg = j.message ?? j.error ?? msg } catch { /* plain text */ }
+  throw new ApiError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
+}
+
+export interface VoiceInfo { dictation: { available: boolean; reason?: 'no_key' }; openaiVoices: string[] }
+export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
+export async function transcribe(blob: Blob, o: { fast?: boolean; language?: string } = {}): Promise<string> {
+  const qs = new URLSearchParams()
+  if (o.fast) qs.set('fast', '1')
+  if (o.language) qs.set('language', o.language)
+  const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob }))
+  return ((await res.json()) as { text: string }).text
+}
+export async function speakBlob(text: string, voice: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice }), signal }))
+  return res.blob()
+}
+
+export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false): Promise<T> {
   const conn = await getConnection()
   const res = await fetch(conn.url + path, {
     method,
-    headers: { authorization: `Bearer ${conn.token}`, ...(raw ? { 'content-type': raw.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    headers: { authorization: `Bearer ${conn.token}`, 'x-boathouse-client': window.desktop.environment.platform, ...(raw ? { 'content-type': raw.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
     body: raw ? raw.data : body !== undefined ? JSON.stringify(body) : undefined,
   })
   const text = await res.text()
@@ -49,7 +89,7 @@ async function req<T>(method: string, path: string, body?: unknown, raw?: { type
     try { msg = JSON.parse(text).error ?? msg } catch { /* plain text */ }
     throw new ApiError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
   }
-  return (text ? JSON.parse(text) : undefined) as T
+  return (asText ? text : text ? JSON.parse(text) : undefined) as T
 }
 
 /** List endpoints may return a bare array or `{ <key>: [...] }`; accept both. */
@@ -63,10 +103,12 @@ const q = (params: Record<string, string | number | undefined>) => {
 }
 
 /** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
-async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void): Promise<T> {
+async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew', folder?: string): Promise<T> {
   const conn = await getConnection()
   const body = new FormData()
   body.set('agentId', agentId)
+  if (ownerKind) body.set('ownerKind', ownerKind)
+  if (folder) body.set('folder', folder)
   body.set('file', file)
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest()
@@ -98,20 +140,27 @@ export const api = {
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
   createAgent: (input: AgentInput) => req<Agent>('POST', '/api/agents', input),
   updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${id}`, input),
+  /** New-Bot step 1: name, role, look and a duplicate check from a one-line description. */
+  botidSuggest: (description: string) => req<BotIdSuggestion>('POST', '/api/botid/suggest', { description }),
+  /** Add a job to an existing Bot's instructions. */
+  botidAppend: (agentId: string, text: string) => req<Agent>('POST', '/api/botid/append', { agentId, text }),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
+  ctxPanel: (id: string) => req<CtxPanelResponse>('GET', `/api/agents/${id}/ctxpanel`),
+  setChatScope: (id: string, patch: Record<string, unknown>) => req<CtxPanelResponse>('PUT', `/api/agents/${id}/ctxpanel/scope`, patch),
+  exactRequest: (id: string, full = false) => req<ExactRequest>('GET', `/api/agents/${id}/ctxpanel/request${full ? '?full=1' : ''}`),
   previewContext: (id: string, ctx: ContextOverride) => req<ContextResponse>('POST', `/api/agents/${id}/context/preview`, ctx),
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[]) =>
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}),
+      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}),
     }),
   interrupt: (agentId: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId }),
-  resolveApproval: (approvalId: string, resolution: ApprovalResolution) =>
-    req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution }),
+  resolveApproval: (approvalId: string, resolution: ApprovalResolution, edits?: Record<string, unknown>) =>
+    req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
   /** Fire-and-forget; at most once per 60 s per agent; never throws. */
   prewarm: (agentId: string): void => {
     const now = Date.now()
@@ -159,6 +208,10 @@ export const api = {
   remember: (agentId: string, text: string, shared?: boolean) => req<unknown>('POST', '/api/memories', { agentId, text, shared }),
   deleteMemory: (id: string) => req<void>('DELETE', `/api/memories/${id}`),
   // library
+  library: (p: { kind?: string; agentId?: string; author?: string; q?: string; limit?: number; offset?: number }) => req<LibraryPage>('GET', `/api/library${q(p)}`),
+  saveToLibrary: (b: { agentId: string; text: string; format: 'md' | 'code' | 'csv'; lang?: string; name?: string }) => req<BotFile>('POST', '/api/library/save', b),
+  libraryAutoSave: () => req<{ autoSave: boolean }>('GET', '/api/library/settings'),
+  setLibraryAutoSave: (autoSave: boolean) => req<{ autoSave: boolean }>('PUT', '/api/library/settings', { autoSave }),
   documents: async () => list<LibraryDocument>(await req('GET', '/api/documents'), 'documents'),
   guide: () => req<LibraryDocument>('GET', '/api/guide'),
   document: (id: string) => req<LibraryDocument>('GET', `/api/documents/${id}`),
@@ -175,6 +228,13 @@ export const api = {
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
   // apps
   apps: () => req<AppRow[]>('GET', '/api/apps'),
+  imessagePermissions: () => (isMock() ? Promise.resolve(mockImsgPermissions()) : req<ImsgPermissions>('GET', '/api/apps/imessage/permissions')),
+  imessageCheck: () => (isMock() ? Promise.resolve(mockImsgPermissions()) : req<ImsgPermissions>('POST', '/api/apps/imessage/check')),
+  imessageRecipients: () => (isMock() ? Promise.resolve(mockImsgRecipients) : req<ImsgRecipient[]>('GET', '/api/apps/imessage/recipients')),
+  addImessageRecipient: (b: { handle: string; label: string }) => req<ImsgRecipient>('POST', '/api/apps/imessage/recipients', b),
+  updateImessageRecipient: (id: string, b: { withoutAsking: boolean }) => req<ImsgRecipient>('PUT', `/api/apps/imessage/recipients/${encodeURIComponent(id)}`, b),
+  deleteImessageRecipient: (id: string) => req<unknown>('DELETE', `/api/apps/imessage/recipients/${encodeURIComponent(id)}`),
+  imessageContacts: (query: string) => (isMock() ? Promise.resolve({ people: mockImsgPeople }) : req<{ people: ImsgPerson[] }>('GET', `/api/apps/imessage/contacts${q({ q: query })}`)),
   vault: () => req<SecretRow[]>('GET', '/api/vault'),
   vaultTools: () => req<VaultTool[]>('GET', '/api/vault/tools'),
   saveSecret: (b: SecretBody) => req<SecretRow>('POST', '/api/vault', b),
@@ -186,10 +246,22 @@ export const api = {
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, { policy }),
   connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),
   disconnectApp: (id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(id)}/disconnect`),
+  googleAccounts: () => req<GoogleAccount[]>('GET', '/api/apps/google/accounts'),
+  patchGoogleAccount: (id: string, body: { label?: string | null; color?: string; holdSeconds?: number }) => req<GoogleAccount>('PATCH', `/api/apps/google/accounts/${encodeURIComponent(id)}`, body),
+  removeGoogleAccount: (id: string) => req<unknown>('DELETE', `/api/apps/google/accounts/${encodeURIComponent(id)}`),
+  googleBot: (agentId: string) => req<GoogleBotPrefs>('GET', `/api/apps/google/bots/${encodeURIComponent(agentId)}`),
+  setGoogleBot: (agentId: string, body: GoogleBotPrefs) => req<GoogleBotPrefs>('PUT', `/api/apps/google/bots/${encodeURIComponent(agentId)}`, body),
   mcpServer: (id: string) => req<McpServerInfo>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}`),
   widgetAction: (entryId: string, action: string, input?: Record<string, unknown>) => req<WidgetActionResponse>('POST', `/api/widgets/${encodeURIComponent(entryId)}/action`, { action, input }),
+  sendNowOutbox: (pluginId: string, id: string) => req<{ status: 'sent' | 'failed'; url?: string; error?: string }>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/send-now`),
+  /** Take a held send back for editing (cancels it, posts a draft card). */
+  editOutbox: (pluginId: string, id: string) => req<{ to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; threadId?: string; draftId?: string; entryId?: string }>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/edit`),
   cancelOutbox: (pluginId: string, id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/cancel`),
   // plugin manager (Settings > Plugins)
+  capabilities: () => req<CapabilitySlot[]>('GET', '/api/capabilities'),
+  setCapability: (slot: SlotId, provider: string | 'auto' | null, agentId?: string) => req<CapabilitySlot>('PUT', `/api/capabilities/${slot}`, { provider, ...(agentId ? { agentId } : {}) }),
+  exportMemories: (agentId?: string, scope?: string) => req<string>('GET', `/api/memories/export${q({ agentId, scope })}`, undefined, undefined, true),
+  importMemories: (text: string) => req<{ imported: number }>('POST', '/api/memories/import', undefined, { type: 'text/plain', data: text }),
   managePlugins: () => req<AppRow[]>('GET', '/api/plugins/manage'),
   setPluginEnabled: (id: string, enabled: boolean) => req<unknown>('PUT', `/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled }),
   stagePackage: (body: { url?: string; catalogId?: string; expectedSha256?: string; files?: Record<string, string>; name?: string }) => req<StageResponse>('POST', '/api/pkgs/stage', body),
@@ -215,13 +287,41 @@ export const api = {
   // files
   files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
   file: (id: string) => (isMock() && mockFiles[id] ? Promise.resolve(mockFiles[id] as BotFile) : req<BotFile>('GET', `/api/files/${id}`)),
-  uploadFile: (agentId: string, file: File) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file),
+  /** `agentId` is a crew id when ownerKind is 'crew'. */
+  uploadFile: (agentId: string, file: File, ownerKind?: 'crew', folder?: string) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, undefined, ownerKind, folder),
+  fileTree: (agentId: string, ownerKind?: 'crew') => req<FileTree>('GET', `/api/files/tree${q({ agentId, ownerKind })}`),
+  moveFile: (agentId: string, id: string, to: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files/move', { agentId, id, to, ownerKind }),
+  makeFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ path: string }>('POST', '/api/files/folder', { agentId, path, ownerKind }),
+  deleteFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ removed: number }>('DELETE', `/api/files/folder${q({ agentId, path, ownerKind })}`),
+  trash: async (agentId: string, ownerKind?: 'crew') => list<TrashItem>(await req('GET', `/api/files/trash${q({ agentId, ownerKind })}`), 'items'),
+  restoreTrash: (agentId: string, tid: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files/trash/restore', { agentId, tid, ownerKind }),
+  emptyTrash: (agentId: string, tid?: string, ownerKind?: 'crew') => req<{ removed: number }>('DELETE', `/api/files/trash${q({ agentId, tid, ownerKind })}`),
+  fileLocation: (id: string) => req<{ dir: string; file?: string }>('GET', `/api/files/${id}/location`),
+  filesRoot: (agentId: string, ownerKind?: 'crew') => req<{ dir: string }>('GET', `/api/files/root${q({ agentId, ownerKind })}`),
   uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress)),
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
   bytes,
   grid: (path: string, sheet?: string) => (isMock() ? Promise.resolve(mockGrid(sheet)) : req<Grid>('GET', `${path}${q({ sheet })}`)),
+  // Bot-to-Bot exchanges
+  exchanges: (opts: { agentId?: string; crewId?: string; limit?: number } = {}) =>
+    req<{ exchanges: BotExchange[]; muted: { from: string; to: string }[] }>('GET', `/api/exchanges${q(opts)}`),
+  muteExchangePair: (from: string, to: string, muted: boolean) => req<{ muted: { from: string; to: string }[] }>('POST', '/api/exchanges/mute', { from, to, muted }),
+  exchangeSession: (id: string) => req<{ exchange: BotExchange; lines: { role: 'user' | 'assistant' | 'tool'; text: string }[] }>('GET', `/api/exchanges/${id}/session`),
+  // crews
+  crews: () => req<CrewsState>('GET', '/api/crews'),
+  createCrew: (input: Partial<Pick<Crew, 'name' | 'color' | 'instructions'>> & { memberIds?: string[] }) => req<Crew>('POST', '/api/crews', input),
+  updateCrew: (id: string, patch: Partial<Pick<Crew, 'name' | 'color' | 'collapsed' | 'instructions' | 'memberIds'>>) => req<Crew>('PATCH', `/api/crews/${id}`, patch),
+  /** Ungroup (default) moves the crew's files to the main Bot; `deleteFiles` deletes them with the crew. */
+  deleteCrew: (id: string, deleteFiles = false) => req<{ ok: true; deletedFiles: number; movedFiles: number; movedTo?: { id: string; name: string } }>('DELETE', `/api/crews/${id}${deleteFiles ? '?files=delete' : ''}`),
+  crewFloor: (id: string) => req<CrewFloor>('GET', `/api/crews/${id}/floor`),
+  freshCrew: (id: string) => req<Crew>('POST', `/api/crews/${id}/fresh`),
+  stopCrew: (id: string) => req<{ hadActiveRun: boolean }>('POST', `/api/crews/${id}/stop`),
+  /** Archive pauses the Bot's active routines and returns exactly those; `false` resumes them. */
+  archiveAgent: (id: string, archived: boolean) => req<{ routines: { id: string; name: string }[] }>('POST', `/api/agents/${id}/archive`, { archived }),
+  mergeAgent: (id: string, into: string) => req<{ files: number; routines: number; memories: number }>('POST', `/api/agents/${id}/merge`, { into }),
+  saveLayout: (layout: CrewLayout) => req<CrewsState>('PUT', '/api/crews/layout', layout),
   /** 409 = changed since baseVersion. */
   saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
   fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
@@ -247,6 +347,18 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, 'No screenshot right now')
     return URL.createObjectURL(await res.blob())
   },
+  // meetings
+  meetingsSetup: (client: string) => (isMock() ? Promise.resolve(MOCK_SETUP) : req<MeetingSetup>('GET', `/api/meetings/setup${q({ client })}`)),
+  meetingsUpcoming: async () => (isMock() ? [] : list<UpcomingMeeting>(await req('GET', '/api/meetings/upcoming'), 'meetings')),
+  meetings: async () => list<Meeting>(await req('GET', '/api/meetings'), 'meetings'),
+  meeting: (id: string) => req<Meeting>('GET', `/api/meetings/${id}`),
+  meetingStart: (b: { agentId?: string; title?: string; calendarEventId?: string; attendees?: string[]; system: ThemTrack | 'mic' }) => req<Meeting>('POST', '/api/meetings', b),
+  meetingNotes: (id: string, text: string) => req<unknown>('PUT', `/api/meetings/${id}/notes`, { text }),
+  meetingChunk: (id: string, track: 'me' | 'them', seq: number, t0: number, blob: Blob) =>
+    req<{ text: string }>('POST', `/api/meetings/${id}/chunks${q({ track, seq, t0: Math.round(t0) })}`, undefined, { type: 'audio/webm', data: blob }),
+  meetingSegments: async (id: string) => list<MeetingSegment>(await req('GET', `/api/meetings/${id}/segments`), 'segments'),
+  meetingEnd: (id: string) => req<unknown>('POST', `/api/meetings/${id}/end`),
+  meetingSummarize: (id: string) => req<unknown>('POST', `/api/meetings/${id}/summarize`),
 }
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))

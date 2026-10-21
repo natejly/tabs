@@ -1,7 +1,6 @@
 /**
  * The ONE place other code reaches the Bot's browser (this plugin, and Chrome import). Mirrors the `Browser` slot interface in
  * docs/superpowers/specs/2026-10-22-capability-slots-design.md; today it is Chromium inside the Bot's sandbox (`browser:box`).
- * When slots land, replace `browserFor` with `ctx.slots.get('browser', { agent })`; callers do not change.
  *
  * Contract for other plugins (Chrome import):
  *   const b = browserFor(ctx, agentId)
@@ -13,31 +12,27 @@
  */
 import type { Agent } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
-import { openCdp, type CdpClient } from './cdp.js'
-import { sandboxFor, type DisplayView, type Sandbox } from './sandbox.js'
+import type { Browser, Sandbox } from '../../slots.js'
+import { openCdp } from './cdp.js'
 
-export type { CdpClient } from './cdp.js'
-export interface Browser {
-  ensure(agentId: string): Promise<'ready' | 'unavailable'>
-  cdp(agentId: string): Promise<CdpClient | null>
-  onStart(agentId: string, cb: () => void): () => void
-  view?(agentId: string): Promise<DisplayView | null>
-}
+export type { Browser, CdpClient } from '../../slots.js'
 /** The name Chrome import's spec uses. */
 export type BoxBrowser = Browser
 
 const VERSION = 'curl -sf --max-time 3 http://127.0.0.1:9222/json/version'
 
 /** Chromium inside a sandbox with a screen. Needs `sandbox.display`, `sandbox.exec` and `sandbox.pipe`. */
-export function createBoxBrowser(sandbox: Sandbox): Browser {
+export function createBoxBrowser(of: Sandbox | ((agentId: string) => Sandbox)): Browser {
+  const sandboxOf = (id: string): Sandbox => (typeof of === 'function' ? of(id) : of)
   const listeners = new Map<string, Set<() => void>>()
   const version = async (id: string): Promise<{ webSocketDebuggerUrl?: string } | undefined> => {
-    const r = await sandbox.exec(id, VERSION, { timeoutSec: 10 })
+    const r = await sandboxOf(id).exec(id, VERSION, { timeoutSec: 10 })
     if (r.exitCode !== 0) return undefined
     try { return JSON.parse(r.output) } catch { return undefined }
   }
   return {
     async ensure(id) {
+      const sandbox = sandboxOf(id)
       if (!sandbox.display || !sandbox.pipe) return 'unavailable'
       if ((await sandbox.display.ensure(id)) !== 'ready') return 'unavailable'
       const was = !!(await version(id))
@@ -48,6 +43,7 @@ export function createBoxBrowser(sandbox: Sandbox): Browser {
       return 'ready'
     },
     async cdp(id) {
+      const sandbox = sandboxOf(id)
       if (!sandbox.pipe) return null
       const v = await version(id)
       const path = v?.webSocketDebuggerUrl && new URL(v.webSocketDebuggerUrl).pathname
@@ -59,15 +55,14 @@ export function createBoxBrowser(sandbox: Sandbox): Browser {
       return () => void set.delete(cb)
     },
     async view(id) {
-      return sandbox.display ? sandbox.display.view(id) : null
+      const { display } = sandboxOf(id)
+      return display ? display.view(id) : null
     },
   }
 }
 
-const made = new WeakMap<Sandbox, Browser>()
-export function browserFor(ctx: Ctx, agent?: Agent | string): Browser {
-  const sb = sandboxFor(ctx, agent)
-  let b = made.get(sb)
-  if (!b) made.set(sb, (b = createBoxBrowser(sb)))
-  return b
+/** The Bot's browser: the `browser` slot's choice for this Bot. */
+export const browserFor = (ctx: Ctx, agent?: Agent | string): Browser => {
+  const a = typeof agent === 'string' ? ctx.agents.get(agent) : agent
+  return ctx.slots.get('browser', a ? { agent: a } : {})
 }

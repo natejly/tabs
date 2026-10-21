@@ -3,11 +3,16 @@ import type { AppRow } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from './ctx.js'
-import { kindOf } from './plugins/registry.js'
+import { isHidden, kindOf } from './plugins/registry.js'
 import { serverToolName, type PluginManifest } from './plugins/types.js'
 import { errMsg, HttpError } from './util.js'
 
-const hidden = (m: PluginManifest) => m.hidden || m.suggestable === false
+/** The ready plugin that provides each slot `m` consumes, when it is not `m` itself. */
+const engineOf = (ctx: Ctx, m: PluginManifest) => (m.consumes ?? []).flatMap((slot) => {
+  const r = ctx.slots.resolve(slot, {})
+  const pm = 'p' in r && r.pluginId !== m.id ? ctx.plugins.get(r.pluginId) : undefined
+  return pm && 'p' in r && ctx.plugins.status(pm).state === 'ready' ? [{ pm, label: r.p.label }] : []
+})
 
 export function row(ctx: Ctx, m: PluginManifest): AppRow {
   const st = ctx.plugins.status(m)
@@ -19,12 +24,19 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
     ...(m.source ? { source: m.source } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
     state: st.state, ...(st.state === 'error' ? { error: st.error } : {}), ...(st.state === 'needs_connection' && st.hint ? { hint: st.hint } : {}), ...(account ? { account } : {}),
     usedBy: ctx.agents.list().filter((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes(m.id)).map((a) => a.id),
-    tools: names.map(([name, description]) => ({ name, description, outbound: m.outbound.includes(name), policy: ctx.plugins.policy(m.id, name) })),
+    tools: [
+      ...names.map(([name, description]) => ({ name, description, outbound: m.outbound.includes(name), policy: ctx.plugins.policy(m.id, name) })),
+      ...engineOf(ctx, m).flatMap(({ pm, label }) => pm.tools.map((t) => ({ name: t.name, description: t.description, outbound: pm.outbound.includes(t.name), policy: ctx.plugins.policy(pm.id, t.name), engine: label }))),
+    ],
+    ...(m.consumes?.length ? { engines: m.consumes.map((slot) => {
+      const r = ctx.slots.resolve(slot, {})
+      return 'p' in r ? { slot, provider: r.id, label: r.p.label } : { slot, provider: ctx.slots.chosen(slot) === 'auto' ? '' : ctx.slots.chosen(slot), label: 'Not available' }
+    }) } : {}),
     ...(m.id === CORE_PLUGIN ? { alwaysOn: true } : {}),
   }
 }
 
-export const appRows = (ctx: Ctx): AppRow[] => ctx.plugins.list().filter((m) => !hidden(m)).map((m) => row(ctx, m))
+export const appRows = (ctx: Ctx): AppRow[] => ctx.plugins.list().filter((m) => !isHidden(m)).map((m) => row(ctx, m))
 
 /** The Apps catalog, per-agent enable, global tool policy and the generic connect/disconnect routes. */
 export function appRoutes(app: Hono, ctx: Ctx): void {
@@ -53,13 +65,14 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     const { policy } = z.object({ policy: z.enum(['allow', 'ask', 'block']) }).parse(await c.req.json())
     const m = plugin(c.req.param('id'))
     const tool = c.req.param('tool')
-    if (![...m.tools.map((t) => t.name), ...(m.serverTools ?? []).map(serverToolName)].includes(tool)) throw new HttpError(404, 'No such tool')
+    const via = engineOf(ctx, m).find(({ pm }) => pm.tools.some((t) => t.name === tool))?.pm // an active provider's extra tool
+    if (!via && ![...m.tools.map((t) => t.name), ...(m.serverTools ?? []).map(serverToolName)].includes(tool)) throw new HttpError(404, 'No such tool')
     if (policy === 'ask' && (m.serverTools ?? []).some((p) => serverToolName(p) === tool)) throw new HttpError(400, 'Server-side tools run on the provider and cannot ask first: choose Allow or Block')
     const next = { ...ctx.settings.get().toolPolicy }
     delete next[tool]
-    if (ctx.plugins.defaultPolicy(m.id, tool) !== policy) next[tool] = policy // only differences from the default are stored
+    if (ctx.plugins.defaultPolicy((via ?? m).id, tool) !== policy) next[tool] = policy // only differences from the default are stored
     ctx.settings.put({ toolPolicy: next })
-    ctx.audit.log('tool_policy', undefined, { pluginId: m.id, tool, policy })
+    ctx.audit.log('tool_policy', undefined, { pluginId: (via ?? m).id, tool, policy })
     return c.json({ ok: true })
   })
 

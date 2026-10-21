@@ -1,7 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { Agent, Crew } from '@grokbot/protocol'
 import { useApp } from '../context'
+import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import { Avatar } from '../ui'
+import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
 
 const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | string }[] = [
@@ -13,16 +16,23 @@ const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | st
   { id: 'new-bot', label: 'New Bot', icon: 'plus', run: 'new-bot' },
 ]
 
+type Row = { crew: Crew; bot?: undefined } | { bot: Agent; crew?: undefined }
+
 /** ⌘K palette: fuzzy Bot switcher plus a few quick commands. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, select, navigate, setEditor } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, selected } = useApp()
   const [query, setQuery] = useState('')
   const [idx, setIdx] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
 
-  const ranked = useMemo(() => rankAgents(query, agents), [query, agents])
-  const cmds = useMemo(() => COMMANDS.filter((c) => !query.trim() || fuzzyMatch(query, c.label) >= 0), [query])
+  // Crews first, then Bots. Archived Bots only show once the query matches them.
+  const ranked = useMemo<Row[]>(() => {
+    const q = query.trim()
+    const cs = crews.crews.map((c) => ({ c, s: fuzzyMatch(query, c.name) })).filter((x) => x.s >= 0).sort((x, y) => (q ? y.s - x.s : 0))
+    return [...cs.map((x): Row => ({ crew: x.c })), ...rankAgents(query, q ? agents : agents.filter((a) => !a.archived)).map((a): Row => ({ bot: a }))]
+  }, [query, agents, crews.crews])
+  const cmds = useMemo(() => [...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...COMMANDS].filter((c) => !query.trim() || fuzzyMatch(query, c.label) >= 0), [query, selected])
   const total = ranked.length + cmds.length
 
   useEffect(() => {
@@ -40,10 +50,11 @@ export function Switcher() {
   const close = () => setSwitcherOpen(false)
   const choose = (i: number) => {
     close()
-    if (i < ranked.length) return select(ranked[i].id)
+    if (i < ranked.length) return select((ranked[i]!.crew ?? ranked[i]!.bot!).id)
     const c = cmds[i - ranked.length]
     if (!c) return
-    if (c.run === 'new-bot') setEditor({ mode: 'bot' })
+    if (c.run === 'new-bot') setEditor({})
+    else if (c.run === 'edit' && selected) setEditor({ agent: selected })
     else navigate(c.run)
   }
   const onKey = (e: React.KeyboardEvent) => {
@@ -67,16 +78,23 @@ export function Switcher() {
           />
         </div>
         <ul id={listId} className="palette-list" role="listbox" aria-label="Results">
-          {ranked.map((a, i) => (
-            <li key={a.id} id={optId(i)} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
-              onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
-              <Avatar agent={a} size="sm" />
-              <span className="truncate">{a.name}</span>
-              {a.kind === 'room' && <span className="badge">Group</span>}
-              <span className="spacer" />
-              <span className="hint row gap-1"><span className={`dot ${a.status}`} />{agentStatusLabel(a.status)}</span>
-            </li>
-          ))}
+          {ranked.map((r, i) => {
+            const a = r.bot
+            const c = r.crew
+            return (
+              <li key={(c ?? a)!.id} id={optId(i)} role="option" aria-selected={i === idx} className={`${i === idx ? 'sel' : ''}${a?.role ? ' has-role' : ''}`}
+                onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
+                {c ? <span className="palette-icon" style={{ color: `var(--sec-${c.color})` }}><Icon name="folder" /></span> : <Avatar agent={a!} size="sm" />}
+                {c ? <span className="truncate">{c.name}</span> : <BotLabel agent={a!} />}
+                {c && <span className="badge">Crew</span>}
+                {a?.archived && <span className="badge">Archived</span>}
+                {a?.hidden && <span className="badge">Hidden</span>}
+                <span className="spacer" />
+                {c ? <span className="hint">{plural(c.memberIds.length, 'Bot')}</span>
+                  : <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span>}
+              </li>
+            )
+          })}
           {cmds.map((c, j) => {
             const i = ranked.length + j
             return (

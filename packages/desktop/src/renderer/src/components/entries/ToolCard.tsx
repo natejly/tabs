@@ -34,7 +34,7 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'web_search': return { label: 'Web search', preview: str(i.query), mono: false }
     case 'web_fetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
     case 'memory_note': return { label: 'Save memory', preview: str(i.text), mono: false }
-    case 'memory_recall': return { label: 'Search memory', preview: str(i.regex), mono: false }
+    case 'memory_recall': return { label: 'Search memory', preview: str(i.query ?? i.regex), mono: false }
     case 'memory_nap': return { label: 'Compress memories', preview: str(i.range), mono: true }
     case 'memory_zoom': return { label: 'Open memory', preview: str(i.range), mono: true }
     case 'memory_forget': return { label: 'Forget summary', preview: str(i.range), mono: true }

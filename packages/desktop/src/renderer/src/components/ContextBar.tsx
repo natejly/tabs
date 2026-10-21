@@ -6,7 +6,7 @@ import { Icon } from './icons'
 
 const k = (n: number) => `${n < 10_000 ? (n / 1000).toFixed(1) : Math.round(n / 1000)}k`
 
-/** How full the Bot's context is. Hidden when the server can't tell (older server, rooms, fetch failure). */
+/** How full the Bot's context is. Hidden when the server can't tell (older server, fetch failure). */
 export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick: number; onNewChat(): void }) {
   const { selected } = useApp()
   const session = selected?.currentSessionId

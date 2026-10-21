@@ -1,7 +1,7 @@
 /** The screen of a Docker box: the commands baked into the display image (`box-display`, `scrot`, `xdotool`, `socat`). The Docker half of the sandbox adapter. */
 import { spawn as nodeSpawn } from 'node:child_process'
-import { DEFAULT_BOX_IMAGE, resolveImage, type Box, type DockerFn } from '../../box.js'
-import type { DisplayAction, DisplayStream, SandboxDisplay } from './sandbox.js'
+import type { DisplayAction, DisplayStream, Sandbox, SandboxDisplay } from '../../slots.js'
+import { DEFAULT_BOX_IMAGE, resolveImage, type DockerFn } from './docker.js'
 
 export const SCREEN = { width: 1280, height: 800 }
 const ENV = ['env', 'DISPLAY=:1']
@@ -44,7 +44,7 @@ export function xdotoolArgs(a: DisplayAction): string[] {
   }
 }
 
-export function createDockerDisplay(o: { box: Box; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, port: number): Promise<DisplayStream> } {
+export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, port: number): Promise<DisplayStream> } {
   const { box, run, name } = o
   const spawn: Spawn = o.spawn ?? ((c, a) => nodeSpawn(c, a, { stdio: ['pipe', 'pipe', 'ignore'] }))
   const ensuring = new Map<string, Promise<'ready' | 'unavailable'>>()
