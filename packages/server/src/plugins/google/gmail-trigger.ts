@@ -54,7 +54,6 @@ export async function pollGmail(ctx: Ctx): Promise<number> {
     store.del('main') // the saved position expired: start again from now
     return 0
   }
-  store.put({ id: 'main', historyId: latest })
   const seen = new Set<string>()
   const inbound = added.flatMap((x) => {
     const m = x.message
@@ -67,13 +66,19 @@ export async function pollGmail(ctx: Ctx): Promise<number> {
   const messages: Record<string, unknown>[] = []
   const labels = new Set<string>()
   for (const m of batch) {
-    const full = await g(ctx, `${GMAIL}/messages/${encodeURIComponent(m.id)}`, { query: { format: 'metadata' } })
+    // A message deleted since (404) must not lose the rest of the batch.
+    const full = await g(ctx, `${GMAIL}/messages/${encodeURIComponent(m.id)}`, { query: { format: 'metadata' } }).catch((e) => {
+      if (/Google API 404/.test(errMsg(e))) return undefined
+      throw e
+    })
+    if (!full) continue
     const from = hdr(full, 'from')
     if (from.toLowerCase().includes(a.email.toLowerCase())) continue // the owner's own mail
     const ls: string[] = full.labelIds ?? m.labelIds ?? []
     ls.forEach((l) => labels.add(l))
     messages.push({ id: m.id, threadId: full.threadId, from, subject: hdr(full, 'subject'), snippet: String(full.snippet ?? '').slice(0, 300), labels: ls })
   }
+  store.put({ id: 'main', historyId: latest }) // after the fetches: a transient error retries the same range next poll
   const n = messages.length
   const more = inbound.length - batch.length
   if (n) ctx.triggers.forPlugin('google').fire(EVENT, { messages, ...(more > 0 ? { note: `and ${more} more` } : {}) }, [...labels])
