@@ -45,10 +45,10 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, LEGACY_PLUGINS) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS, 'files']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'code', 'google', 'mcp', 'voice'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'code', 'google', 'mcp', 'voice'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
@@ -320,7 +320,7 @@ test('P6: purgeSource removes memories, documents and spilled outputs tagged wit
     ctx.store<LibraryDocument>('documents').put({ id: 'd1', title: 't', format: 'markdown', content: 'c', createdAt: 1, updatedAt: 1, source: 'mcp:acme' })
     ctx.outputs.put(main.id, 'big', 'mcp:acme')
     ctx.outputs.put(main.id, 'other', 'web')
-    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, docs: 1, canvas: 0 } })
+    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, docs: 1, canvas: 0, files: 0 } })
     assert.deepEqual(legacy(ctx).list().map((m) => m.id), ['m2'])
     assert.equal(ctx.store<LibraryDocument>('documents').list().length, 0)
     assert.equal(purged, 1)

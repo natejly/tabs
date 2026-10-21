@@ -1,6 +1,6 @@
 import { DEFAULT_BUDGET, type AuditEvent, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
   MemoryLine, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
@@ -140,6 +140,15 @@ export const api = {
   removeSkill: (name: string) => req<unknown>('DELETE', `/api/skills/${encodeURIComponent(name)}`),
   acceptSuggestion: (id: string) => req<Suggestion>('POST', `/api/suggestions/${id}/accept`),
   dismissSuggestion: (id: string) => req<Suggestion>('POST', `/api/suggestions/${id}/dismiss`),
+  // files
+  files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
+  file: (id: string) => req<BotFile>('GET', `/api/files/${id}`),
+  uploadFile: (agentId: string, name: string, text: string) => req<BotFile>('POST', '/api/files', { agentId, name, text }),
+  /** 409 = changed since baseVersion. */
+  saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
+  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
+  restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
+  deleteFile: (id: string) => req<void>('DELETE', `/api/files/${id}`),
   // settings / machines / box
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),

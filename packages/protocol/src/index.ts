@@ -201,6 +201,29 @@ export interface CanvasVersion {
   createdAt: number
   author: 'agent' | 'owner'
 }
+/** A versioned text file attached to one Bot (files plugin). */
+export interface BotFile {
+  id: string
+  agentId: string
+  name: string
+  kind: 'md' | 'txt' | 'csv' | 'json'
+  version: number
+  text: string
+  createdAt: number
+  updatedAt: number
+  /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
+  source?: string
+}
+export interface BotFileVersion {
+  id: string // `${fileId}:${version}`
+  agentId: string // = fileId (the Coll agent_id column is reused so list/delByAgent work per file)
+  fileId: string
+  version: number
+  text: string
+  name: string
+  createdAt: number
+  author: 'agent' | 'owner'
+}
 export interface LibraryDocument {
   id: string
   title: string
@@ -293,7 +316,7 @@ export type EntryBody =
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
-  | { kind: 'artifact'; type: 'canvas' | 'doc'; id: string; title: string; version?: number }
+  | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
   | { kind: 'outbox'; id: string; pluginId: string; summary: string; dueAt: number; status: 'held' | 'sent' | 'cancelled' | 'failed' | 'stale'; error?: string }
   | { kind: 'error'; message: string; code?: string }
   | { kind: 'notice'; text: string }
