@@ -183,7 +183,7 @@ export async function runMode(mode: 'inline' | 'index', o: { model?: (base: Poli
     const facts = plant(ctx, agent)
     if (mode === 'index') {
       // summaries arrive a few per turn in real use; let them all land first so the run measures the settled index
-      for (let i = 0; i < 40; i++) { buildSystem(ctx, agent, buildSnapshot(ctx, agent)); await summariesIdle(ctx) }
+      for (let i = 0; i < 40; i++) { await buildSystem(ctx, agent, buildSnapshot(ctx, agent)); await summariesIdle(ctx) }
     }
     let correct = 0, falseNo = 0
     for (const [n, f] of facts.entries()) {

@@ -9,7 +9,7 @@ const ICONS: Record<string, IconName> = {
 export const iconFor = (name: string): IconName => ICONS[name] ?? 'tool'
 
 /** Fields shown as a monospace block that keeps newlines. */
-export const isBlockField = (label: string) => /^(command|change)$/i.test(label)
+export const isBlockField = (label: string) => /^(command|change|code)$/i.test(label)
 export const isDetailsField = (label: string) => /^details$/i.test(label)
 
 /** Line kind for a "Change" diff line. */
@@ -27,5 +27,5 @@ export function presentationLine(p: Presentation): string {
   const i = p.items?.[0]
   const first = i ? [i.primary, i.secondary].filter(Boolean).join(' · ') : ''
   const extra = p.items && p.items.length > 1 ? ` (+${p.items.length - 1} more)` : ''
-  return first ? `${p.title}: ${first}${extra}` : p.title
+  return first ? `${p.title.endsWith('?') ? p.title : `${p.title}:`} ${first}${extra}` : p.title
 }

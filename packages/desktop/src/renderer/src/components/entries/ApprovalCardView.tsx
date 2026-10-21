@@ -1,0 +1,186 @@
+import type { Agent, ApprovalResolution, EntryBody } from '@grokbot/protocol'
+import { useCallback, useEffect, useRef, useState, type FC } from 'react'
+import { ApiError, api, errText } from '../../api'
+import { formatCountdown } from '../../lib/format'
+import { approvalOf, parseSites } from '../../lib/vault'
+import { Banner, Field, Kbd, useNow } from '../../ui'
+import type { ReviewProps } from '../../widgets/kit'
+import { Icon } from '../icons'
+import { PresentationView, TechnicalDetails } from './PresentationView'
+
+type Approval = Extract<EntryBody, { kind: 'approval' }>
+
+function badgeText(a: Approval, status: Approval['status']): string {
+  switch (status) {
+    case 'pending': return 'Waiting for you'
+    case 'approved': return a.decidedBy === 'user' || !a.decidedBy ? 'Approved by you' : 'Approved'
+    case 'denied': return a.decidedBy === 'user' ? 'Denied by you' : 'Denied'
+    case 'auto_approved': return 'Auto-approved'
+    case 'auto_blocked': return 'Auto-blocked'
+    case 'expired': return 'Expired'
+    case 'skipped': return 'Skipped. You replied in chat'
+  }
+}
+
+/** The Bot asked to save a secret: the owner types the value here. It goes to the server only, is cleared on submit and on unmount, and never appears in chat. */
+function RequestForm({ approval, request, busy, setBusy, setErr }: { approval: Approval; request: NonNullable<ReturnType<typeof approvalOf>['request']>; busy: boolean; setBusy(b: boolean): void; setErr(e: string | null): void }) {
+  const [value, setValue] = useState('')
+  const [shown, setShown] = useState(false)
+  const [sites, setSites] = useState(request.sites.join(', '))
+  const [tools, setTools] = useState(new Set(request.tools))
+  useEffect(() => () => setValue(''), [])
+  const save = async () => {
+    const v = value
+    setValue('')
+    setBusy(true); setErr(null)
+    try { await api.answerVaultRequest(approval.approvalId, { value: v, tools: [...tools], sites: parseSites(sites) }) } catch (e) { setErr(errText(e)); setBusy(false) }
+  }
+  return (
+    <div className="stack">
+      <Field label={`Value for ${approval.vault?.secret}`}>
+        {(id) => (
+          <div className="row gap">
+            <input id={id} className="input grow mono" type={shown ? 'text' : 'password'} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
+            <button type="button" className="btn" onClick={() => setShown((x) => !x)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</button>
+          </div>
+        )}
+      </Field>
+      {request.tools.length > 0 && (
+        <fieldset className="stack vault-tools"><legend className="hint">Allowed tools</legend>
+          {request.tools.map((t) => (
+            <label key={t} className="check"><input type="checkbox" checked={tools.has(t)} onChange={() => setTools((s) => { const x = new Set(s); x.has(t) ? x.delete(t) : x.add(t); return x })} /><span className="mono">{t}</span></label>
+          ))}
+        </fieldset>
+      )}
+      <Field label="Allowed sites">{(id) => <input id={id} className="input" value={sites} placeholder="empty = any site" autoComplete="off" spellCheck={false} onChange={(e) => setSites(e.target.value)} />}</Field>
+      <div className="approval-actions">
+        <button className="btn primary" disabled={busy || !value} onClick={() => void save()}>Save</button>
+        <button className="btn" disabled={busy} onClick={() => void api.resolveApproval(approval.approvalId, 'deny').catch((e) => setErr(errText(e)))}>Decline</button>
+      </div>
+    </div>
+  )
+}
+
+/** `reviews`: the plugins' editable previews by type (the app passes the registry; tests pass none). */
+export function ApprovalCardView({ approval, tweaker, agents, reviews = {} }: { approval: Approval; tweaker: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>> }) {
+  const { touchid, canAlways, request } = approvalOf(approval)
+  const pres = approval.presentation
+  const title = pres?.title || approval.title
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [rule, setRule] = useState<{ rule?: string } | null>(null)
+  const [ruleErr, setRuleErr] = useState<{ info: boolean; text: string } | null>(null)
+  const [ruleBusy, setRuleBusy] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const [edits, setEdits] = useState<Record<string, unknown>>({})
+  const onEdits = useCallback((e: Record<string, unknown>) => setEdits(e), [])
+  const Review = approval.review && Object.hasOwn(reviews, approval.review.type) ? reviews[approval.review.type] : undefined
+
+  const expiring = (approval.unattended === true || touchid) && approval.status === 'pending' && typeof approval.expiresAt === 'number'
+  const now = useNow(1000, expiring)
+  const remaining = expiring ? approval.expiresAt! - now : Infinity
+  // Display only; the server is authoritative.
+  const status: Approval['status'] = approval.status === 'pending' && remaining <= 0 ? 'expired' : approval.status
+  const pending = status === 'pending'
+  const canRule = approval.unattended === true && (pending || status === 'expired')
+
+  useEffect(() => {
+    if (approval.status === 'pending') ref.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [approval.status])
+
+  const resolve = async (r: ApprovalResolution) => {
+    if (busy) return
+    setBusy(true)
+    setErr(null)
+    try {
+      // Touch ID: the Electron main process prompts, then resolves with an HMAC proof; a plain click is never enough.
+      if (touchid && r !== 'deny') {
+        const t = window.desktop.touchid
+        if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Boathouse on your Mac')
+        await t.approve(approval.approvalId, approval.nonce ?? '', `Boathouse: ${approval.summary}`)
+      } else await api.resolveApproval(approval.approvalId, r, r === 'allow-once' ? edits : undefined)
+    } catch (e) {
+      setErr(errText(e))
+      setBusy(false)
+    }
+  }
+
+  const makeRule = async () => {
+    setRuleBusy(true)
+    setRuleErr(null)
+    try {
+      setRule(await api.makeRule(approval.approvalId) ?? {})
+    } catch (e) {
+      setRuleErr(e instanceof ApiError && e.notImplemented
+        ? { info: true, text: "Not available yet" }
+        : { info: false, text: errText(e) })
+    } finally { setRuleBusy(false) }
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!pending || request || (e.target as HTMLElement).tagName === 'INPUT') return
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void resolve('allow-once') }
+    else if (e.key === 'Escape') { e.preventDefault(); void resolve('deny') }
+  }
+
+  const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' ? 'muted' : 'bad'
+
+  return (
+    <div
+      ref={ref} className={`approval ${tone}`} tabIndex={0} role="group" aria-label={`Approval: ${title}`}
+      onKeyDown={onKeyDown}
+    >
+      <div className="approval-head">
+        <span className="approval-title">{title}</span>
+        <span className="row gap">
+          {touchid && <span className="badge warn"><Icon name="fingerprint" size={12} /> Touch ID</span>}
+          <span className={`badge ${status}`}>{badgeText(approval, status)}</span>
+        </span>
+      </div>
+      {Review && approval.review ? (
+        <>
+          <div className="approval-sub">{pres?.summary || approval.summary}</div>
+          <Review data={approval.review.data} pending={pending} onEdits={onEdits} />
+        </>
+      ) : pres ? <PresentationView p={pres} agents={agents} /> : (
+        <>
+          {!approval.detail && approval.summary && <div className="approval-sub">{approval.summary}</div>}
+          {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
+        </>
+      )}
+      {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
+      {(pres || Review) && tweaker && approval.detail && <TechnicalDetails detail={approval.detail} />}
+      {pending && expiring && (
+        <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
+      )}
+      {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} />}
+      {(pending || canRule) && !(pending && request) && (
+        <div className="approval-actions">
+          {pending && (
+            <>
+              <button className="btn primary" disabled={busy} onClick={() => resolve('allow-once')} title="Approve (⌘↵)">
+                {Object.keys(edits).length ? 'Approve with changes' : 'Approve'} <Kbd>⌘↵</Kbd>
+              </button>
+              <button className="btn" disabled={busy} onClick={() => resolve('deny')} title="Deny (Esc)">
+                Deny <Kbd>Esc</Kbd>
+              </button>
+              {canAlways && !Object.keys(edits).length && (
+                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title="Always allow for this Bot">
+                  Always allow
+                </button>
+              )}
+            </>
+          )}
+          {canRule && !rule && (
+            <button className="btn ghost" disabled={ruleBusy} aria-busy={ruleBusy} onClick={makeRule}>Make this a rule</button>
+          )}
+        </div>
+      )}
+      {rule && (
+        <Banner kind="info">{rule.rule ? <>Rule added: <strong>{rule.rule}</strong></> : 'Rule added.'}</Banner>
+      )}
+      {ruleErr && <Banner kind={ruleErr.info ? 'info' : 'error'}>{ruleErr.text}</Banner>}
+      {err && <div className="error-text" role="alert">{err}</div>}
+    </div>
+  )
+}

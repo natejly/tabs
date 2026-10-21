@@ -1,10 +1,10 @@
-import type { Agent, BoxResponse, BoxState, Effort, ProviderInfo, UsageResponse } from '@grokbot/protocol'
+import type { Agent, BoxResponse, ConciergeMode, BoxState, Effort, ProviderInfo, UsageResponse } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { ModelSelect, useProviders } from '../components/ModelSelect'
 import { useApp } from '../context'
 import { budgetBar, formatUsd } from '../lib/format'
-import { Banner, EmptyState, Field, Segmented, Skeleton } from '../ui'
+import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
 import { Sec, type Save } from './common'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
@@ -48,6 +48,17 @@ export function ModelsPage({ save }: { save: Save }) {
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {pick('Default model', 'Used by every Bot that has no override below.', 'model')}
       {pick('Reviewer model', 'Checks risky actions before they run. If its provider has no key, those actions wait for you.', 'reviewerModel')}
+      <Field label="Live activity line">
+        {(id) => (
+          <>
+            <label className="row gap"><Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} /> Show what a Bot is doing while it works</label>
+            <span className="hint">Simple chat only (Tweaker mode shows the Bot's thinking instead and makes no extra calls). A small fast model writes the line from tool names and the Bot's reasoning; without one, plain labels are used.</span>
+            {settings.activity.enabled && (list
+              ? <ModelSelect id={id} list={list} value={settings.activity.model} none="Automatic (fastest model of the Bot's provider)" label="Activity line model" onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
+              : <Skeleton lines={1} />)}
+          </>
+        )}
+      </Field>
       <Field label="Effort">
         {(id) => (
           <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
@@ -169,6 +180,63 @@ export function LimitsPage({ save }: { save: Save }) {
       {num('Max steps per subagent', 'Rounds a subagent may run.', l.subagentMaxRounds, 1, 100, true, (n) => save({ loop: { ...l, subagentMaxRounds: n } }))}
       {num('Parallel subagents', 'How many subagents one turn may run at once.', l.subagentMaxConcurrent, 1, 10, true, (n) => save({ loop: { ...l, subagentMaxConcurrent: n } }))}
     </Sec>
+  )
+}
+
+const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
+  { id: 'off', label: 'Off', hint: 'The main Bot answers everything itself.' },
+  { id: 'suggest', label: 'Suggest only', hint: 'The main Bot proposes a Bot or crew for your request and asks you to confirm.' },
+  { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
+]
+
+/** Tweaker › Crew: the cost cap for a crew thread and how the main Bot routes. */
+export function CrewPage({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const c = settings.crew
+  return (
+    <Sec title="Crew">
+      <Field label="Cost cap per owner message">
+        {(id) => (
+          <>
+            <NumberInput id={id} value={c.costCapUsd} min={0.01} max={1000} int={false} unit="$" onCommit={(n) => save({ crew: { ...c, costCapUsd: n } })} />
+            <span className="hint">A crew thread stops and says it is paused once the Bots in it have spent this much on one of your messages.</span>
+          </>
+        )}
+      </Field>
+      <Field label="Concierge routing">
+        {(id) => (
+          <>
+            <select id={id} value={c.concierge} onChange={(e) => void save({ crew: { ...c, concierge: e.target.value as ConciergeMode } })}>
+              {CONCIERGE.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+            <ul className="hint plain">{CONCIERGE.map((m) => <li key={m.id}><strong>{m.label}.</strong> {m.hint}</li>)}</ul>
+          </>
+        )}
+      </Field>
+      <Field label="Bot-started chats, per crew, per hour">
+        {(id) => <UsdSelect id={id} value={c.botHourlyUsd} presets={[0.25, 0.5, 1, 2, 5]} onPick={(n) => save({ crew: { ...c, botHourlyUsd: n } })} hint="When a Bot writes into a quiet crew, the crew may spend this much an hour on such chats before it pauses and says so. Your own messages keep the per-message cap above." />}
+      </Field>
+      <Field label="Bot-to-Bot chats, all crews, per hour">
+        {(id) => <UsdSelect id={id} value={c.botGlobalHourlyUsd} presets={[1, 3, 5, 10, 20]} onPick={(n) => save({ crew: { ...c, botGlobalHourlyUsd: n } })} hint="The same limit across every crew together." />}
+      </Field>
+      <div className="stack gap">
+        <span className="item-title">Brakes</span>
+        <span className="hint">These are fixed, so a crew can never run away: at most 8 Bot messages per message from you, 3 per Bot, and 5 minutes of crew chatter. They apply whether or not Tweaker mode is on; Tweaker mode only shows this page.</span>
+      </div>
+    </Sec>
+  )
+}
+
+/** A dollar amount picked from presets (the current value is kept in the list when it is not one). */
+function UsdSelect({ id, value, presets, onPick, hint }: { id: string; value: number; presets: number[]; onPick(n: number): void; hint: string }) {
+  const list = presets.includes(value) ? presets : [...presets, value].sort((x, y) => x - y)
+  return (
+    <>
+      <select id={id} value={value} onChange={(e) => void onPick(Number(e.target.value))}>
+        {list.map((n) => <option key={n} value={n}>{`$${n} per hour`}</option>)}
+      </select>
+      <span className="hint">{hint}</span>
+    </>
   )
 }
 

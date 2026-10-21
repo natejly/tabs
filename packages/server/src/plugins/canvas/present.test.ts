@@ -20,10 +20,10 @@ test('canvas presentations: create, edit diff, unknown id, bad op', async () => 
     assert.equal(e.fields!.find((f) => f.label === 'Change')!.value, '-<p>b</p>\n+<p>c</p>')
     assert.equal(e.fields!.find((f) => f.label === 'New title')!.value, 'Chart 2')
     const none = await tool('canvas_edit').present!(ctx, { id: 'ghost', baseVersion: 1, ops: [] }, o)
-    assert.equal(none.title, "1 canvas (couldn't load details)")
+    assert.equal(none.title, "Details unavailable for 1 canvas?")
     assert.match(none.fields![0]!.value, /ghost/)
     const bad = await tool('canvas_edit').present!(ctx, { id: 'c1', baseVersion: 1, ops: [{ op: 'str_replace', old: 'zzz', new: 'q' }] }, o)
-    assert.equal(bad.title, "1 canvas (couldn't load details)")
+    assert.equal(bad.title, "Details unavailable for 1 canvas?")
     assert.ok(bad.fields![0]!.value.startsWith('c1'))
   } finally { m.cleanup() }
 })

@@ -63,6 +63,7 @@ export const vaultToolDefs: ToolDef[] = [
         onAsk: (a) => { id = a; requests.set(a, rec) },
       })
       requests.delete(id)
+      if (!g.ok && g.steered) return g.reason
       if (!g.ok || !rec.saved) return 'Owner declined'
       return `Saved as {{vault:${name}}}`
     },

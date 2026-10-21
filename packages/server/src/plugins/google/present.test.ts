@@ -22,7 +22,7 @@ beforeEach(() => {
   const m = makeCtx(new FakeClaude([]))
   ctx = m.ctx
   cleanup = m.cleanup
-  accounts(ctx).put({ id: 'main', email: 'me@x.com', refresh: sealRefresh(ctx, 'r'), connectedAt: 1 })
+  accounts(ctx).put({ id: 'main', email: 'me@x.com', color: '#000', refresh: sealRefresh(ctx, 'r'), connectedAt: 1 })
   ctx.settings.put({ timezone: 'America/New_York' } as never)
   net.fetch = async (input) => {
     const u = new URL(String(input))
@@ -60,7 +60,7 @@ test('gmail_modify add label uses the label name', async () => {
 
 test('gmail_modify lookup failure falls back with the id under Details', async () => {
   const p = await present('gmail_modify', { ids: ['zz'], archive: true })
-  assert.equal(p.title, "1 email (couldn't load details)")
+  assert.equal(p.title, "Details unavailable for 1 email?")
   assert.deepEqual(p.fields, [{ label: 'Details', value: 'zz' }])
 })
 
@@ -74,7 +74,7 @@ test('gmail_modify: one unresolved id is still shown next to the resolved ones',
 test('gmail_modify: a message that does not match the requested id is shown as a mismatch', async () => {
   routes[M + 'a'] = msg('other', 'Lunch?', 'bob', 'Tue, 20 Oct 2026 10:00:00 -0400')
   const p = await present('gmail_modify', { ids: ['a'], archive: true })
-  assert.equal(p.title, "1 email (couldn't load details)")
+  assert.equal(p.title, "Details unavailable for 1 email?")
   assert.match(p.fields![0]!.value, /a/)
   assert.ok(!JSON.stringify(p).includes('Lunch?'))
 })
@@ -83,7 +83,7 @@ test('lookup timeout falls back', async () => {
   lookup.ms = 20
   routes[M + 'a'] = () => new Promise<Response>(() => {})
   const p = await present('gmail_modify', { ids: ['a'], archive: true })
-  assert.equal(p.title, "1 email (couldn't load details)")
+  assert.equal(p.title, "Details unavailable for 1 email?")
 })
 
 test('gmail_send shows To, Subject and first body line', async () => {
@@ -117,11 +117,11 @@ test('calendar_update and delete look up the event', async () => {
 
 test('calendar failure and mismatch show the id', async () => {
   const f = await present('calendar_delete', { id: 'nope' })
-  assert.equal(f.title, "1 event (couldn't load details)")
+  assert.equal(f.title, "Details unavailable for 1 event?")
   assert.deepEqual(f.fields, [{ label: 'Details', value: 'nope' }])
   routes[EV + 'e2'] = ev
   const m = await present('calendar_update', { id: 'e2', title: 'x' })
-  assert.equal(m.title, "1 event (couldn't load details)")
+  assert.equal(m.title, "Details unavailable for 1 event?")
   assert.match(m.fields![0]!.value, /e2/)
 })
 
@@ -133,7 +133,7 @@ test('tasks: create from input, update/complete by id, failure', async () => {
   assert.equal(c.items![0]!.primary, 'Buy milk')
   assert.equal((await present('tasks_update', { id: 't1', title: 'Buy oat milk' })).fields!.find((f) => f.label === 'New title')!.value, 'Buy oat milk')
   const f = await present('tasks_complete', { id: 'zz' })
-  assert.equal(f.title, "1 task (couldn't load details)")
+  assert.equal(f.title, "Details unavailable for 1 task?")
   assert.equal(f.fields![0]!.value, 'zz')
 })
 
@@ -147,6 +147,6 @@ test('docs and sheets: look up the file name by id', async () => {
   assert.equal(s.fields!.find((f) => f.label === 'Range')!.value, 'A1:B2')
   assert.equal((await present('docs_create', { title: 'New', text: 'hello' })).items![0]!.primary, 'New')
   const bad = await present('docs_append', { id: 'gone', text: 'x' })
-  assert.equal(bad.title, "1 file (couldn't load details)")
+  assert.equal(bad.title, "Details unavailable for 1 file?")
   assert.equal(bad.fields![0]!.value, 'gone')
 })

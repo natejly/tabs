@@ -27,11 +27,11 @@ function Stack({ ids }: { ids: string[] }) {
   )
 }
 
-function Card({ icon, title, desc, pill, tone, users, onClick }: { icon: ReactNode; title: string; desc: string; pill: string; tone: string; users: string[]; onClick(): void }) {
+function Card({ icon, title, desc, pill, tone, users, sub, onClick }: { sub?: string; icon: ReactNode; title: string; desc: string; pill: string; tone: string; users: string[]; onClick(): void }) {
   return (
     <button type="button" className="card interactive app-card" onClick={onClick}>
       <span className="row gap">{icon}<span className="grow stack app-card-text"><strong className="truncate">{title}</strong><span className="hint app-desc">{desc}</span></span></span>
-      <span className="row gap"><span className={`badge ${tone}`}>{pill}</span><span className="spacer" /><Stack ids={users} /></span>
+      <span className="row gap"><span className={`badge ${tone}`}>{pill}</span>{sub && <span className="hint truncate">{sub}</span>}<span className="spacer" /><Stack ids={users} /></span>
     </button>
   )
 }
@@ -67,7 +67,7 @@ export function Apps() {
   const g = groupApps(rows ?? [])
   const appCard = (r: AppRow) => {
     const p = pillOf(r)
-    return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} />} title={r.name} desc={r.description} pill={p.label} tone={p.tone} users={r.usedBy} onClick={() => setOpen({ type: 'app', id: r.id })} />
+    return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} />} title={r.name} desc={r.description} pill={p.label} tone={p.tone} users={r.usedBy} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })} />
   }
   const bots = agents.filter((a) => a.kind === 'bot')
   return (

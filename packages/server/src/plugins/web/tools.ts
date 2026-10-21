@@ -104,8 +104,8 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
   throw new Error('Too many redirects')
 }
 
-export async function braveSearch(query: string, key: string, f: typeof fetch = fetch): Promise<string> {
-  const res = await f(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=8`, { headers: { 'X-Subscription-Token': key, accept: 'application/json' } })
+export async function braveSearch(query: string, key: string, f: typeof fetch = fetch, signal?: AbortSignal): Promise<string> {
+  const res = await f(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=8`, { signal, headers: { 'X-Subscription-Token': key, accept: 'application/json' } })
   if (!res.ok) throw new Error(`Search failed (error ${res.status})`)
   const j = (await res.json()) as { web?: { results?: { title: string; url: string; description?: string }[] } }
   const rs = j.web?.results ?? []
@@ -129,5 +129,5 @@ export const webSearchTool: ToolDef = {
   required: ['query'],
   outboundWhenTainted: true,
   summary: (i) => `Search ${String(i.query ?? '')}`,
-  run: async (i) => braveSearch(str(i.query, 'query'), process.env.BRAVE_API_KEY ?? ''),
+  run: async (i, c) => c.ctx.slots.get('search', { agent: c.t.agent }).search!(str(i.query, 'query'), { signal: c.signal }),
 }
