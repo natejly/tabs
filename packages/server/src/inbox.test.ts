@@ -65,13 +65,18 @@ test('publish, republish keeps state, retract, unread, archive, read-all, hub ev
 test('crewId is filled from the agent; routes list, read, archive, delete', async () => {
   const s = mk()
   try {
-    s.ctx.agents.update(s.main.id, { crewId: 'c1' } as never)
     s.ctx.inbox.publish(pub('x:1', { agentId: s.main.id }))
     s.ctx.inbox.publish(pub('x:2', { agentId: 'other' }))
-    const list = (q = '') => s.api('GET', `/api/inbox${q}`).then((r) => r.json() as Promise<{ items: InboxItem[]; unread: number }>)
+    const list = async (q = ''): Promise<{ items: InboxItem[]; unread: number }> => (await s.api('GET', `/api/inbox${q}`)).json()
     assert.equal((await list()).unread, 2)
     assert.deepEqual((await list(`?agentId=${s.main.id}`)).items.map((i) => i.id), ['x:1'])
-    if (s.ctx.agents.get(s.main.id)!.hasOwnProperty('crewId')) assert.equal(s.ctx.inbox.get('x:1')!.crewId, 'c1')
+    const get = s.ctx.agents.get.bind(s.ctx.agents)
+    s.ctx.agents.get = (id: string) => ({ ...get(id)!, crewId: 'c1' }) // crews are a parallel stream: the field may not exist on Agent yet
+    s.ctx.inbox.publish(pub('x:3', { agentId: s.main.id }))
+    assert.equal(s.ctx.inbox.get('x:3')!.crewId, 'c1')
+    assert.deepEqual((await list('?crewId=c1')).items.map((i) => i.id), ['x:3'])
+    s.ctx.inbox.retract('x:3')
+    s.ctx.agents.get = get
     assert.equal((await s.api('POST', '/api/inbox/x:1/read', { read: true })).status, 200)
     assert.equal((await s.api('POST', '/api/inbox/nope/read', { read: true })).status, 404)
     assert.equal((await s.api('POST', '/api/inbox/read-all')).status, 200)
