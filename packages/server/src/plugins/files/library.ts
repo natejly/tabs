@@ -19,7 +19,7 @@ export function libraryItems(ctx: Ctx, q: { agentId?: string }): (LibraryItem & 
   return files(ctx).list(q.agentId).map((f) => {
     const author = authorOf(ctx, f)
     return {
-      id: f.id, pluginId: 'files', agentId: f.agentId, title: f.name, mime: f.mediaType, size: bytes(f), createdAt: f.createdAt, updatedAt: f.updatedAt, author,
+      id: f.id, pluginId: 'files', ...(f.ownerKind ? {} : { agentId: f.agentId }), title: f.name, mime: f.mediaType, size: bytes(f), createdAt: f.createdAt, updatedAt: f.updatedAt, author,
       kind: author === 'owner' && f.blobId ? 'upload' : CODE_EXT.has(extOf(f.name)) ? 'code' : 'file',
       ...(f.autoSaved ? { autoSaved: true } : {}), ...(f.delivered ? { delivered: true } : {}),
       open: { type: 'file', id: f.id, version: f.version, fileKind: f.kind },

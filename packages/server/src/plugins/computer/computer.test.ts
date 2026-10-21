@@ -34,7 +34,7 @@ const tarOf = (data: Buffer, type = '0', long = false): Buffer => {
   const name = Buffer.from('/home/box/a-long-name\0')
   return Buffer.concat([...(long ? [head(name.length, 'L'), name, pad(name.length)] : []), head(data.length, type), data, pad(data.length), Buffer.alloc(1024)])
 }
-function dockerFor(probe: string, bytes = Buffer.from('DATA')) {
+function dockerFor(probe: string, bytes: Buffer = Buffer.from('DATA')) {
   const calls: string[][] = []
   const docker: DockerFn = async (args) => {
     calls.push(args)

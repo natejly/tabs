@@ -11,6 +11,7 @@ import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
+import { MeetingsSettings } from '../components/meetings/MeetingsSettings'
 import { Activity } from './Activity'
 import { Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
@@ -88,6 +89,7 @@ export function Settings() {
           </select>
           {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
           {cur === 'general' && (
+            <>
             <Sec title="General">
               <Field label="Theme">
                 {(id) => (
@@ -111,6 +113,8 @@ export function Settings() {
               <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
               <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
             </Sec>
+            <MeetingsSettings />
+            </>
           )}
           {cur === 'plugins' && <SettingsPluginsPage />}
           {cur === 'usage' && <Usage />}

@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { DesktopApi } from '@grokbot/protocol'
 
+const sub = <T>(ch: string, fn: (v: T) => void) => {
+  const l = (_e: unknown, v: T) => fn(v)
+  ipcRenderer.on(ch, l)
+  return () => { ipcRenderer.removeListener(ch, l) }
+}
+
 const api: DesktopApi = {
   environment: { platform: process.platform, isDesktop: true },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
@@ -16,6 +22,7 @@ const api: DesktopApi = {
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
   saveDelivered: (key, name, data) => ipcRenderer.invoke('desktop:saveDelivered', key, name, data),
   revealDelivered: (key, name, data) => ipcRenderer.invoke('desktop:revealDelivered', key, name, data),
+  openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),
   pickPackage: () => ipcRenderer.invoke('desktop:pickPackage'),
   oauthListen: () => ipcRenderer.invoke('desktop:oauthListen'),
@@ -26,6 +33,16 @@ const api: DesktopApi = {
     available: () => ipcRenderer.invoke('desktop:touchidAvailable'),
     approve: (id, nonce, reason) => ipcRenderer.invoke('desktop:touchidApprove', id, nonce, reason),
     reveal: (id, reason) => ipcRenderer.invoke('desktop:touchidReveal', id, reason),
+  },
+  meetings: {
+    sck: {
+      available: () => ipcRenderer.invoke('meetings:sck:available'),
+      start: () => ipcRenderer.invoke('meetings:sck:start'),
+      stop: () => ipcRenderer.invoke('meetings:sck:stop'),
+      onFrame: (cb) => sub('meetings:sck:frame', (f: { sampleRate: number; pcm: ArrayBuffer }) => cb({ sampleRate: f.sampleRate, pcm: f.pcm })),
+      onError: (cb) => sub('meetings:sck:error', (m: unknown) => cb(String(m))),
+    },
+    setRecording: (on) => ipcRenderer.invoke('meetings:setRecording', on),
   },
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })

@@ -5,6 +5,8 @@ export type Subscriber = (channel: SseChannel, payload: SseChannelMap[SseChannel
 /** In-process fan-out for the /events SSE stream. */
 export class Hub {
   private subs = new Set<Subscriber>()
+  /** Open /events streams that asked for the `activity` line (simple chat). Zero = nobody sees it, so no summary calls. */
+  activityViewers = 0
   publish<C extends SseChannel>(channel: C, payload: SseChannelMap[C]): void {
     for (const s of this.subs) {
       try {

@@ -24,13 +24,15 @@ export async function storeDelivered(ctx: Ctx, agentId: string, rawName: string,
   const delivered = Date.now()
   const opts = { author: 'agent' as const, delivered, ...(by.source ? { source: by.source } : {}) }
   const d = byExt(name)
-  if (textKindOf(name) && bytes.length <= MAX_TEXT && !bytes.includes(0)) return uploadFile(ctx, agentId, { name, d: d!, size: bytes.length, text: bytes.toString('utf8') }, opts)
+  if (textKindOf(name) && bytes.length <= MAX_TEXT && !bytes.includes(0)) return uploadFile(ctx, agentId, { name, d: d!, size: bytes.length, text: bytes.toString('utf8') }, undefined, opts)
   if (d && d.kind !== 'text' && d.kind !== 'csv') {
     try {
-      return await serial(async () => {
+      // A slow read (the machine is busy) is not the file's fault: one more try before it is kept without a preview.
+      const store = () => serial(async () => {
         const p = await prepare(ctx, agentId, name, bytes)
-        try { return uploadFile(ctx, agentId, p, opts) } catch (e) { sweep(ctx); throw e }
+        try { return uploadFile(ctx, agentId, p, undefined, opts) } catch (e) { sweep(ctx); throw e }
       })
+      return await store().catch((e) => (e instanceof HttpError && /took too long/.test(e.message) ? store() : Promise.reject(e)))
     } catch (e) {
       // Too big for its viewer or not really that type: still the owner's to have, just without a preview.
       if (!(e instanceof HttpError) || e.status !== 400) throw e

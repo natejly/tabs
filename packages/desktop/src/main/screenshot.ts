@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dataFile } from './paths'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 
@@ -12,6 +13,44 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await ready
   await sleep(2500)
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'sections') {
+    await sectionsStep(wc, dir, setTheme) // fast path: rail sections, menus, settings and the hand editor, both themes (needs a seeded server)
+    console.log('screenshots done')
+    return
+  }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'activity') {
+    // Simple chat (shimmering activity line) and Tweaker chat (thinking preview, per-turn + running usage), both themes.
+    for (const theme of ['light', 'dark']) {
+      wc.send('desktop:navigate', 'settings:general')
+      await sleep(1000)
+      await setTheme(theme)
+      await sleep(500)
+      for (const tweaker of [false, true]) {
+        await wc.executeJavaScript(`window.desktop.setAdvancedMode(${tweaker})`)
+        wc.reload()
+        await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+        await sleep(2500)
+        wc.send('desktop:navigate', 'chat')
+        await sleep(2500)
+        const snap = async (name: string) => {
+          wc.invalidate()
+          await sleep(400)
+          const file = join(dir, `${name}-${theme}.png`)
+          writeFileSync(file, (await wc.capturePage()).toPNG())
+          console.log(file)
+        }
+        await snap(tweaker ? 'chat-tweaker' : 'chat-simple')
+        if (tweaker) {
+          await wc.executeJavaScript(`document.querySelectorAll('.thinking-head')[0]?.click()`)
+          await sleep(400)
+          await snap('chat-tweaker-expanded')
+        }
+      }
+    }
+    await wc.executeJavaScript('window.desktop.setAdvancedMode(false)')
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'context') {
     await contextStep(wc, dir, setTheme) // fast path: Tweaker > Context with the Context index switch off and on, both themes
     console.log('screenshots done')
@@ -22,8 +61,18 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'imessage') {
+    await imessageStep(wc, dir) // fast path: iMessage widgets + Messages detail from #mock fixtures
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
+    console.log('screenshots done')
+    return
+  }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'meetings') {
+    await meetingsStep(wc, dir) // fast path: the #mock meetings dialog and live page, both themes
     console.log('screenshots done')
     return
   }
@@ -153,6 +202,66 @@ async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promi
   }
 }
 
+/** iMessage widgets, the held-send card and the Messages permissions (missing and ready) from fixtures. Fails on console warnings/errors. */
+async function imessageStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  const bad: string[] = []
+  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  wc.on('console-message', onMsg)
+  for (const [name, hash] of [['threads', 'threads'], ['thread', 'thread'], ['permissions', 'permissions'], ['permissions-ok', 'permissions-ok']] as const) {
+    for (const theme of ['light', 'dark']) {
+      await wc.executeJavaScript(`location.hash = '#mock-imessage-${hash}'`)
+      wc.reload()
+      await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+      await sleep(1500)
+      await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+      await sleep(800)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `imessage-${name}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+  }
+  wc.off('console-message', onMsg)
+  await wc.executeJavaScript("location.hash = ''")
+  if (bad.length) {
+    process.exitCode = 1
+    throw new Error(`imessage step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
+  }
+}
+
+/** Meetings from #mock fixtures (no server data, no devices): the Start dialog (consent reminder + unavailable providers) and the live page with the rail pill, in both themes. */
+async function meetingsStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  const bad: string[] = []
+  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  wc.on('console-message', onMsg)
+  const shot = async (name: string) => {
+    await sleep(900)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const call = (fn: string) => wc.executeJavaScript(`window.__meetings.${fn}()`)
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript("location.hash = '#mock'")
+    wc.reload() // fresh recorder and a fresh consent state per theme
+    await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+    await sleep(3000)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1000)
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    await call('dialog'); await shot(`meetings-dialog-${theme}`)
+    await call('close')
+    await call('recording'); await shot(`meetings-page-${theme}`)
+    await call('micOnly'); await shot(`meetings-page-mic-${theme}`)
+  }
+  wc.off('console-message', onMsg)
+  await wc.executeJavaScript("location.hash = ''")
+  if (bad.length) console.error(`meetings step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
+}
+
 /** Tweaker mode > Settings > Context, the Context index switch off then on, in light and dark. */
 async function contextStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
   await wc.executeJavaScript('window.desktop.setAdvancedMode(true)')
@@ -180,6 +289,67 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
       writeFileSync(file, (await wc.capturePage()).toPNG())
       console.log(file)
     }
+  }
+}
+
+/** Sections rail + menus + settings modal, then the file editor (source, preview, split, Bot-changed banner). Expects the seed from the sections PR notes: Bots Atlas/Scout in "Trip", Quill/Mira in collapsed "Work", Pip pinned, file plan.md on the main Bot. */
+async function sectionsStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  const js = (code: string) => wc.executeJavaScript(code)
+  const shot = async (name: string, ms = 700) => {
+    await sleep(ms)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const press = (key: string) => js(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true }))`)
+  const rightClick = (sel: string) => js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.right - 6, clientY: r.top + 10 })) })()`)
+  const clickText = (label: string) => js(`[...document.querySelectorAll('button,[role=menuitem]')].find((b) => b.textContent?.trim().startsWith(${JSON.stringify(label)}))?.click()`)
+  const tile = (name: string) => `.rail-tile[aria-label="${name}"]`
+  const token = (JSON.parse(readFileSync(dataFile('server.json'), 'utf8')) as { token: string }).token
+  const remote = JSON.parse(readFileSync(dataFile('settings.json'), 'utf8')).remoteServer.url as string
+  const call = async (method: string, path: string, body?: unknown) => (await fetch(remote + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })).json() as Promise<any>
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1200)
+    await shot(`sections-rail-${theme}`)
+    await rightClick(tile('Atlas'))
+    await sleep(300)
+    await clickText('Move to')
+    await shot(`sections-bot-menu-${theme}`)
+    await press('Escape')
+    await js('document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))')
+    await rightClick(tile('Trip'))
+    await shot(`sections-section-menu-${theme}`)
+    await clickText('Section settings')
+    await shot(`sections-settings-${theme}`, 1200)
+    await js(`[...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cancel')?.click()`)
+    // the editor: open plan.md from the Library (opens beside the chat)
+    wc.send('desktop:navigate', 'library')
+    await sleep(1000)
+    await clickText('plan.md')
+    await sleep(1200)
+    await clickText('Edit')
+    await sleep(900)
+    await shot(`editor-source-${theme}`)
+    await clickText('Preview')
+    await shot(`editor-preview-${theme}`)
+    await clickText('Split')
+    await shot(`editor-split-${theme}`)
+    // the Bot writes while the owner is typing: banner with a diff
+    await clickText('Source')
+    await js(`(() => { const c = document.querySelector('.cm-content'); c.focus(); document.execCommand('insertText', false, ' (my edit)') })()`)
+    const f = (await call('GET', '/api/files')).find((x: { name: string }) => x.name === 'plan.md')
+    await call('PUT', `/api/files/${f.id}`, { baseVersion: f.version, text: '# Weekend plan\n\nThe Bot rewrote this line.\n\n- Friday: pack\n- Saturday: hike\n' })
+    await shot(`editor-conflict-${theme}`, 1500)
+    await clickText('Take theirs')
+    await clickText('Done')
+    await call('PUT', `/api/files/${f.id}`, { baseVersion: (await call('GET', `/api/files/${f.id}`)).version, text: '# Weekend plan\n\nDraft for the trip.\n\n- Friday: pack\n- Saturday: hike\n' })
   }
 }
 

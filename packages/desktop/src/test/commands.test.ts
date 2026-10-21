@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
+import { COMMANDS, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
 
 test('parseCommand: name, args, case, non-commands', () => {
   assert.deepEqual(parseCommand('/clear'), { name: 'clear', args: '' })
@@ -28,4 +28,26 @@ test('/model choices come only from the provider list', () => {
   assert.equal(pickModel(M, 'anthropic:claude-sonnet-5-5')?.id, 'anthropic:claude-sonnet-5-5')
   assert.equal(pickModel(M, 'gpt-x')?.id, 'openai:gpt-x')
   assert.equal(pickModel(M, 'made-up'), undefined)
+})
+
+test('/meeting decisions', () => {
+  const idle = { recording: false, transcriberReady: true }
+  assert.deepEqual(meetingCommand('', idle), { kind: 'start', title: '' })
+  assert.deepEqual(meetingCommand('  Weekly sync ', idle), { kind: 'start', title: 'Weekly sync' })
+  assert.deepEqual(meetingCommand('stop', { ...idle, recording: true }), { kind: 'stop' })
+  assert.deepEqual(meetingCommand('STOP', { ...idle, recording: true }), { kind: 'stop' })
+  assert.deepEqual(meetingCommand('stop', idle), { kind: 'hint', text: 'No meeting is recording' })
+  assert.deepEqual(meetingCommand('', { ...idle, recording: true }), { kind: 'show' })
+  assert.deepEqual(meetingCommand('Standup', { ...idle, recording: true }), { kind: 'show' })
+  assert.deepEqual(meetingCommand('', { recording: false, transcriberReady: false }), { kind: 'hint', text: 'Add an OpenAI key to record meetings' })
+  assert.deepEqual(meetingCommand('x', { recording: false, transcriberReady: false, hint: 'Custom' }), { kind: 'hint', text: 'Custom' })
+  assert.deepEqual(meetingCommand('x', { recording: false, transcriberReady: null }), { kind: 'start', title: 'x' })
+})
+
+test('/meeting is a listed owner command, with a description', () => {
+  assert.ok(matchCommands('', false).some((c) => c.name === 'meeting' && c.description))
+  assert.equal(parseCommand('/meeting Weekly sync')?.args, 'Weekly sync')
+  let got = ''
+  void COMMANDS.find((c) => c.name === 'meeting')!.run('Hi', { meeting: (a: string) => { got = a } } as never)
+  assert.equal(got, 'Hi')
 })
