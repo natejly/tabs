@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createCipheriv, createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { RequestFrame, ResponseFrame } from '@grokbot/protocol'
-import { createChrome, deriveKey, hostMatches, KEYCHAIN_DENIED, MAX_ORIGINS, siteOf } from './chrome.js'
+import { isPublicSuffix } from '@grokbot/protocol'
+import { createChrome, deriveKey, hostMatches, KEYCHAIN_DENIED, MAX_ORIGINS, siteOf, sweepTemp } from './chrome.js'
 import { createExecutor, HALTED, type DaemonSettings } from './executor.js'
 
 const SENTINEL = 'SENTINEL_COOKIE_VALUE'
@@ -141,6 +142,50 @@ test('a -wal next to the db is copied along', darwin, async () => {
   const seen: string[] = []
   await chromeOf(f.root, { sqlite: async (db) => (seen.push(existsSync(`${db}-wal`) ? 'wal' : 'nowal'), []) }).origins()
   assert.deepEqual(seen, ['wal'])
+})
+
+test('temp copy: a fresh private directory per request (0700), gone after success, failure and a crash-time sweep', darwin, async () => {
+  const f = fixture(BASE)
+  const mine = mkdtempSync(join(tmpdir(), 'gb-chrome-tmp-'))
+  const seen: { dir: string; mode: number }[] = []
+  const sqlite = async (db: string) => { const dir = join(db, '..'); seen.push({ dir, mode: statSync(dir).mode & 0o777 }); return [] }
+  await chromeOf(f.root, { tmp: mine, sqlite }).origins()
+  await chromeOf(f.root, { tmp: mine, sqlite }).origins()
+  await assert.rejects(chromeOf(f.root, { tmp: mine, sqlite: async () => { throw new Error('boom') } }).origins(), /boom/)
+  assert.equal(seen.length, 2)
+  assert.notEqual(seen[0]!.dir, seen[1]!.dir, 'unique per request')
+  assert.ok(seen.every((x) => x.mode === 0o700 && x.dir.startsWith(mine)))
+  assert.deepEqual(readdirSync(mine), [])
+  // a crash leaves a directory behind: the next start removes it (only ours, only old ones)
+  for (const n of ['boathouse-chrome-old', 'boathouse-chrome-new', 'someone-else']) mkdirSync(join(mine, n))
+  utimesSync(join(mine, 'boathouse-chrome-old'), 1, 1); utimesSync(join(mine, 'someone-else'), 1, 1)
+  chromeOf(f.root, { tmp: mine })
+  await new Promise((r) => setTimeout(r, 100))
+  assert.deepEqual(readdirSync(mine).sort(), ['boathouse-chrome-new', 'someone-else'])
+  assert.equal(await sweepTemp(mine, 0), 1)
+})
+
+test('siteOf: shared hosting and multi-part suffixes never merge unrelated sites; a bare public suffix is no site', () => {
+  const cases: [string, string][] = [
+    ['a.github.io', 'a.github.io'], ['x.y.github.io', 'y.github.io'], ['www.bbc.co.uk', 'bbc.co.uk'], ['bbc.co.uk', 'bbc.co.uk'], ['shop.example.com.au', 'example.com.au'],
+    ['bucket1.s3.amazonaws.com', 'bucket1.s3.amazonaws.com'], ['bucket2.s3.amazonaws.com', 'bucket2.s3.amazonaws.com'], ['b.s3.us-west-2.amazonaws.com', 'b.s3.us-west-2.amazonaws.com'], ['b.s3-eu-west-1.amazonaws.com', 'b.s3-eu-west-1.amazonaws.com'],
+    ['console.aws.amazon.com', 'amazon.com'], ['signin.amazonaws.com', 'amazonaws.com'], ['app1.herokuapp.com', 'app1.herokuapp.com'], ['x.blogspot.com', 'x.blogspot.com'], ['x.pages.dev', 'x.pages.dev'],
+    ['mail.google.com', 'google.com'], ['.accounts.google.com', 'google.com'], ['a.b.c.example.org', 'example.org'], ['localhost', 'localhost'], ['127.0.0.1', '127.0.0.1'], ['EXAMPLE.com.', 'example.com'],
+  ]
+  for (const [h, want] of cases) assert.equal(siteOf(h), want, h)
+  assert.notEqual(siteOf('a.github.io'), siteOf('b.github.io'))
+  assert.notEqual(siteOf('one.co.uk'), siteOf('two.co.uk'))
+  assert.notEqual(siteOf('x.s3.amazonaws.com'), siteOf('y.s3.amazonaws.com'))
+  for (const h of ['github.io', 'co.uk', 'com.au', 's3.amazonaws.com', 's3.us-west-2.amazonaws.com', 'herokuapp.com']) assert.ok(isPublicSuffix(h), h)
+  for (const h of ['github.com', 'a.github.io', 'bbc.co.uk', 'localhost', '127.0.0.1', 'amazonaws.com']) assert.ok(!isPublicSuffix(h), h)
+})
+
+test('a cookie on a public suffix is not offered, and importing a bare suffix is refused (hostMatches would sweep every tenant)', darwin, async () => {
+  const f = fixture([{ host: '.github.io', name: 'bad', hex: enc('v', '.github.io', 24) }, { host: 'alice.github.io', name: 'a', hex: enc('v', 'alice.github.io', 24) }, { host: 'bob.github.io', name: 'b', hex: enc('v', 'bob.github.io', 24) }])
+  const c = chromeOf(f.root)
+  assert.deepEqual((await c.origins()).origins.map((o) => o.site).sort(), ['alice.github.io', 'bob.github.io'])
+  await assert.rejects(c.cookies(['github.io']), /shared domain/)
+  assert.deepEqual((await c.cookies(['alice.github.io'])).cookies.map((x) => x.host), ['alice.github.io'])
 })
 
 // ---- executor ----

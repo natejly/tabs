@@ -3,6 +3,7 @@ import { cap } from '../../util.js'
 import { optNum, S, str, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
 import { controlFor } from './control.js'
 import { SCREEN } from './docker-display.js'
+import { browserFor } from './browser.js'
 import { sandboxFor, type DisplayAction, type SandboxDisplay } from './sandbox.js'
 
 /** Acting actions per turn before the tool stops. */
@@ -89,7 +90,7 @@ export const computerTool: ToolDef = {
   name: 'computer',
   description:
     `See and operate your computer's screen (${SCREEN.width}x${SCREEN.height} pixels, origin top left). Start with action "screenshot". Every action that changes something returns a fresh screenshot. ` +
-    'Start programs from box_shell with DISPLAY=:1 (e.g. `DISPLAY=:1 box-browser <url>` opens Chromium). Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. The owner may be watching, and may take control: if you are told they did, stop and wait.',
+    'A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. GUI programs you start from box_shell with DISPLAY=:1 appear here too. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. The owner may be watching, and may take control: if you are told they did, stop and wait.',
   properties: {
     action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },
     coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] for clicks, mouse_move, scroll and the end of a drag' },
@@ -107,6 +108,8 @@ export const computerTool: ToolDef = {
   auditRedact: ['text'],
   summary: (i) => label(i),
   detail: (i) => label(i),
+  // The card the owner sees, in plain words. Typed text shows only as the (shortened) label, as in the summary.
+  present: async (_ctx, i) => ({ title: "Use the Bot's screen?", fields: [{ label: 'Action', value: label(i) }] }),
   async run(i, c) {
     const action = i.action as Action
     if (!ACTIONS.includes(action)) throw new Error(`Unknown action "${String(i.action)}"`)
@@ -143,6 +146,8 @@ export const computerTool: ToolDef = {
       return `Cursor at [${m[1]}, ${m[2]}]`
     }
     if (action === 'screenshot') {
+      // The browser belongs to its own user, so the Bot cannot start it from its shell: the first look starts it.
+      if (sb.isolated && sb.pipe) await browserFor(ctx, c.t.agent).ensure(id).catch(() => undefined)
       const s = await shot(c, d)
       return `Screenshot attached (${s.width}x${s.height}).`
     }

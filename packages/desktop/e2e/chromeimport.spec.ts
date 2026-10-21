@@ -10,7 +10,7 @@ import { createTransport } from '../../daemon/src/transport'
 import { expect, inside, boxOf, test, viewport } from './fixtures'
 
 // A fixture Chrome profile (never the owner's real one) read by the REAL daemon code with a fake Keychain, paired to the throwaway server.
-// The final import needs Docker and the display image: GROKBOT_DOCKER_TESTS=1 GROKBOT_BOX_IMAGE=grokbot-box-display:1
+// The final import needs Docker and the display image: GROKBOT_DOCKER_TESTS=1 GROKBOT_BOX_IMAGE=grokbot-box-display:2
 const DOCKER = !!process.env.GROKBOT_DOCKER_TESTS
 const KEY = pbkdf2Sync('fixture-keychain-password', 'saltysalt', 1003, 16, 'sha1')
 const WIN = 11_644_473_600

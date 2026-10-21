@@ -44,7 +44,7 @@ export function xdotoolArgs(a: DisplayAction): string[] {
   }
 }
 
-export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, port: number): Promise<DisplayStream> } {
+export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | 'isolated'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, target: number | 'cdp'): Promise<DisplayStream> } {
   const { box, run, name } = o
   const spawn: Spawn = o.spawn ?? ((c, a) => nodeSpawn(c, a, { stdio: ['pipe', 'pipe', 'ignore'] }))
   const ensuring = new Map<string, Promise<'ready' | 'unavailable'>>()
@@ -55,16 +55,20 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state'>; r
 
   async function start(id: string): Promise<'ready' | 'unavailable'> {
     await awake(id)
+    // On an isolated box the screen and browser belong to the `chrome` user (the Bot's shell must not own them); the root exec below only reads and types.
+    const asChrome = (await box.isolated?.(id)) ? ['-u', 'chrome'] : []
     // The script waits up to 60 s per stage; the host-side kill is only a backstop for a hung `docker exec`.
-    const r = await run(['exec', name(id), 'box-display'], { killAfterMs: START_BACKSTOP_MS })
+    const r = await run(['exec', ...asChrome, name(id), 'box-display'], { killAfterMs: START_BACKSTOP_MS })
     if (r.code === 0) return (noDisplay.delete(id), 'ready')
     if (r.code === 127 || /not found|executable file/i.test(r.stderr)) return (noDisplay.add(id), 'unavailable')
     throw new Error(`The screen did not start: ${r.stderr.trim() || (r.code === null ? 'it took longer than 2.5 minutes' : `exit code ${r.code}`)}. Reset this Bot's computer in Settings if it keeps happening.`)
   }
 
-  /** A raw byte pipe to 127.0.0.1:<port> inside the box (one `docker exec socat` per pipe). Not wrapped in busy(): a watching window must not keep an idle box awake. */
-  async function openPipe(id: string, port: number): Promise<DisplayStream> {
-    const child = spawn('docker', ['exec', '-i', name(id), 'socat', '-', `TCP:127.0.0.1:${int(port, 1, 65535, 'port')}`])
+  /** A raw byte pipe inside the box (one `docker exec socat` per pipe): to 127.0.0.1:<port>, or `'cdp'`, the browser's unix socket (only `chrome` can open it). Not wrapped in busy(): a watching window must not keep an idle box awake. */
+  async function openPipe(id: string, target: number | 'cdp'): Promise<DisplayStream> {
+    const child = target === 'cdp'
+      ? spawn('docker', ['exec', '-i', '-u', 'chrome', name(id), 'socat', '-', 'UNIX-CONNECT:/home/chrome/run/cdp.sock'])
+      : spawn('docker', ['exec', '-i', name(id), 'socat', '-', `TCP:127.0.0.1:${int(target, 1, 65535, 'port')}`])
     let closed = false
     const closeCbs: (() => void)[] = []
     const set = streams.get(id) ?? streams.set(id, new Set()).get(id)!
@@ -106,7 +110,7 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state'>; r
     async screenshot(id, opt = {}) {
       const w = Number(int(opt.maxWidth ?? SCREEN.width, 16, SCREEN.width, 'maxWidth'))
       await awake(id)
-      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'scrot -o /tmp/s.png && convert /tmp/s.png -resize "${1}x" -quality 70 jpg:- | base64 -w0', 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS })
+      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'scrot -o /root/s.png && convert /root/s.png -resize "${1}x" -quality 70 jpg:- | base64 -w0', 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS })
       const b64 = r.stdout.trim()
       if (r.code !== 0 || !b64) throw new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`)
       return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width) }

@@ -1,4 +1,4 @@
-# The Bot's computer with a screen. Opt-in: build once with `pnpm box:build` (tag grokbot-box-display:1).
+# The Bot's computer with a screen. Opt-in: build once with `pnpm box:build` (tag grokbot-box-display:2).
 # Superset of the default box (node 20, npm, git, curl, python3, build tools) so existing Bots keep working after a reset.
 FROM node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
 
@@ -19,7 +19,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/* \
  && corepack enable
 
-# The container runs as root like the default box (existing /home/box volumes are root-owned), so Chromium needs --no-sandbox;
-# the container is the sandbox (caps dropped, no-new-privileges, no host mounts, no published ports). No EXPOSE on purpose.
-COPY box-display box-display-stop box-browser /usr/local/bin/
-RUN chmod +x /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser
+# Two unprivileged users. `box` runs everything the Bot can reach (box_shell, code mode, file tools, deliver); `chrome` owns the screen and
+# Chromium, and its home (the browser profile, with any imported logins) is 0700. The two share no group, there is no sudo, the accounts have
+# no password and no-new-privileges is set, so the Bot's shell cannot read, signal or attach to the browser. Chromium's DevTools is a pipe
+# held by box-cdp-broker and shared on a unix socket inside chrome's 0700 home: no TCP port the Bot could reach. Chromium still needs
+# --no-sandbox (the container is the sandbox: caps dropped, no-new-privileges, no host mounts, no published ports). No EXPOSE on purpose.
+RUN useradd -m -u 1100 -s /bin/bash box && useradd -m -u 1101 -s /usr/sbin/nologin chrome \
+ && chmod 700 /home/box /home/chrome && install -d -o chrome -g chrome -m 700 /home/chrome/run /home/chrome/log \
+ && passwd -l root >/dev/null && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+COPY box-display box-display-stop box-browser box-cdp-broker box-provision /usr/local/bin/
+RUN chmod 755 /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser /usr/local/bin/box-cdp-broker /usr/local/bin/box-provision

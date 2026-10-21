@@ -1,2 +1,2 @@
 #!/bin/bash
-pkill -x chromium; pkill -x x11vnc; pkill -x openbox; pkill -x Xvfb; exit 0
+pkill -u chrome -x chromium; pkill -u chrome -f box-cdp-broker; pkill -u chrome -x x11vnc; pkill -u chrome -x openbox; pkill -u chrome -x Xvfb; exit 0

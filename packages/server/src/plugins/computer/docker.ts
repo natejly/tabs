@@ -18,11 +18,15 @@ export function boxPath(p: string): string {
   const raw = p.trim()
   const abs = path.posix.normalize(raw === '~' || raw.startsWith('~/') ? BOX_HOME + raw.slice(1) : raw.startsWith('/') ? raw : `${BOX_HOME}/${raw}`)
   const within = (root: string) => abs === root || abs.startsWith(`${root}/`)
+  // The browser's profile lives in another user's home now; this also refuses the old in-home location (a profile with logins in it).
+  if (within(`${BOX_HOME}/.chrome-profile`) || within('/home/chrome')) throw new Error(`"${p}" is the browser's private data and cannot be copied out`)
   if (!within(BOX_HOME) && !within('/tmp')) throw new Error(`"${p}" is outside the box home (${BOX_HOME}) and /tmp, so it cannot be copied out`)
   return abs.length > 1 && abs.endsWith('/') ? abs.slice(0, -1) : abs
 }
 
 export const boxName = (agentId: string): string => `grokbot-box-${agentId}`
+/** The browser's home (profile, with any imported logins) is its own volume, mounted only for the `chrome` user's 0700 directory. */
+export const chromeVolume = (agentId: string): string => `${boxName(agentId)}-chrome`
 
 export interface RunOpts {
   input?: string
@@ -120,7 +124,7 @@ export const BOX_IDLE_MS = 15 * 60_000
 
 export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
 /** Built locally by `pnpm box:build`; never pulled. */
-export const DISPLAY_BOX_IMAGE = 'grokbot-box-display:1'
+export const DISPLAY_BOX_IMAGE = 'grokbot-box-display:2'
 
 /**
  * The image a new box starts from: an explicit GROKBOT_BOX_IMAGE wins; otherwise the local display image when it was built; otherwise the plain node image.
@@ -145,6 +149,10 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
   const stale = new Set<string>()
   const idle = new Map<string, NodeJS.Timeout>()
   const inflight = new Map<string, number>()
+  /** Per Bot: do the Bot's commands run as the unprivileged `box` user (display image 2 and later)? Unset until the box was prepared. */
+  const iso = new Map<string, boolean>()
+  /** `docker exec -u ...` for this Bot: the Bot's own commands as `box`, server-only screen work (`as: 'screen'`) as `chrome`; an older image has neither user. */
+  const who = (agentId: string, as?: 'screen'): string[] => (iso.get(agentId) ? ['-u', as === 'screen' ? 'chrome' : 'box'] : [])
 
   /** H9: (re)arm the idle stop. A box with a running tool call is never stopped. */
   function touch(agentId: string): void {
@@ -185,11 +193,22 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     return r.stdout.split('\n').slice(1).some((l) => l.trim() && l.trim() !== 'sleep infinity')
   }
 
-  async function start(agentId: string): Promise<void> {
+  async function start0(agentId: string): Promise<void> {
     const name = boxName(agentId)
     let s = await state(agentId)
     if (s === 'unavailable') throw new Error('Docker is not available (is Docker running?). The box cannot start.')
     const mounts = o.mounts?.(agentId) ?? []
+    // A box made from an older display image has no `box`/`chrome` users: it is replaced (volumes kept) once nothing runs in it.
+    if (s !== 'absent' && !mounted.has(agentId)) {
+      const want = await resolveImage(image, run)
+      if (want.startsWith('grokbot-box-display:')) {
+        const have = await run(['inspect', '-f', '{{.Config.Image}}', name])
+        if (have.code === 0 && have.stdout.trim().startsWith('grokbot-box-display:') && have.stdout.trim() !== want) {
+          if (s === 'running' && (await running(name))) { stale.add(agentId); iso.delete(agentId); return }
+          await run(['rm', '-f', name]); s = 'absent'; iso.delete(agentId)
+        }
+      }
+    }
     // A box made before files lived in a folder has no mount: replace it (its home volume, and so its data, stays), but never under a
     // running command or background process (anything besides the idle `sleep`): then it waits for a later start, and the output says so.
     if (mounts.length && s !== 'absent' && !mounted.has(agentId)) {
@@ -202,11 +221,21 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     stale.delete(agentId)
     mounted.add(agentId)
     if (s === 'running') return
+    iso.delete(agentId)
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await resolveImage(image, run), 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, '-v', `${chromeVolume(agentId)}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await resolveImage(image, run), 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
+  }
+
+  /** Hand the volumes to the right users (as root, once per container start). Only an image with `box-provision` is isolated; failing to prepare one fails closed. */
+  async function start(agentId: string): Promise<void> {
+    await start0(agentId)
+    if (iso.has(agentId)) return
+    const r = await run(['exec', '-u', 'root', boxName(agentId), 'sh', '-c', 'command -v box-provision >/dev/null || exit 3; box-provision && echo isolated'])
+    if (r.code !== 0 && r.code !== 3) throw new Error(`Could not prepare the computer: ${(r.stderr || r.stdout).trim().slice(-300)}`)
+    iso.set(agentId, r.code === 0 && r.stdout.trim() === 'isolated')
   }
 
   /** Lazy start; concurrent callers share one attempt. */
@@ -225,12 +254,12 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     await ensure(agentId)
     const sec = Math.max(1, Math.min(o.timeoutSec ?? 120, 3600))
     // `timeout` inside the container kills the command itself; the host-side kill is only a backstop.
-    const r = await run(['exec', boxName(agentId), 'timeout', '-k', '5', String(sec), 'bash', '-lc', command], {
+    const r = await run(['exec', ...who(agentId, o.as), boxName(agentId), 'timeout', '-k', '5', String(sec), 'bash', '-lc', command], {
       signal: o.signal,
       killAfterMs: (sec + 15) * 1000,
       onChunk: o.onChunk,
     })
-    const notice = stale.has(agentId) ? `\n[notice: this computer will be rebuilt with a ~/files folder the next time nothing is running in it; your files in ${BOX_HOME} are kept]` : ''
+    const notice = stale.has(agentId) ? `\n[notice: this computer will be rebuilt (a newer image or a ~/files folder) the next time nothing is running in it; your files in ${BOX_HOME} are kept]` : ''
     if (r.code === 124 || r.code === 137) return { output: `${r.combined}\n[timed out after ${sec}s]${notice}`, exitCode: r.code }
     return { output: r.combined + notice, exitCode: r.code }
   }
@@ -238,7 +267,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
   const mustRun = (agentId: string, args: string[], input?: string): Promise<string> =>
     busy(agentId, async () => {
       await ensure(agentId)
-      const r = await run(['exec', '-i', boxName(agentId), ...args], { input })
+      const r = await run(['exec', '-i', ...who(agentId), boxName(agentId), ...args], { input })
       if (r.code !== 0) throw new Error(r.stderr.trim() || `exit code ${r.code}`)
       return r.stdout
     })
@@ -247,7 +276,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     await ensure(agentId)
     inflight.set(agentId, (inflight.get(agentId) ?? 0) + 1)
     touch(agentId)
-    const child = spawn('docker', ['exec', '-i', boxName(agentId), ...argv], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn('docker', ['exec', '-i', ...who(agentId), boxName(agentId), ...argv], { stdio: ['pipe', 'pipe', 'pipe'] })
     child.stdout.setEncoding('utf8').on('data', so.onStdout)
     child.stderr.setEncoding('utf8').on('data', (s: string) => so.onStderr?.(s))
     child.stdin.on('error', () => {})
@@ -265,6 +294,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
 
   return {
     state,
+    isolated: async (agentId) => (await ensure(agentId), iso.get(agentId) === true),
     label: boxName,
     exec,
     spawn: spawnProc,
@@ -278,7 +308,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
         const abs = boxPath(p)
         const max = co.maxBytes ?? COPY_FILE_MAX
         await ensure(agentId)
-        const probe = await run(['exec', boxName(agentId), 'sh', '-c', PROBE, 'sh', abs])
+        const probe = await run(['exec', ...who(agentId), boxName(agentId), 'sh', '-c', PROBE, 'sh', abs])
         if (probe.code !== 0) throw new Error(probe.stderr.trim() || `Could not look at ${p}`)
         const [kind, size] = probe.stdout.trim().split(' ')
         if (kind === 'missing') throw new Error(`${p} does not exist in the box`)
@@ -286,7 +316,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
         if (kind !== 'file') throw new Error(`${p} is not a regular file`)
         if (Number(size) > max) throw new Error(`${p} is too large (${Math.ceil(Number(size) / 1_048_576)} MB; max ${Math.floor(max / 1_048_576)} MB per file)`)
         // tar adds headers and padding (a few KB); the cap keeps a file that grows from filling memory.
-        const r = await bin(['exec', boxName(agentId), 'sh', '-c', TAR, 'sh', abs], { maxBytes: max + 65_536, signal: co.signal })
+        const r = await bin(['exec', ...who(agentId), boxName(agentId), 'sh', '-c', TAR, 'sh', abs], { maxBytes: max + 65_536, signal: co.signal })
         if (r.truncated) throw new Error(`${p} grew past ${Math.floor(max / 1_048_576)} MB while copying`)
         if (r.code !== 0) throw new Error(r.stderr.trim() || `Could not copy ${p}`)
         try { return untar1(r.stdout, max) } catch (e) { throw new Error(`${p}: ${(e as Error).message}`) }
@@ -296,7 +326,9 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       clearTimeout(idle.get(agentId))
       idle.delete(agentId)
       await run(['rm', '-f', name]).catch((e) => console.warn('[box] rm failed:', errMsg(e)))
+      iso.delete(agentId)
       await run(['volume', 'rm', '-f', name]).catch(() => {})
+      await run(['volume', 'rm', '-f', chromeVolume(agentId)]).catch(() => {})
     },
   }
 }
