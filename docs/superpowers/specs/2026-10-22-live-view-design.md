@@ -229,3 +229,14 @@ Contradictions fixed:
 - Thumbnail encoder (sharp if already installed, else `convert` inside the box).
 - Exact name and shape of the `BoxBrowser` export (`cdp`, `onStart`) so it matches chrome-import's interface.
 - Layout polish of the Screen card and the pop-out modal, within the existing design tokens.
+
+## As built (b3/liveview)
+
+Deviations from the design above, decided while building:
+
+- **Adapters, not box.ts members.** `plugins/computer/sandbox.ts` (`sandboxFor(ctx, agent)`) and `plugins/computer/browser.ts` (`browserFor(ctx, agent)`) are the only files that touch `ctx.box`/`box.ts`; their types mirror the capability-slots `Sandbox`/`SandboxDisplay`/`Browser`. The Docker screen code is `docker-display.ts` (xdotool/scrot/socat argv, `view()` returning `{kind:'rfb'}`). `box.ts` only gained `resolveImage`, `--shm-size 512m` and the exported `dockerCli`.
+- **Extensions to the slot interfaces** the slots spec should adopt: `SandboxDisplay.status(agentId)` (`ready | asleep | unavailable`, never starts anything) and `Sandbox.pipe?(agentId, port)` (a raw byte pipe to a loopback port in the sandbox, used by `browser:box` for CDP; or move `browser:box` into the docker provider).
+- **Box browser API for Chrome import** (stable): `browserFor(ctx, agentId)` -> `Browser { ensure(agentId): 'ready'|'unavailable'; cdp(agentId): CdpClient|null; onStart(agentId, cb): () => void; view?(agentId) }`, `CdpClient { send(method, params?): Promise<unknown>; close() }`. `onStart` fires from `ensure` when Chromium is newly launched (not for a browser the Bot launched itself through `box_shell`). Always `close()` a client; each is one `docker exec socat` pipe.
+- **Core hooks added (all generic)**: `Surface 'computer'`; `ToolDef.surface` may be a function (`toolSurface`); `ToolDef.gateWhenTainted` (asks after earlier or sibling untrusted reads, never for being the reader itself); `ToolDef.auditInput`; `ToolCtx.attach(images, thumb?)` with `pruneImages` (model history and stored history keep the latest 2); `tool_call.thumb`; `PluginManifest.upgrades` with one `upgrade` listener (`upgrade.ts`); `makeAuthed`; `HttpError` 429. The websocket handler reads the owner token with `ensureToken(dataRoot)`.
+- **Prompt bytes**: no new guide or context block for ordinary turns; the how-to lives in the `computer` tool description (deferred by tool search). A context line appears only after the owner took control.
+- **Not built**: the typed `computer_20250124` tool; "Pop out" is a large overlay rather than a separate pane; clicking a `computer` tool card's thumbnail opens the Computer tab (bus event) but nothing selects that call.
