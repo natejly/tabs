@@ -31,6 +31,16 @@ const midnight = (date: string, tz: string): number => {
   const guess = Date.UTC(y!, m! - 1, d!)
   return guess - offsetMin(guess - offsetMin(guess, tz) * MIN_MS, tz) * MIN_MS
 }
+/** The instant of a local `YYYY-MM-DDTHH:mm` in `tz` (the offset is looked up at that instant, so DST days count real elapsed time). */
+export const instantOf = (local: string, tz: string): number => {
+  const guess = Date.parse(`${local.slice(0, 16)}:00Z`)
+  return guess - offsetMin(guess - offsetMin(guess, tz) * MIN_MS, tz) * MIN_MS
+}
+/** `YYYY-MM-DDTHH:mm` in `tz` of an instant. */
+export const localOf = (ms: number, tz: string): string => {
+  const w = wall(ms, tz)
+  return toLocal(w.date, w.min)
+}
 /** [start, end) of a local day as instants; 23 or 25 hours long on DST days. */
 export const dayBounds = (date: string, tz: string): { start: number; end: number } => ({ start: midnight(date, tz), end: midnight(addDays(date, 1), tz) })
 

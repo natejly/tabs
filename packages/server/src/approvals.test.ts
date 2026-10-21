@@ -245,3 +245,34 @@ test('owner edits: validated by the plugin, become the input that runs, and the 
     s.cleanup()
   }
 })
+
+test('a Touch ID approval cannot be edited, even with a valid proof; a non-HttpError from edit() is a 400 and the card keeps waiting', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: '' }))
+  try {
+    const toolEntry = s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'x', input: {}, status: 'running', startedAt: 0 })
+    const t = { agent: s.agent, tAgentId: s.agent.id, tSessionId: s.agent.currentSessionId, mSessionId: s.agent.currentSessionId }
+    const input = { a: 1 }
+    const ask = (touch: boolean) => s.ctx.approvals.gate({
+      t, surface: 'box_shell', toolName: 'x', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input, summary: 's', detail: 'd', signal: new AbortController().signal,
+      ...(touch ? { strength: 'touchid' as const, verify: () => true } : {}),
+      review: async () => ({ type: 't', data: {}, edit: () => { throw new Error('boom') } }),
+    })
+    const idOf = async () => {
+      await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+      const b = s.approvalEntries().findLast((e) => e.body.kind === 'approval' && e.body.status === 'pending')!.body
+      return b.kind === 'approval' ? b.approvalId : ''
+    }
+    let p = ask(true)
+    let id = await idOf()
+    assert.throws(() => s.ctx.approvals.resolve(id, 'allow-once', 'proof', { a: 2 }), (e: unknown) => e instanceof HttpError && e.status === 400 && /cannot be edited/.test(e.message))
+    assert.equal(s.ctx.approvals.resolve(id, 'allow-once', 'proof'), true) // approving exactly what was shown still works
+    assert.deepEqual(await p, { ok: true, authorizedBy: 'approval' })
+    p = ask(false)
+    id = await idOf()
+    assert.throws(() => s.ctx.approvals.resolve(id, 'allow-once', undefined, { a: 2 }), (e: unknown) => e instanceof HttpError && e.status === 400 && /boom/.test(e.message))
+    s.ctx.approvals.resolve(id, 'deny')
+    assert.equal((await p).ok, false)
+  } finally {
+    s.cleanup()
+  }
+})
