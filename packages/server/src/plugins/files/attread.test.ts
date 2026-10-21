@@ -147,7 +147,7 @@ test('a client that drops mid-upload (through the HTTP route) leaves no temp fil
       sent++
     },
   })
-  const r = await app.request('/api/attachments', { method: 'POST', headers: { ...A, 'content-type': `multipart/form-data; boundary=${B}` }, body: Readable.toWeb(body) as ReadableStream, duplex: 'half' } as RequestInit).catch(() => undefined)
+  const r = await Promise.resolve(app.request('/api/attachments', { method: 'POST', headers: { ...A, 'content-type': `multipart/form-data; boundary=${B}` }, body: Readable.toWeb(body) as ReadableStream, duplex: 'half' } as RequestInit)).catch(() => undefined)
   assert.ok(!r || r.status >= 400)
   assert.deepEqual(blobs(ctx), [])
   assert.equal(attachments(ctx).list().length, 0)
