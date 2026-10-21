@@ -1,4 +1,4 @@
-import type { AttachmentRef, AuditEvent, BotFile, UsageResponse, UsageRow } from '@grokbot/protocol'
+import { DEFAULT_VOICE_SETTINGS, type AttachmentRef, type AuditEvent, type BotFile, type DesktopApi, type UsageResponse, type UsageRow, type VoiceSettings } from '@grokbot/protocol'
 
 /** Dev-only sample data, active when the URL hash is `#mock` (for screenshotting populated layouts). */
 export const isMock = () => window.location.hash === '#mock'
@@ -91,3 +91,19 @@ export async function mockUpload(file: File, onProgress?: (f: number) => void): 
   for (const f of [0.3, 0.7, 1]) { onProgress?.(f); await new Promise((r) => setTimeout(r, 250)) }
   return { id: `mock-${file.name}`, name: file.name, kind: 'pdf', size: file.size, pages: 2 }
 }
+
+/** Stand-in for window.desktop.voice when running in a plain browser (#mock / vite dev). */
+export const mockVoice: DesktopApi['voice'] = (() => {
+  let s: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS }
+  return {
+    getSettings: async () => s,
+    setSettings: async (patch) => { s = { ...s, ...patch }; return { ok: true, settings: s } },
+    micStatus: async () => 'granted',
+    askMic: async () => true,
+    openMicSettings: async () => {},
+    say: async () => {},
+    stopSaying: async () => {},
+    listVoices: async () => [{ name: 'Samantha', lang: 'en_US' }, { name: 'Daniel', lang: 'en_GB' }],
+    quickEntry: { hide: async () => {}, openMain: async () => {} },
+  }
+})()
