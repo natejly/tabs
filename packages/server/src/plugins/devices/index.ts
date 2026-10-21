@@ -29,7 +29,8 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts' }, 429)
     const b = completeBody.parse(await c.req.json())
     if (p.complete(b.code) !== 'ok') return c.json({ error: 'Wrong or expired code' }, 400)
-    if (b.machineId && (ctx.bridge.machines.get(b.machineId) || (rows(ctx).get(b.machineId) && !rows(ctx).get(b.machineId)!.revokedAt))) return c.json({ error: 'That computer is already paired' }, 409)
+    const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
+    if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing && !existing.revokedAt))) return c.json({ error: 'That computer is already paired' }, 409)
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
     const now = Date.now()
@@ -64,6 +65,8 @@ function routes(app: Hono, ctx: Ctx): void {
     if (!d || d.revokedAt) throw new HttpError(404, 'No such device')
     rows(ctx).put({ ...d, revokedAt: Date.now() })
     ctx.bridge.revokeCredential(id)
+    ctx.bridge.machines.del(id)
+    if (ctx.settings.get().agentBox === id) ctx.settings.put({ agentBox: null })
     ctx.audit.log('device_revoked', undefined, { deviceId: id })
     return c.json({ ok: true })
   })
