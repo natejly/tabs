@@ -1297,3 +1297,4 @@ export interface MeetingsDesktopApi {
   /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. */
   setRecording(on: boolean): Promise<void>
 }
+export { isPublicSuffix, registrableDomain } from './psl.js'

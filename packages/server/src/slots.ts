@@ -17,7 +17,11 @@ export const SLOTS: Record<SlotId, { label: string; side: Side; appWide?: true }
 }
 
 // ---- sandbox ----
-export interface ExecOpts { timeoutSec?: number; signal?: AbortSignal; onChunk?: (s: string) => void }
+export interface ExecOpts {
+  timeoutSec?: number; signal?: AbortSignal; onChunk?: (s: string) => void
+  /** Server code only (never set from tool input): run as the sandbox's screen-and-browser user instead of the Bot's unprivileged one. */
+  as?: 'screen'
+}
 export interface ExecResult { output: string; exitCode: number | null }
 export type DisplayAction =
   | { type: 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle'; count?: 1 | 2 | 3 }
@@ -50,8 +54,13 @@ export interface Sandbox {
   reset(agentId: string): Promise<void>
   /** Present when this kind of sandbox can have a screen. */
   display?: SandboxDisplay
-  /** Raw byte pipe to 127.0.0.1:<port> inside the sandbox; browser:box uses it to reach Chromium's DevTools port. */
-  pipe?(agentId: string, port: number): Promise<DisplayStream>
+  /** Raw byte pipe inside the sandbox: to 127.0.0.1:<port> (the screen's RFB), or `'cdp'`, the browser's DevTools socket that only the screen user can open. */
+  pipe?(agentId: string, target: number | 'cdp'): Promise<DisplayStream>
+  /**
+   * True when the Bot's commands (exec, spawn, files, copyOut) run as an unprivileged user that cannot read the browser profile, so logins
+   * imported into the browser stay out of the Bot's reach. Starts the sandbox if needed.
+   */
+  isolated?(agentId: string): Promise<boolean>
   /** Long-lived process with piped stdio (code mode). */
   spawn?(agentId: string, argv: string[], o: { onStdout(s: string): void; onStderr(s: string): void }): Promise<SandboxProc>
   /** Binary-safe copy of one regular file out of the box. Paths: the box home or /tmp only; symlinks and files over `maxBytes` (default 100 MB) are refused. */

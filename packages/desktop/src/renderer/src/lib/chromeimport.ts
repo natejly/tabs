@@ -8,7 +8,7 @@ export const WARNING =
 export const KEYCHAIN =
   'macOS will ask to let Boathouse read "Chrome Safe Storage". That is Chrome\'s key, and it is how your logins are unlocked on this Mac. Click Allow. Boathouse uses it once, only for the sites you chose, and does not keep it.'
 export const ONLY_COOKIES = 'Only cookies are copied: no passwords, history, autofill or other data. Cookie values are never shown, logged or sent to the AI model. Revoke removes them from the Bot\'s computer.'
-export const SCREEN_ASKS = 'While a Bot has imported logins, everything it does on its screen asks you first.'
+export const SCREEN_ASKS = 'While a Bot has imported logins, everything it does on its screen and every shell command it runs asks you first. You can turn that off per Bot in its settings.'
 
 export const profileLabel = (p: { dir: string; name: string }): string => (p.name === p.dir ? p.dir : `${p.name} (${p.dir})`)
 

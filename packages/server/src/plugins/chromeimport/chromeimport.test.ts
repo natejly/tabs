@@ -123,7 +123,7 @@ test('import injects exactly the returned cookies with their attributes, records
     assert.deepEqual(s.frames.map((f) => f.type), ['chrome_cookies'])
     assert.equal((s.frames[0] as any).authorizedBy, 'approval')
     const audit = s.ctx.audit.list().find((e) => e.kind === 'chrome_import')!
-    assert.deepEqual(audit.data, { agentId: s.bot.id, sites: ['github.com'], counts: { 'github.com': 3 }, skipped: { 'github.com': 1 } })
+    assert.deepEqual(audit.data, { agentId: s.bot.id, sites: ['github.com'], counts: { 'github.com': 3 }, skipped: { 'github.com': 1 }, nowAsking: ['box_shell'] })
   } finally { s.cleanup() }
 })
 
@@ -321,6 +321,72 @@ test('imported sessions make the Bot ask before acting on its screen, whatever m
     assert.equal(s.ctx.settings.modeFor(s.ctx.agents.get(s.bot.id)!, 'computer'), 'needs-approval')
     assert.equal(((await (await s.imp(['github.com'])).json()) as ChromeImportResult).asking, false)
   } finally { s.cleanup() }
+})
+
+test('imported sessions also make the Bot ask before every shell command; the owner can turn that off per Bot and a later import does not undo it', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    const modes = () => (['computer', 'box_shell'] as const).map((x) => s.ctx.settings.modeFor(s.ctx.agents.get(s.bot.id)!, x))
+    assert.deepEqual(modes(), ['needs-approval', 'auto-review'], 'the defaults before any import')
+    s.ctx.agents.update(s.bot.id, { approvalModes: { box_shell: 'always-allow' } as never })
+    assert.equal(((await (await s.imp(['github.com'])).json()) as ChromeImportResult).asking, true)
+    assert.deepEqual(modes(), ['needs-approval', 'needs-approval'])
+    s.ctx.agents.update(s.bot.id, { approvalModes: { ...s.ctx.agents.get(s.bot.id)!.approvalModes, box_shell: 'always-allow' } })
+    await s.imp(['github.com'])
+    assert.equal(modes()[1], 'always-allow', "the owner's choice stands")
+    // the shell really asks: the box_shell surface is what box_shell and box_write_file are gated on
+    const { boxTools } = await import('../computer/tools.js')
+    assert.deepEqual(boxTools.filter((t) => t.surface === 'box_shell').map((t) => t.name), ['box_shell', 'box_write_file'])
+  } finally { s.cleanup() }
+})
+
+test('a shared domain is no site: github.io, co.uk and s3.amazonaws.com are refused before anything is asked of the Mac', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    for (const site of ['github.io', 'co.uk', 's3.amazonaws.com']) assert.equal((await s.imp([site])).status, 400, site)
+    assert.equal((await s.imp(['alice.github.io'])).status, 200)
+    assert.equal(s.frames.filter((f) => f.type === 'chrome_cookies').length, 1)
+  } finally { s.cleanup() }
+})
+
+test('pending removals survive a server restart: a fresh start() listens again and finishes them, now if the browser is already up', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    s.state.running = false
+    const [g] = await s.grants()
+    await s.app.request(`/api/chromeimport/grants/${g!.id}`, { method: 'DELETE', headers: H })
+    assert.equal((await s.grants())[0]!.status, 'revoking')
+    // "restart": the in-memory watch is gone, the stored row is not
+    const listening = s.listeners.size
+    const stop = (await Promise.resolve(chromeimport.start!(s.ctx))) as () => void
+    assert.ok(s.listeners.size >= listening, 'listening again')
+    s.state.running = true
+    for (const cb of [...s.listeners]) cb()
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(s.cookies, [])
+    assert.deepEqual(await s.grants(), [])
+    // and when the browser is already running at startup, nothing waits for another start
+    s.state.running = true
+    await s.imp(['github.com'])
+    s.state.running = false
+    const [g2] = await s.grants()
+    await s.app.request(`/api/chromeimport/grants/${g2!.id}`, { method: 'DELETE', headers: H })
+    s.state.running = true
+    chromeimport.start!(s.ctx)
+    await new Promise((r) => setTimeout(r, 100))
+    assert.deepEqual(await s.grants(), [])
+    stop()
+  } finally { s.cleanup() }
+})
+
+test('no tool and no Bot-reachable route can start an import or read the Keychain: the login source is used only by this plugin, and every route is owner-only', () => {
+  const root = new URL('../../', import.meta.url)
+  const walk = (d: URL): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(new URL(`${e.name}/`, d)) : [new URL(e.name, d).pathname]))
+  const users = walk(root).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && /browser-logins|chrome_cookies|chrome_origins/.test(fs.readFileSync(f, 'utf8'))).map((f) => f.slice(root.pathname.length))
+  assert.deepEqual(users.sort(), ['plugins/builtin.ts', 'plugins/chromeimport/index.ts', 'plugins/chromeimport/logins.ts', 'slots.ts'].sort())
+  const hit = /chromeimport/.exec(fs.readFileSync(new URL('plugins/builtin.ts', root), 'utf8'))
+  assert.ok(hit, 'registered as a plugin without tools')
 })
 
 test('origins: lists what Chrome has (no values) with the Mac name; status says available on a Mac and why not elsewhere', async () => {

@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
 import { createDecipheriv, createHash, pbkdf2Sync } from 'node:crypto'
-import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { chmod, copyFile, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ChromeCookie, ChromeOrigin, ChromeProfile } from '@grokbot/protocol'
+import { isPublicSuffix, registrableDomain, type ChromeCookie, type ChromeOrigin, type ChromeProfile } from '@grokbot/protocol'
 
 /**
  * The only code that touches Chrome's cookie database and the macOS Keychain. Nothing here is written anywhere: the key and every
@@ -14,6 +14,7 @@ export const MAX_COOKIES = 5_000
 export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 export const KEYCHAIN_DENIED = 'Keychain access was denied.'
 const WIN_EPOCH_S = 11_644_473_600
+const TMP_PREFIX = 'boathouse-chrome-'
 const PROFILE_RE = /^(Default|Profile \d{1,3})$/
 
 export class ChromeRefused extends Error {}
@@ -24,12 +25,26 @@ export interface ChromeOpts {
   root?: string
   /** The "Chrome Safe Storage" password. Asking for it is what makes macOS show its prompt. Injectable. */
   keychain?: () => Promise<string>
+  /** Where the per-request copy of the cookie database goes; injectable for tests. */
+  tmp?: string
   /** Runs one fixed SELECT on a database file and returns its rows. Injectable. */
   sqlite?: (dbPath: string, sql: string) => Promise<Row[]>
   now?: () => number
 }
 
 export const chromeRoot = () => join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome')
+
+/** Removes copies a crashed or killed run left behind (they hold Chrome's encrypted cookies). Only our own prefix, only old ones. */
+export async function sweepTemp(dir: string, olderThanMs: number, now = Date.now()): Promise<number> {
+  let n = 0
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    if (!name.startsWith(TMP_PREFIX)) continue
+    const p = join(dir, name)
+    const st = await stat(p).catch(() => undefined)
+    if (st?.isDirectory() && now - st.mtimeMs >= olderThanMs) { await rm(p, { recursive: true, force: true }).catch(() => {}); n++ }
+  }
+  return n
+}
 
 const run = (file: string, args: string[]): Promise<string> =>
   new Promise((resolve, reject) => execFile(file, args, { maxBuffer: 256 * 1024 * 1024, timeout: 120_000 }, (err, stdout) => (err ? reject(err) : resolve(stdout))))
@@ -42,17 +57,8 @@ const defaultKeychain = async (): Promise<string> => {
   try { return (await run('/usr/bin/security', ['find-generic-password', '-w', '-s', 'Chrome Safe Storage', '-a', 'Chrome'])).replace(/\n$/, '') } catch { throw new ChromeRefused(KEYCHAIN_DENIED) }
 }
 
-// The multi-part public suffixes people actually have logins on. ponytail: not the full public suffix list; add entries here when one is missing.
-const MULTI = new Set(['co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'net.au', 'org.au', 'co.nz', 'co.jp', 'co.kr', 'co.in', 'co.za', 'com.br', 'com.mx', 'com.ar', 'com.tr', 'com.cn', 'com.hk', 'com.sg', 'com.tw', 'com.ua', 'com.pl', 'github.io', 'herokuapp.com', 'blogspot.com', 'appspot.com', 'pages.dev', 'vercel.app', 'netlify.app', 'web.app', 'firebaseapp.com'])
-const IP_RE = /^(\d{1,3}\.){3}\d{1,3}$/
-
-/** `.api.github.com` -> `github.com`; `foo.co.uk` -> `foo.co.uk`; IPs and single labels as they are. */
-export function siteOf(hostKey: string): string {
-  const h = hostKey.replace(/^\./, '').toLowerCase()
-  if (IP_RE.test(h) || h.includes(':') || !h.includes('.')) return h
-  const l = h.split('.')
-  return l.slice(l.length >= 3 && MULTI.has(l.slice(-2).join('.')) ? -3 : -2).join('.')
-}
+/** `.api.github.com` -> `github.com`; `foo.co.uk` -> `foo.co.uk`; `a.github.io` stays `a.github.io` (public suffix list subset: packages/protocol/src/psl.ts). */
+export const siteOf = registrableDomain
 /** A cookie host belongs to `site` when it is the site or a subdomain of it. Never a substring. */
 export const hostMatches = (hostKey: string, site: string): boolean => {
   const h = hostKey.replace(/^\./, '').toLowerCase()
@@ -84,6 +90,8 @@ export function createChrome(o: ChromeOpts = {}) {
   const keychain = o.keychain ?? defaultKeychain
   const sqlite = o.sqlite ?? defaultSqlite
   const now = o.now ?? Date.now
+  const tmpRoot = o.tmp ?? tmpdir()
+  void sweepTemp(tmpRoot, 60_000).catch(() => {}) // at daemon start nothing of ours is running: anything older than a minute is a leftover
 
   const profiles = async (): Promise<ChromeProfile[]> => {
     try {
@@ -102,8 +110,10 @@ export function createChrome(o: ChromeOpts = {}) {
       for (const p of [join(root, dir, 'Network', 'Cookies'), join(root, dir, 'Cookies')]) if (await stat(p).then((s) => s.isFile(), () => false)) return p
       throw new ChromeRefused('Chrome has no cookies for that profile.')
     })()
-    const tmp = await mkdtemp(join(tmpdir(), 'boathouse-chrome-'), { encoding: 'utf8' })
+    void sweepTemp(tmpRoot, 10 * 60_000).catch(() => {})
+    const tmp = await mkdtemp(join(tmpRoot, TMP_PREFIX), { encoding: 'utf8' }) // a new directory per request
     try {
+      await chmod(tmp, 0o700) // mkdtemp already makes it owner-only; stated so it does not depend on that
       const db = join(tmp, 'Cookies')
       await copyFile(src, db)
       await copyFile(`${src}-wal`, `${db}-wal`).catch(() => {}) // only present while Chrome is running
@@ -121,6 +131,7 @@ export function createChrome(o: ChromeOpts = {}) {
       for (const r of rows) {
         const host = String(r.host_key ?? '').replace(/^\./, '').toLowerCase()
         if (!host) continue
+        if (isPublicSuffix(host)) continue // a cookie on `github.io` itself belongs to no single site
         const site = siteOf(host)
         const s = sites.get(site) ?? sites.set(site, { site, cookies: 0, lastUsed: 0, hosts: [] }).get(site)!
         s.cookies += num(r.n)
@@ -136,6 +147,7 @@ export function createChrome(o: ChromeOpts = {}) {
       if (!origins.length) throw new ChromeRefused('No sites were chosen.')
       if (origins.length > MAX_ORIGINS) throw new ChromeRefused(`At most ${MAX_ORIGINS} sites at a time.`)
       const wanted = [...new Set(origins.map((s) => s.toLowerCase()))]
+      if (wanted.some(isPublicSuffix)) throw new ChromeRefused('That is a shared domain, not one site.')
       const { rows, version } = await withCopy(profile, async (db) => ({
         rows: await sqlite(db, 'SELECT host_key, name, value, hex(encrypted_value) AS enc, path, expires_utc, is_secure, is_httponly, samesite FROM cookies'),
         version: num((await sqlite(db, "SELECT value FROM meta WHERE key = 'version'").catch(() => []))[0]?.value),

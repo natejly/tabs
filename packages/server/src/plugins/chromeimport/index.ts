@@ -1,4 +1,4 @@
-import type { ChromeGrant, ChromeImportResult } from '@grokbot/protocol'
+import { isPublicSuffix, type ChromeGrant, type ChromeImportResult } from '@grokbot/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
@@ -11,18 +11,20 @@ import { chromeMacos, LoginsError } from './logins.js'
 /** Chrome login import: the owner copies the logins of sites they pick from their Mac's Chrome into one Bot's browser. No tools: the Bot cannot start or read an import. */
 const SITE_RE = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/
 const MAX_SITES = 50
+/** The approval surfaces that start asking once a Bot holds imported logins. */
+const ASKED = ['computer', 'box_shell'] as const
 const NOT_IMPORTED = 'Nothing was imported.'
 const grants = (ctx: Ctx) => ctx.store<ChromeGrant>('chromeimport_grants')
 const forBot = (ctx: Ctx, agentId: string) => grants(ctx).list(agentId)
 
-const body = z.object({ agentId: z.string().min(1).max(100), profile: z.string().max(40).optional(), sites: z.array(z.string().regex(SITE_RE)).min(1).max(MAX_SITES) })
+const body = z.object({ agentId: z.string().min(1).max(100), profile: z.string().max(40).optional(), sites: z.array(z.string().regex(SITE_RE).refine((s) => !isPublicSuffix(s))).min(1).max(MAX_SITES) }) // a shared domain (github.io) is no site: matching it would reach every tenant
 const idBody = z.object({ agentId: z.string().min(1).max(100) })
 
 const CODES: Record<string, { status: 400 | 404 | 409 | 502 | 504; message: string }> = {
   bad_request: { status: 400, message: 'That request was not valid.' },
   no_bot: { status: 404, message: 'No such Bot.' },
   no_daemon: { status: 409, message: "Your Mac isn't connected. Open the Boathouse desktop app on it." },
-  no_browser: { status: 409, message: "The Bot's computer has no browser yet. Build the display image (pnpm box:build) and reset its computer." },
+  no_browser: { status: 409, message: "The Bot's computer needs the newest display image to keep imported logins private from the Bot's shell. Run pnpm box:build; the computer updates itself once it is idle, or reset it in the Computer tab." },
   unavailable: { status: 409, message: 'Not available yet on this computer.' },
   timeout: { status: 504, message: 'Your Mac did not answer in time.' },
   refused: { status: 409, message: 'Your Mac refused.' },
@@ -119,12 +121,14 @@ async function doImport(ctx: Ctx, input: z.infer<typeof body>): Promise<ChromeIm
       grants(ctx).put({ id: have.get(site)?.id ?? uid(), agentId: agent.id, site, importedAt: now, cookieCount: landed[site]!, status: 'active', machine })
     }
     watch(ctx, agent.id)
-    // Imported logins are the owner's real accounts: whatever the Bot does on its screen asks first, whatever the mode was.
-    const mode = ctx.settings.modeFor(agent, 'computer')
-    const asking = mode === 'always-allow' || mode === 'auto-review'
-    if (asking) ctx.agents.update(agent.id, { approvalModes: { ...agent.approvalModes, computer: 'needs-approval' } })
+    // Imported logins are the owner's real accounts: whatever the Bot does on its screen, and every shell command it runs (the Bot now browses
+    // logged-in sites, and a shell can reach the network), asks first, whatever the mode was. The owner can set either back per Bot in its settings.
+    // Only on a Bot's first import: an owner who then turns this off for that Bot is not overruled by the next import.
+    const loosened = have.size ? [] : ASKED.filter((surface) => ['always-allow', 'auto-review'].includes(ctx.settings.modeFor(agent, surface)))
+    const asking = loosened.length > 0
+    if (asking) ctx.agents.update(agent.id, { approvalModes: { ...agent.approvalModes, ...Object.fromEntries(loosened.map((surface) => [surface, 'needs-approval' as const])) } })
     const imported = Object.fromEntries(Object.entries(landed).filter(([, n]) => n > 0))
-    ctx.audit.log('chrome_import', agent.id, { agentId: agent.id, sites: Object.keys(imported), counts: imported, skipped: got.skipped, ...(asking ? { screenApprovals: 'ask' } : {}) }) // sites and counts only
+    ctx.audit.log('chrome_import', agent.id, { agentId: agent.id, sites: Object.keys(imported), counts: imported, skipped: got.skipped, ...(asking ? { nowAsking: loosened } : {}) }) // sites and counts only
     return { imported, skipped: got.skipped, asking }
   } finally {
     if (got) for (const c of got.cookies) c.value = '' // not kept anywhere but the Bot's browser
@@ -184,7 +188,11 @@ const chromeimport: PluginManifest = {
     grants(ctx).delByAgent(agentId)
   },
   start(ctx) {
-    for (const id of new Set(grants(ctx).list().map((g) => g.agentId))) watch(ctx, id)
+    // Pending removals are stored rows, so they survive a restart: listen again for the browser starting, and finish them now if it is already up.
+    for (const id of new Set(grants(ctx).list().map((g) => g.agentId))) {
+      watch(ctx, id)
+      if (forBot(ctx, id).some((g) => g.status === 'revoking')) void reconcile(ctx, id).catch(() => {})
+    }
     return () => { for (const off of watched.get(ctx)?.values() ?? []) off(); watched.delete(ctx) }
   },
 }

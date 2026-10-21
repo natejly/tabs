@@ -103,7 +103,7 @@ function ImportDialog({ agent, granted, initial, onClose, onDone }: { agent: Age
         <div className="stack" style={{ gap: 'var(--s-3)' }}>
           <Banner kind="info">Imported into {agent.name}'s browser.</Banner>
           <ul className="list">{resultLines(result).map((l) => <li key={l} className="list-item">{l}</li>)}</ul>
-          <p className="hint">{result.asking ? 'Its screen actions were set to ask you first. ' : ''}Open the screen above to see it signed in.</p>
+          <p className="hint">{result.asking ? 'Its screen actions and shell commands were set to ask you first (change this in its settings). ' : ''}Open the screen above to see it signed in.</p>
         </div>
       )}
     </Modal>
