@@ -1,9 +1,12 @@
+import type { ToolDef } from '../../tools/types.js'
+import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
-import { accountRoutes, allowedFor, prefs, prefsOf, removeAll } from './accounts.js'
+import { accountRoutes, allowedFor, pick, prefs, prefsOf, removeAll } from './accounts.js'
 import { accounts, creds, choice, NEED_CREDS, nextColor, remember, saveAccount, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
 import { cancelHeld, heldInbox, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
 import { backfillCreated, libraryItems } from './created.js'
+import { presenters } from './present.js'
 import { googleTools } from './tools.js'
 import { drafts, googleWidgets } from './widgets.js'
 
@@ -18,13 +21,16 @@ const GUIDE = `Google Workspace (Gmail, Calendar, Tasks, Drive, Docs, Sheets):
 - Sent mail is read back from Sent mail afterwards and flagged to the owner if Gmail shows a difference (recipients, subject or body).
 - Anything that changes or sends (send, draft, create, update, delete, RSVP, tasks, docs, sheets) needs an explicit \`account\` when you have several accounts and no default: ask the owner which one if it is not clear. A message, event or file id only works in the account it came from.`
 
+/** The account a call will use: as a write when that resolves (ambiguity is a write-only error), else as a read. */
+const acct = (ctx: Ctx, agentId: string, want: unknown) => { try { return pick(ctx, agentId, want, true) } catch { return pick(ctx, agentId, want, false) } }
+
 const google: PluginManifest = {
   id: 'google',
   name: 'Google Workspace',
   icon: 'mail',
   version: '1.0.0',
   description: 'Gmail, Calendar, Tasks, Drive, Docs and Sheets',
-  tools: googleTools,
+  tools: googleTools.map((t) => (presenters[t.name] ? { ...t, present: (ctx, i, o) => presenters[t.name](ctx, i, o, acct(ctx, o.agent.id, i.account)) } as ToolDef : t)), // `review` (calendar grid, email composer) stays on the tool: the card renders it, present() gives its title and the text elsewhere
   hot: ['gmail_search', 'calendar_events', 'tasks_list'],
   outbound: ['gmail_send', 'calendar_create', 'calendar_rsvp'],
   untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read'],

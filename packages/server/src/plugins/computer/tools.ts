@@ -1,3 +1,4 @@
+import { presentShell } from './present.js'
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, str, type ToolDef } from '../../tools/types.js'
 
@@ -16,6 +17,7 @@ export const boxTools: ToolDef[] = [
     required: ['command'],
     surface: 'box_shell',
     vault: {},
+    present: presentShell('Run a command in the box?'),
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: (i) => String(i.command),
     async run(i, c) {

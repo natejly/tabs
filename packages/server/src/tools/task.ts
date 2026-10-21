@@ -1,3 +1,4 @@
+import { presentAsk, presentTask } from '../plugins/agents/present.js'
 import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
 import { errMsg } from '../util.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
@@ -84,6 +85,7 @@ export const taskTools: ToolDef[] = [
     required: ['bot', 'question'],
     surface: 'subagent',
     parentOnly: true,
+    present: presentAsk,
     summary: (i) => `Ask ${i.bot}: ${String(i.question).slice(0, 80)}`,
     detail: (i) => String(i.question),
     run: (i, c) => startTask(c, { agent: str(i.bot, 'bot'), description: `Ask ${str(i.bot, 'bot')}`, prompt: str(i.question, 'question'), background: false, ask: true }),
@@ -102,6 +104,7 @@ export const taskTools: ToolDef[] = [
     required: ['description', 'prompt'],
     surface: 'subagent',
     parentOnly: true,
+    present: presentTask,
     summary: (i) => `Start subagent: ${i.description}`,
     detail: (i) => String(i.prompt),
     run: (i, c) =>
@@ -115,6 +118,7 @@ export const taskTools: ToolDef[] = [
     required: ['title', 'instructions'],
     surface: 'subagent',
     parentOnly: true,
+    present: presentTask,
     summary: (i) => `Start subagent: ${i.title}`,
     detail: (i) => String(i.instructions),
     run: (i, c) => startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true }),

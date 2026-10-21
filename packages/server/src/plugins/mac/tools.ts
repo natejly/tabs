@@ -1,3 +1,4 @@
+import { presentShell } from '../computer/present.js'
 import { Capture, cap } from '../../util.js'
 import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
@@ -24,6 +25,7 @@ export const hostTools: ToolDef[] = [
     vault: {},
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: raw,
+    present: presentShell('Run a command on your Mac?'),
     async run(i, c) {
       const out = new Capture()
       const r = await exec(c).exec(str(i.command, 'command'), {

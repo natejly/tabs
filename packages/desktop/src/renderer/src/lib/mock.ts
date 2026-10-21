@@ -16,6 +16,7 @@ export function mockAudit(ids: string[]): AuditEvent[] {
     ev(5, 'budget_refusal', b, { message: 'Daily spend limit reached' }),
     ev(6, 'kill_switch', undefined, { action: 'resume' }),
     ev(7, 'bridge_request', a, { type: 'fs.read', path: '/home/me/notes.md' }),
+    ev(9, 'approval_requested', a, { surface: 'writes', status: 'pending', presentation: { title: 'Archive 3 emails', items: [{ icon: 'mail', primary: 'Your invoice for September', secondary: 'billing@acme.example' }] } }),
     ev(8, 'routine_run', b, { name: 'Morning digest' }),
   ]
 }

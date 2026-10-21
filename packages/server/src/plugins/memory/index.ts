@@ -7,6 +7,7 @@ import { errMsg, HttpError } from '../../util.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
+import { presentNote } from './present.js'
 
 const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. memory_recall {query} searches every memory word for word when your memory block does not have the detail. Subagents have no memory tools.
 - Two memories. Yours (default) is for your own work: tasks, what you learned doing them, project details. The shared owner memory ("What you know about the owner" block) is read by every Bot: put a lasting fact ABOUT THE OWNER there (name, location, family, work, stable preferences) with memory_note {text, scope: "owner"}, never task details or one-offs. It is only accepted in a chat with the owner after you read nothing untrusted; otherwise it is refused and you note it as your own memory instead. memory_recall {query, scope: "owner"} searches only the shared memory.`
@@ -27,6 +28,7 @@ const tools: ToolDef[] = [
     properties: { text: S('One line, max 280 bytes'), scope: SCOPE },
     required: ['text'],
     parentOnly: true,
+    present: presentNote,
     summary: (i) => `${i.scope === 'owner' ? 'Note (shared)' : 'Note'}: ${i.text}`,
     async run(i, c) {
       const scope = scopeOf(i.scope) ?? 'bot'
