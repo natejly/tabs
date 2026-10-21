@@ -1,0 +1,101 @@
+import type { Agent } from '@grokbot/protocol'
+import type { ToolParam } from './claude.js'
+import type { Ctx } from './ctx.js'
+import { serverToolName } from './plugins/types.js'
+import { systemBlocks } from './prompt.js'
+import { coreMemories } from './tools/memory.js'
+import type { ToolDef } from './tools/types.js'
+
+/** Plugins that subagent children never get: no recursion, no owner's Mac, no schedules. */
+const CHILD_EXCLUDED = new Set(['agents', 'mac', 'routines'])
+export const TOOL_SEARCH_THRESHOLD = 15
+export const TOOL_SEARCH_NAME = 'tool_search_tool_bm25'
+
+/** L1: the tool list of a session, computed once per turn boundary and reused byte-for-byte for every request until the plugin set changes. */
+export interface Snapshot {
+  /** Client tools in request order (for dispatch). */
+  defs: ToolDef[]
+  /** What goes into `tools`. */
+  params: ToolParam[]
+  /** tool name -> owning plugin id (server tools included). */
+  owner: Map<string, string>
+  outbound: Set<string>
+  /** Tools whose results are untrusted: P5 taint sources. */
+  untrusted: Set<string>
+  deferred: number
+}
+
+export interface SnapshotOpts {
+  child?: boolean
+  /** Restrict to these tool names (heartbeat). */
+  only?: string[]
+}
+
+interface Entry { plugin: string; name: string; hot: boolean; def?: ToolDef; param?: ToolParam }
+
+export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Snapshot {
+  const entries: Entry[] = []
+  const outbound = new Set<string>()
+  const untrusted = new Set<string>()
+  for (const m of ctx.plugins.activeFor(agent)) {
+    if (o.child && CHILD_EXCLUDED.has(m.id)) continue
+    const take = (name: string) => !o.only || o.only.includes(name)
+    for (const def of m.tools) {
+      if ((o.child && def.parentOnly) || !take(def.name)) continue
+      entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name), def })
+    }
+    for (const param of m.serverTools ?? []) {
+      const name = serverToolName(param)
+      if (take(name)) entries.push({ plugin: m.id, name, hot: true, param }) // server tools are never deferred
+    }
+    for (const n of m.outbound) outbound.add(n)
+    for (const n of m.untrusted ?? []) untrusted.add(n)
+  }
+  // Stable order: plugin id, then tool name.
+  entries.sort((a, b) => (a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+
+  const mode = ctx.settings.get().loop.toolSearch
+  const search = mode === 'on' || (mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD)
+  const isDeferred = (e: Entry) => search && !e.hot && !!e.def
+  const eager = entries.filter((e) => !isDeferred(e))
+  const lazy = entries.filter(isDeferred)
+
+  const toParam = (e: Entry): ToolParam =>
+    e.param ??
+    ({
+      name: e.def!.name,
+      description: e.def!.description,
+      strict: true,
+      input_schema: { type: 'object', properties: e.def!.properties, required: e.def!.required, additionalProperties: false },
+      ...(isDeferred(e) ? { defer_loading: true } : {}),
+    } as ToolParam)
+
+  const params: ToolParam[] = [
+    ...(lazy.length ? [{ type: 'tool_search_tool_bm25_20251119', name: TOOL_SEARCH_NAME } as ToolParam] : []),
+    ...eager.map(toParam),
+    ...lazy.map(toParam),
+  ]
+  // L1: cache breakpoint on the last always-loaded tool (deferred definitions are not part of the cached prefix).
+  const last = params.length - lazy.length - 1
+  if (last >= 0) params[last] = { ...params[last], cache_control: { type: 'ephemeral' } } as ToolParam
+
+  return {
+    defs: [...eager, ...lazy].flatMap((e) => (e.def ? [e.def] : [])),
+    params,
+    owner: new Map(entries.map((e) => [e.name, e.plugin])),
+    outbound, untrusted, deferred: lazy.length,
+  }
+}
+
+/** The persona system blocks for a Bot: instructions, global instructions, core memories, skills index, not-connected index. */
+export function buildSystem(ctx: Ctx, agent: Agent) {
+  const skills = (agent.skills ?? []).flatMap((n) => {
+    const s = ctx.skills.verified(n)
+    return s ? [{ name: s.name, description: s.description }] : []
+  })
+  return systemBlocks(agent, coreMemories(ctx.memories.list(agent.id)), {
+    globalInstructions: ctx.settings.get().loop.globalInstructions,
+    skills,
+    notEnabled: ctx.plugins.notEnabled(agent),
+  })
+}

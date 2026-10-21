@@ -5,14 +5,13 @@ import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
 import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat.js'
 import { wrapRoutinePayload } from './payload.js'
-import { contextLine, systemBlocks } from './prompt.js'
-import { toolParams, toolSet } from './tools/index.js'
-import { coreMemories } from './tools/memory.js'
-import type { Target, ToolDef } from './tools/types.js'
+import { contextLine } from './prompt.js'
+import { spillView } from './outputs.js'
+import { OUTBOUND_SURFACE } from './plugins/types.js'
+import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
+import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
-const MAX_ROUNDS = 40
-const MAX_CHILD_ROUNDS = 15 // H2: subagents
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 const ENTRY_OUTPUT_MAX = 20_000
 
@@ -80,6 +79,8 @@ export interface ConversationOpts {
   why?: string
   /** Restrict to these client tools (heartbeat). */
   tools?: string[]
+  /** The turn starts with untrusted content already read (routine payloads): P5 taint from round one. */
+  untrusted?: boolean
 }
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
@@ -144,6 +145,8 @@ export class Loop {
   private lastWake = new Map<string, number>()
   private floodUntil = new Map<string, number>()
   private warmed = new Map<string, number>()
+  /** L1: tool list per Claude session; rebuilt only at a turn boundary and only when it would differ. */
+  private snapshots = new Map<string, { key: string; snap: Snapshot }>()
   /** P2 window in ms (tests shrink it). */
   batchMs = BATCH_MS
   constructor(private ctx: Ctx) {}
@@ -277,10 +280,11 @@ export class Loop {
     try {
       await ctx.claude.prewarm({
         model: agent.model || settings.model,
-        system: systemBlocks(agent, coreMemories(ctx.memories.list(agent.id))),
+        system: buildSystem(ctx, agent),
         messages: [{ role: 'user', content: 'warmup' }],
-        tools: toolParams(toolSet()),
+        tools: this.snapshotFor(agent, agent.currentSessionId).params,
         effort: settings.effort,
+        thinkingDisplay: settings.loop.thinkingDisplay,
         agentId,
       })
       return { warmed: true }
@@ -288,6 +292,16 @@ export class Loop {
       ctx.audit.log('prewarm_failed', agentId, { error: errMsg(e) })
       return { warmed: false }
     }
+  }
+
+  /** L1: the session's tool snapshot. Called once per turn: identical params reuse the stored object, so requests stay byte-identical. */
+  private snapshotFor(agent: Agent, mSessionId: string, o: { child?: boolean; only?: string[] } = {}): Snapshot {
+    const snap = buildSnapshot(this.ctx, agent, o)
+    const key = JSON.stringify(snap.params)
+    const prev = this.snapshots.get(mSessionId)
+    if (prev?.key === key) return prev.snap
+    this.snapshots.set(mSessionId, { key, snap })
+    return snap
   }
 
   /**
@@ -380,8 +394,10 @@ export class Loop {
       kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source }))
       if (m) {
         const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : m.text // H10
+        const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
         const content: Content = [
           { type: 'text', text: contextLine(ctx.settings.get().timezone) },
+          ...notices.map((n) => ({ type: 'text' as const, text: `<notice>${n}</notice>` })),
           ...(m.images ?? []).map((i) => ({
             type: 'image' as const,
             source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 },
@@ -390,7 +406,7 @@ export class Loop {
         ]
         ctx.msgs.append(t.mSessionId, { role: 'user', content })
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return
-      await this.runConversation({ t, signal: run.abort.signal, source, why })
+      await this.runConversation({ t, signal: run.abort.signal, source, why, untrusted: source === 'routine' }) // H10/P5: routine payloads are untrusted data
     } catch (e) {
       if (run.abort.signal.aborted) return
       const err = describeApiError(e)
@@ -418,7 +434,6 @@ export class Loop {
     this.ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code: auditKind }, t.author)
     return finalText
   }
-
   /**
    * The manual tool loop over an existing session whose last message is a user message.
    * Returns the final assistant text. Throws on API errors (callers turn that into an error entry).
@@ -428,12 +443,18 @@ export class Loop {
     const { t, signal } = o
     const quiet = o.quiet ?? false
     const source = o.source ?? 'user'
-    const defs = o.tools ? toolSet().filter((d) => o.tools?.includes(d.name)) : toolSet(o.child)
-    const tools = toolParams(defs).filter((p) => !o.tools || o.tools.includes((p as { name: string }).name))
-    const system = systemBlocks(t.agent, coreMemories(ctx.memories.list(t.agent.id)))
+    // L1: one tool snapshot for the whole turn (rebuilt next turn if the Bot's plugins changed).
+    const snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools })
+    if (o.child) this.snapshots.delete(t.mSessionId) // one-shot sessions need no memory of their snapshot
+    const system = buildSystem(ctx, t.agent)
     const pro = !quiet && source !== 'user' && source !== 'heartbeat' ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
+    const turn: TurnState = {
+      quiet, source, why: pro?.why ?? o.why,
+      tainted: !!o.untrusted, sources: new Set(o.untrusted ? [source] : []),
+    }
     const guard = new Guard()
-    const maxRounds = o.child ? MAX_CHILD_ROUNDS : MAX_ROUNDS
+    const loopCfg = ctx.settings.get().loop
+    const maxRounds = o.child ? loopCfg.subagentMaxRounds : loopCfg.maxRounds
     const status = (s: AgentStatus) => {
       if (quiet) return
       ctx.agents.setStatus(t.agent.id, s)
@@ -445,11 +466,18 @@ export class Loop {
       if (signal.aborted) return finalText
       status('thinking')
       const settings = ctx.settings.get()
+      const lastRound = round === maxRounds - 1 // L6: no tools on the last allowed round, so the turn ends with a summary
       const streams = new BlockStreams(ctx, t, quiet, pro)
       let msg: BetaMessage
       try {
+        const history = ctx.msgs.load(t.mSessionId)
         msg = await ctx.claude.stream(
-          { model: t.agent.model || settings.model, system, messages: ctx.msgs.load(t.mSessionId), tools, effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source },
+          {
+            model: t.agent.model || settings.model, system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
+            effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
+            thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: settings.loop.compaction,
+            ...(lastRound ? { toolChoice: 'none' as const } : {}),
+          },
           streams,
         )
       } catch (e) {
@@ -474,9 +502,14 @@ export class Loop {
       }
 
       ctx.msgs.append(t.mSessionId, { role: 'assistant', content: msg.content })
-      this.serverToolEntries(t, msg.content)
+      this.serverToolEntries(t, msg.content, snap, turn)
       if (msg.stop_reason === 'pause_turn') continue
       if (!uses.length) return finalText
+      if (lastRound) {
+        // The model ignored tool_choice none: answer its calls so the history stays valid, then give up.
+        ctx.msgs.append(t.mSessionId, { role: 'user', content: uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Not run: out of tool rounds.' })) })
+        break
+      }
 
       // H2: identical call 3x in a row, or more than 25 calls to one tool, stops the run before anything else runs.
       const repeated = uses.find((u) => {
@@ -493,7 +526,9 @@ export class Loop {
         return this.halt(o, 'Stopped: the Bot repeated the same action', 'loop_detected', { tool: repeated.name, input: repeated.input }, finalText)
       }
 
-      const results = await Promise.all(uses.map((u) => this.runTool(o, defs, u, status, guard)))
+      // P5: calls in one round run concurrently, so a round that reads untrusted content taints the outbound calls beside it too.
+      for (const u of uses) this.taint(snap, turn, u.name)
+      const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard)))
       ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
 
       // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
@@ -503,37 +538,49 @@ export class Loop {
     throw new Error(`Stopped after ${maxRounds} tool rounds`)
   }
 
-  private async runTool(o: ConversationOpts, defs: ToolDef[], u: ToolUse, status: (s: AgentStatus) => void, guard: Guard): Promise<ToolResult> {
+  /** P5: reading a tool whose results are untrusted taints the rest of the turn. */
+  private taint(snap: Snapshot, turn: TurnState, tool: string): void {
+    if (!snap.untrusted.has(tool)) return
+    turn.tainted = true
+    turn.sources.add(snap.owner.get(tool) ?? tool)
+  }
+
+  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard): Promise<ToolResult> {
     const { ctx } = this
     const { t, signal } = o
     const source = o.source ?? 'user'
-    const def = defs.find((d) => d.name === u.name)
+    const def = snap.defs.find((d) => d.name === u.name)
     const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
+    const outbound = snap.outbound.has(u.name)
+    const surface = def?.surface ?? (outbound ? OUTBOUND_SURFACE : undefined)
     const entry = ctx.tx.add(
       t.tAgentId, t.tSessionId,
-      { kind: 'tool_call', toolUseId: u.id, name: u.name, ...(def?.surface ? { surface: def.surface } : {}), input, status: 'running', startedAt: Date.now() },
+      { kind: 'tool_call', toolUseId: u.id, name: u.name, ...(surface ? { surface } : {}), input, status: 'running', startedAt: Date.now() },
       t.author,
     )
     let closed = false
     let authorizedBy: AuthorizedBy | undefined
-    const finish = (s: ToolStatus, output: string, isError: boolean): ToolResult => {
+    const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
       if (s === 'denied') {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
       ctx.tx.update(entry.entryId, { status: s, output: cap(output, ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now() })
-      ctx.audit.log('tool_call', t.agent.id, { tool: u.name, input, surface: def?.surface, authorizedBy, status: s, outputSize: output.length, source })
-      return { type: 'tool_result', tool_use_id: u.id, content: output || '(empty)', ...(isError ? { is_error: true } : {}) }
+      ctx.audit.log('tool_call', t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, outputSize: output.length, source })
+      return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
     }
-    if (!def) return finish('error', `Unknown tool "${u.name}"`, true)
+    if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     try {
       authorizedBy = 'standing'
-      if (def.surface) {
+      if (surface) {
+        // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
+        const force = outbound && turn.tainted
+        if (force) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
         const g = await ctx.approvals.gate({
-          t, surface: def.surface, toolName: u.name, toolUseId: u.id, toolEntryId: entry.entryId, input,
-          summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source,
+          t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entry.entryId, input,
+          summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,
         })
         if (!g.ok) return finish(signal.aborted ? 'cancelled' : 'denied', g.reason, true)
         authorizedBy = g.authorizedBy
@@ -542,23 +589,31 @@ export class Loop {
       status('working')
       let lastTail = 0
       const out = await def.run(input, {
-        ctx, t, signal, authorizedBy, toolUseId: u.id, isChild: !!o.child, source,
+        ctx, t, signal, authorizedBy, toolUseId: u.id, isChild: !!o.child, source, turn,
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return
           lastTail = Date.now()
           ctx.tx.update(entry.entryId, { outputTail: s })
         },
       })
+      this.taint(snap, turn, u.name)
+      // L3: long results are stored server-side; the model gets head + tail and reads the rest with output_read.
+      const spill = ctx.settings.get().loop.spillChars
+      if (u.name !== 'output_read' && out.length > spill) {
+        const { id } = ctx.outputs.put(t.agent.id, out, snap.owner.get(u.name))
+        return finish('done', out, false, spillView(out, id, spill))
+      }
       return finish('done', cap(out), false)
     } catch (e) {
       return signal.aborted ? finish('cancelled', 'Cancelled', true) : finish('error', errMsg(e), true)
     }
   }
 
-  /** Web search/fetch run on Anthropic's side; surface them as tool_call cards. */
-  private serverToolEntries(t: Target, content: Block[]): void {
+  /** Web search/fetch run on Anthropic's side; surface them as tool_call cards (tool search is internal and stays out of the chat). */
+  private serverToolEntries(t: Target, content: Block[], snap: Snapshot, turn: TurnState): void {
     for (const b of content) {
-      if (b.type !== 'server_tool_use') continue
+      if (b.type !== 'server_tool_use' || b.name.startsWith('tool_search')) continue
+      this.taint(snap, turn, b.name)
       const res = content.find((r) => 'tool_use_id' in r && r.tool_use_id === b.id) as { content?: unknown } | undefined
       const rc = res?.content as { type?: string; error_code?: string; url?: string } | { title?: string; url?: string }[] | undefined
       const failed = !Array.isArray(rc) && !!rc?.type?.endsWith('_error')
@@ -573,4 +628,15 @@ export class Loop {
       )
     }
   }
+}
+
+const FINAL_NOTE =
+  '<system-note>This is your last allowed step and tools are turned off. Reply with a short summary of what you did, what you found, and what is still left, so the owner can pick it up from here.</system-note>'
+
+/** L6: the request-only note on the last round (not stored in the session history). */
+function withFinalNote(msgs: Msg[]): Msg[] {
+  const last = msgs.at(-1)
+  if (!last || last.role !== 'user') return msgs
+  const content = typeof last.content === 'string' ? [{ type: 'text' as const, text: last.content }] : last.content
+  return [...msgs.slice(0, -1), { role: 'user', content: [...content, { type: 'text', text: FINAL_NOTE }] }]
 }

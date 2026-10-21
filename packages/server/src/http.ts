@@ -1,4 +1,6 @@
 import crypto from 'node:crypto'
+import os from 'node:os'
+import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
@@ -25,12 +27,17 @@ const agentPatch = z.object({
   kind: z.enum(['bot', 'room']),
   memberAgentIds: z.array(z.string()).max(50),
   approvalModes: modes,
+  plugins: z.array(z.string().min(1).max(200)).max(200),
+  skills: z.array(z.string().min(1).max(64)).max(200),
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
     digestTime: hhmm.nullable(),
   }),
 })
+const home = (p: string): string => (p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p)
+const installBody = z.object({ path: z.string().min(1).max(4096).transform(home), replace: z.boolean().optional() })
+const importBody = z.object({ names: z.array(z.string().max(64)).max(200).optional(), replace: z.boolean().optional() })
 const sendPrompt = z.object({
   agentId: z.string(),
   messageId: z.string().min(1),
@@ -200,6 +207,53 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (!ctx.docs.del(c.req.param('id'))) throw new HttpError(404, 'No such document')
     return c.json({ ok: true })
   })
+
+  // ---- plugins (P3) / skills (K) / suggestions (S) ----
+  app.get('/api/plugins', (c) => {
+    const id = c.req.query('agentId')
+    const agent = id ? ctx.agents.get(id) : ctx.agents.list().find((a) => a.isMain)
+    if (id && !agent) throw new HttpError(404, 'No such agent')
+    return c.json(ctx.plugins.catalog(agent))
+  })
+
+  app.get('/api/skills', (c) => c.json(ctx.skills.list()))
+  app.post('/api/skills/install', async (c) => {
+    const b = installBody.parse(await c.req.json())
+    if (!path.isAbsolute(b.path)) throw new HttpError(400, 'Install failed because the path must be absolute.')
+    const s = ctx.skills.installFromPath(b.path, 'folder', b.replace)
+    ctx.audit.log('skill_installed', undefined, { name: s.name, source: 'folder', hash: s.hash })
+    return c.json(s, 201)
+  })
+  const importClaude = async (names: string[] | undefined, replace?: boolean) => {
+    if (!names) return { candidates: ctx.skills.claudeCandidates() }
+    const r = ctx.skills.importClaude(names, replace)
+    for (const s of r.installed) ctx.audit.log('skill_installed', undefined, { name: s.name, source: 'claude', hash: s.hash })
+    return r
+  }
+  app.get('/api/skills/import-claude', async (c) => c.json(await importClaude(undefined)))
+  app.post('/api/skills/import-claude', async (c) => {
+    const b = importBody.parse(await c.req.json().catch(() => ({})))
+    return c.json(await importClaude(b.names, b.replace))
+  })
+  app.get('/api/skills/:name', (c) => c.json(ctx.skills.detail(c.req.param('name'))))
+  app.post('/api/skills/:name/accept-changes', (c) => {
+    const s = ctx.skills.acceptChanges(c.req.param('name'))
+    ctx.audit.log('skill_repinned', undefined, { name: s.name, hash: s.hash })
+    return c.json(s)
+  })
+  app.delete('/api/skills/:name', (c) => {
+    const name = c.req.param('name')
+    ctx.skills.remove(name)
+    for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/suggestions', (c) => {
+    const status = c.req.query('status')
+    return c.json(ctx.suggestions.list(c.req.query('agentId') || undefined, status === 'open' || status === 'accepted' || status === 'dismissed' ? status : undefined))
+  })
+  app.post('/api/suggestions/:id/accept', async (c) => c.json(await ctx.suggestions.accept(c.req.param('id'))))
+  app.post('/api/suggestions/:id/dismiss', (c) => c.json(ctx.suggestions.dismiss(c.req.param('id'))))
 
   // ---- settings / machines / bridge credential ----
   app.get('/api/settings', (c) => c.json(ctx.settings.get()))

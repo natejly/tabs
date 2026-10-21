@@ -9,6 +9,10 @@ import { loadConfig, type Config } from './config.js'
 import { Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
 import { Loop } from './loop.js'
+import { Outputs } from './outputs.js'
+import { Plugins } from './plugins/registry.js'
+import { Skills } from './skills.js'
+import { Suggestions } from './suggestions.js'
 import { Scheduler } from './scheduler.js'
 import { SettingsStore } from './settings.js'
 import { Tasks } from './tasks.js'
@@ -33,6 +37,10 @@ export interface Ctx {
   tasks: Tasks
   scheduler: Scheduler
   loop: Loop
+  plugins: Plugins
+  skills: Skills
+  outputs: Outputs
+  suggestions: Suggestions
   memories: Coll<Memory>
   docs: Coll<LibraryDocument>
 }
@@ -64,6 +72,12 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box }):
     memories: new Coll<Memory>(db, 'memories'),
     docs: new Coll<LibraryDocument>(db, 'documents'),
   } as Ctx
+  ctx.plugins = new Plugins(ctx)
+  ctx.skills = new Skills(db, cfg.dataRoot, () => ctx.cfg.claudeSkillsDir)
+  ctx.outputs = new Outputs(cfg.dataRoot)
+  ctx.suggestions = new Suggestions(ctx)
+  ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
+  ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)
   ctx.tasks = new Tasks(ctx)
   ctx.scheduler = new Scheduler(ctx)
@@ -76,7 +90,9 @@ export function recover(ctx: Ctx): void {
   ctx.approvals.recover()
   ctx.tasks.recover()
   ctx.agents.resetStatuses()
+  ctx.agents.migratePlugins() // v3 P2
   ctx.agents.ensureMain()
+  ctx.outputs.sweep() // L3: 7-day expiry
   ctx.scheduler.start()
   ctx.loop.resume() // P6
 }

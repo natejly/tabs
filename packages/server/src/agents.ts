@@ -1,8 +1,9 @@
-import { DEFAULT_PROACTIVITY, MODES, SURFACES } from '@grokbot/protocol'
+import { CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@grokbot/protocol'
 import type { Agent, AgentInput, AgentStatus, Proactivity } from '@grokbot/protocol'
 import { Coll, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Transcript } from './transcript.js'
+import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { HttpError, uid } from './util.js'
 
 /** The Bot's proactivity settings, defaulted (older Bots have none stored). */
@@ -26,6 +27,10 @@ function cleanProactivity(p: Proactivity): Proactivity {
 
 export class Agents {
   private coll: Coll<Agent>
+  /** Wired by createCtx: does this plugin id / skill name exist? Without it ids are not checked. */
+  lookup?: { plugin(id: string): boolean; skill(name: string): boolean }
+  /** Defaults for new Bots (manifests with defaultEnabled). Wired by createCtx. */
+  defaultPlugins: () => string[] = () => LEGACY_PLUGINS
   constructor(db: DB, private hub: Hub, private tx: Transcript) {
     this.coll = new Coll<Agent>(db, 'agents')
   }
@@ -56,6 +61,8 @@ export class Agents {
       currentSessionId: uid(),
       createdAt: Date.now(),
     }
+    if (kind === 'bot') agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
+    if (kind === 'bot' && input.skills) agent.skills = this.cleanSkills(input.skills)
     if (kind === 'bot') agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     this.coll.put(agent)
@@ -74,6 +81,8 @@ export class Agents {
     if (patch.model !== undefined) next.model = patch.model
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)
     if (patch.proactivity !== undefined && a.kind === 'bot') next.proactivity = cleanProactivity(patch.proactivity)
+    if (patch.plugins !== undefined && a.kind === 'bot') next.plugins = this.cleanPlugins(patch.plugins)
+    if (patch.skills !== undefined && a.kind === 'bot') next.skills = this.cleanSkills(patch.skills)
     if (patch.memberAgentIds !== undefined && a.kind === 'room') {
       this.checkMembers(patch.memberAgentIds)
       next.memberAgentIds = patch.memberAgentIds
@@ -123,6 +132,24 @@ export class Agents {
     if (a.isMain) throw new HttpError(400, 'The main Bot cannot be deleted')
     this.coll.del(id)
     this.tx.removeAgent(id)
+  }
+
+  /** P2: Bots from before plugins existed get exactly what they had (core + the built-ins). */
+  migratePlugins(): void {
+    for (const a of this.list()) {
+      if (a.kind !== 'bot' || a.plugins) continue
+      a.plugins = [...LEGACY_PLUGINS]
+      this.coll.put(a)
+    }
+  }
+
+  private cleanPlugins(ids: string[]): string[] {
+    for (const id of ids) if (this.lookup && !this.lookup.plugin(id)) throw new HttpError(400, `Unknown plugin "${id}"`)
+    return [CORE_PLUGIN, ...new Set(ids.filter((i) => i !== CORE_PLUGIN))]
+  }
+  private cleanSkills(names: string[]): string[] {
+    for (const n of names) if (this.lookup && !this.lookup.skill(n)) throw new HttpError(400, `Unknown skill "${n}"`)
+    return [...new Set(names)]
   }
 
   resetStatuses(): void {

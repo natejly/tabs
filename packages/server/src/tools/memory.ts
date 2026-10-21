@@ -18,7 +18,8 @@ export const memoryTools: ToolDef[] = [
     required: ['text'],
     summary: (i) => `Save memory: ${i.text}`,
     async run(i, c) {
-      const m: Memory = { id: uid(), agentId: c.t.agent.id, text: str(i.text, 'text').trim(), createdAt: Date.now(), pinned: i.pinned === true }
+      const source = [...c.turn.sources][0] // ponytail: first untrusted source of the turn; a memory shaped by several is purged with the first
+      const m: Memory = { id: uid(), agentId: c.t.agent.id, text: str(i.text, 'text').trim(), createdAt: Date.now(), pinned: i.pinned === true, ...(source ? { source } : {}) }
       if (!m.text) throw new Error('Memory text is empty')
       if (m.pinned && c.ctx.memories.list(m.agentId).filter((x) => x.pinned && live(x)).length >= MAX_PINNED)
         throw new Error(`Already ${MAX_PINNED} pinned memories; delete one first`)

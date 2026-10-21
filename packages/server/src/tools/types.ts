@@ -10,6 +10,21 @@ export interface Target {
   author?: string // authorAgentId on entries (room members)
 }
 
+/** Mutable per-turn state shared by every tool call of one runConversation. */
+export interface TurnState {
+  /** No transcript cards (subagents, heartbeats). */
+  quiet: boolean
+  /** P5: untrusted content has been read this turn; outbound tools need approval from now on. */
+  tainted: boolean
+  /** Plugin ids whose untrusted content was read this turn (tags memories/docs for revocation, P6). */
+  sources: Set<string>
+  /** L5: the one plan card of this turn. */
+  planEntryId?: string
+  /** Source of the run (suggestions are held for proactive turns, S3). */
+  source: Initiator
+  why?: string
+}
+
 export interface ToolCtx {
   ctx: Ctx
   t: Target
@@ -22,6 +37,7 @@ export interface ToolCtx {
   source: Initiator
   /** Subagent children may not spawn more subagents. */
   isChild: boolean
+  turn: TurnState
 }
 
 export interface ToolDef {
@@ -31,6 +47,8 @@ export interface ToolDef {
   required: string[]
   /** Gated through approvals when set. */
   surface?: Surface
+  /** Not offered to subagent children (no recursion, no owner-facing cards). */
+  parentOnly?: boolean
   /** One line for the approval card. */
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */
