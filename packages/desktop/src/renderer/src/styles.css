@@ -618,6 +618,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 .right-pane .empty-state { padding: var(--s-6) var(--s-3); }
 .pane-title { font-size: var(--fs-2); color: var(--text-2); font-weight: 500; }
+.pane-subtitle { font-size: var(--fs-2); color: var(--text-2); font-weight: 500; margin: 8px 0 4px; }
 .memory { align-items: flex-start !important; }
 .memory.stale { opacity: 0.55; }
 .memory.stale .pre-wrap { text-decoration: line-through; text-decoration-color: var(--text-3); }

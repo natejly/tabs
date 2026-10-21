@@ -55,13 +55,40 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
 
 function Details({ agent }: { agent: Agent }) {
   const { tasks, routines } = useApp()
-  const [memories, setMemories] = useState<MemoryLine[] | null>(null)
+  const [mine, setMine] = useState<MemoryLine[] | null>(null)
+  const [shared, setShared] = useState<MemoryLine[] | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [q, setQ] = useState('')
-  const load = useCallback(() => { setErr(null); api.memories(agent.id).then(setMemories).catch((e) => { setErr(e); setMemories([]) }) }, [agent.id])
-  useEffect(() => { setMemories(null); load() }, [load])
-  const forget = (m: MemoryLine) => api.deleteMemory(m.id).then(() => setMemories((l) => (l ?? []).filter((x) => x.id !== m.id))).catch(setErr)
-  const shown = (memories ?? []).filter((m) => m.text.toLowerCase().includes(q.trim().toLowerCase()))
+  const load = useCallback(() => {
+    setErr(null)
+    api.memories(agent.id).then(setMine).catch((e) => { setErr(e); setMine([]) })
+    api.memories(undefined, 'owner').then(setShared).catch((e) => { setErr(e); setShared([]) })
+  }, [agent.id])
+  useEffect(() => { setMine(null); setShared(null); load() }, [load])
+  const forget = (set: typeof setMine) => (m: MemoryLine) => api.deleteMemory(m.id).then(() => set((l) => (l ?? []).filter((x) => x.id !== m.id))).catch(setErr)
+  const match = (l: MemoryLine[] | null) => (l ?? []).filter((m) => m.text.toLowerCase().includes(q.trim().toLowerCase()))
+  const list = (title: string, all: MemoryLine[] | null, set: typeof setMine, empty: string) => (
+    <>
+      <h4 className="pane-subtitle">{title}</h4>
+      {all === null ? <Skeleton lines={3} /> : all.length === 0 ? (
+        <EmptyState title={empty} />
+      ) : match(all).length === 0 ? (
+        <EmptyState title="No matches" />
+      ) : (
+        <ul className="list compact">
+          {match(all).map((m) => (
+            <li key={m.id} className="memory">
+              <div className="grow stack gap-1">
+                <span className="pre-wrap">{m.text}</span>
+                {m.scope === 'owner' && m.by && m.by !== 'owner' && <span className="hint">via {m.by === agent.id ? agent.name : 'another Bot'}</span>}
+              </div>
+              <Tip label="Delete memory"><button className="btn sm ghost icon" aria-label={`Delete memory: ${m.text.slice(0, 40)}`} onClick={() => forget(set)(m)}>✕</button></Tip>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
@@ -75,25 +102,11 @@ function Details({ agent }: { agent: Agent }) {
       </section>
       <section className="pane-section">
         <h3 className="pane-title">Memory</h3>
-        {memories !== null && memories.length > 0 && (
+        {((mine?.length ?? 0) + (shared?.length ?? 0)) > 0 && (
           <input className="input" type="search" placeholder="Filter memory" aria-label="Filter memory" value={q} onChange={(e) => setQ(e.target.value)} />
         )}
-        {memories === null ? <Skeleton lines={3} /> : memories.length === 0 ? (
-          <EmptyState title="No memories" />
-        ) : shown.length === 0 ? (
-          <EmptyState title="No matches" />
-        ) : (
-          <ul className="list compact">
-            {shown.map((m) => (
-              <li key={m.id} className="memory">
-                <div className="grow stack gap-1">
-                  <span className="pre-wrap">{m.text}</span>
-                </div>
-                <Tip label="Delete memory"><button className="btn sm ghost icon" aria-label={`Delete memory: ${m.text.slice(0, 40)}`} onClick={() => forget(m)}>✕</button></Tip>
-              </li>
-            ))}
-          </ul>
-        )}
+        {list('Shared · about you', shared, setShared, 'Nothing yet. Bots learn it from your chats; /remember-all adds a line.')}
+        {list(`${agent.name}'s memory`, mine, setMine, 'No memories')}
       </section>
     </>
   )

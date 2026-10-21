@@ -1,5 +1,5 @@
 import {
-  AUTO_REVIEW_LIMITS, DEFAULT_MODEL, PROFILE_MAX, MODES, REVIEWER_MODEL, SURFACES, SURFACE_TITLES,
+  AUTO_REVIEW_LIMITS, DEFAULT_MODEL, MODES, REVIEWER_MODEL, SURFACES, SURFACE_TITLES,
   type Effort, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@grokbot/protocol'
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
@@ -35,7 +35,6 @@ function Sec({ title, children }: { title: string; children: ReactNode }) {
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
-  { id: 'about', label: 'About you', icon: 'info' },
   { id: 'plugins', label: 'Plugins', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
@@ -108,7 +107,6 @@ export function Settings() {
               <LocalSwitch label="Advanced mode" hint="Show models and approval controls" checked={advancedMode} set={setAdvancedMode} />
             </Sec>
           )}
-          {cur === 'about' && <Sec title="About you"><ProfileSection save={save} /></Sec>}
           {cur === 'plugins' && <SettingsPluginsPage />}
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
@@ -149,27 +147,6 @@ function EffortSection({ id, save }: { id: string; save: Save }) {
     <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
       {(['low', 'medium', 'high'] as Effort[]).map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
     </select>
-  )
-}
-
-/** "About you": shared owner facts every Bot sees. Commits on blur. */
-function ProfileSection({ save }: { save: Save }) {
-  const { settings } = useApp()
-  const value = settings.loop.profile
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
-  return (
-    <Field label="About you">
-      {(id) => (
-        <>
-          <textarea
-            id={id} rows={5} maxLength={PROFILE_MAX} value={draft} onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => { if (draft !== value) void save({ loop: { ...settings.loop, profile: draft } }) }}
-          />
-          <span className="hint">Basic facts every Bot should know: your name, time zone, where you live, work, people, preferences. {draft.length}/{PROFILE_MAX}</span>
-        </>
-      )}
-    </Field>
   )
 }
 

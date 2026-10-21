@@ -1,4 +1,4 @@
-export const SETTINGS_PAGES = ['general', 'about', 'plugins', 'usage', 'activity', 'server', 'model', 'approvals', 'limits', 'computers'] as const
+export const SETTINGS_PAGES = ['general', 'plugins', 'usage', 'activity', 'server', 'model', 'approvals', 'limits', 'computers'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Advanced mode is on. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['model', 'approvals', 'limits', 'computers']
