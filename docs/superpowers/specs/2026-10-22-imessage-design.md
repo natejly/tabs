@@ -75,7 +75,7 @@ type ImsgError = 'not_macos' | 'no_full_disk_access' | 'no_automation' | 'no_con
 ```
 
 - **Which process needs permission.** The daemon is a detached `node --import tsx` child of the Electron app, and macOS attributes Full Disk Access, Automation and Contacts to the responsible parent, the Electron app, not to `node`. So the owner grants them to the desktop app. `desktop/src/main/daemon.ts` passes `BOATHOUSE_HOST_APP=<app.getName()>` in the daemon's env; the `status` op returns it as `hostApp`, and the fix-it card prints that real name ("Boathouse" in a packaged build, "Electron" in dev). The card also says macOS may ask to reopen the app after the grant; **Check again** spawns a fresh `sqlite3`, so it turns green once the grant is live. No signed helper binary in v1.
-- **`status(ctx)`.** Not macOS-capable (no daemon, daemon not on darwin) → `needs_connection`. Otherwise the cached result of `op: 'status'`:
+- **`status(ctx)`.** Not macOS-capable (no daemon, daemon not on darwin) → `needs_connection`, with the hint "Not available on this platform" unless an online daemon reports `platform: 'darwin'` and the iMessage capability (a status check, not a slot: `2026-10-22-capability-slots-design.md`). Otherwise the cached result of `op: 'status'`:
   - `ready`;
   - `error` with `no_full_disk_access` or `no_automation`, which Apps renders as a fix-it card (see Desktop).
   - The status is cached 30 s and refreshed by the Apps page's **Check again** button (`POST /api/apps/imessage/check`).
