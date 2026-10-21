@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createApp } from './http.js'
+import { identityIdle, migrateIdentity } from './plugins/agents/botid.js'
+import { buildSnapshot, buildSystem } from './snapshot.js'
+import { FakeClaude, makeCtx } from './testutil.js'
+
+const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+function mk(reviewer: ConstructorParameters<typeof FakeClaude>[1] = () => { throw new Error('no provider') }) {
+  const claude = new FakeClaude([], reviewer)
+  const m = makeCtx(claude)
+  m.ctx.plugins.start()
+  const app = createApp(m.ctx, 'tok')
+  const post = async (path: string, body: unknown) => app.request(path, { method: 'POST', headers: H, body: JSON.stringify(body) })
+  return { ...m, claude, app, post }
+}
+const roleOf = (m: ReturnType<typeof mk>, id: string) => m.ctx.agents.get(id)!.role
+
+test('new Bot gets a look and a fallback role; a second Bot gets a different look', () => {
+  const m = mk()
+  const a = m.ctx.agents.create({ name: 'Mailer', instructions: 'You triage my inbox every morning.' })
+  const b = m.ctx.agents.create({ name: 'Other', instructions: 'Track expenses.' })
+  const ga = m.ctx.agents.get(a.id)!, gb = m.ctx.agents.get(b.id)!
+  assert.ok(ga.blade && ga.role && ga.roleBy === 'auto' && ga.roleFrom)
+  assert.match(ga.role!, /inbox/i)
+  assert.notEqual(`${ga.color}|${ga.blade}`, `${gb.color}|${gb.blade}`)
+  m.cleanup()
+})
+
+test('ensureIdentity is idempotent: no second publish', () => {
+  const m = mk()
+  const a = m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage inbox.' })
+  let n = 0
+  m.ctx.hub.subscribe((ch) => { if (ch === 'agent') n++ })
+  m.ctx.agents.setHeartbeat(a.id, 1) // one event of its own
+  assert.equal(n, 1)
+  m.cleanup()
+})
+
+test('migration fills old Bots once', () => {
+  const m = mk()
+  const stop = m.ctx.plugins.stop.bind(m.ctx.plugins)
+  stop() // no live hook: simulate pre-existing Bots
+  const a = m.ctx.agents.create({ name: 'Old', instructions: 'Water the plants.' })
+  assert.equal(m.ctx.agents.get(a.id)!.blade, undefined)
+  migrateIdentity(m.ctx)
+  const once = JSON.stringify(m.ctx.agents.list())
+  assert.ok(m.ctx.agents.get(a.id)!.blade && m.ctx.agents.get(a.id)!.role)
+  migrateIdentity(m.ctx)
+  assert.equal(JSON.stringify(m.ctx.agents.list()), once)
+  m.cleanup()
+})
+
+test('cheap model refines the role; clamped; trivial edit does not regenerate, material edit does', async () => {
+  const m = mk(() => ({ role: 'Morning inbox triage specialist for the owner' }))
+  const a = m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox every morning and flag urgent mail from clients.' })
+  await identityIdle(m.ctx)
+  assert.ok(roleOf(m, a.id)!.length <= 32 && /triage/i.test(roleOf(m, a.id)!))
+  assert.equal(m.claude.reviews.length, 1)
+  m.ctx.agents.update(a.id, { instructions: 'Triage my inbox every morning and flag urgent mail from clients!' })
+  await identityIdle(m.ctx)
+  assert.equal(m.claude.reviews.length, 1)
+  m.ctx.agents.update(a.id, { instructions: 'Plan weekly dinner menus, grocery lists and budgets for the household.' })
+  await identityIdle(m.ctx)
+  assert.equal(m.claude.reviews.length, 2)
+  assert.match(m.claude.reviews[1]!.user, /dinner/)
+  m.cleanup()
+})
+
+test('owner role is never overwritten; roleBy auto with empty role regenerates', async () => {
+  const m = mk(() => ({ role: 'Model role' }))
+  const a = m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox every morning.' })
+  await identityIdle(m.ctx)
+  m.ctx.agents.update(a.id, { role: 'My own words', roleBy: 'owner' })
+  m.ctx.agents.update(a.id, { instructions: 'Totally different: manage the garden watering schedule and compost.' })
+  await identityIdle(m.ctx)
+  assert.equal(roleOf(m, a.id), 'My own words')
+  m.ctx.agents.update(a.id, { role: '', roleBy: 'auto' })
+  await identityIdle(m.ctx)
+  assert.equal(roleOf(m, a.id), 'Model role')
+  m.cleanup()
+})
+
+test('a late reply is dropped when the role changed meanwhile', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const m = mk(async () => { await gate; return { role: 'Late role' } })
+  const a = m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox every morning.' })
+  m.ctx.agents.update(a.id, { role: 'Mine', roleBy: 'owner' })
+  release()
+  await identityIdle(m.ctx)
+  assert.equal(roleOf(m, a.id), 'Mine')
+  m.cleanup()
+})
+
+test('suggest: without a provider uses fallbacks and only a strict overlap', async () => {
+  const m = mk()
+  m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox every morning and flag urgent mail.' })
+  const r = await (await m.post('/api/botid/suggest', { description: 'Plan weekly dinner menus and grocery lists' })).json() as any
+  assert.ok(r.name && r.role && r.color && r.blade)
+  assert.equal(r.overlap, undefined)
+  const r2 = await (await m.post('/api/botid/suggest', { description: 'Triage my inbox every morning and flag urgent mail' })).json() as any
+  assert.equal(r2.overlap?.name, 'Mailer')
+  assert.equal((await m.post('/api/botid/suggest', { description: '  ' })).status, 400)
+  assert.equal((await m.app.request('/api/botid/suggest', { method: 'POST', body: '{}' })).status, 401)
+  m.cleanup()
+})
+
+test('suggest: model result used; overlap only for candidate ids and only when the model says so', async () => {
+  let reply: any
+  const m = mk(() => reply)
+  const mailer = m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox every morning and flag urgent mail.' })
+  const other = m.ctx.agents.create({ name: 'Gardener', instructions: 'Water plants.' })
+  reply = { name: 'Menu', role: 'Dinner planner', overlapAgentId: mailer.id, reason: 'x' }
+  let r = await (await m.post('/api/botid/suggest', { description: 'Plan dinner menus' })).json() as any
+  assert.equal(r.name, 'Menu'); assert.equal(r.role, 'Dinner planner'); assert.equal(r.overlap, undefined, 'not a lexical candidate')
+  reply = { name: 'Inboxer', role: 'Mail triage', overlapAgentId: mailer.id, reason: 'same' }
+  r = await (await m.post('/api/botid/suggest', { description: 'Triage my inbox and flag urgent mail' })).json() as any
+  assert.equal(r.overlap.agentId, mailer.id)
+  reply = { name: 'Inboxer', role: 'Mail triage', overlapAgentId: null, reason: 'distinct' }
+  r = await (await m.post('/api/botid/suggest', { description: 'Triage my inbox and flag urgent mail' })).json() as any
+  assert.equal(r.overlap, undefined)
+  reply = { name: 'Inboxer', role: 'Mail triage', overlapAgentId: other.id, reason: 'bogus' }
+  r = await (await m.post('/api/botid/suggest', { description: 'Triage my inbox and flag urgent mail' })).json() as any
+  assert.equal(r.overlap, undefined)
+  assert.equal(m.ctx.agents.list().filter((a) => a.kind === 'bot').length, 3, 'suggest creates nothing') // main + 2
+  m.cleanup()
+})
+
+test('append adds to instructions; rejects non-bot and empty', async () => {
+  const m = mk()
+  const a = m.ctx.agents.create({ name: 'Mailer', instructions: 'Base.' })
+  const r = await (await m.post('/api/botid/append', { agentId: a.id, text: '  Also do X.  ' })).json() as any
+  assert.equal(r.instructions, 'Base.\n\nAlso do X.')
+  assert.equal((await m.post('/api/botid/append', { agentId: a.id, text: ' ' })).status, 400)
+  const room = m.ctx.agents.create({ name: 'Room', kind: 'room', memberAgentIds: [a.id] })
+  assert.equal((await m.post('/api/botid/append', { agentId: room.id, text: 'x' })).status, 400)
+  m.cleanup()
+})
+
+test('crew list shows the role, falling back to the first instruction line', () => {
+  const m = mk()
+  const main = m.ctx.agents.ensureMain()
+  m.ctx.agents.update(main.id, { plugins: m.ctx.plugins.defaultIds() })
+  const a = m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox.' })
+  m.ctx.agents.update(a.id, { role: 'Inbox keeper', roleBy: 'owner' })
+  const b = m.ctx.agents.create({ name: 'NoRole', instructions: 'Line one\nLine two' })
+  m.ctx.agents.update(b.id, { role: '' }) // no-op for roleBy; role stays auto
+  const sys = buildSystem(m.ctx, m.ctx.agents.get(main.id)!, buildSnapshot(m.ctx, m.ctx.agents.get(main.id)!)).map((t) => t.text).join('\n')
+  assert.match(sys, /- Mailer: Inbox keeper/)
+  assert.doesNotMatch(sys, /Line two/)
+  m.cleanup()
+})
