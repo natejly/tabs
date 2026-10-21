@@ -335,7 +335,7 @@ test('loop: TAINT - untrusted data read from code forces approval on a later dir
   } finally { s.cleanup() }
 })
 
-test('loop: TAINT control - without an untrusted read the same outbound call runs unasked', async () => {
+test('loop: TAINT control - without an untrusted read the outbound call still asks (sends always ask) and runs once approved', async () => {
   const ran: string[] = []
   const s = setup([[EXEC], [SEND], [text('done')]], async (p) => {
     p.emit({ t: 'call', id: 1, name: 'box_shell', input: { command: 'true' } })
@@ -344,9 +344,14 @@ test('loop: TAINT control - without an untrusted read the same outbound call run
   }, modes)
   try {
     withSrc(s, ran)
-    await s.run1()
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'go' })
+    await waitFor(() => pendingOf(s).length > 0)
+    assert.equal(pendingOf(s).length, 1)
+    assert.deepEqual(ran, [], 'sends ask even on a clean turn')
+    assert.ok(!s.ctx.audit.list().some((e) => e.kind === 'taint_forced_approval'), 'clean turn: not a taint-forced ask')
+    s.ctx.approvals.resolve(pendingOf(s)[0]!.approvalId, 'allow-once')
+    await s.ctx.loop.idle(s.main.id)
     assert.deepEqual(ran, ['gmail_send'])
-    assert.equal(pendingOf(s).length, 0)
   } finally { s.cleanup() }
 })
 
