@@ -49,7 +49,31 @@ test('stale baseVersion: unique str_replace rebases, replace_all rejects with th
   await call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'str_replace', old: '<p>a</p>', new: '<p>z</p>' }] })
   await call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'str_replace', old: '<p>b</p>', new: '<p>y</p>' }] })
   assert.equal(ctx.canvases.get(id)!.html, '<p>z</p><p>y</p>')
-  await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'replace_all', html: 'x' }] }), /version 3/)
+  await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'replace_all', html: 'x' }] }), /version 3 \(you sent 1\)\. Call canvas_read/)
+  // rebase failure and stale replace_all never echo html
+  await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'str_replace', old: 'gone', new: 'x' }] }), (e: Error) => /Call canvas_read/.test(e.message) && !e.message.includes('<p>'))
+}))
+
+test('validation: ops shape, baseVersion, title cap (atomic)', () => withCtx(async ({ ctx, a }) => {
+  const id = await mk(ctx, a)
+  const ed = (baseVersion: unknown, ops: unknown) => call(ctx, a, 'canvas_edit', { id, baseVersion, ops })
+  await assert.rejects(ed(1, 'x'), /non-empty array/)
+  await assert.rejects(ed(1, [null]), /Op 1: must be an object/)
+  await assert.rejects(ed(1, ['str']), /Op 1: must be an object/)
+  await assert.rejects(ed(1, [{ op: 'nope' }]), /unknown op/)
+  for (const b of [0, -1, 1.5, '1', undefined]) await assert.rejects(ed(b, [{ op: 'set_title', title: 'x' }]), /positive integer/)
+  const long = 'x'.repeat(201)
+  await assert.rejects(ed(1, [{ op: 'set_title', title: long }]), /too long/)
+  await assert.rejects(call(ctx, a, 'canvas_create', { title: long, html: 'x' }), /too long/)
+  assert.equal(ctx.canvases.get(id)!.version, 1)
+  assert.equal(ctx.canvases.get(id)!.title, 'T')
+}))
+
+test('writeVersion is transactional: a failing version put rolls back the canvas row', () => withCtx(async ({ ctx, a }) => {
+  const id = await mk(ctx, a)
+  ctx.canvasVersions.put = () => { throw new Error('boom') }
+  await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'set_title', title: 'N' }] }), /boom/)
+  assert.equal(ctx.canvases.get(id)!.version, 1)
 }))
 
 test('caps and unknown id', () => withCtx(async ({ ctx, a }) => {

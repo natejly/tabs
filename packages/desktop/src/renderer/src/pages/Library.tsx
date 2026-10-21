@@ -30,7 +30,7 @@ export function Library() {
     api.canvases().then(setCanvases).catch((e) => { setErr(e); setCanvases((c) => c ?? []) })
   }, [])
   useEffect(load, [load])
-  useEffect(() => subscribeCanvas(load), [subscribeCanvas, load])
+  useEffect(() => subscribeCanvas((m) => { if (m.type === 'deleted' && m.id === libraryItem?.id) openInLibrary(null); load() }), [subscribeCanvas, load, libraryItem?.id, openInLibrary])
   useEffect(() => { setConfirming(false); clearTimeout(timer.current) }, [libraryItem?.type, libraryItem?.id])
   useEffect(() => () => clearTimeout(timer.current), [])
 
@@ -39,7 +39,8 @@ export function Library() {
     [docs, canvases, kind, agentId, q],
   )
   const bots = useMemo(() => agents.filter((a) => canvases?.some((c) => c.agentId === a.id)), [agents, canvases])
-  const sel = libraryItem && rows.find((r) => tabKey(r) === tabKey(libraryItem))
+  const all = useMemo(() => libraryRows(docs ?? [], canvases ?? [], { kind: 'all' }), [docs, canvases])
+  const sel = libraryItem && all.find((r) => tabKey(r) === tabKey(libraryItem))
   const item = libraryItem && { ...libraryItem, version: sel?.version ?? libraryItem.version }
   const canvasAgent = sel?.agentId ?? canvases?.find((c) => c.id === libraryItem?.id)?.agentId
 

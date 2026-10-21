@@ -49,7 +49,8 @@ export function createWindow(): BrowserWindow {
   })
   // Sandboxed canvas iframes may only load canvas://c/<id>/<version>; no sub-frame can go anywhere else.
   win.webContents.on('will-frame-navigate', (e) => {
-    if (!e.isMainFrame && !parseCanvasUrl(e.url)) e.preventDefault()
+    // about:srcdoc / about:blank: sandboxed html-document previews (<iframe srcDoc>).
+    if (!e.isMainFrame && !parseCanvasUrl(e.url) && e.url !== 'about:srcdoc' && e.url !== 'about:blank') e.preventDefault()
   })
   win.webContents.on('will-navigate', (e, url) => {
     let origin = ''

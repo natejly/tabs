@@ -1,11 +1,11 @@
 import type { Entry } from '@grokbot/protocol'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
-import { panelInit, panelReducer } from '../lib/panel'
+import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, EmptyState, SkeletonList } from '../ui'
 import { Composer } from './Composer'
@@ -19,8 +19,7 @@ import { SidePanel } from './SidePanel'
 const PAGE = 100
 
 export function Chat() {
-  const { selected: agent, setEditor, halted, pendingOpen, clearPendingOpen, subscribeCanvas } = useApp()
-  const [panel, dispatch] = useReducer(panelReducer, panelInit)
+  const { selected: agent, setEditor, halted, panels, panelDispatch } = useApp()
   const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -30,6 +29,8 @@ export function Chat() {
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
   const agentId = agent!.id
+  const panel = panels[agentId] ?? panelInit
+  const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])
 
   const add = useCallback((incoming: Entry[]) => setEntries((cur) => mergeEntries(cur, incoming)), [])
 
@@ -64,11 +65,9 @@ export function Chat() {
         else if (b.kind === 'artifact') dispatch({ t: 'artifact', item: { type: b.type, id: b.id, title: b.title, version: b.version } })
       },
     },
-    [agentId, loaded],
+    [agentId, loaded, dispatch],
   )
 
-  useEffect(() => subscribeCanvas((m) => dispatch(m.type === 'updated' ? { t: 'updated', id: m.id, version: m.version } : { t: 'deleted', id: m.id })), [subscribeCanvas])
-  useEffect(() => { if (pendingOpen) { dispatch({ t: 'open', item: pendingOpen }); clearPendingOpen() } }, [pendingOpen, clearPendingOpen])
 
   useEffect(() => {
     const offNew = on('new-conversation', () => { api.freshSession(agentId).catch((e) => setError(errText(e))) })

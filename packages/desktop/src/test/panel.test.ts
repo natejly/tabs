@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_TABS, panelInit, panelReducer as r, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
+import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
 
 const it = (id: string, version?: number, type: PanelItem['type'] = 'canvas'): PanelItem => ({ type, id, title: id, version })
 const ids = (s: PanelState) => s.tabs.map((t) => t.id)
@@ -60,4 +60,17 @@ test('artifact for open item focuses and updates version without duplicating', (
   assert.deepEqual(ids(s), ['a', 'b'])
   assert.equal(s.active, 'canvas:a')
   assert.equal(s.tabs[0]!.version, 3)
+})
+
+test('panelsReducer keeps per-Bot state; broadcast hits every Bot', () => {
+  let s = panelsReducer({}, { agentId: 'x', a: { t: 'open', item: it('a', 1) } })
+  s = panelsReducer(s, { agentId: 'y', a: { t: 'open', item: it('b', 1) } })
+  assert.deepEqual(ids(s.x!), ['a'])
+  assert.deepEqual(ids(s.y!), ['b'])
+  s = panelsReducer(s, { a: { t: 'updated', id: 'a', version: 4 } })
+  assert.equal(s.x!.tabs[0]!.version, 4)
+  assert.equal(s.y, panelsReducer(s, { a: { t: 'updated', id: 'a', version: 4 } }).y)
+  s = panelsReducer(s, { a: { t: 'deleted', id: 'b' } })
+  assert.deepEqual(ids(s.y!), [])
+  assert.deepEqual(ids(s.x!), ['a'])
 })
