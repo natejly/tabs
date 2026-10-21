@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { test } from 'node:test'
 import { recover } from './ctx.js'
 import { createApp } from './http.js'
@@ -100,11 +101,41 @@ test('bot delete calls onAgentDelete', async () => {
 test('purgeSource calls each plugin purgeSource', async () => {
   const { ctx, cleanup } = mk(fake({ purgeSource: (_c, src) => (src === 'web' ? 3 : 0) }))
   const r = await ctx.plugins.purgeSource('web')
-  assert.deepEqual(r.plugins, { fake: 3 })
+  assert.deepEqual(r.plugins, { canvas: 0, fake: 3 })
   cleanup()
 })
 
 test('duplicate collection/table across plugins throws naming both', () => {
   assert.throws(() => mk(fake({ collections: ['t'] }), fake({ id: 'other', collections: ['t'], tools: [] })), /t.*fake.*other/)
   assert.throws(() => mk(fake({ schema: ['CREATE TABLE IF NOT EXISTS t(a)'] }), fake({ id: 'other', schema: ['create table if not exists "t"(b)'], tools: [] })), /t.*fake.*other/)
+})
+
+test('a plugin table colliding with a core table throws naming the plugin', () => {
+  assert.throws(() => mk(fake({ collections: ['tasks'] })), /tasks.*core.*fake/)
+  assert.throws(() => mk(fake({ schema: ['CREATE TABLE IF NOT EXISTS entries(a)'] })), /entries.*core.*fake/)
+})
+
+test('a throwing purgeSource / onAgentDelete is logged and does not stop the others', async () => {
+  const boom = () => { throw new Error('boom') }
+  const { ctx, cleanup } = mk(fake({ purgeSource: boom, onAgentDelete: boom }), fake({ id: 'next', tools: [], purgeSource: () => 2 }))
+  const orig = console.error
+  const logged: string[] = []
+  console.error = (...a: unknown[]) => void logged.push(a.join(' '))
+  try {
+    const r = await ctx.plugins.purgeSource('web')
+    assert.equal(r.plugins.next, 2)
+    assert.ok(!('fake' in r.plugins))
+    const id = ctx.agents.create({ name: 'B' }).id
+    assert.equal((await createApp(ctx, 'tok').request(`/api/agents/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })).status, 200)
+  } finally { console.error = orig }
+  assert.ok(logged.some((l) => l.includes('[plugin fake] purgeSource failed: boom')))
+  assert.ok(logged.some((l) => l.includes('[plugin fake] onAgentDelete failed: boom')))
+  cleanup()
+})
+
+test('core files carry no canvas references', () => {
+  for (const f of ['http', 'db', 'prompt', 'snapshot', 'ctx', 'plugins/registry']) {
+    const src = fs.readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8')
+    assert.doesNotMatch(src, /canvas|Canvas|CANVAS/, f)
+  }
 })

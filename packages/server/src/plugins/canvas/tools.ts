@@ -1,8 +1,11 @@
-import type { Canvas } from '@grokbot/protocol'
-import type { Ctx } from './ctx.js'
-import { kvGet, kvSet } from './db.js'
-import { S, str, type ToolCtx, type ToolDef } from './tools/types.js'
-import { uid } from './util.js'
+import type { Canvas, CanvasVersion } from '@grokbot/protocol'
+import type { Ctx } from '../../ctx.js'
+import { kvGet, kvSet } from '../../db.js'
+import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { uid } from '../../util.js'
+
+export const canvases = (ctx: Ctx) => ctx.store<Canvas>('canvases')
+export const versions = (ctx: Ctx) => ctx.store<CanvasVersion>('canvas_versions')
 
 export const MAX_HTML = 1_048_576, MAX_OPS = 50, KEEP_VERSIONS = 50
 export type CanvasOp = { op: 'str_replace'; old: string; new: string } | { op: 'set_title'; title: string } | { op: 'replace_all'; html: string }
@@ -46,9 +49,9 @@ export function applyOps(html: string, title: string, ops: CanvasOp[]): { html: 
 export function writeVersion(ctx: Ctx, canvas: Canvas, author: 'agent' | 'owner'): Canvas {
   const now = Date.now()
   const next = ctx.db.transaction(() => {
-    const n = ctx.canvases.put({ ...canvas, title: title200(canvas.title), version: canvas.version + 1, updatedAt: now })
-    ctx.canvasVersions.put({ id: `${n.id}:${n.version}`, agentId: n.id, canvasId: n.id, version: n.version, html: n.html, title: n.title, createdAt: now, author })
-    for (const v of ctx.canvasVersions.list(n.id).slice(0, -KEEP_VERSIONS)) ctx.canvasVersions.del(v.id)
+    const n = canvases(ctx).put({ ...canvas, title: title200(canvas.title), version: canvas.version + 1, updatedAt: now })
+    versions(ctx).put({ id: `${n.id}:${n.version}`, agentId: n.id, canvasId: n.id, version: n.version, html: n.html, title: n.title, createdAt: now, author })
+    for (const v of versions(ctx).list(n.id).slice(0, -KEEP_VERSIONS)) versions(ctx).del(v.id)
     return n
   })()
   ctx.hub.publish('canvas', { type: 'updated', id: next.id, version: next.version })
@@ -56,16 +59,16 @@ export function writeVersion(ctx: Ctx, canvas: Canvas, author: 'agent' | 'owner'
 }
 
 export function restoreVersion(ctx: Ctx, canvasId: string, version: number): Canvas {
-  const c = ctx.canvases.get(canvasId)
+  const c = canvases(ctx).get(canvasId)
   if (!c) throw new Error('No such canvas')
-  const v = ctx.canvasVersions.get(`${canvasId}:${version}`)
+  const v = versions(ctx).get(`${canvasId}:${version}`)
   if (!v) throw new Error(`No such version ${version}`)
   return writeVersion(ctx, { ...c, html: v.html, title: v.title }, 'owner')
 }
 
 export function deleteCanvas(ctx: Ctx, id: string): boolean {
-  if (!ctx.canvases.del(id)) return false
-  ctx.canvasVersions.delByAgent(id)
+  if (!canvases(ctx).del(id)) return false
+  versions(ctx).delByAgent(id)
   ctx.hub.publish('canvas', { type: 'deleted', id })
   return true
 }
@@ -78,7 +81,7 @@ export function migrateCanvas(ctx: Ctx): void {
 }
 
 const find = (c: ToolCtx, id: unknown): Canvas => {
-  const cv = c.ctx.canvases.get(str(id, 'id'))
+  const cv = canvases(c.ctx).get(str(id, 'id'))
   if (!cv || cv.agentId !== c.t.agent.id) throw new Error('No such canvas')
   return cv
 }
@@ -148,7 +151,7 @@ export const canvasTools: ToolDef[] = [
     required: [],
     summary: () => 'List canvases',
     async run(_i, c) {
-      return c.ctx.canvases.list(c.t.agent.id).map((x) => `${x.id} · ${x.title} · v${x.version} · ${new Date(x.updatedAt).toISOString()}`).join('\n') || 'No canvases.'
+      return canvases(c.ctx).list(c.t.agent.id).map((x) => `${x.id} · ${x.title} · v${x.version} · ${new Date(x.updatedAt).toISOString()}`).join('\n') || 'No canvases.'
     },
   },
 ]
