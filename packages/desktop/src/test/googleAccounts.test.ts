@@ -54,6 +54,7 @@ test('cards show the account chip only when the data carries one', () => {
     'google.event': { title: 'E', start: '2026-10-21T09:00:00Z', end: '2026-10-21T09:30:00Z', attendees: [] }, 'google.agenda': { date: '2026-10-21', events: [] }, 'google.tasks': { title: 'T', tasks: [] },
   }
   for (const [type, d] of Object.entries(base)) {
+    if (type === 'google.draft') continue // the draft card's From is the composer's account select, not a chip
     assert.doesNotMatch(show(type, d), /acc-chip/, type)
     assert.match(show(type, { ...d, account }), /acc-chip/, type)
   }
