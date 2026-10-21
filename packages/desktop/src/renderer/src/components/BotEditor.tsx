@@ -1,8 +1,9 @@
 import { BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, fallbackRole, pickLook, ROLE_MAX, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@grokbot/protocol'
-import type { CapabilitySlot } from '@grokbot/protocol'
-import { useState, type FormEvent } from 'react'
+import type { CapabilitySlot, Device } from '@grokbot/protocol'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
+import { agentBoxLabel } from '../lib/devices'
 import { roleFields } from '../lib/botIdForm'
 import { BladeSwatch } from './BotId'
 import { Icon } from './icons'
@@ -46,6 +47,27 @@ function BotEngines({ agentId, current, onSaved }: { agentId: string; current: R
         ))}
       </div>
     </details>
+  )
+}
+
+/** Tweaker mode: which device this Bot's tools run on; empty = the Settings default. */
+function BotAgentBox({ agentId, current, onSaved }: { agentId: string; current: string | null | undefined; onSaved(): Promise<void> | void }) {
+  const { settings } = useApp()
+  const [devices, setDevices] = useState<Device[]>([])
+  const [mine, setMine] = useState(current ?? '')
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { api.devices().then(setDevices).catch((e) => setErr(errText(e))) }, [])
+  const set = async (v: string) => {
+    setErr(null)
+    try { await api.updateAgent(agentId, { agentBox: v || null }); setMine(v); await onSaved() } catch (e) { setErr(errText(e)) }
+  }
+  return (
+    <Field label="Agent box" error={err}>{(id) => (
+      <select id={id} value={mine} onChange={(e) => set(e.target.value)}>
+        <option value="">Default ({agentBoxLabel(settings, devices)})</option>
+        {devices.filter((d) => d.canRunAgents).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+      </select>
+    )}</Field>
   )
 }
 
@@ -280,6 +302,7 @@ export function BotEditor() {
               </div>
             </fieldset>
             {advancedMode && <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>}
+            {advancedMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
             {advancedMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
           </>
         )}

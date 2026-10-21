@@ -211,6 +211,7 @@ test('audit helpers', () => {
   assert.equal(auditCategory('bridge_expired'), 'bridge')
   assert.equal(auditCategory('whatever'), 'system')
   assert.equal(summarizeAudit(ev('1', 'tool_call', { tool: 'box_shell', input: { command: 'ls -la' }, status: 'ok' })), 'box_shell ls -la (ok)')
+  assert.equal(summarizeAudit(ev('1b', 'tool_call', { tool: 'host_shell', input: { command: 'ls', device: 'Mac mini' }, status: 'ok' })), 'host_shell ls (ok · on Mac mini)')
   assert.equal(summarizeAudit(ev('2', 'settings_change', { changes: { model: 1, theme: 2 } })), 'Changed model, theme')
   assert.equal(summarizeAudit(ev('3', 'bridge_expired', { reason: 'timeout' })), 'timeout')
   assert.equal(summarizeAudit(ev('4', 'x', { a: 1, b: 2 })), 'a, b')

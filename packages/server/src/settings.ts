@@ -17,6 +17,7 @@ const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVI
 const patchSchema = z
   .object({
     model: z.string().min(1).max(200),
+    agentBox: z.string().max(200).nullable(),
     reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().min(1),
