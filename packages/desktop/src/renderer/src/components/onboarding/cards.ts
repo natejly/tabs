@@ -3,6 +3,8 @@ import type { AppRow } from '@grokbot/protocol'
 /** Apps the tour may offer; a plugin with no catalog row has no card. */
 export const CARD_IDS = ['google', 'imessage', 'push']
 export const onboardingCards = (rows: AppRow[]): AppRow[] => rows.filter((r) => CARD_IDS.includes(r.id) && r.state !== 'ready')
+/** The iMessage plugin isn't built: with no catalog row, step 4 shows a static 'Coming soon' card (never counts as a real card). */
+export const imessageComingSoon = (rows: AppRow[]): boolean => !rows.some((r) => r.id === 'imessage')
 export const connectedIds = (rows: AppRow[]): Set<string> => new Set(rows.filter((r) => r.state === 'ready').map((r) => r.id))
 /** One-line benefit per card. */
 export const CARD_COPY: Record<string, string> = {
