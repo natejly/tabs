@@ -29,8 +29,22 @@ export const SURFACE_TITLES: Record<Surface, string> = {
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
-export const DEFAULT_MODEL = 'claude-sonnet-5-5'
-export const REVIEWER_MODEL = 'claude-haiku-5-5'
+/** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
+export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
+export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks']
+export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string }
+/** `id` of a model here is the full '<provider>:<id>'. */
+export interface ProviderInfo {
+  id: ProviderId
+  name: string
+  connected: boolean
+  source: 'env' | 'settings' | null
+  last4?: string
+  error?: string
+  models: ModelInfo[]
+}
 
 export interface AutoReviewSettings {
   isEnabled: boolean
@@ -40,6 +54,8 @@ export interface AutoReviewSettings {
 export type Effort = 'low' | 'medium' | 'high'
 export interface Settings {
   model: string
+  /** Model for the approval reviewer; if its provider has no key, approvals need the owner. */
+  reviewerModel: string
   effort: Effort
   timezone: string
   theme: 'dark' | 'light'
@@ -80,6 +96,7 @@ export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
 export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
+  reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
   timezone: 'UTC',
   theme: 'dark',
@@ -340,6 +357,8 @@ export interface UsageRow {
   cacheReadTokens: number
   cacheWriteTokens: number
   usd: number
+  /** false = no price known for this model: usd is 0 and the UI shows "—". */
+  priced?: boolean
 }
 export interface UsageResponse {
   rows: UsageRow[]

@@ -2,12 +2,14 @@ import { z } from 'zod'
 import { AUTO_REVIEW_LIMITS, DEFAULT_SETTINGS, MODES, SURFACES } from '@grokbot/protocol'
 import type { Agent, Mode, Settings, Surface } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
+import { normModel } from './providers/models.js'
 import { HttpError } from './util.js'
 
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
 const patchSchema = z
   .object({
-    model: z.string().min(1),
+    model: z.string().min(1).max(200),
+    reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().min(1),
     theme: z.enum(['dark', 'light']),
@@ -44,6 +46,8 @@ export class SettingsStore {
     return {
       ...DEFAULT_SETTINGS,
       ...s,
+      model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
+      reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
@@ -67,6 +71,11 @@ export class SettingsStore {
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return next
+  }
+
+  /** The Bot's override, else the global model ('' = use default). */
+  modelFor(agent: Agent): string {
+    return agent.model ? normModel(agent.model) : this.get().model
   }
 
   /** H7 kill switch flag; deliberately not settable through put(). */
