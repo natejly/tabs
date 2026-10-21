@@ -1,3 +1,4 @@
+import { presentVaultHttp } from './present.js'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { vaultFetch } from './http.js'
@@ -78,6 +79,7 @@ export const vaultToolDefs: ToolDef[] = [
     required: ['url'],
     outboundWhenTainted: true,
     vault: { site: (i) => new URL(String(i.url)).hostname },
+    present: presentVaultHttp,
     summary: (i) => `${String(i.method ?? 'GET')} ${String(i.url ?? '')}`.slice(0, 200),
     async run(i, c) {
       const method = String(i.method ?? 'GET').toUpperCase()

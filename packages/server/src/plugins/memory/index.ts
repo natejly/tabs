@@ -1,3 +1,4 @@
+import { presentForget, presentNote } from './present.js'
 import { z } from 'zod'
 import type { Agent } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -35,6 +36,7 @@ const tools: ToolDef[] = [
     properties: { text: S('One line, max 280 bytes'), shared: SHARED },
     required: ['text'],
     parentOnly: true,
+    present: presentNote,
     summary: (i) => `${i.shared === true ? 'Note (shared)' : 'Note'}: ${i.text}`,
     async run(i, c) {
       const source = [...c.turn.sources][0] // ponytail: first untrusted source of the turn; a memory shaped by several is purged with the first
@@ -97,6 +99,7 @@ const tools: ToolDef[] = [
     properties: { range: RANGE, shared: SHARED },
     required: ['range'],
     parentOnly: true,
+    present: presentForget,
     summary: (i) => `Forget summary #${i.range}`,
     async run(i, c) {
       const m = mem(c.ctx), { scope, key: a, why } = target(i, c)

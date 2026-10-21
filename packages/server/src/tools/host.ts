@@ -1,3 +1,4 @@
+import { presentShell } from '../plugins/computer/present.js'
 import type { ResponseFrame } from '@grokbot/protocol'
 import { Capture, cap, uid } from '../util.js'
 import { optNum, S, str, type ToolCtx, type ToolDef } from './types.js'
@@ -32,6 +33,7 @@ export const hostTools: ToolDef[] = [
     vault: {},
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: raw,
+    present: presentShell('Run a command on your Mac?'),
     async run(i, c) {
       const timeoutSec = optNum(i.timeoutSec) ?? 120
       const out = new Capture()
