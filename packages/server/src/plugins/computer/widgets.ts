@@ -1,0 +1,63 @@
+import type { WidgetType } from '../types.js'
+
+const rec = (v: unknown): Record<string, unknown> => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('data must be an object')
+  return v as Record<string, unknown>
+}
+const s = (v: unknown, max: number, name: string): string => {
+  if (typeof v !== 'string' || !v) throw new Error(`"${name}" must be a string`)
+  return v.slice(0, max)
+}
+const n = (v: unknown, name: string): number => {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`"${name}" must be a number`)
+  return v
+}
+const list = (v: unknown, max: number, name: string): unknown[] => {
+  if (!Array.isArray(v)) throw new Error(`"${name}" must be a list`)
+  return v.slice(0, max)
+}
+
+export interface DeliveredData { files: { id: string; name: string; size: number; kind: string; version: number }[]; zipped?: boolean; note?: string }
+export interface NewFilesData { bot: string; files: { path: string; name: string; size: number }[]; source?: string }
+
+const parseDelivered = (v: unknown): DeliveredData => {
+  const d = rec(v)
+  return {
+    files: list(d.files, 50, 'files').map((x) => ({ id: s(rec(x).id, 100, 'id'), name: s(rec(x).name, 200, 'name'), size: n(rec(x).size, 'size'), kind: s(rec(x).kind, 20, 'kind'), version: n(rec(x).version, 'version') })),
+    ...(d.zipped ? { zipped: true } : {}),
+    ...(typeof d.note === 'string' && d.note ? { note: d.note.slice(0, 500) } : {}),
+  }
+}
+const parseNewFiles = (v: unknown): NewFilesData => {
+  const d = rec(v)
+  return {
+    bot: s(d.bot, 100, 'bot'),
+    files: list(d.files, 50, 'files').map((x) => ({ path: s(rec(x).path, 600, 'path'), name: s(rec(x).name, 200, 'name'), size: n(rec(x).size, 'size') })),
+    ...(typeof d.source === 'string' && d.source ? { source: d.source.slice(0, 100) } : {}),
+  }
+}
+
+/** The indexes the owner ticked in "Pick…" ("0,2"), checked against the stored list. */
+export function picked(d: NewFilesData, sel: unknown): string[] {
+  const idx = [...new Set(String(sel ?? '').split(',').filter(Boolean).map(Number))]
+  if (!idx.length || idx.some((i) => !Number.isInteger(i) || i < 0 || i >= d.files.length)) throw new Error('Pick at least one of the listed files')
+  return idx.map((i) => d.files[i]!.path)
+}
+
+export const computerWidgets: Record<string, WidgetType> = {
+  // Open / Save as / Reveal run in the app against the stored file rows; the server has nothing to do for them.
+  'computer.delivered': { parse: parseDelivered, actions: {} },
+  'computer.newfiles': {
+    parse: parseNewFiles,
+    actions: {
+      deliverAll: { tool: 'deliver', toInput: (d: NewFilesData) => ({ paths: d.files.map((f) => f.path), _source: d.source }), done: { state: 'done', note: 'Delivered' } },
+      pick: {
+        input: { sel: { type: 'string', max: 400 } },
+        tool: 'deliver',
+        toInput: (d: NewFilesData, i) => ({ paths: picked(d, i.sel), _source: d.source }),
+        done: { state: 'done', note: 'Delivered' },
+      },
+      dismiss: { run: async () => ({ state: 'done', note: 'Dismissed' }) },
+    },
+  },
+}

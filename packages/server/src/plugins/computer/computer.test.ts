@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import type { BotFile, Entry } from '@grokbot/protocol'
+import { boxPath, COPY_CALL_MAX, createDockerBox, type DockerBinFn, type DockerFn } from '../../box.js'
+import { createApp } from '../../http.js'
+import { FakeBox, FakeClaude, makeCtx } from '../../testutil.js'
+import { targetOf } from '../../toolpipeline.js'
+import type { ToolCtx, TurnState } from '../../tools/types.js'
+import { hello, png } from '../../uploads/fixtures/make-fixtures.js'
+import { zipFiles } from '../../uploads/zip.js'
+import { deliverTool, readExpanded, uniqueNames } from './deliver.js'
+import { impliesDeliverable, keep, offer, parseScan, scanScript } from './detect.js'
+import computer from './index.js'
+
+// ---- path validation ----
+test('boxPath: home and /tmp only, relative and ~ resolve, traversal and NUL rejected', () => {
+  assert.equal(boxPath('report.pdf'), '/home/box/report.pdf')
+  assert.equal(boxPath('~/a/../b.txt'), '/home/box/b.txt')
+  assert.equal(boxPath('/tmp/outputs/x.png'), '/tmp/outputs/x.png')
+  assert.equal(boxPath('/home/box/dir/'), '/home/box/dir')
+  for (const bad of ['/etc/passwd', '../../etc/passwd', '/home/box/../../etc/shadow', '/tmpfoo/x', '/home/boxx/x', '', ' ', 'a\0b', '/root/.ssh/id_rsa'])
+    assert.throws(() => boxPath(bad), /outside the box home|Give a file path/, bad)
+})
+
+// ---- Box.copyOut over a fake docker ----
+function dockerFor(probe: string, bytes = Buffer.from('DATA')) {
+  const calls: string[][] = []
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'inspect') return { ...ok, stdout: 'true' }
+    if (args[0] === 'exec' && args[3] === '-c') return { ...ok, stdout: probe }
+    return ok
+  }
+  const dockerBin: DockerBinFn = async (args, o) => {
+    calls.push(args)
+    return bytes.length > o.maxBytes ? { stdout: Buffer.alloc(0), stderr: '', code: null, truncated: true } : { stdout: bytes, stderr: '', code: 0, truncated: false }
+  }
+  return { calls, box: createDockerBox('img', { docker, dockerBin }) }
+}
+test('copyOut: copies a plain file as raw bytes; refuses symlinks, directories, missing, oversize and outside paths', async () => {
+  const raw = Buffer.from([0, 255, 128, 10, 13])
+  const ok = dockerFor('file 5\n', raw)
+  assert.deepEqual(await ok.box.copyOut('a', 'x.bin'), raw)
+  assert.deepEqual(ok.calls.at(-1), ['exec', 'grokbot-box-a', 'cat', '--', '/home/box/x.bin'])
+  await assert.rejects(dockerFor('link\n').box.copyOut('a', '/home/box/l'), /symlink/)
+  await assert.rejects(dockerFor('notfile\n').box.copyOut('a', '/home/box/d'), /not a regular file/)
+  await assert.rejects(dockerFor('missing\n').box.copyOut('a', '/home/box/m'), /does not exist/)
+  await assert.rejects(dockerFor('file 2000000\n').box.copyOut('a', '/home/box/big', { maxBytes: 1_000_000 }), /too large/)
+  await assert.rejects(dockerFor('file 5\n', Buffer.alloc(20)).box.copyOut('a', '/home/box/g', { maxBytes: 10 }), /grew past/)
+  const out = dockerFor('file 5\n')
+  await assert.rejects(out.box.copyOut('a', '/etc/passwd'), /outside the box home/)
+  assert.ok(!out.calls.some((c) => c[0] === 'exec'), 'nothing reached docker')
+})
+
+// ---- zip ----
+test('zipFiles makes a zip that unzip accepts, with safe names', { skip: !fs.existsSync('/usr/bin/unzip') }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zip-'))
+  const f = path.join(dir, 'a.zip')
+  fs.writeFileSync(f, zipFiles([{ name: 'x/a.txt', data: Buffer.from('hello hello hello hello') }, { name: '../../evil.txt', data: Buffer.from('z') }, { name: 'b.bin', data: Buffer.from([1, 2, 3]) }]))
+  assert.match(execFileSync('unzip', ['-t', f]).toString(), /No errors detected/)
+  assert.match(execFileSync('unzip', ['-l', f]).toString(), /evil\.txt/)
+  assert.ok(!/\.\./.test(execFileSync('unzip', ['-l', f]).toString()))
+  fs.rmSync(dir, { recursive: true })
+})
+
+// ---- auto-detect filter ----
+test('keep/offer: ignores dotfiles, caches, node_modules, oversize and other roots; media always, others only on a hand-over message', () => {
+  const f = (p: string, size = 10) => ({ path: p, size })
+  assert.ok(keep(f('/home/box/report.pdf')))
+  assert.ok(keep(f('/tmp/outputs/chart.png')))
+  for (const p of ['/home/box/.bashrc', '/home/box/.cache/x.png', '/home/box/proj/node_modules/a/b.md', '/home/box/x/__pycache__/a.csv', '/tmp/scratch.pdf', '/etc/x.pdf', '/home/box/.git/config'])
+    assert.ok(!keep(f(p)), p)
+  assert.ok(!keep(f('/home/box/huge.zip', 100 * 1048576 + 1)))
+  assert.ok(!keep(f('/home/box/empty.pdf', 0)))
+  const found = [f('/home/box/report.pdf'), f('/home/box/chart.png'), f('/home/box/run.py'), f('/home/box/.hidden.pdf')]
+  assert.deepEqual(offer(found, 'ok').map((x) => x.path), ['/home/box/report.pdf', '/home/box/chart.png'])
+  assert.deepEqual(offer([f('/home/box/run.py'), f('/home/box/notes.log')], 'Hello!'), [])
+  assert.deepEqual(offer([f('/home/box/run.py')], 'I saved the script to /home/box/run.py').length, 1)
+  assert.deepEqual(offer(found, 'ok', new Set(['/home/box/report.pdf'])).map((x) => x.path), ['/home/box/chart.png'])
+  assert.ok(impliesDeliverable('Done! The report is ready.') && !impliesDeliverable('Sure, anything else?'))
+})
+test('scanScript/parseScan: measured on the box clock, NUL-separated records', () => {
+  assert.match(scanScript(12.2), /\$\(\( \$\(date \+%s\) - 13 - 2 \)\)/)
+  assert.match(scanScript(1), /-newermt "@\$since"/)
+  assert.deepEqual(parseScan('12\t/home/box/a b.pdf\0 7\t/tmp/outputs/c.csv\0junk\0'), [{ size: 12, path: '/home/box/a b.pdf' }, { size: 7, path: '/tmp/outputs/c.csv' }])
+})
+test('readExpanded / uniqueNames', () => {
+  assert.deepEqual(readExpanded('F/home/box/a.md\0', ['/home/box/a.md']), { files: ['/home/box/a.md'], folders: false })
+  assert.equal(readExpanded('F/home/box/d/a.md\0F/home/box/d/b.md\0', ['/home/box/d']).folders, true)
+  assert.throws(() => readExpanded('M/home/box/x\0', []), /does not exist/)
+  assert.throws(() => readExpanded('L/home/box/x\0', []), /symlink/)
+  assert.deepEqual(uniqueNames(['a.pdf', 'a.pdf', 'b']), ['a.pdf', 'a (2).pdf', 'b'])
+})
+
+// ---- the deliver tool ----
+class ScriptBox extends FakeBox {
+  files = new Map<string, Buffer>()
+  execs: string[] = []
+  override async exec(_a: string, command: string) {
+    this.execs.push(command)
+    const out = command.startsWith('for p in') ? [...this.files.keys()].filter((p) => command.includes(`'${p}'`) || [...command.matchAll(/'([^']+)'/g)].some((m) => p.startsWith(`${m[1]}/`))).map((p) => `F${p}\0`).join('') : ''
+    return { output: out, exitCode: 0 }
+  }
+  override copyOut = async (_a: string, p: string) => {
+    const b = this.files.get(boxPath(p))
+    if (!b) throw new Error('missing')
+    return b
+  }
+}
+function setup() {
+  const box = new ScriptBox()
+  const m = makeCtx(new FakeClaude([]), box)
+  const main = m.ctx.agents.ensureMain()
+  const t = targetOf(m.ctx, { agentId: main.id, sessionId: main.currentSessionId })
+  const turn = (sources: string[] = []): TurnState => ({ quiet: false, tainted: sources.length > 0, sources: new Set(sources), source: 'user' })
+  const cards: { type: string; data: any }[] = []
+  const run = (input: Record<string, unknown>, tu = turn(), authorizedBy = 'standing') =>
+    deliverTool.run(input, { ctx: m.ctx, t, turn: tu, authorizedBy, signal: new AbortController().signal, widget: (type: string, data: unknown) => (cards.push({ type, data: data as any }), 'e1') } as unknown as ToolCtx)
+  const rows = () => m.ctx.store<BotFile>('files').list(main.id)
+  return { ...m, box, main, t, turn, run, cards, rows }
+}
+test('deliver: text becomes a versioned Bot file; pdf and png keep their original with the right kind; zip is an other blob; a Delivered card lists them', async () => {
+  const s = setup()
+  try {
+    s.box.files.set('/home/box/notes.md', Buffer.from('# hi'))
+    s.box.files.set('/home/box/out/report.pdf', hello())
+    s.box.files.set('/tmp/outputs/chart.png', png())
+    s.box.files.set('/home/box/bundle.zip', Buffer.from('PK\x03\x04junk'))
+    const r = await s.run({ paths: ['notes.md', '/home/box/out/report.pdf', '/tmp/outputs/chart.png', 'bundle.zip'], note: 'Q3' })
+    assert.match(r, /Delivered to the owner: notes\.md/)
+    const by = Object.fromEntries(s.rows().map((f) => [f.name, f]))
+    assert.equal(by['notes.md']!.kind, 'md'); assert.equal(by['notes.md']!.text, '# hi'); assert.equal(by['notes.md']!.version, 1)
+    assert.equal(by['report.pdf']!.kind, 'pdf'); assert.ok(by['report.pdf']!.blobId)
+    assert.equal(by['chart.png']!.kind, 'image')
+    assert.equal(by['bundle.zip']!.kind, 'other'); assert.equal(by['bundle.zip']!.mediaType, 'application/zip')
+    assert.ok(s.rows().every((f) => f.delivered))
+    assert.equal(s.cards[0]!.type, 'computer.delivered')
+    assert.deepEqual(s.cards[0]!.data.files.map((f: any) => f.name), ['notes.md', 'report.pdf', 'chart.png', 'bundle.zip'])
+    assert.equal(s.cards[0]!.data.note, 'Q3')
+    s.box.files.set('/home/box/notes.md', Buffer.from('# hi 2'))
+    await s.run({ paths: ['notes.md'] })
+    assert.equal(s.rows().find((f) => f.name === 'notes.md')!.version, 2) // same name: a new version
+  } finally { s.cleanup() }
+})
+test('deliver: a folder needs zip=true past 10 files; zip=true packs one archive', async () => {
+  const s = setup()
+  try {
+    for (let i = 0; i < 12; i++) s.box.files.set(`/home/box/proj/f${i}.txt`, Buffer.from(`n${i}`))
+    await assert.rejects(s.run({ paths: ['proj'] }), /zip=true/)
+    await s.run({ paths: ['proj'], zip: true })
+    const z = s.rows().find((f) => f.name === 'proj.zip')!
+    assert.equal(z.kind, 'other')
+    assert.equal(s.rows().length, 1)
+    assert.equal(s.cards.at(-1)!.data.zipped, true)
+  } finally { s.cleanup() }
+})
+test('deliver: 500 MB per call cap, outside paths and a missing Files plugin refused', async () => {
+  const s = setup()
+  try {
+    const big = Buffer.alloc(COPY_CALL_MAX / 3 + 1)
+    for (const n of ['a', 'b', 'c']) s.box.files.set(`/home/box/${n}.bin`, big)
+    await assert.rejects(s.run({ paths: ['a.bin', 'b.bin', 'c.bin'] }), /Over 500 MB/)
+    assert.equal(s.rows().length, 0)
+    await assert.rejects(s.run({ paths: ['/etc/passwd'] }), /outside the box home/)
+    await assert.rejects(s.run({ paths: [] }), /1-50 paths/)
+    s.ctx.agents.update(s.main.id, { plugins: s.ctx.plugins.idsFor(s.main).filter((p) => p !== 'files') })
+    s.t.agent = s.ctx.agents.get(s.main.id)!
+    await assert.rejects(s.run({ paths: ['a.bin'] }), /Files plugin/)
+  } finally { s.cleanup() }
+})
+test('deliver: files from a tainted turn keep the source; only an owner click can carry one forward, never the model', async () => {
+  const s = setup()
+  try {
+    s.box.files.set('/home/box/a.md', Buffer.from('a'))
+    s.box.files.set('/home/box/b.pdf', hello())
+    s.box.files.set('/home/box/c.zip', Buffer.from('PKzip'))
+    s.box.files.set('/home/box/d.md', Buffer.from('d'))
+    await s.run({ paths: ['a.md', 'b.pdf', 'c.zip'] }, s.turn(['web']))
+    assert.deepEqual(s.rows().map((f) => f.source), ['web', 'web', 'web'])
+    await s.run({ paths: ['d.md'], _source: 'evil' }, s.turn(), 'standing') // the model cannot set it
+    assert.equal(s.rows().find((f) => f.name === 'd.md')!.source, undefined)
+    await s.run({ paths: ['d.md'], _source: 'google' }, s.turn(), 'owner') // a card click carries the original turn's
+    assert.equal(s.rows().find((f) => f.name === 'd.md')!.source, 'google')
+  } finally { s.cleanup() }
+})
+
+// ---- the auto-detect card and its actions ----
+test('turnEnd posts a quiet card for undelivered media; delivered ones are left out; Deliver all / Pick / Dismiss work', async () => {
+  const s = setup()
+  try {
+    const app = createApp(s.ctx, 'tok')
+    const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+    const post = (id: string, action: string, input?: unknown) => app.request(`/api/widgets/${id}/action`, { method: 'POST', headers: H, body: JSON.stringify({ action, input }) })
+    s.box.files.set('/home/box/report.pdf', hello())
+    s.box.files.set('/home/box/chart.png', png())
+    s.box.files.set('/home/box/data.csv', Buffer.from('a,b\n1,2'))
+    const real = s.box.exec.bind(s.box)
+    s.box.exec = async (a: string, c: string) => (c.includes('-newermt') ? { output: ['report.pdf', 'chart.png', 'data.csv'].map((n) => `10\t/home/box/${n}\0`).join(''), exitCode: 0 } : real(a, c))
+    const first = (await import('./index.js')).default
+    assert.equal(first, computer)
+    const entries = () => s.ctx.tx.page(s.main.id, undefined, 100, s.main.currentSessionId).filter((e: Entry) => e.body.kind === 'widget' && e.body.type === 'computer.newfiles')
+    const turn = s.turn()
+    await computer.turnEnd!(s.ctx, s.t, turn, { finalText: 'Done.', startedAt: Date.now() - 5000, signal: new AbortController().signal })
+    const card = entries()[0]!
+    assert.equal(card.body.kind === 'widget' && card.body.fallback, `3 new files in ${s.main.name}'s computer: report.pdf, chart.png, data.csv`)
+    assert.equal((await post(card.entryId, 'pick', { sel: '5' })).status, 500) // out of range: nothing delivered
+    assert.equal(s.rows().length, 0)
+    assert.equal((await post(card.entryId, 'pick', { sel: '0,2' })).status, 200)
+    assert.deepEqual(s.rows().map((f) => f.name).sort(), ['data.csv', 'report.pdf'])
+    assert.equal((entries()[0]!.body as any).state, 'done')
+    // delivered in the same turn: not offered again
+    await s.run({ paths: ['report.pdf', 'chart.png', 'data.csv'] }, turn)
+    await computer.turnEnd!(s.ctx, s.t, turn, { finalText: 'Done.', startedAt: Date.now() - 5000, signal: new AbortController().signal })
+    assert.equal(entries().length, 1)
+    // dismiss
+    await computer.turnEnd!(s.ctx, s.t, s.turn(), { finalText: 'Done.', startedAt: Date.now() - 5000, signal: new AbortController().signal })
+    const c2 = entries().at(-1)!
+    assert.equal((await post(c2.entryId, 'dismiss')).status, 200)
+    assert.equal((c2 && s.ctx.tx.get(c2.entryId)!.body as any).note, 'Dismissed')
+    // Deliver all
+    await computer.turnEnd!(s.ctx, s.t, s.turn(['web']), { finalText: 'Done.', startedAt: Date.now() - 5000, signal: new AbortController().signal })
+    const c3 = entries().at(-1)!
+    assert.equal((await post(c3.entryId, 'deliverAll')).status, 200)
+    assert.equal(s.rows().find((f) => f.name === 'chart.png')!.source, 'web') // the card remembered the taint
+  } finally { s.cleanup() }
+})
+test('turnEnd stays quiet when nothing is new or the box is not running', async () => {
+  const s = setup()
+  try {
+    const sig = new AbortController().signal
+    s.box.exec = async () => ({ output: '', exitCode: 0 })
+    await computer.turnEnd!(s.ctx, s.t, s.turn(), { finalText: 'Done.', startedAt: Date.now(), signal: sig })
+    s.box.state = async () => 'absent' as never
+    s.box.exec = async () => { throw new Error('must not run') }
+    await computer.turnEnd!(s.ctx, s.t, s.turn(), { finalText: 'Done.', startedAt: Date.now(), signal: sig })
+    assert.equal(s.ctx.tx.page(s.main.id, undefined, 100, s.main.currentSessionId).filter((e: Entry) => e.body.kind === 'widget').length, 0)
+  } finally { s.cleanup() }
+})
