@@ -179,6 +179,10 @@ test('core files carry no canvas, memory or document references', () => {
   }
 })
 
+test('core files other than the loop seam carry no vault references', () => {
+  for (const f of ['http', 'db', 'prompt', 'snapshot', 'plugins/registry', 'approvals']) assert.doesNotMatch(fs.readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8'), /vault|Vault/, f)
+})
+
 const MEM_LINE = memory.guide!
 import docsPlugin from './plugins/docs/index.js'
 const DOC_LINE = docsPlugin.guide!

@@ -84,6 +84,7 @@ export class Agents {
     if (patch.sectionId !== undefined) patch.sectionId === null ? delete next.sectionId : (next.sectionId = patch.sectionId)
     if (patch.hidden !== undefined) patch.hidden ? (next.hidden = true) : delete next.hidden
     if (patch.markedUnread !== undefined) patch.markedUnread ? (next.markedUnread = true) : delete next.markedUnread
+    if (patch.context !== undefined) next.context = patch.context
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)
     if (patch.proactivity !== undefined && a.kind === 'bot') next.proactivity = cleanProactivity(patch.proactivity)
     if (patch.plugins !== undefined && a.kind === 'bot') next.plugins = this.cleanPlugins(patch.plugins)

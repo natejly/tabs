@@ -18,7 +18,7 @@ export const BoathouseMark = ({ size = 30 }: { size?: number }) => (
 
 /** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. */
 export function Avatar({ agent, size = 'sm' }: {
-  agent: { id?: string; name?: string; status?: AgentStatus; isMain?: boolean }
+  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean }
   size?: keyof typeof AVATAR_PX | number
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]

@@ -1,10 +1,10 @@
-import type { Memory, MemoryLine } from '@grokbot/protocol'
+import { DEFAULT_CONTEXT, type Memory, type MemoryLine } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet, type DB } from '../../db.js'
 
 /** OptMem (github.com/VictorTaelin/OptMem): per-Bot (and one shared owner) append-only log + binary merge tree of one-line summaries. */
-export const WAKE_LINES = 96
-export const OWNER_WAKE_LINES = 24
+export const WAKE_LINES = DEFAULT_CONTEXT.ownWakeLines
+export const OWNER_WAKE_LINES = DEFAULT_CONTEXT.sharedWakeLines
 /** Reserved store key of the shared owner scope (`scope: 'owner'`); a Bot's own log is `scope: 'bot'` under its agent id. */
 export const OWNER = 'owner'
 export type Scope = 'bot' | 'owner'
@@ -138,11 +138,11 @@ export class OptMem {
   }
 
   /** The text injected into the system prompt: cover() over log + tree, then the pending compression if `nap`. */
-  wake(agent: string, nap = true): string {
+  wake(agent: string, nap = true, size = agent === OWNER ? DEFAULT_CONTEXT.sharedWakeLines : DEFAULT_CONTEXT.ownWakeLines): string {
     const T = this.len(agent), shared = agent === OWNER
     if (!T) return shared ? '' : 'Your memory is empty. Record the first memory with memory_note.'
     const lines: string[] = []
-    for (const [lo, hi] of cover(T, shared ? OWNER_WAKE_LINES : WAKE_LINES)) {
+    for (const [lo, hi] of cover(T, size)) {
       if (hi - lo === 1) {
         const r = this.rows(agent, lo, hi)[0]!
         if (!r.dead) lines.push(this.line(r))

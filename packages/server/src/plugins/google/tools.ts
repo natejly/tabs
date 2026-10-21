@@ -1,9 +1,10 @@
 import type { Ctx } from '../../ctx.js'
-import { S, str, type ToolDef } from '../../tools/types.js'
+import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { g } from './client.js'
 import { recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
 import { isDateOnly, withZone } from './time.js'
+import { agendaCard, drafts, draftCard, emailCard, eventCard, tasksCard, DRAFT_MAX } from './widgets.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const CAL = 'https://www.googleapis.com/calendar/v3'
@@ -21,6 +22,10 @@ const text = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEX
 const out = (v: unknown): string => JSON.stringify(v)
 const tz = (ctx: Ctx): string => ctx.settings.get().timezone
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [])
+/** Post an owner card. The tool's text result never depends on it. */
+const card = (c: ToolCtx, type: string, w: { data: unknown; fallback: string }): void => {
+  try { c.widget(type, w.data, w.fallback) } catch (e) { console.error(`[google] ${type} card skipped: ${e instanceof Error ? e.message : e}`) }
+}
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length))) as T
 
 // ---- Gmail ----
@@ -50,12 +55,13 @@ const gmailTools: ToolDef[] = [
     summary: (i) => `Search Gmail: ${i.query}`,
     async run(i, c) {
       const list = await g(c.ctx, `${GMAIL}/messages`, { query: { q: str(i.query, 'query'), maxResults: cap(i.max) } })
-      const rows = await Promise.all(((list.messages ?? []) as { id: string }[]).slice(0, LIST_CAP).map(async ({ id }) => {
+      const found = await Promise.all(((list.messages ?? []) as { id: string }[]).slice(0, LIST_CAP).map(async ({ id }) => {
         const m = await g(c.ctx, `${GMAIL}/messages/${enc(id)}`, { query: { format: 'metadata' } })
         const p: Part = m.payload ?? {}
-        return { id, threadId: m.threadId, from: header(p, 'from'), subject: header(p, 'subject'), date: header(p, 'date'), snippet: m.snippet }
+        return { row: { id, threadId: m.threadId, from: header(p, 'from'), subject: header(p, 'subject'), date: header(p, 'date'), snippet: m.snippet }, m }
       }))
-      return out(rows)
+      for (const { row, m } of found.slice(0, 5)) card(c, 'google.email', emailCard(m, row.from, row.subject, tz(c.ctx)))
+      return out(found.map((f) => f.row))
     },
   },
   {
@@ -67,6 +73,7 @@ const gmailTools: ToolDef[] = [
     async run(i, c) {
       const m = await g(c.ctx, `${GMAIL}/messages/${enc(str(i.id, 'id'))}`, { query: { format: 'full' } })
       const p: Part = m.payload ?? {}
+      card(c, 'google.email', emailCard(m, header(p, 'from'), header(p, 'subject'), tz(c.ctx)))
       return out({ id: m.id, threadId: m.threadId, from: header(p, 'from'), to: header(p, 'to'), cc: header(p, 'cc'), subject: header(p, 'subject'), date: header(p, 'date'), labels: m.labelIds, body: text(bodyOf(p)) })
     },
   },
@@ -79,8 +86,12 @@ const gmailTools: ToolDef[] = [
     summary: (i) => `Draft email to ${i.to}`,
     detail: (i) => `To: ${i.to}\nSubject: ${i.subject}\n\n${i.body}`,
     async run(i, c) {
-      const raw = rfc822(recipients(i.to), str(i.subject, 'subject'), str(i.body, 'body'))
-      const d = await g(c.ctx, `${GMAIL}/drafts`, { body: { message: clean({ raw, threadId: opt(i.threadId) }) } })
+      const to = recipients(i.to)
+      const subject = str(i.subject, 'subject')
+      const body = str(i.body, 'body').slice(0, DRAFT_MAX)
+      const d = await g(c.ctx, `${GMAIL}/drafts`, { body: { message: clean({ raw: rfc822(to, subject, body), threadId: opt(i.threadId) }) } })
+      const row = drafts(c.ctx).put({ id: String(d.id), agentId: c.t.agent.id, to, subject, body, ...(opt(i.threadId) ? { threadId: opt(i.threadId) } : {}) })
+      card(c, 'google.draft', draftCard(row))
       return out({ draftId: d.id, saved: true })
     },
   },
@@ -119,7 +130,7 @@ const gmailTools: ToolDef[] = [
 ]
 
 // ---- Calendar ----
-type Ev = { id?: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; location?: string; description?: string; attendees?: { email: string }[]; status?: string; htmlLink?: string }
+type Ev = { id?: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; location?: string; description?: string; attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean }; status?: string; htmlLink?: string }
 const evOut = (e: Ev) => clean({ id: e.id, title: e.summary, start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, location: e.location, attendees: e.attendees?.map((a) => a.email), status: e.status, link: e.htmlLink })
 const when = (ctx: Ctx, s: string) => (isDateOnly(s) ? { date: s.trim() } : { dateTime: withZone(s, tz(ctx)), timeZone: tz(ctx) })
 const cal = (i: Record<string, unknown>) => enc(opt(i.calendarId) ?? 'primary')
@@ -134,7 +145,9 @@ const calendarTools: ToolDef[] = [
     async run(i, c) {
       const z = tz(c.ctx)
       const r = await g(c.ctx, `${CAL}/calendars/${cal(i)}/events`, { query: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), singleEvents: true, orderBy: 'startTime', maxResults: LIST_CAP, timeZone: z } })
-      return out(((r.items ?? []) as Ev[]).slice(0, LIST_CAP).map(evOut))
+      const items = ((r.items ?? []) as Ev[]).slice(0, LIST_CAP)
+      card(c, 'google.agenda', agendaCard(items, str(i.from, 'from').slice(0, 10), z))
+      return out(items.map(evOut))
     },
   },
   {
@@ -152,7 +165,25 @@ const calendarTools: ToolDef[] = [
         query: { sendUpdates: attendees.length ? 'all' : 'none' },
         body: clean({ summary: str(i.title, 'title'), start: when(c.ctx, str(i.start, 'start')), end: when(c.ctx, str(i.end, 'end')), attendees, location: opt(i.location), description: opt(i.description) }),
       })
+      card(c, 'google.event', eventCard(e, 'primary', tz(c.ctx)))
       return out(evOut(e))
+    },
+  },
+  {
+    name: 'calendar_rsvp',
+    description: 'Answer an invitation as the owner: yes, maybe or no. This emails the organizer, so only do it when the owner asked you to.',
+    properties: { id: S('Event id'), response: { type: 'string', enum: ['yes', 'maybe', 'no'], description: 'The owner\'s answer' }, calendarId: S('Calendar id (default primary)') },
+    required: ['id', 'response'],
+    summary: (i) => `RSVP ${i.response} to event ${i.id}`,
+    async run(i, c) {
+      const status = ({ yes: 'accepted', maybe: 'tentative', no: 'declined' } as Record<string, string>)[str(i.response, 'response')]
+      if (!status) throw new Error('"response" must be yes, maybe or no.')
+      const url = `${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`
+      const e: Ev = await g(c.ctx, url)
+      if (!e.attendees?.some((a) => a.self)) throw new Error('The owner is not an invitee of this event.')
+      if (e.organizer?.self) throw new Error('The owner organized this event.')
+      const r: Ev = await g(c.ctx, url, { method: 'PATCH', query: { sendUpdates: 'all' }, body: { attendees: e.attendees.map((a) => (a.self ? { ...a, responseStatus: status } : a)) } })
+      return out(evOut(r))
     },
   },
   {
@@ -221,8 +252,10 @@ const taskTools: ToolDef[] = [
     required: [],
     summary: () => 'List tasks',
     async run(i, c) {
-      const r = await g(c.ctx, `${TASKS}/lists/${tl(i)}/tasks`, { query: { showCompleted: false, maxResults: LIST_CAP } })
-      return out(((r.items ?? []) as Task[]).slice(0, LIST_CAP).map(taskOut))
+      const r = await g(c.ctx, `${TASKS}/lists/${tl(i)}/tasks`, { query: { showCompleted: true, showHidden: true, maxResults: LIST_CAP } })
+      const all = ((r.items ?? []) as Task[]).slice(0, LIST_CAP)
+      card(c, 'google.tasks', tasksCard(all, opt(i.list) ?? '@default'))
+      return out(all.filter((t) => t.status !== 'completed').map(taskOut)) // the model sees open tasks only
     },
   },
   {
@@ -239,12 +272,12 @@ const taskTools: ToolDef[] = [
   {
     name: 'tasks_update',
     description: 'Change a task (only the fields you give).',
-    properties: { id: S('Task id'), title: S('New title'), notes: S('New notes'), due: S('New due date, YYYY-MM-DD'), list: S('Task list id') },
+    properties: { id: S('Task id'), title: S('New title'), notes: S('New notes'), due: S('New due date, YYYY-MM-DD'), status: { type: 'string', enum: ['needsAction', 'completed'], description: 'needsAction re-opens a done task' }, list: S('Task list id') },
     required: ['id'],
     write: true,
     summary: (i) => `Update task ${i.id}`,
     async run(i, c) {
-      return out(taskOut(await g(c.ctx, `${TASKS}/lists/${tl(i)}/tasks/${enc(str(i.id, 'id'))}`, { method: 'PATCH', body: clean({ title: opt(i.title), notes: opt(i.notes), due: dueOf(i.due) }) })))
+      return out(taskOut(await g(c.ctx, `${TASKS}/lists/${tl(i)}/tasks/${enc(str(i.id, 'id'))}`, { method: 'PATCH', body: clean({ title: opt(i.title), notes: opt(i.notes), due: dueOf(i.due), ...(i.status === 'needsAction' ? { status: 'needsAction', completed: null } : i.status === 'completed' ? { status: 'completed' } : {}) }) })))
     },
   },
   {

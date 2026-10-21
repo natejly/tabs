@@ -1,3 +1,4 @@
+import { AddRoutine } from '../components/AddRoutine'
 import { RoutineList } from '../components/Lists'
 import { useApp } from '../context'
 
@@ -10,6 +11,7 @@ export function Routines() {
           <h1 className="page-title">Routines</h1>
         </div>
       </div>
+      <AddRoutine />
       <RoutineList routines={routines} showAgent />
     </div>
   )

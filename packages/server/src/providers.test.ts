@@ -43,13 +43,14 @@ test('changing provider starts a fresh session with a notice; same provider keep
   cleanup()
 })
 
-test('snapshot: non-Anthropic gets everything up front, no strict, no tool search, no cache marks, local web tools', () => {
+test('snapshot: non-Anthropic (tool search off) gets everything up front, no strict, no native tool search, no cache marks, local web tools', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const main = ctx.agents.ensureMain()
   const anth = buildSnapshot(ctx, main, { provider: 'anthropic' })
   assert.ok(anth.params.some((p) => 'strict' in p), 'anthropic keeps strict tools')
   assert.ok(anth.params.some((p) => (p as { name?: string }).name === 'web_fetch' && 'type' in p))
   delete process.env.BRAVE_API_KEY
+  ctx.settings.put({ loop: { toolSearch: 'off' } })
   const fw = buildSnapshot(ctx, main, { provider: 'fireworks' })
   const s = JSON.stringify(fw.params)
   for (const bad of ['"strict"', 'defer_loading', 'tool_search', 'cache_control']) assert.ok(!s.includes(bad), bad)

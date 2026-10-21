@@ -8,7 +8,7 @@ const BASE = 'https://api.fireworks.ai/inference/v1'
 const VISION = /vl|vision|llava|maverick|scout|gemma-3/i
 
 export const fireworksCaps = (model: string): Caps => ({
-  promptCache: false, toolSearch: false, contextEditing: false, serverWebSearch: false, thinkingSummary: false, strictTools: false, images: VISION.test(model),
+  promptCache: false, toolSearch: false, contextEditing: false, serverWebSearch: false, thinkingSummary: false, strictTools: false, images: VISION.test(model), documents: false,
 })
 
 /** OpenAI-compatible Chat Completions request (function tools only; same drop list as OpenAI). */

@@ -44,10 +44,11 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
         <AppIcon icon="sparkle" name={name} size={52} />
         <div className="grow"><h1 className="page-title">{name}</h1><p className="hint">{s?.description}</p></div>
         <div className="page-actions">
-          {confirming ? <><button className="btn danger primary" disabled={busy} onClick={remove}>Confirm remove</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
+          {s?.source.startsWith('pkg:') ? <button className="btn danger" disabled title="Remove the package in Settings">Remove</button> : confirming ? <><button className="btn danger primary" disabled={busy} onClick={remove}>Confirm remove</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
             : <button className="btn danger" disabled={busy} onClick={remove}>Remove</button>}
         </div>
       </div>
+      {s?.source.startsWith('pkg:') && <p className="hint">From the package {s.source.slice(4)}. Remove the package in Settings &gt; Plugins.</p>}
       {confirming && <p className="hint" role="status">Removes the skill and turns it off for every Bot.</p>}
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!s ? <SkeletonList rows={3} /> : (
