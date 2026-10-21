@@ -590,6 +590,10 @@ async function composerStep(wc: BrowserWindow['webContents'], dir: string, setTh
     await shot(`composer-reply-quoted-${theme}`)
     await show('.approval .cmp')
     await shot(`composer-approval-${theme}`)
+    await show('.approval .cr')
+    await shot(`calendar-approval-account-${theme}`) // the calendar event preview names the Google account
+    await show('.wg .cg', 0)
+    await shot(`calendar-card-account-${theme}`)
     await show('.outbox-mail.held')
     await shot(`composer-held-${theme}`)
     await show('.outbox-mail.sent')

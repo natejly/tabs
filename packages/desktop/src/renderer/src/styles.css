@@ -1182,3 +1182,4 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .mt-foot { display: flex; gap: var(--s-2); align-items: center; }
 .mt-dialog { display: flex; flex-direction: column; gap: var(--s-3); }
 .mt-consent .mt-actions { display: flex; gap: var(--s-2); }
+.cmp pre.om-preview { font: inherit; font-size: var(--fs-2); }
