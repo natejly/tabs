@@ -14,6 +14,15 @@ export interface WidgetProps {
 /** `quiet`: a background call (autosave). It does not show busy (which would disable the card while typing); a failure goes to `onError`. */
 export interface ActOpts { quiet?: boolean; onError?(msg: string): void }
 
+/** What a plugin's editable approval preview (see `reviews` in widgets/registry.ts) receives. */
+export interface ReviewProps {
+  data: any
+  /** The owner can still edit (the approval is pending). */
+  pending: boolean
+  /** Fields the owner changed ({} = none). The approval card sends them with Approve. */
+  onEdits(edits: Record<string, unknown>): void
+}
+
 // ---- pure logic (tested without a DOM) ----
 export const CONFIRM_MS = 4000
 export interface Armed { armedAt?: number }

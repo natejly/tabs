@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Initiator, Surface, ToolStatus } from '@grokbot/protocol'
+import type { AuthorizedBy, Initiator, Surface, ToolStatus } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import type { Target, ToolCtx, ToolDef, TurnState } from './tools/types.js'
@@ -17,10 +17,21 @@ export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: s
 export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string =>
   ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: call.input, status: 'running', startedAt: Date.now() }, t.author).entryId
 
+/** What the audit log keeps of a tool input: the input itself, with each `redact`ed field swapped for its length (`textChars`). Never drops anything else. */
+export function auditView(redact: readonly string[] | undefined, input: Record<string, unknown>): Record<string, unknown> {
+  if (!redact?.length) return input
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(input)) {
+    if (redact.includes(k)) out[`${k}Chars`] = typeof v === 'string' ? v.length : 0
+    else out[k] = v
+  }
+  return out
+}
+
 /** Close the card and write the audit row (the one place both the model loop and widget clicks finish a tool call). */
-export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string }): void {
+export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; auditRedact?: ToolDef['auditRedact']; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string }): void {
   ctx.tx.update(entryId, { status: a.status, output: cap(a.output, ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now() })
-  ctx.audit.log('tool_call', agentId, { tool: a.tool, input: a.input, surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
+  ctx.audit.log('tool_call', agentId, { tool: a.tool, input: a.input && typeof a.input === 'object' ? auditView(a.auditRedact, a.input as Record<string, unknown>) : a.input, surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
 }
 
 /** `ToolCtx.widget` for one tool call: declared type, parsed data, 16 KB, 5 per call, nothing on quiet turns. */
@@ -63,7 +74,7 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   const surface = surfaceOf(def, m.outbound.includes(o.tool), policy)
   const entryId = openCall(ctx, t, { toolUseId, name: o.tool, surface, input: o.input })
   const authorizedBy: AuthorizedBy = 'owner'
-  const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, surface, authorizedBy, source, status, output })
+  const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, auditRedact: def.auditRedact, surface, authorizedBy, source, status, output })
   try {
     const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source }
     const out = await def.run(o.input, {
@@ -78,20 +89,6 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   }
 }
 
-/**
- * APPROVE WITH EDITS (generic; reused by any gated tool, e.g. the email composer and the calendar editor).
- *   POST /api/approvals/:id/resolve  { resolution: 'allow-once', editedInput: {...whole new input...} }
- *   Approvals.resolve(id, 'allow-once', proof, editedInput)
- * Only that owner route can carry it; the model never can. The edited input replaces the model's input and is checked like model input:
- * every key must be one of the tool's own `properties`, all `required` ones present, types/enums match, then the tool's optional
- * `validate(input, {ctx, agent, owner: true})` (throws = rejected, 400, approval stays pending). The policy block and halt switch are
- * re-checked, summary/detail are recomputed, and the (already forced) ask is satisfied by this click. The approved call runs with the edited
- * input and `ToolCtx.trusted.edited` = the changed field names; the model's tool_result starts with a note listing them; the audit has
- * 'approval_edited' with both inputs. Tools with a raw `inputSchema` (MCP) or `vault` placeholders cannot be edited.
- */
-export interface EditResult { input: Record<string, unknown>; summary: string; detail: string }
-export type Editor = (edited: unknown) => EditResult
-
 const typeOk = (s: Record<string, unknown>, v: unknown): boolean => {
   if (Array.isArray(s.enum) && !s.enum.includes(v)) return false
   switch (s.type) {
@@ -105,24 +102,24 @@ const typeOk = (s: Record<string, unknown>, v: unknown): boolean => {
   }
 }
 
-/** The editor `Approvals.gate` gets for one call (undefined when the tool cannot be edited). */
-export function editorFor(ctx: Ctx, agent: Agent, def: ToolDef, plugin: string | undefined): Editor | undefined {
-  if (def.inputSchema || def.vault) return undefined
-  return (edited) => {
-    if (!edited || typeof edited !== 'object' || Array.isArray(edited)) throw new HttpError(400, 'editedInput must be an object')
-    const input = edited as Record<string, unknown>
-    for (const [k, v] of Object.entries(input)) {
-      const s = def.properties[k] as Record<string, unknown> | undefined
-      if (!s) throw new HttpError(400, `"${k}" is not an input of ${def.name}`)
-      if (!typeOk(s, v)) throw new HttpError(400, `"${k}" has the wrong type`)
+/**
+ * Re-check an owner-EDITED input like model input (the plugin's `review.edit` only vets its own fields): every changed key is one of the tool's
+ * `properties`, all `required` ones are present, types/enums match; then the tool's own `prepare` runs again so the card shows and `run`
+ * gets what really happens. Throws HttpError(400) (the approval stays pending). Tools with a raw `inputSchema` (MCP) skip the schema part.
+ */
+export function recheckFor(ctx: Ctx, t: Target, turn: TurnState, def: ToolDef, signal: AbortSignal): (input: Record<string, unknown>, proposed: Record<string, unknown>) => Promise<Record<string, unknown>> {
+  return async (input, proposed) => {
+    if (!def.inputSchema) {
+      for (const [k, v] of Object.entries(input)) {
+        if (JSON.stringify(v) === JSON.stringify(proposed[k])) continue // only what the owner changed; the Bot's own input stands as the Bot sent it
+        const s = def.properties[k] as Record<string, unknown> | undefined
+        if (!s) throw new HttpError(400, `"${k}" is not an input of ${def.name}`)
+        if (!typeOk(s, v)) throw new HttpError(400, `"${k}" has the wrong type`)
+      }
+      for (const k of def.required) if (input[k] === undefined) throw new HttpError(400, `"${k}" is required`)
     }
-    for (const k of def.required) if (input[k] === undefined) throw new HttpError(400, `"${k}" is required`)
-    if (ctx.plugins.policy(plugin, def.name) === 'block') throw new HttpError(403, 'Blocked in Apps')
-    if (ctx.settings.get().halted) throw new HttpError(403, 'Everything is halted')
-    const x = { ctx, agent, owner: true as const }
     try {
-      def.validate?.(input, x)
-      return { input, summary: def.summary(input, x), detail: def.detail?.(input, x) ?? JSON.stringify(input, null, 2) }
+      return def.prepare ? await def.prepare(input, { ctx, t, turn, signal }) : input
     } catch (e) {
       throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
     }

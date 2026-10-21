@@ -185,6 +185,29 @@ test('approval card names the sender, even with one account; ambiguous writes fa
   s.cleanup()
 })
 
+test('calendar tools run per account: "all" tags events with their account, writes need an account, the preview and cards name it', async () => {
+  const s = mk()
+  put(s, 'a', 'a@x.com'); put(s, 'b', 'b@x.com')
+  const ev = (id: string) => ({ id, summary: id, start: { dateTime: '2026-10-21T10:00:00-04:00' }, end: { dateTime: '2026-10-21T11:00:00-04:00' } })
+  apiFor = (auth, url) => (url.pathname.endsWith('/calendarList') ? { items: [{ id: 'primary', summary: auth.endsWith('a') ? 'A cal' : 'B cal', primary: true }] }
+    : url.pathname.endsWith('/events') ? { items: [ev(auth.endsWith('a') ? 'e1' : 'e2')] } : {})
+  const rows = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22', account: 'all' }))
+  assert.deepEqual(rows.map((r: any) => [r.id, r.account, r.calendar]), [['e1', 'a@x.com', 'A cal'], ['e2', 'b@x.com', 'B cal']])
+  assert.deepEqual(s.posted.map((p) => p.data.account.email), ['a@x.com', 'b@x.com']) // each agenda card is stamped with its own account
+  const one = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22', account: 'b@x.com' }))
+  assert.deepEqual(one.map((r: any) => r.id), ['e2'])
+  const x = { ctx: s.ctx, agent: s.main }
+  const create = s.tool('calendar_create')
+  const input = { title: 'Lunch', start: '2026-10-21T12:00', end: '2026-10-21T13:00', attendees: ['p@y.com'] }
+  for (const n of ['calendar_create', 'calendar_update', 'calendar_delete', 'calendar_rsvp']) assert.throws(() => s.tool(n).summary({ id: 'e', response: 'yes', ...input }, x), /a@x\.com, b@x\.com/) // several accounts, no default: a write names one
+  assert.match(s.tool('calendar_update').summary({ id: 'e', account: 'a@x.com' }, x), /From: a@x\.com/)
+  const t = s.toolCtx().t
+  const rv = await create.review!(s.ctx, t, { ...input, account: 'b@x.com' })
+  assert.equal((rv!.data as any).account.email, 'b@x.com')
+  assert.equal(await create.review!(s.ctx, t, input), undefined) // no usable account: nothing to preview, the call fails on its own
+  s.cleanup()
+})
+
 test('outbox, drafts and the sender are per account; a gone account fails the card clearly', async () => {
   const s = mk()
   put(s, 'a', 'a@x.com'); put(s, 'b', 'b@x.com', { color: 'green' })

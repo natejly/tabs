@@ -44,3 +44,25 @@ test('recentTurns keeps the last stamped reply of each turn, newest first', () =
   ]
   assert.deepEqual(recentTurns(es).map((t) => t.turn.usd), [3, 2])
 })
+
+test('conversation totals sum the last stamped reply of each owner turn; unpriced is labelled', async () => {
+  const { conversationTotals, costLabel, tokenParts, thinkingView } = await import('../renderer/src/lib/visibility')
+  const t = (inp: number, usd: number, priced = true): TurnStats => ({ ...turn(usd), inputTokens: inp, outputTokens: 10, cacheReadTokens: 5, cacheWriteTokens: 2, priced })
+  const u = (n: number) => e({ kind: 'user_message', text: 'q', initiator: 'user' }, n)
+  const a = (n: number, s: TurnStats) => e({ kind: 'assistant_text', text: 'r', streaming: false, turn: s }, n)
+  // turn 1 has two stamped replies (cumulative): only the last counts
+  const tot = conversationTotals([u(1), a(2, t(100, 0.1)), a(3, t(150, 0.15)), u(4), a(5, t(50, 0, false))])
+  assert.equal(tot.turns, 2)
+  assert.equal(tot.inputTokens, 200)
+  assert.equal(tot.cacheReadTokens, 10); assert.equal(tot.cacheWriteTokens, 4)
+  assert.equal(tot.pricedTurns, 1); assert.equal(tot.unpricedTurns, 1)
+  assert.equal(conversationTotals([]).turns, 0)
+  assert.equal(costLabel(0, 0, 2), 'unpriced')
+  assert.match(costLabel(0.15, 1, 1), /\+ 1 unpriced$/)
+  assert.deepEqual(tokenParts({ inputTokens: 12_000, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 2000 }), ['12k in', '3 out', '2k cache write'])
+  // thinking rows
+  assert.deepEqual(thinkingView('', true), { label: 'Thinking…', preview: '', expandable: false })
+  assert.deepEqual(thinkingView('  \nFirst line\nsecond', false), { label: 'Thinking', preview: 'First line', expandable: true })
+  assert.equal(thinkingView('abc', true).label, 'Thinking…')
+  assert.equal(thinkingView('abc', true).expandable, true)
+})

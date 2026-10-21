@@ -1,11 +1,14 @@
-import { DEFAULT_BUDGET, type AuditEvent, type ContextOverride, type ContextResponse, type Proactivity, type UsageResponse, type WidgetActionResponse } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type Section, type SectionLayout, type SectionsState } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
-import type { DesktopApi } from '@grokbot/protocol'
+import type { DesktopApi, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
 import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
-import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockUpload } from './lib/mock'
+import type { ImsgPermissions } from './lib/imessage'
+import type { Meeting, MeetingSegment, MeetingSetup, UpcomingMeeting, ThemTrack } from '@grokbot/protocol'
+import { MOCK_SETUP } from './lib/meetings/mock'
+import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 
 declare global {
   interface Window { desktop: DesktopApi }
@@ -39,6 +42,36 @@ export type AgentPatch = AgentInput & { proactivity?: Proactivity }
 const PREWARM_MIN_GAP_MS = 60_000
 const lastPrewarm = new Map<string, number>()
 
+/** Authenticated fetch against the server with no JSON handling (audio upload / audio download). */
+export async function rawFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const conn = await getConnection()
+  const headers = new Headers(init.headers)
+  headers.set('authorization', `Bearer ${conn.token}`)
+  return fetch(conn.url + path, { ...init, headers })
+}
+
+async function rawOk(res: Response): Promise<Response> {
+  if (res.ok) return res
+  const text = await res.text()
+  let msg = text || res.statusText
+  try { const j = JSON.parse(text); msg = j.message ?? j.error ?? msg } catch { /* plain text */ }
+  throw new ApiError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
+}
+
+export interface VoiceInfo { dictation: { available: boolean; reason?: 'no_key' }; openaiVoices: string[] }
+export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
+export async function transcribe(blob: Blob, o: { fast?: boolean; language?: string } = {}): Promise<string> {
+  const qs = new URLSearchParams()
+  if (o.fast) qs.set('fast', '1')
+  if (o.language) qs.set('language', o.language)
+  const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob }))
+  return ((await res.json()) as { text: string }).text
+}
+export async function speakBlob(text: string, voice: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice }), signal }))
+  return res.blob()
+}
+
 export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }): Promise<T> {
   const conn = await getConnection()
   const res = await fetch(conn.url + path, {
@@ -66,10 +99,11 @@ const q = (params: Record<string, string | number | undefined>) => {
 }
 
 /** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
-async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void): Promise<T> {
+async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'section'): Promise<T> {
   const conn = await getConnection()
   const body = new FormData()
   body.set('agentId', agentId)
+  if (ownerKind) body.set('ownerKind', ownerKind)
   body.set('file', file)
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest()
@@ -104,17 +138,20 @@ export const api = {
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
+  ctxPanel: (id: string) => req<CtxPanelResponse>('GET', `/api/agents/${id}/ctxpanel`),
+  setChatScope: (id: string, patch: Record<string, unknown>) => req<CtxPanelResponse>('PUT', `/api/agents/${id}/ctxpanel/scope`, patch),
+  exactRequest: (id: string, full = false) => req<ExactRequest>('GET', `/api/agents/${id}/ctxpanel/request${full ? '?full=1' : ''}`),
   previewContext: (id: string, ctx: ContextOverride) => req<ContextResponse>('POST', `/api/agents/${id}/context/preview`, ctx),
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[]) =>
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, queue?: boolean) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}),
+      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(queue ? { queue } : {}),
     }),
   interrupt: (agentId: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId }),
-  resolveApproval: (approvalId: string, resolution: ApprovalResolution) =>
-    req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution }),
+  resolveApproval: (approvalId: string, resolution: ApprovalResolution, edits?: Record<string, unknown>) =>
+    req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
   /** Fire-and-forget; at most once per 60 s per agent; never throws. */
   prewarm: (agentId: string): void => {
     const now = Date.now()
@@ -178,6 +215,13 @@ export const api = {
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
   // apps
   apps: () => req<AppRow[]>('GET', '/api/apps'),
+  imessagePermissions: () => (isMock() ? Promise.resolve(mockImsgPermissions()) : req<ImsgPermissions>('GET', '/api/apps/imessage/permissions')),
+  imessageCheck: () => (isMock() ? Promise.resolve(mockImsgPermissions()) : req<ImsgPermissions>('POST', '/api/apps/imessage/check')),
+  imessageRecipients: () => (isMock() ? Promise.resolve(mockImsgRecipients) : req<ImsgRecipient[]>('GET', '/api/apps/imessage/recipients')),
+  addImessageRecipient: (b: { handle: string; label: string }) => req<ImsgRecipient>('POST', '/api/apps/imessage/recipients', b),
+  updateImessageRecipient: (id: string, b: { withoutAsking: boolean }) => req<ImsgRecipient>('PUT', `/api/apps/imessage/recipients/${encodeURIComponent(id)}`, b),
+  deleteImessageRecipient: (id: string) => req<unknown>('DELETE', `/api/apps/imessage/recipients/${encodeURIComponent(id)}`),
+  imessageContacts: (query: string) => (isMock() ? Promise.resolve({ people: mockImsgPeople }) : req<{ people: ImsgPerson[] }>('GET', `/api/apps/imessage/contacts${q({ q: query })}`)),
   vault: () => req<SecretRow[]>('GET', '/api/vault'),
   vaultTools: () => req<VaultTool[]>('GET', '/api/vault/tools'),
   saveSecret: (b: SecretBody) => req<SecretRow>('POST', '/api/vault', b),
@@ -226,13 +270,21 @@ export const api = {
   // files
   files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
   file: (id: string) => (isMock() && mockFiles[id] ? Promise.resolve(mockFiles[id] as BotFile) : req<BotFile>('GET', `/api/files/${id}`)),
-  uploadFile: (agentId: string, file: File) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file),
+  /** `agentId` is a section id when ownerKind is 'section'. */
+  uploadFile: (agentId: string, file: File, ownerKind?: 'section') => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, undefined, ownerKind),
   uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress)),
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
   bytes,
   grid: (path: string, sheet?: string) => (isMock() ? Promise.resolve(mockGrid(sheet)) : req<Grid>('GET', `${path}${q({ sheet })}`)),
+  // sections
+  sections: () => req<SectionsState>('GET', '/api/sections'),
+  createSection: (input: Partial<Pick<Section, 'name' | 'color' | 'instructions'>> & { memberIds?: string[] }) => req<Section>('POST', '/api/sections', input),
+  updateSection: (id: string, patch: Partial<Pick<Section, 'name' | 'color' | 'collapsed' | 'instructions'>>) => req<Section>('PATCH', `/api/sections/${id}`, patch),
+  /** Ungroup (default) moves the section's files to the main Bot; `deleteFiles` deletes them with the section. */
+  deleteSection: (id: string, deleteFiles = false) => req<{ ok: true; deletedFiles: number; movedFiles: number; movedTo?: { id: string; name: string } }>('DELETE', `/api/sections/${id}${deleteFiles ? '?files=delete' : ''}`),
+  saveLayout: (layout: SectionLayout) => req<SectionsState>('PUT', '/api/sections/layout', layout),
   /** 409 = changed since baseVersion. */
   saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
   fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
@@ -247,6 +299,18 @@ export const api = {
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${agentId}/box`),
   resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${agentId}/box/reset`),
+  // meetings
+  meetingsSetup: (client: string) => (isMock() ? Promise.resolve(MOCK_SETUP) : req<MeetingSetup>('GET', `/api/meetings/setup${q({ client })}`)),
+  meetingsUpcoming: async () => (isMock() ? [] : list<UpcomingMeeting>(await req('GET', '/api/meetings/upcoming'), 'meetings')),
+  meetings: async () => list<Meeting>(await req('GET', '/api/meetings'), 'meetings'),
+  meeting: (id: string) => req<Meeting>('GET', `/api/meetings/${id}`),
+  meetingStart: (b: { agentId?: string; title?: string; calendarEventId?: string; attendees?: string[]; system: ThemTrack | 'mic' }) => req<Meeting>('POST', '/api/meetings', b),
+  meetingNotes: (id: string, text: string) => req<unknown>('PUT', `/api/meetings/${id}/notes`, { text }),
+  meetingChunk: (id: string, track: 'me' | 'them', seq: number, t0: number, blob: Blob) =>
+    req<{ text: string }>('POST', `/api/meetings/${id}/chunks${q({ track, seq, t0: Math.round(t0) })}`, undefined, { type: 'audio/webm', data: blob }),
+  meetingSegments: async (id: string) => list<MeetingSegment>(await req('GET', `/api/meetings/${id}/segments`), 'segments'),
+  meetingEnd: (id: string) => req<unknown>('POST', `/api/meetings/${id}/end`),
+  meetingSummarize: (id: string) => req<unknown>('POST', `/api/meetings/${id}/summarize`),
 }
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))

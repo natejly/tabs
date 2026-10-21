@@ -266,15 +266,21 @@ test('owner edits From while approving gmail_send: any connected account works, 
   const ap = () => m.ctx.tx.page(main.id).find((e) => e.body.kind === 'approval')!.body as any
   assert.match(ap().summary, /From: me@example\.com/)
   const res = (b: object) => post(`/api/approvals/${ap().approvalId}/resolve`, b)
-  const input = ap().input
-  assert.equal((await res({ resolution: 'allow-once', editedInput: { ...input, account: 'ghost@x.com' } })).status, 400)
-  assert.equal((await res({ resolution: 'allow-once', editedInput: { ...input, to: 'nope' } })).status, 400)
-  assert.equal((await res({ resolution: 'allow-once', editedInput: { ...input, cc: 'x', } })).status, 400)
+  const rv = ap().review
+  assert.equal(rv.type, 'google.compose')
+  assert.deepEqual([rv.data.kind, rv.data.from.email, rv.data.to, rv.data.subject], ['send', 'me@example.com', ['a@x.com'], 'S'])
+  assert.deepEqual(rv.data.accounts.map((x: any) => x.email).sort(), ['b@x.com', 'me@example.com']) // From choices: every connected account, not just the Bot's
+  assert.equal((await res({ resolution: 'allow-once', edits: { account: 'ghost@x.com' } })).status, 400)
+  assert.equal((await res({ resolution: 'allow-once', edits: { to: 'nope' } })).status, 400) // an edit that makes an address invalid
+  assert.equal((await res({ resolution: 'allow-once', edits: { cc: 'x' } })).status, 400)
+  assert.equal((await res({ resolution: 'allow-once', edits: { threadId: 't9' } })).status, 400) // not an editable field
+  assert.equal((await res({ resolution: 'allow-once', edits: { body: 'x'.repeat(20_001) } })).status, 400)
   assert.equal(ap().status, 'pending')
-  assert.equal((await res({ resolution: 'allow-once', editedInput: { ...input, account: 'b@x.com', cc: 'c@x.com', body: 'B2' } })).status, 200)
+  assert.equal(outbox(m.ctx).list().length, 0)
+  assert.equal((await res({ resolution: 'allow-once', edits: { account: 'b@x.com', cc: 'c@x.com', body: 'B2' } })).status, 200)
   await m.ctx.loop.idle(main.id)
   const h = outbox(m.ctx).list()[0]!
   assert.deepEqual([h.accountId, h.cc, h.body], ['b', ['c@x.com'], 'B2'])
-  assert.match(ap().summary, /From: b@x\.com/)
+  assert.deepEqual([...ap().edited].sort(), ['account', 'body', 'cc'])
   m.cleanup()
 })
