@@ -3,8 +3,6 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-export const SERVER_URL = 'http://localhost:4000'
-
 /** Data root (never ~/.grokbot). Created 0700. */
 export function dataRoot(): string {
   const root = process.env.GROKBOT_DATA_ROOT || join(homedir(), '.grokbot-clone')

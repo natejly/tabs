@@ -5,8 +5,8 @@ import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'no
 import { hostname } from 'node:os'
 import { scrubEnv } from './env'
 import { daemonBackoffMs } from './logic'
-import { SERVER_URL, dataFile, logsDir, packageDir } from './paths'
-import { mintCredential } from './server'
+import { dataFile, logsDir, packageDir } from './paths'
+import { mintCredential, serverUrl } from './server'
 import { lifecycle } from './state'
 
 function machineId(): string {
@@ -36,7 +36,7 @@ async function spawnOnce(): Promise<ChildProcess> {
     cwd: packageDir('daemon'),
     detached: true,
     stdio: ['ignore', log, log, 'ipc'],
-    env: { ...scrubEnv(process.env), GROKBOT_SERVER_URL: SERVER_URL },
+    env: { ...scrubEnv(process.env), GROKBOT_SERVER_URL: serverUrl() },
   })
   closeSync(log)
   const msg: CredentialIpcMessage = { type: 'grokbot-local-exec-credential', credential, machineId: id }

@@ -1,8 +1,8 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { SERVER_URL } from './paths'
-import { getLocalToolPermission, getShowAvatars, isPermission, setLocalToolPermission, setShowAvatars } from './local-settings'
-import { readToken } from './server'
+import { getLocalToolPermission, getRemoteServer, setRemoteServer, getShowAvatars, isPermission, setLocalToolPermission, setShowAvatars } from './local-settings'
+import { normalizeServerUrl } from './remote'
+import { serverToken, serverUrl, testServer } from './server'
 import { openExternalSafe } from './window'
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
@@ -16,7 +16,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
 
   handle('desktop:getServerConnection', async () => {
     await ready
-    return { url: SERVER_URL, token: readToken() }
+    return { url: serverUrl(), token: serverToken() }
   })
   handle('desktop:getLocalToolPermission', () => getLocalToolPermission())
   handle('desktop:setLocalToolPermission', (p) => {
@@ -28,6 +28,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (typeof v !== 'boolean') throw new Error('Invalid value')
     setShowAvatars(v)
   })
+  handle('desktop:getRemoteServer', () => getRemoteServer())
+  handle('desktop:setRemoteServer', (s) => {
+    if (s === null) return setRemoteServer(null)
+    const n = normalizeServerUrl(String(s?.url))
+    if ('error' in n) throw new Error(n.error)
+    if (typeof s.token !== 'string' || !s.token.trim()) throw new Error('Token is required')
+    setRemoteServer({ url: n.url, token: s.token.trim() })
+  })
+  handle('desktop:testRemoteServer', (s) => testServer(String(s?.url), String(s?.token ?? '').trim()))
   handle('desktop:stopAll', () => stopAll())
   handle('desktop:resume', () => resume())
   handle('desktop:openExternal', (url) => {

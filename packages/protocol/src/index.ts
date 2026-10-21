@@ -386,6 +386,8 @@ export interface LocalSettings {
   halted?: boolean
   /** Display preference (desktop only); absent = on. */
   showAvatars?: boolean
+  /** Desktop only: use this Boathouse server instead of the local one. Holds a secret; settings.json is 0600. */
+  remoteServer?: ServerConnection | null
 }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file'
@@ -402,6 +404,10 @@ export interface DesktopApi {
   setLocalToolPermission(p: PermissionLevel): Promise<void>
   getShowAvatars(): Promise<boolean>
   setShowAvatars(show: boolean): Promise<void>
+  getRemoteServer(): Promise<ServerConnection | null>
+  /** Takes effect after a restart. Rejects on an invalid URL. */
+  setRemoteServer(s: ServerConnection | null): Promise<void>
+  testRemoteServer(s: ServerConnection): Promise<{ ok: boolean; error?: string; warning?: string }>
   openExternal(url: string): Promise<void>
   stopAll?(): Promise<void>
   resume?(): Promise<void>

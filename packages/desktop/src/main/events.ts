@@ -2,8 +2,7 @@
 import type { Agent, Entry } from '@grokbot/protocol'
 import { parseSse, sseBackoffMs } from './logic'
 import { getHalted } from './local-settings'
-import { SERVER_URL } from './paths'
-import { readToken } from './server'
+import { serverToken, serverUrl } from './server'
 import { emitState, lifecycle, state } from './state'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -21,11 +20,11 @@ export function startEvents(onFreshEntry: (e: Entry) => void): void {
     for (let attempt = 0; !lifecycle.isQuitting; ) {
       try {
         const connectedAt = Date.now()
-        const res = await fetch(`${SERVER_URL}/events?token=${encodeURIComponent(readToken())}`)
+        const res = await fetch(`${serverUrl()}/events?token=${encodeURIComponent(serverToken())}`)
         if (!res.ok || !res.body) throw new Error(`events ${res.status}`)
         attempt = 0
         try { // seed bot names for notification titles
-          const r = await fetch(`${SERVER_URL}/api/agents`, { headers: { authorization: `Bearer ${readToken()}` } })
+          const r = await fetch(`${serverUrl()}/api/agents`, { headers: { authorization: `Bearer ${serverToken()}` } })
           for (const a of (await r.json()) as Agent[]) state.agents.set(a.id, { name: a.name, status: a.status })
           emitState()
         } catch { /* names fall back to "Bot" */ }
@@ -62,8 +61,8 @@ export function startHaltedPoll(): void {
   const tick = async () => {
     let halted = getHalted()
     try {
-      const res = await fetch(`${SERVER_URL}/api/settings`, {
-        headers: { authorization: `Bearer ${readToken()}` },
+      const res = await fetch(`${serverUrl()}/api/settings`, {
+        headers: { authorization: `Bearer ${serverToken()}` },
         signal: AbortSignal.timeout(3000),
       })
       if (res.ok) halted = halted || ((await res.json()) as { halted?: boolean }).halted === true
