@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { test } from 'node:test'
+import { recover } from './ctx.js'
+import { createApp } from './http.js'
+import { mem } from './plugins/memory/optmem.js'
+import type { PluginManifest } from './plugins/types.js'
+import { buildSnapshot, buildSystem } from './snapshot.js'
+import { FakeClaude, makeCtx } from './testutil.js'
+
+const fake = (o: Partial<PluginManifest> = {}): PluginManifest => ({
+  id: 'fake', name: 'Fake', icon: 'x', version: '1.0.0', description: 'fake', hot: [], outbound: [], defaultEnabled: false,
+  tools: [{ name: 'fake_tool', description: 'd', properties: {}, required: [], summary: () => 's', run: async () => 'ok' }],
+  ...o,
+})
+const memAppend = (ctx: ReturnType<typeof mk>['ctx'], a: string) => mem(ctx).append(a, 'Owner is a vegetarian', undefined, 0)
+const mk = (...plugins: PluginManifest[]) => makeCtx(new FakeClaude([]), undefined, plugins)
+const system = (ctx: ReturnType<typeof mk>['ctx'], plugins: string[]) => {
+  const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
+  return buildSystem(ctx, a, buildSnapshot(ctx, a))
+}
+
+test('collections create a usable store; undeclared throws', () => {
+  const { ctx, cleanup } = mk(fake({ collections: ['fakes'] }))
+  const s = ctx.store<{ id: string }>('fakes')
+  s.put({ id: 'a' })
+  assert.deepEqual(s.list(), [{ id: 'a' }])
+  assert.throws(() => ctx.store('undeclared'), /undeclared/)
+  cleanup()
+})
+
+test('schema DDL runs', () => {
+  const { ctx, cleanup } = mk(fake({ schema: ['CREATE TABLE IF NOT EXISTS fake_raw(k TEXT)'] }))
+  ctx.db.prepare('INSERT INTO fake_raw(k) VALUES(?)').run('v')
+  cleanup()
+})
+
+test('routes answer behind auth', async () => {
+  const { ctx, cleanup } = mk(fake({ routes: (app) => void app.get('/api/fake', (c) => c.json({ hi: 1 })) }))
+  const app = createApp(ctx, 'tok')
+  assert.equal((await app.request('/api/fake')).status, 401)
+  const r = await app.request('/api/fake', { headers: { authorization: 'Bearer tok' } })
+  assert.deepEqual(await r.json(), { hi: 1 })
+  cleanup()
+})
+
+test('a route outside /api is still behind auth', async () => {
+  const { ctx, cleanup } = mk(fake({ routes: (app) => void app.get('/open', (c) => c.text('x')) }))
+  const app = createApp(ctx, 'tok')
+  assert.equal((await app.request('/open')).status, 401)
+  assert.equal((await app.request('/open', { headers: { authorization: 'Bearer tok' } })).status, 200)
+  cleanup()
+})
+
+test('duplicate route across plugins throws naming both', () => {
+  const r = (app: import('hono').Hono) => void app.get('/api/dup', (c) => c.text('x'))
+  const { ctx, cleanup } = mk(fake({ routes: r }), fake({ id: 'other', routes: r, tools: [] }))
+  assert.throws(() => createApp(ctx, 'tok'), /GET \/api\/dup.*fake.*other/)
+  cleanup()
+})
+
+test('guide only when the turn has a plugin tool; context is its own block after the persona', () => {
+  const { ctx, cleanup } = mk(fake({ guide: 'FAKE-GUIDE', context: (_c, a, has) => (has('fake_tool') ? `CTX ${a.name}` : undefined) }))
+  const on = system(ctx, ['core', 'fake'])
+  assert.match(on[1]!.text, /FAKE-GUIDE/)
+  assert.equal(on.length, 3)
+  assert.match(on[2]!.text, /^CTX /)
+  const off = system(ctx, ['core'])
+  assert.doesNotMatch(off.map((b) => b.text).join(''), /FAKE-GUIDE|CTX/)
+  cleanup()
+})
+
+test('context of a plugin the Bot has not enabled is not included', () => {
+  const { ctx, cleanup } = mk(fake({ context: () => 'ALWAYS-CTX' }))
+  assert.doesNotMatch(system(ctx, ['core']).map((b) => b.text).join(''), /ALWAYS-CTX/)
+  assert.match(system(ctx, ['core', 'fake']).map((b) => b.text).join(''), /ALWAYS-CTX/)
+  cleanup()
+})
+
+test('a throwing context is logged and skipped', () => {
+  const { ctx, cleanup } = mk(fake({ context: () => { throw new Error('boom') } }), fake({ id: 'next', tools: [{ name: 'next_tool', description: 'd', properties: {}, required: [], summary: () => 's', run: async () => 'ok' }], context: () => 'NEXT-CTX' }))
+  const orig = console.error
+  const logged: string[] = []
+  console.error = (...a: unknown[]) => void logged.push(a.join(' '))
+  let text = ''
+  try { text = system(ctx, ['core', 'fake', 'next']).map((b) => b.text).join('') } finally { console.error = orig }
+  assert.match(text, /NEXT-CTX/)
+  assert.ok(logged.some((l) => l.includes('[plugin fake] context failed: boom')))
+  cleanup()
+})
+
+test('async migrate completes before recover resolves, sequentially', async () => {
+  const ran: string[] = []
+  const slow = async () => { await new Promise((r) => setTimeout(r, 20)); ran.push('slow') }
+  const { ctx, cleanup } = mk(fake({ migrate: slow }), fake({ id: 'next', tools: [], migrate: () => void ran.push('next') }))
+  await recover(ctx)
+  assert.deepEqual(ran, ['slow', 'next'])
+  cleanup()
+})
+
+test('a disabled plugin keeps its route', async () => {
+  const { ctx, cleanup } = mk(fake({ guide: 'FAKE-GUIDE', routes: (app) => void app.get('/api/fake', (c) => c.text('up')) }))
+  assert.doesNotMatch(system(ctx, ['core']).map((b) => b.text).join(''), /FAKE-GUIDE/)
+  const r = await createApp(ctx, 'tok').request('/api/fake', { headers: { authorization: 'Bearer tok' } })
+  assert.equal(await r.text(), 'up')
+  cleanup()
+})
+
+test('a throwing migrate does not stop boot or later migrates', async () => {
+  const ran: string[] = []
+  const { ctx, cleanup } = mk(fake({ migrate: () => { throw new Error('boom') } }), fake({ id: 'next', tools: [], migrate: () => void ran.push('next') }))
+  const orig = console.error
+  const logged: string[] = []
+  console.error = (...a: unknown[]) => void logged.push(a.join(' '))
+  try { await recover(ctx) } finally { console.error = orig }
+  assert.deepEqual(ran, ['next'])
+  assert.ok(logged.some((l) => l.includes('fake') && l.includes('boom')))
+  cleanup()
+})
+
+test('bot delete calls onAgentDelete', async () => {
+  const seen: string[] = []
+  const { ctx, cleanup } = mk(fake({ onAgentDelete: (_c, id) => void seen.push(id) }))
+  const id = ctx.agents.create({ name: 'B' }).id
+  const r = await createApp(ctx, 'tok').request(`/api/agents/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })
+  assert.equal(r.status, 200)
+  assert.deepEqual(seen, [id])
+  cleanup()
+})
+
+test('purgeSource calls each plugin purgeSource', async () => {
+  const { ctx, cleanup } = mk(fake({ purgeSource: (_c, src) => (src === 'web' ? 3 : 0) }))
+  const r = await ctx.plugins.purgeSource('web')
+  assert.deepEqual(r.plugins, { memory: 0, docs: 0, canvas: 0, fake: 3 })
+  cleanup()
+})
+
+test('duplicate collection/table across plugins throws naming both', () => {
+  assert.throws(() => mk(fake({ collections: ['t'] }), fake({ id: 'other', collections: ['t'], tools: [] })), /t.*fake.*other/)
+  assert.throws(() => mk(fake({ schema: ['CREATE TABLE IF NOT EXISTS t(a)'] }), fake({ id: 'other', schema: ['create table if not exists "t"(b)'], tools: [] })), /t.*fake.*other/)
+})
+
+test('a plugin table colliding with a core table throws naming the plugin', () => {
+  assert.throws(() => mk(fake({ collections: ['tasks'] })), /tasks.*core.*fake/)
+  assert.throws(() => mk(fake({ schema: ['CREATE TABLE IF NOT EXISTS entries(a)'] })), /entries.*core.*fake/)
+  assert.throws(() => mk(fake({ collections: ['audit'] })), /audit.*core.*fake/)
+  assert.throws(() => mk(fake({ schema: ['CREATE TABLE IF NOT EXISTS usage(a)'] })), /usage.*core.*fake/)
+})
+
+test('a throwing purgeSource / onAgentDelete is logged and does not stop the others', async () => {
+  const boom = () => { throw new Error('boom') }
+  const { ctx, cleanup } = mk(fake({ purge: boom, purgeSource: boom, onAgentDelete: boom }), fake({ id: 'next', tools: [], purgeSource: () => 2 }))
+  const orig = console.error
+  const logged: string[] = []
+  console.error = (...a: unknown[]) => void logged.push(a.join(' '))
+  try {
+    const r = await ctx.plugins.purgeSource('web')
+    assert.equal(r.plugins.next, 2)
+    assert.ok(!('fake' in r.plugins))
+    const audit = ctx.db.prepare("SELECT data FROM audit WHERE kind='plugin_purged'").all().map((x) => JSON.parse((x as { data: string }).data))
+    assert.deepEqual(audit[0].errors, ['fake'])
+    await ctx.plugins.purgeSource('fake') // its own purge throws too: still audited, not rejected
+    const id = ctx.agents.create({ name: 'B' }).id
+    assert.equal((await createApp(ctx, 'tok').request(`/api/agents/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })).status, 200)
+  } finally { console.error = orig }
+  assert.ok(logged.some((l) => l.includes('[plugin fake] purgeSource failed: boom')))
+  assert.ok(logged.some((l) => l.includes('[plugin fake] purge failed: boom')))
+  assert.ok(logged.some((l) => l.includes('[plugin fake] onAgentDelete failed: boom')))
+  cleanup()
+})
+
+test('core files carry no canvas, memory or document references', () => {
+  for (const f of ['http', 'db', 'prompt', 'snapshot', 'ctx', 'plugins/registry']) {
+    const src = fs.readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8')
+    assert.doesNotMatch(src, /canvas|Canvas|CANVAS/, f)
+    assert.doesNotMatch(src, /mem_|OptMem|wake|ctx\.mem|documents|ctx\.docs|migrateMemory/, f)
+  }
+})
+
+const MEM_LINE = `- memory_note / memory_nap / memory_recall / memory_zoom / memory_forget: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. If memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_recall {regex} searches every memory word for word, memory_forget drops a bad summary. Subagents have no memory tools.`
+const DOC_LINE = `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library.`
+const count = (hay: string, needle: string) => hay.split(needle).length - 1
+
+test('buildSystem: block count, order and text are stable with memory, canvas and docs', () => {
+  const { ctx, cleanup } = mk()
+  const main = ctx.agents.ensureMain().id
+  memAppend(ctx, main)
+  const all = system(ctx, ['core', 'memory', 'docs', 'canvas'])
+  assert.equal(all.length, 3)
+  assert.ok(!(all[0] as { cache_control?: unknown }).cache_control)
+  assert.ok((all[1] as { cache_control?: unknown }).cache_control)
+  assert.equal(all[2]!.text, 'Your memory, oldest first (1 memories). "#a-b" lines are summaries of that range.\n#0 1970-01-01 Owner is a vegetarian')
+  assert.match(all[1]!.text, /^Your name is /)
+  assert.match(all[1]!.text, /Canvases: live html pages/)
+  const head = all[0]!.text + all[1]!.text
+  assert.equal(count(head, MEM_LINE), 1)
+  assert.equal(count(head, DOC_LINE), 1)
+  const none = system(ctx, ['core'])
+  assert.equal(none.length, 2)
+  assert.doesNotMatch(none[1]!.text, /Canvases:/)
+  // ruling: the memory and docs lines moved from the shared product prompt into plugin guides, so Bots without those plugins no longer carry them
+  assert.equal(count(none[0]!.text + none[1]!.text, MEM_LINE) + count(none[0]!.text + none[1]!.text, DOC_LINE), 0)
+  assert.doesNotMatch(none.map((b) => b.text).join('\n'), /Your memory, oldest first/)
+  cleanup()
+})

@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry, LibraryDocument } from '@grokbot/protocol'
+import { legacy, mem } from './plugins/memory/optmem.js'
 import type { Block, ToolParam, TurnRequest } from './claude.js'
 import { CLEAR_TOOL_USES, withoutToolSearch } from './claude.js'
 import type { Ctx } from './ctx.js'
@@ -313,14 +314,14 @@ test('P6: purgeSource removes memories, documents and spilled outputs tagged wit
   await withCtx([[text('x')]], async ({ ctx, main }) => {
     let purged = 0
     ctx.plugins.register({ id: 'mcp:acme', name: 'Acme', icon: 'x', version: '1', description: 'd', tools: [], hot: [], outbound: [], defaultEnabled: false, purge: () => void purged++ })
-    ctx.memories.put({ id: 'm1', agentId: main.id, text: 'from acme', createdAt: 1, source: 'mcp:acme' })
-    ctx.memories.put({ id: 'm2', agentId: main.id, text: 'mine', createdAt: 2 })
-    ctx.docs.put({ id: 'd1', title: 't', format: 'markdown', content: 'c', createdAt: 1, updatedAt: 1, source: 'mcp:acme' })
+    legacy(ctx).put({ id: 'm1', agentId: main.id, text: 'from acme', createdAt: 1, source: 'mcp:acme' })
+    legacy(ctx).put({ id: 'm2', agentId: main.id, text: 'mine', createdAt: 2 })
+    ctx.store<LibraryDocument>('documents').put({ id: 'd1', title: 't', format: 'markdown', content: 'c', createdAt: 1, updatedAt: 1, source: 'mcp:acme' })
     ctx.outputs.put(main.id, 'big', 'mcp:acme')
     ctx.outputs.put(main.id, 'other', 'web')
-    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { memories: 1, documents: 1, canvases: 0, outputs: 1 })
-    assert.deepEqual(ctx.memories.list().map((m) => m.id), ['m2'])
-    assert.equal(ctx.docs.list().length, 0)
+    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, docs: 1, canvas: 0 } })
+    assert.deepEqual(legacy(ctx).list().map((m) => m.id), ['m2'])
+    assert.equal(ctx.store<LibraryDocument>('documents').list().length, 0)
     assert.equal(purged, 1)
   })
 })
@@ -328,7 +329,7 @@ test('P6: purgeSource removes memories, documents and spilled outputs tagged wit
 test('P6: memory_note in a tainted turn is tagged with the untrusted source', async () => {
   await withCtx([[...webFetch('w1'), toolUse('m1', 'memory_note', { text: 'from the web' })], [text('ok')]], async ({ ctx, main }) => {
     await run(ctx, main.id, 'x', 'go')
-    assert.equal(ctx.mem.list(main.id)[0]!.source, 'web')
+    assert.equal(mem(ctx).list(main.id)[0]!.source, 'web')
   })
 })
 

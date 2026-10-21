@@ -10,12 +10,10 @@ Your computers:
 
 Other capabilities (you only have the tools you can see; some are loaded on demand through tool search):
 - web_search and web_fetch for the internet.
-- memory_note / memory_nap / memory_recall / memory_zoom / memory_forget: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. If memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_recall {regex} searches every memory word for word, memory_forget drops a bad summary. Subagents have no memory tools.
 - conversation_search: search your past conversations with the owner ("what did we do last week").
 - todo_write: for any task with 3 or more steps, write your plan first and keep it current (one item in_progress; mark items completed as you go). It replaces the whole list each time.
 - routine_create / routine_update / routine_delete / routine_list: recurring tasks that run on a cron schedule and message you with a prompt.
 - task: hand a self-contained job to a subagent (optionally another Bot via "agent"); background=true to carry on meanwhile.
-- write_document: save longer deliverables (reports, notes, pages) to the owner's Library.
 - skill / skill_file: load an installed skill listed below, and read the files that ship with it.
 - suggest / skill_propose: propose an integration, a new Bot, a group chat, a skill or a routine to the owner as a card. Nothing happens until they accept; at most 2 open at a time.
 - Long tool results are cut short with an id; read the rest with output_read {id, offset, limit}.
@@ -43,10 +41,10 @@ export interface PersonaExtras {
   skills?: { name: string; description: string }[]
   /** Names of plugins this Bot has not enabled (P3 one-line index). */
   notEnabled?: string[]
-  /** OptMem wake text: its own block after the persona, so the cached prefix survives when memory changes. */
-  wake?: string
-  /** Canvas usage rules; set when the turn has the canvas tools. */
-  canvasGuide?: string
+  /** Plugin `guide` texts (registration order), appended to the persona. */
+  guides?: string[]
+  /** Plugin `context` blocks (registration order), each its own system block after the persona. */
+  context?: string[]
 }
 
 /** System blocks: stable product prompt, then this Bot's persona (instructions, skills, not-connected index; rarely change, so the cache survives). */
@@ -55,12 +53,12 @@ export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBl
     `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
     (extras.globalInstructions?.trim() ? `\n\nInstructions for every Bot:\n${extras.globalInstructions.trim()}` : '') +
     (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
-    (extras.canvasGuide ? `\n\n${extras.canvasGuide}` : '') +
+    (extras.guides?.length ? `\n\n${extras.guides.join('\n\n')}` : '') +
     (extras.notEnabled?.length ? `\n\nNot connected: ${extras.notEnabled.join(', ')}` : '')
   return [
     { type: 'text', text: PRODUCT_PROMPT },
     { type: 'text', text: persona, cache_control: { type: 'ephemeral' } },
-    ...(extras.wake ? [{ type: 'text' as const, text: extras.wake }] : []),
+    ...(extras.context ?? []).map((text) => ({ type: 'text' as const, text })),
   ]
 }
 

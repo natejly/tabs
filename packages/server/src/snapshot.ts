@@ -1,9 +1,9 @@
 import type { Agent } from '@grokbot/protocol'
-import { CANVAS_GUIDE } from './canvas.js'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { serverToolName } from './plugins/types.js'
 import { systemBlocks } from './prompt.js'
+import { errMsg } from './util.js'
 import type { ToolDef } from './tools/types.js'
 
 /** Plugins that subagent children never get: no recursion, no owner's Mac, no schedules. */
@@ -117,11 +117,14 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
     const s = ctx.skills.verified(n)
     return s ? [{ name: s.name, description: s.description }] : []
   })
-  // OptMem wake: its own block after the persona; only for turns that can read memory (never sub-agents), nap request only if they can answer it.
-  const wake = snap.owner.has('memory_recall') ? ctx.mem.wake(agent.id, snap.owner.has('memory_nap')) : undefined
+  const mods = ctx.plugins.list()
+  const owners = new Set(snap.owner.values())
   return systemBlocks(agent, {
-    wake,
-    canvasGuide: snap.owner.has('canvas_create') ? CANVAS_GUIDE : undefined,
+    guides: mods.flatMap((m) => (m.guide && owners.has(m.id) ? [m.guide] : [])),
+    context: mods.flatMap((m) => {
+      if (!owners.has(m.id)) return []
+      try { return m.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? [] } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`); return [] }
+    }),
     globalInstructions: ctx.settings.get().loop.globalInstructions,
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),

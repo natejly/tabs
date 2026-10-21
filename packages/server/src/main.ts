@@ -10,7 +10,7 @@ const key = apiKey()
 if (!key) console.error(`[server] ERROR: No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY. Checked .env files:\n  ${envPaths().join('\n  ')}`)
 
 const ctx = createCtx({ cfg, claude: createClaude(key) })
-recover(ctx)
+await recover(ctx)
 const token = ensureToken(cfg.dataRoot)
 const server = serve({ fetch: createApp(ctx, token).fetch, port: cfg.port, hostname: '127.0.0.1' }, (i) =>
   console.log(`[server] listening on http://127.0.0.1:${i.port} (data: ${cfg.dataRoot})`),
