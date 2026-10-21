@@ -1,9 +1,8 @@
-import type { Agent, Crew } from '@grokbot/protocol'
+import type { Agent, BotFile, Crew } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
 import { kvGet, kvSet } from '../../db.js'
 import { uid } from '../../util.js'
-import { files } from '../files/tools.js'
 import { crews } from './store.js'
 
 /** Pre-crew shapes, read raw (the protocol types no longer carry them). */
@@ -57,7 +56,9 @@ export function migrateCrews(ctx: Ctx): void {
   }
 
   // Section files keep their id and owner (the crew has the section's id); only the spelling of the owner kind changes.
-  for (const f of files(ctx).list()) if (f.ownerKind === 'section') files(ctx).put({ ...f, ownerKind: 'crew' })
+  // Read from the table, not the file store: files may already live on disk (files' own migration reads either spelling, so the order of the two does not matter).
+  const rows = ctx.store<BotFile>('files')
+  for (const f of rows.list()) if ((f.ownerKind as string | undefined) === 'section') rows.put({ ...f, ownerKind: 'crew' })
 }
 
 /** Bots from before the Bench: last active = their newest message, else when they were made (so nothing starts out fresh by accident). */

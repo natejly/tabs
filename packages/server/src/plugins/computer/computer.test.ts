@@ -15,6 +15,8 @@ import { zipFiles } from '../../uploads/zip.js'
 import { deliverTool, readExpanded, uniqueNames } from './deliver.js'
 import { impliesDeliverable, keep, offer, parseScan, scanScript } from './detect.js'
 import computer from './index.js'
+import { diskFiles } from '../files/disk.js'
+import { filesDir } from '../files/paths.js'
 
 // ---- path validation ----
 test('boxPath: home and /tmp only, relative and ~ resolve, traversal and NUL rejected', () => {
@@ -135,7 +137,7 @@ function setup() {
     deliverTool.run(input, { ctx: m.ctx, t, turn: tu, authorizedBy, signal: new AbortController().signal, widget: (type: string, data: unknown) => (cards.push({ type, data: data as any }), 'e1') } as unknown as ToolCtx)
   /** The turn ran a box tool (only such turns are scanned at the end). */
   const usedBox = (tu: TurnState) => computer.tools.find((x) => x.name === 'box_list_directory')!.run({ path: '/home/box' }, { ctx: m.ctx, t, turn: tu } as unknown as ToolCtx)
-  const rows = () => m.ctx.store<BotFile>('files').list(main.id)
+  const rows = () => diskFiles(m.ctx).list(main.id)
   return { ...m, box, main, t, turn, run, cards, rows, usedBox }
 }
 test('deliver: text becomes a versioned Bot file; pdf and png keep their original with the right kind; zip is an other blob; a Delivered card lists them', async () => {
@@ -159,6 +161,33 @@ test('deliver: text becomes a versioned Bot file; pdf and png keep their origina
     s.box.files.set('/home/box/notes.md', Buffer.from('# hi 2'))
     await s.run({ paths: ['notes.md'] })
     assert.equal(s.rows().find((f) => f.name === 'notes.md')!.version, 2) // same name: a new version
+  } finally { s.cleanup() }
+})
+test('deliver: files already under ~/files are in the Bot\'s folder on disk: adopted where they are, nothing copied out, nothing stored twice', async () => {
+  const s = setup()
+  try {
+    const dir = filesDir(s.ctx.cfg.dataRoot, { id: s.main.id, shared: false })
+    fs.mkdirSync(path.join(dir, 'reports'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'reports', 'q3.md'), '# Q3 from the shell')
+    fs.writeFileSync(path.join(dir, 'reports', 'data.bin'), Buffer.from([0, 1, 2]))
+    fs.writeFileSync(path.join(dir, 'reports', 'doc.pdf'), hello())
+    for (const f of ['q3.md', 'data.bin', 'doc.pdf']) s.box.files.set(`/home/box/files/reports/${f}`, Buffer.from('NOT READ: the host file is the truth'))
+    let copies = 0
+    s.box.copyOut = async () => { copies++; throw new Error('must not copy') }
+    const r = await s.run({ paths: ['files/reports/q3.md', '~/files/reports/data.bin', '/home/box/files/reports/doc.pdf'] }, s.turn(['web']))
+    assert.match(r, /Delivered to the owner: q3\.md \(19 B\), data\.bin.*doc\.pdf/)
+    assert.equal(copies, 0)
+    const by = Object.fromEntries(s.rows().map((f) => [f.path, f]))
+    assert.deepEqual(Object.keys(by).sort(), ['reports/data.bin', 'reports/doc.pdf', 'reports/q3.md'], 'one row per file, at its own path')
+    assert.deepEqual([by['reports/q3.md']!.text, by['reports/q3.md']!.kind, by['reports/q3.md']!.author, by['reports/q3.md']!.source, !!by['reports/q3.md']!.delivered], ['# Q3 from the shell', 'md', 'bot', 'web', true])
+    assert.equal(by['reports/data.bin']!.kind, 'other')
+    assert.equal(by['reports/doc.pdf']!.kind, 'pdf'); assert.ok(by['reports/doc.pdf']!.blobId, 'a PDF also gets its text extracted')
+    assert.equal(fs.readFileSync(path.join(dir, 'reports', 'q3.md'), 'utf8'), '# Q3 from the shell')
+    assert.equal(fs.existsSync(path.join(dir, 'q3.md')), false, 'no second copy at the root')
+    diskFiles(s.ctx).reconcile({ id: s.main.id, shared: false })
+    assert.equal(s.rows().length, 3, 'the folder scan does not add the PDF a second time')
+    // a path that tries to leave the folder is not a ~/files path
+    await assert.rejects(s.run({ paths: ['files/../../etc/passwd'] }), /outside|does not exist|missing/)
   } finally { s.cleanup() }
 })
 test('deliver: a folder needs zip=true past 10 files; zip=true packs one archive', async () => {

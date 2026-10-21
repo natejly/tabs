@@ -5,6 +5,8 @@ import { recover, type Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
+import { caps, diskFiles } from './plugins/files/disk.js'
+caps.files = 50 // these tests exercise the cap; the real one is 500
 
 function withCtx(fn: (x: { ctx: Ctx; a: string }) => Promise<void> | void): Promise<void> | void {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
@@ -16,7 +18,7 @@ const turn = () => ({ quiet: false, tainted: false, sources: new Set<string>(), 
 const call = (ctx: Ctx, a: string, name: string, input: Record<string, unknown>, t = turn()) =>
   ctx.plugins.get('files')!.tools.find((x) => x.name === name)!.run(input, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn: t } as never)
 const mk = async (ctx: Ctx, a: string, text = 'a\nb\nc', name = 'n.md') => /file (\S+) /.exec(await call(ctx, a, 'file_create', { name, text }))![1]!
-const files = (ctx: Ctx) => ctx.store<BotFile>('files')
+const files = (ctx: Ctx) => diskFiles(ctx)
 const sys = (ctx: Ctx, a: string) => { const ag = ctx.agents.get(a)!; return buildSystem(ctx, ag, buildSnapshot(ctx, ag)).map((b) => b.text).join('\n') }
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 
@@ -29,7 +31,7 @@ test('create, list, read (with line range), edit, versions, card', () => withCtx
   assert.equal(await call(ctx, a, 'file_read', { id }), 'version 2\na\nz\nc')
   assert.equal(files(ctx).get(id)!.name, 'm.txt')
   assert.equal(files(ctx).get(id)!.kind, 'txt')
-  assert.equal(ctx.store<BotFileVersion>('file_versions').list(id).length, 2)
+  assert.equal(diskFiles(ctx).versions.list(id).length, 2)
   const cards = ctx.db.prepare("SELECT data FROM entries WHERE kind='artifact'").all().map((r) => JSON.parse((r as { data: string }).data))
   assert.ok(cards.some((c) => c.body.type === 'file' && c.body.id === id && c.body.version === 2))
 }))
@@ -127,7 +129,7 @@ test('routes: upload, list, get, save with optimistic concurrency, versions, res
   assert.equal(((await j(rs)).version), 3)
   assert.equal(files(ctx).get(created.id)!.text, 'hello')
   assert.equal((await app.request(`/api/files/${created.id}`, { method: 'DELETE', headers: H })).status, 200)
-  assert.equal(ctx.store('file_versions').list().length, 0)
+  assert.equal(diskFiles(ctx).versions.list().length, 0)
   assert.equal((await app.request(`/api/files/${created.id}`, { headers: H })).status, 404)
 }))
 
@@ -138,13 +140,13 @@ test('cleanup: onAgentDelete and purgeSource', () => withCtx(async ({ ctx, a }) 
   const r = await ctx.plugins.purgeSource('web')
   assert.equal(r.plugins.files, 1)
   assert.deepEqual(files(ctx).list().map((f) => f.id), [keep])
-  assert.equal(ctx.store('file_versions').list().length, 1)
+  assert.equal(diskFiles(ctx).versions.list().length, 1)
   const b = ctx.agents.create({ name: 'B' }).id
   await call(ctx, b, 'file_create', { name: 'b.md', text: 'b' })
   const app = createApp(ctx, 'tok')
   assert.equal((await app.request(`/api/agents/${b}`, { method: 'DELETE', headers: H })).status, 200)
   assert.deepEqual(files(ctx).list().map((f) => f.id), [keep])
-  assert.equal(ctx.store('file_versions').list().length, 1)
+  assert.equal(diskFiles(ctx).versions.list().length, 1)
 }))
 
 test('migration adds files to existing Bots once', () => withCtx(async ({ ctx, a }) => {

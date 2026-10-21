@@ -78,7 +78,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
         for (const r of ctx.scheduler.list(scope === 'total' ? undefined : agentId)) if (!r.paused) ctx.scheduler.update(r.id, { paused: true })
       },
     }),
-    box: o.box ?? createDockerBox(cfg.boxImage),
+    box: o.box ?? createDockerBox(cfg.boxImage, { mounts: (id) => ctx.plugins.boxMounts(id) }),
     bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
     store: <T extends object>(name: string) => {
       if (!decl.colls.includes(name)) throw new Error(`undeclared collection ${name}`)

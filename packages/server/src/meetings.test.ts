@@ -12,6 +12,7 @@ import { openAiTranscriber, type Transcriber } from './plugins/meetings/transcri
 import { buildSnapshot } from './snapshot.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { ReviewRequest } from './claude.js'
+import { diskFiles } from './plugins/files/disk.js'
 
 class FakeTranscriber implements Transcriber {
   id = 'fake'
@@ -113,7 +114,7 @@ test('summary: guard re-adds a dropped owner line, file source and versions', as
   await s.req(`/${m.id}/end`, 'POST')
   const e = await s.done(m.id)
   assert.equal(e.state, 'ended')
-  const files = s.ctx.store<BotFile>('files')
+  const files = diskFiles(s.ctx)
   const f = files.get(e.fileId!)!
   assert.match(f.name, /^Meeting - Standup - \d{4}-\d\d-\d\d\.md$/)
   assert.equal(f.source, 'plugin:meetings')
@@ -353,7 +354,7 @@ test('meetings: delete purges transcript, notes file and versions; a chunk landi
   await s.chunk(m.id, 'them', 0)
   await s.req(`/${m.id}/end`, 'POST')
   const e = await s.done(m.id)
-  assert.ok(e.fileId && s.ctx.store<BotFile>('files').get(e.fileId))
+  assert.ok(e.fileId && diskFiles(s.ctx).get(e.fileId))
   // a chunk is in flight at the provider when the owner deletes the meeting
   let release!: () => void
   const fresh = setup()
@@ -368,7 +369,7 @@ test('meetings: delete purges transcript, notes file and versions; a chunk landi
   assert.equal((await pending).status, 404)
   assert.equal(segments(fresh.ctx).list().length, 0)
   assert.equal((await s.req(`/${m.id}`, 'DELETE')).status, 200)
-  assert.equal(s.ctx.store<BotFile>('files').get(e.fileId!), undefined)
+  assert.equal(diskFiles(s.ctx).get(e.fileId!), undefined)
   assert.equal(segments(s.ctx).list().length, 0)
   assert.equal(meetings(s.ctx).list().length, 0)
   s.cleanup(); fresh.cleanup()
@@ -382,7 +383,7 @@ test('meetings: deleting during the summary writes nothing back', async () => {
   await s.req(`/${m.id}/end`, 'POST')
   await waitFor(() => !jobOf(m.id))
   assert.equal(meetings(s.ctx).list().length, 0)
-  assert.equal(s.ctx.store<BotFile>('files').list().length, 0)
+  assert.equal(diskFiles(s.ctx).list().length, 0)
   s.cleanup()
 })
 

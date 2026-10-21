@@ -22,7 +22,7 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const ownerKind = crewOk && (b.ownerKind === 'crew' || b.ownerKind === 'section') ? ('crew' as const) : undefined
     if (ownerKind ? !ctx.store('crews').get(agentId) : !ctx.agents.get(agentId)) throw new HttpError(404, ownerKind ? 'No such crew' : 'No such Bot')
     if (!(b.file instanceof File)) throw new HttpError(400, 'No file in the upload')
-    return { agentId, ownerKind, name: b.file.name, bytes: Buffer.from(await b.file.arrayBuffer()) }
+    return { agentId, ownerKind, folder: typeof b.folder === 'string' && b.folder.trim() ? b.folder : undefined, name: b.file.name, bytes: Buffer.from(await b.file.arrayBuffer()) }
   }
   const file = (id: string) => files(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such file') })()
   const att = (id: string) => attachments(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such attachment') })()
@@ -37,8 +37,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   app.use('/api/files/upload', limit)
   app.use('/api/attachments', limit)
   app.post('/api/files/upload', async (c) => {
-    const { agentId, ownerKind, name, bytes } = await form(c, true)
-    return c.json(fileMeta(await serial(async () => { const p = await prepare(ctx, agentId, name, bytes); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind)) })))
+    const { agentId, ownerKind, folder, name, bytes } = await form(c, true)
+    return c.json(fileMeta(await serial(async () => { const p = await prepare(ctx, agentId, name, bytes); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind, folder ? { folder } : {})) })))
   })
   app.get('/api/files/:id/blob', (c) => {
     const f = file(c.req.param('id'))
@@ -88,7 +88,7 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const id = c.req.param('id')
     const bytes = readBlob(ctx.cfg.dataRoot, id)
     if (!bytes) throw new HttpError(404, 'No such file')
-    const row = files(ctx).list().find((f) => f.blobId === id) ?? attachments(ctx).list().find((a) => a.blobId === id)
+    const row = files(ctx).meta().find((f) => f.blobId === id) ?? attachments(ctx).list().find((a) => a.blobId === id)
     const name = cleanName(c.req.query('name') ?? row?.name ?? 'file')
     // Only PDFs and the four image types may render in the frame; html, svg and everything else is a download with no active type.
     const mediaType = row?.mediaType && /^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(row.mediaType) ? row.mediaType : undefined
