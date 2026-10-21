@@ -99,8 +99,12 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
   })
   // OptMem wake: its own block after the persona; only for turns that can read memory (never sub-agents), nap request only if they can answer it.
   const wake = snap.owner.has('memory_recall') ? ctx.mem.wake(agent.id, snap.owner.has('memory_nap')) : undefined
+  const mods = ctx.plugins.list()
+  const owners = new Set(snap.owner.values())
   return systemBlocks(agent, {
     wake,
+    guides: mods.flatMap((m) => (m.guide && owners.has(m.id) ? [m.guide] : [])),
+    context: mods.flatMap((m) => m.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? []),
     canvasGuide: snap.owner.has('canvas_create') ? CANVAS_GUIDE : undefined,
     globalInstructions: ctx.settings.get().loop.globalInstructions,
     skills,

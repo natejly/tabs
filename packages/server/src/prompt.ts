@@ -47,6 +47,10 @@ export interface PersonaExtras {
   wake?: string
   /** Canvas usage rules; set when the turn has the canvas tools. */
   canvasGuide?: string
+  /** Plugin `guide` texts (registration order), appended to the persona. */
+  guides?: string[]
+  /** Plugin `context` blocks (registration order), each its own system block after the persona. */
+  context?: string[]
 }
 
 /** System blocks: stable product prompt, then this Bot's persona (instructions, skills, not-connected index; rarely change, so the cache survives). */
@@ -56,11 +60,13 @@ export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBl
     (extras.globalInstructions?.trim() ? `\n\nInstructions for every Bot:\n${extras.globalInstructions.trim()}` : '') +
     (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
     (extras.canvasGuide ? `\n\n${extras.canvasGuide}` : '') +
+    (extras.guides?.length ? `\n\n${extras.guides.join('\n\n')}` : '') +
     (extras.notEnabled?.length ? `\n\nNot connected: ${extras.notEnabled.join(', ')}` : '')
   return [
     { type: 'text', text: PRODUCT_PROMPT },
     { type: 'text', text: persona, cache_control: { type: 'ephemeral' } },
     ...(extras.wake ? [{ type: 'text' as const, text: extras.wake }] : []),
+    ...(extras.context ?? []).map((text) => ({ type: 'text' as const, text })),
   ]
 }
 

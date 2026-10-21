@@ -112,6 +112,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.memories.delByAgent(id)
     ctx.mem.delByAgent(id)
     for (const cv of ctx.canvases.list(id)) deleteCanvas(ctx, cv.id)
+    for (const p of ctx.plugins.list()) p.onAgentDelete?.(ctx, id)
     ctx.agents.remove(id)
     if (a.kind === 'bot') void ctx.box.reset(id).catch(() => {})
     return c.json({ ok: true })
@@ -294,6 +295,28 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
     return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)
   })
+
+  // Plugin routes: mounted last, and every path they claim gets the owner-auth check (even outside /api).
+  const seen = new Map<string, string>()
+  const sub = new Hono()
+  for (const p of ctx.plugins.list()) {
+    if (!p.routes) continue
+    const mine = new Hono()
+    p.routes(mine, ctx)
+    for (const r of mine.routes) {
+      const key = `${r.method} ${r.path}`
+      if (seen.has(key)) throw new Error(`route ${key} declared by both ${seen.get(key)} and ${p.id}`)
+      seen.set(key, p.id)
+    }
+    sub.route('/', mine)
+  }
+  for (const path of new Set(sub.routes.map((r) => r.path))) {
+    app.use(path, async (c, next) => {
+      if (!authed(c.req.header('authorization')?.replace(/^Bearer /, ''))) return deny(c)
+      await next()
+    })
+  }
+  app.route('/', sub)
 
   return app
 }

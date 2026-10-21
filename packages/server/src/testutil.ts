@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { Box } from './box.js'
 import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, TurnRequest } from './claude.js'
 import { loadConfig } from './config.js'
+import type { PluginManifest } from './plugins/types.js'
 import { createCtx, type Ctx } from './ctx.js'
 
 /** Scripted Claude: stream() pops the next scripted message; review() uses `reviewer`. */
@@ -50,9 +51,9 @@ export class FakeBox implements Box {
   reset = async () => {}
 }
 
-export function makeCtx(claude: ClaudeClient, box: Box = new FakeBox()): { ctx: Ctx; root: string; cleanup(): void } {
+export function makeCtx(claude: ClaudeClient, box: Box = new FakeBox(), plugins?: PluginManifest[]): { ctx: Ctx; root: string; cleanup(): void } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grokbot-test-'))
-  const ctx = createCtx({ claude, box, cfg: loadConfig({}, root) })
+  const ctx = createCtx({ claude, box, cfg: loadConfig({}, root), plugins })
   ctx.agents.ensureMain()
   ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
   return { ctx, root, cleanup: () => (ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }
