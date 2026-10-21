@@ -435,6 +435,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .quiet-card.task-failed .quiet-label { color: var(--bad); }
 .quiet-more { flex-basis: 100%; }
 .quiet-more summary { cursor: pointer; color: var(--text-3); }
+.subagent-result { padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--surface); color: var(--text); min-width: 0; }
+.subagent-head { font-size: var(--fs-1); color: var(--text-3); margin-bottom: var(--s-1); }
+.subagent-head strong { color: var(--text); }
 .quiet-more pre { margin: var(--s-2) 0 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
 
 /* proactive + digest */
