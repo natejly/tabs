@@ -148,7 +148,7 @@ function Context({ agent }: { agent: Agent }) {
       <section className="pane-section">
         <div className="row gap">
           <h3 className="pane-title grow">Instructions</h3>
-          <button className="btn sm" onClick={() => setEditor({ mode: agent.kind === 'room' ? 'room' : 'bot', agent })}>Edit</button>
+          <button className="btn sm" onClick={() => setEditor({ agent })}>Edit</button>
         </div>
         {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
       </section>

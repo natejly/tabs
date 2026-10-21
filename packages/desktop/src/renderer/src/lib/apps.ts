@@ -41,6 +41,7 @@ export function suggestionText(p: SuggestionPayload): string {
     case 'skill': return p.body
     case 'agent': return p.instructions
     case 'routine': return `${p.prompt}\n\nSchedule: ${p.cron}`
+    case 'crew':
     case 'group_chat': return p.memberIds.join(', ')
     case 'integration': return ''
     case 'profile': return p.text

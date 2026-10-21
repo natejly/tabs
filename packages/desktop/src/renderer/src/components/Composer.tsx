@@ -1,11 +1,12 @@
-import type { AttachmentRef, ImageInput, UploadKind } from '@grokbot/protocol'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@grokbot/protocol'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { prepareImage } from '../lib/image'
+import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName, MAX_ATTACHMENTS } from '../lib/uploads'
-import { Banner, Tip } from '../ui'
+import { Avatar, Banner, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
 import { useProviders } from './ModelSelect'
 import { Icon } from './icons'
@@ -13,13 +14,18 @@ import { Icon } from './icons'
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
 interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; ref?: AttachmentRef }
+type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[] }
 const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', csv: 'sheet', image: 'file', text: 'file' }
 
-type Item = { key: string; left: string; right: string; pick(run: boolean): void }
+type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat, onPane }: {
+export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, halted, onNewChat, onPane }: {
   agentId: string
+  /** The crew whose thread this is (@everyone is offered there). */
+  crewId?: string
+  /** `agentId` is a crew id. */
+  isCrew?: boolean
   ctxTick: number
   agentName: string
   busy: boolean
@@ -27,7 +33,8 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, advancedMode, setEditor, openBeside } = useApp()
+  const { agents, crews, advancedMode, setEditor, openBeside } = useApp()
+  const inCrew = crewId ?? (isCrew ? agentId : undefined)
   const viewing = useActivePanelItem(agentId)
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
@@ -43,7 +50,10 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
   const [closed, setClosed] = useState(false)
   const [armed, setArmed] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
-  const last = useRef<{ text: string; images: ImageInput[]; docs: Doc[] } | null>(null)
+  const [chips, setChips] = useState<MentionChip[]>([])
+  const [caret, setCaret] = useState(0)
+  const pendingCaret = useRef<number | null>(null)
+  const last = useRef<Payload | null>(null)
 
   useEffect(() => { area.current?.focus() }, [agentId])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t) }, [toast])
@@ -60,10 +70,28 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
   const allModels = (providers ?? []).filter((p) => p.connected).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` })))
   const modelArg = advancedMode ? /^\/model\s+(\S*)$/i.exec(text) : null
   const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
-  const items: Item[] = modelArg
+  const slashItems: Item[] = modelArg
     ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
     : matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run) => pickCommand(c, run) }))
-  const popup = (typing || !!modelArg) && !closed && items.length > 0
+  // "@": pick a Bot / crew / @everyone from the known set; the chip is stored with the message.
+  const mq = typing || modelArg ? null : mentionQuery(text, caret)
+  useEffect(() => setIdx(0), [mq?.query])
+  const mentionItems: Item[] = !mq ? [] : mentionOptions(agents, crews.crews, mq.query, { self: inCrew ? undefined : agentId, crewId: inCrew, memberIds: inCrew ? crews.crews.find((c) => c.id === inCrew)?.memberIds : undefined }).map((o) => ({
+    key: `${o.kind}-${o.id}`, left: o.kind === 'everyone' ? '@everyone' : o.name,
+    right: o.kind === 'everyone' ? 'everyone in this crew' : o.kind === 'crew' ? 'Crew' : '',
+    lead: o.kind === 'bot' ? <Avatar agent={agents.find((a) => a.id === o.id) ?? { id: o.id, name: o.name }} size="sm" /> : <Icon name={o.kind === 'crew' ? 'folder' : 'usersGroup'} size={16} />,
+    pick: () => pickMention(o),
+  }))
+  const items = mq ? mentionItems : slashItems
+  const popup = mq ? mentionItems.length > 0 && !closed : (typing || !!modelArg) && !closed && items.length > 0
+  const pickMention = (o: MentionOption) => {
+    const r = applyMention(text, caret, o)
+    setText(r.text)
+    setChips((cur) => [...cur.filter((c) => c.id !== r.chip.id), r.chip])
+    pendingCaret.current = r.caret
+    setCaret(r.caret)
+    area.current?.focus()
+  }
   const listId = 'slash-list'
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')
@@ -77,6 +105,10 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
       })
     } catch (e) { setError(errText(e)); setText(text) }
   }
+  useLayoutEffect(() => {
+    const c = pendingCaret.current
+    if (c != null) { area.current?.setSelectionRange(c, c); pendingCaret.current = null }
+  }, [text])
   useLayoutEffect(() => {
     const el = area.current
     if (!el || NATIVE_AUTOSIZE) return
@@ -121,12 +153,12 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     else dropped.current.add(d.key)
   }
 
-  const submit = async (payload: { text: string; images: ImageInput[]; docs: Doc[] }) => {
+  const submit = async (payload: Payload) => {
     setSending(true)
     setError(null)
     last.current = payload
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined)
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions)
       last.current = null
     } catch (e) {
       setError(errText(e))
@@ -134,6 +166,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
       setText((cur) => cur || payload.text)
       setImages((cur) => (cur.length ? cur : payload.images))
       setDocs((cur) => (cur.length ? cur : payload.docs))
+      setChips((cur) => (cur.length ? cur : payload.mentions))
     } finally { setSending(false) }
   }
 
@@ -144,8 +177,9 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading) return
-    const payload = { text: t, images, docs: ready }
+    const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips) }
     setText('')
+    setChips([])
     setImages([])
     setDocs([])
     setAttachErr(null)
@@ -179,14 +213,16 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
       )}
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
       {popup && (
-        <ul id={listId} className="slash-pop" role="listbox" aria-label="Commands">
+        <ul id={listId} className="slash-pop" role="listbox" aria-label={mq ? 'Mention a Bot or crew' : 'Commands'}>
           {items.map((it, i) => (
             <li key={it.key} id={`slash-${i}`} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
               onMouseMove={() => setIdx(i)} onMouseDown={(e) => { e.preventDefault(); it.pick(true) }}>
-              <span className="mono">{it.left}</span>
+              {it.lead && <span className="pop-lead">{it.lead}</span>}
+              <span className={it.lead ? 'truncate' : 'mono'}>{it.left}</span>
               <span className="hint truncate">{it.right}</span>
             </li>
           ))}
+          {mq && !inCrew && <li role="presentation" className="pop-foot hint">Invites a Bot to reply here once</li>}
         </ul>
       )}
       {unknown && <div className="hint slash-hint" role="status">Unknown command — press Enter again to send as a message</div>}
@@ -229,8 +265,9 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <textarea
             ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
-            placeholder={halted ? 'Stopped' : `Message ${agentName}…`}
-            onChange={(e) => { setText(e.target.value); if (e.target.value) api.prewarm(agentId) }}
+            placeholder={halted ? 'Stopped' : isCrew ? `Message the crew… type @ to tag a Bot` : `Message ${agentName}…`}
+            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) api.prewarm(agentId) }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onFocus={() => api.prewarm(agentId)}
             onPaste={(e) => {
               const files = [...e.clipboardData.files]

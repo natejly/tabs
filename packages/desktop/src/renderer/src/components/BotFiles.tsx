@@ -11,10 +11,10 @@ const BINARY = new Set(['pdf', 'docx', 'xlsx', 'image'])
 type FileRow = Omit<BotFile, 'text'> & { size: number }
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
 
-/** The Bot's (or, with `section`, the section's shared) always-available files: list, upload (button or drop), open beside chat. Needs the Files plugin. */
+/** The Bot's (or, with `section`, the crew's shared) always-available files: list, upload (button or drop), open beside chat. Needs the Files plugin. */
 export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: Crew; onOpen?(): void }) {
   const owner = (section ?? agent)!
-  const ownerKind = section ? ('section' as const) : undefined
+  const ownerKind = section ? ('crew' as const) : undefined
   const forWhom = section ? `every Bot in ${section.name}` : owner.name
   const { openBeside, subscribeCanvas } = useApp()
   const [files, setFiles] = useState<FileRow[] | null>(null)

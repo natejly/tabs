@@ -13,7 +13,7 @@ import { Icon, type IconName } from '../components/icons'
 import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import { Activity } from './Activity'
 import { Sec, type Save } from './common'
-import { BotBoxes, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
+import { BotBoxes, CrewPage, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
@@ -37,6 +37,7 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'server', label: 'Server', icon: 'globe' },
   { id: 'approvals', label: 'Approvals & review', icon: 'check' },
   { id: 'limits', label: 'Limits', icon: 'ban' },
+  { id: 'crew', label: 'Crew', icon: 'folder' },
   { id: 'computers', label: 'Computers', icon: 'terminal' },
 ]
 
@@ -121,6 +122,7 @@ export function Settings() {
           {cur === 'server' && <Sec title="Server"><ServerSection /><KillSwitch /></Sec>}
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
           {cur === 'limits' && <LimitsPage save={save} />}
+          {cur === 'crew' && <CrewPage save={save} />}
           {cur === 'computers' && <Sec title="Computers"><LocalExecution /><Computers /><span className="item-title">Bot computers</span><BotBoxes /></Sec>}
         </div>
       </div>

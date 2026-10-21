@@ -2,22 +2,26 @@ import { MAX_CREW_INSTRUCTIONS, CREW_COLORS, type CrewColor } from '@grokbot/pro
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { Avatar, Field, Modal } from '../ui'
+import { Avatar, Combobox, Field, Modal } from '../ui'
 import { BotFiles } from './BotFiles'
 
 export const COLOR_LABEL: Record<CrewColor, string> = { blue: 'Blue', green: 'Green', amber: 'Amber', red: 'Red', violet: 'Violet', gray: 'Gray' }
 
 /** Crew settings: name, color, shared instructions, shared files, members. */
 export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
-  const { crews, agents, refreshAgents } = useApp()
-  const section = crews.crews.find((s) => s.id === id)
-  const [name, setName] = useState(section?.name ?? '')
-  const [color, setColor] = useState<CrewColor>(section?.color ?? 'blue')
-  const [text, setText] = useState(section?.instructions ?? '')
+  const { crews, setCrews, agents, refreshAgents } = useApp()
+  const crew = crews.crews.find((s) => s.id === id)
+  const [name, setName] = useState(crew?.name ?? '')
+  const [color, setColor] = useState<CrewColor>(crew?.color ?? 'blue')
+  const [text, setText] = useState(crew?.instructions ?? '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  if (!section) return null
-  const members = agents.filter((a) => a.homeCrewId === id)
+  if (!crew) return null
+  const members = crew.memberIds.map((m) => agents.find((a) => a.id === m)).filter((a) => !!a)
+  const others = agents.filter((a) => !crew.memberIds.includes(a.id))
+  // Combobox picks strings: label each Bot by name, adding a short id when two share a name.
+  const label = (a: { id: string; name: string }) => (agents.filter((x) => x.name === a.name).length > 1 ? `${a.name} · ${a.id.slice(0, 4)}` : a.name)
+  const byLabel = new Map(others.map((a) => [label(a), a.id]))
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
@@ -25,17 +29,19 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
     setErr(null)
     try { await api.updateCrew(id, { name: name.trim(), color, instructions: text }); onClose() } catch (e2) { setErr(errText(e2)); setBusy(false) }
   }
-  const remove = (agentId: string) => api.updateAgent(agentId, { homeCrewId: null }).then(refreshAgents).catch((e2) => setErr(errText(e2)))
+  const setMembers = (memberIds: string[]) => api.updateCrew(id, { memberIds })
+    .then(() => Promise.all([api.crews().then(setCrews), refreshAgents()]))
+    .catch((e2) => setErr(errText(e2)))
 
   return (
     <Modal title="Crew settings" size="lg" onClose={onClose} footer={
       <>
         <span className="spacer" />
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="submit" form="section-settings" className="btn primary" disabled={busy || !name.trim()} aria-busy={busy}>Save</button>
+        <button type="submit" form="crew-settings" className="btn primary" disabled={busy || !name.trim()} aria-busy={busy}>Save</button>
       </>
     }>
-      <form id="section-settings" className="stack gap-4" onSubmit={save}>
+      <form id="crew-settings" className="stack gap-4" onSubmit={save}>
         <div className="row gap-3">
           <div className="grow"><Field label="Name">{(fid) => <input id={fid} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field></div>
           <Field label="Color">{(fid) => (
@@ -46,27 +52,32 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
         </div>
         <Field label="Instructions">{(fid) => (
           <>
-            <textarea id={fid} rows={6} maxLength={MAX_CREW_INSTRUCTIONS} value={text} placeholder="A brief every Bot and group chat in this section reads before it replies."
+            <textarea id={fid} rows={6} maxLength={MAX_CREW_INSTRUCTIONS} value={text} placeholder="A brief every Bot in this crew reads before it replies."
               onChange={(e) => setText(e.target.value)} />
-            <span className="hint tnum section-count" aria-live="polite">{text.length.toLocaleString()} / {MAX_CREW_INSTRUCTIONS.toLocaleString()}</span>
+            <span className="hint tnum crew-count" aria-live="polite">{text.length.toLocaleString()} / {MAX_CREW_INSTRUCTIONS.toLocaleString()}</span>
           </>
         )}</Field>
         <fieldset>
           <legend>Files</legend>
-          <BotFiles section={section} onOpen={onClose} />
+          <BotFiles section={crew} onOpen={onClose} />
         </fieldset>
         <fieldset>
           <legend>Members</legend>
-          {members.length === 0 ? <span className="hint">Nothing in this section yet. Drag a Bot onto it or use Move to.</span> : (
+          {members.length === 0 ? <span className="hint">No Bots in this crew yet. Add one below.</span> : (
             <ul className="list compact">
               {members.map((a) => (
                 <li key={a.id} className="row gap">
                   <Avatar agent={a} size="sm" /><span className="truncate grow">{a.name}</span>
-                  {a.kind === 'room' && <span className="badge">Group</span>}
-                  <button type="button" className="btn sm ghost" aria-label={`Remove ${a.name} from ${section.name}`} onClick={() => void remove(a.id)}>Remove</button>
+                  <button type="button" className="btn sm ghost" aria-label={`Remove ${a.name} from ${crew.name}`} onClick={() => void setMembers(crew.memberIds.filter((m) => m !== a.id))}>Remove</button>
                 </li>
               ))}
             </ul>
+          )}
+          {others.length > 0 && (
+            <Field label="Add Bot">{(fid) => (
+              <Combobox id={fid} label="Add Bot" value="" options={[...byLabel.keys()]}
+                onChange={(l) => { const bid = byLabel.get(l); if (bid) void setMembers([...crew.memberIds, bid]) }} />
+            )}</Field>
           )}
         </fieldset>
         {err && <div className="error-text" role="alert">{err}</div>}

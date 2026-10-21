@@ -1,4 +1,4 @@
-import type { Agent, BoxResponse, BoxState, Effort, ProviderInfo, UsageResponse } from '@grokbot/protocol'
+import type { Agent, BoxResponse, ConciergeMode, BoxState, Effort, ProviderInfo, UsageResponse } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { ModelSelect, useProviders } from '../components/ModelSelect'
@@ -168,6 +168,44 @@ export function LimitsPage({ save }: { save: Save }) {
       {num('Max steps per turn', 'Model rounds (each may call tools) before a turn stops.', l.maxRounds, 1, 200, true, (n) => save({ loop: { ...l, maxRounds: n } }))}
       {num('Max steps per subagent', 'Rounds a subagent may run.', l.subagentMaxRounds, 1, 100, true, (n) => save({ loop: { ...l, subagentMaxRounds: n } }))}
       {num('Parallel subagents', 'How many subagents one turn may run at once.', l.subagentMaxConcurrent, 1, 10, true, (n) => save({ loop: { ...l, subagentMaxConcurrent: n } }))}
+    </Sec>
+  )
+}
+
+const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
+  { id: 'off', label: 'Off', hint: 'The main Bot answers everything itself.' },
+  { id: 'suggest', label: 'Suggest only', hint: 'The main Bot proposes a Bot or crew for your request and asks you to confirm.' },
+  { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
+]
+
+/** Tweaker › Crew: the cost cap for a crew thread and how the main Bot routes. */
+export function CrewPage({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const c = settings.crew
+  return (
+    <Sec title="Crew">
+      <Field label="Cost cap per owner message">
+        {(id) => (
+          <>
+            <NumberInput id={id} value={c.costCapUsd} min={0.01} max={1000} int={false} unit="$" onCommit={(n) => save({ crew: { ...c, costCapUsd: n } })} />
+            <span className="hint">A crew thread stops and says it is paused once the Bots in it have spent this much on one of your messages.</span>
+          </>
+        )}
+      </Field>
+      <Field label="Concierge routing">
+        {(id) => (
+          <>
+            <select id={id} value={c.concierge} onChange={(e) => void save({ crew: { ...c, concierge: e.target.value as ConciergeMode } })}>
+              {CONCIERGE.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+            <ul className="hint plain">{CONCIERGE.map((m) => <li key={m.id}><strong>{m.label}.</strong> {m.hint}</li>)}</ul>
+          </>
+        )}
+      </Field>
+      <div className="stack gap">
+        <span className="item-title">Brakes</span>
+        <span className="hint">These are fixed, so a crew can never run away: at most 8 Bot messages per message from you, 3 per Bot, and 5 minutes of crew chatter. They apply whether or not Tweaker mode is on; Tweaker mode only shows this page.</span>
+      </div>
     </Sec>
   )
 }
