@@ -2,7 +2,7 @@ import { DEFAULT_PROACTIVITY, type Proactivity, type ResolvedContext } from '@gr
 import type { CapabilitySlot } from '@grokbot/protocol'
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
-import { defaultLabel, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
+import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Avatar, Field, Modal, Switch } from '../ui'
@@ -21,6 +21,8 @@ function BotEngines({ agentId, current, onSaved }: { agentId: string; current: R
   const load = () => { if (!slots) api.capabilities().then(setSlots).catch((e) => setErr(errText(e))) }
   const set = async (s: CapabilitySlot, v: string) => {
     setErr(null)
+    const warn = confirmText(s.id, labelOf(s, mine[s.id] ?? s.global) ?? '', labelOf(s, v || s.global) ?? '')
+    if (warn && !window.confirm(warn)) return
     try { await api.setCapability(s.id, v || null, agentId); setMine((m) => { const n = { ...m }; if (v) n[s.id] = v; else delete n[s.id]; return n }); await onSaved() } catch (e) { setErr(errText(e)) }
   }
   return (
@@ -29,7 +31,7 @@ function BotEngines({ agentId, current, onSaved }: { agentId: string; current: R
       <div className="stack gap">
         {!slots && !err && <span className="hint">Loading…</span>}
         {err && <span className="hint" role="alert">{err}</span>}
-        {slots && visibleSlots(slots).map((s) => (
+        {slots && visibleSlots(slots).filter((s) => !s.appWide).map((s) => (
           <Field key={s.id} label={s.label}>{(id) => (
             <select id={id} value={mine[s.id] ?? ''} onChange={(e) => set(s, e.target.value)}>
               <option value="">{defaultLabel(s)}</option>

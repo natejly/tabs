@@ -19,7 +19,7 @@ export const optionLabel = (p: Provider): string => (p.available || !p.platforms
 /** Not choosable now; a disabled current selection still renders selected. */
 export const optionDisabled = (p: Provider): boolean => !p.available || p.state === 'error' || p.state === 'needs_connection'
 
-const labelOf = (s: CapabilitySlot, id: string | undefined): string | undefined => (id ? (s.providers.find((p) => p.id === id)?.label ?? id) : undefined)
+export const labelOf = (s: CapabilitySlot, id: string | undefined): string | undefined => (id ? (s.providers.find((p) => p.id === id)?.label ?? id) : undefined)
 
 export const autoLabel = (s: CapabilitySlot): string => `Auto (${labelOf(s, s.resolved) ?? s.reason ?? 'none'})`
 

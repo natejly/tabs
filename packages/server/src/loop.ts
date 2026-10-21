@@ -376,11 +376,12 @@ export class Loop {
     this.warmed.set(agentId, now)
     const settings = ctx.settings.get()
     try {
+      const snap = this.snapshotFor(agent, agent.currentSessionId) // once: tools and system must come from the same snapshot, buildSystem awaits
       await ctx.claude.prewarm({
         model: ctx.settings.modelFor(agent),
-        system: await buildSystem(ctx, agent, this.snapshotFor(agent, agent.currentSessionId)),
+        system: await buildSystem(ctx, agent, snap),
         messages: [{ role: 'user', content: 'warmup' }],
-        tools: this.snapshotFor(agent, agent.currentSessionId).params,
+        tools: snap.params,
         effort: settings.effort,
         thinkingDisplay: settings.loop.thinkingDisplay,
         agentId,

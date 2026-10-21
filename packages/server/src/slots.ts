@@ -8,10 +8,11 @@ import type { PluginManifest, PluginStatus } from './plugins/types.js'
 import { errMsg, HttpError } from './util.js'
 
 export type { Platform, Side, SlotId }
-export const SLOTS: Record<SlotId, { label: string; side: Side }> = {
+/** `appWide`: one choice for the whole app (no per-Bot override). */
+export const SLOTS: Record<SlotId, { label: string; side: Side; appWide?: true }> = {
   sandbox: { label: "Bot's computer", side: 'server' }, browser: { label: 'Browser', side: 'server' }, memory: { label: 'Memory', side: 'server' },
   search: { label: 'Web search', side: 'server' }, transcriber: { label: 'Transcription', side: 'server' }, notify: { label: 'Phone notifications', side: 'server' },
-  'credential-store': { label: 'Secret storage', side: 'server' },
+  'credential-store': { label: 'Secret storage', side: 'server', appWide: true },
   'local-exec': { label: "Owner's computer", side: 'agent' }, 'secure-approval': { label: 'Approval confirmation', side: 'client' }, 'audio-capture': { label: 'Meeting audio', side: 'client' },
 }
 
@@ -150,6 +151,8 @@ export class SlotError extends Error {
 
 const ID_RE = /^[a-z0-9-]{1,40}$/
 const NOT_HERE = 'Not available on this platform'
+/** What to do about it. An agent slot needs the desktop app paired on that kind of computer. */
+const notHere = (slot: SlotId): string => (SLOTS[slot].side === 'agent' ? `${NOT_HERE}: no computer of that kind is paired. Open the Boathouse desktop app on it` : NOT_HERE)
 
 /** Startup check for one plugin's provisions against the others'. Throws naming both plugins. */
 export function checkProvisions(m: PluginManifest, others: Iterable<PluginManifest>): void {
@@ -175,11 +178,15 @@ export class Slots {
     return this.ctx.plugins.list().flatMap((m) => (m.provides ?? []).filter((p) => p.slot === slot).map((p) => ({ pluginId: m.id, p })))
   }
 
-  /** Can this provision run here? server: always. agent: an online daemon of a listed platform. client: the request's client is listed. */
+  /**
+   * Can this provision run here? server: always. agent: a daemon of a listed platform is paired (online or not, so a daemon
+   * that drops for a minute does not make the Bot's tools, and its cached prefix, flap; a call to an offline one fails with the bridge's own message).
+   * client: the request's client is listed.
+   */
   available(slot: SlotId, p: Provision, w: Where): boolean {
     const side = SLOTS[slot].side
     if (side === 'server') return true
-    if (side === 'agent') return this.ctx.bridge.listMachines().some((m) => m.online && (!p.platforms || p.platforms.includes(m.platform)))
+    if (side === 'agent') return this.ctx.bridge.listMachines().some((m) => (!p.platforms || p.platforms.includes(m.platform)))
     return !!w.client && (!p.platforms || p.platforms.includes(w.client))
   }
 
@@ -198,7 +205,7 @@ export class Slots {
     }
     const av = all.filter((x) => this.available(slot, x.p, w))
     const top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av
-    if (!top.length) return { reason: NOT_HERE }
+    if (!top.length) return { reason: notHere(slot) }
     if (top.length > 1) return { reason: 'Choose one in Settings › Plugins' }
     return { id: top[0]!.p.id, pluginId: top[0]!.pluginId, p: top[0]!.p }
   }
@@ -207,7 +214,7 @@ export class Slots {
   status(slot: SlotId, w: Where = {}): PluginStatus & { provider?: string } {
     const r = this.resolve(slot, w)
     if (!('p' in r)) return this.chosen(slot, w.agent) === 'auto' ? { state: 'needs_connection', hint: r.reason } : { state: 'error', error: r.reason, provider: this.chosen(slot, w.agent) }
-    if (!this.available(slot, r.p, w)) return { state: 'needs_connection', hint: NOT_HERE }
+    if (!this.available(slot, r.p, w)) return { state: 'needs_connection', hint: notHere(slot) }
     return { ...provisionStatus(this.ctx, r.pluginId, r.p), provider: r.id }
   }
 
@@ -245,8 +252,8 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
     const r = ctx.slots.resolve(id, w)
     const resolved = 'p' in r && ctx.slots.available(id, r.p, w) ? r.id : undefined
     return {
-      id, label: SLOTS[id].label, side: SLOTS[id].side, default: ctx.slots.defaults[id], global: ctx.slots.chosen(id),
-      ...(resolved ? { resolved } : { reason: 'p' in r ? NOT_HERE : r.reason }),
+      id, label: SLOTS[id].label, side: SLOTS[id].side, ...(SLOTS[id].appWide ? { appWide: true } : {}), default: ctx.slots.defaults[id], global: ctx.slots.chosen(id),
+      ...(resolved ? { resolved } : { reason: 'p' in r ? notHere(id) : r.reason }),
       overrides: Object.fromEntries(ctx.agents.list().flatMap((a) => (a.capabilities?.[id] ? [[a.id, a.capabilities[id]!]] : []))),
       providers: ctx.slots.providers(id).map(({ pluginId, p }) => {
         const st = provisionStatus(ctx, pluginId, p)
@@ -266,6 +273,7 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
     const slot = slotOf(c)
     const { provider, agentId } = putBody.parse(await c.req.json())
     const agent = agentId ? ctx.agents.get(agentId) ?? (() => { throw new HttpError(404, 'No such agent') })() : undefined
+    if (agent && SLOTS[slot].appWide) throw new HttpError(400, `${SLOTS[slot].label} is one choice for the whole app, not per Bot`)
     const w: Where = { client: clientOf(c) }
     if (provider === 'auto') {
       const r = ctx.slots.resolve(slot, w)
@@ -273,7 +281,7 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
     } else if (provider) {
       const f = ctx.slots.providers(slot).find((x) => x.p.id === provider)
       if (!f) throw new HttpError(400, `No ${SLOTS[slot].label} provider "${provider}"`)
-      if (!ctx.slots.available(slot, f.p, w)) throw new HttpError(400, `${f.p.label}: ${NOT_HERE}`)
+      if (!ctx.slots.available(slot, f.p, w)) throw new HttpError(400, `${f.p.label}: ${notHere(slot)}`)
       const st = provisionStatus(ctx, f.pluginId, f.p)
       if (st.state !== 'ready') throw new HttpError(400, `${f.p.label}: ${why(st)}`)
     }
