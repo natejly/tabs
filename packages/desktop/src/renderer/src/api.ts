@@ -40,7 +40,7 @@ async function req<T>(method: string, path: string, body?: unknown, raw?: { type
   const conn = await getConnection()
   const res = await fetch(conn.url + path, {
     method,
-    headers: { authorization: `Bearer ${conn.token}`, ...(raw ? { 'content-type': raw.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    headers: { authorization: `Bearer ${conn.token}`, 'x-boathouse-client': window.desktop.environment.platform, ...(raw ? { 'content-type': raw.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
     body: raw ? raw.data : body !== undefined ? JSON.stringify(body) : undefined,
   })
   const text = await res.text()

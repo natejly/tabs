@@ -1,4 +1,4 @@
-import { SLOT_IDS } from '@grokbot/protocol'
+import { PLATFORMS, SLOT_IDS } from '@grokbot/protocol'
 import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, ProviderId, Side, SlotId } from '@grokbot/protocol'
 import type { Hono, Context } from 'hono'
 import { z } from 'zod'
@@ -220,7 +220,10 @@ export class Slots {
   }
 }
 
-const clientOf = (_c: Context): Platform | undefined => undefined
+const clientOf = (c: Context): Platform | undefined => {
+  const h = c.req.header('x-boathouse-client')
+  return PLATFORMS.find((p) => p === h)
+}
 
 const putBody = z.object({ provider: z.union([z.string().regex(ID_RE), z.literal('auto'), z.null()]), agentId: z.string().optional() })
 
