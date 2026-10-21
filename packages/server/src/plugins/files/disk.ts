@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { BotFile, BotFileVersion } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
-import { textKindOf } from '../../uploads/detect.js'
-import { baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, ownerDir, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
+import { byExt, textKindOf } from '../../uploads/detect.js'
+import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
 
 /**
  * Bot and crew files as real folders. The folder is the truth for text; a small sidecar index (`files.index.json`, next to the
@@ -13,6 +13,10 @@ import { baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, own
  * Upload blobs (PDF, DOCX, XLSX, images, zips) stay content-addressed; their rows are index-only entries with a path.
  */
 export const MAX_TEXT = 1_048_576, KEEP_VERSIONS = 50, TRASH_DAYS = 30
+/** The source marker for a file nobody could attribute (written while a turn ran for too long). It counts as untrusted like any other source. */
+export const UNKNOWN_SOURCE = 'unknown-source'
+/** About as long as a box stays up after its last command (BOX_IDLE_MS). */
+export const TAINT_WINDOW_MS = 15 * 60_000
 /** Files per Bot or crew. An object so a test can lower it. */
 export const caps = { files: 500 }
 const DAY = 86_400_000
@@ -46,11 +50,14 @@ const cached = (key: string, load: () => string): string => {
   return v
 }
 
-const atomicWrite = (abs: string, data: Buffer | string): void => {
-  const tmp = path.join(path.dirname(abs), `.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`)
-  try { fs.writeFileSync(tmp, data); fs.renameSync(tmp, abs) } catch (e) { fs.rmSync(tmp, { force: true }); throw e }
+/** Write via a temp file and rename. `root` (the files folder) makes it re-check, right before writing, that the parent still really is inside it. */
+const atomicWrite = (abs: string, data: Buffer | string, root?: string): void => {
+  if (root) assertUnder(root, path.dirname(abs))
+  const tmp = path.join(path.dirname(abs), `.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`)
+  try { fs.writeFileSync(tmp, data, { flag: 'wx' }); fs.renameSync(tmp, abs) } catch (e) { fs.rmSync(tmp, { force: true }); throw e }
 }
-const readJson = <T>(f: string): T | undefined => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) as T } catch { return undefined } }
+/** JSON from a file the Bot's box may have replaced: never followed through a link, never a fifo. */
+const readJson = <T>(f: string): T | undefined => { try { return JSON.parse(readFileSafe(f, 8_000_000)!.toString('utf8')) as T } catch { return undefined } }
 const strip = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
 const rmEmptyDirs = (root: string, from: string): void => {
   for (let d = from; d !== root && d.startsWith(root); d = path.dirname(d)) { try { fs.rmdirSync(d) } catch { return } }
@@ -62,15 +69,33 @@ class Owner {
   timer?: NodeJS.Timeout
   watcher?: fs.FSWatcher
   since = 0
+  /** Trash records live here (outside the folder), not in the trash folder the box can write: a forged one cannot launder a file's taint. */
+  trashRecs = new Map<string, TrashRec>()
+  /** The source of the last tainted turn, until `until`: a process it left running in the box may still be writing files. */
+  tainted?: { source: string; until: number }
   constructor(readonly ref: OwnerRef, readonly dir: string, readonly files: string, readonly index: string) {}
   add(e: Entry): void { this.entries.set(e.id, e); this.fold.set(foldKey(e.path), e.id) }
   drop(id: string): void { const e = this.entries.get(id); if (e) { this.entries.delete(id); if (this.fold.get(foldKey(e.path)) === id) this.fold.delete(foldKey(e.path)) } }
   save(): void {
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o755 })
-    atomicWrite(this.index, JSON.stringify({ v: 1, entries: [...this.entries.values()] }))
+    atomicWrite(this.index, JSON.stringify({ v: 1, entries: [...this.entries.values()], trash: Object.fromEntries(this.trashRecs) }))
   }
-  hist(rel: string) { return path.join(this.files, '.history', ...rel.split('/')) }
-  get trashDir() { return path.join(this.files, '.trash') }
+  hist(rel: string) { return this.hidden('.history', rel.split('/')) }
+  get trashDir() { return this.hidden('.trash', []) }
+  /**
+   * `.history` and `.trash` sit inside the folder the box can write, so the box can plant a link there that points at the host
+   * (a link is only a name; the host would follow it). Any link on the way is removed (the link itself, never its target).
+   */
+  private hidden(top: string, segs: string[]): string {
+    let cur = this.files
+    for (const [i, s] of [top, ...segs].entries()) {
+      cur = path.join(cur, s)
+      const st = fs.lstatSync(cur, { throwIfNoEntry: false })
+      if (!st) break
+      if (st.isSymbolicLink() || (i === 0 && !st.isDirectory())) { console.warn(`[files] removed "${path.relative(this.files, cur)}": a link or file where a folder belongs`); fs.rmSync(cur, { force: true }); break }
+    }
+    return path.join(this.files, top, ...segs)
+  }
 }
 
 type Row = BotFileVersion & { [k: string]: unknown }
@@ -100,11 +125,12 @@ export class FileStore {
     let o = this.owners.get(k)
     if (o) return o
     const idx = indexFile(this.root, ref)
-    const raw = readJson<{ entries?: Entry[] }>(idx)
+    const raw = readJson<{ entries?: Entry[]; trash?: Record<string, TrashRec> }>(idx)
     if (!raw && !create && !fs.existsSync(filesDir(this.root, ref))) return undefined
     o = new Owner(ref, ownerDir(this.root, ref), filesDir(this.root, ref), idx)
     if (!raw && fs.existsSync(idx)) fs.renameSync(idx, `${idx}.bad-${Date.now()}`) // unreadable: start over, the folder is adopted again
     for (const e of raw?.entries ?? []) { o.add(e); this.byId.set(e.id, o) }
+    for (const [tid, r] of Object.entries(raw?.trash ?? {})) o.trashRecs.set(tid, r)
     this.owners.set(k, o)
     if (create) fs.mkdirSync(o.files, { recursive: true, mode: 0o755 })
     this.watching?.(o)
@@ -131,14 +157,14 @@ export class FileStore {
   private text(o: Owner, e: Entry): string {
     if (e.blobId) {
       const f = path.join(this.root, 'blobtext', `${e.blobId}.txt`)
-      try { const st = fs.statSync(f); return cached(`${f}|${st.mtimeMs}|${st.size}`, () => fs.readFileSync(f, 'utf8')) } catch { return '' }
+      try { const st = fs.statSync(f); return cached(`${f}|${st.mtimeMs}|${st.size}`, () => fs.readFileSync(f, 'utf8')) } catch { return '' } // the blob text cache is ours, not the box's
     }
     if (e.kind === 'other') return ''
     const abs = this.fastAbs(o, e.path)
     if (!abs) return ''
     try {
-      const st = fs.statSync(abs)
-      return cached(`${abs}|${st.mtimeMs}|${st.size}`, () => fs.readFileSync(abs, 'utf8'))
+      const st = fs.lstatSync(abs)
+      return st.isFile() && st.size <= MAX_TEXT ? cached(`${abs}|${st.mtimeMs}|${st.size}`, () => readFileSafe(abs, MAX_TEXT)?.toString('utf8') ?? '') : ''
     } catch { return '' }
   }
   private row(o: Owner, e: Entry, withText = true): BotFile {
@@ -216,7 +242,7 @@ export class FileStore {
       const h = sha1(body)
       const abs = path.join(path.dirname(r.abs), baseName(rel))
       const had = fs.lstatSync(abs, { throwIfNoEntry: false })
-      if (!(prev?.h === h && had && had.mtimeMs === prev.mt && had.size === body.length)) atomicWrite(abs, body) // unchanged since we wrote it: no rewrite
+      if (!(prev?.h === h && had && had.mtimeMs === prev.mt && had.size === body.length)) atomicWrite(abs, body, o.files) // unchanged since we wrote it: no rewrite
       e = { ...this.base(f, rel), size: body.length, h, mt: fs.statSync(abs).mtimeMs }
     } else {
       if (f.blobId) {
@@ -251,6 +277,7 @@ export class FileStore {
     if (a) {
       const r = resolveIn(o.files, to, true)
       const dest = path.join(path.dirname(r.abs), baseName(to))
+      assertUnder(o.files, path.dirname(dest))
       if (a !== dest) fs.renameSync(a, dest)
       rmEmptyDirs(o.files, path.dirname(a))
     }
@@ -272,7 +299,10 @@ export class FileStore {
     const src = e.blobId ? undefined : this.fastAbs(from, e.path)
     if (src) {
       const dest = resolveIn(to.files, rel, true).abs
-      fs.copyFileSync(src, dest)
+      assertUnder(to.files, path.dirname(dest))
+      const body = readFileSafe(src)
+      if (!body) throw new Error(`"${e.path}" is not a plain file any more`)
+      atomicWrite(dest, body, to.files)
       fs.rmSync(src, { force: true })
       rmEmptyDirs(from.files, path.dirname(src))
     }
@@ -319,19 +349,19 @@ export class FileStore {
   private snap(o: Owner, e: Entry, v: { version: number; text: string; name: string; author: 'agent' | 'owner'; createdAt: number }): void {
     const dir = o.hist(e.path)
     fs.mkdirSync(dir, { recursive: true, mode: 0o755 })
-    atomicWrite(path.join(dir, String(v.version)), v.text)
+    atomicWrite(path.join(dir, String(v.version)), v.text, o.files)
     const meta = readJson<Record<string, { at: number; author: string; name: string }>>(path.join(dir, 'meta.json')) ?? {}
     meta[v.version] = { at: v.createdAt, author: v.author, name: v.name }
     const keep = Object.keys(meta).map(Number).sort((a, b) => a - b)
     for (const n of keep.slice(0, -KEEP_VERSIONS)) { delete meta[n]; fs.rmSync(path.join(dir, String(n)), { force: true }) }
-    atomicWrite(path.join(dir, 'meta.json'), JSON.stringify(meta))
+    atomicWrite(path.join(dir, 'meta.json'), JSON.stringify(meta), o.files)
   }
   private histRows(o: Owner, e: Entry, withText: boolean): Row[] {
     const dir = o.hist(e.path)
     const meta = readJson<Record<string, { at: number; author: 'agent' | 'owner'; name: string }>>(path.join(dir, 'meta.json')) ?? {}
     return Object.keys(meta).map(Number).sort((a, b) => a - b).map((n) => {
       let text = ''
-      if (withText) try { text = fs.readFileSync(path.join(dir, String(n)), 'utf8') } catch { /* pruned */ }
+      if (withText) text = readFileSafe(path.join(dir, String(n)), MAX_TEXT)?.toString('utf8') ?? '' // pruned, or not a plain file
       return { id: `${e.id}:${n}`, agentId: e.id, fileId: e.id, version: n, text, name: meta[n]!.name, createdAt: meta[n]!.at, author: meta[n]!.author } as Row
     })
   }
@@ -360,7 +390,7 @@ export class FileStore {
         if (!(s[2] in meta)) return false
         delete meta[s[2]]
         fs.rmSync(path.join(dir, String(s[2])), { force: true })
-        atomicWrite(path.join(dir, 'meta.json'), JSON.stringify(meta))
+        atomicWrite(path.join(dir, 'meta.json'), JSON.stringify(meta), s[0].files)
         return true
       },
       delByAgent: (fileId: string): void => { const s = split(`${fileId}:0`); if (s) fs.rmSync(s[0].hist(s[1].path), { recursive: true, force: true }) },
@@ -380,13 +410,15 @@ export class FileStore {
     const abs = e.blobId || e.kind === 'other' && !fs.existsSync(path.join(o.files, e.path)) ? undefined : this.fastAbs(o, e.path)
     if (toTrash) {
       const t = path.join(o.trashDir, id)
+      o.trashRecs.set(id, { entry: e, deletedAt: Date.now() })
+      o.save() // the record first: a crash after this leaves the file in place and a record without a folder, which is ignored
       fs.rmSync(t, { recursive: true, force: true })
       fs.mkdirSync(t, { recursive: true, mode: 0o755 })
       if (abs) fs.renameSync(abs, path.join(t, 'data'))
       const h = o.hist(e.path)
       if (fs.existsSync(h)) fs.renameSync(h, path.join(t, 'history'))
-      atomicWrite(path.join(t, 'entry.json'), JSON.stringify({ entry: e, deletedAt: Date.now() } satisfies TrashRec))
     } else {
+      o.trashRecs.delete(id)
       if (abs) fs.rmSync(abs, { force: true })
       fs.rmSync(o.hist(e.path), { recursive: true, force: true })
       fs.rmSync(path.join(o.trashDir, id), { recursive: true, force: true })
@@ -409,37 +441,53 @@ export class FileStore {
     }
     fs.rmSync(ownerDir(this.root, ref), { recursive: true, force: true })
   }
+  /**
+   * What is in the Trash. The record of each item is in the index (outside the folder); a trash folder the index does not know
+   * (the box can write `.trash`, and older versions kept the record inside it) is listed too, but as a new file of unknown source.
+   */
+  private trashRec(o: Owner, tid: string): TrashRec | undefined {
+    if (!/^[\w-]+$/.test(tid) || !fs.existsSync(path.join(o.trashDir, tid))) return undefined
+    const known = o.trashRecs.get(tid)
+    if (known) return known
+    const r = readJson<TrashRec>(path.join(o.trashDir, tid, 'entry.json'))
+    if (!r?.entry || typeof r.entry.path !== 'string' || typeof r.entry.version !== 'number') return undefined
+    // Nothing in it is trusted: a fresh id, no blob, and a source so that reading it taints.
+    const { blobId: _b, mediaType: _m, h: _h, mt: _t, ...rest } = r.entry
+    return { entry: { ...rest, id: crypto.randomUUID(), kind: textKindOf(baseName(rest.path)) ?? 'txt', source: 'unknown-source', author: undefined }, deletedAt: Number(r.deletedAt) || Date.now() }
+  }
   trash(ref: OwnerRef): TrashItem[] {
     const o = this.peek(ref)
     if (!o) return []
     let ids: string[] = []
     try { ids = fs.readdirSync(o.trashDir) } catch { return [] }
     return ids.flatMap((tid) => {
-      const r = readJson<TrashRec>(path.join(o.trashDir, tid, 'entry.json'))
+      const r = this.trashRec(o, tid)
       return r ? [{ tid, id: r.entry.id, path: r.entry.path, name: baseName(r.entry.path), kind: r.entry.kind, size: r.entry.size ?? 0, deletedAt: r.deletedAt, expiresAt: r.deletedAt + TRASH_DAYS * DAY }] : []
     }).sort((a, b) => b.deletedAt - a.deletedAt)
   }
   /** Put a trashed file back under its old path (a "(restored)" suffix if the name is taken). Same id, same version. */
   restore(ref: OwnerRef, tid: string): BotFile {
     const o = this.peek(ref)
-    if (!o) throw new Error('No such item in the trash')
-    if (!/^[\w-]+$/.test(tid)) throw new Error('No such item in the trash')
+    const r = o && this.trashRec(o, tid)
+    if (!o || !r) throw new Error('No such item in the trash')
     const t = path.join(o.trashDir, tid)
-    const r = readJson<TrashRec>(path.join(t, 'entry.json'))
-    if (!r) throw new Error('No such item in the trash')
     if (o.entries.has(r.entry.id)) throw new Error('That file is already back')
-    let rel = r.entry.path
+    let rel = cleanRel(r.entry.path)
     const taken = (p: string) => o.fold.has(foldKey(p)) || fs.existsSync(path.join(o.files, ...p.split('/')))
     for (let i = 1; taken(rel); i++) rel = r.entry.path.replace(/(\.[^./]+)?$/, ` (restored${i > 1 ? ` ${i}` : ''})$1`)
     const e: Entry = { ...r.entry, path: rel }
-    if (fs.existsSync(path.join(t, 'data'))) {
+    const data = path.join(t, 'data')
+    if (fs.lstatSync(data, { throwIfNoEntry: false })?.isFile()) {
       const dest = resolveIn(o.files, rel, true).abs
-      fs.renameSync(path.join(t, 'data'), dest)
+      assertUnder(o.files, path.dirname(dest))
+      fs.renameSync(data, dest)
       const st = fs.statSync(dest)
       e.mt = st.mtimeMs; e.size = st.size
     }
-    if (fs.existsSync(path.join(t, 'history'))) { fs.mkdirSync(path.dirname(o.hist(rel)), { recursive: true }); fs.renameSync(path.join(t, 'history'), o.hist(rel)) }
+    const hist = path.join(t, 'history')
+    if (fs.lstatSync(hist, { throwIfNoEntry: false })?.isDirectory()) { fs.mkdirSync(path.dirname(o.hist(rel)), { recursive: true }); fs.renameSync(hist, o.hist(rel)) }
     fs.rmSync(t, { recursive: true, force: true })
+    o.trashRecs.delete(tid)
     o.add(e)
     this.byId.set(e.id, o)
     o.save()
@@ -448,22 +496,22 @@ export class FileStore {
   }
   purgeTrash(ref: OwnerRef, tid: string): boolean {
     const o = this.peek(ref)
-    if (!o) return false
-    if (!/^[\w-]+$/.test(tid)) return false
+    if (!o || !/^[\w-]+$/.test(tid)) return false
     const t = path.join(o.trashDir, tid)
-    const had = fs.existsSync(t)
+    const had = fs.existsSync(t) || o.trashRecs.has(tid)
     fs.rmSync(t, { recursive: true, force: true })
+    if (o.trashRecs.delete(tid)) o.save()
     return had
   }
   /** Drop trash older than TRASH_DAYS in every owner; returns how many items went. */
   sweepTrash(now = Date.now()): number {
     let n = 0
-    for (const o of this.all()) for (const i of this.trash(o.ref)) if (now >= i.expiresAt) { fs.rmSync(path.join(o.trashDir, i.tid), { recursive: true, force: true }); n++ }
+    for (const o of this.all()) for (const i of this.trash(o.ref)) if (now >= i.expiresAt) { this.purgeTrash(o.ref, i.tid); n++ }
     return n
   }
   /** Blob ids a trashed entry still points at (the blob sweep must keep them). */
   trashedBlobs(): string[] {
-    return this.all().flatMap((o) => this.trash(o.ref).map((i) => readJson<TrashRec>(path.join(o.trashDir, i.tid, 'entry.json'))?.entry.blobId).filter((b): b is string => !!b))
+    return this.all().flatMap((o) => [...o.trashRecs.values()].map((r) => r.entry.blobId).filter((b): b is string => !!b))
   }
 
   // ---- the folder changed outside our own writes ----
@@ -487,7 +535,11 @@ export class FileStore {
         const r = rel ? `${rel}/${d.name}` : d.name
         const abs = path.join(dir, d.name)
         if (d.isDirectory()) walk(abs, r, depth + 1)
-        else if (d.isFile()) { try { disk.set(foldKey(r), { rel: r, abs, st: fs.lstatSync(abs) }) } catch { /* vanished */ } }
+        else if (d.isFile()) { // fifos, sockets and devices are not files (isFile is false for them); two names that fold together keep the first
+          const k = foldKey(r)
+          if (disk.has(k)) { console.warn(`[files] "${r}" differs from "${disk.get(k)!.rel}" only in case or accents: not adopted`); continue }
+          try { disk.set(k, { rel: r, abs, st: fs.lstatSync(abs) }) } catch { /* vanished */ }
+        }
       }
     }
     walk(o.files, '', 1)
@@ -505,9 +557,9 @@ export class FileStore {
       e.mt = d.st.mtimeMs; e.size = d.st.size
       if (h === e.h) continue // touched, not changed
       e.h = h
+      if (by.source) e.source = by.source // sticky: a file never gets cleaner by being edited
       if (e.kind === 'other' || text === undefined) { e.updatedAt = now; e.version++; out.push({ type: 'edited', id: e.id, path: e.path }); continue }
       e.version++; e.updatedAt = now
-      if (by.source) e.source = by.source
       this.snap(o, e, { version: e.version, text, name: baseName(e.path), author: by.author === 'bot' ? 'agent' : 'owner', createdAt: now })
       out.push({ type: 'edited', id: e.id, path: e.path })
     }
@@ -535,56 +587,74 @@ export class FileStore {
     for (const g of gone) { // deleted outside: the last snapshot goes to the trash so it can be restored
       const latest = path.join(o.hist(g.path), String(g.version))
       const t = path.join(o.trashDir, g.id)
-      if (g.kind !== 'other' && fs.existsSync(latest)) {
+      const snapshot = g.kind === 'other' ? undefined : readFileSafe(latest, MAX_TEXT)
+      if (snapshot) {
         fs.rmSync(t, { recursive: true, force: true })
         fs.mkdirSync(t, { recursive: true })
-        fs.copyFileSync(latest, path.join(t, 'data'))
+        atomicWrite(path.join(t, 'data'), snapshot, o.files)
         fs.renameSync(o.hist(g.path), path.join(t, 'history'))
-        atomicWrite(path.join(t, 'entry.json'), JSON.stringify({ entry: g, deletedAt: now } satisfies TrashRec))
+        o.trashRecs.set(g.id, { entry: g, deletedAt: now })
       } else fs.rmSync(o.hist(g.path), { recursive: true, force: true })
       o.drop(g.id); this.byId.delete(g.id)
       out.push({ type: 'deleted', id: g.id, path: g.path })
     }
     if (out.length) {
       o.save()
+      this.adopted?.(o.ref, out)
       for (const c of out) this.ctx.hub.publish('canvas', c.type === 'deleted' ? { type: 'deleted', id: c.id } : { type: 'updated', id: c.id, version: o.entries.get(c.id)?.version ?? 1 })
     } else if (fresh.length || gone.length) o.save()
     return out
   }
   /** Hash of a file; for text also its content (undefined text = binary or over the text cap). */
   private hash(abs: string, st: fs.Stats): { h: string; text?: string } {
+    const d = byExt(path.basename(abs)) // a name that says PDF, Word, Excel or image is never text, whatever its bytes look like
+    const opaque = !!d && d.kind !== 'text' && d.kind !== 'csv'
     if (st.size > MAX_TEXT) return { h: `big:${st.size}:${st.mtimeMs}` }
     try {
-      const b = fs.readFileSync(abs)
-      return { h: sha1(b), ...(b.includes(0) ? {} : { text: b.toString('utf8') }) }
+      const b = readFileSafe(abs, MAX_TEXT)
+      if (!b) return { h: `err:${st.mtimeMs}:${st.size}` } // swapped for a link or a fifo meanwhile
+      return { h: sha1(b), ...(opaque || b.includes(0) ? {} : { text: b.toString('utf8') }) }
     } catch { return { h: `err:${st.mtimeMs}` } }
   }
+  /** Called with what a reconcile found (new files, edits, moves, deletes): the plugin extracts text from dropped PDFs and images here. */
+  adopted?: (ref: OwnerRef, changes: Change[]) => void
+  /** A tainted turn just ended: for the next `ms`, files that appear without a running turn are attributed to it (a process it left in the box). */
+  noteTaint(ref: OwnerRef, source: string, ms = TAINT_WINDOW_MS): void { const o = this.peek(ref); if (o) o.tainted = { source, until: Date.now() + ms } }
   /** Reconcile every owner (boot, and the safety net if watching is unavailable). */
   reconcileAll(by: By = {}): Change[] { return this.all().flatMap((o) => this.reconcile(o.ref, by)) }
 
   // ---- watching ----
   private watching?: (o: Owner) => void
   /**
-   * fs.watch on every owner folder, debounced. A Bot that is mid-turn is left alone until its turn ends (so what its shell wrote
-   * is attributed in `settle`), at most `maxHoldMs`. Returns the stop function.
+   * fs.watch on every owner folder. Events are batched: one reconcile after `debounceMs` of quiet, and at most `maxWaitMs` after
+   * the first event of a burst (a `git checkout` of a thousand files is one pass, a log that never stops writing does not starve
+   * it). A Bot that is mid-turn is left alone until its turn ends (so what its shell wrote is attributed in the turn's end hook),
+   * at most `maxHoldMs`; after that nobody knows who wrote it, so it is marked `unknown-source` (untrusted, reading it taints).
+   * Likewise anything that appears while no turn runs but within TAINT_WINDOW_MS of a tainted turn (a background process the
+   * box kept running) carries that turn's source. Returns the stop function.
    */
-  watch(o: { debounceMs?: number; maxHoldMs?: number } = {}): () => void {
-    const debounce = o.debounceMs ?? 300, maxHold = o.maxHoldMs ?? 300_000
+  watch(o: { debounceMs?: number; maxHoldMs?: number; maxWaitMs?: number } = {}): () => void {
+    const debounce = o.debounceMs ?? 300, maxHold = o.maxHoldMs ?? 300_000, maxWait = o.maxWaitMs ?? 5_000
     const arm = (ow: Owner) => {
       clearTimeout(ow.timer)
-      ow.since ||= Date.now()
+      const now = Date.now()
+      ow.since ||= now
+      const held = busy(this.ctx, ow)
       ow.timer = setTimeout(() => {
-        if (busy(this.ctx, ow) && Date.now() - ow.since < maxHold) return arm(ow)
+        const now = Date.now()
+        if (busy(this.ctx, ow) && now - ow.since < maxHold) return arm(ow)
+        const unattributed = busy(this.ctx, ow)
         ow.since = 0
-        try { this.reconcile(ow.ref) } catch (e) { console.warn('[files] watch reconcile failed:', (e as Error).message) }
-      }, busy(this.ctx, ow) ? 1000 : debounce)
+        const by: By = unattributed ? { author: 'bot', source: UNKNOWN_SOURCE } : ow.tainted && now < ow.tainted.until ? { author: 'bot', source: ow.tainted.source } : {}
+        try { this.reconcile(ow.ref, by) } catch (e) { console.warn('[files] watch reconcile failed:', (e as Error).message) }
+      }, held ? 1000 : Math.max(0, Math.min(debounce, ow.since + maxWait - now)))
       ow.timer.unref()
     }
     const attach = (ow: Owner) => {
       if (ow.watcher || !fs.existsSync(ow.files)) return
       try {
         ow.watcher = fs.watch(ow.files, { recursive: true, persistent: false }, (_ev, name) => {
-          if (name && String(name).split(/[\\/]/).some((s) => s.startsWith('.') || JUNK.test(s))) return
+          if (name && String(name).split(/[\\/]/).some((s) => s.startsWith('.') || JUNK.test(s))) return // .history, .trash and our own temp files
           arm(ow)
         })
         ow.watcher.on('error', () => { ow.watcher?.close(); ow.watcher = undefined })

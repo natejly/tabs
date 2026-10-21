@@ -7,9 +7,14 @@ import path from 'node:path'
  */
 export const SHARED_DIR = 'crews'
 export const BOT_DIR = 'bots'
+/** Where a Bot's files folder appears in its box. */
+export const BOX_FILES = '/home/box/files'
 /** A tool path starting with this addresses the files shared with the chat's crew rather than the Bot's own. */
 export const SHARED_PREFIX = '@crew/'
 export const MAX_DEPTH = 8, MAX_NAME = 200, MAX_PATH = 600
+/** File systems cap a name at 255 bytes (APFS, ext4); 240 leaves room for " (restored 2)" and the like. CJK names hit this long before MAX_NAME chars. */
+export const MAX_NAME_BYTES = 240
+const bytesOf = (s: string) => Buffer.byteLength(s)
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/
 export interface OwnerRef { id: string; shared: boolean }
@@ -29,9 +34,11 @@ export const foldKey = (rel: string): string => rel.normalize('NFC').toLowerCase
 /** One name: control chars out, at most MAX_NAME chars with the extension kept. */
 export function cleanSegment(s: string): string {
   const base = s.normalize('NFC').replace(BIDI, '').replace(/[ .]+$/, '').trim()
-  if (base.length <= MAX_NAME) return base
+  if (base.length <= MAX_NAME && bytesOf(base) <= MAX_NAME_BYTES) return base
   const ext = /\.[a-z0-9]{1,8}$/i.exec(base)?.[0] ?? ''
-  return base.slice(0, MAX_NAME - ext.length) + ext
+  let head = Array.from(base.slice(0, base.length - ext.length)).slice(0, MAX_NAME - ext.length)
+  while (head.length && bytesOf(head.join('')) + bytesOf(ext) > MAX_NAME_BYTES) head.pop()
+  return head.join('') + ext
 }
 
 /**
@@ -48,7 +55,7 @@ export function cleanRel(input: unknown, refuseLong = true): string {
     const seg = raw.trim()
     if (!seg || seg === '.') continue
     if (seg === '..') throw new Error('A path cannot contain ".."')
-    if (refuseLong && seg.length > MAX_NAME) throw new Error(`name is too long (max ${MAX_NAME} chars)`)
+    if (refuseLong && (seg.length > MAX_NAME || bytesOf(seg) > MAX_NAME_BYTES)) throw new Error(`name is too long (max ${MAX_NAME} characters)`)
     const c = cleanSegment(seg)
     if (!c) throw new Error('Empty file name')
     if (c.startsWith('.')) throw new Error('Names cannot start with a dot')
@@ -103,4 +110,24 @@ export function resolveIn(root: string, rel: string, make = false): { abs: strin
 export const inside = (root: string, abs: string): boolean => {
   const r = path.relative(root, abs)
   return !!r && !r.startsWith('..') && !path.isAbsolute(r)
+}
+
+/** Throws unless the real location of `dir` is the files folder or below it: a last look before a write or move, in case a parent was swapped for a link meanwhile. */
+export function assertUnder(root: string, dir: string): void {
+  const r = fs.realpathSync.native(root), d = fs.realpathSync.native(dir)
+  if (d !== r && !d.startsWith(r + path.sep)) throw new Error('Refusing to touch anything outside the files folder')
+}
+
+/**
+ * Read a regular file the Bot's box could have swapped: never follows a link at the end (O_NOFOLLOW), never blocks on a fifo
+ * (O_NONBLOCK), and refuses anything that is not a regular file or is over `max` bytes. Returns undefined for those.
+ */
+export function readFileSafe(abs: string, max = Infinity): Buffer | undefined {
+  let fd: number | undefined
+  try {
+    fd = fs.openSync(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0))
+    const st = fs.fstatSync(fd)
+    if (!st.isFile() || st.size > max) return undefined
+    return fs.readFileSync(fd)
+  } catch { return undefined } finally { if (fd !== undefined) fs.closeSync(fd) }
 }
