@@ -49,6 +49,10 @@ export interface ToolDef {
   surface?: Surface
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
+  /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */
+  write?: boolean
+  /** Raw JSON schema passed to the model as is (MCP tools); `properties`/`required` are then ignored. Never strict. */
+  inputSchema?: Record<string, unknown>
   /** One line for the approval card. */
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */

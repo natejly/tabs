@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
 import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { boxName } from './box.js'
+import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import type { Ctx } from './ctx.js'
 import { errMsg, HttpError } from './util.js'
@@ -200,6 +201,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (id && !agent) throw new HttpError(404, 'No such agent')
     return c.json(ctx.plugins.catalog(agent))
   })
+
+  appRoutes(app, ctx)
 
   app.get('/api/skills', (c) => c.json(ctx.skills.list()))
   app.post('/api/skills/install', async (c) => {

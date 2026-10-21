@@ -17,6 +17,7 @@ const server = serve({ fetch: createApp(ctx, token).fetch, port: cfg.port, hostn
 )
 
 const shutdown = () => {
+  ctx.plugins.stop()
   ctx.scheduler.stop()
   server.close()
   ctx.db.close()
