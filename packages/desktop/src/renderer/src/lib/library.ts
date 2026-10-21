@@ -13,7 +13,7 @@ export function libraryRows(docs: LibraryDocument[], canvases: Omit<Canvas, 'htm
     if (!f.agentId || c.agentId === f.agentId) rows.push({ type: 'canvas', id: c.id, title: c.title, version: c.version, updatedAt: c.updatedAt, agentId: c.agentId })
   }
   if (f.kind !== 'doc' && f.kind !== 'canvas') for (const x of files) {
-    if (!f.agentId || x.agentId === f.agentId) rows.push({ type: 'file', id: x.id, title: x.name, version: x.version, updatedAt: x.updatedAt, agentId: x.agentId })
+    if (!f.agentId || x.agentId === f.agentId) rows.push({ type: 'file', id: x.id, title: x.name, version: x.version, kind: x.kind, updatedAt: x.updatedAt, agentId: x.agentId })
   }
   return rows.filter((r) => !q || r.title.toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt)
 }

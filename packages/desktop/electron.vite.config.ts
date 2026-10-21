@@ -20,6 +20,8 @@ export default defineConfig({
             .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'"),
       },
     ],
+    // font-src is 'self' (no data:), so fonts (KaTeX) are never inlined into the CSS
+    build: { assetsInlineLimit: (file: string) => (/\.(woff2?|ttf)$/.test(file) ? false : undefined) },
     server: { port: 5173, strictPort: true },
   },
 })
