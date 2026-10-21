@@ -10,14 +10,35 @@ const MAX_REDIRECTS = 5
 
 /** Loopback, private, link-local, ULA, CGNAT, multicast, unspecified (v4, v6 and v4-mapped v6). */
 export function isBlockedIp(ip: string): boolean {
-  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)
-  if (m) return isBlockedIp(m[1]!)
   if (net.isIPv4(ip)) {
     const [a, b] = ip.split('.').map(Number) as [number, number]
     return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
   }
+  const w = v6Words(ip)
+  if (w) {
+    if (w[0] === 0x2002) return true // 6to4
+    const v4 = (): string => `${w[6]! >> 8}.${w[6]! & 255}.${w[7]! >> 8}.${w[7]! & 255}`
+    const lead = w.slice(0, 5).every((n) => n === 0) && w[5] === 0xffff // v4-mapped
+    if (lead || w.slice(0, 6).every((n) => n === 0) || (w[0] === 0x64 && w[1] === 0xff9b && w.slice(2, 6).every((n) => n === 0))) return isBlockedIp(v4())
+  }
   const x = ip.toLowerCase()
   return x === '::' || x === '::1' || /^f[cd]/.test(x) || /^fe[89ab]/.test(x) || x.startsWith('ff')
+}
+
+/** Expand an IPv6 literal (incl. dotted-quad tail and '::') to 8 16-bit words. */
+function v6Words(ip: string): number[] | null {
+  let x = ip.toLowerCase()
+  const d = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(x)
+  if (d) {
+    const p = d[2]!.split('.').map(Number) as [number, number, number, number]
+    x = d[1]! + ((p[0] << 8) | p[1]).toString(16) + ':' + ((p[2] << 8) | p[3]).toString(16)
+  }
+  const [h, t, extra] = x.split('::')
+  if (extra !== undefined) return null
+  const head = h ? h.split(':') : [], tail = t ? t.split(':') : []
+  const fill = t === undefined ? 0 : 8 - head.length - tail.length
+  const w = [...head, ...Array<string>(Math.max(fill, 0)).fill('0'), ...tail].map((n) => parseInt(n, 16))
+  return w.length === 8 && w.every((n) => n >= 0 && n <= 0xffff) ? w : null
 }
 
 export function htmlToText(h: string): string {
