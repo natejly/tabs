@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkUpload, displayName, isBinaryFile, kindOfName, viewerFor, ACCEPT, MAX_ATTACHMENTS, SUPPORTED } from '../renderer/src/lib/uploads'
+import { checkUpload, displayName, isBinaryFile, kindOfName, viewerFor, ACCEPT, SUPPORTED } from '../renderer/src/lib/uploads'
 import { visibleRows, rowsHeight } from '../renderer/src/lib/sheet'
 import { containsMath, mermaidClosed, prepMath } from '../renderer/src/lib/md'
 import { pageCsp } from '../main/remote'
@@ -17,19 +17,13 @@ test('kindOfName and the accept list come from one table', () => {
   for (const e of ['.pdf', '.docx', '.xlsx', '.xls', '.csv', '.png', '.webp', '.md', '.json']) assert.ok(ACCEPT.includes(e), e)
 })
 
-test('checkUpload: type, size, count, total, with the server messages', () => {
-  assert.deepEqual(checkUpload(f('a.pdf', 32 * MB), { count: 0, total: 0 }), { ok: true, kind: 'pdf' })
-  assert.deepEqual(checkUpload(f('a.pdf', 32 * MB + 1), { count: 0, total: 0 }), { ok: false, error: 'PDF is too large; max 32 MB' })
-  assert.deepEqual(checkUpload(f('a.docx', 10 * MB + 1), { count: 0, total: 0 }), { ok: false, error: 'DOCX is too large; max 10 MB' })
-  assert.deepEqual(checkUpload(f('a.csv', MB + 1), { count: 0, total: 0 }), { ok: false, error: 'CSV is too large; max 1 MB' })
-  assert.deepEqual(checkUpload(f('a.md', MB + 1), { count: 0, total: 0 }), { ok: false, error: 'Text file is too large; max 1 MB' })
-  const bad = checkUpload(f('a.exe'), { count: 0, total: 0 })
+test('checkUpload: type only; 25 files of any size are accepted', () => {
+  assert.deepEqual(checkUpload(f('a.pdf')), { ok: true, kind: 'pdf' })
+  const many = Array.from({ length: 25 }, (_, i) => checkUpload(f(`f${i}.pdf`, 100 * MB)))
+  assert.ok(many.every((v) => v.ok))
+  const bad = checkUpload(f('a.exe'))
   assert.equal(bad.ok, false)
   assert.ok(!bad.ok && bad.error.includes(SUPPORTED))
-  assert.deepEqual(checkUpload(f('a.md'), { count: MAX_ATTACHMENTS, total: 0 }), { ok: false, error: 'At most 10 attachments per message' })
-  assert.deepEqual(checkUpload(f('a.pdf', 20 * MB), { count: 1, total: 25 * MB }), { ok: false, error: 'Attachments total at most 40 MB' })
-  // photos are downscaled before upload, so a big one is fine
-  assert.deepEqual(checkUpload(f('p.png', 30 * MB), { count: 0, total: 0, resizesImages: true }), { ok: true, kind: 'image' })
 })
 
 test('viewerFor maps kinds to viewers; only pdf/docx/xlsx/image files are binary', () => {

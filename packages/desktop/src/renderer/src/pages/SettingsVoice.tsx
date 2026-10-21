@@ -10,7 +10,7 @@ const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not 
 const PAUSES = [500, 700, 1000, 1500]
 const OPENAI = 'openai:'
 
-/** Settings > Voice: dictation status, quick-entry shortcut, spoken replies, voice, microphone. Always shown (not a Tweaker mode item). */
+/** Settings > Voice: talk-mode status, quick-entry shortcut, voice, microphone. Always shown (not a Tweaker mode item). */
 export function VoiceSection() {
   const [vs, update] = useVoiceSettings()
   const [info, setInfo] = useState<VoiceInfo | null>(null)
@@ -54,7 +54,7 @@ export function VoiceSection() {
       <div className="field">
         <div className="row gap-3">
           <span className={`dot ${info?.dictation.available ? 'ok' : 'bad'}`} aria-hidden="true" />
-          <span className="grow">{!info ? 'Dictation: checking' : info.dictation.available ? 'Dictation: Ready' : 'Dictation needs an OpenAI key'}</span>
+          <span className="grow">{!info ? 'Talk mode: checking' : info.dictation.available ? 'Talk mode: Ready' : 'Talk mode needs an OpenAI key'}</span>
           {info && !info.dictation.available && !keying && <button className="btn sm" onClick={() => setKeying(true)}>Add key</button>}
         </div>
         {keying && (
@@ -69,15 +69,6 @@ export function VoiceSection() {
       <Field label="Quick entry shortcut" error={err}>
         {(id) => <ShortcutField id={id} value={vs.shortcut} onChange={(s) => save({ shortcut: s })} />}
       </Field>
-      <div className="field">
-        <div className="row gap-3">
-          <div className="grow stack">
-            <span className="item-title">Read replies aloud</span>
-            <span className="hint">Reads the Bot's answer when you sent the message from this app.</span>
-          </div>
-          <Switch checked={vs.talk} label="Read replies aloud" onChange={(v) => void save({ talk: v })} />
-        </div>
-      </div>
       <Field label="Voice">
         {(id) => (
           <>

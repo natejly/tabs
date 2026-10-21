@@ -7,17 +7,12 @@ import { emit } from '../lib/bus'
 import { chipState, dropFiles, retrying } from '../lib/drop'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
-import { insertAtCaret } from '../lib/micHint'
-import { recordOwnSend } from '../lib/ownSend'
-import { stopSpeaking } from '../lib/speaker'
-import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName, MAX_ATTACHMENTS } from '../lib/uploads'
+import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
 import { Avatar, Banner, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
 import { useProviders } from './ModelSelect'
 import { Icon } from './icons'
 import { runMeetingCommand } from './meetings/command'
-import { MicButton } from './MicButton'
-import { SpeakerToggle } from './SpeakerToggle'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -143,16 +138,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   const addFiles = async (files: File[]) => {
     setAttachErr(null)
-    let count = images.length + docs.length, total = docs.reduce((n, d) => n + d.size, 0)
     const errors: string[] = []
     const imgs: File[] = []
     for (const f of files) {
       const isImg = IMAGE_TYPES.includes(f.type) && kindOfName(f.name) === 'image'
-      const v = checkUpload(f, { count, total, resizesImages: isImg })
+      const v = checkUpload(f)
       if (!v.ok) { errors.push(`${displayName(f.name)}: ${v.error}`); continue }
-      count++
       if (isImg) { imgs.push(f); continue }
-      total += f.size
       const doc: Doc = { key: crypto.randomUUID(), name: f.name, size: f.size, kind: v.kind, progress: 0, file: f }
       setDocs((cur) => [...cur, doc])
       startUpload(doc)
@@ -186,8 +178,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     setError(null)
     last.current = { ...payload, queue }
     try {
-      stopSpeaking()
-      recordOwnSend(agentId)
       await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue)
       last.current = null
     } catch (e) {
@@ -198,15 +188,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       setDocs((cur) => (cur.length ? cur : payload.docs))
       setChips((cur) => (cur.length ? cur : payload.mentions))
     } finally { setSending(false) }
-  }
-
-  /** Dictation result: inserted at the caret for the owner to read; never sent. */
-  const insertDictation = (t: string) => {
-    const el = area.current
-    const cur = el?.value ?? text
-    const r = insertAtCaret(cur, el?.selectionStart ?? cur.length, el?.selectionEnd ?? cur.length, t)
-    setText(r.value)
-    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(r.caret, r.caret) })
   }
 
   const ready = docs.filter((d) => d.ref)
@@ -296,11 +277,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         )}
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
         <div className="composer-row">
-          <Tip label={`Attach files (up to ${MAX_ATTACHMENTS})`} side="top"><button type="button" className="btn ghost icon" aria-label="Attach files" disabled={halted} onClick={() => fileInput.current?.click()}>
-            <Icon name="attach" />
+          <Tip label="Attach files" side="top"><button type="button" className="btn ghost icon" aria-label="Attach files" disabled={halted} onClick={() => fileInput.current?.click()}>
+            <Icon name="plus" />
           </button></Tip>
-          <MicButton onText={insertDictation} onNotice={setToast} resetKey={agentId} disabled={halted} />
-          <SpeakerToggle />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <textarea
