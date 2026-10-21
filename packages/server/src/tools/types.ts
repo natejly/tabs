@@ -82,8 +82,11 @@ export interface ToolDef {
   inputSchema?: Record<string, unknown>
   /** Opt in to `{{vault:name}}` substitution in this tool's input. `site` returns the host the call talks to (omit when it has none). */
   vault?: { site?(input: Record<string, unknown>): string }
-  /** What the audit log records for this call instead of the raw input (e.g. keystrokes that may be a password: record the length only). */
-  auditInput?(input: Record<string, unknown>): unknown
+  /**
+   * Input fields the audit log (tool_call, approval_requested) and the approval rule record only as a character count (`<key>Chars`),
+   * e.g. a message body. Redaction only: every other field (who, what) is kept as is, so a call can never be hidden from the log.
+   */
+  auditRedact?: readonly string[]
   /** One line for the approval card. */
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */

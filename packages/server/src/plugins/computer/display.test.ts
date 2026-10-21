@@ -177,3 +177,17 @@ test('routes: need the owner token; state does not start anything; control and w
     assert.equal((await s.app.request(`/api/agents/nope/display`, { headers: auth })).status, 404)
   } finally { s.close() }
 })
+
+test('ws: a client that talks past the handshake before the screen is up is cut off; RFB 3.3 is refused', async () => {
+  const s = await setup()
+  try {
+    const w = s.open(s.url(), [`bearer.${s.token}`])
+    await s.settle(w)
+    await waitFor(() => s.streams.length === 1)
+    const c = new Promise<number>((r) => w.once('close', (code) => r(code)))
+    w.send(Buffer.from('RFB 003.003\n'))
+    w.send(Buffer.from([1]))
+    assert.equal(await c, 1008) // the filter refuses the version before anything reaches the box
+    assert.equal(Buffer.concat(s.streams[0].sent).length, 0)
+  } finally { s.close() }
+})

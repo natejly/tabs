@@ -50,7 +50,7 @@ const shot = (calls: string[]): PluginManifest => {
   })
   return {
     id: 'shot', name: 'Shot', icon: 'x', version: '1', description: '', hot: ['snap', 'peek'], outbound: [], defaultEnabled: false, untrusted: ['peek'],
-    tools: [tool('snap', { surface: (i) => (i.action === 'look' ? undefined : 'computer'), gateWhenTainted: true }), tool('peek')],
+    tools: [tool('snap', { surface: (i) => (i.action === 'look' ? undefined : 'computer'), gateWhenTainted: true, auditRedact: ['text'] }), tool('peek')],
   }
 }
 
@@ -108,3 +108,41 @@ test('loop: a gateWhenTainted tool asks the owner after untrusted content even u
   } finally { cleanup() }
 })
 
+
+test('loop: auditRedact keeps the text out of the tool_call and approval audit rows and the approval rule, but keeps every other field', async () => {
+  const calls: string[] = []
+  const claude = new FakeClaude([[toolUse('t1', 'snap', { action: 'type', text: 'hunter2-secret' })], [text('done')]])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [shot(calls)])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'shot'] })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await waitFor(() => ctx.tx.page(main.id).some((e: Entry) => e.body.kind === 'approval' && e.body.status === 'pending'))
+    const ap = ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'approval')!
+    ctx.approvals.resolve(ap.kind === 'approval' ? ap.approvalId : '', 'allow-once')
+    await ctx.loop.idle(main.id)
+    const rows = JSON.stringify(ctx.audit.list())
+    assert.ok(!rows.includes('hunter2'))
+    assert.ok(rows.includes('"textChars":14') && rows.includes('"action":"type"'))
+  } finally { cleanup() }
+})
+
+test('loop: the taint that gates a click survives the screenshot trimming (it lives on the turn, not in the history)', async () => {
+  const calls: string[] = []
+  const claude = new FakeClaude([
+    [toolUse('t1', 'peek', { action: '1' })], [toolUse('t2', 'peek', { action: '2' })], [toolUse('t3', 'peek', { action: '3' })], [toolUse('t4', 'snap', { action: 'click' })], [text('done')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [shot(calls)])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'shot'], approvalModes: { computer: 'always-allow' } as never })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await waitFor(() => ctx.tx.page(main.id).some((e: Entry) => e.body.kind === 'approval' && e.body.status === 'pending'))
+    assert.equal(imageCount(ctx.msgs.load(main.currentSessionId)), 2) // trimmed: the first screenshot is a stub by now
+    assert.ok(!calls.includes('snap:click'))
+    assert.ok(ctx.audit.list().some((e) => e.kind === 'taint_forced_approval'))
+    const ap = ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'approval')!
+    ctx.approvals.resolve(ap.kind === 'approval' ? ap.approvalId : '', 'deny')
+    await ctx.loop.idle(main.id)
+  } finally { cleanup() }
+})

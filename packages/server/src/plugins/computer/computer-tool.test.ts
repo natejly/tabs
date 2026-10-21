@@ -5,6 +5,7 @@ import { buildSnapshot } from '../../snapshot.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
 import { toolSurface } from '../../tools/types.js'
+import { auditView } from '../../toolpipeline.js'
 import { controlFor, HANDBACK_GRACE_MS } from './control.js'
 import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
@@ -93,7 +94,8 @@ test('run: typed text never reaches the audit log, only its length', async () =>
     const rows = JSON.stringify(s.ctx.audit.list())
     assert.ok(!rows.includes('hunter2'))
     assert.ok(rows.includes('"textLen":14'))
-    assert.deepEqual(tool.auditInput!({ action: 'type', text: 'hunter2-secret' }), { action: 'type', textLen: 14 })
+    assert.deepEqual(auditView(tool.auditRedact, { action: 'type', text: 'hunter2-secret' }), { action: 'type', textChars: 14 })
+    assert.deepEqual(auditView(tool.auditRedact, { action: 'left_click', coordinate: [1, 2] }), { action: 'left_click', coordinate: [1, 2] }) // nothing else dropped
   } finally { s.cleanup() }
 })
 
@@ -185,4 +187,18 @@ test('loop: after a screenshot taints the turn, a click asks the owner even unde
     ctx.approvals.resolve(ap.kind === 'approval' ? ap.approvalId : '', 'deny')
     await ctx.loop.idle(main.id)
   } finally { cleanup() }
+})
+
+test('run: the owner taking control while the screen is still starting stops the action before any input', async () => {
+  let release!: () => void
+  const f = fake({ ensure: () => new Promise<'ready'>((r) => (release = () => r('ready'))) })
+  const s = setup(f.sb)
+  try {
+    const p = tool.run({ action: 'left_click', coordinate: [1, 2] }, s.c)
+    controlFor(s.ctx).start(s.agent.id)
+    release()
+    assert.match(await p, /owner is controlling/)
+    assert.equal(f.inputs.length, 0)
+    assert.equal(f.shots.length, 0)
+  } finally { s.cleanup() }
 })

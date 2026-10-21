@@ -23,7 +23,7 @@ const WS_PATH = /^\/api\/agents\/([^/]+)\/display\/ws$/
 const SERVER_HELLO = 'RFB 003.008\n'
 
 /** Timing seam for tests. */
-export const limits = { idleMs: WS_IDLE_MS, touchGapMs: 30_000 }
+export const limits = { idleMs: WS_IDLE_MS, touchGapMs: 30_000, pingMs: 30_000, queueBytes: 64 * 1024 }
 
 const viewers = new Map<string, Set<WebSocket>>()
 const lastWake = new Map<string, number>()
@@ -125,10 +125,17 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
   let idle: NodeJS.Timeout
   let lastTouch = 0
   const queue: Buffer[] = []
+  let queued = 0
+  let alive = true
+  // A viewer that vanished without a close frame is dropped within two ping periods.
+  const ping = setInterval(() => (alive ? ((alive = false), ws.ping()) : ws.terminate()), limits.pingMs)
+  ping.unref()
+  ws.on('pong', () => { alive = true })
   const bump = () => { clearTimeout(idle); idle = setTimeout(() => ws.close(1000, 'idle'), limits.idleMs); idle.unref() }
   bump()
   ws.once('close', () => {
     clearTimeout(idle)
+    clearInterval(ping)
     stream?.close()
     set.delete(ws)
     ctx.audit.log('display_view', id, { agentId: id, open: false })
@@ -147,7 +154,10 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
   ws.on('message', (data, isBinary) => {
     if (!isBinary) return (console.warn(`[display] ${id}: text frame refused`), ws.close(1003, 'binary only'))
     const b = Buffer.isBuffer(data) ? data : Buffer.concat(data as Buffer[])
-    stream ? fromClient(b) : queue.push(b)
+    if (stream) return fromClient(b)
+    // Before the screen is up only the handshake can arrive: a client that keeps talking is not waiting politely.
+    if ((queued += b.length) > limits.queueBytes) return ws.close(1009, 'too much before the screen is up')
+    queue.push(b)
   })
   try {
     if (!sb.display) throw new Error('This computer has no screen')

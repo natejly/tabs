@@ -66,6 +66,13 @@ test('pageCsp adds only the remote origin', () => {
   assert.match(pageCsp('https://h.ts.net/base'), /localhost:4000 https:\/\/h\.ts\.net ws:\/\/127\.0\.0\.1:4000 ws:\/\/localhost:4000 wss:\/\/h\.ts\.net;/)
 })
 
+test('pageCsp ws origins are exactly the server origins: no wildcard, no scheme-only source', () => {
+  const csp = pageCsp('https://h.ts.net')
+  const conn = /connect-src ([^;]*);/.exec(csp)![1].split(' ')
+  for (const o of conn.filter((x) => /^wss?:/.test(x))) assert.match(o, /^wss?:\/\/[a-z0-9.-]+(:\d+)?$/)
+  assert.ok(!conn.some((x) => x === 'ws:' || x === 'wss:' || x.includes('*')))
+})
+
 test('pageCsp dev variant allows inline scripts and the HMR websocket', () => {
   const dev = pageCsp(undefined, 'http://localhost:5173')
   assert.match(dev, /default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';/)
