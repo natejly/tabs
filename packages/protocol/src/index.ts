@@ -196,6 +196,10 @@ export interface MemoryLine {
   text: string
   createdAt: number
   source?: string
+  /** 'owner' = the shared layer (about the owner, every Bot reads it); agentId is then 'owner'. */
+  scope: 'bot' | 'owner'
+  /** Shared lines: the Bot that wrote it, or 'owner'. */
+  by?: string
 }
 /** A live html page the agent builds and edits in small steps (canvas plugin). */
 export interface Canvas {

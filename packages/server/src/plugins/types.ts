@@ -39,8 +39,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   routes?(app: Hono, ctx: Ctx): void
   /** Persona text, only when the turn has one of this plugin's tools. */
   guide?: string
-  /** Own system block after the persona (omit to add none). */
-  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | undefined
+  /** Own system block(s) after the persona (omit to add none). */
+  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | string[] | undefined
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
   onAgentDelete?(ctx: Ctx, agentId: string): void

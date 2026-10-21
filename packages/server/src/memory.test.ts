@@ -3,7 +3,9 @@ import { test } from 'node:test'
 import type { Block, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
-import { cover, ENTRY_BYTES, legacy, mem, migrateMemory, WAKE_LINES } from './plugins/memory/optmem.js'
+import { kvSet } from './db.js'
+import { buildSnapshot, buildSystem } from './snapshot.js'
+import { cover, ENTRY_BYTES, legacy, mem, migrateMemory, OWNER, OWNER_WAKE_LINES, WAKE_LINES } from './plugins/memory/optmem.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
@@ -239,5 +241,113 @@ test('turns: wake is its own system block after the persona; sub-agents get no m
     await run(ctx, a, 'm2', 'again')
     assert.equal(claude.calls.at(-1)!.system.length, 2)
     assert.equal(out(ctx, a, 'k1')?.status, 'done')
+  })
+})
+
+// ---- shared owner memory ----
+const callAs = (ctx: Ctx, a: string, name: string, input: Record<string, unknown>, o: { tainted?: boolean; source?: 'user' | 'routine' | 'heartbeat' | 'task'; sources?: string[]; isChild?: boolean } = {}): Promise<string> => {
+  const def = ctx.plugins.get('memory')!.tools.find((t) => t.name === name)!
+  const turn = { quiet: false, tainted: !!o.tainted, sources: new Set(o.sources ?? []), source: o.source ?? 'user' }
+  return def.run(input, { ctx, t: { agent: ctx.agents.get(a)! }, turn, source: turn.source, isChild: !!o.isChild } as never)
+}
+const sysText = (ctx: Ctx, a: string, child = false) => {
+  const ag = ctx.agents.get(a)!
+  return buildSystem(ctx, ag, buildSnapshot(ctx, ag, child ? { child: true } : {})).map((b) => b.text).join('\n---\n')
+}
+
+test('shared note: accepted only in a clean owner turn, else saved to the Bot with the reason', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    assert.match(await callAs(ctx, a, 'memory_note', { text: 'Name is Ada', shared: true }), /^Saved to shared owner memory as #0/)
+    assert.deepEqual(mem(ctx).list(OWNER).map((m) => [m.text, m.by, m.scope]), [['Name is Ada', a, 'owner']])
+    const cases: [string, Parameters<typeof callAs>[4], RegExp][] = [
+      ['tainted', { tainted: true }, /untrusted content/],
+      ['sources', { sources: ['web'] }, /untrusted content/],
+      ['routine', { source: 'routine' }, /not started by the owner/],
+      ['heartbeat', { source: 'heartbeat' }, /not started by the owner/],
+      ['task', { source: 'task' }, /not started by the owner/],
+      ['child', { isChild: true, source: 'task' }, /not started by the owner/],
+    ]
+    for (const [n, o, re] of cases) assert.match(await callAs(ctx, a, 'memory_note', { text: `from ${n}`, shared: true }, o), re, n)
+    assert.equal(mem(ctx).len(OWNER), 1)
+    assert.deepEqual(mem(ctx).list(a).map((m) => m.text), cases.map(([n]) => `from ${n}`))
+    assert.match(await callAs(ctx, a, 'memory_note', { text: 'plain' }), /^Saved as #6/)
+  })
+})
+
+test('shared naps/forget follow the same gate; nap prompt names shared: true', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    await callAs(ctx, a, 'memory_note', { text: 'one', shared: true })
+    const r = await callAs(ctx, a, 'memory_note', { text: 'two', shared: true })
+    assert.match(r, /memory_nap \{range: "0-1", text: "<your line>", shared: true\}/)
+    assert.match(await callAs(ctx, a, 'memory_nap', { range: '0-1', text: 's', shared: true }, { source: 'routine' }), /^Skipped/)
+    assert.equal(mem(ctx).node(OWNER, 0, 2), undefined)
+    assert.match(await callAs(ctx, a, 'memory_nap', { range: '0-1', text: 's', shared: true }), /saved/)
+    assert.equal(mem(ctx).node(OWNER, 0, 2), 's')
+    assert.match(await callAs(ctx, a, 'memory_zoom', { range: '0-1', shared: true }), /one/)
+    assert.match(await callAs(ctx, a, 'memory_forget', { range: '0-1', shared: true }, { tainted: true }), /^Skipped/)
+    assert.match(await callAs(ctx, a, 'memory_recall', { regex: 'two' }), /Shared \(owner\):\n#1/)
+  })
+})
+
+test('every Bot sees the shared block, before its own; subagents and empty shared get none', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    const other = ctx.agents.create({ name: 'Other', instructions: 'o', plugins: ['core', 'memory'] }).id
+    mem(ctx).append(other, 'other private fact')
+    mem(ctx).append(a, 'a own fact')
+    assert.doesNotMatch(sysText(ctx, other), /shared by all Bots/)
+    mem(ctx).append(OWNER, 'Lives in Lisbon', 'owner', 0, a)
+    for (const id of [a, other]) {
+      const t = sysText(ctx, id)
+      assert.ok(t.indexOf('shared by all Bots') > 0 && t.indexOf('Lives in Lisbon') < t.indexOf('Your memory, oldest first'), id)
+    }
+    assert.doesNotMatch(sysText(ctx, other), /Lisbon[\s\S]*Lisbon/)
+    assert.doesNotMatch(sysText(ctx, a), /other private fact/)
+    assert.doesNotMatch(sysText(ctx, a, true), /shared by all Bots|Lisbon/)
+    // cache stability: a new shared line leaves the persona block byte-identical
+    const before = sysText(ctx, a).split('\n---\n').slice(0, 2).join()
+    mem(ctx).append(OWNER, 'Has a dog', 'owner', 0, a)
+    assert.equal(sysText(ctx, a).split('\n---\n').slice(0, 2).join(), before)
+  })
+})
+
+test('shared wake budget is 24 lines', async () => {
+  await withCtx([], async ({ ctx }) => {
+    for (let i = 0; i < 60; i++) mem(ctx).append(OWNER, `f${i}`)
+    assert.ok(mem(ctx).wake(OWNER, false).split('\n').length <= 1 + OWNER_WAKE_LINES)
+  })
+})
+
+test('migration: profile text becomes shared lines once (lines, then sentences, <=280 bytes)', async () => {
+  await withCtx([], async ({ ctx }) => {
+    const long = Array.from({ length: 12 }, (_, i) => `Sentence number ${i} is here.`).join(' ')
+    ctx.settings.put({ loop: { profile: `Name: Ada\n- Lives in Lisbon\n\n${long}` } })
+    kvSet(ctx.db, 'memory.owner_migrated', '')
+    migrateMemory(ctx)
+    const l = mem(ctx).list(OWNER)
+    assert.deepEqual(l.slice(0, 2).map((m) => m.text), ['Name: Ada', 'Lives in Lisbon'])
+    assert.ok(l.length > 3 && l.every((m) => Buffer.byteLength(m.text) <= ENTRY_BYTES && m.by === 'owner'))
+    migrateMemory(ctx)
+    ctx.settings.put({ loop: { profile: 'Changed later' } })
+    migrateMemory(ctx)
+    assert.equal(mem(ctx).len(OWNER), l.length) // guarded by the flag
+  })
+})
+
+test('HTTP: shared list/post/delete tombstones and drops covering summaries', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    const app = createApp(ctx, 'tok'.repeat(20))
+    const h = { Authorization: `Bearer ${'tok'.repeat(20)}` }
+    const post = (text: string) => app.request('/api/memories', { method: 'POST', headers: h, body: JSON.stringify({ agentId: a, text, shared: true }) })
+    assert.equal((await post('Likes tea')).status, 201)
+    assert.equal((await post('Has a cat')).status, 201)
+    mem(ctx).putNode(OWNER, 0, 2, 'tea and cat')
+    const list = async () => (await (await app.request('/api/memories?scope=owner', { headers: h })).json()) as { id: string; text: string; scope: string; by: string }[]
+    const l = await list()
+    assert.deepEqual(l.map((m) => [m.id, m.text, m.scope, m.by]), [['owner:0', 'Likes tea', 'owner', 'owner'], ['owner:1', 'Has a cat', 'owner', 'owner']])
+    assert.deepEqual(mem(ctx).list(a), []) // not in the Bot's own list
+    assert.equal((await app.request('/api/memories/owner:0', { method: 'DELETE', headers: h })).status, 200)
+    assert.deepEqual((await list()).map((m) => m.text), ['Has a cat'])
+    assert.equal(mem(ctx).node(OWNER, 0, 2), undefined)
+    assert.doesNotMatch(mem(ctx).wake(OWNER, false), /Likes tea/)
   })
 })

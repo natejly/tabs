@@ -35,8 +35,6 @@ Rules:
 - Be concise. Do the work, then report what you did and what you found.`
 
 export interface PersonaExtras {
-  /** Settings.loop.profile ("About you"), appended to every Bot's persona. */
-  profile?: string
   /** Enabled, hash-verified skills (name + description only). */
   skills?: { name: string; description: string }[]
   /** Names of plugins this Bot has not enabled (P3 one-line index). */
@@ -51,7 +49,6 @@ export interface PersonaExtras {
 export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBlock[] {
   const persona =
     `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
-    (extras.profile?.trim() ? `\n\nAbout the owner:\n${extras.profile.trim()}` : '') +
     (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
     (extras.guides?.length ? `\n\n${extras.guides.join('\n\n')}` : '') +
     (extras.notEnabled?.length ? `\n\nNot connected: ${extras.notEnabled.join(', ')}` : '')

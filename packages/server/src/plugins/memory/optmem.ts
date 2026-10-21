@@ -2,8 +2,13 @@ import type { Memory, MemoryLine } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet, type DB } from '../../db.js'
 
-/** OptMem (github.com/VictorTaelin/OptMem): per-Bot append-only log + binary merge tree of one-line summaries. */
+/** OptMem (github.com/VictorTaelin/OptMem): per-Bot (and one shared owner) append-only log + binary merge tree of one-line summaries. */
 export const WAKE_LINES = 96
+export const OWNER_WAKE_LINES = 24
+/** Reserved store key of the shared owner scope (`scope: 'owner'`); a Bot's own log is `scope: 'bot'` under its agent id. */
+export const OWNER = 'owner'
+export type Scope = 'bot' | 'owner'
+export const scopeKey = (scope: Scope, agentId: string): string => (scope === 'owner' ? OWNER : agentId)
 export const ENTRY_BYTES = 280
 export const RAW_MAX = 16 // blocks up to this many memories compress from the raw log
 const RECALL_BYTES = 20000
@@ -79,10 +84,11 @@ export class OptMem {
   len(agent: string): number {
     return (this.db.prepare('SELECT COUNT(*) n FROM mem_log WHERE agent_id=?').get(agent) as { n: number }).n
   }
-  append(agent: string, text: string, source?: string, at = Date.now()): number {
+  /** `by`: the Bot or 'owner' that wrote a shared line. */
+  append(agent: string, text: string, source?: string, at = Date.now(), by?: string): number {
     return this.db.transaction(() => {
       const idx = this.len(agent)
-      this.db.prepare('INSERT INTO mem_log(agent_id,idx,text,created_at,source) VALUES(?,?,?,?,?)').run(agent, idx, oneLine(text), at, source ?? null)
+      this.db.prepare('INSERT INTO mem_log(agent_id,idx,text,created_at,source,by) VALUES(?,?,?,?,?,?)').run(agent, idx, oneLine(text), at, source ?? null, by ?? null)
       return idx
     })()
   }
@@ -127,16 +133,16 @@ export class OptMem {
     return (
       `Compress memories #${id(lo, hi)} into one line of at most ${ENTRY_BYTES} bytes.\n` +
       `Keep what has lasting effect, drop what does not. Invent nothing.\n\n${body}\n${tail}\n` +
-      `Call memory_nap {range: "${id(lo, hi)}", text: "<your line>"}`
+      `Call memory_nap {range: "${id(lo, hi)}", text: "<your line>"${agent === OWNER ? ', shared: true' : ''}}`
     )
   }
 
   /** The text injected into the system prompt: cover() over log + tree, then the pending compression if `nap`. */
   wake(agent: string, nap = true): string {
-    const T = this.len(agent)
-    if (!T) return 'Your memory is empty. Record the first memory with memory_note.'
+    const T = this.len(agent), shared = agent === OWNER
+    if (!T) return shared ? '' : 'Your memory is empty. Record the first memory with memory_note.'
     const lines: string[] = []
-    for (const [lo, hi] of cover(T, WAKE_LINES)) {
+    for (const [lo, hi] of cover(T, shared ? OWNER_WAKE_LINES : WAKE_LINES)) {
       if (hi - lo === 1) {
         const r = this.rows(agent, lo, hi)[0]!
         if (!r.dead) lines.push(this.line(r))
@@ -144,7 +150,8 @@ export class OptMem {
     }
     const todo = this.pending(agent)
     const next = nap ? this.nextNap(agent, todo) : undefined
-    return `Your memory, oldest first (${T} memories). "#a-b" lines are summaries of that range.\n${lines.join('\n')}${next ? `\n\n${next}` : ''}`
+    const head = shared ? `What you know about the owner, shared by all Bots, oldest first (${T} notes; summaries need memory_zoom {shared: true})` : `Your memory, oldest first (${T} memories)`
+    return `${head}. "#a-b" lines are summaries of that range.\n${lines.join('\n')}${next ? `\n\n${next}` : ''}`
   }
 
   recall(agent: string, regex: string): string {
@@ -197,9 +204,28 @@ export class OptMem {
     this.db.prepare('DELETE FROM mem_tree WHERE agent_id=?').run(agent)
   }
   list(agent?: string): MemoryLine[] {
-    const q = `SELECT agent_id,idx,text,created_at,source FROM mem_log WHERE dead=0 ${agent ? 'AND agent_id=? ' : ''}ORDER BY agent_id,idx`
-    const rows = (agent ? this.db.prepare(q).all(agent) : this.db.prepare(q).all()) as { agent_id: string; idx: number; text: string; created_at: number; source: string | null }[]
-    return rows.map((r) => ({ id: `${r.agent_id}:${r.idx}`, agentId: r.agent_id, index: r.idx, text: r.text, createdAt: r.created_at, ...(r.source ? { source: r.source } : {}) }))
+    const q = `SELECT agent_id,idx,text,created_at,source,by FROM mem_log WHERE dead=0 ${agent ? 'AND agent_id=? ' : ''}ORDER BY agent_id,idx`
+    const rows = (agent ? this.db.prepare(q).all(agent) : this.db.prepare(q).all()) as { agent_id: string; idx: number; text: string; created_at: number; source: string | null; by: string | null }[]
+    return rows.map((r) => ({
+      id: `${r.agent_id}:${r.idx}`, agentId: r.agent_id, index: r.idx, text: r.text, createdAt: r.created_at, scope: r.agent_id === OWNER ? 'owner' : 'bot',
+      ...(r.source ? { source: r.source } : {}), ...(r.by ? { by: r.by } : {}),
+    }))
+  }
+
+  /** Free text (old About-you profile) -> shared lines: per line, then per sentence, each cut to ENTRY_BYTES. Only into an empty owner log. */
+  importOwner(text: string): number {
+    if (this.len(OWNER)) return 0
+    let n = 0
+    for (const line of text.split(/\r?\n/)) {
+      const t = line.replace(/^[-*\s]+/, '').replace(/\s+/g, ' ').trim()
+      if (!t) continue
+      const parts = bytes(t) <= ENTRY_BYTES ? [t] : (t.match(/[^.!?]+[.!?]*\s*/g) ?? [t]).map((x) => x.trim()).filter(Boolean)
+      for (const p of parts) {
+        this.append(OWNER, bytes(p) > ENTRY_BYTES ? Buffer.from(p).subarray(0, ENTRY_BYTES - 3).toString().replace(/�+$/, '') + '…' : p, 'owner', Date.now(), 'owner')
+        n++
+      }
+    }
+    return n
   }
 
   /** Legacy `memories` collection -> initial logs: live ones by createdAt, pinned last (they stay verbatim in wake longest). Skips Bots that already have a log. */
@@ -226,10 +252,17 @@ export const mem = (ctx: Ctx): OptMem => cache.get(ctx) ?? (cache.set(ctx, new O
 /** Legacy pre-OptMem memories; read only by the one-time migration and the P6 purge. */
 export const legacy = (ctx: Ctx) => ctx.store<Memory>('memories')
 
-/** Boot: once, import legacy memories and give every Bot the `memory` plugin (it used to be part of the always-on core). */
+/** Boot: once, import legacy memories and give every Bot the `memory` plugin (it used to be part of the always-on core). Then the shared owner scope: add `by`, drop the retired `profile` plugin, import the old About-you text once. */
 export function migrateMemory(ctx: Ctx): void {
-  if (kvGet(ctx.db, 'memory.migrated')) return
-  mem(ctx).migrate(legacy(ctx).list())
-  for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('memory')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'memory'] })
-  kvSet(ctx.db, 'memory.migrated', '1')
+  if (!(ctx.db.prepare('PRAGMA table_info(mem_log)').all() as { name: string }[]).some((c) => c.name === 'by')) ctx.db.exec('ALTER TABLE mem_log ADD COLUMN by TEXT')
+  for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })
+  if (!kvGet(ctx.db, 'memory.migrated')) {
+    mem(ctx).migrate(legacy(ctx).list())
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('memory')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'memory'] })
+    kvSet(ctx.db, 'memory.migrated', '1')
+  }
+  if (!kvGet(ctx.db, 'memory.owner_migrated')) {
+    mem(ctx).importOwner(ctx.settings.get().loop.profile) // settings.get() already reads the older globalInstructions as the profile
+    kvSet(ctx.db, 'memory.owner_migrated', '1')
+  }
 }

@@ -19,7 +19,7 @@ export function contextReport(ctx: Ctx, agent: Agent): ContextResponse {
   const owned = new Set(snap.owner.values())
   const memory = ctx.plugins.list().find((m) => m.id === 'memory' && owned.has(m.id))
   let mem = 0
-  try { mem = est(memory?.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? '') } catch { /* context failures are logged by buildSystem */ }
+  try { mem = est([memory?.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? ''].flat().join('')) } catch { /* context failures are logged by buildSystem */ }
   const persona = sys.slice(0, 2).reduce((n, b) => n + est(b.text), 0)
   const blocks = sys.slice(2).reduce((n, b) => n + est(b.text), 0)
   const tools = est(JSON.stringify(snap.params.filter((p) => !(p as { defer_loading?: boolean }).defer_loading)))

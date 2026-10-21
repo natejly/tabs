@@ -1,10 +1,11 @@
-import { MAX_OPEN_SUGGESTIONS, PROFILE_MAX } from '@grokbot/protocol'
+import { MAX_OPEN_SUGGESTIONS } from '@grokbot/protocol'
 import type { Suggestion, SuggestionKind, SuggestionPayload, SuggestionStatus } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll, kvGet, kvSet } from './db.js'
 import { proactiveExtras, type ProactiveSource } from './heartbeat.js'
 import { checkProposal } from './skills.js'
 import type { Target, TurnState } from './tools/types.js'
+import { mem, OWNER } from './plugins/memory/optmem.js'
 import { errMsg, HttpError, uid } from './util.js'
 
 const MAX_NOTICES = 10
@@ -190,12 +191,9 @@ export class Suggestions {
         ctx.agents.update(bot.id, { skills: [...new Set([...(bot.skills ?? []), sk.name])] })
         return { result: { skill: sk.name }, detail: `Skill "${sk.name}" is installed and enabled for you.` }
       }
-      case 'profile': {
-        const cur = ctx.settings.get().loop.profile.trim()
-        const next = cur ? `${cur}\n${p.text.trim()}` : p.text.trim()
-        if (next.length > PROFILE_MAX) throw new HttpError(409, `About you is full (${cur.length}/${PROFILE_MAX} characters). Shorten it in Settings > General, then accept again.`)
-        ctx.settings.put({ loop: { profile: next } })
-        return { result: { profileLength: next.length }, detail: 'Added to the owner\'s About-you profile.' }
+      case 'profile': { // retired kind: an old open card now lands in the shared owner memory
+        mem(ctx).append(OWNER, p.text.trim(), 'owner', undefined, bot.id)
+        return { result: {}, detail: 'Added to what every Bot knows about the owner.' }
       }
       case 'routine':
         void this.createRoutine(s, p)
