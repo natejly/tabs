@@ -25,7 +25,6 @@ interface AppState {
   halted: boolean
   stopAll(): Promise<void>
   resume(): Promise<void>
-  anyRunning: boolean
   waitingCount: number
   unread: Set<string>
   /** Last settled-turn outcome per Bot (drives the avatar's finished / failed reaction). */
@@ -192,7 +191,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     showAvatars, setShowAvatars,
     halted: settings.halted === true,
     stopAll, resume,
-    anyRunning: agents.some((a) => a.status !== 'idle'),
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
     unread, botEvents, markRead, switcherOpen, setSwitcherOpen, navigate,
     selectedId,
