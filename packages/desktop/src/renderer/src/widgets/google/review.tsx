@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FC, type KeyboardEvent } from 'react'
 import { Chip, Meta, Row, type ReviewProps } from '../kit'
 import { clockLabel, conflicts, dayEvents, DAY_MIN, instantOf, localOf, STEP, toLocal, wall, type GEvent } from './calgrid'
+import { AccountChip } from './accounts'
+import { ComposeReview } from './composeReview'
 import { CalGrid, type Proposed } from './calview'
 import { zoneOf } from './cal'
 
@@ -83,7 +85,7 @@ export const EventReview: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
 
   return (
     <div className="cr" onKeyDown={(e) => { if (!(e.key === 'Enter' && (e.metaKey || e.ctrlKey))) e.stopPropagation() }}>
-      <Row className="wg-head"><strong className="wg-title">{d.mode === 'update' ? 'Change event' : 'New event'}</strong><span className="wg-slot" data-slot="account" />{f.allDay && <Chip>All day</Chip>}</Row>
+      <Row className="wg-head"><strong className="wg-title">{d.mode === 'update' ? 'Change event' : 'New event'}</strong><span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>{f.allDay && <Chip>All day</Chip>}</Row>
       <label className="cr-f cr-wide"><span>Title</span><input className="input" value={f.title} disabled={!editable} maxLength={300} onChange={(e) => set({ title: e.target.value })} /></label>
       <div className="cr-time">
         <label className="cr-f"><span>Starts</span><input className="input" type={f.allDay ? 'date' : 'datetime-local'} step={STEP * 60} value={f.start} disabled={!editable}
@@ -127,4 +129,4 @@ export const EventReview: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
   )
 }
 
-export const reviews: Record<string, FC<ReviewProps>> = { 'google.eventReview': EventReview }
+export const reviews: Record<string, FC<ReviewProps>> = { 'google.eventReview': EventReview, 'google.compose': ComposeReview }

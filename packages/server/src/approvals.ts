@@ -118,6 +118,8 @@ interface Waiter {
   verify?: (nonce: string, proof: string) => boolean
   input: Record<string, unknown>
   edit?: Review['edit']
+  /** Re-checks an owner-edited input the way model input is checked (schema + the tool's `prepare`); returns the input to run. */
+  recheck?: (input: Record<string, unknown>, proposed: Record<string, unknown>) => Promise<Record<string, unknown>>
   /** Audit view of an input for this tool (redacted fields become `<key>Chars`). */
   audited: (input: Record<string, unknown>) => Record<string, unknown>
   settle(r: 'approved' | 'denied' | 'expired' | 'skipped', why?: string, edited?: Record<string, unknown>): void
@@ -185,6 +187,7 @@ export class Approvals {
     card?: Record<string, unknown>
     /** Builds the editable preview, only when the owner is actually asked. A failure just means no preview. */
     review?: () => Promise<Review | undefined>
+    recheck?: (input: Record<string, unknown>, proposed: Record<string, unknown>) => Promise<Record<string, unknown>>
     /** Called with the approval id once the request is pending. */
     onAsk?: (approvalId: string) => void
   }): Promise<GateResult> {
@@ -242,7 +245,7 @@ export class Approvals {
         resolve({ r, why, edited })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
-      this.waiters.set(approvalId, { agentId: t.tAgentId, botId: t.agent.id, surface: p.surface, forced: p.force || p.strict, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, audited: (i) => auditView(p.auditRedact, i), settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, botId: t.agent.id, surface: p.surface, forced: p.force || p.strict, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
       if (p.signal.aborted) onAbort()
       else if (this.steers.has(t.tAgentId)) this.finish(approvalId, 'skipped', this.steerNote(t.tAgentId), 'user') // the owner already replied
       else p.signal.addEventListener('abort', onAbort, { once: true })
@@ -259,7 +262,10 @@ export class Approvals {
   }
 
   /** Owner clicked Approve / Deny / Always allow. False if nothing is pending under that id. */
-  resolve(approvalId: string, resolution: ApprovalResolution, proof?: string, edits?: Record<string, unknown>): boolean {
+  resolve(approvalId: string, resolution: ApprovalResolution, proof?: string): boolean
+  /** With edits: async, because the edited input is re-checked (the tool's own validation and `prepare`) before anything settles. */
+  resolve(approvalId: string, resolution: ApprovalResolution, proof: string | undefined, edits: Record<string, unknown> | undefined): boolean | Promise<boolean>
+  resolve(approvalId: string, resolution: ApprovalResolution, proof?: string, edits?: Record<string, unknown>): boolean | Promise<boolean> {
     const w = this.waiters.get(approvalId)
     if (!w) return false
     // Owner edits: validated by the plugin before anything settles, so a bad edit leaves the card waiting to be fixed.
@@ -270,12 +276,15 @@ export class Approvals {
       if (!w.edit) throw new HttpError(400, 'This request cannot be edited')
       try { edited = w.edit(edits) } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, e instanceof Error ? e.message : 'Bad edit') }
     }
-    if (w.strength === 'touchid') {
-      if (resolution === 'always') throw new HttpError(400, 'A Touch ID approval cannot be turned into a standing allow')
-      if (resolution !== 'deny' && !(w.nonce && proof && w.verify?.(w.nonce, proof))) throw new HttpError(403, 'Touch ID is needed to approve this')
+    const go = (edited?: Record<string, unknown>): boolean => {
+      if (w.strength === 'touchid') {
+        if (resolution === 'always') throw new HttpError(400, 'A Touch ID approval cannot be turned into a standing allow')
+        if (resolution !== 'deny' && !(w.nonce && proof && w.verify?.(w.nonce, proof))) throw new HttpError(403, 'Touch ID is needed to approve this')
+      }
+      if (resolution === 'always' && !w.forced) this.ctx.agents.setMode(w.botId, w.surface, 'always-allow')
+      return this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user', edited && { input: edited, keys: describeEdits(w.input, edited).keys })
     }
-    if (resolution === 'always' && !w.forced) this.ctx.agents.setMode(w.botId, w.surface, 'always-allow')
-    return this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user', edited && { input: edited, keys: describeEdits(w.input, edited).keys })
+    return edited && w.recheck ? w.recheck(edited, w.input).then(go, (e) => { throw e instanceof HttpError ? e : new HttpError(400, e instanceof Error ? e.message : 'Bad edit') }) : go(edited)
   }
 
   /** Is this approval still waiting on the owner? */
@@ -333,7 +342,7 @@ export class Approvals {
     if (rec) {
       this.coll.put({ ...rec, status })
       this.ctx.tx.update(rec.entryId, { status, decidedBy, ...(reason ? { reason } : {}), ...edited })
-      this.ctx.audit.log('approval_decided', rec.agentId, { approvalId, surface: rec.surface, status, decidedBy, ...(reason ? { reason } : {}), ...(edit?.keys.length ? { edited: edit.keys, input: this.waiters.get(approvalId)?.audited(edit.input) ?? edit.input } : {}) })
+      this.ctx.audit.log('approval_decided', rec.agentId, { approvalId, surface: rec.surface, status, decidedBy, ...(reason ? { reason } : {}), ...(edit?.keys.length ? { edited: edit.keys, proposed: this.waiters.get(approvalId)?.audited(this.waiters.get(approvalId)!.input), input: this.waiters.get(approvalId)?.audited(edit.input) ?? edit.input } : {}) })
     }
     this.waiters.get(approvalId)?.settle(status, reason, edit?.keys.length ? edit.input : undefined)
     return true

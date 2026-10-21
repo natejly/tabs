@@ -1,7 +1,6 @@
 import type { LibraryItem } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { account } from './client.js'
 
 export const DOC_MIME = 'application/vnd.google-apps.document'
 export const SHEET_MIME = 'application/vnd.google-apps.spreadsheet'
@@ -25,13 +24,13 @@ export interface Created {
 export const created = (ctx: Ctx) => ctx.store<Created>('google_created')
 
 /** Upsert by file id: a later edit keeps the first title (unless one is given) and moves updatedAt. */
-export function recordCreated(ctx: Ctx, agentId: string | undefined, f: { id: string; title?: string; mime: string; url?: string; action: Created['action']; at?: number }): void {
+export function recordCreated(ctx: Ctx, agentId: string | undefined, f: { id: string; title?: string; mime: string; url?: string; action: Created['action']; at?: number; account?: string }): void {
   if (!f.id) return
   const old = created(ctx).get(f.id)
   const at = f.at ?? Date.now()
   created(ctx).put({
     id: f.id, ...(old?.agentId ?? agentId ? { agentId: old?.agentId ?? agentId } : {}), title: f.title || old?.title || (f.mime === SHEET_MIME ? 'Google Sheet' : 'Google Doc'), mime: f.mime,
-    url: f.url || old?.url || URL_OF[f.mime]!(f.id), ...(account(ctx)?.email ? { account: account(ctx)!.email } : {}),
+    url: f.url || old?.url || URL_OF[f.mime]!(f.id), ...(f.account ?? old?.account ? { account: f.account ?? old?.account } : {}),
     createdAt: old?.createdAt ?? at, updatedAt: at, action: old?.action === 'created' ? 'created' : f.action,
   })
 }

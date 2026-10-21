@@ -15,7 +15,8 @@ import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
 import { LOCAL_SEARCH_NAME } from './toolsearch.js'
-import { auditView, closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
+import { describeEdits } from './approvals.js'
+import { auditView, closeCall, recheckFor, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
@@ -832,6 +833,7 @@ export class Loop {
     const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
     let authorizedBy: AuthorizedBy | undefined
     let editNote: string | undefined
+    let edited: string[] = []
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
       if (editNote) { output = `${editNote}\n${output}`; if (forModel) forModel = `${editNote}\n${forModel}` } // tell the model what the owner changed
@@ -866,12 +868,13 @@ export class Loop {
         if (!skip) {
           const g = await ctx.approvals.gate({
             t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-            summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,
+            summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), signal, source, force,
             review: def.review && (() => def.review!(ctx, t, input)),
+            recheck: recheckFor(ctx, t, turn, def, signal),
           })
           if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
           authorizedBy = g.authorizedBy
-          if (g.input) { input = g.input; editNote = g.note; ctx.tx.update(entryId, { input }) } // the owner edited: run what they approved
+          if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input }) } // the owner edited: run what they approved
         }
       }
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
@@ -882,7 +885,7 @@ export class Loop {
       status('working')
       let lastTail = 0
       const out = scrub(await def.run(sealed?.input ?? input, {
-        ctx, t, signal, authorizedBy, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
+        ctx, t, signal, authorizedBy, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
         // A tool that calls other tools (callsTools): same pipeline per call, against a snapshot with nothing deferred. Results are not spilled.
         callTool: async (name, input) => {

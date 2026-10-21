@@ -210,7 +210,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
     const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
-    if (!ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits)) throw new HttpError(404, 'No pending approval with that id')
+    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits))) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
   })
 

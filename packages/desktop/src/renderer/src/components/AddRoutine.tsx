@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { buildCron, FREQUENCIES, pluginEvents, WEEKDAYS, type Frequency } from '../lib/routines'
 import { ErrorBanner } from '../pages/common'
 import { Field } from '../ui'
+import { triggerFields } from './triggerFields'
 
 type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<event>"
 
@@ -24,6 +25,7 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
   const [dow, setDow] = useState('1')
   const [at, setAt] = useState(() => localInput(Date.now() + 3_600_000))
   const [key, setKey] = useState('')
+  const [acct, setAcct] = useState('')
   const [until, setUntil] = useState(false)
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [busy, setBusy] = useState(false)
@@ -31,13 +33,15 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
   useEffect(() => { if (open) api.plugins().then(setPlugins).catch(() => {}) }, [open])
   const events = useMemo(() => pluginEvents(plugins), [plugins])
   const ev = events.find((e) => e.value === kind)
+  const TriggerField = triggerFields[kind]
 
   const trigger = (): RoutineTrigger => {
     if (kind === 'schedule') return { kind: 'cron', cron: buildCron(freq, time, dow) }
     if (kind === 'once') return { kind: 'once', at: new Date(at).getTime() }
     if (kind === 'webhook') return { kind: 'webhook' }
     const [pluginId, event] = kind.split('|') as [string, string]
-    return { kind: 'plugin', pluginId, event, ...(key ? { key } : {}) }
+    const k = TriggerField ? TriggerField.compose(key, acct) : key
+    return { kind: 'plugin', pluginId, event, ...(k ? { key: k } : {}) }
   }
   const submit = async () => {
     setBusy(true); setErr(null)
@@ -58,7 +62,7 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
       <Field label="What should the Bot do?">{(id) => <textarea id={id} className="textarea" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} />}</Field>
       <Field label="When">
         {(id) => (
-          <select id={id} value={kind} onChange={(e) => { setKind(e.target.value); setKey('') }}>
+          <select id={id} value={kind} onChange={(e) => { setKind(e.target.value); setKey(''); setAcct('') }}>
             <option value="schedule">On a schedule</option>
             <option value="once">Once, at a set time</option>
             <option value="webhook">When a webhook is called</option>
@@ -78,6 +82,7 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
       {ev && ev.keys.length > 0 && (
         <Field label="Only for">{(id) => <select id={id} value={key} onChange={(e) => setKey(e.target.value)}><option value="">Anything</option>{ev.keys.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select>}</Field>
       )}
+      {TriggerField && <TriggerField value={acct} onChange={setAcct} />}
       <label className="check"><input type="checkbox" checked={until} onChange={(e) => setUntil(e.target.checked)} /> Keep watching until done</label>
       <p className="hint">Runs are silent unless the Bot decides you should know.</p>
       <div className="row gap">

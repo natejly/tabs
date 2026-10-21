@@ -3,7 +3,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
-import { account, creds, g } from '../google/client.js'
+import { accounts, creds, g } from '../google/client.js'
 import { deleteFile } from '../files/tools.js'
 import { mergeSegments } from './merge.js'
 import { captureSetup, getTranscriber } from './slots.js'
@@ -83,15 +83,17 @@ export function pickUpcoming(items: Ev[], now: number): UpcomingMeeting[] {
 }
 
 async function upcoming(ctx: Ctx): Promise<UpcomingMeeting[]> {
-  const a = account(ctx)
-  if (!creds() || !a || a.invalid) return []
+  if (!creds()) return []
   const now = env.now()
-  try {
-    const r = await g(ctx, 'https://www.googleapis.com/calendar/v3/calendars/primary/events', { query: { timeMin: new Date(now).toISOString(), timeMax: new Date(now + 600_000).toISOString(), singleEvents: true, orderBy: 'startTime', maxResults: 10 } })
-    return pickUpcoming((r.items ?? []) as Ev[], now)
-  } catch {
-    return []
-  }
+  const found = await Promise.all(accounts(ctx).list().filter((a) => !a.invalid).map(async (a) => { // every signed-in Google account's main calendar
+    try {
+      const r = await g(ctx, 'https://www.googleapis.com/calendar/v3/calendars/primary/events', { query: { timeMin: new Date(now).toISOString(), timeMax: new Date(now + 600_000).toISOString(), singleEvents: true, orderBy: 'startTime', maxResults: 10 } }, a.id)
+      return (r.items ?? []) as Ev[]
+    } catch {
+      return []
+    }
+  }))
+  return pickUpcoming(found.flat(), now)
 }
 
 export function meetingRoutes(app: Hono, ctx: Ctx): void {

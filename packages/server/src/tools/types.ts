@@ -53,6 +53,8 @@ export interface ToolCtx {
    * Resolves with the tool's full text (not spilled) and whether it failed. Absent for owner-clicked runs.
    */
   callTool?(name: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }>
+  /** Set only by the server from an owner action, never from model input: a card click (`account`) or the fields the owner edited while approving (`edited`). */
+  trusted?: Record<string, unknown>
   /** Set only inside an isolated triggered-routine run; the tool takes the routine id from here, never from model input. */
   routine?: { id: string; runId: string }
 }
@@ -112,10 +114,10 @@ export interface ToolDef {
   auditRedact?: readonly string[]
   /** Editable approval preview built from server data (see `Review` in approvals.ts). Called only when the owner is asked. */
   review?(ctx: Ctx, t: Target, input: Record<string, unknown>): Promise<Review | undefined>
-  /** One line for the approval card. */
-  summary(input: Record<string, unknown>): string
+  /** One line for the approval card. `x` is the calling Bot, for tools whose card names a resolved account. May throw: the call then fails before asking. */
+  summary(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
   /** Full detail for the approval card (defaults to pretty JSON). */
-  detail?(input: Record<string, unknown>): string
+  detail?(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
   run(input: Record<string, unknown>, c: ToolCtx): Promise<string>
 }
 

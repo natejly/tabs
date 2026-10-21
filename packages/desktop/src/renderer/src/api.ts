@@ -32,6 +32,9 @@ export class ApiError extends Error {
 
 /** `GET /api/apps/mcp/servers/:id` */
 export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: { added: string[]; removed: string[]; changed: string[] } }
+/** `GET /api/apps/google/accounts` (holdSeconds arrives with a later server; missing means 90) */
+export interface GoogleAccount { id: string; email: string; label?: string; color: string; invalid: boolean; connectedAt: number; holdSeconds?: number }
+export interface GoogleBotPrefs { allowed: string[] | null; default: string | null }
 /** `GET /api/apps/notify` (the topic is masked) */
 export interface NotifyView { configured: boolean; provider: string; server: string; topic?: string }
 export interface BotIdSuggestion {
@@ -73,7 +76,7 @@ export async function speakBlob(text: string, voice: string, signal?: AbortSigna
   return res.blob()
 }
 
-async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }): Promise<T> {
+export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }): Promise<T> {
   const conn = await getConnection()
   const res = await fetch(conn.url + path, {
     method,
@@ -242,8 +245,16 @@ export const api = {
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, { policy }),
   connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),
   disconnectApp: (id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(id)}/disconnect`),
+  googleAccounts: () => req<GoogleAccount[]>('GET', '/api/apps/google/accounts'),
+  patchGoogleAccount: (id: string, body: { label?: string | null; color?: string; holdSeconds?: number }) => req<GoogleAccount>('PATCH', `/api/apps/google/accounts/${encodeURIComponent(id)}`, body),
+  removeGoogleAccount: (id: string) => req<unknown>('DELETE', `/api/apps/google/accounts/${encodeURIComponent(id)}`),
+  googleBot: (agentId: string) => req<GoogleBotPrefs>('GET', `/api/apps/google/bots/${encodeURIComponent(agentId)}`),
+  setGoogleBot: (agentId: string, body: GoogleBotPrefs) => req<GoogleBotPrefs>('PUT', `/api/apps/google/bots/${encodeURIComponent(agentId)}`, body),
   mcpServer: (id: string) => req<McpServerInfo>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}`),
   widgetAction: (entryId: string, action: string, input?: Record<string, unknown>) => req<WidgetActionResponse>('POST', `/api/widgets/${encodeURIComponent(entryId)}/action`, { action, input }),
+  sendNowOutbox: (pluginId: string, id: string) => req<{ status: 'sent' | 'failed'; url?: string; error?: string }>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/send-now`),
+  /** Take a held send back for editing (cancels it, posts a draft card). */
+  editOutbox: (pluginId: string, id: string) => req<{ to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; threadId?: string; draftId?: string; entryId?: string }>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/edit`),
   cancelOutbox: (pluginId: string, id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/cancel`),
   // plugin manager (Settings > Plugins)
   managePlugins: () => req<AppRow[]>('GET', '/api/plugins/manage'),

@@ -1,0 +1,152 @@
+import type { AppRow } from '@grokbot/protocol'
+import { useEffect, useRef, useState } from 'react'
+import { api, type GoogleAccount, type GoogleBotPrefs } from '../../api'
+import { useApp } from '../../context'
+import { formatRelative } from '../../lib/format'
+import { ACCOUNT_COLORS, colorName, colorVar, DEFAULT_HOLD, defaultChoices, HOLD_OPTIONS, toggleAllowed } from '../../lib/googleAccounts'
+import { ErrorBanner } from '../../pages/common'
+import { Avatar, Field } from '../../ui'
+import { AccountChip, useGoogleAccounts } from '../../widgets/google/accounts'
+import { signIn } from './signIn'
+
+type Save = (fn: () => Promise<unknown>) => Promise<void>
+
+function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy }: {
+  a: GoogleAccount; hold: number; onHold(v: number): void; save: Save; onReconnect(email: string): void; onRemove(): Promise<void>; busy: boolean
+}) {
+  const [label, setLabel] = useState(a.label ?? '')
+  const [confirming, setConfirming] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>()
+  useEffect(() => setLabel(a.label ?? ''), [a.label])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const commit = () => {
+    const next = label.trim()
+    if (next !== (a.label ?? '')) void save(() => api.patchGoogleAccount(a.id, { label: next || null }))
+  }
+  const remove = () => {
+    if (!confirming) { setConfirming(true); timer.current = setTimeout(() => setConfirming(false), 6000); return }
+    clearTimeout(timer.current)
+    void onRemove()
+  }
+  return (
+    <li className="gacct">
+      <div className="gacct-main">
+        <span className="acc-dot" style={{ background: colorVar(a.color) }} aria-hidden="true" />
+        <div className="grow stack" style={{ minWidth: 0 }}>
+          <strong className="truncate">{a.email}</strong>
+          <span className="hint">Connected {formatRelative(a.connectedAt, Date.now())}</span>
+        </div>
+        {a.invalid && <span className="badge warn">Needs sign-in</span>}
+        {a.invalid && <button type="button" className="btn sm primary" disabled={busy} title={`Sign in as ${a.email} again to replace its saved sign-in`} aria-label={`Reconnect ${a.email}`} onClick={() => onReconnect(a.email)}>Reconnect</button>}
+        {confirming
+          ? <><button type="button" className="btn sm danger primary" disabled={busy} onClick={remove}>Confirm remove</button><button type="button" className="btn sm" onClick={() => setConfirming(false)}>Cancel</button></>
+          : <button type="button" className="btn sm danger" disabled={busy} onClick={remove}>Remove</button>}
+      </div>
+      <div className="gacct-fields">
+        <Field label="Label">{(id) => <input id={id} className="input" value={label} maxLength={30} placeholder="Optional, e.g. Work" onChange={(e) => setLabel(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />}</Field>
+        <Field label="Color">
+          {(id) => (
+            <div className="gacct-color">
+              <span className="acc-dot" style={{ background: colorVar(a.color) }} aria-hidden="true" />
+              <select id={id} value={a.color} onChange={(e) => void save(() => api.patchGoogleAccount(a.id, { color: e.target.value }))}>
+                {!(ACCOUNT_COLORS as readonly string[]).includes(a.color) && <option value={a.color}>{a.color}</option>}
+                {ACCOUNT_COLORS.map((c) => <option key={c} value={c}>{colorName(c)}</option>)}
+              </select>
+            </div>
+          )}
+        </Field>
+        <Field label="Hold before sending">
+          {(id) => <><select id={id} value={hold} onChange={(e) => onHold(Number(e.target.value))}>{HOLD_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select><span className="hint">How long a sent email waits so you can undo it. Off sends right after you approve.</span></>}
+        </Field>
+      </div>
+      {a.invalid && <p className="hint gacct-fields">Reconnect opens Google's sign-in for {a.email} and replaces its saved sign-in. Signing in as a different account adds that one instead.</p>}
+      {confirming && <p className="hint gacct-fields" role="status">Removing {a.email} revokes Boathouse's access (the token) and deletes its drafts, held and queued emails and Gmail watch position. Press Confirm remove to go ahead.</p>}
+    </li>
+  )
+}
+
+function BotRow({ agent, accounts, prefs, onSave }: { agent: { id: string; name: string }; accounts: GoogleAccount[]; prefs: GoogleBotPrefs; onSave(p: GoogleBotPrefs): void }) {
+  const ids = accounts.map((a) => a.id)
+  const choices = defaultChoices(ids, prefs.allowed)
+  const set = (allowed: string[] | null, def: string | null) => onSave({ allowed, default: def && (allowed === null || allowed.includes(def)) ? def : null })
+  return (
+    <li className="gbot">
+      <Avatar agent={agent as never} size="sm" />
+      <strong style={{ minWidth: 100 }}>{agent.name}</strong>
+      <div className="gbot-body" role="group" aria-label={`${agent.name} Google accounts`}>
+        <label className="check"><input type="checkbox" checked={prefs.allowed === null} onChange={(e) => set(e.target.checked ? null : ids, prefs.default)} /> All accounts</label>
+        <span className="hint">{prefs.allowed === null ? 'Every account, including ones you add later.' : prefs.allowed.length === 0 ? 'No accounts: this Bot cannot use Google.' : 'Only the checked accounts.'}</span>
+        {prefs.allowed !== null && accounts.map((a) => (
+          <label key={a.id} className="check"><input type="checkbox" checked={prefs.allowed!.includes(a.id)} onChange={(e) => set(toggleAllowed(ids, prefs.allowed, a.id, e.target.checked), prefs.default)} /> <AccountChip account={a} /></label>
+        ))}
+        <Field label="Default account">
+          {(id) => (
+            <select id={id} value={prefs.default ?? ''} onChange={(e) => set(prefs.allowed, e.target.value || null)}>
+              <option value="">No default</option>
+              {choices.map((i) => { const a = accounts.find((x) => x.id === i); return a ? <option key={i} value={i}>{a.label ? `${a.label} (${a.email})` : a.email}</option> : null })}
+            </select>
+          )}
+        </Field>
+      </div>
+    </li>
+  )
+}
+
+/** Apps > Google Workspace: the connected accounts and what each Bot may use. Everything saves as soon as it changes. */
+export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): void }) {
+  const { agents } = useApp()
+  const { accounts, error: loadErr, refresh } = useGoogleAccounts()
+  const [err, setErr] = useState<unknown>(null)
+  const [busy, setBusy] = useState(false)
+  const [holds, setHolds] = useState<Record<string, number>>({})
+  const [prefs, setPrefs] = useState<Record<string, GoogleBotPrefs>>({})
+  const bots = agents.filter((a) => a.kind === 'bot')
+  const key = (accounts ?? []).map((a) => a.id).join(',')
+
+  useEffect(() => {
+    if (!accounts) return
+    let live = true
+    Promise.all(bots.map((b) => api.googleBot(b.id).then((p) => [b.id, p] as const)))
+      .then((rows) => { if (live) setPrefs(Object.fromEntries(rows)) })
+      .catch((e) => { if (live) setErr(e) })
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, bots.map((b) => b.id).join(',')])
+
+  const save: Save = async (fn) => {
+    setErr(null)
+    try { await fn(); await refresh(); onChanged() } catch (e) { setErr(e) }
+  }
+  const act = async (fn: () => Promise<unknown>) => { setBusy(true); await save(fn); setBusy(false) }
+
+  return (
+    <>
+      <section className="sec" aria-label="Accounts">
+        <div className="row gap"><h2 className="sec-title grow">Accounts</h2><button type="button" className="btn sm" disabled={busy} aria-busy={busy} onClick={() => void act(() => signIn('google'))}>Add account</button></div>
+        <ErrorBanner error={err ?? loadErr} onRetry={() => void refresh()} onDismiss={() => setErr(null)} />
+        {accounts === null ? <p className="hint">Loading accounts...</p> : accounts.length === 0 ? <p className="hint">No Google account is connected yet. Add one to let your Bots use Gmail, Calendar, Drive and Tasks.</p> : (
+          <ul className="list">
+            {accounts.map((a) => (
+              <AccountRow key={a.id} a={a} busy={busy} hold={holds[a.id] ?? a.holdSeconds ?? DEFAULT_HOLD}
+                save={save} onHold={(v) => { setHolds((h) => ({ ...h, [a.id]: v })); void save(() => api.patchGoogleAccount(a.id, { holdSeconds: v })) }}
+                onReconnect={(email) => void act(() => signIn('google', email))}
+                onRemove={() => act(() => api.removeGoogleAccount(a.id))} />
+            ))}
+          </ul>
+        )}
+      </section>
+      {accounts && accounts.length > 0 && (
+        <section className="sec" aria-label="Per Bot">
+          <h2 className="sec-title">Per Bot</h2>
+          <p className="hint">Pick which accounts each Bot may use. With a default account, the Bot uses it when it names none; without one, email send and invite tools need the account named.</p>
+          <ul className="list">
+            {bots.map((b) => (
+              <BotRow key={b.id} agent={b} accounts={accounts} prefs={prefs[b.id] ?? { allowed: null, default: null }}
+                onSave={(p) => { setPrefs((m) => ({ ...m, [b.id]: p })); void save(() => api.setGoogleBot(b.id, p)) }} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  )
+}

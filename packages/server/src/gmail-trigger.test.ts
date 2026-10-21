@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { Ctx } from './ctx.js'
-import { account, accounts, net, remember, sealRefresh } from './plugins/google/client.js'
+import { accounts, net, remember, sealRefresh } from './plugins/google/client.js'
 import { cursors, MAX_PER_POLL, pollGmail, startGmailTrigger, subscribed } from './plugins/google/gmail-trigger.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 
@@ -36,8 +36,8 @@ const setup = (script: ConstructorParameters<typeof FakeClaude>[0] = []) => {
   const m = makeCtx(claude)
   const main = m.ctx.agents.ensureMain().id
   m.ctx.agents.update(main, { plugins: ['core', 'google'] })
-  accounts(m.ctx).put({ id: 'main', email: 'me@example.com', refresh: sealRefresh(m.ctx, 'r'), connectedAt: 1 })
-  remember(m.ctx, 'tok', 3600)
+  accounts(m.ctx).put({ id: 'main', email: 'me@example.com', refresh: sealRefresh(m.ctx, 'r'), connectedAt: 1, color: 'blue' })
+  remember(m.ctx, 'main', 'tok', 3600)
   const watch = (key?: string) => m.ctx.scheduler.create(main, { name: 'Mail', prompt: 'p', trigger: { kind: 'plugin', pluginId: 'google', event: 'gmail.new_mail', ...(key ? { key } : {}) } })
   return { ...m, claude, main, watch }
 }
@@ -92,7 +92,7 @@ test('poller: an expired position restarts from now; no subscriber drops the pos
     accounts(t.ctx).del('main')
     urls = []
     assert.equal(await pollGmail(t.ctx), 0)
-    assert.equal(account(t.ctx), undefined)
+    assert.equal(accounts(t.ctx).get("main"), undefined)
     assert.equal(urls.length, 0)
   } finally { t.cleanup() }
 })

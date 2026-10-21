@@ -4,7 +4,7 @@ import type { Entry } from '@grokbot/protocol'
 import { createApp } from './http.js'
 import { net } from './plugins/google/client.js'
 import { validateEdits } from './plugins/google/calendar.js'
-import { account } from './plugins/google/client.js'
+import { accounts, sealRefresh } from './plugins/google/client.js'
 import { drafts } from './plugins/google/widgets.js'
 import { HOLD_MS, outbox, sweep } from './plugins/google/outbox.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
@@ -551,7 +551,8 @@ test('owner edits end to end: only the owner route edits; refused edits leave th
   assert.equal(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'approval' && e.body.status === 'pending'), true)
   assert.equal(calls.some((c) => c.method === 'POST' && c.url.pathname.endsWith('/events')), false)
   // the owner adds an attendee (outbound already, so this very approval covers it) and renames
-  assert.equal((await resolveWith(s, card.approvalId, { resolution: 'allow-once', edits: { title: 'Dinner', attendees: ['sam@x.co'] } })).status, 200)
+  const okEdit = await resolveWith(s, card.approvalId, { resolution: 'allow-once', edits: { title: 'Dinner', attendees: ['sam@x.co'] } })
+  assert.equal(okEdit.status, 200, JSON.stringify(await okEdit.clone().json()))
   await s.ctx.loop.idle(s.main.id)
   const post = calls.find((c) => c.method === 'POST' && c.url.pathname.endsWith('/events'))!
   assert.equal(post.body.summary, 'Dinner')
@@ -601,28 +602,32 @@ test('end-after-start is checked on real instants, so DST days are right', () =>
   assert.throws(() => v({ start: '2026-11-01T02:00', end: '2026-11-01T02:00' }), /after the start/)
 })
 
-test('calendar list cache: 30 s TTL, and a different or signed-out account never gets the old list', async () => {
+test('calendar list cache: 30 s TTL per account id; signing in again or another account never gets the old list', async () => {
   const s = await mk()
   handler = multi({})
+  const id = accounts(s.ctx).list()[0]!.id
   const { calendars } = await import('./plugins/google/calendar.js')
   const listCalls = () => calls.filter((c) => c.url.pathname.endsWith('/calendarList')).length
-  await calendars(s.ctx); await calendars(s.ctx)
+  await calendars(s.ctx, id); await calendars(s.ctx, id)
   assert.equal(listCalls(), 1)
   const realNow = Date.now
   try {
     Date.now = () => realNow() + 31_000
-    await calendars(s.ctx)
+    await calendars(s.ctx, id)
     assert.equal(listCalls(), 2) // TTL
     Date.now = realNow
-    await calendars(s.ctx)
+    await calendars(s.ctx, id)
     assert.equal(listCalls(), 2)
-    const a = account(s.ctx)!
+    const a = accounts(s.ctx).get(id)!
     ;(s.ctx.store('google_account') as any).put({ ...a, email: 'other@example.com', connectedAt: a.connectedAt + 1 })
-    await calendars(s.ctx)
-    assert.equal(listCalls(), 3) // another sign-in
-    ;(s.ctx.store('google_account') as any).del('main')
-    await calendars(s.ctx)
-    assert.equal(listCalls(), 4) // signed out: nothing served from the old account
+    await calendars(s.ctx, id)
+    assert.equal(listCalls(), 3) // signed in again (new connectedAt)
+    accounts(s.ctx).put({ id: 'second', email: 'second@example.com', color: 'teal', refresh: sealRefresh(s.ctx, 'r2'), connectedAt: 1 })
+    await calendars(s.ctx, 'second') // another account id has its own list
+    assert.equal(listCalls(), 4)
+    ;(s.ctx.store('google_account') as any).del(id)
+    await calendars(s.ctx, id)
+    assert.equal(listCalls(), 5) // signed out: nothing served from the old account
   } finally { Date.now = realNow }
   s.cleanup()
 })
