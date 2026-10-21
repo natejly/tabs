@@ -17,7 +17,7 @@ export const MAX_TEXT = 1_048_576, KEEP_VERSIONS = 50, TRASH_DAYS = 30
 export const caps = { files: 500 }
 const DAY = 86_400_000
 /** Editor and sync leftovers that are never files of the owner. */
-const JUNK = /(~|\.sw[a-p]|\.tmp|\.temp|\.part|\.crdownload)$/i
+const JUNK = /(~|\.sw[a-p]|\.(tmp|temp|part|crdownload)([._-]\w+)?)$/i
 const sha1 = (b: Buffer | string) => crypto.createHash('sha1').update(b).digest('hex')
 
 interface Entry {
@@ -111,6 +111,8 @@ export class FileStore {
     return o
   }
   private owner(ref: OwnerRef): Owner { this.load(); return this.open(ref, true)! }
+  /** The owner if it exists; reading never makes folders. */
+  private peek(ref: OwnerRef): Owner | undefined { this.load(); return this.open(ref, false) }
   /** Create the owner's folder (the box mounts it) and start watching it. */
   ensure(ref: OwnerRef): string { return this.owner(ref).files }
   all(): Owner[] { this.load(); return [...this.owners.values()] }
@@ -152,12 +154,12 @@ export class FileStore {
   /** Like list but without the text: cheap, for sizes, lists and blob references. */
   meta(ownerId?: string): BotFile[] { return this.list(ownerId, false) }
   byPath(ref: OwnerRef, rel: string): BotFile | undefined {
-    const o = this.owner(ref)
-    const id = o.fold.get(foldKey(cleanRel(rel)))
-    const e = id ? o.entries.get(id) : undefined
-    return e ? this.row(o, e) : undefined
+    const o = this.peek(ref)
+    const id = o?.fold.get(foldKey(cleanRel(rel)))
+    const e = id ? o!.entries.get(id) : undefined
+    return e ? this.row(o!, e) : undefined
   }
-  count(ref: OwnerRef): number { return this.owner(ref).entries.size }
+  count(ref: OwnerRef): number { return this.peek(ref)?.entries.size ?? 0 }
   /** The absolute path of a disk-backed file (for Reveal in Finder), or the folder for index-only ones. */
   locate(id: string): { dir: string; file?: string } | undefined {
     this.load()
@@ -168,7 +170,8 @@ export class FileStore {
   }
   /** Folders that exist on disk (including empty ones), relative, sorted. */
   folders(ref: OwnerRef): string[] {
-    const o = this.owner(ref)
+    const o = this.peek(ref)
+    if (!o) return []
     const out: string[] = []
     const walk = (dir: string, rel: string, depth: number) => {
       if (depth > 8) return
@@ -212,7 +215,8 @@ export class FileStore {
       if (oldRel && oldRel !== rel) this.moveOnDisk(o, oldRel, rel)
       const h = sha1(body)
       const abs = path.join(path.dirname(r.abs), baseName(rel))
-      if (!(prev?.h === h && fs.existsSync(abs))) atomicWrite(abs, body)
+      const had = fs.lstatSync(abs, { throwIfNoEntry: false })
+      if (!(prev?.h === h && had && had.mtimeMs === prev.mt && had.size === body.length)) atomicWrite(abs, body) // unchanged since we wrote it: no rewrite
       e = { ...this.base(f, rel), size: body.length, h, mt: fs.statSync(abs).mtimeMs }
     } else {
       if (f.blobId) {
@@ -406,7 +410,8 @@ export class FileStore {
     fs.rmSync(ownerDir(this.root, ref), { recursive: true, force: true })
   }
   trash(ref: OwnerRef): TrashItem[] {
-    const o = this.owner(ref)
+    const o = this.peek(ref)
+    if (!o) return []
     let ids: string[] = []
     try { ids = fs.readdirSync(o.trashDir) } catch { return [] }
     return ids.flatMap((tid) => {
@@ -416,7 +421,8 @@ export class FileStore {
   }
   /** Put a trashed file back under its old path (a "(restored)" suffix if the name is taken). Same id, same version. */
   restore(ref: OwnerRef, tid: string): BotFile {
-    const o = this.owner(ref)
+    const o = this.peek(ref)
+    if (!o) throw new Error('No such item in the trash')
     if (!/^[\w-]+$/.test(tid)) throw new Error('No such item in the trash')
     const t = path.join(o.trashDir, tid)
     const r = readJson<TrashRec>(path.join(t, 'entry.json'))
@@ -441,7 +447,8 @@ export class FileStore {
     return this.row(o, e)
   }
   purgeTrash(ref: OwnerRef, tid: string): boolean {
-    const o = this.owner(ref)
+    const o = this.peek(ref)
+    if (!o) return false
     if (!/^[\w-]+$/.test(tid)) return false
     const t = path.join(o.trashDir, tid)
     const had = fs.existsSync(t)
@@ -466,7 +473,9 @@ export class FileStore {
    * match the hash and mtime recorded when we made them and are skipped. Synchronous, so it never interleaves with a write.
    */
   reconcile(ref: OwnerRef, by: By = {}): Change[] {
-    const o = this.owner(ref)
+    const o = this.peek(ref)
+    // No folder (it was moved away or its drive is not mounted): leave the index alone rather than read that as "everything was deleted".
+    if (!o || !fs.existsSync(o.files)) return []
     const out: Change[] = []
     const disk = new Map<string, { rel: string; abs: string; st: fs.Stats }>()
     const walk = (dir: string, rel: string, depth: number) => {

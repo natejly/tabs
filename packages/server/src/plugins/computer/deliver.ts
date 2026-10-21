@@ -1,9 +1,9 @@
 import path from 'node:path'
-import { boxPath, COPY_CALL_MAX } from '../../box.js'
+import { BOX_FILES, boxPath, COPY_CALL_MAX } from '../../box.js'
 import { zipBuilder } from '../../uploads/zip.js'
 import type { TurnState, ToolDef } from '../../tools/types.js'
 import { S, str } from '../../tools/types.js'
-import { storeDelivered } from '../files/deliver.js'
+import { adoptDelivered, storeDelivered } from '../files/deliver.js'
 import type { DeliveredData } from './widgets.js'
 
 export const MAX_PATHS = 50, MAX_FOLDER_FILES = 2000, LOOSE_FOLDER_FILES = 10
@@ -84,6 +84,18 @@ export const deliverTool: ToolDef = {
         problems.push(`${name}: ${(e as Error).message}`)
       }
     }
+    /** A file already under ~/files is in the Bot's folder on disk (the mount): register it there, copy nothing. */
+    const adopt = async (p: string) => {
+      try {
+        const row = await adoptDelivered(ctx, t.agent.id, p.slice(BOX_FILES.length + 1), { source })
+        stored.push({ id: row.id, name: row.name, size: row.size ?? 0, kind: row.kind, version: row.version })
+        const seen = done.get(c.turn) ?? new Set<string>()
+        seen.add(p)
+        done.set(c.turn, seen)
+      } catch (e) {
+        problems.push(`${path.posix.basename(p)}: ${(e as Error).message}`)
+      }
+    }
     const over = () => `Over ${COPY_CALL_MAX / 1_048_576} MB in one delivery; split it up`
     let total = 0
     if (zip) {
@@ -102,6 +114,7 @@ export const deliverTool: ToolDef = {
     } else {
       const names = uniqueNames(files.map((p) => path.posix.basename(p)))
       for (const [k, p] of files.entries()) {
+        if (p.startsWith(`${BOX_FILES}/`)) { await adopt(p); continue }
         const data = await ctx.box.copyOut(t.agent.id, p, { signal: c.signal })
         total += data.length
         if (total > COPY_CALL_MAX) { problems.push(`${files.slice(k).map((f) => path.posix.basename(f)).join(', ')}: ${over()}`); break }
