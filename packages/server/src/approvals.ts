@@ -113,10 +113,26 @@ interface Waiter {
   strength?: ApprovalStrength
   nonce?: string
   verify?: (nonce: string, proof: string) => boolean
-  settle(r: 'approved' | 'denied' | 'expired', why?: string): void
+  input: Record<string, unknown>
+  edit?: Review['edit']
+  settle(r: 'approved' | 'denied' | 'expired', why?: string, edited?: Record<string, unknown>): void
 }
 
-export type GateResult = { ok: true; authorizedBy: AuthorizedBy } | { ok: false; reason: string }
+/**
+ * A plugin's approval preview: `type`/`data` ride on the approval card (built from server data, 64 KB max); `edit` turns the owner's
+ * edits into the input that will run, or throws HttpError(400). Only fields `edit` accepts can change.
+ */
+export interface Review { type: string; data: unknown; edit?(edits: Record<string, unknown>): Record<string, unknown> }
+const REVIEW_MAX = 65_536
+
+/** "title: \"A\" -> \"B\"" for every top-level field that differs. */
+export function describeEdits(before: Record<string, unknown>, after: Record<string, unknown>): { keys: string[]; note: string } {
+  const show = (v: unknown) => (JSON.stringify(v) ?? 'none').slice(0, 120)
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+  return { keys, note: keys.length ? `The owner edited this before approving it: ${keys.map((k) => `${k} ${show(before[k])} -> ${show(after[k])}`).join('; ')}. What ran is the edited version.` : '' }
+}
+
+export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** Set when the owner edited: run with this. */ input?: Record<string, unknown>; /** Tell the model (tool result). */ note?: string } | { ok: false; reason: string }
 
 export const EXPIRED_REASON = 'The approval request expired; the action did not run.'
 
@@ -153,6 +169,8 @@ export class Approvals {
     verify?: (nonce: string, proof: string) => boolean
     /** Extra fields for the approval card (set by the plugin that asked). */
     card?: Record<string, unknown>
+    /** Builds the editable preview, only when the owner is actually asked. A failure just means no preview. */
+    review?: () => Promise<Review | undefined>
     /** Called with the approval id once the request is pending. */
     onAsk?: (approvalId: string) => void
   }): Promise<GateResult> {
@@ -169,7 +187,7 @@ export class Approvals {
     const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: p.summary, detail: p.detail, ...(p.card as object) }
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
-    const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean }, approvalId = uid()) => {
+    const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean; review?: { type: string; data: unknown } }, approvalId = uid()) => {
       const e = ctx.tx.add(t.tAgentId, t.tSessionId, { ...base, approvalId, status, ...(touchid ? { strength: 'touchid' as const, ...(status === 'pending' ? { nonce } : {}) } : {}), ...extra }, t.author)
       this.coll.put({ id: approvalId, agentId: t.tAgentId, entryId: e.entryId, toolEntryId: p.toolEntryId, surface: p.surface, status, rule: ruleFor(p.toolName, p.input) })
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
@@ -195,26 +213,29 @@ export class Approvals {
     }
     const ttl = touchid ? TOUCHID_TTL_MS : this.ttlMs
     const expiresAt = unattended || touchid ? Date.now() + ttl : undefined
-    const approvalId = addEntry('pending', { ...(expiresAt ? { expiresAt } : {}), ...(unattended ? { unattended: true } : {}) })
+    const rv = await p.review?.().catch(() => undefined)
+    const review = rv && JSON.stringify(rv.data).length <= REVIEW_MAX ? rv : undefined
+    const approvalId = addEntry('pending', { ...(expiresAt ? { expiresAt } : {}), ...(unattended ? { unattended: true } : {}), ...(review ? { review: { type: review.type, data: review.data } } : {}) })
     p.onAsk?.(approvalId)
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     ctx.agents.setStatus(t.tAgentId, 'waiting')
-    const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired'; why?: string }>((resolve) => {
+    const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired'; why?: string; edited?: Record<string, unknown> }>((resolve) => {
       const timer = expiresAt ? setTimeout(() => this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'), ttl) : undefined
-      const settle = (r: 'approved' | 'denied' | 'expired', why?: string) => {
+      const settle = (r: 'approved' | 'denied' | 'expired', why?: string, edited?: Record<string, unknown>) => {
         clearTimeout(timer)
         p.signal.removeEventListener('abort', onAbort)
         this.waiters.delete(approvalId)
-        resolve({ r, why })
+        resolve({ r, why, edited })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
-      this.waiters.set(approvalId, { agentId: t.tAgentId, surface: p.surface, forced: p.force || p.strict, strength: p.strength, nonce, verify: p.verify, settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, surface: p.surface, forced: p.force || p.strict, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, settle })
       if (p.signal.aborted) onAbort()
       else p.signal.addEventListener('abort', onAbort, { once: true })
     })
     ctx.agents.setStatus(t.tAgentId, 'working')
     if (verdict.r === 'approved') {
       ctx.tx.update(p.toolEntryId, { status: 'running' })
+      if (verdict.edited) return { ok: true, authorizedBy: 'approval', input: verdict.edited, note: describeEdits(p.input, verdict.edited).note }
       return { ok: true, authorizedBy: 'approval' }
     }
     if (verdict.r === 'expired') return { ok: false, reason: EXPIRED_REASON }
@@ -222,15 +243,22 @@ export class Approvals {
   }
 
   /** Owner clicked Approve / Deny / Always allow. False if nothing is pending under that id. */
-  resolve(approvalId: string, resolution: ApprovalResolution, proof?: string): boolean {
+  resolve(approvalId: string, resolution: ApprovalResolution, proof?: string, edits?: Record<string, unknown>): boolean {
     const w = this.waiters.get(approvalId)
     if (!w) return false
+    // Owner edits: validated by the plugin before anything settles, so a bad edit leaves the card waiting to be fixed.
+    let edited: Record<string, unknown> | undefined
+    if (edits && Object.keys(edits).length && resolution !== 'deny') {
+      if (resolution === 'always') throw new HttpError(400, 'An edited request cannot be turned into a standing allow')
+      if (!w.edit) throw new HttpError(400, 'This request cannot be edited')
+      edited = w.edit(edits)
+    }
     if (w.strength === 'touchid') {
       if (resolution === 'always') throw new HttpError(400, 'A Touch ID approval cannot be turned into a standing allow')
       if (resolution !== 'deny' && !(w.nonce && proof && w.verify?.(w.nonce, proof))) throw new HttpError(403, 'Touch ID is needed to approve this')
     }
     if (resolution === 'always' && !w.forced) this.ctx.agents.setMode(w.agentId, w.surface, 'always-allow')
-    this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user')
+    this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user', edited && { input: edited, keys: describeEdits(w.input, edited).keys })
     return true
   }
 
@@ -253,14 +281,15 @@ export class Approvals {
     return ids.length
   }
 
-  private finish(approvalId: string, status: 'approved' | 'denied' | 'expired', reason: string | undefined, decidedBy: DecidedBy): void {
+  private finish(approvalId: string, status: 'approved' | 'denied' | 'expired', reason: string | undefined, decidedBy: DecidedBy, edit?: { input: Record<string, unknown>; keys: string[] }): void {
     const rec = this.coll.get(approvalId)
+    const edited = edit?.keys.length ? { edited: edit.keys } : {}
     if (rec) {
       this.coll.put({ ...rec, status })
-      this.ctx.tx.update(rec.entryId, { status, decidedBy, ...(reason ? { reason } : {}) })
-      this.ctx.audit.log('approval_decided', rec.agentId, { approvalId, surface: rec.surface, status, decidedBy, ...(reason ? { reason } : {}) })
+      this.ctx.tx.update(rec.entryId, { status, decidedBy, ...(reason ? { reason } : {}), ...edited })
+      this.ctx.audit.log('approval_decided', rec.agentId, { approvalId, surface: rec.surface, status, decidedBy, ...(reason ? { reason } : {}), ...(edit?.keys.length ? { edited: edit.keys, input: edit.input } : {}) })
     }
-    this.waiters.get(approvalId)?.settle(status, reason)
+    this.waiters.get(approvalId)?.settle(status, reason, edit?.keys.length ? edit.input : undefined)
   }
 
   /** After a restart nothing is waiting: deny what was pending and cancel the tool calls it gated. */

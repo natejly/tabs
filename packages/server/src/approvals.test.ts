@@ -4,6 +4,7 @@ import { SURFACES, SURFACE_TITLES } from '@grokbot/protocol'
 import type { Entry, Initiator } from '@grokbot/protocol'
 import { autoReview, decide } from './approvals.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
+import { HttpError } from './util.js'
 import type { Target } from './tools/types.js'
 
 test('decide() matrix', () => {
@@ -199,6 +200,47 @@ test('Always allow on a forced (policy/taint) card approves once and leaves the 
     s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'always')
     assert.equal((await p).ok, true)
     assert.notEqual(s.ctx.agents.get(s.agent.id)!.approvalModes?.host_shell, 'always-allow')
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('owner edits: validated by the plugin, become the input that runs, and the model is told', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: '' }))
+  try {
+    const toolEntry = s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'x', input: {}, status: 'running', startedAt: 0 })
+    const t = { agent: s.agent, tAgentId: s.agent.id, tSessionId: s.agent.currentSessionId, mSessionId: s.agent.currentSessionId }
+    const input = { title: 'Lunch', start: '2026-10-21T12:00' }
+    const ask = () => s.ctx.approvals.gate({
+      t, surface: 'box_shell', toolName: 'x', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input, summary: 's', detail: 'd', signal: new AbortController().signal,
+      review: async () => ({ type: 'test.review', data: { hello: 1 }, edit: (e) => { if (typeof e.title !== 'string') throw new HttpError(400, 'bad title'); return { ...input, title: e.title } } }),
+    })
+    const pending = async () => {
+      await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+      const b = s.approvalEntries().at(-1)!.body
+      return b.kind === 'approval' ? b : (() => { throw new Error('x') })()
+    }
+    // an invalid edit throws and leaves the card waiting
+    let p = ask()
+    let b = await pending()
+    assert.deepEqual(b.review, { type: 'test.review', data: { hello: 1 } })
+    assert.throws(() => s.ctx.approvals.resolve(b.approvalId, 'allow-once', undefined, { title: 5 }), /bad title/)
+    assert.throws(() => s.ctx.approvals.resolve(b.approvalId, 'always', undefined, { title: 'x' }), /standing allow/)
+    assert.equal(s.ctx.approvals.resolve(b.approvalId, 'allow-once', undefined, { title: 'Dinner' }), true)
+    const r = await p
+    assert.ok(r.ok && r.input?.title === 'Dinner' && r.input.start === input.start)
+    assert.match(r.ok ? r.note ?? '' : '', /title "Lunch" -> "Dinner"/)
+    const done = s.approvalEntries().at(-1)!.body
+    assert.deepEqual(done.kind === 'approval' && done.edited, ['title'])
+    // unedited approval and deny ignore edits
+    p = ask(); b = await pending()
+    assert.equal(s.ctx.approvals.resolve(b.approvalId, 'deny', undefined, { title: 'Nope' }), true)
+    assert.equal((await p).ok, false)
+    p = ask()
+    await waitFor(() => s.approvalEntries().filter((e) => e.body.kind === 'approval' && e.body.status === 'pending').length === 1)
+    b = await pending()
+    s.ctx.approvals.resolve(b.approvalId, 'allow-once')
+    assert.deepEqual(await p, { ok: true, authorizedBy: 'approval' })
   } finally {
     s.cleanup()
   }

@@ -663,7 +663,7 @@ export class Loop {
     const { t, signal } = o
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
-    const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
+    let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
     const outbound = snap.outbound.has(u.name) || (!!def?.outboundWhenTainted && softTaint)
     const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
     const surface = surfaceOf(def, outbound, policy)
@@ -672,8 +672,10 @@ export class Loop {
     let used: string[] = []
     const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
     let authorizedBy: AuthorizedBy | undefined
+    let editNote: string | undefined
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
+      if (editNote) { output = `${editNote}\n${output}`; if (forModel) forModel = `${editNote}\n${forModel}` } // tell the model what the owner changed
       if (s === 'denied') {
         guard.denied++
         guard.consecutiveDenied++
@@ -696,9 +698,11 @@ export class Loop {
         const g = await ctx.approvals.gate({
           t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input,
           summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,
+          review: def.review && (() => def.review!(ctx, t, input)),
         })
         if (!g.ok) return finish(signal.aborted ? 'cancelled' : 'denied', g.reason, true)
         authorizedBy = g.authorizedBy
+        if (g.input) { input = g.input; editNote = g.note; ctx.tx.update(entryId, { input }) } // the owner edited: run what they approved
       }
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
       // Secrets: the original (placeholder) input is what the transcript, audit and approvals saw; only `def.run` gets the real one.
