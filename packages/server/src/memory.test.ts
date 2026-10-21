@@ -108,7 +108,7 @@ test('HTTP: owner POST appends one line, validates like memory_note', async () =
 
 test('turns: wake is its own system block after the persona; sub-agents get no memory tools or wake', async () => {
   const script: Script = [
-    [toolUse('k1', 'task', { description: 'dig', prompt: 'look' })],
+    [toolUse('k1', 'task', { description: 'dig', prompt: 'look', background: false })],
     [text('child done')],
     [text('ok')],
   ]
