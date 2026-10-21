@@ -99,3 +99,10 @@ export async function audioInputs(): Promise<{ id: string; label: string }[]> {
       .map((d, i) => ({ id: d.deviceId, label: d.label || `Audio input ${i + 1}` }))
   } catch { return [] }
 }
+
+/** `process.platform` equivalent from navigator.platform; 'web' when not running in the desktop app. */
+export function clientPlatform(nav: { platform?: string } = navigator, desktop = typeof window !== 'undefined' && !!window.desktop): string {
+  if (!desktop) return 'web'
+  const p = nav.platform ?? ''
+  return /mac/i.test(p) ? 'darwin' : /win/i.test(p) ? 'win32' : /linux/i.test(p) ? 'linux' : 'web'
+}

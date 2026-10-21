@@ -5,6 +5,9 @@ import { agentStatusLabel } from '../lib/groupEntries'
 import { useState } from 'react'
 import { api } from '../api'
 import { Avatar, BoathouseMark, ContextMenu, Tip } from '../ui'
+import { MeetingPill } from './meetings/MeetingPill'
+import { useRecorder } from './meetings/hooks'
+import { recorder } from '../lib/meetings/recorder'
 import { Icon, type IconName } from './icons'
 
 const NAV: { view: View; label: string; icon: IconName }[] = [
@@ -35,6 +38,7 @@ export function Sidebar() {
   const home = allBots.find((a) => a.isMain) ?? allBots[0]
   const bots = allBots.filter((a) => a !== home)
   const rooms = agents.filter((a) => a.kind === 'room')
+  const meeting = useRecorder()
   const runningTasks = tasks.filter((t) => t.status === 'running').length
   const badge: Partial<Record<View, number>> = { tasks: runningTasks }
 
@@ -79,6 +83,9 @@ export function Sidebar() {
         <Tile label="New group chat" className="rail-add" onClick={() => setEditor({ mode: 'room' })}><Icon name="plus" size={18} /></Tile>
       </div>
       <div className="rail-nav">
+        {meeting.phase === 'idle' || meeting.phase === 'starting'
+          ? <Tile label="Start meeting" onClick={() => recorder.openDialog({ title: '' })}><Icon name="mic" size={20} /></Tile>
+          : <MeetingPill />}
         {NAV.map((n) => {
           const count = badge[n.view] ?? 0
           return (
