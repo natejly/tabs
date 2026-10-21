@@ -1,4 +1,4 @@
-import type { Canvas, CanvasVersion, LibraryDocument, Memory } from '@grokbot/protocol'
+import type { LibraryDocument, Memory } from '@grokbot/protocol'
 import { Agents } from './agents.js'
 import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
@@ -9,7 +9,6 @@ import { loadConfig, type Config } from './config.js'
 import { COLLS, Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
 import { Loop } from './loop.js'
-import { migrateCanvas } from './canvas.js'
 import { migrateMemory, OptMem } from './memory.js'
 import { Outputs } from './outputs.js'
 import { BUILTIN } from './plugins/builtin.js'
@@ -50,8 +49,6 @@ export interface Ctx {
   memories: Coll<Memory>
   mem: OptMem
   docs: Coll<LibraryDocument>
-  canvases: Coll<Canvas>
-  canvasVersions: Coll<CanvasVersion>
   /** A collection a plugin declared in `collections`; throws on any other name. */
   store<T extends object>(name: string): Coll<T>
 }
@@ -66,6 +63,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
   const audit = new Audit(db, cfg.dataRoot)
   const settings = new SettingsStore(db)
   const usage = new Usage(db, () => settings.get())
+  const stores = new Map<string, Coll<object>>()
   const ctx = {
     cfg, db, hub, tx, audit, usage, settings,
     msgs: new Messages(db),
@@ -85,11 +83,11 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
     memories: new Coll<Memory>(db, 'memories'),
     mem: new OptMem(db),
     docs: new Coll<LibraryDocument>(db, 'documents'),
-    canvases: new Coll<Canvas>(db, 'canvases'),
-    canvasVersions: new Coll<CanvasVersion>(db, 'canvas_versions'),
     store: <T extends object>(name: string) => {
       if (!decl.colls.includes(name)) throw new Error(`undeclared collection ${name}`)
-      return new Coll<T>(db, name, 'id', decl.colls)
+      let s = stores.get(name)
+      if (!s) stores.set(name, (s = new Coll<T>(db, name, 'id', decl.colls)))
+      return s as Coll<T>
     },
   } as Ctx
   ctx.plugins = new Plugins(ctx)
@@ -113,7 +111,6 @@ export function recover(ctx: Ctx): void {
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
   migrateMemory(ctx)
-  migrateCanvas(ctx)
   for (const p of ctx.plugins.list()) {
     try {
       const r = p.migrate?.(ctx)

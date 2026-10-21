@@ -1,5 +1,4 @@
 import type { Agent } from '@grokbot/protocol'
-import { CANVAS_GUIDE } from './canvas.js'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { serverToolName } from './plugins/types.js'
@@ -105,7 +104,6 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
     wake,
     guides: mods.flatMap((m) => (m.guide && owners.has(m.id) ? [m.guide] : [])),
     context: mods.flatMap((m) => m.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? []),
-    canvasGuide: snap.owner.has('canvas_create') ? CANVAS_GUIDE : undefined,
     globalInstructions: ctx.settings.get().loop.globalInstructions,
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),

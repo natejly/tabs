@@ -3,7 +3,7 @@ import path from 'node:path'
 
 export type DB = Database.Database
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS messages_session ON messages(session_id, id);
 CREATE TABLE IF NOT EXISTS entries(
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS mem_log(agent_id TEXT NOT NULL, idx INTEGER NOT NULL,
 CREATE TABLE IF NOT EXISTS mem_tree(agent_id TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(agent_id, lo, hi));
 `
 // agents, routines, tasks, memories, documents, machines, approvals: JSON docs via Coll.
-export const COLLS = ['agents', 'routines', 'tasks', 'memories', 'documents', 'machines', 'approvals', 'skills', 'suggestions', 'canvases', 'canvas_versions']
+export const COLLS = ['agents', 'routines', 'tasks', 'memories', 'documents', 'machines', 'approvals', 'skills', 'suggestions']
 
 export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }): DB {
   const db = new Database(dataRoot === ':memory:' ? dataRoot : path.join(dataRoot, 'server.db'))

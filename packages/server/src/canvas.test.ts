@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Canvas, CanvasVersion } from '@grokbot/protocol'
 import { createApp } from './http.js'
-import { applyOps, CANVAS_GUIDE, MAX_HTML, restoreVersion } from './canvas.js'
+import { applyOps, CANVAS_GUIDE, MAX_HTML, restoreVersion } from './plugins/canvas/tools.js'
 import { recover, type Ctx } from './ctx.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -24,8 +25,8 @@ test('create, read, edit, versions', () => withCtx(async ({ ctx, a }) => {
   assert.equal(await call(ctx, a, 'canvas_read', { id }), 'version 1\n<p>a</p><p>b</p>')
   await call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'str_replace', old: '<p>a</p>', new: '<p>z</p>' }, { op: 'set_title', title: 'U' }] })
   assert.equal(await call(ctx, a, 'canvas_read', { id }), 'version 2\n<p>z</p><p>b</p>')
-  assert.equal(ctx.canvasVersions.list(id).length, 2)
-  assert.equal(ctx.canvases.get(id)!.title, 'U')
+  assert.equal(ctx.store<CanvasVersion>('canvas_versions').list(id).length, 2)
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.title, 'U')
   assert.match(await call(ctx, a, 'canvas_list', {}), new RegExp(`^${id} · U · v2 · \\d{4}-`))
 }))
 
@@ -40,15 +41,15 @@ test('str_replace with 0 or 2 matches throws and leaves the canvas unchanged', (
   const bad = (old: string) => call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'set_title', title: 'N' }, { op: 'str_replace', old, new: 'y' }] })
   await assert.rejects(bad('nope'), /not found/)
   await assert.rejects(bad('x'), /2 times/)
-  assert.equal(ctx.canvases.get(id)!.version, 1)
-  assert.equal(ctx.canvases.get(id)!.title, 'T')
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.version, 1)
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.title, 'T')
 }))
 
 test('stale baseVersion: unique str_replace rebases, replace_all rejects with the current version', () => withCtx(async ({ ctx, a }) => {
   const id = await mk(ctx, a)
   await call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'str_replace', old: '<p>a</p>', new: '<p>z</p>' }] })
   await call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'str_replace', old: '<p>b</p>', new: '<p>y</p>' }] })
-  assert.equal(ctx.canvases.get(id)!.html, '<p>z</p><p>y</p>')
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.html, '<p>z</p><p>y</p>')
   await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'replace_all', html: 'x' }] }), /version 3 \(you sent 1\)\. Call canvas_read/)
   // rebase failure and stale replace_all never echo html
   await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'str_replace', old: 'gone', new: 'x' }] }), (e: Error) => /Call canvas_read/.test(e.message) && !e.message.includes('<p>'))
@@ -65,15 +66,15 @@ test('validation: ops shape, baseVersion, title cap (atomic)', () => withCtx(asy
   const long = 'x'.repeat(201)
   await assert.rejects(ed(1, [{ op: 'set_title', title: long }]), /too long/)
   await assert.rejects(call(ctx, a, 'canvas_create', { title: long, html: 'x' }), /too long/)
-  assert.equal(ctx.canvases.get(id)!.version, 1)
-  assert.equal(ctx.canvases.get(id)!.title, 'T')
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.version, 1)
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.title, 'T')
 }))
 
 test('writeVersion is transactional: a failing version put rolls back the canvas row', () => withCtx(async ({ ctx, a }) => {
   const id = await mk(ctx, a)
-  ctx.canvasVersions.put = () => { throw new Error('boom') }
+  ctx.store<CanvasVersion>('canvas_versions').put = () => { throw new Error('boom') }
   await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'set_title', title: 'N' }] }), /boom/)
-  assert.equal(ctx.canvases.get(id)!.version, 1)
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.version, 1)
 }))
 
 test('caps and unknown id', () => withCtx(async ({ ctx, a }) => {
@@ -88,7 +89,7 @@ test('caps and unknown id', () => withCtx(async ({ ctx, a }) => {
 test('history keeps 50 versions; restore makes a new version', () => withCtx(async ({ ctx, a }) => {
   const id = await mk(ctx, a, 'v1')
   for (let v = 1; v < 55; v++) await call(ctx, a, 'canvas_edit', { id, baseVersion: v, ops: [{ op: 'replace_all', html: `v${v + 1}` }] })
-  const vs = ctx.canvasVersions.list(id)
+  const vs = ctx.store<CanvasVersion>('canvas_versions').list(id)
   assert.equal(vs.length, 50)
   assert.equal(vs[0]!.version, 6)
   const r = restoreVersion(ctx, id, 10)
@@ -105,8 +106,8 @@ test('taint: reading a canvas with a source taints the turn', () => withCtx(asyn
   assert.equal(t1.tainted, false)
   const dirty = turn()
   dirty.sources.add('web')
-  const id = (await call(ctx, a, 'canvas_create', { title: 'W', html: 'w' }, dirty), ctx.canvases.list(a).find((c) => c.title === 'W')!.id)
-  assert.equal(ctx.canvases.get(id)!.source, 'web')
+  const id = (await call(ctx, a, 'canvas_create', { title: 'W', html: 'w' }, dirty), ctx.store<Canvas>('canvases').list(a).find((c) => c.title === 'W')!.id)
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.source, 'web')
   const t2 = turn()
   await call(ctx, a, 'canvas_read', { id }, t2)
   assert.equal(t2.tainted, true)
@@ -118,9 +119,9 @@ test('purgeSource deletes tagged canvases and their versions', () => withCtx(asy
   const turn = { quiet: false, tainted: false, sources: new Set(['web']), source: 'user' as const }
   await call(ctx, a, 'canvas_create', { title: 'W', html: 'w' }, turn)
   const r = await ctx.plugins.purgeSource('web')
-  assert.equal(r.canvases, 1)
-  assert.deepEqual(ctx.canvases.list().map((c) => c.id), [keep])
-  assert.equal(ctx.canvasVersions.list().length, 1)
+  assert.equal(r.plugins.canvas, 1)
+  assert.deepEqual(ctx.store<Canvas>('canvases').list().map((c) => c.id), [keep])
+  assert.equal(ctx.store<CanvasVersion>('canvas_versions').list().length, 1)
 }))
 
 test('prompt carries the guide only with the canvas plugin', () => withCtx(({ ctx, a }) => {
@@ -171,7 +172,7 @@ test('http: list omits html, get/404, versions newest first, restore, delete', (
     ctx.hub.subscribe((ch, p) => ch === 'canvas' && seen.push(p))
     assert.equal((await f(`/api/canvases/${id}`, { method: 'DELETE' })).status, 200)
     assert.deepEqual(seen, [{ type: 'deleted', id }])
-    assert.equal(ctx.canvasVersions.list(id).length, 0)
+    assert.equal(ctx.store<CanvasVersion>('canvas_versions').list(id).length, 0)
     assert.equal((await f(`/api/canvases/${id}`, { method: 'DELETE' })).status, 404)
   }))
 
@@ -181,6 +182,6 @@ test('http: deleting a Bot removes its canvases and versions', () =>
     const bot = ctx.agents.create({ name: 'B', emoji: 'b', kind: 'bot', plugins: ['canvas'] } as never)
     const id = await mk(ctx, bot.id)
     assert.equal((await f(`/api/agents/${bot.id}`, { method: 'DELETE' })).status, 200)
-    assert.equal(ctx.canvases.get(id), undefined)
-    assert.equal(ctx.canvasVersions.list(id).length, 0)
+    assert.equal(ctx.store<Canvas>('canvases').get(id), undefined)
+    assert.equal(ctx.store<CanvasVersion>('canvas_versions').list(id).length, 0)
   }))

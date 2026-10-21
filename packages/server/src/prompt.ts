@@ -45,8 +45,6 @@ export interface PersonaExtras {
   notEnabled?: string[]
   /** OptMem wake text: its own block after the persona, so the cached prefix survives when memory changes. */
   wake?: string
-  /** Canvas usage rules; set when the turn has the canvas tools. */
-  canvasGuide?: string
   /** Plugin `guide` texts (registration order), appended to the persona. */
   guides?: string[]
   /** Plugin `context` blocks (registration order), each its own system block after the persona. */
@@ -59,7 +57,6 @@ export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBl
     `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
     (extras.globalInstructions?.trim() ? `\n\nInstructions for every Bot:\n${extras.globalInstructions.trim()}` : '') +
     (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
-    (extras.canvasGuide ? `\n\n${extras.canvasGuide}` : '') +
     (extras.guides?.length ? `\n\n${extras.guides.join('\n\n')}` : '') +
     (extras.notEnabled?.length ? `\n\nNot connected: ${extras.notEnabled.join(', ')}` : '')
   return [
