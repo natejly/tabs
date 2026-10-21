@@ -31,9 +31,9 @@ export function widgetPoster(ctx: Ctx, pluginId: string | undefined, t: Target, 
     const wt = pluginId ? ctx.plugins.get(pluginId)?.widgets?.[type] : undefined
     if (!pluginId || !wt) throw new Error(`widget type "${type}" is not declared by ${pluginId ?? 'this plugin'}`)
     const parsed = wt.parse(data)
-    if (posted >= WIDGET_PER_CALL || JSON.stringify(parsed).length > WIDGET_MAX_BYTES) return ''
+    if (posted >= WIDGET_PER_CALL || Buffer.byteLength(JSON.stringify(parsed)) > WIDGET_MAX_BYTES) return ''
     posted++
-    return ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId, type, data: parsed, fallback: cap(fallback, FALLBACK_MAX), state: 'active', toolUseId }, t.author).entryId
+    return ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId, type, data: parsed, fallback: fallback.slice(0, FALLBACK_MAX), state: 'active', toolUseId }, t.author).entryId
   }
 }
 
