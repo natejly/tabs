@@ -16,6 +16,8 @@ import { LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
+import { buildPresentation } from './present.js'
+import { SURFACE_TITLES } from '@grokbot/protocol'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
@@ -693,9 +695,10 @@ export class Loop {
         const tainted = outbound && turn.tainted
         const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
         if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
+        const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[surface] })
         const g = await ctx.approvals.gate({
           t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input,
-          summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,
+          summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
         })
         if (!g.ok) return finish(signal.aborted ? 'cancelled' : 'denied', g.reason, true)
         authorizedBy = g.authorizedBy
