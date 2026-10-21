@@ -5,6 +5,7 @@ import { agentStatusLabel } from '../lib/groupEntries'
 import { useState } from 'react'
 import { api } from '../api'
 import { Avatar, BoathouseMark, ContextMenu, Tip } from '../ui'
+import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
 
 const NAV: { view: View; label: string; icon: IconName }[] = [
@@ -15,7 +16,7 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
 
 /** Icon tile with a shared tooltip. */
 function Tile({ label, tip = label, active, className = '', onClick, onContextMenu, children }: {
-  label: string; tip?: string; active?: boolean; className?: string; onClick(): void; onContextMenu?(e: React.MouseEvent): void; children: ReactNode
+  label: string; tip?: ReactNode; active?: boolean; className?: string; onClick(): void; onContextMenu?(e: React.MouseEvent): void; children: ReactNode
 }) {
   return (
     <Tip label={tip} side="right">
@@ -38,12 +39,12 @@ export function Sidebar() {
   const runningTasks = tasks.filter((t) => t.status === 'running').length
   const badge: Partial<Record<View, number>> = { tasks: runningTasks }
 
-  const state = (a: Agent) => `${a.name} · ${a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)}`
+  const tipOf = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)} />
   const item = (a: Agent) => {
     const active = view === 'chat' && selectedId === a.id
     const isUnread = unread.has(a.id) && !active
     return (
-      <Tile key={a.id} label={a.name} tip={state(a)} active={active} className="rail-bot" onClick={() => select(a.id)} onContextMenu={ctx(a)}>
+      <Tile key={a.id} label={a.name} tip={tipOf(a)} active={active} className="rail-bot" onClick={() => select(a.id)} onContextMenu={ctx(a)}>
         {<Avatar agent={a} size={38} />}
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
       </Tile>
@@ -63,10 +64,10 @@ export function Sidebar() {
     <nav className="rail" aria-label="Main">
       <div className="rail-drag" />
       <Tile
-        label={home?.name ?? 'Boathouse'} tip={home ? state(home) : 'Boathouse'} className="rail-mark"
+        label={home?.name ?? 'Boathouse'} tip={home ? tipOf(home) : 'Boathouse'} className="rail-mark"
         active={!!home && view === 'chat' && selectedId === home.id} onClick={() => home ? select(home.id) : navigate('chat')} onContextMenu={ctx(home)}
       >
-        <BoathouseMark />
+        <BoathouseMark status={home?.status} />
         {home && unread.has(home.id) && !(view === 'chat' && selectedId === home.id) && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {home?.status === 'waiting' && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
       </Tile>

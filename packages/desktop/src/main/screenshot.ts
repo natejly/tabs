@@ -10,10 +10,20 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   const wc = win.webContents
   const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
-  await ready
+  if (!['mark', 'botid'].includes(process.env.GROKBOT_SCREENSHOT_ONLY ?? '')) await ready // the mark and botid galleries need no server
   await sleep(2500)
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'context') {
     await contextStep(wc, dir, setTheme) // fast path: Tweaker > Context with the Context index switch off and on, both themes
+    console.log('screenshots done')
+    return
+  }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'mark') {
+    await markStep(wc, dir) // fast path: #marks gallery, frame strip per theme
+    console.log('screenshots done')
+    return
+  }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'botid') {
+    await botidStep(wc, dir) // fast path: #botid gallery (rail of 10 Bots, chat header, mention picker, duplicate dialog), both themes
     console.log('screenshots done')
     return
   }
@@ -102,6 +112,54 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   await wc.executeJavaScript(`window.desktop.setAdvancedMode(${wasTweaker === true})`)
   await viewersStep(wc, dir)
   console.log('screenshots done')
+}
+
+/** `#botid`: rail-10-bots, rail-tooltip, chat-header, mention-picker and duplicate-dialog per theme, each cropped to its element. */
+async function botidStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  const rect = (sel: string): Promise<{ x: number; y: number; width: number; height: number }> =>
+    wc.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); const p = 12; return { x: Math.max(0, Math.round(r.x - p)), y: Math.max(0, Math.round(r.y - p)), width: Math.round(r.width + 2 * p), height: Math.round(r.height + 2 * p) } })()`)
+  const shot = async (name: string, theme: string, sel: string, grow = 0) => {
+    wc.invalidate()
+    await sleep(300)
+    const r = await rect(sel)
+    writeFileSync(join(dir, `${name}-${theme}.png`), (await wc.capturePage({ ...r, width: r.width + grow })).toPNG())
+    console.log(`${name} ${theme}`)
+  }
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript("location.hash = '#botid'")
+    await sleep(800)
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    await sleep(600)
+    await shot('rail-10-bots', theme, '.rail')
+    await shot('chat-header', theme, '.chat-head')
+    await shot('mention-picker', theme, '.bot-picker')
+    const t = await wc.executeJavaScript(`(() => { const r = document.querySelectorAll('.rail-bot')[2].getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+    wc.sendInputEvent({ type: 'mouseMove', ...t })
+    await sleep(700)
+    await shot('rail-tooltip', theme, '.rail', 200)
+    wc.sendInputEvent({ type: 'mouseMove', x: 900, y: 700 })
+    await wc.executeJavaScript("location.hash = '#botid-dialog'")
+    await sleep(800)
+    await shot('duplicate-dialog', theme, '.modal')
+  }
+}
+
+/** `#marks`: 6 captures ~150ms apart per theme (cropped to the gallery) so motion is visible across frames. */
+async function markStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  await wc.executeJavaScript("location.hash = '#marks'")
+  await sleep(800)
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    await sleep(600)
+    for (let i = 0; i < 6; i++) {
+      wc.invalidate()
+      const img = await wc.capturePage({ x: 0, y: 0, width: 460, height: 340 })
+      const file = join(dir, `mark-${theme}-${i}.png`)
+      writeFileSync(file, img.toPNG())
+      await sleep(150)
+    }
+    console.log(`mark ${theme}`)
+  }
 }
 
 /**
