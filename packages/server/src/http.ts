@@ -52,7 +52,7 @@ const sendPrompt = z.object({
   messageId: z.string().min(1),
   text: z.string(),
   images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
-  viewing: z.object({ kind: z.string().max(20), id: z.string().max(100) }).optional(),
+  viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional() }).optional(),
   attachments: z.array(z.string().min(1)).max(10).optional(),
 })
 

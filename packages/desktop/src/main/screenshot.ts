@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dataFile } from './paths'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 
@@ -12,6 +13,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await ready
   await sleep(2500)
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'sections') {
+    await sectionsStep(wc, dir, setTheme) // fast path: rail sections, menus, settings and the hand editor, both themes (needs a seeded server)
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -140,5 +146,66 @@ async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promi
   if (bad.length) {
     process.exitCode = 1
     throw new Error(`viewers step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
+  }
+}
+
+/** Sections rail + menus + settings modal, then the file editor (source, preview, split, Bot-changed banner). Expects the seed from the sections PR notes: Bots Atlas/Scout in "Trip", Quill/Mira in collapsed "Work", Pip pinned, file plan.md on the main Bot. */
+async function sectionsStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  const js = (code: string) => wc.executeJavaScript(code)
+  const shot = async (name: string, ms = 700) => {
+    await sleep(ms)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const press = (key: string) => js(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true }))`)
+  const rightClick = (sel: string) => js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.right - 6, clientY: r.top + 10 })) })()`)
+  const clickText = (label: string) => js(`[...document.querySelectorAll('button,[role=menuitem]')].find((b) => b.textContent?.trim().startsWith(${JSON.stringify(label)}))?.click()`)
+  const tile = (name: string) => `.rail-tile[aria-label="${name}"]`
+  const token = (JSON.parse(readFileSync(dataFile('server.json'), 'utf8')) as { token: string }).token
+  const remote = JSON.parse(readFileSync(dataFile('settings.json'), 'utf8')).remoteServer.url as string
+  const call = async (method: string, path: string, body?: unknown) => (await fetch(remote + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })).json() as Promise<any>
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1200)
+    await shot(`sections-rail-${theme}`)
+    await rightClick(tile('Atlas'))
+    await sleep(300)
+    await clickText('Move to')
+    await shot(`sections-bot-menu-${theme}`)
+    await press('Escape')
+    await js('document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))')
+    await rightClick(tile('Trip'))
+    await shot(`sections-section-menu-${theme}`)
+    await clickText('Section settings')
+    await shot(`sections-settings-${theme}`, 1200)
+    await js(`[...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cancel')?.click()`)
+    // the editor: open plan.md from the Library (opens beside the chat)
+    wc.send('desktop:navigate', 'library')
+    await sleep(1000)
+    await clickText('plan.md')
+    await sleep(1200)
+    await clickText('Edit')
+    await sleep(900)
+    await shot(`editor-source-${theme}`)
+    await clickText('Preview')
+    await shot(`editor-preview-${theme}`)
+    await clickText('Split')
+    await shot(`editor-split-${theme}`)
+    // the Bot writes while the owner is typing: banner with a diff
+    await clickText('Source')
+    await js(`(() => { const c = document.querySelector('.cm-content'); c.focus(); document.execCommand('insertText', false, ' (my edit)') })()`)
+    const f = (await call('GET', '/api/files')).find((x: { name: string }) => x.name === 'plan.md')
+    await call('PUT', `/api/files/${f.id}`, { baseVersion: f.version, text: '# Weekend plan\n\nThe Bot rewrote this line.\n\n- Friday: pack\n- Saturday: hike\n' })
+    await shot(`editor-conflict-${theme}`, 1500)
+    await clickText('Take theirs')
+    await clickText('Done')
+    await call('PUT', `/api/files/${f.id}`, { baseVersion: (await call('GET', `/api/files/${f.id}`)).version, text: '# Weekend plan\n\nDraft for the trip.\n\n- Friday: pack\n- Saturday: hike\n' })
   }
 }

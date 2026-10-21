@@ -979,3 +979,17 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .mermaid-img.big img { width: 100%; }
 .mermaid-wait, .mermaid-err { padding: var(--s-2) var(--s-3); margin: 0; }
 .md .katex-display { overflow-x: auto; overflow-y: hidden; }
+
+/* ===== hand-editing a Bot file ===== */
+.file-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.editor-bar { flex: none; padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); background: var(--surface); align-items: center; }
+.editor-panes { flex: 1; min-height: 0; display: flex; }
+.editor-panes.split { flex-direction: column; }
+.editor-src { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+.editor-src[hidden] { display: none; }
+.editor-prev { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.editor-panes.split .editor-prev { border-top: 1px solid var(--border); }
+.editor-conflict { flex: none; padding: var(--s-3); border-bottom: 1px solid var(--border); background: var(--warn-soft); display: flex; flex-direction: column; gap: var(--s-2); }
+.editor-diff { max-height: 160px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--s-2); }
+.editor-diff .d-add { background: var(--ok-soft); }
+.editor-diff .d-del { background: var(--bad-soft); }
