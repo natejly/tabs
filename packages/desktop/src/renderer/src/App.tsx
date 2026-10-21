@@ -1,5 +1,6 @@
 import { BotEditor } from './components/BotEditor'
 import { Chat } from './components/Chat'
+import { Onboarding } from './components/onboarding/Onboarding'
 import { HaltedBanner } from './components/HaltedBanner'
 import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
@@ -35,6 +36,7 @@ function Shell() {
       </main>
       {editor && <BotEditor key={editor.agent?.id ?? editor.mode} />}
       <Switcher />
+      <Onboarding />
     </div>
   )
 }

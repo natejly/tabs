@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 
 // The package is ESM, but sandboxed preloads must be CommonJS (and main uses __dirname), so emit .cjs.
 const cjs = { format: 'cjs' as const, entryFileNames: '[name].cjs' }
-const deps = () => externalizeDepsPlugin({ exclude: ['@grokbot/protocol'] })
+const deps = () => externalizeDepsPlugin({ exclude: ['@grokbot/protocol', 'electron-updater'] })
 
 export default defineConfig({
   main: { plugins: [deps()], build: { rollupOptions: { output: cjs } } },
@@ -20,6 +20,8 @@ export default defineConfig({
             .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'"),
       },
     ],
+    // font-src is 'self' (no data:), so fonts (KaTeX) are never inlined into the CSS
+    build: { assetsInlineLimit: (file: string) => (/\.(woff2?|ttf)$/.test(file) ? false : undefined) },
     server: { port: 5173, strictPort: true },
   },
 })

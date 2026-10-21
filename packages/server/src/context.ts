@@ -1,5 +1,7 @@
-import type { Agent, ContextResponse } from '@grokbot/protocol'
+import type { Agent, ContextOverride, ContextResponse } from '@grokbot/protocol'
+import { providerOf } from './providers/models.js'
 import type { Ctx } from './ctx.js'
+import { withoutSummaries } from './plugins/core/ctxindex.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 
 /** Context window (tokens) per model family; first match wins. Extend here for new providers. */
@@ -10,12 +12,13 @@ export const contextWindow = (model: string): number => WINDOWS.find(([re]) => r
 const est = (s: string): number => Math.ceil(s.length / 4)
 
 /** Context bar data: real size of the session's last request, plus chars/4 estimates of what the prompt is made of. */
-export function contextReport(ctx: Ctx, agent: Agent): ContextResponse {
+export function contextReport(ctx: Ctx, base: Agent, preview?: ContextOverride): ContextResponse {
+  const agent = preview ? { ...base, context: preview } : base // preview: what the prompt would weigh with these settings (not saved)
   const last = ctx.usage.last(agent.currentSessionId)
   const model = last?.model || ctx.settings.modelFor(agent)
   const used = last?.used ?? 0
-  const snap = buildSnapshot(ctx, agent)
-  const sys = buildSystem(ctx, agent, snap)
+  const snap = buildSnapshot(ctx, agent, { provider: providerOf(model), session: agent.currentSessionId })
+  const sys = withoutSummaries(() => buildSystem(ctx, agent, snap)) // a preview never starts a paid summary
   const owned = new Set(snap.owner.values())
   const memory = ctx.plugins.list().find((m) => m.id === 'memory' && owned.has(m.id))
   let mem = 0

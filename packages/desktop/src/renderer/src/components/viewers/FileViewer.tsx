@@ -1,0 +1,77 @@
+import type { BotFile, UploadKind } from '@grokbot/protocol'
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { api, ApiError, errText } from '../../api'
+import type { PanelItem } from '../../lib/panel'
+import { displayName, fmtSize, viewerFor } from '../../lib/uploads'
+import { Skeleton } from '../../ui'
+import { Markdown } from '../Markdown'
+
+const PdfView = lazy(() => import('./PdfView'))
+const SheetView = lazy(() => import('./SheetView'))
+const ImageView = lazy(() => import('./ImageView'))
+
+interface Loaded { name: string; kind: UploadKind | BotFile['kind']; size: number; pages?: number; text: string; blob?: string; grid: string; mediaType?: string; sheets?: string[] }
+
+const BADGE: Record<string, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Sheet', csv: 'CSV', image: 'Image', text: 'Text', md: 'Text', txt: 'Text', json: 'Text' }
+
+/** Read-only view of an uploaded original (Bot file or composer attachment). Rendering is bundled: PDF to canvas, sheets as text cells, images as <img>. */
+export default function FileViewer({ item, onClose, actions }: { item: PanelItem; onClose?: () => void; actions?: ReactNode }) {
+  const [f, setF] = useState<Loaded | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [gone, setGone] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const isAtt = item.type === 'attachment'
+
+  const load = useCallback(() => {
+    setErr(null); setGone(false)
+    const base = isAtt ? `/api/attachments/${item.id}` : `/api/files/${item.id}`
+    const done = (name: string, kind: Loaded['kind'], size: number, text: string, hasBlob: boolean, extra: Partial<Loaded>) =>
+      setF({ name, kind, size, text, blob: hasBlob ? `${base}/blob` : undefined, grid: `${base}/grid`, ...extra })
+    return (isAtt
+      ? api.attachment(item.id).then((a) => done(a.name, a.kind, a.size, a.text, !!a.blobId, { pages: a.pages, mediaType: a.mediaType, sheets: a.sheets }))
+      : api.file(item.id).then((x) => done(x.name, x.kind, x.size ?? 0, x.text, !!x.blobId, { pages: x.pages, mediaType: x.mediaType, sheets: x.sheets }))
+    ).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
+  }, [isAtt, item.id])
+  useEffect(() => { setF(null); void load() }, [load, item.version])
+
+  const download = async () => {
+    if (!f) return
+    try {
+      const data = f.blob ? await api.bytes(f.blob) : new TextEncoder().encode(f.text)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([data], { type: f.mediaType ?? 'application/octet-stream' }))
+      a.download = displayName(f.name) || 'file'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    } catch (e) { setErr(errText(e)) }
+  }
+  const save = () => api.saveAttachment(item.id).then(() => setSaved(true)).catch((e) => setErr(errText(e)))
+
+  const view = f ? viewerFor(f.kind) : undefined
+  const body = gone ? <p className="hint">This {isAtt ? 'attachment' : 'file'} was deleted.</p>
+    : !f ? (!err && <Skeleton lines={6} />)
+    : view === 'pdf' ? <PdfView load={() => api.bytes(f.blob!)} text={f.text} />
+    : view === 'sheet' ? <SheetView gridPath={f.grid} sheets={f.sheets} />
+    : view === 'image' ? <ImageView load={() => api.bytes(f.blob!)} mediaType={f.mediaType ?? 'image/png'} name={displayName(f.name)} />
+    : f.kind === 'md' || (f.kind === 'text' && /\.md$/i.test(f.name)) ? <div className="viewer-doc"><Markdown text={f.text} /></div>
+    : <pre className="viewer-source">{f.text || '(no extractable text)'}</pre>
+
+  return (
+    <div className="viewer">
+      <header className="viewer-head">
+        <strong className="truncate grow" title={f?.name ?? item.title}>{displayName(f?.name ?? item.title)}</strong>
+        {f && <span className="badge">{BADGE[f.kind] ?? f.kind}</span>}
+        {f?.pages ? <span className="badge tnum">{f.pages} page{f.pages === 1 ? '' : 's'}</span> : null}
+        {f && <span className="hint tnum">{fmtSize(f.size)}</span>}
+        {f && <button className="btn sm ghost" onClick={download}>Download</button>}
+        {isAtt && f && <button className="btn sm ghost" disabled={saved} onClick={save}>{saved ? 'Added to Files' : 'Add to Files'}</button>}
+        {actions}
+        {onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}
+      </header>
+      {err && <div className="viewer-err error-text" role="alert">{err}</div>}
+      <div className="viewer-body file-body">
+        <Suspense fallback={<p className="hint viewer-note">Loading viewer…</p>}>{body}</Suspense>
+      </div>
+    </div>
+  )
+}

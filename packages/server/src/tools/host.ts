@@ -29,6 +29,7 @@ export const hostTools: ToolDef[] = [
     },
     required: ['command'],
     surface: 'host_shell',
+    vault: {},
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: raw,
     async run(i, c) {

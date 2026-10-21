@@ -1,9 +1,11 @@
-import { DEFAULT_BUDGET, type AuditEvent, type ContextResponse, type Proactivity, type UsageResponse } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type AuditEvent, type ContextOverride, type ContextResponse, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type Section, type SectionLayout, type SectionsState } from '@grokbot/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
-  MemoryLine, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, Suggestion, Task, ToolPolicy, TranscriptResponse,
+  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
+  MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
+import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
+import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockUpload } from './lib/mock'
 
 declare global {
   interface Window { desktop: DesktopApi }
@@ -27,17 +29,19 @@ export class ApiError extends Error {
 
 /** `GET /api/apps/mcp/servers/:id` */
 export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: { added: string[]; removed: string[]; changed: string[] } }
+/** `GET /api/apps/notify` (the topic is masked) */
+export interface NotifyView { configured: boolean; provider: string; server: string; topic?: string }
 export type AgentPatch = AgentInput & { proactivity?: Proactivity }
 
 const PREWARM_MIN_GAP_MS = 60_000
 const lastPrewarm = new Map<string, number>()
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }): Promise<T> {
   const conn = await getConnection()
   const res = await fetch(conn.url + path, {
     method,
-    headers: { authorization: `Bearer ${conn.token}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: { authorization: `Bearer ${conn.token}`, ...(raw ? { 'content-type': raw.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    body: raw ? raw.data : body !== undefined ? JSON.stringify(body) : undefined,
   })
   const text = await res.text()
   if (!res.ok) {
@@ -58,6 +62,38 @@ const q = (params: Record<string, string | number | undefined>) => {
   return str ? `?${str}` : ''
 }
 
+/** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
+async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'section'): Promise<T> {
+  const conn = await getConnection()
+  const body = new FormData()
+  body.set('agentId', agentId)
+  if (ownerKind) body.set('ownerKind', ownerKind)
+  body.set('file', file)
+  return new Promise<T>((resolve, reject) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', conn.url + path)
+    x.setRequestHeader('authorization', `Bearer ${conn.token}`)
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total) }
+    x.onerror = () => reject(new ApiError(0, 'Upload failed. Is the server reachable?'))
+    x.onload = () => {
+      let msg: unknown = x.responseText
+      try { const j = JSON.parse(x.responseText); if (x.status < 300) return resolve(j as T); msg = j.error ?? msg } catch { /* plain text */ }
+      reject(new ApiError(x.status, typeof msg === 'string' && msg ? msg : `Upload failed (${x.status})`))
+    }
+    x.send(body)
+  })
+}
+/** Original bytes (blob route, following the redirect from /api/files/:id/blob). */
+async function bytes(path: string): Promise<ArrayBuffer> {
+  if (isMock()) return mockBytes(path)
+  const conn = await getConnection()
+  const res = await fetch(conn.url + path, { headers: { authorization: `Bearer ${conn.token}` } })
+  if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'The original file is gone.' : `Could not load the file (${res.status})`)
+  return res.arrayBuffer()
+}
+export interface Grid { sheets: string[]; rows: string[][]; truncated?: boolean }
+export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]; mediaType: string; blobId?: string }
+
 export const api = {
   // agents
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
@@ -66,12 +102,13 @@ export const api = {
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
+  previewContext: (id: string, ctx: ContextOverride) => req<ContextResponse>('POST', `/api/agents/${id}/context/preview`, ctx),
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[]) =>
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}),
+      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}),
     }),
   interrupt: (agentId: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution) =>
@@ -110,11 +147,21 @@ export const api = {
   setRoutinePaused: (id: string, paused: boolean) => req<Routine>('PATCH', `/api/routines/${id}`, { paused }),
   deleteRoutine: (id: string) => req<void>('DELETE', `/api/routines/${id}`),
   runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
+  createRoutine: (b: { agentId: string; name: string; prompt: string; trigger: RoutineTrigger; until?: boolean }) => req<Routine>('POST', '/api/routines', b),
+  /** The secret path of a webhook routine ("/hooks/<id>?k=…"); prefix it with the server address. */
+  routineWebhook: (id: string) => req<{ path: string }>('GET', `/api/routines/${id}/webhook`),
+  regenerateWebhook: (id: string) => req<{ path: string }>('POST', `/api/routines/${id}/webhook/regenerate`),
+  plugins: (agentId?: string) => req<PluginInfo[]>('GET', `/api/plugins${q({ agentId })}`),
+  notifyConfig: () => req<NotifyView>('GET', '/api/apps/notify'),
+  saveNotify: (b: { topic?: string; server?: string }) => req<NotifyView & { generatedTopic?: string; link?: string }>('PUT', '/api/apps/notify', b),
+  removeNotify: () => req<unknown>('DELETE', '/api/apps/notify'),
+  testNotify: () => req<{ ok: boolean; result: string }>('POST', '/api/apps/notify/test'),
   memories: async (agentId?: string, scope?: 'owner') => list<MemoryLine>(await req('GET', `/api/memories${q({ agentId, scope })}`), 'memories'),
   remember: (agentId: string, text: string, shared?: boolean) => req<unknown>('POST', '/api/memories', { agentId, text, shared }),
   deleteMemory: (id: string) => req<void>('DELETE', `/api/memories/${id}`),
   // library
   documents: async () => list<LibraryDocument>(await req('GET', '/api/documents'), 'documents'),
+  guide: () => req<LibraryDocument>('GET', '/api/guide'),
   document: (id: string) => req<LibraryDocument>('GET', `/api/documents/${id}`),
   deleteDocument: (id: string) => req<void>('DELETE', `/api/documents/${id}`),
   // canvases
@@ -124,14 +171,38 @@ export const api = {
   canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string }>('GET', `/api/canvases/${id}/versions/${v}`),
   restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${id}/restore`, { version }),
   deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
+  // onboarding
+  onboarding: () => req<{ show: boolean; done: boolean }>('GET', '/api/onboarding'),
+  completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
   // apps
   apps: () => req<AppRow[]>('GET', '/api/apps'),
+  vault: () => req<SecretRow[]>('GET', '/api/vault'),
+  vaultTools: () => req<VaultTool[]>('GET', '/api/vault/tools'),
+  saveSecret: (b: SecretBody) => req<SecretRow>('POST', '/api/vault', b),
+  updateSecret: (id: string, b: Partial<SecretBody>) => req<SecretRow>('PATCH', `/api/vault/${id}`, b),
+  deleteSecret: (id: string) => req<unknown>('DELETE', `/api/vault/${id}`),
+  /** The owner's typed value for a Bot-initiated save; resolves the approval. */
+  answerVaultRequest: (approvalId: string, b: { value: string; tools?: string[]; sites?: string[]; note?: string }) => req<SecretRow>('POST', `/api/vault/requests/${approvalId}`, b),
   setAppAgent: (id: string, agentId: string, enabled: boolean) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/agents/${agentId}`, { enabled }),
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, { policy }),
   connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),
   disconnectApp: (id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(id)}/disconnect`),
   mcpServer: (id: string) => req<McpServerInfo>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}`),
+  widgetAction: (entryId: string, action: string, input?: Record<string, unknown>) => req<WidgetActionResponse>('POST', `/api/widgets/${encodeURIComponent(entryId)}/action`, { action, input }),
   cancelOutbox: (pluginId: string, id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/cancel`),
+  // plugin manager (Settings > Plugins)
+  managePlugins: () => req<AppRow[]>('GET', '/api/plugins/manage'),
+  setPluginEnabled: (id: string, enabled: boolean) => req<unknown>('PUT', `/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled }),
+  stagePackage: (body: { url?: string; catalogId?: string; expectedSha256?: string; files?: Record<string, string>; name?: string }) => req<StageResponse>('POST', '/api/pkgs/stage', body),
+  stageZip: (data: Uint8Array, name: string) => req<StageResponse>('POST', `/api/pkgs/stage${q({ name })}`, undefined, { type: 'application/zip', data: data as BodyInit }),
+  installStaged: (token: string, sha256: string) => req<AppRow>('POST', `/api/pkgs/stage/${token}/install`, { sha256 }),
+  cancelStaged: (token: string) => req<unknown>('DELETE', `/api/pkgs/stage/${token}`),
+  checkPackage: (id: string) => req<StageResponse>('POST', `/api/pkgs/${encodeURIComponent(id)}/check`),
+  packageDetail: (id: string) => req<PackageInfo & { version: string; preview: PackagePreview | null }>('GET', `/api/pkgs/${encodeURIComponent(id)}`),
+  removePackage: (id: string) => req<unknown>('DELETE', `/api/pkgs/${encodeURIComponent(id)}`),
+  catalogRepo: () => req<{ repo: string }>('GET', '/api/pkgs/catalog'),
+  setCatalogRepo: (repo: string) => req<{ repo: string }>('PUT', '/api/pkgs/catalog', { repo }),
+  catalogEntries: (refresh = false) => req<CatalogResponse>('GET', `/api/pkgs/catalog/entries${refresh ? '?refresh=1' : ''}`),
   // skills / suggestions
   skills: async () => list<Skill>(await req('GET', '/api/skills'), 'skills'),
   skill: (name: string) => req<SkillDetail>('GET', `/api/skills/${encodeURIComponent(name)}`),
@@ -144,8 +215,22 @@ export const api = {
   dismissSuggestion: (id: string) => req<Suggestion>('POST', `/api/suggestions/${id}/dismiss`),
   // files
   files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
-  file: (id: string) => req<BotFile>('GET', `/api/files/${id}`),
-  uploadFile: (agentId: string, name: string, text: string) => req<BotFile>('POST', '/api/files', { agentId, name, text }),
+  file: (id: string) => (isMock() && mockFiles[id] ? Promise.resolve(mockFiles[id] as BotFile) : req<BotFile>('GET', `/api/files/${id}`)),
+  /** `agentId` is a section id when ownerKind is 'section'. */
+  uploadFile: (agentId: string, file: File, ownerKind?: 'section') => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, undefined, ownerKind),
+  uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress)),
+  deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
+  attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
+  saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
+  bytes,
+  grid: (path: string, sheet?: string) => (isMock() ? Promise.resolve(mockGrid(sheet)) : req<Grid>('GET', `${path}${q({ sheet })}`)),
+  // sections
+  sections: () => req<SectionsState>('GET', '/api/sections'),
+  createSection: (input: Partial<Pick<Section, 'name' | 'color' | 'instructions'>> & { memberIds?: string[] }) => req<Section>('POST', '/api/sections', input),
+  updateSection: (id: string, patch: Partial<Pick<Section, 'name' | 'color' | 'collapsed' | 'instructions'>>) => req<Section>('PATCH', `/api/sections/${id}`, patch),
+  /** Ungroup (default) moves the section's files to the main Bot; `deleteFiles` deletes them with the section. */
+  deleteSection: (id: string, deleteFiles = false) => req<{ ok: true; deletedFiles: number; movedFiles: number; movedTo?: { id: string; name: string } }>('DELETE', `/api/sections/${id}${deleteFiles ? '?files=delete' : ''}`),
+  saveLayout: (layout: SectionLayout) => req<SectionsState>('PUT', '/api/sections/layout', layout),
   /** 409 = changed since baseVersion. */
   saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
   fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),

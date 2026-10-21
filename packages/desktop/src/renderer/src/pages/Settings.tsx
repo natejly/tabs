@@ -5,6 +5,7 @@ import {
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { errText } from '../api'
 import { useApp } from '../context'
+import { emit } from '../lib/bus'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
@@ -13,6 +14,7 @@ import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import { Activity } from './Activity'
 import { Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
+import { ContextPage } from './SettingsContext'
 import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
 
@@ -30,6 +32,7 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
   { id: 'models', label: 'Models', icon: 'sparkle' },
+  { id: 'context', label: 'Context', icon: 'brain' },
   { id: 'providers', label: 'Providers', icon: 'apps' },
   { id: 'server', label: 'Server', icon: 'globe' },
   { id: 'approvals', label: 'Approvals & review', icon: 'check' },
@@ -96,6 +99,16 @@ export function Settings() {
                 )}
               </Field>
               <TimezoneSection save={save} />
+              <div className="field">
+                <div className="row gap-3">
+                  <div className="grow stack">
+                    <span className="item-title">Allow incoming webhooks</span>
+                    <span className="hint">Lets a routine's secret web address wake a Bot. Off by default. It only works if your server is reachable from the internet.</span>
+                  </div>
+                  <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
+                </div>
+              </div>
+              <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
               <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
             </Sec>
           )}
@@ -103,6 +116,7 @@ export function Settings() {
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
           {cur === 'models' && <ModelsPage save={save} />}
+          {cur === 'context' && <ContextPage save={save} />}
           {cur === 'providers' && <ProvidersPage />}
           {cur === 'server' && <Sec title="Server"><ServerSection /><KillSwitch /></Sec>}
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}

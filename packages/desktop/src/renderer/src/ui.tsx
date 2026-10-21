@@ -18,7 +18,7 @@ export const BoathouseMark = ({ size = 30 }: { size?: number }) => (
 
 /** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. */
 export function Avatar({ agent, size = 'sm' }: {
-  agent: { id?: string; name?: string; status?: AgentStatus; isMain?: boolean }
+  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean }
   size?: keyof typeof AVATAR_PX | number
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
@@ -267,12 +267,15 @@ export function Tip({ label, side = 'bottom', children }: { label: ReactNode; si
   )
 }
 
-export type MenuItem = 'sep' | { label: string; icon?: IconName; keepOpen?: boolean; onSelect(): void }
+export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; checked?: boolean; onSelect(): void }
+/** `sub` makes it a group that expands in place (Move to ▸, Color ▸). */
+export type MenuItem = 'sep' | MenuLeaf | { label: string; icon?: IconName; sub: MenuLeaf[] }
 
 /** Right-click menu at (x,y): arrows/Enter/Esc, closes on outside click or focus loss. Reusable for any item list. */
 export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose(): void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ x, y })
+  const [openSub, setOpenSub] = useState<string | null>(null)
   useEffect(() => {
     const r = ref.current!.getBoundingClientRect()
     setPos({ x: Math.min(x, window.innerWidth - r.width - 8), y: Math.min(y, window.innerHeight - r.height - 8) })
@@ -294,7 +297,22 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   return createPortal(
     <div ref={ref} className="ctx-menu" role="menu" style={{ left: pos.x, top: pos.y }} onKeyDown={key}
       onBlur={(e) => { if (!ref.current?.contains(e.relatedTarget as Node)) onClose() }} onContextMenu={(e) => e.preventDefault()}>
-      {items.map((it, i) => it === 'sep' ? <div key={i} className="ctx-sep" role="separator" /> : (
+      {items.map((it, i) => it === 'sep' ? <div key={i} className="ctx-sep" role="separator" /> : 'sub' in it ? (
+        <div key={it.label}>
+          <button role="menuitem" className="ctx-item" aria-haspopup="menu" aria-expanded={openSub === it.label} onClick={() => setOpenSub(openSub === it.label ? null : it.label)}>
+            {it.icon && <Icon name={it.icon} size={16} />}{it.label}<span className="spacer" /><span className={`ctx-chev${openSub === it.label ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
+          </button>
+          {openSub === it.label && (
+            <div className="ctx-sub" role="menu" aria-label={it.label}>
+              {it.sub.map((c) => (
+                <button key={c.label} role="menuitemcheckbox" aria-checked={!!c.checked} className="ctx-item" onClick={() => { c.onSelect(); if (!c.keepOpen) onClose() }}>
+                  <span className="ctx-check">{c.checked && <Icon name="check" size={13} />}</span>{c.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
         <button key={it.label} role="menuitem" className="ctx-item" onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
           {it.icon && <Icon name={it.icon} size={16} />}{it.label}
         </button>

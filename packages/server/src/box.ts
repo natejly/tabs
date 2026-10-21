@@ -12,6 +12,18 @@ export interface BoxExecResult {
   output: string
   exitCode: number | null
 }
+/** A long-running process in the box with a live stdin/stdout (the sandbox slot's streaming exec). */
+export interface BoxProc {
+  write(s: string): void
+  end(): void
+  kill(): void
+  /** Resolves with the exit code once the process and its output are done. */
+  exited: Promise<number | null>
+}
+export interface BoxSpawnOpts {
+  onStdout(s: string): void
+  onStderr?(s: string): void
+}
 /** A Bot's Docker container ("the Bot's computer"). Injectable for tests. */
 export interface Box {
   state(agentId: string): Promise<BoxState>
@@ -20,6 +32,8 @@ export interface Box {
   writeFile(agentId: string, path: string, content: string): Promise<void>
   list(agentId: string, path: string): Promise<string>
   reset(agentId: string): Promise<void>
+  /** Streaming exec: argv runs directly (no shell) with stdin kept open. Optional so simple fakes need not implement it. */
+  spawn?(agentId: string, argv: string[], o: BoxSpawnOpts): Promise<BoxProc>
 }
 
 export const boxName = (agentId: string): string => `grokbot-box-${agentId}`
@@ -158,9 +172,30 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       return r.stdout
     })
 
+  async function spawnProc(agentId: string, argv: string[], so: BoxSpawnOpts): Promise<BoxProc> {
+    await ensure(agentId)
+    inflight.set(agentId, (inflight.get(agentId) ?? 0) + 1)
+    touch(agentId)
+    const child = spawn('docker', ['exec', '-i', boxName(agentId), ...argv], { stdio: ['pipe', 'pipe', 'pipe'] })
+    child.stdout.setEncoding('utf8').on('data', so.onStdout)
+    child.stderr.setEncoding('utf8').on('data', (s: string) => so.onStderr?.(s))
+    child.stdin.on('error', () => {})
+    const exited = new Promise<number | null>((resolve) => {
+      const done = (code: number | null) => {
+        inflight.set(agentId, Math.max(0, (inflight.get(agentId) ?? 1) - 1))
+        touch(agentId)
+        resolve(code)
+      }
+      child.on('error', () => done(null))
+      child.on('close', done)
+    })
+    return { write: (s) => void child.stdin.write(s), end: () => void child.stdin.end(), kill: () => void child.kill('SIGKILL'), exited }
+  }
+
   return {
     state,
     exec,
+    spawn: spawnProc,
     readFile: (a, p) => mustRun(a, ['cat', '--', p]),
     writeFile: async (a, p, c) => {
       await mustRun(a, ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', p], c)
