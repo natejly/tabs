@@ -15,6 +15,7 @@ export const MAX_RUNS_PER_HOUR = 30
 export const WATCH_MAX_RUNS = 200
 export const WATCH_MAX_MS = 30 * 24 * 3_600_000
 export const ONCE_GRACE_MS = 3_600_000
+export const LATE_MS = 5 * 60_000
 export const ONCE_ARM_MAX_MS = 24 * 3_600_000
 export const PAYLOAD_MAX = 8192
 const ERRORS_TO_PAUSE = 5
@@ -91,6 +92,9 @@ export function reminderFrom(r: Pick<Routine, 'name' | 'prompt' | 'until'>): str
     const rest = m[2]!.replace(/[.!\s]+$/, '')
     return m[1]!.toLowerCase() === 'to' ? `Time to ${rest}.` : `Reminder: ${end(rest)}`
   }
+  // "Reminder for Nate: it is now time to find jobs (he asked ...). Send him a short message ..." -> the phrase after "time to"
+  const t = /\btime to ([^.()!?;,]+)/i.exec(r.prompt)
+  if (t) return `Time to ${t[1]!.trim()}.`
   const title = r.name.trim().replace(/^reminder\b[:\s-]*/i, '').trim()
   return title ? `Reminder: ${end(title)}` : undefined
 }
@@ -163,7 +167,7 @@ export class Triggers {
     for (const r of this.ctx.scheduler.list()) {
       if (r.trigger.kind !== 'once' || r.state !== 'active' || this.running.has(r.id)) continue
       const late = now - r.trigger.at
-      if (late >= ONCE_GRACE_MS) {
+      if (late >= ONCE_GRACE_MS && !r.reminder) { // a missed reminder is still delivered, however late
         this.ctx.scheduler.put({ ...r, state: 'done', lastResult: { at: now, outcome: 'rejected', text: 'Server was offline at the time' } }, 'done')
       } else if (late >= 0) void this.fireRoutine(r.id)
       else if (!this.timers.has(r.id)) this.armOnce(r)
@@ -199,9 +203,10 @@ export class Triggers {
     if (!r || !agent || agent.kind !== 'bot' || (!o.manual && r.state !== 'active')) return
     const drop = (reason: string) => void ctx.audit.log('trigger_dropped', agent.id, { routineId: r.id, reason })
     if (ctx.settings.get().halted) return drop('halted')
-    if (ctx.usage.isPaused(agent.id)) return drop('usage_paused')
+    if (!r.reminder && ctx.usage.isPaused(agent.id)) return drop('usage_paused') // a reminder never needs the model
     if (r.trigger.kind === 'plugin' && needsOf(ctx, r)) return drop('needs_plugin')
     if (this.running.has(r.id)) return drop('busy')
+    if (r.reminder) return this.fireReminder(r, agent, !!o.manual)
     const t = this.now()
     const recent = (this.starts.get(r.id) ?? []).filter((x) => t - x < 3_600_000)
     this.starts.set(r.id, recent)
@@ -218,14 +223,9 @@ export class Triggers {
     let report: Report | undefined
     try {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: t })
-      if (r.reminder) {
-        await this.remind(r, agent)
-        result = { at: this.now(), outcome: 'reported', text: r.reminder }
-      } else {
-        await ctx.loop.runIsolated({ agent, text: buildPrompt(r, payload), wrapAs: r.name, why: `Routine "${r.name}" ran`, routine: { id: r.id, runId }, tools: [routineReportTool] })
-        report = this.reports.get(runId)
-        result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : { at: this.now(), outcome: 'quiet' }
-      }
+      await ctx.loop.runIsolated({ agent, text: buildPrompt(r, payload), wrapAs: r.name, why: `Routine "${r.name}" ran`, routine: { id: r.id, runId }, tools: [routineReportTool] })
+      report = this.reports.get(runId)
+      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : { at: this.now(), outcome: 'quiet' }
     } catch (e) {
       failed = true
       result = { at: this.now(), outcome: 'error', text: scrub(errMsg(e)) }
@@ -254,11 +254,27 @@ export class Triggers {
     if (notice) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: notice })
   }
 
-  /** A plain reminder: the text stored at creation, as one Bot message and one push. No model, never held (the owner picked the time). */
-  private async remind(r: Stored, agent: Agent): Promise<void> {
+  /**
+   * A plain reminder: one Bot message and one push, no model, never held (the owner picked the time).
+   * The post-fire state is saved BEFORE delivering (a crash cannot redeliver); put() recomputes a cron's nextRunAt.
+   * Late (> 5 min after its due time, e.g. the app was closed) is marked in the tag and the push.
+   */
+  private async fireReminder(r: Stored, agent: Agent, manual: boolean): Promise<void> {
     const { ctx } = this
-    ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: r.reminder!, streaming: false, tag: '⏰ Reminder', proactive: { source: 'routine', why: `Reminder "${r.name}"` } })
-    await this.notifier.push(ctx, agent.id, { title: agent.name, message: r.reminder! })
+    const now = this.now()
+    const due = r.trigger.kind === 'once' ? r.trigger.at : r.nextRunAt // read before put() overwrites it
+    const late = !manual && due != null && now - due > LATE_MS
+    const done = r.trigger.kind === 'once' && r.state !== 'done'
+    this.running.add(r.id)
+    try {
+      ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: now, errStreak: 0, state: done ? 'done' : r.state, lastResult: { at: now, outcome: 'reported', text: r.reminderUntrusted ? 'Reminder sent' : r.reminder! } }, done ? 'done' : undefined)
+      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: r.reminder!, streaming: false, tag: late ? '⏰ Reminder (late)' : '⏰ Reminder', ...(r.reminderUntrusted ? { plain: true } : {}), proactive: { source: 'routine', why: `Reminder "${r.name}"` } })
+      await this.notifier.push(ctx, agent.id, { title: agent.name, message: r.reminder! + (late ? ' (late)' : '') })
+    } catch (e) {
+      ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: scrub(errMsg(e)) })
+    } finally {
+      this.running.delete(r.id)
+    }
   }
 
   /** `routine_report`: one card in the Bot's chat, optional phone push, and the run's result. */
