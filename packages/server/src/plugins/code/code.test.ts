@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
-import { createDockerBox, type Box, type BoxProc, type BoxSpawnOpts } from '../../box.js'
+import type { Sandbox } from '../../slots.js'
+import { createDockerBox, type BoxSpawnOpts } from '../computer/docker.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import vault from '../vault/index.js'
 import { upsert } from '../vault/store.js'
@@ -13,7 +14,7 @@ import type { CodeSandbox, SandboxProc } from './sandbox.js'
 
 // ---------- fakes: a sandbox whose "Deno" is a script the test drives ----------
 
-class FakeProc implements SandboxProc, BoxProc {
+class FakeProc implements SandboxProc {
   written: string[] = []
   killed = false
   private done!: (c: number | null) => void
@@ -28,13 +29,14 @@ class FakeProc implements SandboxProc, BoxProc {
   emit(...frames: unknown[]) { this.o.onStdout(frames.map((f) => (typeof f === 'string' ? f : JSON.stringify(f)) + '\n').join('')) }
 }
 type Script = (p: FakeProc, argv: string[]) => void
-class ScriptBox implements Box {
+class ScriptBox implements Sandbox {
   commands: string[] = []
   procs: FakeProc[] = []
   argvs: string[][] = []
   files = new Map<string, string>()
   constructor(public script: Script = () => {}) {}
   state = async () => 'running' as const
+  label = () => 'script-box'
   async exec(_a: string, command: string) { this.commands.push(command); return { output: `ran: ${command}\n`, exitCode: 0 } }
   writeFile = async (_a: string, p: string, c: string) => { this.files.set(p, c) }
   readFile = async () => ''

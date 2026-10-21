@@ -106,7 +106,7 @@ const execute: ToolDef = {
     const code = str(i.code, 'code')
     str(i.description, 'description')
     if (!c.callTool) throw new Error('Code mode can only run inside a Bot turn')
-    return runCode({ sandbox: sandboxOf(c.ctx), agentId: c.t.agent.id, code, bridge: bridgeFor(c.ctx, c.t.agent, c.isChild, c.callTool), signal: c.signal, tail: c.tail, runId: uid().replace(/[^a-z0-9]/gi, '').slice(0, 16) })
+    return runCode({ sandbox: sandboxOf(c.ctx, c.t.agent), agentId: c.t.agent.id, code, bridge: bridgeFor(c.ctx, c.t.agent, c.isChild, c.callTool), signal: c.signal, tail: c.tail, runId: uid().replace(/[^a-z0-9]/gi, '').slice(0, 16) })
   },
 }
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import type { CredentialIpcMessage, CredentialResponse, UcHelloRequest } from '@grokbot/protocol'
+import type { CredentialIpcMessage, CredentialResponse, Platform, UcHelloRequest } from '@grokbot/protocol'
 import { createAudit } from './audit.js'
 import { scrubProcessEnv } from './env.js'
 import { createExecutor } from './executor.js'
@@ -76,6 +76,7 @@ async function main() {
     return {
       label: hostname(), localRoot: s.localRoot, supervised, localToolPermission: effectivePermission(s),
       capabilities: { shell: true, read: true, ls: true, upload: true, download: true },
+      platform: process.platform as Platform,
     }
   }
   let reminted = false

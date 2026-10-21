@@ -138,7 +138,7 @@ test('append adds to instructions; rejects an unknown Bot and empty', async () =
   m.cleanup()
 })
 
-test('crew list shows the role, falling back to the first instruction line', () => {
+test('crew list shows the role, falling back to the first instruction line', async () => {
   const m = mk()
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: m.ctx.plugins.defaultIds() })
@@ -146,7 +146,7 @@ test('crew list shows the role, falling back to the first instruction line', () 
   m.ctx.agents.update(a.id, { role: 'Inbox keeper', roleBy: 'owner' })
   const b = m.ctx.agents.create({ name: 'NoRole', instructions: 'Line one\nLine two' })
   m.ctx.agents.update(b.id, { role: '' }) // no-op for roleBy; role stays auto
-  const sys = buildSystem(m.ctx, m.ctx.agents.get(main.id)!, buildSnapshot(m.ctx, m.ctx.agents.get(main.id)!)).map((t) => t.text).join('\n')
+  const sys = (await buildSystem(m.ctx, m.ctx.agents.get(main.id)!, buildSnapshot(m.ctx, m.ctx.agents.get(main.id)!))).map((t) => t.text).join('\n')
   assert.match(sys, /- Mailer \[[^\]]+\]: Inbox keeper/)
   assert.doesNotMatch(sys, /Line two/)
   m.cleanup()

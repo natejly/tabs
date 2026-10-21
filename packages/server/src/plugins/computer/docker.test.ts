@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createDockerBox, HARDENING_FLAGS, type DockerFn } from './box.js'
+import { sandboxContract } from '../../slots.contract.js'
+import { boxName, createDockerBox, HARDENING_FLAGS, type DockerFn } from './docker.js'
 
 /** Fake docker CLI: records calls; the container "exists" after `run`. */
 function fakeDocker() {
@@ -31,6 +32,38 @@ test('H9: run flags are hardened, no env/host mounts; idle stop after inactivity
   await new Promise((r) => setTimeout(r, 120))
   assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-a1']])
 })
+
+/** Fake docker with an in-memory file map: enough for the Sandbox contract (no spawn). */
+function fileDocker(): DockerFn {
+  let exists = false
+  const files = new Map<string, string>()
+  const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+  return async (args, o) => {
+    if (args[0] === 'inspect') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'Error: No such object', code: 1 }
+    if (args[0] === 'run') exists = true
+    if (args[0] === 'rm') exists = false
+    if (args[0] !== 'exec') return ok
+    if (args[1] === '-i') {
+      const [, , , cmd, ...rest] = args
+      if (cmd === 'cat') return { ...ok, stdout: files.get(rest[1]!) ?? '' }
+      if (cmd === 'sh') return (files.set(rest[rest.length - 1]!, o?.input ?? ''), ok)
+      if (cmd === 'ls') {
+        const dir = rest[rest.length - 1]!
+        const out = [...files.keys()].filter((f) => f.slice(0, f.lastIndexOf('/')) === dir).map((f) => `-rw-r--r-- 1 box box 0 Jan 1 ${f.slice(f.lastIndexOf('/') + 1)}`).join('\n')
+        return { ...ok, stdout: out }
+      }
+      return ok
+    }
+    const command = args[args.length - 1]!
+    if (o?.signal?.aborted) return { ...ok, code: 137 }
+    const out = `${command}\n`
+    o?.onChunk?.(out)
+    const m = /^exit (\d+)/.exec(command)
+    return { ...ok, stdout: out, combined: out, code: m ? Number(m[1]) : 0 }
+  }
+}
+sandboxContract('docker', () => ({ ...createDockerBox('img', { docker: fileDocker() }), spawn: undefined })) // spawn needs the real docker CLI
+
 
 test('files folder: a new box mounts the Bot folder at ~/files; an older box without the mount is replaced once, its volume kept', async () => {
   const calls: string[][] = []
@@ -75,4 +108,8 @@ test('files folder: an old running box with something running in it is not repla
   const r2 = await box.exec('a1', 'ls')
   assert.ok(calls.some((c) => c[0] === 'rm') && calls.some((c) => c[0] === 'run'), 'idle now: replaced')
   assert.doesNotMatch(r2.output, /notice/)
+})
+
+test('docker sandbox: label is the container name', () => {
+  assert.equal(createDockerBox('img', { docker: fileDocker() }).label('a1'), boxName('a1'))
 })

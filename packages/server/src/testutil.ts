@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Box } from './box.js'
+import type { SlotId } from '@grokbot/protocol'
+import type { Sandbox } from './slots.js'
 import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, TurnRequest } from './claude.js'
 import { loadConfig } from './config.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -43,9 +44,10 @@ export const thinking = (t: string, signature = 'sig'): Block => ({ type: 'think
 export const redacted = (): Block => ({ type: 'redacted_thinking', data: 'enc' }) as unknown as Block
 
 /** Box that records commands and answers without Docker. */
-export class FakeBox implements Box {
+export class FakeBox implements Sandbox {
   commands: string[] = []
   state = async () => 'running' as const
+  label = () => 'fake-box'
   async exec(_a: string, command: string) {
     if (!command.includes('-newermt')) this.commands.push(command) // the end-of-turn new-files scan is bookkeeping, not something a test scripted
     return { output: `ran: ${command}\n`, exitCode: 0 }
@@ -53,13 +55,18 @@ export class FakeBox implements Box {
   readFile = async () => ''
   writeFile = async () => {}
   list = async () => ''
-  copyOut: Box['copyOut'] = async () => Buffer.alloc(0)
+  copyOut: NonNullable<Sandbox['copyOut']> = async () => Buffer.alloc(0)
   reset = async () => {}
 }
 
-export function makeCtx(claude: ClaudeClient, box: Box = new FakeBox(), plugins?: PluginManifest[]): { ctx: Ctx; root: string; cleanup(): void } {
+export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grokbot-test-'))
-  const ctx = createCtx({ claude, box, cfg: loadConfig({}, root), plugins })
+  const fakebox: PluginManifest = {
+    id: 'fakebox', name: 'Fake box', icon: 'terminal', version: '1.0.0', description: 'Test sandbox', tools: [], hot: [], outbound: [],
+    hidden: true, suggestable: false, defaultEnabled: false,
+    provides: [{ slot: 'sandbox', id: 'fake', label: 'Fake', impl: box }],
+  }
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? [])], slotDefaults: { sandbox: 'fake', ...slotDefaults } })
   ctx.agents.ensureMain()
   ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
   return { ctx, root, cleanup: () => (ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }
@@ -71,4 +78,9 @@ export async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
     if (Date.now() > end) throw new Error('waitFor timed out')
     await new Promise((r) => setTimeout(r, 10))
   }
+}
+
+/** Puts an online macOS daemon on the bridge, so `mac`'s local-exec slot is available (no frames are answered). */
+export function addMac(ctx: Ctx, id = 'm1'): void {
+  ctx.bridge.hello(id, { label: 'Mac', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' })
 }

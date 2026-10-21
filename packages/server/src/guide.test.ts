@@ -40,7 +40,7 @@ test('persona hints at the guide skill; GET /api/guide serves the guide behind a
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   await recover(ctx)
   const a = ctx.agents.ensureMain()
-  const sys = buildSystem(ctx, a, buildSnapshot(ctx, a)).map((b) => b.text).join('\n')
+  const sys = (await buildSystem(ctx, a, buildSnapshot(ctx, a))).map((b) => b.text).join('\n')
   assert.match(sys, /read the boathouse-guide skill/)
   assert.match(sys, /boathouse-guide: How Boathouse works/)
   const app = createApp(ctx, 'tok')

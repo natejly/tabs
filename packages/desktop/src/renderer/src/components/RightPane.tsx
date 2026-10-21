@@ -221,7 +221,7 @@ function Computer({ agent }: { agent: Agent }) {
         {!box ? <Skeleton lines={2} /> : (
           <div className="row gap">
             <span className={`badge ${label?.badge}`}>{label?.text}</span>
-            <span className="hint mono truncate grow">{box.containerName}</span>
+            <span className="hint mono truncate grow">{box.label || box.provider}</span>
           </div>
         )}
         <div className="row gap">

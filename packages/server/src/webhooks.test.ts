@@ -73,7 +73,8 @@ test('webhook limits: 413 by header and by stream, 429 with Retry-After, global 
     assert.ok(Number(retry) >= 1)
     now += 61_000
     assert.equal((await t.post(t.r.id, t.secret, 'x')).status, 202) // window reset by the injected clock
-    await waitFor(() => t.ctx.agents.get(t.main)!.status === 'idle') // the accepted runs (and their turnEnd hooks) finish before cleanup closes the db
+    await new Promise((r) => setTimeout(r, 100))
+    await waitFor(() => t.ctx.agents.get(t.main)!.status === 'idle') // let the runs finish before the db closes
   } finally { hookClock.now = realNow; t.cleanup() }
 })
 

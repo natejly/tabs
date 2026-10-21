@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { boxPath, COPY_CALL_MAX } from '../../box.js'
+import { boxPath, COPY_CALL_MAX } from './docker.js'
 import { zipBuilder } from '../../uploads/zip.js'
 import type { TurnState, ToolDef } from '../../tools/types.js'
 import { S, str } from '../../tools/types.js'
@@ -67,7 +67,8 @@ export const deliverTool: ToolDef = {
     const source = c.authorizedBy === 'owner' && typeof i._source === 'string' && i._source ? i._source : [...c.turn.sources][0]
     const zip = i.zip === true
 
-    const listing = await ctx.box.exec(t.agent.id, expandScript(requested), { timeoutSec: 30, signal: c.signal })
+    const sb = ctx.slots.get('sandbox', { agent: t.agent })
+    const listing = await sb.exec(t.agent.id, expandScript(requested), { timeoutSec: 30, signal: c.signal })
     const { files, folders } = readExpanded(listing.output, requested)
     if (!files.length) throw new Error('Nothing to deliver: those folders have no files')
     if (!zip && folders && files.length > LOOSE_FOLDER_FILES) throw new Error(`That is ${files.length} files. Pass zip=true to deliver them as one zip`)
@@ -97,6 +98,8 @@ export const deliverTool: ToolDef = {
         problems.push(`${path.posix.basename(p)}: ${(e as Error).message}`)
       }
     }
+    if (!sb.copyOut) throw new Error('This sandbox cannot copy files out')
+    const copyOut = (p: string) => sb.copyOut!(t.agent.id, p, { signal: c.signal })
     const over = () => `Over ${COPY_CALL_MAX / 1_048_576} MB in one delivery; split it up`
     let total = 0
     if (zip) {
@@ -106,7 +109,7 @@ export const deliverTool: ToolDef = {
       const zipName = typeof i.name === 'string' && i.name.trim() ? i.name.trim().replace(/(\.zip)?$/i, '.zip') : requested.length === 1 && folders ? `${first}.zip` : 'delivery.zip'
       const z = zipBuilder()
       for (const [k, p] of files.entries()) {
-        const data = await ctx.box.copyOut(t.agent.id, p, { signal: c.signal })
+        const data = await copyOut(p)
         total += data.length
         if (total > COPY_CALL_MAX) throw new Error(over())
         z.add(names[k]!, data)
@@ -116,7 +119,7 @@ export const deliverTool: ToolDef = {
       const names = uniqueNames(files.map((p) => path.posix.basename(p)))
       for (const [k, p] of files.entries()) {
         if (p.startsWith(`${BOX_FILES}/`)) { await adopt(p); continue }
-        const data = await ctx.box.copyOut(t.agent.id, p, { signal: c.signal })
+        const data = await copyOut(p)
         total += data.length
         if (total > COPY_CALL_MAX) { problems.push(`${files.slice(k).map((f) => path.posix.basename(f)).join(', ')}: ${over()}`); break }
         await keep(names[k]!, data, [p])

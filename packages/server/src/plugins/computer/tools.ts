@@ -1,5 +1,5 @@
-import { cap, errMsg } from '../util.js'
-import { optNum, S, str, type ToolDef } from './types.js'
+import { cap, errMsg } from '../../util.js'
+import { optNum, S, str, type ToolDef } from '../../tools/types.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
 
@@ -24,13 +24,14 @@ export const boxTools: ToolDef[] = [
       if (i.background === true) {
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
         const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, 'shell', command.slice(0, 80))
-        c.ctx.box
+        const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
+        box
           .exec(c.t.agent.id, command, { timeoutSec: timeoutSec ?? 3600, signal })
           .then((r) => c.ctx.tasks.finish(task.id, r.exitCode === 0 ? 'done' : 'failed', cap(fmt(r.output, r.exitCode), 20_000)))
           .catch((e) => c.ctx.tasks.finish(task.id, 'failed', errMsg(e)))
         return `Started background task ${task.id}. You will get a message when it finishes.`
       }
-      const r = await c.ctx.box.exec(c.t.agent.id, command, { timeoutSec, signal: c.signal, onChunk: c.tail })
+      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, command, { timeoutSec, signal: c.signal, onChunk: c.tail })
       return fmt(r.output, r.exitCode)
     },
   },
@@ -40,7 +41,7 @@ export const boxTools: ToolDef[] = [
     properties: { path: S('Absolute path, or relative to /home/box') },
     required: ['path'],
     summary: (i) => `Read ${i.path}`,
-    run: async (i, c) => cap(await c.ctx.box.readFile(c.t.agent.id, str(i.path, 'path'))),
+    run: async (i, c) => cap(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).readFile(c.t.agent.id, str(i.path, 'path'))),
   },
   {
     name: 'box_write_file',
@@ -52,7 +53,7 @@ export const boxTools: ToolDef[] = [
     detail: (i) => `${i.path}\n\n${String(i.content).slice(0, 4000)}`,
     async run(i, c) {
       const content = str(i.content, 'content')
-      await c.ctx.box.writeFile(c.t.agent.id, str(i.path, 'path'), content)
+      await c.ctx.slots.get('sandbox', { agent: c.t.agent }).writeFile(c.t.agent.id, str(i.path, 'path'), content)
       return `Wrote ${content.length} characters to ${i.path}`
     },
   },
@@ -62,6 +63,6 @@ export const boxTools: ToolDef[] = [
     properties: { path: S('Directory path') },
     required: ['path'],
     summary: (i) => `List ${i.path}`,
-    run: async (i, c) => cap(await c.ctx.box.list(c.t.agent.id, str(i.path, 'path'))),
+    run: async (i, c) => cap(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).list(c.t.agent.id, str(i.path, 'path'))),
   },
 ]

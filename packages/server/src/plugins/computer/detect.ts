@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { COPY_FILE_MAX } from '../../box.js'
+import { COPY_FILE_MAX } from './docker.js'
 
 /** What the end-of-turn scan looks under, and the types that always earn a card. */
 export const SCAN_ROOTS = ['/home/box', '/tmp/outputs']

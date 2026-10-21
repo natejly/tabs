@@ -5,9 +5,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { BotFile, Entry } from '@grokbot/protocol'
-import { boxPath, COPY_CALL_MAX, createDockerBox, type DockerBinFn, type DockerFn } from '../../box.js'
+import type { BoxResponse } from '@grokbot/protocol'
+import { boxName, boxPath, COPY_CALL_MAX, createDockerBox, type DockerBinFn, type DockerFn } from './docker.js'
 import { createApp } from '../../http.js'
-import { FakeBox, FakeClaude, makeCtx } from '../../testutil.js'
+import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
 import { hello, png } from '../../uploads/fixtures/make-fixtures.js'
@@ -54,20 +55,20 @@ function dockerFor(probe: string, bytes: Buffer = Buffer.from('DATA')) {
 test('copyOut: copies a plain file as raw bytes; refuses symlinks, directories, missing, oversize and outside paths', async () => {
   const raw = Buffer.from([0, 255, 128, 10, 13])
   const ok = dockerFor('file 5\n', tarOf(raw))
-  assert.deepEqual(await ok.box.copyOut('a', 'x.bin'), raw)
+  assert.deepEqual(await ok.box.copyOut!('a', 'x.bin'), raw)
   assert.deepEqual(ok.calls.at(-1)!.slice(0, 3), ['exec', 'grokbot-box-a', 'sh'])
   assert.equal(ok.calls.at(-1)!.at(-1), '/home/box/x.bin')
   assert.match(ok.calls.at(-1)!.join(' '), /tar -C \/ -cf -/)
   // a file swapped for a symlink between the probe and the copy arrives as a link entry
-  await assert.rejects(dockerFor('file 5\n', tarOf(Buffer.alloc(0), '2')).box.copyOut('a', '/home/box/s'), /not a regular file/)
-  assert.deepEqual(await dockerFor('file 5\n', tarOf(raw, '0', true)).box.copyOut('a', '/home/box/long'), raw)
-  await assert.rejects(dockerFor('link\n').box.copyOut('a', '/home/box/l'), /symlink/)
-  await assert.rejects(dockerFor('notfile\n').box.copyOut('a', '/home/box/d'), /not a regular file/)
-  await assert.rejects(dockerFor('missing\n').box.copyOut('a', '/home/box/m'), /does not exist/)
-  await assert.rejects(dockerFor('file 2000000\n').box.copyOut('a', '/home/box/big', { maxBytes: 1_000_000 }), /too large/)
-  await assert.rejects(dockerFor('file 5\n', Buffer.alloc(70_000)).box.copyOut('a', '/home/box/g', { maxBytes: 10 }), /grew past/)
+  await assert.rejects(dockerFor('file 5\n', tarOf(Buffer.alloc(0), '2')).box.copyOut!('a', '/home/box/s'), /not a regular file/)
+  assert.deepEqual(await dockerFor('file 5\n', tarOf(raw, '0', true)).box.copyOut!('a', '/home/box/long'), raw)
+  await assert.rejects(dockerFor('link\n').box.copyOut!('a', '/home/box/l'), /symlink/)
+  await assert.rejects(dockerFor('notfile\n').box.copyOut!('a', '/home/box/d'), /not a regular file/)
+  await assert.rejects(dockerFor('missing\n').box.copyOut!('a', '/home/box/m'), /does not exist/)
+  await assert.rejects(dockerFor('file 2000000\n').box.copyOut!('a', '/home/box/big', { maxBytes: 1_000_000 }), /too large/)
+  await assert.rejects(dockerFor('file 5\n', Buffer.alloc(70_000)).box.copyOut!('a', '/home/box/g', { maxBytes: 10 }), /grew past/)
   const out = dockerFor('file 5\n')
-  await assert.rejects(out.box.copyOut('a', '/etc/passwd'), /outside the box home/)
+  await assert.rejects(out.box.copyOut!('a', '/etc/passwd'), /outside the box home/)
   assert.ok(!out.calls.some((c) => c[0] === 'exec'), 'nothing reached docker')
 })
 
@@ -298,4 +299,60 @@ test('turnEnd stays quiet when nothing is new or the box is not running', async 
     await computer.turnEnd!(s.ctx, s.t, s.turn(), { finalText: 'Done.', startedAt: Date.now(), signal: sig }) // never touched the box: no scan
     assert.equal(s.ctx.tx.page(s.main.id, undefined, 100, s.main.currentSessionId).filter((e: Entry) => e.body.kind === 'widget').length, 0)
   } finally { s.cleanup() }
+})
+
+// ---- the sandbox slot ----
+const auth = { authorization: 'Bearer tok' }
+const call = (ctx: ReturnType<typeof makeCtx>['ctx'], method: string, path: string) => createApp(ctx, 'tok').request(path, { method, headers: auth })
+test('box_* tools call the sandbox slot', async () => {
+  const box = new FakeBox()
+  const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'uname -a' })], [text('done')]])
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } as never })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(box.commands, ['uname -a'])
+  } finally { cleanup() }
+})
+
+test('a Bot overridden to a missing sandbox provider gets the SlotError text as the tool result', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [text('ok')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { capabilities: { sandbox: 'nope' }, approvalModes: { box_shell: 'always-allow' } as never })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await ctx.loop.idle(main.id)
+    assert.match(JSON.stringify(claude.calls[1]!.messages), /provider \\"nope\\" is not available/)
+  } finally { cleanup() }
+})
+
+test('deleting a Bot calls the provider reset; /box and /box/reset answer from the plugin', async () => {
+  const box = new FakeBox()
+  const resets: string[] = []
+  box.reset = async (id?: string) => void resets.push(id!)
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), box)
+  try {
+    const id = ctx.agents.create({ name: 'B' }).id
+    const r = await call(ctx, 'GET', `/api/agents/${id}/box`)
+    assert.deepEqual(await r.json() as BoxResponse, { state: 'running', provider: 'fake', label: 'fake-box' })
+    assert.equal((await call(ctx, 'POST', `/api/agents/${id}/box/reset`)).status, 200)
+    assert.deepEqual(resets, [id])
+    assert.equal((await call(ctx, 'POST', `/api/agents/nope/box/reset`)).status, 404)
+    // provider not installed: GET never throws, reset is a 503
+    ctx.agents.update(id, { capabilities: { sandbox: 'nope' } })
+    assert.deepEqual(await (await call(ctx, 'GET', `/api/agents/${id}/box`)).json(), { state: 'unavailable', provider: 'nope', label: '' })
+    assert.equal((await call(ctx, 'POST', `/api/agents/${id}/box/reset`)).status, 503)
+    ctx.agents.update(id, { capabilities: {} })
+    assert.equal((await call(ctx, 'DELETE', `/api/agents/${id}`)).status, 200)
+    assert.deepEqual(resets, [id, id])
+  } finally { cleanup() }
+})
+
+test('the docker provider labels with boxName and the plugin consumes only the sandbox', () => {
+  assert.equal(createDockerBox('img').label('a1'), boxName('a1'))
+  assert.deepEqual(computer.consumes, ['sandbox'])
+  assert.deepEqual(computer.provides?.map((p) => `${p.slot}:${p.id}`), ['sandbox:docker', 'browser:box'])
 })

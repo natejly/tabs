@@ -12,26 +12,26 @@ function setup() {
   const main = ctx.agents.ensureMain()
   const budget = ctx.agents.create({ name: 'Budget', instructions: 'Tracks spending and invoices.\nMore detail.', plugins: ['core', 'files'] })
   const mail = ctx.agents.create({ name: 'Mail', instructions: 'Triages email.' })
-  const sys = (): string => buildSystem(ctx, ctx.agents.get(main.id)!, buildSnapshot(ctx, ctx.agents.get(main.id)!)).map((b) => b.text).join('\n')
+  const sys = async (): Promise<string> => (await buildSystem(ctx, ctx.agents.get(main.id)!, buildSnapshot(ctx, ctx.agents.get(main.id)!))).map((b) => b.text).join('\n')
   const log = (id: string): Entry[] => ctx.tx.page(id)
   return { cast, ctx, cleanup, main, budget, mail, sys, log }
 }
 const run = (fn: (s: ReturnType<typeof setup>) => Promise<void>) => async () => { const s = setup(); try { await fn(s); for (const a of s.ctx.agents.list()) await s.ctx.loop.idle(a.id) } finally { s.cleanup() } }
 
 test('concierge: the main Bot gets a directory of role lines and capabilities; others do not; Off removes it', run(async (s) => {
-  const text = s.sys()
+  const text = (await s.sys())
   assert.match(text, /front door of Boathouse/)
   assert.match(text, new RegExp(`- Budget \\[${s.budget.id}\\]: Tracks spending and invoices\\. · Files`))
   assert.match(text, /- Mail \[[^\]]+\]: Triages email\./)
   assert.match(text, /replyTo: "chat"/)
-  assert.doesNotMatch(buildSystem(s.ctx, s.budget, buildSnapshot(s.ctx, s.budget)).map((b) => b.text).join('\n'), /front door/)
+  assert.doesNotMatch((await buildSystem(s.ctx, s.budget, buildSnapshot(s.ctx, s.budget))).map((b) => b.text).join('\n'), /front door/)
   s.ctx.settings.put({ crew: { concierge: 'off' } })
-  assert.doesNotMatch(s.sys(), /front door/)
+  assert.doesNotMatch((await s.sys()), /front door/)
   s.ctx.settings.put({ crew: { concierge: 'suggest' } })
-  assert.match(s.sys(), /offer to route it/)
+  assert.match((await s.sys()), /offer to route it/)
   createCrew(s.ctx, { name: 'Money', memberIds: [s.budget.id] })
   s.ctx.settings.put({ crew: { concierge: 'auto' } })
-  assert.match(s.sys(), /- Crew Money \[[^\]]+\]: Budget/)
+  assert.match((await s.sys()), /- Crew Money \[[^\]]+\]: Budget/)
 }))
 
 test('concierge: routing with replyTo chat shows the reply as the routed Bot\'s own bubble in the main chat, without waking the main Bot', run(async (s) => {

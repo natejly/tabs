@@ -4,13 +4,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { Entry, LibraryDocument } from '@grokbot/protocol'
-import { legacy, mem } from './plugins/memory/optmem.js'
+import { legacy, mem } from './plugins/optmem/optmem.js'
 import type { Block, ToolParam, TurnRequest } from './claude.js'
 import { CLEAR_TOOL_USES, withoutToolSearch } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import type { PluginManifest } from './plugins/types.js'
-import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { addMac, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { kvSet } from './db.js'
 import { systemBlocks } from './prompt.js'
@@ -21,6 +21,7 @@ type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; main: ReturnType<Ctx['agents']['ensureMain']> }) => Promise<void>): Promise<void> {
   const claude = new FakeClaude(script)
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     await fn({ ctx, claude, main: ctx.agents.ensureMain() })
   } finally {
@@ -50,7 +51,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(main.plugins, [...LEGACY_PLUGINS, 'files', 'notify', 'voice', 'meetings']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'meetings', 'activity', 'crew', 'ctxpanel'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'meetings', 'activity', 'crew', 'ctxpanel', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
@@ -371,7 +372,7 @@ test('P6: purgeSource removes memories, documents and spilled outputs tagged wit
     ctx.store<LibraryDocument>('documents').put({ id: 'd1', title: 't', format: 'markdown', content: 'c', createdAt: 1, updatedAt: 1, source: 'mcp:acme' })
     ctx.outputs.put(main.id, 'big', 'mcp:acme')
     ctx.outputs.put(main.id, 'other', 'web')
-    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, docs: 1, canvas: 0, files: 0 } })
+    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, optmem: 0, docs: 1, canvas: 0, files: 0 } })
     assert.deepEqual(legacy(ctx).list().map((m) => m.id), ['m2'])
     assert.equal(ctx.store<LibraryDocument>('documents').list().length, 0)
     assert.equal(purged, 1)

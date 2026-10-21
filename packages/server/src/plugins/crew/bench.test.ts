@@ -5,7 +5,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { Coll } from '../../db.js'
 import { backfillActivity } from './migrate.js'
-import { mem } from '../memory/optmem.js'
+import { mem } from '../optmem/optmem.js'
 import { files } from '../files/tools.js'
 import { createCrew } from './store.js'
 

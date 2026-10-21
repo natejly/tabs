@@ -4,7 +4,7 @@ import type { Agent, Entry } from '@grokbot/protocol'
 import type { BetaMessage, Block, ClaudeClient, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
-import { mem } from './plugins/memory/optmem.js'
+import { mem } from './plugins/optmem/optmem.js'
 import { inActiveHours, localMinutes } from './heartbeat.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 

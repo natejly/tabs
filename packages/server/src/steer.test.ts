@@ -6,7 +6,7 @@ import { createApp } from './http.js'
 import { kvSet } from './db.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { holdSend, outbox } from './plugins/google/outbox.js'
-import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { addMac, FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { Target } from './tools/types.js'
 
 type Ctx = ReturnType<typeof makeCtx>['ctx']
@@ -44,6 +44,7 @@ class SlowBox extends FakeBox {
 test('steer: owner message declines a pending card and the SAME turn continues with it', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm x' })], [text('ok, B')]])
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'a', 'do A')
@@ -73,6 +74,7 @@ test('steer: owner message declines a pending card and the SAME turn continues w
 test('steer: typing "yes" never approves; the action needs its own card', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm x' })], [toolUse('t2', 'host_shell', { command: 'rm x' })]])
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'a', 'go')
@@ -241,6 +243,7 @@ test('steer: several messages in a row arrive together, in order, once', async (
 test('steer: messages during a pending card are all delivered; later ones after the note', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'x' })], [text('ok')]])
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'a', 'go')
@@ -327,6 +330,7 @@ test('steer: an owner message into a routine run still preempts it (P1)', async 
 test('steer: idempotent per messageId', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'x' })], [text('ok')]])
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'a', 'go')
@@ -361,6 +365,7 @@ test('steer: a steer still pending at restart becomes a normal queued message an
 test('steer: the widget hook closes only the steered turn\'s cards, not older ones', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'x' })], [text('ok')]])
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     const main = ctx.agents.ensureMain()
     const card = (title: string) => ctx.tx.add(main.id, main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: { title, label: 'Yes' }, fallback: 'f', state: 'active' })

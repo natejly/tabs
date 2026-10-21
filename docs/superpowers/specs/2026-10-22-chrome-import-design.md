@@ -1,8 +1,8 @@
 # Chrome login import into the Bot's computer
 
-Status: design, 2026-10-22. It builds on the plugin hooks, the apps/tool-policy spec (`2026-10-21-apps-google-mcp-design.md`), `packages/server/src/secrets.ts` (providers swarm), and the live-view spec (the box's Chromium with a CDP endpoint). Reference: `sand_import_chrome_cookies`, `listChromeCookieAllowItems`, `importChromeCookies`, `listCookieOriginGrants`, `putCookieOriginGrants`.
+Status: design, 2026-10-22. It builds on the plugin hooks, the apps/tool-policy spec (`2026-10-21-apps-google-mcp-design.md`), `packages/server/src/secrets.ts` (providers swarm), the capability-slots spec (`2026-10-22-capability-slots-design.md`, implemented: the `browser` slot), and the live-view spec (the `box` browser provision with a CDP endpoint). Reference: `sand_import_chrome_cookies`, `listChromeCookieAllowItems`, `importChromeCookies`, `listCookieOriginGrants`, `putCookieOriginGrants`.
 
-Size: medium-large, about 1,800-2,500 LOC including tests (daemon `chrome.ts` + sqlite3 reader + decrypt + tests ~600; protocol and executor/bridge wiring ~150; server plugin with routes, grants and CDP inject/revoke ~500; renderer picker + grants list + tests ~500). Roughly 2-3 Sonnet-days once the live-view CDP interface exists. The live-view work is a hard prerequisite and is not counted.
+Size: medium-large, about 1,800-2,500 LOC including tests (daemon `chrome.ts` + sqlite3 reader + decrypt + tests ~600; protocol and executor/bridge wiring ~150; server plugin with routes, grants and CDP inject/revoke ~500; renderer picker + grants list + tests ~500). Roughly 2-3 Sonnet-days once the real `browser:box` provision exists. The live-view work is a hard prerequisite and is not counted.
 
 ## Why
 
@@ -40,7 +40,7 @@ The Bot's computer has its own browser, and it is signed in to nothing. Making t
 2. The daemon copies the Chrome `Cookies` db to a temp file (mode 0600), reads `host_key, count(*)`, deletes the temp file, and returns eTLD+1 groups (no values, no decryption, no Keychain access for this step).
 3. The owner ticks sites and presses Import. Renderer calls `POST /api/chrome/import {agentId, origins:[…]}`.
 4. The server sends a `chrome_cookies {origins}` frame. The daemon reads the Keychain key (this triggers the macOS prompt), decrypts only rows matching the granted origins, and returns them.
-5. The server holds the cookies in memory for this request only, injects them into the box's Chromium via CDP `Network.setCookies` (through the `BoxBrowser` interface below), writes the grant rows (origins only), then drops the cookies. The response is `{imported: {origin: count}, skipped: {origin: count}}`.
+5. The server holds the cookies in memory for this request only, injects them into the box's Chromium via CDP `Network.setCookies` (through the `browser` slot below), writes the grant rows (origins only), then drops the cookies. The response is `{imported: {origin: count}, skipped: {origin: count}}`.
 
 The daemon never has a "send me all cookies" path. The origin list is mandatory and checked on the daemon side too.
 
@@ -72,19 +72,20 @@ interface ChromeCookie { host: string; name: string; value: string; path: string
 
 ### Server plugin (`packages/server/src/plugins/chrome/`)
 
-Manifest `chrome`, `requires: 'box'`, `defaultEnabled: true`, no `tools` (nothing for the model), `outbound: []`. It is listed under the Computer app in the catalog, not as its own tile: `parent: 'computer'`. If `swarm/apps` has not already added optional `parent?: string` to `PluginManifest` and `PluginManifestDto` (and to registry `catalog()`), this work adds it (additive, one field); the chrome work merges after swarm/apps. The renderer exports a `ChromeLogins` panel that the Computer detail page mounts for children by `parent`; until that page exists the panel renders as its own tile.
+Manifest `chrome`, `requires: 'box'`, `consumes: ['browser']`, `defaultEnabled: true`, no `tools` (nothing for the model), `outbound: []`. `status` is `needs_connection` with the hint "Not available on this platform" unless an online daemon reports `platform: 'darwin'` and the chrome capability (the platform check is `status`, not a slot). It is listed under the Computer app in the catalog, not as its own tile: `parent: 'computer'`. If `swarm/apps` has not already added optional `parent?: string` to `PluginManifest` and `PluginManifestDto` (and to registry `catalog()`), this work adds it (additive, one field); the chrome work merges after swarm/apps. The renderer exports a `ChromeLogins` panel that the Computer detail page mounts for children by `parent`; until that page exists the panel renders as its own tile.
 
-**Box browser interface (owned by the live-view work, built first).** The live-view plugin exposes to other plugins, and this spec codes against only:
+**The `browser` slot (`Browser` in `slots.ts`; the real provider is live-view's `box` provision, built first).** Chrome-import resolves it per request with `ctx.slots.get('browser', { agent })` and codes against only:
 
 ```ts
-interface BoxBrowser {
+interface Browser {
+  ensure(agentId: string): Promise<'ready' | 'unavailable'>;
   cdp(agentId: string): Promise<CdpClient | null>;       // null = browser not running
   onStart(agentId: string, cb: () => void): () => void;   // "browser started" signal; returns unsubscribe
 }
 interface CdpClient { send(method: string, params?: object): Promise<any>; close(): void }
 ```
 
-Chrome-import is implemented and tested against a fake `BoxBrowser`; if live-view is not merged, the plugin is registered but `cdp()` returns null, so import returns 409 `no_browser`. It does not build any Chromium/CDP code itself. The browser profile is a persistent directory in the agent's box volume (survives container restarts; `box.reset` wipes it, after which grants remain listed and **Re-import** restores them; revoke on a wiped profile succeeds as a no-op). Deleting the agent destroys the box and its volume (live-view/box owns that, with a test there); the plugin additionally revokes best-effort and deletes grant rows.
+Chrome-import is implemented and tested against a fake browser provider plugin (chosen with `slotDefaults`); if no browser provider is ready (live-view not merged, or the chosen one is not set up), `get` throws `SlotError` and import returns 409 `no_browser`; a provider whose `ensure` returns `'unavailable'` also returns 409 `no_browser`. It does not build any Chromium/CDP code itself. The browser profile is a persistent directory in the agent's box volume (survives container restarts; `box.reset` wipes it, after which grants remain listed and **Re-import** restores them; revoke on a wiped profile succeeds as a no-op). Deleting the agent destroys the box and its volume (live-view/box owns that, with a test there); the plugin additionally revokes best-effort and deletes grant rows.
 
 - `collections`: `chrome_grants` rows `{id, agentId, site, importedAt, cookieCount, daemonMachine}`. Origins and counts only. No values, no names.
 - `routes`:
@@ -92,8 +93,8 @@ Chrome-import is implemented and tested against a fake `BoxBrowser`; if live-vie
   - `POST /api/chrome/import {agentId, origins}`: the flow above, with a 120 s timeout (the owner may take a while at the Keychain prompt). Validates `origins` are bare eTLD+1 strings (`/^[a-z0-9.-]+$/`, no scheme, no path, ≤ 253 chars). 409 `{error:'no_browser'}` if the box browser is not running (the UI says "Start the Bot's computer first").
   - `GET /api/chrome/grants?agentId=` and `DELETE /api/chrome/grants/:id`.
 - **Errors:** every route wraps its body in try/catch and returns only a fixed `{error:<code>}` (`no_daemon`, `no_browser`, `timeout`, `refused`, `failed`; optional `site` and `count`). Daemon and CDP errors are rewrapped and never rethrown, so the global `http.ts` `onError` (which logs the error object) never sees values. Test: a thrown error carrying the sentinel produces no sentinel in logs or the response.
-- **Inject:** via `BoxBrowser.cdp(agentId)` (`Network.setCookies`, then `Network.getCookies` count check). Cookies are set with their original `secure/httpOnly/sameSite/expires`. If CDP is unreachable the import fails whole; nothing is half-recorded.
-- **Revoke:** `Network.deleteCookies` for every cookie whose domain matches the site (list with `Network.getCookies` first, so subdomain cookies set by the Bot later are removed as well), then delete the grant row. If the browser is down, the grant is marked `revoking` and the delete runs on the next browser start, via the plugin's `BoxBrowser.onStart` subscription (no core hook is added; a plugin-level subscription keeps core free of chrome code). The UI shows "Will be removed when the Bot's computer starts" for `revoking` rows.
+- **Inject:** via the slot's `cdp(agentId)` (`Network.setCookies`, then `Network.getCookies` count check). Cookies are set with their original `secure/httpOnly/sameSite/expires`. If CDP is unreachable the import fails whole; nothing is half-recorded.
+- **Revoke:** `Network.deleteCookies` for every cookie whose domain matches the site (list with `Network.getCookies` first, so subdomain cookies set by the Bot later are removed as well), then delete the grant row. If the browser is down, the grant is marked `revoking` and the delete runs on the next browser start, via the plugin's `Browser.onStart` subscription (no core hook is added; a plugin-level subscription keeps core free of chrome code). The UI shows "Will be removed when the Bot's computer starts" for `revoking` rows.
 - `onAgentDelete`: best-effort revoke, then delete the agent's grants (the box volume holding the profile is destroyed with the agent by the box/live-view work).
 - `purgeSource`: not needed (no sourced content).
 - Cookies in memory: held in a local array in the request handler; the array is zeroed (`value = ''`) after injection. They are never put in `ctx`, events, the audit log, or error messages (errors carry the site and count only). Tests assert this.
@@ -134,11 +135,11 @@ All `node:test`. No real Chrome, no real Keychain, no network, no CDP.
   - Halted daemon refuses both frames; chrome frames skip `decide()` while exec/read/ls/upload still go through it; an unknown frame type is refused.
   - The sqlite runner is injected as a fake in decrypt tests; one test uses real `/usr/bin/sqlite3` (darwin only).
   - Audit/log capture contains no cookie value or name (inject a sentinel value `SENTINEL_COOKIE_VALUE` and grep all captured output).
-- **Server `chrome.test.ts`** with a fake bridge (daemon replies) and a fake CDP client recording calls:
+- **Server `chrome.test.ts`** with a fake bridge (daemon replies) and a fake browser provider plugin whose `cdp` returns a fake CDP client recording calls:
   - Import injects exactly the returned cookies with the right attributes, writes grant rows with origins and counts only, and the DB dump contains no sentinel value.
   - A daemon reply with an extra, unrequested host is dropped.
   - Invalid origins (scheme, path, uppercase, `*`, empty, too many) are 400.
-  - `no_daemon` → 409, `no_browser` (fake `cdp()` returns null) → 409, `BridgeTimeoutError` → 504 (distinct from offline), CDP failure → no grant rows.
+  - `no_daemon` → 409, `no_browser` (fake `cdp()` returns null, or no ready browser provider so `get` throws `SlotError`) → 409, `BridgeTimeoutError` → 504 (distinct from offline), CDP failure → no grant rows.
   - After `box.reset` (fake: profile empty) revoke succeeds as a no-op and Re-import restores.
   - Revoke deletes cookies for the site and its subdomains and removes the row; with the browser down it becomes `revoking` and completes on browser start.
   - `onAgentDelete` clears grants.
@@ -170,26 +171,26 @@ All `node:test`. No real Chrome, no real Keychain, no network, no CDP.
 
 ## Depends on
 
-- Live-view work (built first, owns box Chromium, CDP and the `BoxBrowser` interface above). Nothing for this exists in build or the swarm-* worktrees today; chrome-import must not start before that interface is at least stubbed.
+- `2026-10-22-capability-slots-design.md` (implemented): the `browser` slot interface, `ctx.slots.get`, `SlotError`. Live-view still provides the real `box` browser provision (built first, owns box Chromium, CDP and "browser started"); until then the stub provision is `unavailable` and import returns `no_browser`.
 - Apps spec (swarm/apps): the Computer detail page; the `parent` field is added here if absent.
 - The daemon bridge (`packages/protocol` frames, `packages/daemon/src/executor.ts`, `transport.ts`, server `bridge.ts`) for the two new frames and `timeoutMs`.
 - `secrets.ts` is not used here.
 
 ## Decisions from the builder check
 
-1. **Live-view first.** It is built first and owns Chromium/CDP/"browser started". Chrome-import codes only against the `BoxBrowser` interface (fakes in tests); without live-view, import returns `no_browser`.
+1. **Live-view first.** It is built first and owns Chromium/CDP/"browser started". Chrome-import codes only against the `browser` slot (fake browser provider plugin in tests); without a ready provider, import returns `no_browser`.
 2. **Sqlite in the daemon.** Shell out to `/usr/bin/sqlite3` (injectable runner). No `node:sqlite` (Node 20.16 lacks it), no `better-sqlite3` in the daemon.
 3. **Profile.** Persistent profile dir in the agent's box volume; survives container restarts; `box.reset` wipes it (grants stay, Re-import restores, revoke is a no-op); agent delete destroys the volume and the plugin also revokes best-effort and deletes grants.
 4. **`machine` param dropped.** The bridge targets `connectedMachine()`; the response names it. Errors: 409 `no_daemon`, 504 `timeout` via a new `BridgeTimeoutError` and optional `timeoutMs` (20 s origins, 120 s import).
 5. **Authorization.** Chrome frames bypass `decide()`/`LocalAction` via an explicit executor branch after the `halted` check; consent is the UI click plus the Keychain prompt; no server approval record; unknown frame types are refused.
 6. **`parent: 'computer'`.** Added to `PluginManifest`/`PluginManifestDto`/`catalog()` here if swarm/apps has not; chrome merges after swarm/apps; the Computer detail page mounts `ChromeLogins` (own tile until then).
 7. **Signed-in line.** Delivered by `context()` from grant site names, not `guide`.
-8. **Pending revoke.** Plugin subscribes to `BoxBrowser.onStart`; no core hook.
+8. **Pending revoke.** Plugin subscribes to the slot's `onStart`; no core hook.
 
 Contradictions fixed: `node:sqlite` option removed; executor `ACTION`/`decide` bypass specified; `UcCapabilities.chrome` and hello/fixtures updates listed; `machine=<id>` and per-machine 409 removed; 20 s timeout mapped by a distinct error; "no context hook" replaced by `context()`; global `onError` left alone and plugin routes rewrap errors; unverified redaction helper dependency removed.
 
 ## Left to the builder
 
 - The public-suffix source for eTLD+1 grouping (a small built-in list of common multi-part suffixes such as `co.uk` is enough for v1).
-- Exact `CdpClient` plumbing behind `BoxBrowser`, which comes from the live-view work.
+- Exact `CdpClient` plumbing behind the `box` browser provision, which comes from the live-view work.
 - Copy edits to the warning, as long as the five points remain: acts as you, can do anything, choose carefully, Keychain prompt explained, revoke removes it.

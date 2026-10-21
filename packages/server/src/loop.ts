@@ -407,11 +407,12 @@ export class Loop {
     this.warmed.set(agentId, now)
     const settings = ctx.settings.get()
     try {
+      const snap = this.snapshotFor(agent, agent.currentSessionId) // once: tools and system must come from the same snapshot, buildSystem awaits
       await ctx.claude.prewarm({
         model: ctx.settings.modelFor(agent),
-        system: buildSystem(ctx, agent, this.snapshotFor(agent, agent.currentSessionId)),
+        system: await buildSystem(ctx, agent, snap),
         messages: [{ role: 'user', content: 'warmup' }],
-        tools: this.snapshotFor(agent, agent.currentSessionId).params,
+        tools: snap.params,
         effort: settings.effort,
         thinkingDisplay: settings.loop.thinkingDisplay,
         agentId,
@@ -661,7 +662,7 @@ export class Loop {
     // L1: one tool snapshot for the whole turn (rebuilt next turn if the Bot's plugins changed).
     let snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools })
     if (o.child) this.snapshots.delete(t.mSessionId) // one-shot sessions need no memory of their snapshot
-    const system = buildSystem(ctx, t.agent, snap, o.thread)
+    const system = await buildSystem(ctx, t.agent, snap, o.thread)
     const pro = !quiet && source !== 'user' && source !== 'agent' && source !== 'heartbeat' && !o.hold ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
       quiet, source, why: pro?.why ?? o.why, ...(o.chain ? { chain: o.chain } : {}),
@@ -669,7 +670,7 @@ export class Loop {
     }
     seen.turn = turn
     const manifest: ManifestItem[] = [] // metadata about what went in; never prompt text
-    if (!quiet && !o.child) { addItems(manifest, injectedItems(ctx, t.agent, snap, o.thread)); saveManifest(ctx, t.tSessionId, manifest) }
+    if (!quiet && !o.child) { addItems(manifest, await injectedItems(ctx, t.agent, snap, o.thread)); saveManifest(ctx, t.tSessionId, manifest) }
     const guard = new Guard()
     const loopCfg = ctx.settings.get().loop
     const maxRounds = o.child ? loopCfg.subagentMaxRounds : loopCfg.maxRounds

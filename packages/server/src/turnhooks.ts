@@ -20,8 +20,9 @@ export function agentForTurn(ctx: Ctx, agent: Agent, sessionId: string): Agent {
   }, agent)
 }
 
-export function injectedItems(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: string): ManifestItem[] {
-  return each(ctx, agent, (m) => m.injected?.(ctx, agent, (t) => snap.owner.has(t), thread)).flat()
+export async function injectedItems(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: string): Promise<ManifestItem[]> {
+  const log = (m: { id: string }) => (e: unknown): ManifestItem[] => { console.error(`[plugin ${m.id}] hook failed: ${errMsg(e)}`); return [] }
+  return (await Promise.all(each(ctx, agent, (m) => m.injected && Promise.resolve(m.injected(ctx, agent, (t) => snap.owner.has(t), thread)).catch(log(m))))).flat()
 }
 
 /** What a finished tool call opened, asked of the plugin that owns the tool. */

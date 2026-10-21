@@ -71,6 +71,7 @@ export class Agents {
     applyIdentity(agent, input)
     if (input.homeCrewId) agent.homeCrewId = input.homeCrewId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
+    if (input.capabilities) agent.capabilities = input.capabilities
     this.coll.put(agent)
     this.hub.publish('agent', agent)
     return agent
@@ -91,6 +92,7 @@ export class Agents {
     if (patch.pauseBotMessages !== undefined) patch.pauseBotMessages ? (next.pauseBotMessages = true) : delete next.pauseBotMessages
     if (patch.markedUnread !== undefined) patch.markedUnread ? (next.markedUnread = true) : delete next.markedUnread
     if (patch.context !== undefined) next.context = patch.context
+    if (patch.capabilities !== undefined) next.capabilities = patch.capabilities
     if (a.kind === 'bot') applyIdentity(next, patch)
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)
     if (patch.proactivity !== undefined) next.proactivity = cleanProactivity(patch.proactivity)

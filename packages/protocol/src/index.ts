@@ -67,6 +67,8 @@ export interface Settings {
   approvalModes: Record<Surface, Mode>
   /** Global per-tool override keyed by full tool name; missing = the plugin's default. */
   toolPolicy: Record<string, ToolPolicy>
+  /** Capability slot -> provider id; a missing slot uses its default. */
+  capabilities: Partial<Record<SlotId, string>>
   budget: Budget
   halted: boolean
   /** Plugin ids the owner turned off for the whole app (`core` and `packages` cannot be). */
@@ -177,6 +179,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   toolPolicy: {},
+  capabilities: {},
   budget: DEFAULT_BUDGET,
   halted: false,
   disabledPlugins: [],
@@ -222,6 +225,8 @@ export interface Agent {
   markedUnread?: boolean
   /** Tweaker › Context overrides for this Bot; missing field = the global setting. */
   context?: ContextOverride
+  /** Per-Bot capability provider overrides; missing slot = the global setting. */
+  capabilities?: Partial<Record<SlotId, string>>
   /** Look: blade pattern (the color is `color`). */
   blade?: BladePattern
   /** One-line role, <= 32 chars. */
@@ -246,7 +251,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -392,6 +397,7 @@ export interface Memory {
   /** Plugin whose untrusted content shaped this memory; purged on revocation (v3 P6). */
   source?: string
 }
+export type MemoryScope = 'bot' | 'owner'
 /** One line of a Bot's OptMem log (plugin `memory`). `id` is `<agentId>:<index>`. */
 export interface MemoryLine {
   id: string
@@ -401,7 +407,7 @@ export interface MemoryLine {
   createdAt: number
   source?: string
   /** 'owner' = the shared layer (about the owner, every Bot reads it); agentId is then 'owner'. */
-  scope: 'bot' | 'owner'
+  scope: MemoryScope
   /** Shared lines: the Bot that wrote it, or 'owner'. */
   by?: string
 }
@@ -523,6 +529,7 @@ export interface Machine {
   lastSeen: number
   online?: boolean
   localToolPermission: PermissionLevel
+  platform: Platform
 }
 
 // ---- 1.5 Tool names ----
@@ -774,7 +781,7 @@ export interface ExactRequest {
   at: number
 }
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
-export interface BoxResponse { state: BoxState; containerName: string }
+export interface BoxResponse { state: BoxState; provider: string; label: string }
 export interface UsageRow {
   day: string
   agentId: string
@@ -822,7 +829,7 @@ export const SSE_HEARTBEAT_MS = 15_000
 export type AuthorizedBy = 'approval' | 'standing' | 'auto-review' | 'owner'
 
 export type RequestFrame =
-  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy }
+  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy; /** Which shell to run it with; absent = the daemon's own. */ shell?: 'zsh' | 'bash' | 'powershell' }
   | { type: 'read'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'ls'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'upload'; requestId: string; path: string; contentBase64: string; authorizedBy: AuthorizedBy }
@@ -860,6 +867,8 @@ export interface UcHelloRequest {
   supervised: boolean
   localToolPermission: PermissionLevel
   capabilities: UcCapabilities
+  /** The daemon's `process.platform`; an old daemon without it is a Mac. */
+  platform?: Platform
 }
 export interface UcPollRequest { ackIds: string[]; limit: number }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
@@ -972,6 +981,36 @@ export interface DesktopApi {
 
 
 // ---- v3: plugins (P1-P3) ----
+// ---- capability slots ----
+export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'local-exec', 'secure-approval', 'audio-capture'] as const
+export type SlotId = (typeof SLOT_IDS)[number]
+/** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
+export type Side = 'server' | 'agent' | 'client'
+export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram'
+export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram']
+export interface CapabilitySlot {
+  id: SlotId; label: string; side: Side; default: string | 'auto'
+  /** One choice for the whole app: no per-Bot override. */
+  appWide?: boolean
+  /** The setting. */
+  global: string | 'auto'
+  /** What `auto` (or the setting) resolves to for this request's client and the online daemons; absent = not available. */
+  resolved?: string
+  /** "Not available on this platform", "Choose one in Settings › Plugins". */
+  reason?: string
+  /** agentId -> provider id */
+  overrides: Record<string, string>
+  providers: { id: string; label: string; description?: string; pluginId: string; platforms?: Platform[]; available: boolean; state: PluginState; error?: string; hint?: string }[]
+}
+/** The track surface the capture contract needs; a browser MediaStreamTrack satisfies it. */
+export interface CaptureTrack { readonly readyState: 'live' | 'ended'; stop(): void }
+/** Client-side audio capture (the `audio-capture` slot runs in the renderer). */
+export interface AudioCapture {
+  probe(): Promise<'available' | 'unavailable'>
+  start(o: { micDeviceId?: string }): Promise<{ me: CaptureTrack; them?: CaptureTrack }>
+  stop(): Promise<void>
+}
+
 export type PluginState = 'enabled' | 'available' | 'needs_connection' | 'error' | 'needs_review'
 export type AppKind = 'builtin' | 'account' | 'mcp'
 export interface SkillRef { name: string }
@@ -995,6 +1034,9 @@ export interface PluginManifestDto {
   /** Not an app card (a host for routes and storage, or not Bot-facing). */
   hidden?: boolean
   defaultEnabled: boolean
+  /** Slots this plugin implements / uses (no implementations here). */
+  provides?: { slot: SlotId; id: string; label: string }[]
+  consumes?: SlotId[]
   requires?: 'box' | 'mac'
   /** `core`: cannot be turned off. */
   alwaysOn?: boolean
@@ -1009,7 +1051,7 @@ export interface PluginInfo extends PluginManifestDto {
 export const CORE_PLUGIN = 'core'
 
 /** `GET /api/apps`: one row per plugin, for the Apps page. */
-export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy }
+export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string }
 export interface AppRow {
   id: string
   name: string
@@ -1024,6 +1066,8 @@ export interface AppRow {
   /** Agent ids that have this plugin enabled. */
   usedBy: string[]
   tools: AppTool[]
+  /** Consumer rows: which provider runs each slot this app uses. provider '' + label 'Not available' = nothing resolves. */
+  engines?: { slot: SlotId; provider: string; label: string }[]
   alwaysOn?: boolean
   version: string
   /** False = the owner turned it off in Settings > Plugins: no Bot gets it. */

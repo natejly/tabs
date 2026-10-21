@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import type { CredentialStore } from './slots.js'
 
 const PREFIX = 'v1:'
 
@@ -15,6 +16,10 @@ function key(dataRoot: string): Buffer {
   return k
 }
 
+/**
+ * seal/open keep reading secrets.key directly. They route through the credential-store slot once a second provider exists;
+ * their sync callers make an async master key a wider change.
+ */
 /** AES-256-GCM: `v1:` + base64(iv | tag | ciphertext). */
 export function seal(dataRoot: string, plain: string): string {
   const iv = crypto.randomBytes(12)
@@ -30,4 +35,31 @@ export function open(dataRoot: string, sealed: string): string {
   const d = crypto.createDecipheriv('aes-256-gcm', key(dataRoot), b.subarray(0, 12))
   d.setAuthTag(b.subarray(12, 28))
   return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8')
+}
+
+const NAME = /^[a-z0-9._-]{1,64}$/i
+const MASTER = 'boathouse.master'
+/** The `file` credential-store: `<dataRoot>/credentials/<name>` (0600). `boathouse.master` is the base64 of secrets.key. */
+export function fileStore(dataRoot: string): CredentialStore {
+  const file = (name: string): string => {
+    if (!NAME.test(name)) throw new Error('Invalid credential name')
+    return path.join(dataRoot, 'credentials', name)
+  }
+  return {
+    async get(name) {
+      if (name === MASTER) return key(dataRoot).toString('base64')
+      try { return fs.readFileSync(file(name), 'utf8') } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw e }
+    },
+    async set(name, value) {
+      if (name === MASTER) throw new Error('The master key is not writable through the store') // would silently diverge from secrets.key and orphan every sealed secret
+      const f = file(name)
+      fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 })
+      fs.writeFileSync(f, value, { mode: 0o600 })
+      fs.chmodSync(f, 0o600)
+    },
+    async del(name) {
+      if (name === MASTER) throw new Error('The master key is not deletable through the store')
+      fs.rmSync(file(name), { force: true })
+    },
+  }
 }

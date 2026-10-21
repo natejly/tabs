@@ -133,7 +133,7 @@ export class OptMem {
     return (
       `Compress memories #${id(lo, hi)} into one line of at most ${ENTRY_BYTES} bytes.\n` +
       `Keep what has lasting effect, drop what does not. Invent nothing.\n\n${body}\n${tail}\n` +
-      `Call memory_nap {range: "${id(lo, hi)}", text: "<your line>"${agent === OWNER ? ', shared: true' : ''}}`
+      `Call memory_nap {range: "${id(lo, hi)}", text: "<your line>"${agent === OWNER ? ', scope: "owner"' : ''}}`
     )
   }
 
@@ -150,7 +150,7 @@ export class OptMem {
     }
     const todo = this.pending(agent)
     const next = nap ? this.nextNap(agent, todo) : undefined
-    const head = shared ? `What you know about the owner, shared by all Bots, oldest first (${T} notes; summaries need memory_zoom {shared: true})` : `Your memory, oldest first (${T} memories)`
+    const head = shared ? `What you know about the owner, shared by all Bots, oldest first (${T} notes; summaries need memory_zoom {scope: "owner"})` : `Your memory, oldest first (${T} memories)`
     return `${head}. "#a-b" lines are summaries of that range.\n${lines.join('\n')}${next ? `\n\n${next}` : ''}`
   }
 
@@ -252,13 +252,11 @@ export const mem = (ctx: Ctx): OptMem => cache.get(ctx) ?? (cache.set(ctx, new O
 /** Legacy pre-OptMem memories; read only by the one-time migration and the P6 purge. */
 export const legacy = (ctx: Ctx) => ctx.store<Memory>('memories')
 
-/** Boot: once, import legacy memories and give every Bot the `memory` plugin (it used to be part of the always-on core). Then the shared owner scope: add `by`, drop the retired `profile` plugin, import the old About-you text once. */
+/** Boot: add `by`; once import legacy memories; once import the old About-you text as shared lines (the `memory` consumer gives every Bot the plugin). */
 export function migrateMemory(ctx: Ctx): void {
   if (!(ctx.db.prepare('PRAGMA table_info(mem_log)').all() as { name: string }[]).some((c) => c.name === 'by')) ctx.db.exec('ALTER TABLE mem_log ADD COLUMN by TEXT')
-  for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })
   if (!kvGet(ctx.db, 'memory.migrated')) {
     mem(ctx).migrate(legacy(ctx).list())
-    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('memory')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'memory'] })
     kvSet(ctx.db, 'memory.migrated', '1')
   }
   if (!kvGet(ctx.db, 'memory.owner_migrated')) {
