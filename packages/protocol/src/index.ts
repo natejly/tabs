@@ -95,8 +95,12 @@ export interface CrewSettings {
   costCapUsd: number
   /** Whether the main Bot routes to other Bots and crews: Off, Suggest only, Auto. */
   concierge: ConciergeMode
+  /** Most Bot-started floors (a Bot wrote into an idle crew) may spend in one crew per rolling hour, in USD. */
+  botHourlyUsd: number
+  /** Most Bot-started floors may spend across all crews per rolling hour, in USD. */
+  botGlobalHourlyUsd: number
 }
-export const DEFAULT_CREW_SETTINGS: CrewSettings = { costCapUsd: 0.5, concierge: 'auto' }
+export const DEFAULT_CREW_SETTINGS: CrewSettings = { costCapUsd: 0.5, concierge: 'auto', botHourlyUsd: 1, botGlobalHourlyUsd: 3 }
 export interface LoopSettings {
   thinkingDisplay: 'summarized' | 'omitted'
   maxRounds: number

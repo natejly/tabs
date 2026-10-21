@@ -213,11 +213,30 @@ export function CrewPage({ save }: { save: Save }) {
           </>
         )}
       </Field>
+      <Field label="Bot-started chats, per crew, per hour">
+        {(id) => <UsdSelect id={id} value={c.botHourlyUsd} presets={[0.25, 0.5, 1, 2, 5]} onPick={(n) => save({ crew: { ...c, botHourlyUsd: n } })} hint="When a Bot writes into a quiet crew, the crew may spend this much an hour on such chats before it pauses and says so. Your own messages keep the per-message cap above." />}
+      </Field>
+      <Field label="Bot-to-Bot chats, all crews, per hour">
+        {(id) => <UsdSelect id={id} value={c.botGlobalHourlyUsd} presets={[1, 3, 5, 10, 20]} onPick={(n) => save({ crew: { ...c, botGlobalHourlyUsd: n } })} hint="The same limit across every crew together." />}
+      </Field>
       <div className="stack gap">
         <span className="item-title">Brakes</span>
         <span className="hint">These are fixed, so a crew can never run away: at most 8 Bot messages per message from you, 3 per Bot, and 5 minutes of crew chatter. They apply whether or not Tweaker mode is on; Tweaker mode only shows this page.</span>
       </div>
     </Sec>
+  )
+}
+
+/** A dollar amount picked from presets (the current value is kept in the list when it is not one). */
+function UsdSelect({ id, value, presets, onPick, hint }: { id: string; value: number; presets: number[]; onPick(n: number): void; hint: string }) {
+  const list = presets.includes(value) ? presets : [...presets, value].sort((x, y) => x - y)
+  return (
+    <>
+      <select id={id} value={value} onChange={(e) => void onPick(Number(e.target.value))}>
+        {list.map((n) => <option key={n} value={n}>{`$${n} per hour`}</option>)}
+      </select>
+      <span className="hint">{hint}</span>
+    </>
   )
 }
 
