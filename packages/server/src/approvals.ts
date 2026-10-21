@@ -198,7 +198,7 @@ export class Approvals {
     const approvalId = addEntry('pending', { ...(expiresAt ? { expiresAt } : {}), ...(unattended ? { unattended: true } : {}) })
     p.onAsk?.(approvalId)
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
-    ctx.agents.setStatus(t.tAgentId, 'waiting')
+    for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'waiting') // a shared thread's approval also flags the Bot that asked
     const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired'; why?: string }>((resolve) => {
       const timer = expiresAt ? setTimeout(() => this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'), ttl) : undefined
       const settle = (r: 'approved' | 'denied' | 'expired', why?: string) => {
@@ -212,7 +212,7 @@ export class Approvals {
       if (p.signal.aborted) onAbort()
       else p.signal.addEventListener('abort', onAbort, { once: true })
     })
-    ctx.agents.setStatus(t.tAgentId, 'working')
+    for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'working')
     if (verdict.r === 'approved') {
       ctx.tx.update(p.toolEntryId, { status: 'running' })
       return { ok: true, authorizedBy: 'approval' }
