@@ -120,7 +120,23 @@ export async function accessToken(ctx: Ctx, force = false): Promise<string> {
 export const sealRefresh = (ctx: Ctx, t: string): string => seal(ctx.cfg.dataRoot, t)
 
 // ---- API calls ----
-export interface Call { method?: string; query?: Record<string, string | number | boolean | undefined>; body?: unknown; as?: 'json' | 'text' }
+export interface Call { method?: string; query?: Record<string, string | number | boolean | undefined>; body?: unknown; as?: 'json' | 'text' | 'bytes'; /** Refuse a body over this many bytes: by Content-Length before reading, and by aborting the stream past it. */ max?: number }
+
+async function capped(r: Response, max: number): Promise<Buffer> {
+  const tooBig = () => new Error(`That file is too large to read (over ${Math.round(max / 1048576)} MB).`)
+  if (Number(r.headers.get('content-length')) > max) { void r.body?.cancel().catch(() => {}); throw tooBig() }
+  const chunks: Uint8Array[] = []
+  let n = 0
+  const reader = r.body?.getReader()
+  while (reader) {
+    const { done, value } = await reader.read()
+    if (done) break
+    n += value.length
+    if (n > max) { void reader.cancel().catch(() => {}); throw tooBig() }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks)
+}
 export async function g(ctx: Ctx, url: string, o: Call = {}): Promise<any> {
   const u = new URL(url)
   for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined) u.searchParams.set(k, String(v))
@@ -135,6 +151,11 @@ export async function g(ctx: Ctx, url: string, o: Call = {}): Promise<any> {
     throw new Error(`Google API ${r.status}: ${(j.error?.message ?? r.statusText).slice(0, 300)}`)
   }
   if (r.status === 204) return {}
+  if (o.max !== undefined) {
+    const b = await capped(r, o.max)
+    return o.as === 'bytes' ? b : o.as === 'text' ? b.toString('utf8') : (() => { try { return JSON.parse(b.toString('utf8')) } catch { return {} } })()
+  }
+  if (o.as === 'bytes') return Buffer.from(await r.arrayBuffer())
   return o.as === 'text' ? r.text() : r.json().catch(() => ({}))
 }
 
