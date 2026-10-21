@@ -1,7 +1,8 @@
 import type { Agent, BotFile } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { S, str, optNum, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { readRange, RANGE_PROPS } from '../../tools/range.js'
+import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { textKindOf } from '../../uploads/detect.js'
 import { uid } from '../../util.js'
 import { sweep, type Prepared } from './attach.js'
@@ -63,6 +64,7 @@ const line = (f: BotFile) => `${f.id} · ${f.name} · ${size(bytes(f))} · v${f.
 
 /** One block: the list, then small clean files in full (smallest first, 4 chars/token). Sourced files are listed but never inlined (reading them must taint). */
 export function filesContext(ctx: Ctx, agent: Agent): string | undefined {
+  if (ctx.settings.contextFor(agent).contextIndex) return undefined // listed in the context index instead
   const fs = files(ctx).list(agent.id)
   if (!fs.length) return undefined
   let budget = ctx.settings.contextFor(agent).filesInlineTokens * 4
@@ -95,19 +97,16 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_read',
-    description: 'Read a file (current version number, then its text). Optional from/to are 1-based inclusive line numbers.',
-    properties: { id: S('File id'), from: { type: 'number', description: 'First line' }, to: { type: 'number', description: 'Last line' } },
+    description: 'Read a file (current version number, then its text). Optional from/to (1-based inclusive lines) or heading read just that part.',
+    properties: { id: S('File id'), ...RANGE_PROPS },
     required: ['id'],
     summary: (i) => `Read file ${i.id}`,
     async run(i, c) {
       const f = find(c, i.id)
       if (f.source) (c.turn.tainted = true, c.turn.sources.add(f.source))
-      const from = optNum(i.from), to = optNum(i.to)
       if (f.kind === 'image') return `version ${f.version}\n(image: no text to read)`
-      if (from === undefined && to === undefined) return `version ${f.version}\n${f.text}`
-      const ls = f.text.split('\n')
-      const a = Math.max(1, Math.floor(from ?? 1)), b = Math.min(ls.length, Math.floor(to ?? ls.length))
-      return `version ${f.version} (lines ${a}-${b} of ${ls.length})\n${ls.slice(a - 1, Math.max(a - 1, b)).join('\n')}`
+      const r = readRange(f.text, i)
+      return `version ${f.version}${r.note ? ` (${r.note})` : ''}\n${r.body}`
     },
   },
   {
