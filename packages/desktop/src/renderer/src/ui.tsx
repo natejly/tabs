@@ -10,13 +10,26 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 
 /** The Boathouse mark (outline pebble); currentColor. With a status it moves like the Pebble: thinking leans, working drives, waiting holds with a ripple. */
-export const BoathouseMark = ({ size = 30, status = 'idle' }: { size?: number; status?: AgentStatus }) => (
-  <span className="bhm" data-status={status} style={{ width: size, height: size }}>
+export const BoathouseMark = ({ size = 30, status = 'idle', motion }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip' }) => (
+  <span className="bhm" data-status={status} data-motion={motion} style={{ width: size, height: size }}>
     <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
       <g className="bhm-body">
         <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
         <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
       </g>
+    </svg>
+  </span>
+)
+
+const WAVE = 'M-40 8 q10 -5 20 0' + ' t20 0'.repeat(11)
+
+/** The mark gliding on water: slow bob, drifting wave lines, one lazy ripple. Empty states and the welcome tour. */
+export const MarkOnWater = ({ size = 64 }: { size?: number }) => (
+  <span className="mow" style={{ width: size * 1.7, height: size * 1.25 }} aria-hidden="true">
+    <span className="mow-bob"><BoathouseMark size={size} /></span>
+    <svg className="mow-water" viewBox="0 0 170 20" width={size * 1.7} height={(size * 1.7 * 20) / 170} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <path className="mow-wave" d={WAVE} />
+      <ellipse className="mow-ripple" cx="85" cy="11" rx="46" ry="4" />
     </svg>
   </span>
 )

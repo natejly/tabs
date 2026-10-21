@@ -10,7 +10,7 @@ import { Library } from './pages/Library'
 import { Routines } from './pages/Routines'
 import { Settings } from './pages/Settings'
 import { Tasks } from './pages/Tasks'
-import { Avatar, EmptyState } from './ui'
+import { EmptyState, MarkOnWater } from './ui'
 
 function Shell() {
   const { view, selected, editor, setEditor } = useApp()
@@ -23,7 +23,7 @@ function Shell() {
           ? <Chat key={selected.id} />
           : (
             <EmptyState
-              icon={<Avatar agent={{ id: 'first-bot', name: 'Bot' }} size="xl" />}
+              icon={<MarkOnWater size={72} />}
               title="No Bots"
               action={<button className="btn primary" onClick={() => setEditor({ mode: 'bot' })}>Create a Bot</button>}
             />

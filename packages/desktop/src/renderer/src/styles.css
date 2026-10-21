@@ -709,6 +709,39 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .bhm[data-status="thinking"] .bhm-eyes { animation: pb-glance 3.4s ease-in-out infinite; }
 .bhm[data-status="working"] .bhm-body { animation: pb-row 1.2s ease-in-out infinite; }
 .bhm[data-status="waiting"]::before { content: ""; position: absolute; inset: 8%; border: 1.5px solid currentColor; border-radius: 32%; opacity: 0; animation: bhm-ripple 2.4s ease-out infinite; }
+/* signature motion: launch (splash), dip (rail hover), MarkOnWater (empty states, welcome) */
+.bhm[data-motion="launch"] .bhm-body { animation: bhm-launch 2.4s cubic-bezier(.4, 0, .2, 1) infinite; }
+.bhm[data-motion="launch"]::after, .bhm[data-motion="dip"]::after, .rail-mark:hover .bhm[data-status="idle"]::after { content: ""; position: absolute; left: 12%; right: 12%; bottom: -4%; height: max(1.5px, 3%); border-radius: 2px; background: currentColor; opacity: 0; transform-origin: 20% 50%; }
+.bhm[data-motion="launch"]::after { animation: bhm-wake 2.4s ease-out infinite; }
+.bhm[data-motion="dip"] .bhm-body, .rail-mark:hover .bhm[data-status="idle"] .bhm-body { animation: bhm-dip .8s ease-in-out 1; }
+.bhm[data-motion="dip"]::after, .rail-mark:hover .bhm[data-status="idle"]::after { animation: bhm-wake-dip .8s ease-out 1; }
+/* 1.2s stroke (catch, drive, finish, recovery), settle, then a soft fade so a longer connect loops gently */
+@keyframes bhm-launch {
+  0% { opacity: 0; transform: translateX(-24px) scale(.92, 1.06); }
+  8% { opacity: 1; transform: translateX(-24px) scale(.9, 1.08); }
+  29% { transform: translateX(5px) scale(1.1, .92); }
+  42% { transform: translateX(8px) rotate(-3deg) scale(1.04, .97); }
+  50% { transform: translateX(0) rotate(0) scale(1, 1); }
+  86% { opacity: 1; transform: translateX(0) scale(1, 1); }
+  100% { opacity: 0; transform: translateX(0) scale(1, 1); }
+}
+@keyframes bhm-wake { 0%, 8% { opacity: 0; transform: scaleX(.1); } 29% { opacity: .5; transform: scaleX(.7); } 50% { opacity: 0; transform: scaleX(1.1); } 100% { opacity: 0; } }
+@keyframes bhm-dip { 0%, 100% { transform: translateY(0) scale(1, 1); } 35% { transform: translateY(2.5px) rotate(-2deg) scale(1.05, .94); } 70% { transform: translateY(-1px) rotate(1deg) scale(.99, 1.02); } }
+@keyframes bhm-wake-dip { 0% { opacity: 0; transform: scaleX(.2); } 40% { opacity: .45; transform: scaleX(.8); } 100% { opacity: 0; transform: scaleX(1.1); } }
+.mow { position: relative; display: inline-block; color: var(--accent); }
+.mow-bob { position: absolute; left: 50%; top: 0; display: inline-block; transform: translateX(-50%); }
+.mow-bob > .bhm { animation: mow-bob 4.6s ease-in-out infinite; }
+.mow-water { position: absolute; left: 0; bottom: 0; color: var(--text-3); overflow: hidden; }
+.mow-wave { opacity: .55; animation: mow-drift 7s linear infinite; }
+.mow-ripple { opacity: 0; transform-box: fill-box; transform-origin: center; animation: mow-ripple 5.2s ease-out infinite; }
+@keyframes mow-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(1.2deg); } }
+@keyframes mow-drift { from { transform: translateX(0); } to { transform: translateX(40px); } }
+@keyframes mow-ripple { 0% { opacity: .5; transform: scale(.35, .5); } 100% { opacity: 0; transform: scale(1.15, 1.2); } }
+.empty-icon:has(.mow) { width: auto; height: auto; background: none; border-radius: 0; font-size: inherit; }
+.splash-over { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: grid; place-content: center; justify-items: center; gap: var(--s-4); color: var(--text-3); animation: splash-in .2s ease-out; }
+.splash-over .bhm { color: var(--accent); }
+.splash-over.leaving { opacity: 0; transition: opacity .32s ease-out; pointer-events: none; }
+@keyframes splash-in { from { opacity: 0; } }
 @keyframes bhm-lean { 0%, 100% { transform: rotate(0) translateY(0); } 45%, 75% { transform: rotate(-4deg) translateY(1.5px) scale(1.03); } }
 @keyframes bhm-ripple { 0% { opacity: .5; transform: scale(1); } 100% { opacity: 0; transform: scale(1.45); } }
 @keyframes pb-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
@@ -1003,3 +1036,10 @@ button.bchip { cursor: pointer; }
 .botid-gallery .rail { height: 640px; flex: none; border: 1px solid var(--border); }
 .botid-gallery .stack-col { display: flex; flex-direction: column; gap: var(--s-4); width: 420px; }
 .botid-gallery .chat-head { border: 1px solid var(--border); border-radius: var(--radius-md); -webkit-app-region: no-drag; }
+/* #marks frame strips (dev gallery): freeze each copy at its own point of the animation */
+.mark-page { width: max-content; background: var(--bg); }
+.mark-strips { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 6px; }
+.mark-strip { display: flex; align-items: center; gap: 6px; }
+.mark-strip > b { width: 84px; font: 11px/1 var(--font-mono, monospace); color: var(--text-3); }
+.mark-frame { display: inline-grid; place-items: center; min-width: 40px; color: var(--accent); }
+.mark-frame *, .mark-frame *::before, .mark-frame *::after { animation-play-state: paused !important; animation-delay: var(--f) !important; }
