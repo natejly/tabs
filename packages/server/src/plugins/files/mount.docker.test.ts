@@ -41,6 +41,20 @@ test('real Docker box: /home/box/files is the Bot\'s folder (read-write both way
     await ctx.box.exec(a, 'ln -s /etc/hostname /home/box/files/trap.md')
     assert.deepEqual(diskFiles(ctx).reconcile({ id: a, shared: false }), [])
     assert.equal(files(ctx).byPath({ id: a, shared: false }, 'trap.md'), undefined)
+    // the box points .history and a folder at a host folder (a link is only a name: the host would follow it), plants a fifo, and tries a hard link to a host path
+    const hostDir = fs.mkdtempSync(path.join(root, 'host-'))
+    fs.writeFileSync(path.join(hostDir, 'precious.txt'), 'keep')
+    const r2 = await ctx.box.exec(a, `cd /home/box/files && rm -rf .history && ln -s ${hostDir} .history && ln -s ${hostDir} escape && mkfifo pipe.md; ln ${hostDir}/precious.txt hard.txt 2>&1; echo done`)
+    assert.match(r2.output, /done/)
+    assert.equal(fs.existsSync(path.join(dir, 'hard.txt')), false, 'a box cannot hard-link a host file: the host path is not in the box')
+    const g = files(ctx).byPath({ id: a, shared: false }, 'from-host.md')!
+    files(ctx).put({ ...files(ctx).get(g.id)!, text: 'written by the host after the plant' })
+    const { writeFile } = await import('./tools.js')
+    writeFile(ctx, { ...files(ctx).get(g.id)!, text: 'second' }, 'owner')
+    files(ctx).del(g.id)
+    diskFiles(ctx).reconcile({ id: a, shared: false })
+    assert.deepEqual(fs.readdirSync(hostDir), ['precious.txt'], 'nothing was written through the planted links')
+    assert.equal(fs.readFileSync(path.join(hostDir, 'precious.txt'), 'utf8'), 'keep')
   } finally {
     await ctx.box.reset(a).catch(() => {})
     ctx.scheduler.stop(); ctx.db.close()
