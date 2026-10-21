@@ -159,7 +159,7 @@ test('strings are data, never syntax', () => {
 
 test('fallbackText', () => {
   const r = P('root = Stack([Heading("Trip", 1), Card("Budget", [Text("hi"), Stat("Total", 5, "USD")]), Table([{key: "a", label: "A"}, {key: "b", label: "B"}], [{a: 1, b: 2}, {a: 3, b: 4}]), Text($x)])\n$x = 1')
-  assert.equal(fallbackText(r), 'Trip\nBudget\nhi\nTotal: 5 USD\nA | B\n1 | 2\n3 | 4')
+  assert.equal(fallbackText(r), 'Trip\nBudget\nhi\nTotal: 5 USD\nA | B\n1 | 2\n3 | 4\n1')
   assert.equal(fallbackText(P('')), '')
   assert.ok(fallbackText(P(`root = Text("${'y'.repeat(2000)}")`)).length <= 600)
 })

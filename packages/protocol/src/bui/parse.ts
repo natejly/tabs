@@ -1,6 +1,7 @@
 import {
   FALLBACK_CHARS, MAX_DEPTH, MAX_EXPR_DEPTH, MAX_NODES, MAX_SPEC, MAX_STATEMENTS, MAX_STRING, MAX_WARNINGS,
 } from './limits.js'
+import { evalExpr, FUNCTIONS, makeEnv, TooHeavy } from './evaluate.js'
 import { isEl, type BuiParse, type BuiWarning, type ElNode, type Expr, type ParseOpts } from './types.js'
 
 // Line-oriented, streaming-tolerant parser for the BUI subset of OpenUI Lang 1.0 (see types.ts for the tree).
@@ -220,7 +221,7 @@ function fold(r: R): unknown {
 
 export function parseBui(src: string, opts: ParseOpts = {}): BuiParse {
   const registry = opts.registry ?? {}
-  const fns = new Set(opts.fns ?? [])
+  const fns = new Set(opts.fns ?? Object.keys(FUNCTIONS))
   const complete = !!opts.complete
   const warnings: BuiWarning[] = []
   const warn: Warn = (code, message, line) => { if (warnings.length < MAX_WARNINGS) warnings.push(line === undefined ? { code, message } : { code, message, line }) }
@@ -273,6 +274,7 @@ export function parseBui(src: string, opts: ParseOpts = {}): BuiParse {
   const stack = new Set<string>()
   const memo = new Map<string, { x: Expr; size: number; h: number }>()
   const unresolved = new Set<string>()
+  const scope = new Set<string>() // @Each loop variables currently in scope
   const used = new Set<string>()
   const limit = (m: string) => warn('limit', m, line)
   const tick = () => {
@@ -283,6 +285,7 @@ export function parseBui(src: string, opts: ParseOpts = {}): BuiParse {
   const def = (x: Expr | undefined): x is Expr => x !== undefined
 
   function ref(n: string, d: number): Expr | undefined {
+    if (scope.has(n)) return tick() ? { k: 'Ref', n } : undefined
     const s = defs.get(n)
     if (!s) { unresolved.add(n); return tick() ? { k: 'Ref', n } : undefined }
     if (stack.has(n)) { warn('cycle', `"${n}" refers to itself`, s.line); return undefined }
@@ -327,7 +330,14 @@ export function parseBui(src: string, opts: ParseOpts = {}): BuiParse {
     const ar = has(ACTIONS, name) ? ACTIONS[name] : undefined
     if (!ar && !fns.has(name)) { warn('unknown-function', `Unknown function @${name}${suggest(name, [...fns, ...Object.keys(ACTIONS)])}`, line); return undefined }
     if (!tick()) return undefined
-    const args = r.args.map((a: R) => bld(a, d) ?? NULL)
+    const each = name === 'Each' && r.args[1]?.k === 'Str' ? (r.args[1].v as string) : null
+    const args = r.args.map((a: R, i: number) => {
+      const added = each !== null && i === 2 && !scope.has(each)
+      if (added) scope.add(each!)
+      const x = bld(a, d) ?? NULL
+      if (added) scope.delete(each!)
+      return x
+    })
     if (ar && (args.length < ar[0] || args.length > ar[1] ||
       (name === 'Set' && args[0].k !== 'StateRef') || (name === 'Reset' && !args.every((a: Expr) => a.k === 'StateRef')))) {
       warn('bad-args', `@${name} called with the wrong arguments`, line); return undefined
@@ -385,20 +395,16 @@ export function parseBui(src: string, opts: ParseOpts = {}): BuiParse {
 }
 
 /** Plain-text summary (<= 600 chars) for iMessage/Telegram and the model's history: titles, headings, text, stats, table head. */
-export function fallbackText(parse: BuiParse, _data?: unknown): string {
+export function fallbackText(parse: BuiParse, data?: unknown): string {
+  const env = makeEnv(parse.states, data)
   const ev = (e?: Expr): unknown => {
     if (!e) return undefined
-    switch (e.k) {
-      case 'Str': case 'Num': case 'Bool': return e.v
-      case 'Arr': return e.els.map(ev)
-      case 'Obj': return Object.fromEntries(e.entries.map(([k, v]) => [k, ev(v)]))
-      default: return undefined
-    }
+    try { return evalExpr(e, env) } catch (x) { if (x instanceof TooHeavy) return undefined; throw x }
   }
   const s = (e?: Expr) => { const v = ev(e); return v == null || typeof v === 'object' ? '' : String(v) }
   const lines: string[] = []
   const add = (t: string) => { if (t.trim()) lines.push(t.trim()) }
-  const kids = (e: Expr) => { if (isEl(e)) walk(e); else if (e.k === 'Arr') e.els.forEach(kids) }
+  const kids = (e: Expr) => { if (isEl(e)) walk(e); else if (e.k === 'Arr') e.els.forEach(kids); else if (e.k === 'Comp') [ev(e)].flat().forEach((x) => x && isEl(x as Expr) && walk(x as ElNode)) }
   const walk = (n: ElNode) => {
     const P = n.props
     switch (n.name) {
