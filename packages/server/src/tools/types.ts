@@ -80,6 +80,8 @@ export interface ToolDef {
   inputSchema?: Record<string, unknown>
   /** Opt in to `{{vault:name}}` substitution in this tool's input. `site` returns the host the call talks to (omit when it has none). */
   vault?: { site?(input: Record<string, unknown>): string }
+  /** The tool calls other tools through `ToolCtx.callTool`: siblings in the same round are treated as if it read untrusted data. */
+  callsTools?: boolean
   /** Builds the description per Bot/session at snapshot time (replaces `description`); must be deterministic for a given tool set. */
   describe?(ctx: Ctx, agent: Agent, o: { session?: string }): string
   /** One line for the approval card. */

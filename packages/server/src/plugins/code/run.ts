@@ -1,6 +1,6 @@
 import type { CodeSandbox } from './sandbox.js'
 
-export const LIMITS = { timeoutMs: 60_000, maxCalls: 50, maxOutput: 100_000 }
+export const LIMITS = { timeoutMs: 60_000, hardMs: 600_000, maxCalls: 50, maxOutput: 100_000 }
 export type Limits = typeof LIMITS
 
 /** Pinned Deno: version and the sha256 of each release zip (from the official .sha256sum files). */
@@ -9,8 +9,8 @@ export const DENO = {
   sha256: { x86_64: 'c6527f24f4b16031d3ae4fa9f658d5f11534c8d84ce7dc8502420280919c3490', aarch64: 'c832298b1ad4422481334855f6003e0f54145762c5a134f20a489511d2f65bbf' },
 }
 export const DENO_BIN = '/home/box/.deno/bin/deno'
-/** Everything Deno gets to do: nothing. No --allow-*, no prompts, no config file, and no remote imports (Deno fetches from deno.land, esm.sh, github raw... by default: a GET-only exfil channel). */
-export const DENO_FLAGS = ['--no-prompt', '--no-config', '--no-remote', '--v8-flags=--max-old-space-size=256']
+/** Everything Deno gets to do: nothing. No --allow-*, no prompts, no config file, and no remote imports and no npm: specifiers (--no-remote does NOT stop `import("npm:x")`, which downloads from registry.npmjs.org: a GET exfil channel). Deno fetches from deno.land, esm.sh, github raw... by default: a GET-only exfil channel). */
+export const DENO_FLAGS = ['--no-prompt', '--no-config', '--no-remote', '--no-npm', '--v8-flags=--max-old-space-size=256']
 
 const installScript = (): string => `set -e
 V=${DENO.version}
@@ -22,7 +22,7 @@ esac
 if [ -x ${DENO_BIN} ] && [ "$(cat /home/box/.deno/pinned 2>/dev/null)" = "$V-$S" ]; then exit 0; fi
 mkdir -p /home/box/.deno/bin
 T=$(mktemp -d); cd "$T"
-curl -fsSL --max-time 240 -o deno.zip "https://github.com/denoland/deno/releases/download/v$V/deno-$A-unknown-linux-gnu.zip"
+curl -fsSL --proto '=https' --max-time 240 -o deno.zip "https://github.com/denoland/deno/releases/download/v$V/deno-$A-unknown-linux-gnu.zip"
 echo "$S  deno.zip" | sha256sum -c - >/dev/null || { echo "The Deno download did not match its pinned sha256; refusing to install it"; exit 1; }
 unzip -oq deno.zip -d "$T/x" && install -m 755 "$T/x/deno" ${DENO_BIN}.new && mv -f ${DENO_BIN}.new ${DENO_BIN}
 echo "$V-$S" > /home/box/.deno/pinned
@@ -63,7 +63,7 @@ const __call = (name: string, input: unknown): Promise<string> => new Promise((r
     }
   }
 })();
-const tools: any = new Proxy({}, { get: (_t, name) => typeof name !== "string" ? undefined
+const tools: any = new Proxy({}, { get: (_t, name) => typeof name !== "string" || name === "then" ? undefined
   : name === "list" || name === "search" ? async (q?: string) => JSON.parse(await __call("$" + name, { q }))
   : (input: unknown = {}) => __call(name, input) });
 const __fmt = (a: unknown[]) => a.map((x) => typeof x === "string" ? x : Deno.inspect(x, { depth: 6, colors: false })).join(" ");
@@ -106,29 +106,33 @@ export interface RunOpts {
   code: string
   bridge: Bridge
   signal?: AbortSignal
-  limits?: Limits
+  limits?: Partial<Limits>
   /** Live output (the log so far). */
   tail?(s: string): void
   runId: string
 }
 
 const MAX_FRAME = 4_000_000
+const RUN_ID = /^[a-z0-9]{1,32}$/
 
 /** Runs `code` in Deno (no permissions) in the Bot's box and serves its `tools.*` calls. Returns console output + returned value; throws on failure. */
 export async function runCode(o: RunOpts): Promise<string> {
-  const limits = o.limits ?? LIMITS
+  const limits: Limits = { ...LIMITS, ...o.limits }
+  if (!RUN_ID.test(o.runId)) throw new Error('Bad run id') // it ends up in a shell pattern (pkill) and a file name
   const { sandbox: sb, agentId } = o
   await ensureDeno(sb, agentId)
   const file = `/tmp/codemode-${o.runId}.ts`
   await sb.writeFile(agentId, file, WRAPPER + o.code + WRAPPER_END)
   const logs: string[] = []
   let logBytes = 0, calls = 0, pending = 0
-  let truncated = false, timedOut = false, aborted = false, killed = false
+  let truncated = false, timedOut = false, hardTimedOut = false, aborted = false, killed = false
   let value: string | undefined, failure: string | undefined, callLimitHit = false
   let stderr = ''
   const lines = new Lines()
   let proc: Awaited<ReturnType<CodeSandbox['spawn']>> | undefined
   let timer: NodeJS.Timeout | undefined
+  // Waiting on tools (approvals) pauses the run clock, never this one: code cannot hang a turn forever.
+  const hardTimer = setTimeout(() => { hardTimedOut = true; kill() }, limits.hardMs)
   let spent = 0, since = 0, started = false, armed = false
   const kill = () => {
     if (killed) return
@@ -149,6 +153,7 @@ export async function runCode(o: RunOpts): Promise<string> {
     o.tail?.(logs.join('\n'))
   }
   const onLine = (line: string) => {
+    if (killed) return // nothing a killed program already wrote may start more work
     let m: { t?: string; id?: number; name?: string; input?: unknown; s?: string; v?: string; e?: string } | undefined
     try { const j: unknown = JSON.parse(line); if (j && typeof j === 'object' && !Array.isArray(j) && typeof (j as { t?: unknown }).t === 'string') m = j as typeof m } catch { /* plain text */ }
     if (!m) return addLog(line)
@@ -171,7 +176,7 @@ export async function runCode(o: RunOpts): Promise<string> {
   o.signal?.addEventListener('abort', onAbort, { once: true })
   try {
     if (o.signal?.aborted) throw new Error('Cancelled')
-    proc = await sb.spawn(agentId, ['timeout', '-k', '2', '600', DENO_BIN, 'run', ...DENO_FLAGS, file, o.runId], {
+    proc = await sb.spawn(agentId, ['timeout', '-k', '2', String(Math.ceil(limits.hardMs / 1000) + 5), DENO_BIN, 'run', ...DENO_FLAGS, file, o.runId], {
       onStdout(chunk) {
         for (const l of lines.push(chunk)) onLine(l)
         if (lines.pending > MAX_FRAME) { truncated = true; kill() }
@@ -189,8 +194,10 @@ export async function runCode(o: RunOpts): Promise<string> {
       truncated ? `[output stopped at ${Math.round(limits.maxOutput / 1000)} KB]` : '',
       callLimitHit ? `[tool call limit of ${limits.maxCalls} reached; later calls were refused]` : '',
     ].filter(Boolean)
-    const text = [body.slice(0, limits.maxOutput), ...(value !== undefined && !truncated ? [`Returned:\n${value}`] : []), ...notes].filter(Boolean).join('\n\n')
+    const ret = value !== undefined && !truncated ? (value.length > limits.maxOutput ? `${value.slice(0, limits.maxOutput)}\n[returned value cut at ${Math.round(limits.maxOutput / 1000)} KB]` : value) : undefined
+    const text = [body.slice(0, limits.maxOutput), ...(ret !== undefined ? [`Returned:\n${ret}`] : []), ...notes].filter(Boolean).join('\n\n')
     if (aborted) throw new Error('Cancelled')
+    if (hardTimedOut) throw new Error(`${text ? `${text}\n\n` : ''}[stopped: ${Math.round(limits.hardMs / 60_000)} min overall limit, including time spent waiting on approvals]`)
     if (timedOut) throw new Error(`${text ? `${text}\n\n` : ''}[timed out after ${Math.round(limits.timeoutMs / 1000)} s of run time]`)
     if (failure !== undefined) throw new Error(`${text ? `${text}\n\n` : ''}Error: ${failure}`)
     if (truncated) return text
@@ -198,6 +205,7 @@ export async function runCode(o: RunOpts): Promise<string> {
     return text || '(no output)'
   } finally {
     clearTimeout(timer)
+    clearTimeout(hardTimer)
     o.signal?.removeEventListener('abort', onAbort)
     void sb.exec(agentId, `rm -f ${file}`, { timeoutSec: 10 }).catch(() => {})
   }

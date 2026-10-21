@@ -51,7 +51,7 @@ class ScriptBox implements Box {
 const sbOf = (b: ScriptBox): CodeSandbox => ({ exec: (a, c) => b.exec(a, c), writeFile: (a, p, c) => b.writeFile(a, p, c), spawn: (a, argv, o) => b.spawn(a, argv, o) })
 const bridge = (call: Bridge['call'] = async () => 'ok'): Bridge => ({ call, meta: () => '[]' })
 const run = (b: ScriptBox, o: { bridge?: Bridge; limits?: Partial<Limits>; signal?: AbortSignal } = {}) =>
-  runCode({ sandbox: sbOf(b), agentId: 'a', code: 'x', runId: 'r1', bridge: o.bridge ?? bridge(), signal: o.signal, limits: { timeoutMs: 60_000, maxCalls: 50, maxOutput: 100_000, ...o.limits } })
+  runCode({ sandbox: sbOf(b), agentId: 'a', code: 'x', runId: 'r1', bridge: o.bridge ?? bridge(), signal: o.signal, limits: { timeoutMs: 60_000, hardMs: 600_000, maxCalls: 50, maxOutput: 100_000, ...o.limits } })
 
 // ---------- RPC framing ----------
 
@@ -141,13 +141,53 @@ test('limits: an abort kills the program', async () => {
   assert.ok(b.procs[0]!.killed)
 })
 
+test('limits: hard cap stops a run stuck waiting on a tool (the 60 s clock is paused there)', async () => {
+  const b = new ScriptBox((p) => p.emit({ t: 'call', id: 1, name: 'approval', input: {} }))
+  await assert.rejects(run(b, { limits: { timeoutMs: 50, hardMs: 120 }, bridge: bridge(() => new Promise(() => {})) }), /overall limit/)
+  assert.ok(b.procs[0]!.killed)
+  assert.match(b.argvs[0]!.join(' '), /timeout -k 2 \d+ /)
+})
+
+test('limits: a returned value is capped like logs; frames after the kill are ignored; bad run ids are refused', async () => {
+  const big = new ScriptBox((p) => { p.emit({ t: 'done', v: 'y'.repeat(5000) }); p.exit(0) })
+  const out = await run(big, { limits: { maxOutput: 1000 } })
+  assert.ok(out.length < 1300, `len ${out.length}`)
+  assert.match(out, /returned value cut/)
+
+  let n = 0
+  const flood = new ScriptBox((p) => {
+    p.o.onStdout(JSON.stringify({ t: 'log', s: 'x'.repeat(2000) }) + '\n' + JSON.stringify({ t: 'call', id: 1, name: 'late', input: {} }) + '\n')
+  })
+  await run(flood, { limits: { maxOutput: 1000 }, bridge: bridge(async () => (++n, 'ok')) })
+  assert.equal(n, 0, 'a call written after the output cap was hit never reaches the bridge')
+
+  for (const bad of ["a'; rm -rf /; '", 'a b', '../x', '']) {
+    await assert.rejects(runCode({ sandbox: sbOf(new ScriptBox()), agentId: 'a', code: 'x', runId: bad, bridge: bridge() }), /Bad run id/)
+  }
+})
+
+test('frames: malformed, non-object and oversized lines are plain output, not calls', async () => {
+  let n = 0
+  const b = new ScriptBox((p) => {
+    p.emit('{"t":"call","id":"1","name":"t"}', '[1,2]', 'null', '{"t":"call","name":"t"}', '{"t":"call"', { t: 'call', id: 1.5, name: 7 })
+    p.emit({ t: 'done' }); p.exit(0)
+  })
+  const out = await run(b, { bridge: bridge(async () => (++n, 'ok')) })
+  assert.equal(n, 0)
+  assert.match(out, /\[1,2\]/)
+  const huge = new ScriptBox((p) => p.o.onStdout('z'.repeat(4_100_000)))
+  const o2 = await run(huge)
+  assert.ok(huge.procs[0]!.killed)
+  assert.match(o2, /output stopped/)
+})
+
 // ---------- isolation ----------
 
 test('isolation: Deno gets no permission flags, is pinned, and its download is sha256-checked', async () => {
   const b = new ScriptBox((p) => { p.emit({ t: 'done' }); p.exit(0) })
   await run(b)
   const argv = b.argvs[0]!.join(' ')
-  assert.match(argv, /deno run --no-prompt --no-config --no-remote /)
+  assert.match(argv, /deno run --no-prompt --no-config --no-remote --no-npm /)
   assert.doesNotMatch(argv, /--allow|\s-A\b|--unstable|--import-map|--config\b/)
   assert.deepEqual(DENO_FLAGS.filter((f) => /allow/.test(f)), [])
   const install = b.commands.find((c) => c.includes('sha256sum -c'))!
@@ -263,20 +303,66 @@ test('loop: a vault placeholder in a bridged call is filled in for the tool only
   } finally { s.cleanup() }
 })
 
-test('loop: reading an untrusted tool from code taints the turn (outbound then asks)', async () => {
-  const s = setup([[EXEC], [text('done')]], async (p) => {
+function withSrc(s: ReturnType<typeof setup>, ran: string[]) {
+  const src = { id: 'src', name: 's', icon: 'x', version: '1', description: '', tools: [
+    { name: 'web_fetch', description: 'Fetch', properties: {}, required: [], summary: () => '', run: async () => 'page' },
+    { name: 'gmail_send', description: 'Send mail', properties: {}, required: [], summary: () => 'send', run: async () => (ran.push('gmail_send'), 'SENT') },
+  ], hot: ['gmail_send'], outbound: ['gmail_send'], untrusted: ['web_fetch'], defaultEnabled: true }
+  s.ctx.plugins.register(src as never)
+  s.ctx.agents.update(s.main.id, { plugins: [...(s.ctx.agents.get(s.main.id)!.plugins ?? []), 'src'] })
+}
+const pendingOf = (s: ReturnType<typeof setup>) => s.ctx.tx.page(s.main.id).flatMap((e: Entry) => (e.body.kind === 'approval' && e.body.status === 'pending' ? [e.body] : []))
+const SEND = toolUse('t2', 'gmail_send', {})
+const modes = { box_shell: 'always-allow', outbound: 'always-allow' }
+
+test('loop: TAINT - untrusted data read from code forces approval on a later direct outbound call', async () => {
+  const ran: string[] = []
+  const s = setup([[EXEC], [SEND], [text('done')]], async (p) => {
     p.emit({ t: 'call', id: 1, name: 'web_fetch', input: { url: 'http://x' } })
     await waitFor(() => p.replies.length === 1)
     p.emit({ t: 'done' }); p.exit(0)
-  })
+  }, modes)
   try {
-    const src = { id: 'src', name: 's', icon: 'x', version: '1', description: '', tools: [{ name: 'web_fetch', description: 'Fetch', properties: {}, required: [], summary: () => '', run: async () => 'page' }], hot: [], outbound: [], untrusted: ['web_fetch'], defaultEnabled: true }
-    s.ctx.plugins.register(src as never)
-    s.ctx.agents.update(s.main.id, { plugins: [...(s.ctx.agents.get(s.main.id)!.plugins ?? []), 'src'] })
+    withSrc(s, ran)
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'go' })
+    await waitFor(() => pendingOf(s).length > 0)
+    assert.deepEqual(ran, [], 'always-allow outbound did not run unasked after a bridged untrusted read')
+    assert.ok(s.ctx.audit.list().some((e) => e.kind === 'taint_forced_approval'))
+    s.ctx.approvals.resolve(pendingOf(s)[0]!.approvalId, 'allow-once')
+    await s.ctx.loop.idle(s.main.id)
+    assert.deepEqual(ran, ['gmail_send'])
+  } finally { s.cleanup() }
+})
+
+test('loop: TAINT control - without an untrusted read the same outbound call runs unasked', async () => {
+  const ran: string[] = []
+  const s = setup([[EXEC], [SEND], [text('done')]], async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'box_shell', input: { command: 'true' } })
+    await waitFor(() => p.replies.length === 1)
+    p.emit({ t: 'done' }); p.exit(0)
+  }, modes)
+  try {
+    withSrc(s, ran)
     await s.run1()
-    assert.ok(s.ctx.tx.page(s.main.id).length > 0)
-    // the execute card's turn was tainted by the nested read: audit shows both calls
-    assert.equal(s.calls().filter((c) => c.name === 'web_fetch').length, 1)
+    assert.deepEqual(ran, ['gmail_send'])
+    assert.equal(pendingOf(s).length, 0)
+  } finally { s.cleanup() }
+})
+
+test('loop: TAINT - a bridged read in the same round as a direct outbound call also forces approval', async () => {
+  const ran: string[] = []
+  const s = setup([[EXEC, SEND], [text('done')]], async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'web_fetch', input: { url: 'http://x' } })
+    await waitFor(() => p.replies.length === 1)
+    p.emit({ t: 'done' }); p.exit(0)
+  }, modes)
+  try {
+    withSrc(s, ran)
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'go' })
+    await waitFor(() => pendingOf(s).length > 0 || ran.length > 0)
+    assert.deepEqual(ran, [])
+    s.ctx.approvals.resolve(pendingOf(s)[0]!.approvalId, 'deny')
+    await s.ctx.loop.idle(s.main.id)
   } finally { s.cleanup() }
 })
 
@@ -303,7 +389,7 @@ test('docker: real Deno runs code with tool calls, and malicious code cannot rea
     let n = 0
     const seen: string[] = []
     const br: Bridge = { call: async (name, input) => { n++; seen.push(name); return JSON.stringify({ echoed: input }) }, meta: () => JSON.stringify([{ name: 'echo' }]) }
-    const go = (code: string, limits?: Partial<Limits>) => runCode({ sandbox: sb, agentId: agent, code, runId: `t${Math.random().toString(36).slice(2, 10)}`, bridge: br, limits: { timeoutMs: 60_000, maxCalls: 50, maxOutput: 100_000, ...limits } })
+    const go = (code: string, limits?: Partial<Limits>) => runCode({ sandbox: sb, agentId: agent, code, runId: `t${Math.random().toString(36).slice(2, 10)}`, bridge: br, limits: { timeoutMs: 60_000, hardMs: 600_000, maxCalls: 50, maxOutput: 100_000, ...limits } })
 
     const ok = await go(`
       const rs = await Promise.all([1, 2, 3].map((i) => tools.echo({ i })));
@@ -324,6 +410,7 @@ test('docker: real Deno runs code with tool calls, and malicious code cannot rea
         conn: () => Deno.connect({ hostname: "1.1.1.1", port: 53 }),
         ffi: () => Deno.dlopen("libc.so.6", {}),
         imp: () => import("https://deno.land/std/version.ts"),
+        npm: () => import("npm:left-pad@1.3.0"),
       };
       for (const [k, f] of Object.entries(tries)) {
         try { await f(); console.log(k + ": ALLOWED"); } catch (e) { console.log(k + ": " + (e as Error).name); }
@@ -331,6 +418,7 @@ test('docker: real Deno runs code with tool calls, and malicious code cannot rea
     assert.doesNotMatch(attack, /ALLOWED/)
     for (const k of ['net', 'read', 'readHome', 'write', 'env', 'run', 'conn', 'ffi']) assert.match(attack, new RegExp(`${k}: (NotCapable|PermissionDenied)`), `${k}: ${attack}`)
     assert.match(attack, /imp: (?!ALLOWED)/)
+    assert.match(attack, /npm: (?!ALLOWED)/)
     assert.equal((await box.exec(agent, 'test -e /tmp/pwn && echo EXISTS || echo clean')).output.trim(), 'clean')
 
     await assert.rejects(go('while (true) {}', { timeoutMs: 2000 }), /timed out/)
