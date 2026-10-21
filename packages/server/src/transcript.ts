@@ -42,6 +42,11 @@ export class Transcript {
     return r ? row(r) : undefined
   }
 
+  /** Widget entries of one plugin still waiting on the owner (boot reconcile). */
+  activeWidgets(pluginId: string): Entry[] {
+    return this.db.prepare("SELECT data FROM entries WHERE kind='widget' AND json_extract(data,'$.body.state')='active' AND json_extract(data,'$.body.pluginId')=?").all(pluginId).map(row)
+  }
+
   /** Newest `limit` entries with seq < before (optionally of one session), returned oldest first. */
   page(agentId: string, before?: number, limit = 100, sessionId?: string): Entry[] {
     const rows = this.db

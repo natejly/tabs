@@ -105,7 +105,8 @@ test('approval: published on gate, inline buttons, retracted on resolve and via 
     assert.equal((await s.api('POST', `/api/inbox/${b.item.id}/action`, { action: 'allow-once' })).status, 200)
     assert.deepEqual(await b.p, { ok: true, authorizedBy: 'approval' })
     assert.equal(s.ctx.inbox.list().length, 0)
-    assert.equal((await s.api('POST', `/api/inbox/${b.item.id}/action`, { action: 'deny' })).status, 404)
+    assert.equal((await s.api('POST', `/api/inbox/${b.item.id}/action`, { action: 'deny' })).status, 200) // already handled: idempotent no-op
+    assert.equal(((await (await s.api('POST', `/api/inbox/${b.item.id}/action`, { action: 'deny' })).json()) as { already: boolean }).already, true)
 
     const c = await s.gate()
     await s.api('POST', `/api/inbox/${c.item.id}/action`, { action: 'deny' })
@@ -218,5 +219,88 @@ test('suggestion: only Dismiss inline; retracted on dismiss', async () => {
     assert.deepEqual(item.actions!.map((a) => a.id), ['dismiss'])
     assert.equal((await s.api('POST', `/api/inbox/${item.id}/action`, { action: 'dismiss' })).status, 200)
     assert.equal(s.ctx.inbox.list().length, 0)
+  } finally { s.cleanup() }
+})
+
+test('inline approve racing the card: one decision, no error, no second run', async () => {
+  const s = mk()
+  try {
+    const a = await s.gate()
+    const id = a.item.id
+    const rs = await Promise.all([s.api('POST', `/api/inbox/${id}/action`, { action: 'allow-once' }), s.api('POST', `/api/inbox/${id}/action`, { action: 'deny' })])
+    assert.deepEqual(rs.map((r) => r.status), [200, 200])
+    assert.deepEqual(await a.p, { ok: true, authorizedBy: 'approval' }) // the first click won; the deny after it did nothing
+    const b = await s.gate()
+    s.ctx.approvals.resolve(b.item.id.slice('approval:'.length), 'deny') // card wins
+    assert.equal((await s.api('POST', `/api/inbox/${b.item.id}/action`, { action: 'allow-once' })).status, 200)
+    assert.equal((await b.p).ok, false)
+  } finally { s.cleanup() }
+})
+
+test('reconcile on boot: pending ask_owner, suggestion and held send come back, stale ones go, results stay', async () => {
+  const s = mk([[text('ok')]])
+  try {
+    s.ctx.plugins.start()
+    await runOwnerTool(s.ctx, { t: s.t, plugin: 'core', tool: 'ask_owner', input: { title: 'Which?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] } })
+    await runOwnerTool(s.ctx, { t: s.t, plugin: 'core', tool: 'suggest', input: { kind: 'skill', name: 'tidy', description: 'Tidy up', body: 'Tidy.', reason: 'handy' } })
+    holdSend({ ctx: s.ctx, t: s.t }, { to: ['a@x.com'], subject: 'Hi', body: 'b' })
+    s.ctx.inbox.publish(pub('result:1', { pluginId: 'routines' }))
+    const before = s.ctx.inbox.list().map((i) => i.id).sort()
+    assert.equal(before.length, 4)
+    // simulate a restart that lost the live rows, plus stale leftovers
+    for (const i of s.ctx.inbox.list()) if (i.actionable) s.ctx.inbox.retract(i.id)
+    s.ctx.inbox.publish(pub('approval:gone', { pluginId: 'core', actionable: true, kind: 'approval' })) // approvals never survive a restart
+    s.ctx.inbox.publish(pub('held:gone', { pluginId: 'google', actionable: true, kind: 'held' }))
+    s.ctx.inbox.publish(pub('widget:answered', { pluginId: 'core', actionable: true, kind: 'question' }))
+    s.ctx.inbox.publish(pub('x:orphan', { pluginId: 'removed-plugin', actionable: true }))
+    s.ctx.inbox.reconcile()
+    assert.deepEqual(s.ctx.inbox.list().map((i) => i.id).sort(), before)
+    const w = s.ctx.inbox.list().find((i) => i.id.startsWith('widget:'))!
+    assert.deepEqual(w.actions!.map((a) => a.id), ['answer:a', 'answer:b'])
+    s.ctx.inbox.reconcile() // idempotent
+    assert.equal(s.ctx.inbox.list().length, 4)
+    // an answered card is not brought back
+    assert.equal((await s.api('POST', `/api/inbox/${w.id}/action`, { action: 'answer:a' })).status, 200)
+    s.ctx.inbox.reconcile()
+    assert.equal(s.ctx.inbox.list().some((i) => i.id === w.id), false)
+  } finally { s.cleanup() }
+})
+
+test('a throwing reconcile hook leaves that plugin items alone', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(pub('held:1', { pluginId: 'google', actionable: true, kind: 'held' }))
+    const g = s.ctx.plugins.get('google')!
+    const keep = g.inbox!.reconcile
+    g.inbox!.reconcile = () => { throw new Error('boom') }
+    const log = console.error
+    console.error = () => {}
+    try { s.ctx.inbox.reconcile() } finally { console.error = log; g.inbox!.reconcile = keep }
+    assert.ok(s.ctx.inbox.get('held:1'))
+  } finally { s.cleanup() }
+})
+
+test('untrusted text is one capped plain line; bad hrefs fall back to the Bot chat', () => {
+  const s = mk()
+  try {
+    const i = s.ctx.inbox.publish(pub('x:evil', { title: `Re:\n\u202egnp.exe ${'A'.repeat(500)}`, summary: `<img src=x onerror=alert(1)>\u0000\r\n${'B'.repeat(900)}`, href: 'javascript:alert(1)', actions: [{ id: 'a', label: 'L'.repeat(200) }] }))
+    assert.ok(i.title.length <= 120 && !/[\n\u202e]/.test(i.title))
+    assert.ok(i.summary.length <= 300 && !/[\r\n\u0000]/.test(i.summary))
+    assert.ok(i.summary.startsWith('<img')) // kept as inert text: the UI renders text nodes only
+    assert.equal(i.href, 'chat/a1')
+    assert.ok(i.actions![0]!.label.length <= 40)
+    assert.equal(s.ctx.inbox.publish(pub('x:ok', { href: 'chat/a1?entry=e9' })).href, 'chat/a1?entry=e9')
+  } finally { s.cleanup() }
+})
+
+test('delete: archive is the default; delete removes finished items but not ones still waiting', async () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(pub('x:done'))
+    s.ctx.inbox.publish(pub('x:wait', { actionable: true, kind: 'question' }))
+    assert.equal((await s.api('DELETE', '/api/inbox/x:wait')).status, 409)
+    assert.equal((await s.api('DELETE', '/api/inbox/x:done')).status, 200)
+    assert.equal((await s.api('DELETE', '/api/inbox/x:done')).status, 404)
+    assert.deepEqual(s.ctx.inbox.list().map((i) => i.id), ['x:wait'])
   } finally { s.cleanup() }
 })

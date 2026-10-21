@@ -105,6 +105,7 @@ export function cleanInput(decl: WidgetAction['input'], raw: Record<string, unkn
 }
 
 /** The one path for a widget button, from the card route or the inbox: policy, tool_call card, busy guard and audit all apply. */
+export const WIDGET_DONE = 'Already done'
 export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawInput?: Record<string, unknown>): Promise<WidgetEntry> {
   const e = ctx.tx.get(id)
   if (!e || e.body.kind !== 'widget') throw new HttpError(404, 'No such widget')
@@ -116,7 +117,7 @@ export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawI
   if (ctx.plugins.status(m).state !== 'ready') throw new HttpError(409, `${m.name} is disconnected`)
   const act = Object.hasOwn(wt.actions, action) ? wt.actions[action]! : undefined
   if (!act) throw new HttpError(404, 'No such action')
-  if (w.body.state !== 'active' || busy.has(id)) throw new HttpError(409, 'Already done')
+  if (w.body.state !== 'active' || busy.has(id)) throw new HttpError(409, WIDGET_DONE)
   busy.add(id)
   let ok = false
   try {

@@ -145,6 +145,7 @@ export const api = {
   inboxReadAll: async () => { if (isMock()) mockInboxPatch(null, { read: true }); else await req<unknown>('POST', '/api/inbox/read-all') },
   inboxRead: async (id: string, read: boolean) => { if (isMock()) mockInboxPatch(id, { read }); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/read`, { read }) },
   inboxArchive: async (id: string, archived: boolean) => { if (isMock()) mockInboxPatch(id, { archived }); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/archive`, { archived }) },
+  inboxDelete: async (id: string) => { if (isMock()) mockInboxPatch(id, null); else await req<unknown>('DELETE', `/api/inbox/${encodeURIComponent(id)}`) },
   /** Server resolves the source thing and retracts the row over SSE. */
   inboxAction: async (id: string, action: string) => { if (isMock()) mockInboxPatch(id, null); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/action`, { action }) },
   cancelTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/cancel`),

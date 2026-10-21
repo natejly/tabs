@@ -16,6 +16,7 @@ function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) 
   const { agents, openHref } = useApp()
   const now = useNow(30_000)
   const [busy, setBusy] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const agent = agents.find((a) => a.id === item.agentId) ?? { id: item.agentId, name: 'Bot' }
   const run = async (key: string, f: () => Promise<unknown>) => {
     setBusy(key)
@@ -53,6 +54,9 @@ function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) 
           <button className="btn sm ghost" disabled={busy !== null} onClick={() => run('archive', () => api.inboxArchive(item.id, !item.archived))}>
             {item.archived ? 'Unarchive' : 'Archive'}
           </button>
+          {!item.actionable && (confirmDelete
+            ? <button className="btn sm danger" disabled={busy !== null} autoFocus onBlur={() => setConfirmDelete(false)} onClick={() => run('delete', () => api.inboxDelete(item.id))}>Delete for good?</button>
+            : <button className="btn sm ghost" disabled={busy !== null} onClick={() => setConfirmDelete(true)}>Delete</button>)}
         </div>
       </div>
     </li>

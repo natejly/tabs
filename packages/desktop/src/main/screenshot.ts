@@ -191,14 +191,20 @@ async function inboxStep(wc: BrowserWindow['webContents'], dir: string): Promise
   await sleep(3000)
   wc.send('desktop:navigate', 'inbox')
   await sleep(1200)
+  const scroller = `(() => { let e = document.querySelector('.page'); while (e && !(e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return e })()`
   for (const theme of ['light', 'dark']) {
     await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
-    await sleep(500)
-    wc.invalidate()
-    await sleep(300)
-    const file = join(dir, `inbox-${theme}.png`)
-    writeFileSync(file, (await wc.capturePage()).toPNG())
-    console.log(file)
+    // Whole page: the viewport is shorter than the list, so scroll by (almost) a screen at a time until the bottom.
+    for (let i = 0; ; i++) {
+      const more = await wc.executeJavaScript(`(() => { const s = ${scroller}; if (!s) return false; s.scrollTop = ${i} * s.clientHeight * 0.85; return s.scrollTop + s.clientHeight < s.scrollHeight - 1 })()`)
+      await sleep(500)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `inbox-${theme}-${i + 1}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+      if (!more || i >= 5) break
+    }
   }
   await wc.executeJavaScript("location.hash = ''")
 }

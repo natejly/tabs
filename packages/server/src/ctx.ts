@@ -119,6 +119,7 @@ export async function recover(ctx: Ctx): Promise<void> {
     }
   }
   ctx.plugins.start()
+  ctx.inbox.reconcile() // after start: sources have settled, re-publish what still waits and drop the stale
   ctx.agents.ensureMain()
   ctx.outputs.sweep() // L3: 7-day expiry
   ctx.scheduler.start()

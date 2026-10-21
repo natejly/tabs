@@ -1,4 +1,4 @@
-import type { Agent, AttachmentRef, InboxAction, InboxItem, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
+import type { Agent, AttachmentRef, InboxAction, InboxItem, InboxPublish, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -96,7 +96,14 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
    * `ctx.inbox.retract(id)` once it is not (a future `message_bot` cc-to-owner and the concierge's "waiting on you" items post the same way).
    * `act` runs an inline action button through the plugin's normal path (same policy and audit as the full card); throw HttpError to refuse.
    */
-  inbox?: { act?(ctx: Ctx, item: InboxItem, action: InboxAction): Promise<void> }
+  inbox?: {
+    act?(ctx: Ctx, item: InboxItem, action: InboxAction): Promise<void>
+    /**
+     * Called once per boot (after `start`): return every item of yours that is still waiting on the owner. Core re-publishes them and
+     * retracts any actionable item of this plugin that is not returned (stale after a restart, a crash or a missed event).
+     */
+    reconcile?(ctx: Ctx): InboxPublish[]
+  }
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => void
 }

@@ -176,7 +176,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     select(t.agentId)
   }, [select])
 
+  const inboxRef = useRef(inbox)
+  inboxRef.current = inbox
+  /** `inbox/<id>` (phone link): open that item's card in its chat, scrolled and flashed; the inbox page if it is gone. */
+  const openInboxItem = useCallback(async (raw: string) => {
+    let id = raw
+    try { id = decodeURIComponent(raw) } catch { /* keep raw */ }
+    const item = inboxRef.current.find((i) => i.id === id) ?? (await api.inbox().catch(() => null))?.items.find((i) => i.id === id)
+    if (!item) return setView('inbox')
+    if (!item.read) api.inboxRead(item.id, true).catch(() => {})
+    openHref(item.href)
+  }, [openHref])
   const navigate = useCallback((target: string) => {
+    if (target.startsWith('inbox/') && target.length > 6) return void openInboxItem(target.slice(6))
     if (target.startsWith('chat:')) return select(target.slice(5))
     if (target === 'chat') {
       const a = agentsRef.current
@@ -186,7 +198,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const p = settingsPage(target)
     if (p) { setPage(p); return setView('settings') }
     if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
-  }, [select, setPage])
+  }, [select, setPage, openInboxItem])
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
