@@ -195,6 +195,13 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
   const head = all[0]!.text + all[1]!.text
   assert.equal(count(head, MEM_LINE), 1)
   assert.equal(count(head, DOC_LINE), 1)
+  // About-you profile: its own labelled section inside the cached persona block (position: after instructions, before skills/guides); block count unchanged
+  ctx.settings.put({ loop: { profile: 'Name: Ada' } })
+  const withProfile = system(ctx, ['core', 'memory', 'docs', 'canvas'])
+  assert.equal(withProfile.length, 3)
+  assert.match(withProfile[1]!.text, /^Your name is [^\n]*\.\n\nAbout the owner:\nName: Ada\n\n/)
+  assert.ok((withProfile[1] as { cache_control?: unknown }).cache_control)
+  ctx.settings.put({ loop: { profile: '' } })
   const none = system(ctx, ['core'])
   assert.equal(none.length, 2)
   assert.doesNotMatch(none[1]!.text, /Canvases:/)

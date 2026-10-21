@@ -61,9 +61,10 @@ export interface LoopSettings {
   codeMode: boolean
   subagentMaxConcurrent: number
   subagentMaxRounds: number
-  /** Appended to every Bot's persona. */
-  globalInstructions: string
+  /** "About you": owner facts shown to every Bot (<= PROFILE_MAX chars). Migrated from the old globalInstructions. */
+  profile: string
 }
+export const PROFILE_MAX = 2000
 export const DEFAULT_LOOP: LoopSettings = {
   thinkingDisplay: 'summarized',
   maxRounds: 40,
@@ -74,7 +75,7 @@ export const DEFAULT_LOOP: LoopSettings = {
   codeMode: true,
   subagentMaxConcurrent: 3,
   subagentMaxRounds: 15,
-  globalInstructions: '',
+  profile: '',
 }
 export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
 export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
@@ -505,7 +506,7 @@ export interface InstallSkillRequest { path: string; replace?: boolean }
 export interface ImportClaudeSkillsRequest { names?: string[]; replace?: boolean }
 
 // ---- v3: suggestions (S) ----
-export type SuggestionKind = 'integration' | 'agent' | 'group_chat' | 'skill' | 'routine'
+export type SuggestionKind = 'integration' | 'agent' | 'group_chat' | 'skill' | 'routine' | 'profile'
 export type SuggestionStatus = 'open' | 'accepted' | 'dismissed'
 export type SuggestionPayload =
   | { kind: 'integration'; pluginId: string }
@@ -514,6 +515,7 @@ export type SuggestionPayload =
   | { kind: 'group_chat'; name: string; memberIds: string[] }
   | { kind: 'skill'; name: string; description: string; body: string }
   | { kind: 'routine'; name: string; prompt: string; cron: string }
+  | { kind: 'profile'; text: string }
 export interface Suggestion {
   id: string
   /** The Bot that made the suggestion. */

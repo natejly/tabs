@@ -7,6 +7,7 @@ import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 import { ApprovalCard } from './ApprovalCard'
 import { DigestCard } from './DigestCard'
+import { SuggestionCard } from './SuggestionCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
 
@@ -138,6 +139,8 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           <span className="grow">{b.message}{b.code && <span className="muted"> ({b.code})</span>}</span>
         </div>
       )
+    case 'suggestion':
+      return <SuggestionCard s={b} />
     case 'digest':
       return <DigestCard digest={b} />
   }
