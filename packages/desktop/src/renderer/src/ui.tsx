@@ -1,5 +1,6 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { Pebble } from './components/Pebble'
+import { badgeOf, RoleBadge } from './components/RoleBadge'
 import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
@@ -8,22 +9,42 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 
 const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 
-/** The Boathouse mark (outline pebble); currentColor. */
-export const BoathouseMark = ({ size = 30 }: { size?: number }) => (
-  <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
-    <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
-    <path d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
-  </svg>
+/** The Boathouse mark (outline pebble); currentColor. With a status it moves like the Pebble: thinking leans, working drives, waiting holds with a ripple. */
+export const BoathouseMark = ({ size = 30, status = 'idle', motion }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip' }) => (
+  <span className="bhm" data-status={status} data-motion={motion} style={{ width: size, height: size }}>
+    <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
+      <g className="bhm-body">
+        <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
+        <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
+      </g>
+    </svg>
+  </span>
 )
 
-/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. */
-export function Avatar({ agent, size = 'sm' }: {
-  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean }
+const WAVE = 'M-40 8 q10 -5 20 0' + ' t20 0'.repeat(11)
+
+/** The mark gliding on water: slow bob, drifting wave lines, one lazy ripple. Empty states and the welcome tour. */
+export const MarkOnWater = ({ size = 64 }: { size?: number }) => (
+  <span className="mow" style={{ width: size * 1.7, height: size * 1.25 }} aria-hidden="true">
+    <span className="mow-bob"><BoathouseMark size={size} /></span>
+    <svg className="mow-water" viewBox="0 0 170 20" width={size * 1.7} height={(size * 1.7 * 20) / 170} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <path className="mow-wave" d={WAVE} />
+      <ellipse className="mow-ripple" cx="85" cy="11" rx="46" ry="4" />
+    </svg>
+  </span>
+)
+
+/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. Bots with a role badge (auto or chosen) get it in the corner at 24px and up. */
+export function Avatar({ agent, size = 'sm', badge = true }: {
+  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string } & Parameters<typeof badgeOf>[0]
   size?: keyof typeof AVATAR_PX | number
+  badge?: boolean
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  if (agent.isMain) return <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} /></span>
-  return <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
+  const face = agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
+  const id = badge && px >= 24 && !agent.isMain ? badgeOf(agent) : null
+  if (!id) return face
+  return <span className="av-wrap">{face}<span className="av-badge"><RoleBadge id={id} size={Math.min(22, Math.max(14, Math.round(px * .42)))} /></span></span>
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
@@ -236,7 +257,7 @@ export function Modal({ title, onClose, children, footer, size, label, dismissab
         {title && (
           <div className="modal-head">
             <h2 id={titleId}>{title}</h2>
-            {dismissable && <Tip label="Close"><button className="btn ghost icon sm" onClick={onClose} aria-label="Close">✕</button></Tip>}
+            {dismissable && <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">✕</button>}
           </div>
         )}
         <div className="modal-body">{children}</div>

@@ -5,6 +5,7 @@ import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { dropOn, moveToSection, nudge, pin, railModel, removeFromSection, unpin, type DropTarget, type Zone } from '../lib/rail'
 import { Avatar, BoathouseMark, ContextMenu, Tip, type MenuItem } from '../ui'
+import { BotLabel } from './BotId'
 import { MeetingPill } from './meetings/MeetingPill'
 import { useRecorder } from './meetings/hooks'
 import { recorder } from '../lib/meetings/recorder'
@@ -21,7 +22,7 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
 ]
 
 type TileProps = {
-  label: string; tip?: string; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'
+  label: string; tip?: ReactNode; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; children: ReactNode
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
@@ -147,7 +148,7 @@ export function Sidebar() {
   }
 
   // ---- tiles ----
-  const state = (a: Agent) => `${a.name} · ${a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)}`
+  const state = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)} />
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
     if (!a) return null
@@ -273,7 +274,7 @@ export function Sidebar() {
         label={home?.name ?? 'Boathouse'} tip={home ? state(home) : 'Boathouse'} className="rail-mark"
         active={!!home && view === 'chat' && selectedId === home.id} onClick={() => home ? select(home.id) : navigate('chat')} onContextMenu={ctx(home)}
       >
-        <BoathouseMark />
+        <BoathouseMark status={home?.status} />
         {home && (unread.has(home.id) || home.markedUnread) && !(view === 'chat' && selectedId === home.id) && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {home?.status === 'waiting' && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
       </Tile>
