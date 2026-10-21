@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, AttachmentRef, AuthorizedBy, Effort, ImageInput, Initiator, SendPromptRequest, SendPromptResponse, ToolStatus, TurnStats } from '@grokbot/protocol'
+import type { Agent, AgentStatus, AttachmentRef, AuthorizedBy, Effort, ImageInput, Initiator, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats } from '@grokbot/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers } from './claude.js'
 import { describeApiError, isImageError } from './claude.js'
 import { checkImage } from './image.js'
@@ -11,6 +11,7 @@ import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { describeModel, providerOf, splitModel } from './providers/models.js'
 import { MAX_ATTACHMENTS } from './uploads/limits.js'
+import { pruneImages } from './transcript.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
@@ -30,7 +31,7 @@ const FLOOD_PAUSE_MS = 300_000
 const PREWARM_MS = 240_000 // P8
 
 type ToolUse = Extract<Block, { type: 'tool_use' }>
-type ToolResult = { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
+type ToolResult = { type: 'tool_result'; tool_use_id: string; content: Extract<Exclude<Msg['content'], string>[number], { type: 'tool_result' }>['content']; is_error?: boolean }
 type Content = Exclude<Msg['content'], string>
 
 interface Queued {
@@ -561,7 +562,7 @@ export class Loop {
       let msg: BetaMessage
       try {
         const call = () => {
-          const history = withNative(ctx.msgs.load(t.mSessionId), o.native)
+          const history = pruneImages(withNative(ctx.msgs.load(t.mSessionId), o.native))
           return ctx.claude.stream(
             {
               model: ctx.settings.modelFor(t.agent), system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
@@ -642,6 +643,7 @@ export class Loop {
       for (const u of uses) this.taint(snap, turn, u.name)
       const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
       ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
+      ctx.msgs.pruneToolImages(t.mSessionId)
       if (snap.local && uses.some((u) => u.name === LOCAL_SEARCH_NAME)) snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools }) // matches join the tool list from the next call
 
       // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
@@ -666,20 +668,23 @@ export class Loop {
     const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
     const outbound = snap.outbound.has(u.name) || (!!def?.outboundWhenTainted && softTaint)
     const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
-    const surface = surfaceOf(def, outbound, policy)
+    const surface = surfaceOf(def, outbound, policy, input)
     const entryId = openCall(ctx, t, { toolUseId: u.id, name: u.name, surface, input })
     let closed = false
     let used: string[] = []
     const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
     let authorizedBy: AuthorizedBy | undefined
+    const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png'; data: string } }[] = []
+    let thumb: Thumb | undefined
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
       if (s === 'denied') {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
-      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, output, source })
-      return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
+      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, output, source, thumb })
+      const text = forModel ?? (output || '(empty)')
+      return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
     }
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
@@ -689,7 +694,7 @@ export class Loop {
       authorizedBy = 'standing'
       if (surface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
-        const tainted = outbound && turn.tainted
+        const tainted = (outbound || !!def.gateWhenTainted) && turn.tainted
         const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
         if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
         const g = await ctx.approvals.gate({
@@ -709,6 +714,10 @@ export class Loop {
       const out = scrub(await def.run(sealed?.input ?? input, {
         ctx, t, signal, authorizedBy, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
+        attach(imgs, th) {
+          for (const i of imgs) images.push({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.dataBase64 } })
+          if (th) thumb = th
+        },
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return
           lastTail = Date.now()

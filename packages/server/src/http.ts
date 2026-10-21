@@ -52,10 +52,15 @@ const sendPrompt = z.object({
   attachments: z.array(z.string().min(1)).max(10).optional(),
 })
 
+/** The owner-token check (constant time), shared with plugin `upgrades` handlers that authenticate a websocket themselves. */
+export function makeAuthed(token: string): (given?: string) => boolean {
+  const want = digest(token)
+  return (given) => !!given && crypto.timingSafeEqual(digest(given), want)
+}
+
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
-  const want = digest(token)
-  const authed = (given: string | undefined) => !!given && crypto.timingSafeEqual(digest(given), want)
+  const authed = makeAuthed(token)
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status)

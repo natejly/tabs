@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Initiator, Surface } from '@grokbot/protocol'
+import type { Agent, AuthorizedBy, Initiator, Surface, Thumb } from '@grokbot/protocol'
 import type { Ctx } from '../ctx.js'
 
 /** Where a turn's output goes, and whose persona/box/memory it uses. For a room, entries land in the room's transcript. */
@@ -46,6 +46,11 @@ export interface ToolCtx {
   widget(type: string, data: unknown, fallback: string): string
   /** Set only inside an isolated triggered-routine run; the tool takes the routine id from here, never from model input. */
   routine?: { id: string; runId: string }
+  /**
+   * Hand the model images with this call's result (the text `run` returns stays the text). `thumb` is the only thing stored on the
+   * transcript entry; the full images live in the message history, which keeps just the latest few (`pruneImages`).
+   */
+  attach(images: { mediaType: 'image/jpeg' | 'image/png'; dataBase64: string }[], thumb?: Thumb): void
 }
 
 /** What a vault-like plugin installs on `ctx.vault`; the loop calls it around tools that opted in with `ToolDef.vault`. */
@@ -63,8 +68,10 @@ export interface ToolDef {
   description: string
   properties: Record<string, object>
   required: string[]
-  /** Gated through approvals when set. */
-  surface?: Surface
+  /** Gated through approvals when set. A function decides per call; `undefined` means this call is not gated (e.g. a screenshot). Resolve it with `toolSurface`. */
+  surface?: Surface | ((input: Record<string, unknown>) => Surface | undefined)
+  /** Once the turn has read untrusted content, a gated call of this tool always asks the owner, whatever the mode. */
+  gateWhenTainted?: boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */
@@ -81,6 +88,10 @@ export interface ToolDef {
   detail?(input: Record<string, unknown>): string
   run(input: Record<string, unknown>, c: ToolCtx): Promise<string>
 }
+
+/** A tool's own surface for this input, if it has one. */
+export const toolSurface = (def: Pick<ToolDef, 'surface'> | undefined, input: Record<string, unknown>): Surface | undefined =>
+  typeof def?.surface === 'function' ? def.surface(input) : def?.surface
 
 export const str = (v: unknown, name: string): string => {
   if (typeof v !== 'string') throw new Error(`"${name}" must be a string`)

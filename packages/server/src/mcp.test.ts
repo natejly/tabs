@@ -53,7 +53,7 @@ function mk(script: ConstructorParameters<typeof FakeClaude>[0] = []) {
   const main = m.ctx.agents.ensureMain()
   const post = (p: string, body?: unknown) => app.request(p, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
   const rows = async () => (await (await app.request('/api/apps', { headers: H })).json()) as AppRow[]
-  const tc = (): ToolCtx => ({ ctx: m.ctx, t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId }, signal: new AbortController().signal, toolUseId: 't', toolEntryId: '', widget: () => '', authorizedBy: 'standing', tail() {}, source: 'user', isChild: false, turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' } })
+  const tc = (): ToolCtx => ({ ctx: m.ctx, t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId }, signal: new AbortController().signal, toolUseId: 't', toolEntryId: '', widget: () => '', authorizedBy: 'standing', tail() {}, attach() {}, source: 'user', isChild: false, turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' } })
   const run = (plugin: string, tool: string, input: Record<string, unknown> = {}) => m.ctx.plugins.get(plugin)!.tools.find((t) => t.name === tool)!.run(input, tc())
   return { ...m, app, main, post, rows, run }
 }

@@ -1,9 +1,9 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 
 // ---- 1.6 Settings / Surface / Mode ----
-export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes'
+export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer'
 export type Mode = 'auto-review' | 'always-allow' | 'needs-approval' | 'blocked'
-export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound', 'writes']
+export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound', 'writes', 'computer']
 export const MODES: Mode[] = ['auto-review', 'always-allow', 'needs-approval', 'blocked']
 
 export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
@@ -15,6 +15,7 @@ export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
   subagent: 'always-allow',
   outbound: 'needs-approval',
   writes: 'auto-review',
+  computer: 'needs-approval',
 }
 
 // host_read/host_write titles are not in the original spec; chosen to match the pattern.
@@ -27,6 +28,7 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   subagent: 'Start a subagent',
   outbound: 'Send or share something outside Boathouse',
   writes: 'Use a connected app',
+  computer: "Operate the Bot's screen",
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
@@ -423,6 +425,8 @@ export type EntryBody =
       status: ToolStatus
       output?: string
       outputTail?: string
+      /** A small still of what the Bot saw (a `computer` call). Never a full screenshot. */
+      thumb?: Thumb
       startedAt: number
       endedAt?: number
     }
@@ -516,6 +520,11 @@ export interface ContextResponse {
 }
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
 export interface BoxResponse { state: BoxState; containerName: string }
+/** A tiny JPEG kept on a tool_call entry (max 320 px wide, 40 KB). */
+export interface Thumb { dataBase64: string; width: number; height: number }
+/** Live view of a Bot's screen (the `computer` plugin). `asleep`: the box is stopped or the display is not up. `unavailable`: no display image. */
+export type DisplayStatus = 'ready' | 'asleep' | 'unavailable'
+export interface DisplayResponse { state: BoxState; display: DisplayStatus; width: number; height: number; imageHint?: string; control: boolean }
 export interface UsageRow {
   day: string
   agentId: string

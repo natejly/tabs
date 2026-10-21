@@ -287,7 +287,7 @@ test('vault_http: redirect to a non-allowed host aborts before anything is sent;
     const run = async (url: string) => {
       const c = s.call(http, { url, headers: { authorization: 'Bearer {{vault:gh}}' } })
       const r = await s.ctx.vault!.resolve(c)
-      return http.run(r.input, { ctx: s.ctx, t: s.t, signal: c.signal, toolUseId: 'tu', toolEntryId: c.toolEntryId, widget: () => '', authorizedBy: 'standing', tail() {}, source: 'user', isChild: false, turn: c.turn, vaultAllows: r.allows }).then((out) => s.ctx.vault!.scrub(out, r.used))
+      return http.run(r.input, { ctx: s.ctx, t: s.t, signal: c.signal, toolUseId: 'tu', toolEntryId: c.toolEntryId, widget: () => '', authorizedBy: 'standing', tail() {}, attach() {}, source: 'user', isChild: false, turn: c.turn, vaultAllows: r.allows }).then((out) => s.ctx.vault!.scrub(out, r.used))
     }
     assert.equal(await run('https://api.github.com/ok'), 'HTTP 200\necho Bearer {{vault:gh}}')
     sent.length = 0
@@ -606,7 +606,7 @@ test('vault_request: bad names, collision between two open requests, owner edits
     const app = createApp(s.ctx, 'tok')
     const run = async (name: string) => {
       const c = s.call(tool, { name, kind: 'api_key', note: 'n', tools: ['vault_http'], sites: ['a.com'] })
-      return tool.run(c.input, { ctx: s.ctx, t: s.t, signal: c.signal, toolUseId: 'tu', toolEntryId: c.toolEntryId, widget: () => '', authorizedBy: 'standing', tail() {}, source: 'user', isChild: false, turn: c.turn } as never)
+      return tool.run(c.input, { ctx: s.ctx, t: s.t, signal: c.signal, toolUseId: 'tu', toolEntryId: c.toolEntryId, widget: () => '', authorizedBy: 'standing', tail() {}, attach() {}, source: 'user', isChild: false, turn: c.turn } as never)
     }
     const p1 = run('dup'), p2 = run('dup')
     await waitFor(() => requests.size === 2)

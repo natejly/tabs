@@ -1,4 +1,6 @@
 import type { Agent, AttachmentRef, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
+import type { IncomingMessage } from 'node:http'
+import type { Duplex } from 'node:stream'
 import type { Hono } from 'hono'
 import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -40,6 +42,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   schema?: string[]
   /** Mounted after the core routes, always behind owner auth (even outside /api). */
   routes?(app: Hono, ctx: Ctx): void
+  /**
+   * Websocket upgrades this plugin serves, matched against the request path (no query). Boot-time only, like `routes`.
+   * The handler authenticates the caller itself (`makeAuthed` from http.ts) and owns the socket; a path no plugin matches is destroyed.
+   */
+  upgrades?(ctx: Ctx): { pattern: RegExp; handle(req: IncomingMessage, socket: Duplex, head: Buffer, match: RegExpMatchArray): void }[]
   /** Interactive cards this plugin can post (`ctx.widget`), by namespaced type ('google.email'). */
   widgets?: Record<string, WidgetType>
   /** Persona text, only when the turn has one of this plugin's tools. */
