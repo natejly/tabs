@@ -1,7 +1,10 @@
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, str, type ToolDef } from '../../tools/types.js'
+import { controlFor } from './control.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
+
+const OWNER_HAS_IT = 'The owner is controlling the screen right now, so your computer is paused. Stop and wait; try again in a moment.'
 
 export const boxTools: ToolDef[] = [
   {
@@ -21,6 +24,8 @@ export const boxTools: ToolDef[] = [
     async run(i, c) {
       const command = str(i.command, 'command')
       const timeoutSec = optNum(i.timeoutSec)
+      // Same check as the `computer` tool. Code-mode calls come through this run() too, so they are refused as well.
+      if (controlFor(c.ctx).blocksBot(c.t.agent.id)) return OWNER_HAS_IT
       if (i.background === true) {
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
         const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, 'shell', command.slice(0, 80))
