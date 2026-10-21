@@ -82,6 +82,8 @@ export interface ConversationOpts {
   tools?: string[]
   /** The turn starts with untrusted content already read (routine payloads): P5 taint from round one. */
   untrusted?: boolean
+  /** Sources inherited from a tainted parent turn (subagents): taint flows parent to child only. */
+  inheritSources?: string[]
 }
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
@@ -472,7 +474,7 @@ export class Loop {
     const pro = !quiet && source !== 'user' && source !== 'heartbeat' ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
       quiet, source, why: pro?.why ?? o.why,
-      tainted: !!o.untrusted, sources: new Set(o.untrusted ? [source] : []),
+      tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
     const guard = new Guard()
     const loopCfg = ctx.settings.get().loop

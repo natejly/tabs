@@ -30,8 +30,10 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     role: 'user',
     content: `You are a subagent working for another instance of yourself. Complete the job below on your own, then reply with the final result only (no questions; make reasonable assumptions).\n\nJob: ${i.description}\n\n${i.prompt}`,
   })
+  // P5: a child of a tainted turn starts tainted (it may be handed private data); snapshot now, since a background parent keeps running.
+  const inheritSources = c.turn.tainted ? [...c.turn.sources] : undefined
   const run = (sig: AbortSignal) =>
-    ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task' })
+    ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources }) 
   if (i.background) {
     run(signal)
       .then((text) => ctx.tasks.finish(task.id, 'done', text || '(no output)'))
