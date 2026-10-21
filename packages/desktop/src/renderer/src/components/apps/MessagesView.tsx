@@ -106,7 +106,7 @@ export function MessagesView(_: { plugin: AppRow }) {
           <ul className="list">
             {recips.map((r) => (
               <li key={r.id}>
-                <span className="grow stack"><strong className="truncate">{r.label}</strong><span className="hint mono truncate">{r.handle}</span></span>
+                <span className="imsg-name stack"><strong className="truncate">{r.label}</strong><span className="hint mono truncate">{r.handle}</span></span>
                 <span className="stack imsg-free">
                   <span className="row gap"><span>Send without asking</span>
                     <Switch label={`Send without asking to ${r.label}`} checked={r.withoutAsking} disabled={busy} onChange={(v) => void guard(async () => { await api.updateImessageRecipient(r.id, { withoutAsking: v }); loadRecips() })} /></span>

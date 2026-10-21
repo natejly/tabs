@@ -49,7 +49,8 @@
 .wg-link-btn { align-self: flex-start; background: none; border: 0; padding: 0; color: inherit; font: inherit; font-size: var(--fs-1); text-decoration: underline; cursor: pointer; }
 .wg-link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Apps > Messages */
-.imsg-perm { flex-direction: column; align-items: stretch; }
+.list > li.imsg-perm { flex-direction: column; align-items: stretch; }
+.imsg-name { flex: 1 0 8rem; min-width: 0; }
 .imsg-fix { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
 .imsg-greyed { opacity: 0.55; }
-.imsg-free { align-items: flex-end; }
+.imsg-free { align-items: flex-end; flex: 0 1 15rem; text-align: right; }
