@@ -102,6 +102,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
   onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void
+  /** Host folders to mount read-write into this Bot's box (created if missing). Read when the box is made; a box made without one is replaced when idle. */
+  boxMounts?(ctx: Ctx, agentId: string): { host: string; dest: string }[]
   /** Delete what came from `sourcePluginId`; return the count. */
   purgeSource?(ctx: Ctx, sourcePluginId: string): number
   /** Start or finish a connection flow (`POST /api/apps/:id/connect`; the body is passed through). */

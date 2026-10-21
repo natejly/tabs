@@ -143,6 +143,11 @@ export class Plugins {
     return c?.connection && (c.connection.provider === 'mcp' || c.outbound.includes(tool)) ? 'ask' : 'allow'
   }
 
+  /** Every plugin's host folders for this Bot's box (the `boxMounts` hook). */
+  boxMounts(agentId: string): { host: string; dest: string }[] {
+    return this.list().flatMap((p) => { try { return p.boxMounts?.(this.ctx, agentId) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${errMsg(e)}`); return [] } })
+  }
+
   /** Run every plugin's `start` (after migrate); `stop()` ends them. */
   start(): void {
     for (const p of this.list()) {

@@ -6,8 +6,9 @@ import { byExt, cleanName, textKindOf } from '../../uploads/detect.js'
 import { BOT_BLOB_BUDGET } from '../../uploads/limits.js'
 import { HttpError, uid } from '../../util.js'
 import { prepare, serial, sweep, usedBytes } from './attach.js'
+import { COPY_FILE_MAX } from '../../box.js'
 import { caps, diskFiles } from './disk.js'
-import { baseName, dirName, resolveIn } from './paths.js'
+import { baseName, dirName, readFileSafe, resolveIn, type OwnerRef } from './paths.js'
 import { files, MAX_TEXT, uploadFile } from './tools.js'
 
 const MEDIA: Record<string, string> = {
@@ -69,11 +70,36 @@ export async function adoptDelivered(ctx: Ctx, agentId: string, rel: string, by:
   const st = fs.lstatSync(r.abs, { throwIfNoEntry: false })
   if (!st?.isFile()) throw new Error(`${rel} is not a file in your files folder`)
   const d = byExt(baseName(r.rel))
-  if (d && d.kind !== 'text' && d.kind !== 'csv') return storeDelivered(ctx, agentId, baseName(r.rel), fs.readFileSync(r.abs), { ...by, folder: dirName(r.rel) })
+  if (d && d.kind !== 'text' && d.kind !== 'csv') return storeDelivered(ctx, agentId, baseName(r.rel), readFileSafe(r.abs, COPY_FILE_MAX) ?? Buffer.alloc(0), { ...by, folder: dirName(r.rel) })
   store.reconcile(ref, { author: 'bot', ...(by.source ? { source: by.source } : {}) })
   const f = store.byPath(ref, r.rel)
   if (!f) throw new Error(`${rel} could not be added to your files`)
   const row = store.put({ ...f, delivered: Date.now(), author: f.author ?? 'bot', ...(by.source ? { source: by.source } : {}) })
   ctx.hub.publish('canvas', { type: 'updated', id: row.id, version: row.version })
   return row
+}
+
+/**
+ * A PDF, Word, Excel or image file that appeared in a folder (dropped in Finder, or written by the Bot's shell) was adopted as an
+ * opaque "other" file. Run it through the same extraction as an upload (one at a time, the upload pool) so it gets text, pages
+ * and a viewer; the file stays where it is. A file that cannot be read stays "other". Its source and author carry over.
+ */
+export async function extractAdopted(ctx: Ctx, ref: OwnerRef, id: string): Promise<void> {
+  if (ref.shared) return
+  const store = diskFiles(ctx), f = store.get(id)
+  const d = f && f.kind === 'other' && !f.blobId ? byExt(f.name) : undefined
+  if (!f || !d || d.kind === 'text' || d.kind === 'csv' || cleanName(f.name) !== f.name) return // (an odd name would land on a different path)
+  try {
+    const abs = resolveIn(store.ensure(ref), f.path ?? f.name).abs
+    const bytes = readFileSafe(abs, COPY_FILE_MAX)
+    if (!bytes) return
+    await serial(async () => {
+      const cur = store.get(id)
+      if (!cur || cur.kind !== 'other' || cur.blobId) return // changed while waiting
+      const p = await prepare(ctx, ref.id, f.name, bytes)
+      try { uploadFile(ctx, ref.id, p, undefined, { author: cur.author === 'bot' ? 'agent' : 'owner', ...(cur.source ? { source: cur.source } : {}), ...(cur.delivered ? { delivered: cur.delivered } : {}), folder: dirName(cur.path ?? cur.name) }) } catch (e) { sweep(ctx); throw e }
+    })
+  } catch (e) {
+    console.warn(`[files] "${f.path ?? f.name}" stays a plain file (no text could be read from it): ${(e as Error).message}`)
+  }
 }

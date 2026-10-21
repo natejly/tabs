@@ -9,9 +9,10 @@ import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileToo
 import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
 import { uploadRoutes } from './upload.js'
 import { diskFiles } from './disk.js'
+import { extractAdopted } from './deliver.js'
 import { migrateToDisk } from './migrate.js'
 import { treeRoutes } from './routes.js'
-import { SHARED_PREFIX } from './paths.js'
+import { BOX_FILES, SHARED_PREFIX } from './paths.js'
 
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new HttpError(400, (e as Error).message) } }
 
@@ -42,11 +43,16 @@ const plugin: PluginManifest = {
   library: libraryItems,
   turnEnd: async (ctx, t, turn, { finalText }) => {
     // What the Bot's shell wrote into ~/files during the turn is the Bot's, and carries the turn's taint.
-    if (ctx.plugins.idsFor(t.agent).includes('files')) diskFiles(ctx).reconcile({ id: t.agent.id, shared: false }, { author: 'bot', source: [...turn.sources][0] })
+    if (ctx.plugins.idsFor(t.agent).includes('files')) {
+      const ref = { id: t.agent.id, shared: false }, source = [...turn.sources][0]
+      if (source) diskFiles(ctx).noteTaint(ref, source) // a process the turn left in the box may still write files
+      diskFiles(ctx).reconcile(ref, { author: 'bot', source })
+    }
     await autoSaveTurn(ctx, t, turn, finalText)
   },
   claimAttachments: claim,
   attachments: content,
+  boxMounts: (ctx, id) => [{ host: diskFiles(ctx).ensure({ id, shared: false }), dest: BOX_FILES }],
   onAgentDelete: (ctx, id) => {
     diskFiles(ctx).purgeOwner({ id, shared: false })
     attachments(ctx).delByAgent(id)
@@ -54,13 +60,15 @@ const plugin: PluginManifest = {
   },
   start: (ctx) => {
     const d = diskFiles(ctx)
+    // Dropped or shell-written PDFs, Word, Excel and images get their text read like an upload (one at a time).
+    d.adopted = (ref, changes) => { for (const c of changes) if (c.type === 'created') void extractAdopted(ctx, ref, c.id) }
     d.reconcileAll() // changes made while the app was closed
     d.sweepTrash()
     expire(ctx)
     const stopWatch = d.watch()
     const t = setInterval(() => { d.sweepTrash(); expire(ctx) }, 3_600_000)
     t.unref()
-    return () => { stopWatch(); clearInterval(t) }
+    return () => { stopWatch(); clearInterval(t); d.adopted = undefined }
   },
   viewing: (ctx, agent, r) => {
     const f = r.kind === 'file' ? files(ctx).get(r.id) : undefined

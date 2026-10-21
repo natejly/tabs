@@ -1,9 +1,10 @@
 import path from 'node:path'
-import { BOX_FILES, boxPath, COPY_CALL_MAX } from '../../box.js'
+import { boxPath, COPY_CALL_MAX } from '../../box.js'
 import { zipBuilder } from '../../uploads/zip.js'
 import type { TurnState, ToolDef } from '../../tools/types.js'
 import { S, str } from '../../tools/types.js'
 import { adoptDelivered, storeDelivered } from '../files/deliver.js'
+import { BOX_FILES } from '../files/paths.js'
 import type { DeliveredData } from './widgets.js'
 
 export const MAX_PATHS = 50, MAX_FOLDER_FILES = 2000, LOOSE_FOLDER_FILES = 10
