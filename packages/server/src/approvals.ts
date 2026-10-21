@@ -116,6 +116,13 @@ interface Waiter {
   settle(r: 'approved' | 'denied' | 'expired', why?: string): void
 }
 
+/**
+ * Inbox rows get Approve/Deny buttons only for these low-risk surfaces. Never host_* (the owner's Mac) or outbound (data leaving),
+ * and never strict, forced (taint/policy) or Touch ID cards: those open the full card.
+ */
+const INLINE_SURFACES = new Set<Surface>(['box_shell', 'writes', 'subagent', 'automation_write'])
+const inlineOk = (w: { surface: Surface; forced?: boolean; strength?: ApprovalStrength }): boolean => !w.forced && w.strength !== 'touchid' && INLINE_SURFACES.has(w.surface)
+
 export type GateResult = { ok: true; authorizedBy: AuthorizedBy } | { ok: false; reason: string }
 
 export const EXPIRED_REASON = 'The approval request expired; the action did not run.'
@@ -197,6 +204,13 @@ export class Approvals {
     const expiresAt = unattended || touchid ? Date.now() + ttl : undefined
     const approvalId = addEntry('pending', { ...(expiresAt ? { expiresAt } : {}), ...(unattended ? { unattended: true } : {}) })
     p.onAsk?.(approvalId)
+    ctx.inbox.publish({
+      id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: base.title, summary: p.summary.slice(0, 300), actionable: true,
+      href: `chat/${t.tAgentId}?entry=${this.coll.get(approvalId)!.entryId}`,
+      ...(inlineOk({ surface: p.surface, forced: p.force || p.strict, strength: p.strength })
+        ? { actions: [{ id: 'allow-once', label: 'Approve', style: 'primary' as const }, { id: 'deny', label: 'Deny', style: 'danger' as const }] }
+        : {}),
+    })
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     ctx.agents.setStatus(t.tAgentId, 'waiting')
     const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired'; why?: string }>((resolve) => {
@@ -234,6 +248,12 @@ export class Approvals {
     return true
   }
 
+  /** Server-side recheck for the inbox buttons: a crafted request must not approve a strict, forced or Touch ID card. */
+  inlineSafe(approvalId: string): boolean {
+    const w = this.waiters.get(approvalId)
+    return !!w && inlineOk(w)
+  }
+
   /** H4: turn a pending/expired request into an auto-review allow rule. Executes nothing. */
   makeRule(approvalId: string): { rule: string } {
     const rec = this.coll.get(approvalId)
@@ -254,6 +274,7 @@ export class Approvals {
   }
 
   private finish(approvalId: string, status: 'approved' | 'denied' | 'expired', reason: string | undefined, decidedBy: DecidedBy): void {
+    this.ctx.inbox.retract(`approval:${approvalId}`) // the one sink: chat, inbox, phone, expiry, abort and denyAll all end here
     const rec = this.coll.get(approvalId)
     if (rec) {
       this.coll.put({ ...rec, status })
@@ -268,6 +289,7 @@ export class Approvals {
     for (const rec of this.coll.list()) {
       if (rec.status !== 'pending') continue
       this.coll.put({ ...rec, status: 'denied' })
+      this.ctx.inbox.retract(`approval:${rec.id}`)
       this.ctx.tx.update(rec.entryId, { status: 'denied', decidedBy: 'mode', reason: 'server restarted' })
       this.ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: Date.now() })
     }

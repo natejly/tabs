@@ -82,6 +82,8 @@ export class Suggestions {
       reason: reason.slice(0, 500), status: 'open', createdAt: Date.now(),
     }
     this.coll.put(s)
+    // Accepting creates Bots/routines/integrations, so only Dismiss is inline; accept opens the card.
+    ctx.inbox.publish({ id: `suggestion:${id}`, pluginId: 'core', agentId: bot.id, kind: 'question', title, summary: s.reason, actionable: true, href: `chat/${t.tAgentId}?entry=${entry.entryId}`, actions: [{ id: 'dismiss', label: 'Dismiss' }] })
     ctx.audit.log('suggestion_created', bot.id, { suggestionId: id, kind: payload.kind, key, held: 'held' in extras })
     return s
   }
@@ -158,6 +160,7 @@ export class Suggestions {
   private settle(s: Suggestion, status: 'accepted' | 'dismissed', result?: Record<string, unknown>, note?: string): Suggestion {
     const next: Suggestion = { ...s, status, resolvedAt: Date.now(), ...(result ? { result } : {}) }
     this.coll.put(next)
+    this.ctx.inbox.retract(`suggestion:${s.id}`)
     this.ctx.tx.update(s.entryId, { status, ...(note ? { note } : {}) })
     return next
   }

@@ -1,4 +1,4 @@
-import type { Agent, AttachmentRef, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
+import type { Agent, AttachmentRef, InboxAction, InboxItem, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -91,6 +91,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   disconnect?(ctx: Ctx): Promise<void>
   /** Shown in Apps (e.g. the signed-in address). */
   account?(ctx: Ctx): { label: string } | undefined
+  /**
+   * Agent inbox. A plugin posts what is waiting on the owner with `ctx.inbox.publish(...)` and removes it with
+   * `ctx.inbox.retract(id)` once it is not (a future `message_bot` cc-to-owner and the concierge's "waiting on you" items post the same way).
+   * `act` runs an inline action button through the plugin's normal path (same policy and audit as the full card); throw HttpError to refuse.
+   */
+  inbox?: { act?(ctx: Ctx, item: InboxItem, action: InboxAction): Promise<void> }
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => void
 }

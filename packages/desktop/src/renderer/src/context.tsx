@@ -5,11 +5,10 @@ import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
 import { isMock } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
-import { SETTINGS_PAGES, settingsPage, type SettingsPage } from './lib/nav'
+import { SETTINGS_PAGES, VIEWS, settingsPage, type SettingsPage, type View } from './lib/nav'
 import { useEvents } from './useEvents'
 
-export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'apps' | 'settings'
-const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'apps', 'settings']
+export type { View }
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
 export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
 export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent }

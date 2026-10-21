@@ -7,6 +7,7 @@ import { withGuards, type ClaudeClient } from './claude.js'
 import { loadConfig, type Config } from './config.js'
 import { COLLS, Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
+import { Inbox } from './inbox.js'
 import { Loop } from './loop.js'
 import { Outputs } from './outputs.js'
 import { BUILTIN } from './plugins/builtin.js'
@@ -47,6 +48,7 @@ export interface Ctx {
   skills: Skills
   outputs: Outputs
   suggestions: Suggestions
+  inbox: Inbox
   /** Installed by the vault plugin at boot. */
   vault?: VaultHooks
   /** A collection a plugin declared in `collections`; throws on any other name. */
@@ -92,6 +94,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
   ctx.skills = new Skills(db, cfg.dataRoot, () => ctx.cfg.claudeSkillsDir)
   ctx.outputs = new Outputs(cfg.dataRoot)
   ctx.suggestions = new Suggestions(ctx)
+  ctx.inbox = new Inbox(ctx)
   ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)
