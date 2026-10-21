@@ -2,7 +2,7 @@ import type { Ctx } from '../../ctx.js'
 import { targetOf } from '../../toolpipeline.js'
 import { HttpError } from '../../util.js'
 import type { WidgetType } from '../types.js'
-import { g } from './client.js'
+import { type Account, accounts, type AcctRef, g, relogin } from './client.js'
 import { recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
 
@@ -12,7 +12,7 @@ const HOSTS = new Set(['mail.google.com', 'calendar.google.com', 'docs.google.co
 export const PREVIEW_MAX = 4096
 export const DRAFT_MAX = 20_000
 
-export interface Draft { id: string; agentId: string; to: string[]; subject: string; body: string; threadId?: string }
+export interface Draft { id: string; agentId: string; /** Rows from before multiple accounts have none: 'main'. */ accountId?: string; to: string[]; subject: string; body: string; threadId?: string }
 export const drafts = (ctx: Ctx) => ctx.store<Draft>('google_drafts')
 
 // ---- small validators (no schema library) ----
@@ -42,30 +42,36 @@ export const safeUrl = (v: unknown): string | undefined => {
   } catch { return undefined }
 }
 const person = (v: unknown) => ({ ...(ot(rec(v).name, 100) ? { name: ot(rec(v).name, 100) } : {}), email: t(rec(v).email, 200, 'email') })
+/** The account stamped on a card at post time (cards from before multiple accounts have none and still parse). */
+const acct = (d: Record<string, unknown>): { account?: AcctRef } => {
+  if (d.account === undefined) return {}
+  const a = rec(d.account)
+  return { account: { id: t(a.id, 200, 'id'), email: t(a.email, 200, 'email'), ...(ot(a.label, 30) ? { label: ot(a.label, 30) } : {}), color: t(a.color, 20, 'color') } }
+}
 const url = (d: Record<string, unknown>) => ({ ...(safeUrl(d.url) ? { url: safeUrl(d.url) } : {}) })
 
-export interface EmailData { id: string; threadId: string; from: { name?: string; email: string }; subject: string; snippet: string; date: number; unread: boolean; url?: string }
-export interface DraftData { draftId: string; to: string[]; subject: string; body: string; threadId?: string; replyToId?: string }
+export interface EmailData { id: string; threadId: string; from: { name?: string; email: string }; subject: string; snippet: string; date: number; unread: boolean; url?: string; account?: AcctRef }
+export interface DraftData { draftId: string; to: string[]; subject: string; body: string; threadId?: string; replyToId?: string; account?: AcctRef }
 export interface EventData {
   id: string; calendarId: string; title: string; start: string; end: string; allDay: boolean; location?: string
-  attendees: { name?: string; email: string; status: string }[]; myResponse?: string; organizerIsMe: boolean; url?: string
+  attendees: { name?: string; email: string; status: string }[]; myResponse?: string; organizerIsMe: boolean; url?: string; account?: AcctRef
 }
-export interface TasksData { listId: string; title: string; tasks: { id: string; title: string; due?: string; done: boolean }[] }
+export interface TasksData { listId: string; title: string; tasks: { id: string; title: string; due?: string; done: boolean }[]; account?: AcctRef }
 
 const parseEmail = (v: unknown): EmailData => {
   const d = rec(v)
-  return { id: t(d.id, 100, 'id'), threadId: t(d.threadId, 100, 'threadId'), from: person(d.from), subject: t(d.subject, 300, 'subject'), snippet: t(d.snippet ?? '', 200), date: num(d.date, 'date'), unread: !!d.unread, ...url(d) }
+  return { id: t(d.id, 100, 'id'), threadId: t(d.threadId, 100, 'threadId'), from: person(d.from), subject: t(d.subject, 300, 'subject'), snippet: t(d.snippet ?? '', 200), date: num(d.date, 'date'), unread: !!d.unread, ...url(d), ...acct(d) }
 }
 const parseThread = (v: unknown) => {
   const d = rec(v)
   return {
-    threadId: t(d.threadId, 100, 'threadId'), subject: t(d.subject, 300, 'subject'), count: num(d.count, 'count'), ...url(d),
+    threadId: t(d.threadId, 100, 'threadId'), subject: t(d.subject, 300, 'subject'), count: num(d.count, 'count'), ...url(d), ...acct(d),
     messages: list(d.messages, 5, (m) => ({ id: t(rec(m).id, 100, 'id'), from: person(rec(m).from), date: num(rec(m).date, 'date'), snippet: t(rec(m).snippet ?? '', 200) }), 'messages'),
   }
 }
 const parseDraft = (v: unknown): DraftData => {
   const d = rec(v)
-  return { draftId: t(d.draftId, 200, 'draftId'), to: list(d.to, 20, (x) => t(x, 200, 'to'), 'to'), subject: t(d.subject, 300, 'subject'), body: t(d.body ?? '', PREVIEW_MAX), ...(ot(d.threadId, 100) ? { threadId: ot(d.threadId, 100) } : {}), ...(ot(d.replyToId, 100) ? { replyToId: ot(d.replyToId, 100) } : {}) }
+  return { draftId: t(d.draftId, 200, 'draftId'), to: list(d.to, 20, (x) => t(x, 200, 'to'), 'to'), subject: t(d.subject, 300, 'subject'), body: t(d.body ?? '', PREVIEW_MAX), ...(ot(d.threadId, 100) ? { threadId: ot(d.threadId, 100) } : {}), ...(ot(d.replyToId, 100) ? { replyToId: ot(d.replyToId, 100) } : {}), ...acct(d) }
 }
 const parseEvent = (v: unknown): EventData => {
   const d = rec(v)
@@ -73,13 +79,13 @@ const parseEvent = (v: unknown): EventData => {
     id: t(d.id, 200, 'id'), calendarId: t(d.calendarId, 200, 'calendarId'), title: t(d.title ?? '', 300), start: t(d.start, 40, 'start'), end: t(d.end, 40, 'end'), allDay: !!d.allDay,
     ...(ot(d.location, 200) ? { location: ot(d.location, 200) } : {}),
     attendees: list(d.attendees ?? [], 10, (a) => ({ ...(ot(rec(a).name, 100) ? { name: ot(rec(a).name, 100) } : {}), email: t(rec(a).email, 200, 'email'), status: t(rec(a).status ?? 'needsAction', 20) }), 'attendees'),
-    ...(ot(d.myResponse, 20) ? { myResponse: ot(d.myResponse, 20) } : {}), organizerIsMe: !!d.organizerIsMe, ...url(d),
+    ...(ot(d.myResponse, 20) ? { myResponse: ot(d.myResponse, 20) } : {}), organizerIsMe: !!d.organizerIsMe, ...url(d), ...acct(d),
   }
 }
 const parseAgenda = (v: unknown) => {
   const d = rec(v)
   return {
-    date: t(d.date, 40, 'date'),
+    date: t(d.date, 40, 'date'), ...acct(d),
     events: list(d.events, 30, (e) => ({ id: t(rec(e).id, 200, 'id'), title: t(rec(e).title ?? '', 300), start: t(rec(e).start, 40, 'start'), end: t(rec(e).end, 40, 'end'), allDay: !!rec(e).allDay, ...(ot(rec(e).location, 200) ? { location: ot(rec(e).location, 200) } : {}), ...url(rec(e)) }), 'events'),
     ...(typeof d.freeMinutes === 'number' ? { freeMinutes: d.freeMinutes } : {}),
   }
@@ -87,7 +93,7 @@ const parseAgenda = (v: unknown) => {
 const parseTasks = (v: unknown): TasksData => {
   const d = rec(v)
   return {
-    listId: t(d.listId, 200, 'listId'), title: t(d.title ?? 'Tasks', 200),
+    listId: t(d.listId, 200, 'listId'), title: t(d.title ?? 'Tasks', 200), ...acct(d),
     tasks: list(d.tasks, 30, (k) => ({ id: t(rec(k).id, 200, 'id'), title: t(rec(k).title ?? '', 300), ...(ot(rec(k).due, 40) ? { due: ot(rec(k).due, 40) } : {}), done: !!rec(k).done }), 'tasks'),
   }
 }
@@ -100,28 +106,43 @@ const gone = (e: unknown): never => {
   throw new Error(/Google API 404/.test(m) ? 'That message is gone' : m)
 }
 
+type RunTool = (tool: string, input: Record<string, unknown>, trusted?: Record<string, unknown>) => Promise<string>
+/** The account a stored id (or a card/draft from before multiple accounts: 'main', else the only one) names; a clear 409 when it is gone. */
+export function acctFor(ctx: Ctx, id: string | undefined, email?: string): Account {
+  const rows = accounts(ctx).list()
+  const a = id ? accounts(ctx).get(id) : accounts(ctx).get('main') ?? (rows.length === 1 ? rows[0] : undefined)
+  if (!a) throw new HttpError(409, `${email ?? 'That Google account'} is no longer connected`)
+  if (a.invalid) throw new HttpError(409, relogin(a))
+  return a
+}
+/** runTool pinned to the card's own account: the tool input says it, and the trusted value (not model input) is what the tool obeys. */
+const asCard = (ctx: Ctx, d: { account?: AcctRef }, runTool: RunTool) => {
+  const a = acctFor(ctx, d.account?.id, d.account?.email)
+  return (tool: string, input: Record<string, unknown>) => runTool(tool, { ...input, account: a.email }, { account: a.id })
+}
+
 const replyAction = (toOf: (d: any) => string, subjectOf: (d: any) => string, threadOf: (d: any) => string) =>
   ({
     input: BODY,
-    async run(_ctx: Ctx, w: { body: { data: any } }, input: Record<string, unknown>, runTool: (tool: string, input: Record<string, unknown>) => Promise<string>) {
+    async run(ctx: Ctx, w: { body: { data: any } }, input: Record<string, unknown>, runTool: RunTool) {
       if (typeof input.body !== 'string' || !input.body.trim()) throw new HttpError(400, 'Write a reply first')
       const d = w.body.data
-      await runTool('gmail_draft', { to: toOf(d), subject: re(subjectOf(d)), body: input.body, threadId: threadOf(d) }).catch(gone)
+      await asCard(ctx, d, runTool)('gmail_draft', { to: toOf(d), subject: re(subjectOf(d)), body: input.body, threadId: threadOf(d) }).catch(gone)
       return {}
     },
   })
 const archiveAction = (idsOf: (d: any) => string[]) =>
   ({
-    async run(_ctx: Ctx, w: { body: { data: any } }, _i: Record<string, unknown>, runTool: (tool: string, input: Record<string, unknown>) => Promise<string>) {
-      await runTool('gmail_modify', { ids: idsOf(w.body.data), archive: true }).catch(gone)
+    async run(ctx: Ctx, w: { body: { data: any } }, _i: Record<string, unknown>, runTool: RunTool) {
+      await asCard(ctx, w.body.data, runTool)('gmail_modify', { ids: idsOf(w.body.data), archive: true }).catch(gone)
       return { state: 'done' as const, note: 'Archived' }
     },
   })
 
 const RSVP: Record<string, string> = { yes: 'accepted', maybe: 'tentative', no: 'declined' }
-const dropDraft = async (ctx: Ctx, id: string) => {
-  await g(ctx, `${GMAIL}/drafts/${enc(id)}`, { method: 'DELETE' }).catch(() => {}) // best effort: an orphaned draft is harmless
-  drafts(ctx).del(id)
+const dropDraft = async (ctx: Ctx, row: Draft) => {
+  await g(ctx, `${GMAIL}/drafts/${enc(row.id)}`, { method: 'DELETE' }, row.accountId ?? 'main').catch(() => {}) // best effort: an orphaned draft is harmless
+  drafts(ctx).del(row.id)
 }
 
 export const googleWidgets: Record<string, WidgetType> = {
@@ -157,7 +178,7 @@ export const googleWidgets: Record<string, WidgetType> = {
             // an untouched 4 KB preview must not cut a longer stored body
             ...(typeof input.body === 'string' && !(row.body.length > PREVIEW_MAX && input.body === row.body.slice(0, PREVIEW_MAX)) ? { body: input.body } : {}),
           }
-          await g(ctx, `${GMAIL}/drafts/${enc(row.id)}`, { method: 'PUT', body: { message: { raw: rfc822(next.to, next.subject, next.body), ...(next.threadId ? { threadId: next.threadId } : {}) } } })
+          await g(ctx, `${GMAIL}/drafts/${enc(row.id)}`, { method: 'PUT', body: { message: { raw: rfc822(next.to, next.subject, next.body), ...(next.threadId ? { threadId: next.threadId } : {}) } } }, acctFor(ctx, row.accountId ?? 'main', d.account?.email).id)
           drafts(ctx).put(next)
           return { data: { ...d, to: next.to, subject: next.subject, body: next.body.slice(0, PREVIEW_MAX) }, note: 'Saved' }
         },
@@ -169,14 +190,15 @@ export const googleWidgets: Record<string, WidgetType> = {
           if (ctx.settings.get().halted) throw new HttpError(403, 'Everything is halted')
           const row = drafts(ctx).get((w.body.data as DraftData).draftId)
           if (!row) throw new HttpError(409, 'That draft is gone')
-          holdSend({ ctx, t: targetOf(ctx, w) }, { to: row.to, subject: row.subject, body: row.body, threadId: row.threadId })
-          await dropDraft(ctx, row.id)
+          holdSend({ ctx, t: targetOf(ctx, w) }, acctFor(ctx, row.accountId ?? 'main', (w.body.data as DraftData).account?.email), { to: row.to, subject: row.subject, body: row.body, threadId: row.threadId })
+          await dropDraft(ctx, row)
           return { state: 'done', note: 'Queued, sends in 90 s' }
         },
       },
       discard: {
         async run(ctx, w) {
-          await dropDraft(ctx, (w.body.data as DraftData).draftId)
+          const row = drafts(ctx).get((w.body.data as DraftData).draftId)
+          if (row) await dropDraft(ctx, row)
           return { state: 'done', note: 'Discarded' }
         },
       },
@@ -188,12 +210,12 @@ export const googleWidgets: Record<string, WidgetType> = {
       rsvp: {
         input: { response: { type: 'string', enum: Object.keys(RSVP) } },
         confirm: true,
-        async run(_ctx, w, input, runTool) {
+        async run(ctx, w, input, runTool) {
           const d = w.body.data as EventData
           if (d.organizerIsMe || !d.myResponse) throw new HttpError(400, "You can't respond to this event")
           const response = input.response as string | undefined
           if (!response) throw new HttpError(400, 'Choose Yes, Maybe or No')
-          await runTool('calendar_rsvp', { id: d.id, calendarId: d.calendarId, response })
+          await asCard(ctx, d, runTool)('calendar_rsvp', { id: d.id, calendarId: d.calendarId, response })
           return { data: { ...d, myResponse: RSVP[response] }, note: `You said ${response}` }
         },
       },
@@ -205,10 +227,10 @@ export const googleWidgets: Record<string, WidgetType> = {
     actions: {
       toggle: {
         input: { taskId: { type: 'string', max: 200 }, done: { type: 'boolean' } },
-        async run(_ctx, w, input, runTool) {
+        async run(ctx, w, input, runTool) {
           const d = w.body.data as TasksData
           if (!d.tasks.some((k) => k.id === input.taskId) || typeof input.done !== 'boolean') throw new HttpError(400, 'That task is not on this card')
-          await runTool(input.done ? 'tasks_complete' : 'tasks_update', { id: input.taskId, list: d.listId, ...(input.done ? {} : { status: 'needsAction' }) })
+          await asCard(ctx, d, runTool)(input.done ? 'tasks_complete' : 'tasks_update', { id: input.taskId, list: d.listId, ...(input.done ? {} : { status: 'needsAction' }) })
           return { data: { ...d, tasks: d.tasks.map((k) => (k.id === input.taskId ? { ...k, done: input.done } : k)) } }
         },
       },

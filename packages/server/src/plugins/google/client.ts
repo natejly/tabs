@@ -21,11 +21,24 @@ export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 export const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 export const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo'
 export const NEED_CREDS = "Add Google client credentials to the server's .env"
-export const RELOGIN = 'Google sign-in expired: ask the owner to sign in again in Apps.'
+export const relogin = (a: { email: string }) => `Google sign-in expired for ${a.email}: ask the owner to sign in again in Apps.`
+export const GONE = 'That Google account is no longer connected.'
 
-export interface Account { id: 'main'; email: string; refresh: string; connectedAt: number; invalid?: boolean }
+/** Account colors: names the UI maps to its own tokens. A new account takes the first one nobody uses. */
+export const PALETTE = ['blue', 'green', 'orange', 'purple', 'pink', 'teal', 'red', 'amber']
+/** id = Google `sub` (the legacy single account keeps the id 'main'); the id is only a key. */
+export interface Account { id: string; sub?: string; email: string; label?: string; color: string; refresh: string; connectedAt: number; invalid?: boolean }
 export const accounts = (ctx: Ctx) => ctx.store<Account>('google_account')
-export const account = (ctx: Ctx): Account | undefined => accounts(ctx).get('main')
+/** The small public view stamped on cards and outbox entries. */
+export interface AcctRef { id: string; email: string; label?: string; color: string }
+export const refOf = (a: Account): AcctRef => ({ id: a.id, email: a.email, ...(a.label ? { label: a.label } : {}), color: a.color ?? PALETTE[0]! })
+/** "email (label)": how errors and the context block name an account. */
+export const choice = (a: { email: string; label?: string }): string => (a.label ? `${a.email} (${a.label})` : a.email)
+export const nextColor = (ctx: Ctx): string => {
+  const rows = accounts(ctx).list()
+  const used = new Set(rows.map((a) => a.color))
+  return PALETTE.find((c) => !used.has(c)) ?? PALETTE[rows.length % PALETTE.length]!
+}
 export const creds = (): { id: string; secret: string } | undefined => {
   const id = process.env.GOOGLE_CLIENT_ID, secret = process.env.GOOGLE_CLIENT_SECRET
   return id && secret ? { id, secret } : undefined
@@ -72,7 +85,15 @@ export function takeAuth(ctx: Ctx, state: unknown): { verifier: string; redirect
 
 // ---- tokens ----
 interface TokenResp { access_token?: string; expires_in?: number; refresh_token?: string; error?: string; error_description?: string }
-const cache = new WeakMap<Ctx, { token?: string; exp: number; inflight?: Promise<string> }>()
+type Tok = { token?: string; exp: number; inflight?: Promise<string> }
+const cache = new WeakMap<Ctx, Map<string, Tok>>()
+const slot = (ctx: Ctx, id: string): Tok => {
+  const m = cache.get(ctx) ?? new Map<string, Tok>()
+  cache.set(ctx, m)
+  const e = m.get(id) ?? { exp: 0 }
+  m.set(id, e)
+  return e
+}
 const form = (o: Record<string, string>) => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() }) as RequestInit
 
 export async function tokenRequest(o: Record<string, string>): Promise<TokenResp> {
@@ -84,32 +105,43 @@ export async function tokenRequest(o: Record<string, string>): Promise<TokenResp
   return j
 }
 
-export function remember(ctx: Ctx, token: string, expiresIn: number): void {
-  const e = cache.get(ctx) ?? { exp: 0 }
-  cache.set(ctx, Object.assign(e, { token, exp: Date.now() + expiresIn * 1000 }))
+export function remember(ctx: Ctx, id: string, token: string, expiresIn: number): void {
+  Object.assign(slot(ctx, id), { token, exp: Date.now() + expiresIn * 1000 })
 }
-export const forget = (ctx: Ctx): void => void cache.delete(ctx)
+export const forget = (ctx: Ctx, id: string): void => void cache.get(ctx)?.delete(id)
 
-/** The access token, refreshed 60 s before it expires. `invalid_grant` marks the account for sign-in-again. */
-export async function accessToken(ctx: Ctx, force = false): Promise<string> {
-  const e = cache.get(ctx) ?? { exp: 0 }
-  cache.set(ctx, e)
+/** Google's stable `sub` for a token, fire-and-forget: a row signed in before `sub` was stored learns it on its next refresh. */
+function learnSub(ctx: Ctx, a: Account, token: string): void {
+  if (a.sub) return
+  void (async () => {
+    const r = await net.fetch(USERINFO_URL, { headers: { authorization: `Bearer ${token}` } })
+    const sub = ((await r.json().catch(() => ({}))) as { sub?: string }).sub
+    const cur = accounts(ctx).get(a.id)
+    if (r.ok && sub && cur && !cur.sub) accounts(ctx).put({ ...cur, sub })
+  })().catch(() => {})
+}
+
+/** One account's access token, refreshed 60 s before it expires. `invalid_grant` marks only that account for sign-in-again. */
+export async function accessToken(ctx: Ctx, id: string, force = false): Promise<string> {
+  const e = slot(ctx, id)
   if (!force && e.token && e.exp - 60_000 > Date.now()) return e.token
   e.inflight ??= (async () => {
-    const a = account(ctx)
-    if (!a || a.invalid) throw new Error(RELOGIN)
+    const a = accounts(ctx).get(id)
+    if (!a) throw new Error(GONE)
+    if (a.invalid) throw new Error(relogin(a))
     try {
       const j = await tokenRequest({ grant_type: 'refresh_token', refresh_token: open(ctx.cfg.dataRoot, a.refresh) })
-      remember(ctx, j.access_token!, j.expires_in ?? 3600)
+      remember(ctx, id, j.access_token!, j.expires_in ?? 3600)
+      learnSub(ctx, a, j.access_token!)
       return j.access_token!
     } catch (err) {
       if ((err as { code?: string }).code === 'invalid_grant') {
         accounts(ctx).put({ ...a, invalid: true })
         e.token = undefined
         const main = ctx.agents.list().find((x) => x.isMain)
-        if (main) ctx.tx.add(main.id, main.currentSessionId, { kind: 'notice', text: 'Google needs you to sign in again (Apps → Google Workspace).' })
-        ctx.audit.log('google_invalid_grant', undefined, {})
-        throw new Error(RELOGIN)
+        if (main) ctx.tx.add(main.id, main.currentSessionId, { kind: 'notice', text: `Google needs you to sign in again for ${a.email} (Apps → Google Workspace).` })
+        ctx.audit.log('google_invalid_grant', undefined, { email: a.email })
+        throw new Error(relogin(a))
       }
       throw err
     }
@@ -117,15 +149,31 @@ export async function accessToken(ctx: Ctx, force = false): Promise<string> {
   return e.inflight
 }
 
+/**
+ * Store a signed-in account. The same person signing in again (by `sub`, else by email, case-insensitive; this includes the legacy
+ * 'main' row) updates that row with the new refresh token and clears `invalid`; anyone else is added with the next free color.
+ */
+export function saveAccount(ctx: Ctx, p: { sub?: string; email: string; refresh: string }): Account {
+  const rows = accounts(ctx).list()
+  const em = p.email.toLowerCase()
+  const hit = (p.sub ? rows.find((a) => a.sub === p.sub) : undefined) ?? rows.find((a) => a.email.toLowerCase() === em && (!a.sub || !p.sub || a.sub === p.sub))
+  const sealed = sealRefresh(ctx, p.refresh)
+  if (hit) {
+    const { invalid: _i, ...rest } = hit
+    return accounts(ctx).put({ ...rest, ...(p.sub ? { sub: p.sub } : {}), email: p.email, refresh: sealed, connectedAt: Date.now(), color: hit.color ?? nextColor(ctx) })
+  }
+  return accounts(ctx).put({ id: p.sub ?? p.email, ...(p.sub ? { sub: p.sub } : {}), email: p.email, color: nextColor(ctx), refresh: sealed, connectedAt: Date.now() })
+}
+
 export const sealRefresh = (ctx: Ctx, t: string): string => seal(ctx.cfg.dataRoot, t)
 
 // ---- API calls ----
 export interface Call { method?: string; query?: Record<string, string | number | boolean | undefined>; body?: unknown; as?: 'json' | 'text' }
-export async function g(ctx: Ctx, url: string, o: Call = {}): Promise<any> {
+export async function g(ctx: Ctx, url: string, o: Call, accountId: string): Promise<any> {
   const u = new URL(url)
   for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined) u.searchParams.set(k, String(v))
   const go = async (force: boolean) => {
-    const token = await accessToken(ctx, force)
+    const token = await accessToken(ctx, accountId, force)
     return net.fetch(u, { method: o.method ?? (o.body === undefined ? 'GET' : 'POST'), headers: { authorization: `Bearer ${token}`, ...(o.body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: o.body === undefined ? undefined : JSON.stringify(o.body) })
   }
   let r = await go(false)
@@ -137,4 +185,3 @@ export async function g(ctx: Ctx, url: string, o: Call = {}): Promise<any> {
   if (r.status === 204) return {}
   return o.as === 'text' ? r.text() : r.json().catch(() => ({}))
 }
-
