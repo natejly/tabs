@@ -119,13 +119,15 @@ export interface ContextSettings {
   clearAtLeast: number
   /** Past exchanges a heartbeat run remembers. */
   heartbeatExchanges: number
+  /** Context table of contents: files, canvases, docs, skills, past chats and stored tool outputs become a one-line-each index the Bot opens on demand. */
+  contextIndex: boolean
 }
 /** What a turn actually uses: global settings with the Bot's overrides on top. */
 export type ResolvedContext = ContextSettings & Pick<LoopSettings, 'toolSearch' | 'spillChars' | 'compaction'>
 export type ContextOverride = Partial<ResolvedContext>
-export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4 }
+export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4, contextIndex: false }
 /** Server-enforced [min, max] per field. */
-export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction'>, [number, number]> = {
+export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex'>, [number, number]> = {
   ownWakeLines: [8, 400], sharedWakeLines: [4, 200], filesInlineTokens: [0, 100_000],
   clearTrigger: [10_000, 1_000_000], clearKeep: [1, 50], clearAtLeast: [1_000, 200_000],
   spillChars: [100, 1_000_000], heartbeatExchanges: [0, 20],
@@ -133,9 +135,9 @@ export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' 
 export type ContextPresetId = 'lean' | 'balanced' | 'generous'
 /** Balanced is exactly the built-in behaviour. */
 export const CONTEXT_PRESETS: Record<ContextPresetId, ResolvedContext> = {
-  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2 },
+  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2, contextIndex: false },
   balanced: { ...DEFAULT_CONTEXT, toolSearch: 'auto', compaction: true, spillChars: 25_000 },
-  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8 },
+  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8, contextIndex: false },
 }
 export const DEFAULT_LOOP: LoopSettings = {
   thinkingDisplay: 'summarized',
@@ -433,6 +435,8 @@ export type EntryBody =
       outputTail?: string
       startedAt: number
       endedAt?: number
+      /** Finished while the turn had read untrusted content. */
+      tainted?: boolean
     }
   | {
       kind: 'approval'
