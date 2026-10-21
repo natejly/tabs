@@ -499,6 +499,8 @@ export interface AppRow {
   kind: AppKind
   state: 'ready' | 'needs_connection' | 'error' | 'needs_review'
   error?: string
+  /** Setup the owner must do first (shown instead of Connect). */
+  hint?: string
   account?: { label: string }
   /** Agent ids that have this plugin enabled. */
   usedBy: string[]

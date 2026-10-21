@@ -7,6 +7,8 @@ import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 import { ApprovalCard } from './ApprovalCard'
 import { DigestCard } from './DigestCard'
+import { OutboxCard } from './OutboxCard'
+import { SuggestionCard } from './SuggestionCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
 
@@ -141,5 +143,9 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       )
     case 'digest':
       return <DigestCard digest={b} />
+    case 'suggestion':
+      return <SuggestionCard s={b} />
+    case 'outbox':
+      return <OutboxCard o={b} />
   }
 }

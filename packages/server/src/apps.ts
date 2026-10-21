@@ -16,7 +16,7 @@ function row(ctx: Ctx, m: PluginManifest): AppRow {
   const names = [...m.tools.map((t) => [t.name, t.description] as const), ...(m.serverTools ?? []).map((t) => [serverToolName(t), ''] as const)]
   return {
     id: m.id, name: m.name, icon: m.icon, description: m.description, kind: kindOf(m),
-    state: st.state, ...(st.state === 'error' ? { error: st.error } : {}), ...(account ? { account } : {}),
+    state: st.state, ...(st.state === 'error' ? { error: st.error } : {}), ...(st.state === 'needs_connection' && st.hint ? { hint: st.hint } : {}), ...(account ? { account } : {}),
     usedBy: ctx.agents.list().filter((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes(m.id)).map((a) => a.id),
     tools: names.map(([name, description]) => ({ name, description, outbound: m.outbound.includes(name), policy: ctx.plugins.policy(m.id, name) })),
     ...(m.id === CORE_PLUGIN ? { alwaysOn: true } : {}),

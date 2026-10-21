@@ -204,7 +204,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   appRoutes(app, ctx)
 
-  app.get('/api/skills', (c) => c.json(ctx.skills.list()))
+  app.get('/api/skills', (c) => (ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)), c.json(ctx.skills.list()))) // re-checks pins so a changed folder shows as such
   app.post('/api/skills/install', async (c) => {
     const b = installBody.parse(await c.req.json())
     if (!path.isAbsolute(b.path)) throw new HttpError(400, 'Install failed because the path must be absolute.')
@@ -223,7 +223,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const b = importBody.parse(await c.req.json().catch(() => ({})))
     return c.json(await importClaude(b.names, b.replace))
   })
-  app.get('/api/skills/:name', (c) => c.json(ctx.skills.detail(c.req.param('name'))))
+  app.get('/api/skills/:name', (c) => (ctx.skills.verified(c.req.param('name')), c.json(ctx.skills.detail(c.req.param('name')))))
   app.post('/api/skills/:name/accept-changes', (c) => {
     const s = ctx.skills.acceptChanges(c.req.param('name'))
     ctx.audit.log('skill_repinned', undefined, { name: s.name, hash: s.hash })

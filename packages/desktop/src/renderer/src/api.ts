@@ -1,7 +1,7 @@
 import { DEFAULT_BUDGET, type AuditEvent, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
-  Agent, AgentInput, ApprovalResolution, BoxResponse, Canvas, CanvasVersion, ImageInput, InterruptResponse, LibraryDocument, Machine,
-  MemoryLine, Routine, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
+  Agent, AgentInput, AppRow, ApprovalResolution, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
+  MemoryLine, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
 
@@ -25,6 +25,8 @@ export class ApiError extends Error {
   get notImplemented(): boolean { return this.status === 404 || this.status === 405 || this.status === 501 }
 }
 
+/** `GET /api/apps/mcp/servers/:id` */
+export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: { added: string[]; removed: string[]; changed: string[] } }
 export type AgentPatch = AgentInput & { proactivity?: Proactivity }
 
 const PREWARM_MIN_GAP_MS = 60_000
@@ -120,6 +122,24 @@ export const api = {
   canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string }>('GET', `/api/canvases/${id}/versions/${v}`),
   restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${id}/restore`, { version }),
   deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
+  // apps
+  apps: () => req<AppRow[]>('GET', '/api/apps'),
+  setAppAgent: (id: string, agentId: string, enabled: boolean) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/agents/${agentId}`, { enabled }),
+  setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, { policy }),
+  connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),
+  disconnectApp: (id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(id)}/disconnect`),
+  mcpServer: (id: string) => req<McpServerInfo>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}`),
+  cancelOutbox: (pluginId: string, id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/cancel`),
+  // skills / suggestions
+  skills: async () => list<Skill>(await req('GET', '/api/skills'), 'skills'),
+  skill: (name: string) => req<SkillDetail>('GET', `/api/skills/${encodeURIComponent(name)}`),
+  installSkill: (path: string) => req<Skill>('POST', '/api/skills/install', { path }),
+  claudeSkills: async () => list<SkillCandidate>(await req('GET', '/api/skills/import-claude'), 'candidates'),
+  importClaudeSkills: (names: string[]) => req<{ installed: Skill[] }>('POST', '/api/skills/import-claude', { names }),
+  acceptSkillChanges: (name: string) => req<Skill>('POST', `/api/skills/${encodeURIComponent(name)}/accept-changes`),
+  removeSkill: (name: string) => req<unknown>('DELETE', `/api/skills/${encodeURIComponent(name)}`),
+  acceptSuggestion: (id: string) => req<Suggestion>('POST', `/api/suggestions/${id}/accept`),
+  dismissSuggestion: (id: string) => req<Suggestion>('POST', `/api/suggestions/${id}/dismiss`),
   // settings / machines / box
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),
