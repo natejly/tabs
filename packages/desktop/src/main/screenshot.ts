@@ -11,6 +11,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   const wc = win.webContents
   const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'approvals') {
+    await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Tweaker mode
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'gaccounts') {
     await gaccountsStep(wc, dir, setTheme) // fast path: Apps > Google (accounts + per-Bot) and a Google card with an account chip, both themes
     console.log('screenshots done')
@@ -109,6 +114,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'steer') {
     await steerStep(wc, dir, setTheme) // fast path: steering (pending card + hint + tooltip, skipped badge, Steering chip), both themes; needs a Bot that proposes host_shell and then keeps thinking (see the stub in the steer PR notes)
+    console.log('screenshots done')
+    return
+  }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'inbox') {
+    await inboxStep(wc, dir) // fast path: the #mock Agent inbox, both themes
     console.log('screenshots done')
     return
   }
@@ -482,6 +492,34 @@ async function calendarStep(wc: BrowserWindow['webContents'], dir: string): Prom
   await wc.executeJavaScript("location.hash = ''")
 }
 
+/** The Agent inbox from #mock fixtures (no server data needed), both themes. */
+async function inboxStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  await wc.executeJavaScript("location.hash = '#mock'")
+  wc.reload()
+  await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+  await sleep(3000)
+  wc.send('desktop:navigate', 'inbox')
+  await sleep(1200)
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label*="lose"]')?.click()`) // fresh data root shows the welcome tour
+  await sleep(500)
+  const scroller = `(() => { let e = document.querySelector('.page'); while (e && !(e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return e })()`
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    // Whole page: the viewport is shorter than the list, so scroll by (almost) a screen at a time until the bottom.
+    for (let i = 0; ; i++) {
+      const more = await wc.executeJavaScript(`(() => { const s = ${scroller}; if (!s) return false; s.scrollTop = ${i} * s.clientHeight * 0.85; return s.scrollTop + s.clientHeight < s.scrollHeight - 1 })()`)
+      await sleep(500)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `inbox-${theme}-${i + 1}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+      if (!more || i >= 5) break
+    }
+  }
+  await wc.executeJavaScript("location.hash = ''")
+}
+
 /** Tweaker mode > chat > right pane > Context tab: top of the panel, then the lower sections, in each theme. */
 async function ctxPanelStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
   await wc.executeJavaScript('window.desktop.setAdvancedMode(true)')
@@ -783,4 +821,26 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
     await js(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'saffron'); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
     await shot(`library-search-${theme}`, 1200)
   }
+}
+
+/** Mock approval cards from the #approvals gallery: light and dark, with and without Tweaker mode's Technical details. */
+async function approvalsStep(win: BrowserWindow, dir: string): Promise<void> {
+  const wc = win.webContents
+  for (const hash of ['#approvals-a', '#approvals-b', '#approvals-b-tweaker']) {
+    await wc.executeJavaScript(`location.hash = '${hash}'`)
+    await sleep(800)
+    for (const theme of ['light', 'dark']) {
+      await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+      await sleep(400)
+      const h = await wc.executeJavaScript('document.querySelector(".approval-gallery").scrollHeight') as number
+      win.setContentSize(760, Math.min(Math.max(h + 8, 600), 2600))
+      await sleep(500)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `${hash.slice(1)}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+  }
+  await wc.executeJavaScript("location.hash = ''")
 }
