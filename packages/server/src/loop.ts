@@ -589,6 +589,23 @@ export class Loop {
    * Returns the final assistant text. Throws on API errors (callers turn that into an error entry).
    */
   async runConversation(o: ConversationOpts): Promise<string> {
+    const seen: { turn?: TurnState } = {}
+    const startedAt = Date.now()
+    const finalText = await this.converse(o, seen)
+    if (seen.turn && !seen.turn.quiet && !o.child && !o.signal.aborted) await this.turnEnd(o, seen.turn, finalText, startedAt)
+    return finalText
+  }
+
+  /** Plugin `turnEnd` hooks, for the Bot that ran the turn. */
+  private async turnEnd(o: ConversationOpts, turn: TurnState, finalText: string, startedAt: number): Promise<void> {
+    try {
+      for (const m of this.ctx.plugins.activeFor(o.t.agent)) {
+        try { await m.turnEnd?.(this.ctx, o.t, turn, { finalText, startedAt, signal: o.signal }) } catch (e) { console.error(`[plugin ${m.id}] turnEnd failed: ${errMsg(e)}`) }
+      }
+    } catch (e) { console.error(`[turnEnd] skipped: ${errMsg(e)}`) } // a closing database (shutdown) must not fail a finished turn
+  }
+
+  private async converse(o: ConversationOpts, seen: { turn?: TurnState }): Promise<string> {
     const { ctx } = this
     o.t = { ...o.t, agent: agentForTurn(ctx, o.t.agent, o.t.tSessionId) } // per-chat overrides (plugin hook)
     const { t, signal } = o
@@ -604,6 +621,7 @@ export class Loop {
       quiet, source, why: pro?.why ?? o.why,
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
+    seen.turn = turn
     const manifest: ManifestItem[] = [] // metadata about what went in; never prompt text
     if (!quiet && !o.child) { addItems(manifest, injectedItems(ctx, t.agent, snap, chat)); saveManifest(ctx, t.tSessionId, manifest) }
     const guard = new Guard()

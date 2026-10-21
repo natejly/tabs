@@ -28,7 +28,7 @@ export const textKindOf = (name: string): 'md' | 'txt' | 'csv' | 'json' | undefi
 
 /** `.exe`-style path tricks out, control chars out, at most 200 chars (extension kept). */
 export function cleanName(name: string): string {
-  const base = (name.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\.{2,}/g, '').trim() || 'file'
+  const base = (name.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\.{2,}/g, '').trim() || 'file'
   if (base.length <= 200) return base
   const ext = /\.[a-z0-9]{1,8}$/i.exec(base)?.[0] ?? ''
   return base.slice(0, 200 - ext.length) + ext

@@ -34,6 +34,10 @@
 /* Adjacent cards from one tool call stack with 4px gaps. The transcript column has a --s-4 gap. */
 .entry-widget + .entry-widget { margin-top: calc(var(--s-1) - var(--s-4)); }
 @media (max-width: 480px) { .wg { max-width: 100%; } }
+.wg-file { padding: var(--s-1) 0; border-top: 1px solid var(--border); }
+.wg-file .wg-actions { padding: var(--s-1) 0 0 22px; }
+.wg-name { min-width: 0; font-weight: 500; }
+.wg-meta-line { color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
 /* iMessage widgets */
 .wg-stack { display: flex; flex-direction: column; min-width: 0; }
 .wg-bubbles { display: flex; flex-direction: column; gap: 2px; }

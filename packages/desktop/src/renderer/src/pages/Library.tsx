@@ -1,47 +1,51 @@
-import type { BotFile, Canvas, LibraryDocument } from '@grokbot/protocol'
+import type { LibraryItem, LibraryPage } from '@grokbot/protocol'
+import { isWidgetUrl } from '@grokbot/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/icons'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
-import { libraryRows, type LibraryRow } from '../lib/library'
-import { tabKey } from '../lib/panel'
+import { AUTHOR_OPTIONS, deletable, KIND_LABEL, KIND_OPTIONS, panelItemOf } from '../lib/library'
+import { fmtSize } from '../lib/uploads'
 import { Avatar, EmptyState, SkeletonList, useNow } from '../ui'
 import { ErrorBanner } from './common'
 
-const KINDS = [['all', 'All'], ['canvas', 'Canvases'], ['file', 'Files'], ['doc', 'Docs']] as const
+const key = (i: LibraryItem) => `${i.pluginId}:${i.id}`
+const PAGE = 100
 
+/** Everything the plugins say the Bot made or the owner kept, in one list. Filters run on the server. */
 export function Library() {
   const { openBeside, agents, subscribeCanvas } = useApp()
-  const [docs, setDocs] = useState<LibraryDocument[] | null>(null)
-  const [canvases, setCanvases] = useState<Omit<Canvas, 'html'>[] | null>(null)
-  const [files, setFiles] = useState<Omit<BotFile, 'text'>[] | null>(null)
-  const [kind, setKind] = useState<'all' | 'canvas' | 'doc' | 'file'>('all')
+  const [page, setPage] = useState<LibraryPage | null>(null)
+  const [kind, setKind] = useState('')
+  const [author, setAuthor] = useState('')
   const [agentId, setAgentId] = useState('')
   const [q, setQ] = useState('')
+  const [term, setTerm] = useState('')
+  const [limit, setLimit] = useState(PAGE)
   const [confirming, setConfirming] = useState<string | null>(null)
+  const [autoSave, setAutoSave] = useState<boolean | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const now = useNow(60_000)
 
+  useEffect(() => { const t = setTimeout(() => setTerm(q), 250); return () => clearTimeout(t) }, [q])
+  useEffect(() => { setLimit(PAGE) }, [kind, author, agentId, term])
   const load = useCallback(() => {
     setErr(null)
-    api.documents().then(setDocs).catch((e) => { setErr(e); setDocs((d) => d ?? []) })
-    api.canvases().then(setCanvases).catch((e) => { setErr(e); setCanvases((c) => c ?? []) })
-    api.files().then(setFiles).catch((e) => { setErr(e); setFiles((c) => c ?? []) })
-  }, [])
+    api.library({ kind: kind || undefined, author: author || undefined, agentId: agentId || undefined, q: term || undefined, limit }).then(setPage).catch((e) => { setErr(e); setPage((p) => p ?? { items: [], total: 0 }) })
+  }, [kind, author, agentId, term, limit])
   useEffect(load, [load])
   useEffect(() => subscribeCanvas(load), [subscribeCanvas, load])
+  useEffect(() => { api.libraryAutoSave().then((s) => setAutoSave(s.autoSave)).catch(() => setAutoSave(null)) }, [])
   useEffect(() => () => clearTimeout(timer.current), [])
 
-  const rows = useMemo(
-    () => libraryRows(docs ?? [], canvases ?? [], { kind, agentId: kind === 'doc' ? undefined : agentId || undefined, q }, files ?? []),
-    [docs, canvases, files, kind, agentId, q],
-  )
-  const bots = useMemo(() => agents.filter((a) => canvases?.some((c) => c.agentId === a.id) || files?.some((f) => f.agentId === a.id)), [agents, canvases, files])
+  const bots = useMemo(() => agents.filter((a) => a.kind === 'bot'), [agents])
+  const toggleAuto = (on: boolean) => { setAutoSave(on); api.setLibraryAutoSave(on).catch((e) => { setAutoSave(!on); setErr(e) }) }
+
   // Two-step delete per row: first click arms (4s), second deletes.
-  const remove = async (r: LibraryRow) => {
-    const k = tabKey(r)
+  const remove = async (i: LibraryItem) => {
+    const k = key(i)
     if (confirming !== k) {
       setConfirming(k)
       clearTimeout(timer.current)
@@ -51,23 +55,29 @@ export function Library() {
     clearTimeout(timer.current)
     setConfirming(null)
     try {
-      await (r.type === 'canvas' ? api.deleteCanvas(r.id) : r.type === 'file' ? api.deleteFile(r.id) : api.deleteDocument(r.id))
+      await (i.open!.type === 'canvas' ? api.deleteCanvas(i.id) : i.open!.type === 'file' ? api.deleteFile(i.id) : api.deleteDocument(i.id))
       load()
-    } catch (e) {
-      setErr(e)
-    }
+    } catch (e) { setErr(e) }
+  }
+  const open = (i: LibraryItem) => {
+    const p = panelItemOf(i)
+    if (p) openBeside(p, i.agentId)
+    else if (i.external && isWidgetUrl(i.external.url)) void window.desktop.openWidgetUrl(i.external.url).catch((e) => setErr(e))
   }
 
-  const row = (r: LibraryRow) => {
-    const a = agents.find((x) => x.id === r.agentId)
+  const row = (i: LibraryItem) => {
+    const a = agents.find((x) => x.id === i.agentId)
     return (
-      <li key={tabKey(r)} className="interactive row">
-        <button className="doc-item" onClick={() => openBeside({ type: r.type, id: r.id, title: r.title, version: r.version, kind: r.kind }, r.agentId)}>
-          <span className="row gap"><Icon name={r.type === 'canvas' ? 'panel' : 'file'} size={13} />
-            <span className="truncate item-title grow">{r.title}</span>{a && <Avatar agent={a} size="sm" />}</span>
-          <span className="hint">{r.type === 'canvas' ? 'Canvas' : r.type === 'file' ? 'File' : 'Doc'}{r.type === 'file' && r.kind && <span className="badge">{r.kind}</span>} · {formatRelative(r.updatedAt, now)}</span>
+      <li key={key(i)} className="interactive row">
+        <button className="doc-item" onClick={() => open(i)} title={i.external ? `Opens in your browser${i.external.account ? ` (${i.external.account})` : ''}` : undefined}>
+          <span className="row gap"><Icon name={i.kind === 'canvas' ? 'panel' : i.kind === 'google' ? 'globe' : 'file'} size={13} />
+            <span className="truncate item-title grow">{i.title}</span>{a && <Avatar agent={a} size="sm" />}</span>
+          <span className="hint">
+            {KIND_LABEL[i.kind]}{i.size ? ` · ${fmtSize(i.size)}` : ''} · {i.author === 'bot' ? 'Made by the Bot' : 'Yours'} · {formatRelative(i.updatedAt, now)}
+            {i.delivered && <span className="badge ok">Delivered</span>}{i.autoSaved && <span className="badge">Auto-saved</span>}{i.external && <span className="badge info">Google</span>}
+          </span>
         </button>
-        <button className="btn sm danger" onClick={() => void remove(r)}>{confirming === tabKey(r) ? 'Confirm' : 'Delete'}</button>
+        {deletable(i) && <button className="btn sm danger" onClick={() => void remove(i)}>{confirming === key(i) ? 'Confirm' : 'Delete'}</button>}
       </li>
     )
   }
@@ -78,18 +88,24 @@ export function Library() {
         <div className="page-head"><div><h1 className="page-title">Library</h1></div></div>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         <div className="row gap">
-          <div className="seg" role="group" aria-label="Kind">
-            {KINDS.map(([k, label]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{label}</button>)}
-          </div>
-          <select className="select" aria-label="Bot" value={agentId} disabled={kind === 'doc'} onChange={(e) => setAgentId(e.target.value)}>
+          <select className="select" aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)}>{KIND_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <select className="select" aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)}>{AUTHOR_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <select className="select" aria-label="Bot" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
             <option value="">All Bots</option>
             {bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </div>
-        <input className="input" type="search" placeholder="Search titles" aria-label="Search titles" value={q} onChange={(e) => setQ(e.target.value)} />
-        {docs === null || canvases === null || files === null ? <SkeletonList rows={4} /> : rows.length === 0 ? (
+        <input className="input" type="search" placeholder="Search titles and contents" aria-label="Search titles and contents" value={q} onChange={(e) => setQ(e.target.value)} />
+        {page === null ? <SkeletonList rows={4} /> : page.items.length === 0 ? (
           !err && <EmptyState title="Nothing here" />
-        ) : <ul className="list doc-list">{rows.map(row)}</ul>}
+        ) : <ul className="list doc-list">{page.items.map(row)}</ul>}
+        {page && page.total > page.items.length && <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
+        {autoSave !== null && (
+          <label className="row gap hint">
+            <input type="checkbox" checked={autoSave} onChange={(e) => toggleAuto(e.target.checked)} />
+            Auto-save long replies (documents over 1,500 words and whole code files) to the Library
+          </label>
+        )}
       </div>
     </div>
   )

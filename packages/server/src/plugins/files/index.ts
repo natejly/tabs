@@ -6,6 +6,7 @@ import { injected, opened } from '../manifest.js'
 import { sectionFor } from '../sections/store.js'
 import { attachments, claim, content, expire, sweep } from './attach.js'
 import { canTouch, createFile, deleteFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, saveFile } from './tools.js'
+import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
 import { uploadRoutes } from './upload.js'
 
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new HttpError(400, (e as Error).message) } }
@@ -28,6 +29,8 @@ const plugin: PluginManifest = {
   opened: (ctx, _agent, tool, i) => (tool === 'file_read' || tool === 'file_edit' ? [opened('files', 'file', String(i.id), files(ctx).get(String(i.id))?.name ?? String(i.id))] : []),
   index: (ctx, agent) => [...files(ctx).list(agent.id), ...files(ctx).list(sectionFor(ctx, agent)?.id ?? '\0')].map((f) => ({ kind: 'file', id: f.id, title: dataTitle(f.name, 120), text: f.kind === 'image' ? '' : f.text, updatedAt: f.updatedAt, ...(f.source ? { untrusted: { source: f.source } } : {}) })),
   migrate: migrateFiles,
+  library: libraryItems,
+  turnEnd: (ctx, t, turn, { finalText }) => autoSaveTurn(ctx, t, turn, finalText),
   claimAttachments: claim,
   attachments: content,
   onAgentDelete: (ctx, id) => {
@@ -66,6 +69,7 @@ const plugin: PluginManifest = {
       return c.json(next)
     })
     uploadRoutes(app, ctx)
+    libraryRoutes(app, ctx)
     fileRoutes(app, ctx, '/api/files')
   },
 }

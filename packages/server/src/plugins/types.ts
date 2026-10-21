@@ -1,8 +1,8 @@
-import type { Agent, AttachmentRef, ManifestItem, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
+import type { Agent, AttachmentRef, ManifestItem, ConnectStep, Entry, LibraryItem, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
-import type { ToolDef } from '../tools/types.js'
+import type { Target, ToolDef, TurnState } from '../tools/types.js'
 
 /** One openable thing in the context index. */
 export interface IndexItem {
@@ -86,6 +86,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   index?(ctx: Ctx, agent: Agent): IndexItem[]
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
+  /** What this plugin holds that belongs in the Library. `text` (never sent to the client) is searched along with the title. */
+  library?(ctx: Ctx, q: { agentId?: string }): (LibraryItem & { text?: string })[]
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
   viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
@@ -108,6 +110,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   disconnect?(ctx: Ctx): Promise<void>
   /** Shown in Apps (e.g. the signed-in address). */
   account?(ctx: Ctx): { label: string } | undefined
+  /**
+   * After a (non-quiet) conversation turn ends, with the turn's closing text and start time: look at what the turn left behind
+   * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.
+   */
+  turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal }): Promise<void>
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => void
 }
