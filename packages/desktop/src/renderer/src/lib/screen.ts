@@ -21,6 +21,11 @@ export function stepControl(s: ControlState, e: ControlEvent): { state: ControlS
     default: return s.on ? { state: { ...s, on: false }, effect: 'post-off' } : { state: s }
   }
 }
+/** The banner above the screen saying who has it; hidden (empty text) unless the screen is live. */
+export function controlBar(s: ControlState, live: boolean, botName: string): { text: string; tone: 'control' | 'watch' | '' } {
+  if (!live) return { text: '', tone: '' }
+  return s.on ? { text: `You're in control. ${botName} is paused.`, tone: 'control' } : { text: `${botName} is in control. You're watching.`, tone: 'watch' }
+}
 export const viewOnly = (s: ControlState): boolean => !s.on
 
 // ---- connection ----

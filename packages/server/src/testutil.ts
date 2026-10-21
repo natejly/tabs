@@ -57,6 +57,7 @@ export class FakeBox implements Sandbox {
   list = async () => ''
   copyOut: NonNullable<Sandbox['copyOut']> = async () => Buffer.alloc(0)
   reset = async () => {}
+  stop = async () => {}
 }
 
 export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void } {
