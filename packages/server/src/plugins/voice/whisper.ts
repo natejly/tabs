@@ -1,0 +1,140 @@
+import { execFile as nodeExecFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { promisify } from 'node:util'
+import type { Ctx } from '../../ctx.js'
+import { kvGet, kvSet } from '../../db.js'
+import type { Provision, Transcriber } from '../../slots.js'
+import { VoiceError } from './errors.js'
+
+/** Mirrors protocol's `LocalWhisperStatus` (slice C adds it there). */
+export interface LocalWhisperStatus {
+  binary: string | null
+  brew: boolean
+  model: string
+  ready: boolean
+  models: { id: string; label: string; mb: number; ready: boolean }[]
+  installing?: boolean
+  download?: { model: string; received: number; total: number | null }
+  error?: string
+}
+type Exec = (file: string, args: string[], o?: { timeout?: number; maxBuffer?: number }) => Promise<{ stdout: string; stderr?: string }>
+export interface WhisperDeps { fetch?: typeof fetch; execFile?: Exec }
+
+export const MODELS = [
+  { id: 'tiny.en', label: 'Tiny (English)', mb: 75 }, { id: 'base.en', label: 'Base (English)', mb: 142 }, { id: 'small.en', label: 'Small (English)', mb: 466 },
+  { id: 'medium.en', label: 'Medium (English)', mb: 1500 }, { id: 'large-v3-turbo', label: 'Large v3 turbo (multilingual)', mb: 1600 },
+]
+const KV = 'voice.whisperModel'
+const DEFAULT_MODEL = 'base.en'
+const DIRS = ['/opt/homebrew/bin', '/usr/local/bin']
+const NOT_SET_UP = 'Local dictation is not set up. Install whisper.cpp in Settings > Voice.'
+const defaultExec = promisify(nodeExecFile) as unknown as Exec
+
+// ponytail: one install and one download at a time per process; a second request is refused, not queued
+let installing = false
+let download: { model: string; received: number; total: number | null } | undefined
+let lastError: string | undefined
+
+type Tool = 'whisper' | 'brew' | 'ffmpeg'
+let forced: Partial<Record<Tool, string | null>> | undefined
+/** Test hook: pin the tool lookups (null = not installed); undefined clears. */
+export const setTools = (t: typeof forced): void => { forced = t }
+
+const find = (names: string[]): string | null => {
+  const dirs = [...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...DIRS]
+  for (const d of dirs) for (const n of names) { const p = path.join(d, n); try { fs.accessSync(p, fs.constants.X_OK); return p } catch { /* next */ } }
+  return null
+}
+// Looked up per call: cheap, and an install shows up at once.
+const pick = (k: Tool, names: string[]): string | null => (forced && k in forced ? forced[k]! : find(names))
+export const findBinary = (): string | null => pick('whisper', ['whisper-cli', 'whisper-cpp'])
+export const findBrew = (): string | null => pick('brew', ['brew'])
+export const findFfmpeg = (): string | null => pick('ffmpeg', ['ffmpeg'])
+
+const modelDir = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'whisper')
+const modelFile = (ctx: Ctx, id: string) => path.join(modelDir(ctx), `ggml-${id}.bin`)
+export const chosenModel = (ctx: Ctx): string => { const m = kvGet(ctx.db, KV); return MODELS.some((x) => x.id === m) ? m! : DEFAULT_MODEL }
+export const setModel = (ctx: Ctx, id: string): void => kvSet(ctx.db, KV, id)
+
+export function localStatus(ctx: Ctx): LocalWhisperStatus {
+  const binary = findBinary(), model = chosenModel(ctx)
+  const models = MODELS.map((m) => ({ ...m, ready: fs.existsSync(modelFile(ctx, m.id)) }))
+  return {
+    binary, brew: !!findBrew(), model, ready: !!binary && models.find((m) => m.id === model)!.ready, models,
+    ...(installing ? { installing } : {}), ...(download ? { download: { ...download } } : {}), ...(lastError ? { error: lastError } : {}),
+  }
+}
+export const isInstalling = (): boolean => installing
+
+export async function installWhisper(deps: WhisperDeps = {}): Promise<void> {
+  const brew = findBrew()
+  if (installing || !brew) return
+  installing = true
+  lastError = undefined
+  try { await (deps.execFile ?? defaultExec)(brew, ['install', 'whisper-cpp'], { timeout: 15 * 60_000, maxBuffer: 1024 * 1024 }) } catch (e) {
+    const tail = String((e as { stderr?: unknown }).stderr ?? '').trim().split('\n').slice(-2).join(' ').slice(0, 200)
+    lastError = `Installing whisper.cpp with Homebrew failed.${tail ? ` ${tail}` : ''}`
+  } finally { installing = false }
+}
+
+export async function downloadModel(ctx: Ctx, id: string, deps: WhisperDeps = {}): Promise<void> {
+  if (download) return
+  const file = modelFile(ctx, id), part = `${file}.part`
+  download = { model: id, received: 0, total: null }
+  lastError = undefined
+  try {
+    fs.mkdirSync(modelDir(ctx), { recursive: true })
+    const res = await (deps.fetch ?? ((u, i) => globalThis.fetch(u, i)))(`https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${id}.bin`)
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+    download.total = Number(res.headers.get('content-length')) || null
+    const src = Readable.fromWeb(res.body as never)
+    src.on('data', (c: Buffer) => { download!.received += c.length })
+    await pipeline(src, fs.createWriteStream(part))
+    fs.renameSync(part, file)
+  } catch {
+    fs.rmSync(part, { force: true })
+    lastError = 'Downloading the model failed. Check the internet connection and try again.'
+  } finally { download = undefined }
+}
+
+const EXT: Record<string, string> = { 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/flac': 'flac', 'audio/webm': 'webm', 'audio/mp4': 'mp4' }
+
+export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcriber {
+  const exec = deps.execFile ?? defaultExec
+  const run = async (a: { bytes: Buffer; mime: string }, language: string | undefined, greedy: boolean) => {
+    const bin = findBinary(), id = chosenModel(ctx), model = modelFile(ctx, id)
+    if (!bin || !fs.existsSync(model)) throw new VoiceError(503, 'no_key', NOT_SET_UP)
+    const ext = EXT[a.mime.split(';')[0]!.trim().toLowerCase()] ?? 'wav'
+    const base = path.join(os.tmpdir(), `boathouse-${randomUUID()}`), made: string[] = []
+    try {
+      let input = `${base}.${ext}`
+      made.push(input)
+      fs.writeFileSync(input, a.bytes)
+      if (ext === 'webm' || ext === 'mp4') {
+        const ff = findFfmpeg()
+        if (!ff) throw new VoiceError(502, 'provider', 'Local dictation needs ffmpeg for this audio format. brew install ffmpeg')
+        const out = `${base}.wav`
+        made.push(out)
+        await exec(ff, ['-y', '-i', input, '-ar', '16000', '-ac', '1', '-f', 'wav', out], { timeout: 60_000, maxBuffer: 1024 * 1024 })
+        input = out
+      }
+      const lang = id.endsWith('.en') ? 'en' : (language ?? 'en') // the .en models refuse other languages
+      const { stdout } = await exec(bin, ['-m', model, '-f', input, '-nt', '-np', '-l', lang, '-t', '4', ...(greedy ? ['-bo', '1', '-bs', '1'] : [])], { timeout: 60_000, maxBuffer: 1024 * 1024 })
+      return { text: stdout.split('\n').join(' ').replace(/\s+/g, ' ').trim() }
+    } catch (e) {
+      throw e instanceof VoiceError ? e : new VoiceError(502, 'provider', 'Local dictation failed. Try again.')
+    } finally { for (const f of made) fs.rmSync(f, { force: true }) }
+  }
+  return { partial: (a, o = {}) => run(a, o.language, true), transcribe: (a, o = {}) => run(a, o.language, false) }
+}
+
+export const localProvision = (deps: WhisperDeps): Provision<'transcriber'> => ({
+  slot: 'transcriber', id: 'local', label: 'Local (whisper.cpp)', description: 'Runs on this computer. No key, works offline.',
+  impl: (ctx) => whisperTranscriber(ctx, deps),
+  status: (ctx) => (!findBinary() ? { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > Voice' } : !localStatus(ctx).ready ? { state: 'needs_connection', hint: 'Download the model in Settings > Voice' } : { state: 'ready' }),
+})

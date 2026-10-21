@@ -69,6 +69,8 @@ export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): P
   return { ...base, connected: !c.error, source: k.source, last4: k.last4, ...(c.error ? { error: c.error } : {}), models: c.models ?? [] }
 }
 export const allProviders = (ctx: Ctx, f?: typeof fetch): Promise<ProviderInfo[]> => Promise.all(PROVIDER_IDS.map((p) => providerInfo(ctx, p, f)))
+/** Model ids last listed for a provider, or undefined when nothing is cached. */
+export const cachedModels = (ctx: Ctx, p: ProviderId): string[] | undefined => cache.get(cacheKey(ctx, p))?.models?.map((m) => m.id)
 export const forgetModels = (ctx: Ctx, p: ProviderId): boolean => cache.delete(cacheKey(ctx, p))
 
 /** PUT: check the key against the provider first; only a working key is stored. */

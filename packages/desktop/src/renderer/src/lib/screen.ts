@@ -34,10 +34,11 @@ export type Conn = 'idle' | 'connecting' | 'live' | 'retrying' | 'failed'
 export const retryDelay = (attempt: number): number | null => (attempt >= MAX_RETRIES ? null : Math.min(8000, 1000 * 2 ** attempt))
 
 /** `ws(s)://host/api/agents/:id/display/ws`. The token is never in the URL: it travels as the `bearer.<token>` subprotocol. */
-export function displayWsUrl(serverUrl: string, agentId: string): string {
+export function wsUrl(serverUrl: string, path: string): string {
   const u = new URL(serverUrl)
-  return `${u.protocol === 'https:' ? 'wss:' : 'ws:'}//${u.host}/api/agents/${encodeURIComponent(agentId)}/display/ws`
+  return `${u.protocol === 'https:' ? 'wss:' : 'ws:'}//${u.host}${path}`
 }
+export const displayWsUrl = (serverUrl: string, agentId: string): string => wsUrl(serverUrl, `/api/agents/${encodeURIComponent(agentId)}/display/ws`)
 export const bearerProtocol = (token: string): string => `bearer.${token}`
 
 // ---- what to show ----

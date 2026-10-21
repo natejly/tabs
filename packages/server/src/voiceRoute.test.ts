@@ -19,7 +19,13 @@ test('same never routes; fast always does when the provider has a small model', 
   assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'tell me about the history of the roman empire and how it fell over many centuries please', botModel: S }), { model: H, fast: true })
   assert.deepEqual(routeVoiceModel({ mode: 'fast', text: "what's on my calendar", botModel: S }), { model: S, fast: false }) // tools: never the small model
 })
-test('never crosses providers; unknown providers and already-small models stay put', () => {
+test('never crosses providers; already-small models stay put', () => {
   assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: 'openai:gpt-5' }), { model: 'openai:gpt-5-mini', fast: true })
-  for (const m of ['fireworks:some-model', H, 'openai:gpt-5-mini']) assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: m }), { model: m, fast: false })
+  for (const m of [H, 'openai:gpt-5-mini', 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct']) assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: m }), { model: m, fast: false })
+})
+test('fireworks routes to its small model; a listed set without it stays put', () => {
+  const F = 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct', big = 'fireworks:accounts/fireworks/models/kimi-k2'
+  assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: big }), { model: F, fast: true })
+  assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: big, known: [big] }), { model: big, fast: false })
+  assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: big, known: [big, F] }), { model: F, fast: true })
 })

@@ -36,6 +36,7 @@ export function validateVoicePatch(p: unknown): { patch: Partial<VoiceSettings> 
         out.vadSilenceMs = val
         break
       case 'voiceModel': if (!(VOICE_MODEL_MODES as unknown[]).includes(val)) return { error: 'Invalid voice model' }; out.voiceModel = val as VoiceSettings['voiceModel']; break
+      case 'talkMode': if (val !== 'standard' && val !== 'realtime') return { error: 'Invalid talk mode' }; out.talkMode = val; break
       default: return { error: `Unknown setting ${k}` }
     }
   }
