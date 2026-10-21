@@ -114,7 +114,7 @@ test('done survives a restart on the same data dir', async () => {
   a.ctx.db.close()
   const { createCtx } = await import('./ctx.js')
   const { loadConfig } = await import('./config.js')
-  const ctx2 = createCtx({ claude: new FakeClaude([]), box: undefined as never, cfg: loadConfig({}, a.root) })
+  const ctx2 = createCtx({ claude: new FakeClaude([]), cfg: loadConfig({}, a.root) })
   assert.equal((await (await createApp(ctx2, 'tok').request('/api/onboarding', { headers: { authorization: 'Bearer tok' } })).json() as { done: boolean }).done, true)
   ctx2.plugins.stop(); ctx2.scheduler.stop(); ctx2.db.close()
   const fs = await import('node:fs'); fs.rmSync(a.root, { recursive: true, force: true })

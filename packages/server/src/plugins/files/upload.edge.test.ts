@@ -167,7 +167,7 @@ test('legacy data dir: old rows (no size, blobId or mediaType) list, read, save,
   fs.writeFileSync(stray, 'orphan')
   first.plugins.stop(); first.scheduler.stop(); first.db.close()
 
-  const ctx = createCtx({ claude, box: new FakeBox(), cfg: loadConfig({}, root) })
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root) })
   try {
     ctx.loop.batchMs = 0
     ctx.plugins.start()

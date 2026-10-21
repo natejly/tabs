@@ -8,7 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
-import { boxTools } from '../../tools/box.js'
+import { boxTools } from '../computer/tools.js'
 import { webFetchTool } from '../web/tools.js'
 import { deps, vaultFetch } from './http.js'
 import vault from './index.js'
@@ -252,7 +252,7 @@ test('loop: an error carrying the value is scrubbed; a tool without opt-in keeps
   const s = setup([[toolUse('t1', 'box_shell', { command: 'x {{vault:gh}}' }), toolUse('t2', 'memory_note', { text: 'k {{vault:gh}}' })], [text('ok')]])
   try {
     s.add({ useWithoutAsking: true })
-    s.ctx.box.exec = async (_a: string, c: string) => { throw new Error(`failed: ${c}`) }
+    s.ctx.slots.get('sandbox').exec = async (_a: string, c: string) => { throw new Error(`failed: ${c}`) }
     await s.ctx.loop.sendPrompt({ agentId: s.agent.id, messageId: 'm1', text: 'go' })
     await s.ctx.loop.idle(s.agent.id)
     const all = dump(s.ctx, s.root) + JSON.stringify(s.fake.calls)
@@ -668,7 +668,7 @@ test('loop: a rotated secret and a host shell tool without opt-in; subagent allo
   try {
     s.add({ useWithoutAsking: true })
     // Rotated mid-call: the tool prints the OLD value after the owner replaced it.
-    s.ctx.box.exec = async (_a: string, c: string) => {
+    s.ctx.slots.get('sandbox').exec = async (_a: string, c: string) => {
       const row = byName(s.ctx, 'gh')!
       upsert(s.ctx, { value: 'rotated-value-0123456789' }, row)
       return { stdout: c, stderr: '', code: 0 } as never

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { SlotId } from '@grokbot/protocol'
-import type { Box } from './box.js'
+import type { Sandbox } from './slots.js'
 import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, TurnRequest } from './claude.js'
 import { loadConfig } from './config.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -39,9 +39,10 @@ export const toolUse = (id: string, name: string, input: Record<string, unknown>
   ({ type: 'tool_use', id, name, input }) as unknown as Block
 
 /** Box that records commands and answers without Docker. */
-export class FakeBox implements Box {
+export class FakeBox implements Sandbox {
   commands: string[] = []
   state = async () => 'running' as const
+  label = () => 'fake-box'
   async exec(_a: string, command: string) {
     this.commands.push(command)
     return { output: `ran: ${command}\n`, exitCode: 0 }
@@ -52,9 +53,14 @@ export class FakeBox implements Box {
   reset = async () => {}
 }
 
-export function makeCtx(claude: ClaudeClient, box: Box = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void } {
+export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grokbot-test-'))
-  const ctx = createCtx({ claude, box, cfg: loadConfig({}, root), plugins, slotDefaults })
+  const fakebox: PluginManifest = {
+    id: 'fakebox', name: 'Fake box', icon: 'terminal', version: '1.0.0', description: 'Test sandbox', tools: [], hot: [], outbound: [],
+    hidden: true, suggestable: false, defaultEnabled: false,
+    provides: [{ slot: 'sandbox', id: 'fake', label: 'Fake', impl: box }],
+  }
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? [])], slotDefaults: { sandbox: 'fake', ...slotDefaults } })
   ctx.agents.ensureMain()
   ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
   return { ctx, root, cleanup: () => (ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }

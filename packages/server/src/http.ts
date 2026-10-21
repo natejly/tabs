@@ -6,8 +6,7 @@ import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { MODES, SLOT_IDS, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
-import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
-import { boxName } from './box.js'
+import type { CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
@@ -123,7 +122,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
       try { await p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
     }
     ctx.agents.remove(id)
-    if (a.kind === 'bot') void ctx.box.reset(id).catch(() => {})
     return c.json({ ok: true })
   })
   app.post('/api/agents/:id/fresh', (c) => c.json(ctx.agents.fresh(c.req.param('id'))))
@@ -143,17 +141,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
     return c.json(await contextReport(ctx, a, contextOverride.parse(await c.req.json())))
-  })
-  app.get('/api/agents/:id/box', async (c) => {
-    const id = c.req.param('id')
-    const state = ctx.agents.get(id)?.kind === 'bot' ? await ctx.box.state(id) : 'absent'
-    return c.json({ state, containerName: boxName(id) } satisfies BoxResponse)
-  })
-  app.post('/api/agents/:id/box/reset', async (c) => {
-    const id = c.req.param('id')
-    if (ctx.agents.get(id)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-    await ctx.box.reset(id)
-    return c.json({ state: await ctx.box.state(id), containerName: boxName(id) } satisfies BoxResponse)
   })
 
   // ---- runs ----
