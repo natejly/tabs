@@ -106,8 +106,12 @@ export class SettingsStore {
 
   /** The Bot's override, else the global model ('' = use default). */
   modelFor(agent: Agent): string {
-    return agent.model ? normModel(agent.model) : this.get().model
+    return this.turnModels.get(agent.id) ?? (agent.model ? normModel(agent.model) : this.get().model)
   }
+
+  /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */
+  private turnModels = new Map<string, string>()
+  setTurnModel(agentId: string, model: string | null): void { if (model) this.turnModels.set(agentId, model); else this.turnModels.delete(agentId) }
 
   /** What a turn uses: the global settings with the Bot's overrides on top. */
   contextFor(agent?: Agent): ResolvedContext {

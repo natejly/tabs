@@ -187,3 +187,27 @@ test('loop: thinking text reaches the transcript; redacted/empty keeps a bare en
     cleanup()
   }
 })
+
+test('loop: a spoken chit-chat turn runs on the fast model for that turn only; same never; an error clears it', async () => {
+  const claude = new FakeClaude([[text('Hi!')], [text('Sure.')], [text('Fine.')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const sp = async (id: string, msg: string, model: 'auto' | 'same' | 'fast') => { await ctx.loop.sendPrompt({ agentId: main.id, messageId: id, text: msg, voice: { model } }); await ctx.loop.idle(main.id) }
+    await sp('v1', 'hey how are you', 'auto')
+    assert.equal(claude.calls[0].model, 'anthropic:claude-haiku-5-5')
+    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-sonnet-5-5') // override gone
+    await sp('v2', 'hey how are you', 'same')
+    assert.equal(claude.calls[1].model, 'anthropic:claude-sonnet-5-5')
+    await send(ctx, main.id, 'v3', 'hey how are you') // a typed turn is never routed
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls[2].model, 'anthropic:claude-sonnet-5-5')
+    assert.equal(ctx.agents.get(main.id)!.currentSessionId, main.currentSessionId) // same provider: the session continued
+    await sp('v4', "what's on my calendar", 'auto') // tools: stays on the Bot's model; the script is exhausted, so this turn errors
+    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-sonnet-5-5')
+    await sp('v5', 'thanks a lot', 'fast') // errors too (script empty): the override must still clear
+    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-sonnet-5-5')
+  } finally {
+    cleanup()
+  }
+})
