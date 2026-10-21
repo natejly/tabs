@@ -117,7 +117,8 @@ export const fileTools: ToolDef[] = [
     summary: (i) => `Create file "${i.name}"`,
     async run(i, c) {
       const f = createFile(c.ctx, c.t.agent.id, str(i.name, 'name'), str(i.text, 'text'), 'agent', [...c.turn.sources][0])
-      card(c, f)
+      const e = card(c, f)
+      c.ctx.inbox.publish({ id: `file:${f.id}`, pluginId: 'files', agentId: c.t.agent.id, kind: 'file', title: f.name, summary: 'New file', actionable: false, href: `chat/${c.t.tAgentId}?entry=${e.entryId}` })
       return `Created file ${f.id} (version 1)`
     },
   },

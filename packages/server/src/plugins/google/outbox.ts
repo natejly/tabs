@@ -27,6 +27,7 @@ export const outbox = (ctx: Ctx) => ctx.store<Held>('google_outbox')
 
 const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string): void => {
   outbox(ctx).put({ ...h, status })
+  if (status !== 'held') ctx.inbox.retract(`held:${h.id}`)
   ctx.tx.update(h.entryId, { status: status === 'sending' ? 'held' : status, ...(error ? { error: error.slice(0, 300) } : {}) } as never)
 }
 
@@ -36,6 +37,8 @@ export function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, m: { to: string[]; subje
   const dueAt = Date.now() + HOLD_MS
   const entry = c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'outbox', id, pluginId: 'google', summary: `Email to ${m.to.join(', ')}: ${m.subject}`.slice(0, 200), dueAt, status: 'held' }, c.t.author)
   outbox(c.ctx).put({ id, agentId: c.t.agent.id, tAgentId: c.t.tAgentId, entryId: entry.entryId, ...m, dueAt, status: 'held' })
+  const summary = `Email to ${m.to.join(', ')}: ${m.subject}`.slice(0, 200)
+  c.ctx.inbox.publish({ id: `held:${id}`, pluginId: 'google', agentId: c.t.agent.id, kind: 'held', title: 'Email about to send', summary, actionable: true, href: `chat/${c.t.tAgentId}?entry=${entry.entryId}`, actions: [{ id: 'cancel', label: 'Cancel send', style: 'danger' }] })
   c.ctx.audit.log('google_send_queued', c.t.agent.id, { id, to: m.to, subject: m.subject })
   return 'Queued; sends in 90 s unless cancelled'
 }
@@ -76,15 +79,17 @@ export function startOutbox(ctx: Ctx): () => void {
   return () => clearInterval(t)
 }
 
+/** Owner cancels a held send (the cancel route and the inbox button). */
+export function cancelHeld(ctx: Ctx, id: string): void {
+  const h = outbox(ctx).get(id)
+  if (!h) throw new HttpError(404, 'No such outgoing message')
+  if (h.status !== 'held') throw new HttpError(409, h.status === 'sent' || h.status === 'sending' ? 'Too late: it was already sent' : `Already ${h.status}`)
+  setStatus(ctx, h, 'cancelled')
+  ctx.audit.log('google_send_cancelled', h.agentId, { id: h.id, why: 'owner' })
+}
+
 export function outboxRoutes(app: Hono, ctx: Ctx): void {
-  app.post('/api/apps/google/outbox/:id/cancel', (c) => {
-    const h = outbox(ctx).get(c.req.param('id'))
-    if (!h) throw new HttpError(404, 'No such outgoing message')
-    if (h.status !== 'held') throw new HttpError(409, h.status === 'sent' || h.status === 'sending' ? 'Too late: it was already sent' : `Already ${h.status}`)
-    setStatus(ctx, h, 'cancelled')
-    ctx.audit.log('google_send_cancelled', h.agentId, { id: h.id, why: 'owner' })
-    return c.json({ ok: true })
-  })
+  app.post('/api/apps/google/outbox/:id/cancel', (c) => (cancelHeld(ctx, c.req.param('id')), c.json({ ok: true })))
 }
 
 /** Disconnect: held sends are cancelled and the queue is emptied. */
