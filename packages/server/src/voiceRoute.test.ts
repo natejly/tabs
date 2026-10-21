@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { routeVoiceModel } from './voiceRoute.js'
+
+const S = 'anthropic:claude-sonnet-5-5', H = 'anthropic:claude-haiku-5-5'
+const auto = (text: string, botModel = S) => routeVoiceModel({ mode: 'auto', text, botModel })
+
+test('auto: short chit-chat goes fast', () => {
+  for (const t of ['hey how are you', 'thanks, that was great', 'tell me a joke', "I'm feeling kind of tired", 'good morning', 'yeah sounds good', 'why is the sky blue'])
+    assert.deepEqual(auto(t), { model: H, fast: true }, t)
+})
+test('auto: anything that smells of tools, data, links, length stays on the Bot model', () => {
+  for (const t of ["what's on my calendar", 'check my email', 'remind me to call mom', 'what is the weather', 'any news today', 'send a message to Sam', 'open the file', 'look up the price of gold',
+    'see https://example.com', 'read ~/notes', 'call 555 123 4567', '', 'tell me about the history of the roman empire and how it fell over many centuries please', 'x'.repeat(130)])
+    assert.deepEqual(auto(t), { model: S, fast: false }, t)
+})
+test('same never routes; fast always does when the provider has a small model', () => {
+  assert.deepEqual(routeVoiceModel({ mode: 'same', text: 'hi', botModel: S }), { model: S, fast: false })
+  assert.deepEqual(routeVoiceModel({ mode: 'fast', text: "what's on my calendar", botModel: S }), { model: H, fast: true })
+})
+test('never crosses providers; unknown providers and already-small models stay put', () => {
+  assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: 'openai:gpt-5' }), { model: 'openai:gpt-5-mini', fast: true })
+  for (const m of ['fireworks:some-model', H, 'openai:gpt-5-mini']) assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: m }), { model: m, fast: false })
+})

@@ -9,6 +9,7 @@ import { wrapRoutinePayload } from './payload.js'
 import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
+import { routeVoiceModel } from './voiceRoute.js'
 import { describeModel, providerOf, splitModel } from './providers/models.js'
 import { MAX_ATTACHMENTS } from './uploads/limits.js'
 import { pruneImages } from './transcript.js'
@@ -56,6 +57,8 @@ interface Queued {
   wrapAs?: string
   /** Sent into the running turn (owner Enter): the turn takes it at its next boundary; if it ends first it runs as a normal queued message. */
   steer?: boolean
+  /** A spoken turn routed to the fast model: it runs on this model, and only this turn. */
+  turnModel?: string
   viewing?: ViewingRef
   /** Another Bot sent this (message_bot). */
   from?: BotFrom
@@ -239,8 +242,10 @@ export class Loop {
     // Steering: an owner message into a running owner turn is delivered at its next boundary (Alt+Enter / `queue` waits instead). Other initiators queue.
     const live = this.runs.get(agent.id)
     const steer = initiator === 'user' && !req.queue && agent.kind === 'bot' && live?.current === 'user' && !live.abort.signal.aborted
+    const fast = initiator === 'user' && req.voice && agent.kind === 'bot' && !live && !steer ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel: ctx.settings.modelFor(agent) }) : undefined
     const q: Queued = {
       ...(steer ? { steer: true } : {}),
+      ...(fast?.fast ? { turnModel: fast.model } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
       ...(req.from ? { from: req.from } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}),
@@ -487,6 +492,7 @@ export class Loop {
         run.turnAt = Date.now()
         agent = this.sameProvider(agent)
         try {
+          if (m.turnModel) ctx.settings.setTurnModel(agentId, m.turnModel)
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, run.abort.signal, m.why ?? 'Heartbeat check')
           else {
             const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
@@ -495,9 +501,11 @@ export class Loop {
           }
         } finally {
           run.current = undefined
+          ctx.settings.setTurnModel(agentId, null)
         }
       }
     } finally {
+      ctx.settings.setTurnModel(agentId, null)
       if (this.runs.get(agentId) === run) this.runs.delete(agentId)
       this.ctx.approvals.clearSteers(agentId)
       this.save(agentId, run)
