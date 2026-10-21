@@ -19,7 +19,10 @@ const patchSchema = z
     model: z.string().min(1).max(200),
     reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
-    timezone: z.string().min(1),
+    timezone: z.string().min(1).refine(
+      (v) => { try { new Intl.DateTimeFormat('en-US', { timeZone: v }); return true } catch { return false } },
+      (v) => ({ message: `Unknown time zone "${v}"` }),
+    ),
     theme: z.enum(['dark', 'light', 'system']),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })

@@ -103,3 +103,15 @@ test('context-editing and compaction settings reach each model call; Bot overrid
   assert.equal(CLEAR_TOOL_USES.keep.value, 6) // default stays when no thresholds are sent
   cleanup()
 })
+
+// Regression: ISSUE-001 — settings accepted an invalid timezone, which then broke cron routine creation
+// Found by /qa on 2026-10-21
+test('settings reject an unknown IANA timezone and leave settings unchanged', () => {
+  const { ctx, cleanup } = mk()
+  const before = ctx.settings.get().timezone
+  assert.throws(() => ctx.settings.put({ timezone: 'Mars/Base' }), (e: any) => e.status === 400 && /timezone: Unknown time zone "Mars\/Base"/.test(e.message))
+  assert.equal(ctx.settings.get().timezone, before)
+  assert.equal(ctx.settings.put({ timezone: 'America/New_York' }).timezone, 'America/New_York')
+  assert.equal(ctx.settings.put({ timezone: 'UTC' }).timezone, 'UTC')
+  cleanup()
+})
