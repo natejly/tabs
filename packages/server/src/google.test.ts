@@ -1,0 +1,507 @@
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, beforeEach, test } from 'node:test'
+import type { AppRow, Entry } from '@grokbot/protocol'
+import { createApp } from './http.js'
+import { net } from './plugins/google/client.js'
+import { HOLD_MS, outbox, STALE_MS, sweep } from './plugins/google/outbox.js'
+import { FakeClaude, makeCtx } from './testutil.js'
+import type { ToolCtx } from './tools/types.js'
+
+type Req = { url: URL; method: string; headers: Record<string, string>; body: any; raw: string }
+let calls: Req[] = []
+let handler: (r: Req) => { status?: number; json?: unknown; text?: string } | undefined = () => undefined
+const realFetch = net.fetch
+const TOKEN = 'access-token-xyz'
+const REFRESH = 'refresh-token-abc'
+
+/** A fake Google: OAuth endpoints are built in; `handler` answers API calls. */
+beforeEach(() => {
+  calls = []
+  handler = () => undefined
+  process.env.GOOGLE_CLIENT_ID = 'cid'
+  process.env.GOOGLE_CLIENT_SECRET = 'csecret'
+  net.fetch = async (input, init) => {
+    const url = new URL(String(input))
+    const raw = typeof init?.body === 'string' ? init.body : ''
+    const ct = (init?.headers as Record<string, string> | undefined)?.['content-type'] ?? ''
+    const body = ct.includes('json') ? JSON.parse(raw) : ct.includes('x-www-form') ? Object.fromEntries(new URLSearchParams(raw)) : undefined
+    const req: Req = { url, method: init?.method ?? 'GET', headers: (init?.headers ?? {}) as Record<string, string>, body, raw }
+    calls.push(req)
+    let r = handler(req)
+    if (!r && url.href.startsWith('https://oauth2.googleapis.com/token')) {
+      r = body.grant_type === 'refresh_token' ? { json: { access_token: TOKEN, expires_in: 3600 } } : { json: { access_token: TOKEN, expires_in: 3600, refresh_token: REFRESH } }
+    }
+    if (!r && url.host === 'openidconnect.googleapis.com') r = { json: { email: 'me@example.com' } }
+    if (!r && url.href.startsWith('https://oauth2.googleapis.com/revoke')) r = { json: {} }
+    r ??= { status: 404, json: { error: { message: `unhandled ${req.method} ${url.href}` } } }
+    const status = r.status ?? 200
+    return new Response(status === 204 ? null : (r.text ?? JSON.stringify(r.json ?? {})), { status, headers: { 'content-type': r.text !== undefined ? 'text/plain' : 'application/json' } })
+  }
+})
+afterEach(() => { net.fetch = realFetch })
+
+const H = { authorization: 'Bearer tok' }
+const mk = () => {
+  const m = makeCtx(new FakeClaude([]))
+  const app = createApp(m.ctx, 'tok')
+  const main = m.ctx.agents.ensureMain()
+  const toolCtx = (): ToolCtx => ({
+    ctx: m.ctx, t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId },
+    signal: new AbortController().signal, toolUseId: 't', authorizedBy: 'standing', tail() {}, source: 'user', isChild: false,
+    turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' },
+  })
+  const post = (p: string, body?: unknown) => app.request(p, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
+  const run = (name: string, input: Record<string, unknown>) => m.ctx.plugins.get('google')!.tools.find((t) => t.name === name)!.run(input, toolCtx())
+  const rows = async () => (await (await app.request('/api/apps', { headers: H })).json()) as AppRow[]
+  return { ...m, app, main, post, run, rows, toolCtx }
+}
+/** Sign in through the real connect flow against the fake. */
+async function signIn(s: ReturnType<typeof mk>) {
+  const start = (await (await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/callback' })).json()) as { url: string }
+  const state = new URL(start.url).searchParams.get('state')!
+  const fin = await s.post('/api/apps/google/connect', { step: 'finish', code: 'the-code', state })
+  assert.equal(fin.status, 200)
+  return { start, state }
+}
+
+test('without client credentials the app asks for them instead of connecting', async () => {
+  delete process.env.GOOGLE_CLIENT_ID
+  const s = mk()
+  const row = (await s.rows()).find((r) => r.id === 'google')!
+  assert.equal(row.state, 'needs_connection')
+  assert.match(row.hint!, /Add Google client credentials to the server's \.env/)
+  const r = await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:1/callback' })
+  assert.equal(r.status, 400)
+  s.cleanup()
+})
+
+test('connect start: PKCE S256, offline consent, all scopes, loopback redirect only', async () => {
+  const s = mk()
+  const r = (await (await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/callback' })).json()) as { url: string }
+  const u = new URL(r.url)
+  assert.equal(u.origin + u.pathname, 'https://accounts.google.com/o/oauth2/v2/auth')
+  const q = u.searchParams
+  assert.deepEqual([q.get('client_id'), q.get('access_type'), q.get('prompt'), q.get('code_challenge_method'), q.get('response_type')], ['cid', 'offline', 'consent', 'S256', 'code'])
+  assert.equal(q.get('redirect_uri'), 'http://127.0.0.1:5555/callback')
+  for (const sc of ['openid', 'userinfo.email', 'gmail.modify', 'auth/calendar', 'auth/tasks', 'drive.readonly', 'drive.file', 'auth/documents', 'auth/spreadsheets']) assert.ok(q.get('scope')!.includes(sc), sc)
+  assert.ok(q.get('state')!.length >= 16)
+  assert.equal((await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'https://evil.example/callback' })).status, 400)
+  assert.equal((await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/other' })).status, 400)
+  s.cleanup()
+})
+
+test('connect finish: exchanges the code with the verifier, reads the email, stores the refresh token encrypted', async () => {
+  const s = mk()
+  const { start, state } = await signIn(s)
+  const ex = calls.find((c) => c.url.pathname === '/token')!
+  assert.deepEqual([ex.body.grant_type, ex.body.code, ex.body.redirect_uri, ex.body.client_secret], ['authorization_code', 'the-code', 'http://127.0.0.1:5555/callback', 'csecret'])
+  const challenge = new URL(start.url).searchParams.get('code_challenge')
+  assert.equal(crypto.createHash('sha256').update(ex.body.code_verifier).digest('base64url'), challenge)
+  const info = calls.find((c) => c.url.host === 'openidconnect.googleapis.com')!
+  assert.equal(info.headers.authorization, `Bearer ${TOKEN}`)
+  // stored encrypted; account shown; ready
+  const stored = JSON.stringify(s.ctx.db.prepare('SELECT data FROM google_account').all())
+  assert.ok(!stored.includes(REFRESH) && stored.includes('me@example.com') && stored.includes('v1:'))
+  assert.equal(fs.statSync(path.join(s.root, 'secrets.key')).mode & 0o777, 0o600)
+  const row = (await s.rows()).find((r) => r.id === 'google')!
+  assert.equal(row.state, 'ready')
+  assert.deepEqual(row.account, { label: 'me@example.com' })
+  // the state is single-use
+  assert.equal((await s.post('/api/apps/google/connect', { step: 'finish', code: 'again', state })).status, 400)
+  assert.equal((await s.post('/api/apps/google/connect', { step: 'finish', code: 'x', state: 'nope' })).status, 400)
+  s.cleanup()
+})
+
+test('a sign-in state older than 10 minutes is refused', async () => {
+  const s = mk()
+  const real = Date.now
+  const start = (await (await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/callback' })).json()) as { url: string }
+  Date.now = () => real() + 11 * 60_000
+  try {
+    assert.equal((await s.post('/api/apps/google/connect', { step: 'finish', code: 'c', state: new URL(start.url).searchParams.get('state') })).status, 400)
+  } finally { Date.now = real }
+  s.cleanup()
+})
+
+test('access token is cached and refreshed 60 s before it expires', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => (r.url.host === 'www.googleapis.com' ? { json: { items: [] } } : undefined)
+  const refreshes = () => calls.filter((c) => c.body?.grant_type === 'refresh_token').length
+  await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' })
+  assert.equal(refreshes(), 0) // the token from sign-in is reused
+  const real = Date.now
+  Date.now = () => real() + 3600_000 - 30_000 // inside the 60 s margin
+  try { await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' }) } finally { Date.now = real }
+  assert.equal(refreshes(), 1)
+  const rf = calls.find((c) => c.body?.grant_type === 'refresh_token')!
+  assert.equal(rf.body.refresh_token, REFRESH)
+  s.cleanup()
+})
+
+test('invalid_grant sets needs_connection, adds a transcript notice and the tool says to sign in again', async () => {
+  const s = mk()
+  await signIn(s)
+  const real = Date.now
+  handler = (r) => (r.body?.grant_type === 'refresh_token' ? { status: 400, json: { error: 'invalid_grant' } } : undefined)
+  Date.now = () => real() + 4000_000
+  try { await assert.rejects(s.run('tasks_list', {}), /sign in again/i) } finally { Date.now = real }
+  const row = (await s.rows()).find((r) => r.id === 'google')!
+  assert.equal(row.state, 'needs_connection')
+  assert.equal(row.account?.label, 'me@example.com') // the card offers "Sign in again"
+  assert.ok(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'notice' && /sign in again/i.test(e.body.text)))
+  s.cleanup()
+})
+
+test('disconnect revokes at Google, deletes the tokens and purges google-sourced data', async () => {
+  const s = mk()
+  await signIn(s)
+  s.ctx.agents.update(s.main.id, { plugins: ['core', 'google'] })
+  const docs = s.ctx.store<{ id: string }>('canvases')
+  void docs
+  assert.equal((await s.post('/api/apps/google/disconnect')).status, 200)
+  const rv = calls.find((c) => c.url.pathname === '/revoke')!
+  assert.equal(rv.body.token, REFRESH)
+  assert.equal((s.ctx.db.prepare('SELECT COUNT(*) AS n FROM google_account').get() as { n: number }).n, 0)
+  assert.equal((await s.rows()).find((r) => r.id === 'google')!.state, 'needs_connection')
+  assert.ok(s.ctx.db.prepare("SELECT 1 FROM audit WHERE kind='plugin_purged'").get())
+  s.cleanup()
+})
+
+test('tokens never reach tool results, the transcript or the audit log', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => (r.url.pathname.endsWith('/messages') ? { json: { messages: [] } } : undefined)
+  const out = await s.run('gmail_search', { query: 'x' })
+  const all = out + JSON.stringify(s.ctx.db.prepare('SELECT data FROM audit').all()) + JSON.stringify(s.ctx.db.prepare('SELECT data FROM entries').all())
+  assert.ok(!all.includes(TOKEN) && !all.includes(REFRESH))
+  s.cleanup()
+})
+
+test('manifest: outbound, untrusted, hot, writes and default policies', async () => {
+  const s = mk()
+  const g = s.ctx.plugins.get('google')!
+  assert.deepEqual(g.outbound.sort(), ['calendar_create', 'gmail_send'])
+  assert.deepEqual(g.hot.sort(), ['calendar_events', 'gmail_search', 'tasks_list'])
+  for (const t of ['gmail_read', 'drive_read', 'docs_read', 'sheets_read']) assert.ok(g.untrusted!.includes(t), t)
+  for (const t of ['docs_append', 'sheets_write', 'tasks_create', 'tasks_update', 'tasks_complete', 'calendar_update', 'calendar_delete', 'gmail_modify', 'gmail_draft'])
+    assert.equal(g.tools.find((x) => x.name === t)!.write, true, t)
+  assert.deepEqual(g.tools.map((t) => t.name).sort(), [
+    'calendar_create', 'calendar_delete', 'calendar_events', 'calendar_freebusy', 'calendar_update', 'docs_append', 'docs_create', 'docs_read', 'drive_read', 'drive_search',
+    'gmail_draft', 'gmail_modify', 'gmail_read', 'gmail_search', 'gmail_send', 'sheets_create', 'sheets_read', 'sheets_write', 'tasks_complete', 'tasks_create', 'tasks_list', 'tasks_update',
+  ])
+  const pol = (await s.rows()).find((r) => r.id === 'google')!.tools
+  assert.equal(pol.find((t) => t.name === 'gmail_send')!.policy, 'ask')
+  assert.equal(pol.find((t) => t.name === 'calendar_create')!.policy, 'ask')
+  assert.equal(pol.find((t) => t.name === 'gmail_search')!.policy, 'allow')
+  assert.match(g.guide!, /time zone/i)
+  assert.match(g.guide!, /never send email or invite/i)
+  s.cleanup()
+})
+
+const b64 = (s: string) => Buffer.from(s).toString('base64url')
+
+test('gmail_search trims fields and caps the list; gmail_read returns the plain text body capped at 20 KB', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => {
+    if (r.url.pathname.endsWith('/messages')) return { json: { messages: [{ id: 'm1' }, { id: 'm2' }] } }
+    if (r.url.pathname.endsWith('/messages/m1') && r.url.searchParams.get('format') === 'metadata')
+      return { json: { id: 'm1', threadId: 't1', snippet: 'hi there', labelIds: ['INBOX'], payload: { headers: [{ name: 'From', value: 'a@x.com' }, { name: 'Subject', value: 'Hello' }, { name: 'Date', value: 'Mon' }, { name: 'X-Junk', value: 'zzz' }] } } }
+    if (r.url.pathname.endsWith('/messages/m2') && r.url.searchParams.get('format') === 'metadata') return { json: { id: 'm2', threadId: 't2', snippet: 's2', payload: { headers: [] } } }
+    if (r.url.pathname.endsWith('/messages/big')) return { json: { id: 'big', payload: { mimeType: 'multipart/alternative', headers: [{ name: 'Subject', value: 'Big' }], parts: [{ mimeType: 'text/html', body: { data: b64('<b>html</b>') } }, { mimeType: 'text/plain', body: { data: b64('x'.repeat(30_000)) } }] } } }
+    if (r.url.pathname.endsWith('/messages/h')) return { json: { id: 'h', payload: { mimeType: 'text/html', headers: [], body: { data: b64('<p>Hello <b>world</b></p><script>bad()</script>') } } } }
+    return undefined
+  }
+  const rows = JSON.parse(await s.run('gmail_search', { query: 'is:unread', max: 500 })) as Record<string, unknown>[]
+  assert.deepEqual(rows[0], { id: 'm1', threadId: 't1', from: 'a@x.com', subject: 'Hello', date: 'Mon', snippet: 'hi there' })
+  assert.equal(calls.find((c) => c.url.pathname.endsWith('/messages'))!.url.searchParams.get('maxResults'), '50')
+  const big = JSON.parse(await s.run('gmail_read', { id: 'big' })) as { body: string; subject: string }
+  assert.equal(big.subject, 'Big')
+  assert.ok(big.body.startsWith('xxxx') && big.body.length < 20_100 && big.body.includes('[truncated'))
+  assert.equal((JSON.parse(await s.run('gmail_read', { id: 'h' })) as { body: string }).body, 'Hello world')
+  s.cleanup()
+})
+
+test('gmail_draft builds a clean RFC 822 message (no header injection) and saves a draft', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => (r.url.pathname.endsWith('/drafts') ? { json: { id: 'd1' } } : undefined)
+  await s.run('gmail_draft', { to: 'a@x.com, b@y.org', subject: 'Hi\r\nBcc: evil@x.com', body: 'Body ünï', threadId: 'T9' })
+  const c = calls.find((x) => x.url.pathname.endsWith('/drafts'))!
+  const raw = Buffer.from(c.body.message.raw, 'base64url').toString('utf8')
+  assert.match(raw, /^To: a@x\.com, b@y\.org\r\nSubject: Hi Bcc: evil@x\.com\r\n/)
+  assert.ok(!/\r\nBcc:/.test(raw))
+  assert.equal(c.body.message.threadId, 'T9')
+  await assert.rejects(s.run('gmail_draft', { to: 'not-an-address', subject: 's', body: 'b' }), /email addresses/)
+  s.cleanup()
+})
+
+test('gmail_modify maps archive and markRead to label changes', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => (r.url.pathname.endsWith('/batchModify') ? { status: 204 } : undefined)
+  await s.run('gmail_modify', { ids: ['a', 'b'], add: ['STARRED'], archive: true, markRead: true })
+  const c = calls.find((x) => x.url.pathname.endsWith('/batchModify'))!
+  assert.deepEqual(c.body, { ids: ['a', 'b'], addLabelIds: ['STARRED'], removeLabelIds: ['INBOX', 'UNREAD'] })
+  s.cleanup()
+})
+
+const sendReq = () => calls.filter((c) => c.url.pathname.endsWith('/messages/send'))
+const outboxEntries = (s: ReturnType<typeof mk>) => s.ctx.tx.page(s.main.id).filter((e): e is Entry => e.body.kind === 'outbox')
+
+test('gmail_send holds 90 s with a card; the interval sends it at the due time, once', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => (r.url.pathname.endsWith('/messages/send') ? { json: { id: 'sent1' } } : undefined)
+  const msg = await s.run('gmail_send', { to: 'a@x.com', subject: 'Hello', body: 'Body' })
+  assert.equal(msg, 'Queued; sends in 90 s unless cancelled')
+  const e = outboxEntries(s)[0]!.body
+  assert.ok(e.kind === 'outbox' && e.status === 'held' && e.pluginId === 'google' && /a@x\.com/.test(e.summary))
+  const due = (e as { dueAt: number }).dueAt
+  assert.ok(due - Date.now() > 85_000 && due - Date.now() <= HOLD_MS)
+  await sweep(s.ctx, due - 1000)
+  assert.equal(sendReq().length, 0)
+  await sweep(s.ctx, due + 1000)
+  assert.equal(sendReq().length, 1)
+  assert.equal(outboxEntries(s)[0]!.body.kind === 'outbox' && (outboxEntries(s)[0]!.body as { status: string }).status, 'sent')
+  const raw = Buffer.from(sendReq()[0]!.body.raw, 'base64url').toString()
+  assert.match(raw, /^To: a@x\.com\r\nSubject: Hello/)
+  await sweep(s.ctx, due + 20_000)
+  assert.equal(sendReq().length, 1)
+  s.cleanup()
+})
+
+test('cancel from the card route stops the send; a second cancel conflicts', async () => {
+  const s = mk()
+  await signIn(s)
+  await s.run('gmail_send', { to: 'a@x.com', subject: 'S', body: 'B' })
+  const id = (outboxEntries(s)[0]!.body as { id: string }).id
+  assert.equal((await s.post(`/api/apps/google/outbox/${id}/cancel`)).status, 200)
+  assert.equal((outboxEntries(s)[0]!.body as { status: string }).status, 'cancelled')
+  await sweep(s.ctx, Date.now() + HOLD_MS + 1000)
+  assert.equal(sendReq().length, 0)
+  assert.equal((await s.post(`/api/apps/google/outbox/${id}/cancel`)).status, 409)
+  assert.equal((await s.post('/api/apps/google/outbox/nope/cancel')).status, 404)
+  s.cleanup()
+})
+
+test('a failed send shows Failed with the reason and is never retried', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => (r.url.pathname.endsWith('/messages/send') ? { status: 500, json: { error: { message: 'backend down' } } } : undefined)
+  await s.run('gmail_send', { to: 'a@x.com', subject: 'S', body: 'B' })
+  const due = (outboxEntries(s)[0]!.body as { dueAt: number }).dueAt
+  await sweep(s.ctx, due + 1000)
+  await sweep(s.ctx, due + 10_000)
+  assert.equal(sendReq().length, 1)
+  const b = outboxEntries(s)[0]!.body as { status: string; error?: string }
+  assert.equal(b.status, 'failed')
+  assert.match(b.error!, /backend down/)
+  s.cleanup()
+})
+
+test('a hold more than 10 minutes past due is not sent (server was offline)', async () => {
+  const s = mk()
+  await signIn(s)
+  await s.run('gmail_send', { to: 'a@x.com', subject: 'S', body: 'B' })
+  const due = (outboxEntries(s)[0]!.body as { dueAt: number }).dueAt
+  await sweep(s.ctx, due + STALE_MS + 1000)
+  assert.equal(sendReq().length, 0)
+  assert.equal((outboxEntries(s)[0]!.body as { status: string }).status, 'stale')
+  s.cleanup()
+})
+
+test('held sends survive a restart: the start hook sweeps what is due', async () => {
+  const s = mk()
+  await signIn(s)
+  await s.run('gmail_send', { to: 'a@x.com', subject: 'S', body: 'B' })
+  const rec = outbox(s.ctx).list()[0]!
+  outbox(s.ctx).put({ ...rec, dueAt: Date.now() - 1000 }) // came due while "down"
+  handler = (r) => (r.url.pathname.endsWith('/messages/send') ? { json: { id: 'x' } } : undefined)
+  s.ctx.plugins.start()
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(sendReq().length, 1)
+  s.cleanup()
+})
+
+test('kill switch: sends still held when the owner stops everything are cancelled, not sent', async () => {
+  const s = mk()
+  await signIn(s)
+  await s.run('gmail_send', { to: 'a@x.com', subject: 'S', body: 'B' })
+  s.ctx.settings.setHalted(true)
+  await sweep(s.ctx, Date.now() + HOLD_MS + 1000)
+  assert.equal(sendReq().length, 0)
+  assert.equal((outboxEntries(s)[0]!.body as { status: string }).status, 'cancelled')
+  s.cleanup()
+})
+
+test('sweep re-reads each row: a send cancelled while an earlier one is in flight is never sent', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => (r.url.pathname.endsWith('/messages/send') ? { json: { id: 'sent' } } : undefined)
+  await s.run('gmail_send', { to: 'a@x.com', subject: 'first', body: 'B' })
+  await s.run('gmail_send', { to: 'b@x.com', subject: 'second', body: 'B' })
+  const rows = outbox(s.ctx).list()
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const inner = net.fetch
+  let first = true
+  net.fetch = async (input, init) => { if (String(input).endsWith('/messages/send') && first) { first = false; await gate } return inner(input, init) }
+  const sweeping = sweep(s.ctx, Date.now() + HOLD_MS + 1000)
+  await new Promise((r) => setTimeout(r, 20))
+  const second = rows[1]!
+  assert.equal((await s.post(`/api/apps/google/outbox/${second.id}/cancel`)).status, 200)
+  release()
+  await sweeping
+  assert.equal(sendReq().length, 1)
+  assert.equal(outbox(s.ctx).get(second.id)!.status, 'cancelled')
+  s.cleanup()
+})
+
+test('disconnect cancels held sends', async () => {
+  const s = mk()
+  await signIn(s)
+  await s.run('gmail_send', { to: 'a@x.com', subject: 'S', body: 'B' })
+  await s.post('/api/apps/google/disconnect')
+  assert.equal((outboxEntries(s)[0]!.body as { status: string }).status, 'cancelled')
+  assert.equal(outbox(s.ctx).list().length, 0)
+  s.cleanup()
+})
+
+test('calendar: times are read in the owner time zone; create with attendees sends updates; update/delete never email', async () => {
+  const s = mk()
+  await signIn(s)
+  s.ctx.settings.put({ timezone: 'America/New_York' })
+  handler = (r) => {
+    if (r.method === 'GET' && r.url.pathname.endsWith('/events'))
+      return { json: { items: [{ id: 'e1', summary: 'Standup', start: { dateTime: '2026-10-21T09:00:00-04:00' }, end: { dateTime: '2026-10-21T09:15:00-04:00' }, attendees: [{ email: 'a@x.com', responseStatus: 'accepted' }], etag: 'junk' }] } }
+    if (r.method === 'POST' && r.url.pathname.endsWith('/events')) return { json: { id: 'e2', summary: r.body.summary, start: r.body.start, end: r.body.end } }
+    if (r.method === 'PATCH') return { json: { id: 'e2', summary: 'Renamed' } }
+    if (r.method === 'DELETE') return { status: 204 }
+    if (r.url.pathname.endsWith('/freeBusy')) return { json: { calendars: { primary: { busy: [{ start: 's', end: 'e' }] } } } }
+    return undefined
+  }
+  const ev = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22T00:00' })) as Record<string, unknown>[]
+  assert.deepEqual(ev[0], { id: 'e1', title: 'Standup', start: '2026-10-21T09:00:00-04:00', end: '2026-10-21T09:15:00-04:00', attendees: ['a@x.com'] })
+  const q = calls.find((c) => c.method === 'GET' && c.url.pathname.endsWith('/events'))!.url.searchParams
+  assert.equal(q.get('timeMin'), '2026-10-21T00:00:00-04:00') // EDT in October
+  assert.equal(q.get('timeMax'), '2026-10-22T00:00:00-04:00')
+  assert.equal(q.get('singleEvents'), 'true')
+
+  await s.run('calendar_create', { title: 'Lunch', start: '2026-12-01T12:00', end: '2026-12-01T13:00', attendees: ['b@y.org'], location: 'Cafe' })
+  const cr = calls.find((c) => c.method === 'POST' && c.url.pathname.endsWith('/events'))!
+  assert.equal(cr.url.searchParams.get('sendUpdates'), 'all')
+  assert.deepEqual(cr.body.start, { dateTime: '2026-12-01T12:00:00-05:00', timeZone: 'America/New_York' }) // EST in December
+  assert.deepEqual(cr.body.attendees, [{ email: 'b@y.org' }])
+  await s.run('calendar_create', { title: 'Solo', start: '2026-12-02', end: '2026-12-03' })
+  const solo = calls.filter((c) => c.method === 'POST' && c.url.pathname.endsWith('/events'))[1]!
+  assert.equal(solo.url.searchParams.get('sendUpdates'), 'none')
+  assert.deepEqual(solo.body.start, { date: '2026-12-02' })
+
+  await s.run('calendar_update', { id: 'e2', title: 'Renamed' })
+  const up = calls.find((c) => c.method === 'PATCH')!
+  assert.equal(up.url.searchParams.get('sendUpdates'), 'none')
+  assert.deepEqual(up.body, { summary: 'Renamed' })
+  await s.run('calendar_delete', { id: 'e2' })
+  assert.equal(calls.find((c) => c.method === 'DELETE')!.url.searchParams.get('sendUpdates'), 'none')
+  assert.deepEqual(JSON.parse(await s.run('calendar_freebusy', { from: '2026-10-21', to: '2026-10-22' })), { busy: [{ start: 's', end: 'e' }] })
+  s.cleanup()
+})
+
+test('tasks: list, create, update, complete', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => {
+    if (!r.url.pathname.includes('/tasks')) return undefined
+    if (r.method === 'GET') return { json: { items: [{ id: 't1', title: 'Milk', status: 'needsAction', etag: 'x', selfLink: 'y' }] } }
+    return { json: { id: 't1', title: r.body.title ?? 'Milk', status: r.body.status ?? 'needsAction' } }
+  }
+  assert.deepEqual(JSON.parse(await s.run('tasks_list', {})), [{ id: 't1', title: 'Milk', status: 'needsAction' }])
+  assert.match(calls.find((c) => c.method === 'GET' && c.url.pathname.includes('/tasks'))!.url.pathname, /lists\/(%40|@)default\/tasks$/)
+  await s.run('tasks_create', { title: 'Eggs', due: '2026-10-25', notes: 'n' })
+  assert.deepEqual(calls.find((c) => c.method === 'POST' && c.url.pathname.includes('/tasks'))!.body, { title: 'Eggs', notes: 'n', due: '2026-10-25T00:00:00.000Z' })
+  await s.run('tasks_update', { id: 't1', title: 'Oat milk' })
+  assert.deepEqual(calls.find((c) => c.method === 'PATCH')!.body, { title: 'Oat milk' })
+  await s.run('tasks_complete', { id: 't1' })
+  assert.deepEqual(calls.filter((c) => c.method === 'PATCH')[1]!.body, { status: 'completed' })
+  s.cleanup()
+})
+
+test('drive: search builds a safe query; read exports Docs/Sheets as text and refuses binaries', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => {
+    if (r.url.pathname === '/drive/v3/files') return { json: { files: [{ id: 'f1', name: 'Plan', mimeType: 'application/vnd.google-apps.document' }] } }
+    if (r.url.pathname === '/drive/v3/files/doc') return { json: { id: 'doc', name: 'Plan', mimeType: 'application/vnd.google-apps.document' } }
+    if (r.url.pathname === '/drive/v3/files/doc/export') return { text: 'plan text' }
+    if (r.url.pathname === '/drive/v3/files/sheet') return { json: { id: 'sheet', name: 'S', mimeType: 'application/vnd.google-apps.spreadsheet' } }
+    if (r.url.pathname === '/drive/v3/files/sheet/export') return { text: 'a,b\n1,2' }
+    if (r.url.pathname === '/drive/v3/files/img') return { json: { id: 'img', name: 'p', mimeType: 'image/png' } }
+    return undefined
+  }
+  await s.run('drive_search', { query: "o'brien" })
+  assert.equal(calls.find((c) => c.url.pathname === '/drive/v3/files')!.url.searchParams.get('q'), "fullText contains 'o\\'brien' and trashed = false")
+  assert.equal((JSON.parse(await s.run('drive_read', { id: 'doc' })) as { text: string }).text, 'plan text')
+  assert.equal(calls.find((c) => c.url.pathname.endsWith('/doc/export'))!.url.searchParams.get('mimeType'), 'text/plain')
+  assert.equal((JSON.parse(await s.run('drive_read', { id: 'sheet' })) as { text: string }).text, 'a,b\n1,2')
+  assert.equal(calls.find((c) => c.url.pathname.endsWith('/sheet/export'))!.url.searchParams.get('mimeType'), 'text/csv')
+  await assert.rejects(s.run('drive_read', { id: 'img' }), /image\/png/)
+  s.cleanup()
+})
+
+test('docs: read flattens text; create inserts text; append writes before the final newline', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => {
+    if (r.method === 'POST' && r.url.pathname === '/v1/documents') return { json: { documentId: 'new1', title: r.body.title } }
+    if (r.url.pathname.endsWith(':batchUpdate')) return { json: {} }
+    if (r.url.pathname === '/v1/documents/d1')
+      return { json: { documentId: 'd1', title: 'T', body: { content: [{ endIndex: 1, sectionBreak: {} }, { endIndex: 12, paragraph: { elements: [{ textRun: { content: 'Hello ' } }, { textRun: { content: 'doc\n' } }] } }] } } }
+    return undefined
+  }
+  assert.deepEqual(JSON.parse(await s.run('docs_read', { id: 'd1' })), { id: 'd1', title: 'T', text: 'Hello doc\n' })
+  const made = JSON.parse(await s.run('docs_create', { title: 'New', text: 'Body' })) as { id: string; url: string }
+  assert.equal(made.id, 'new1')
+  assert.deepEqual(calls.find((c) => c.url.pathname.endsWith('/new1:batchUpdate'))!.body, { requests: [{ insertText: { location: { index: 1 }, text: 'Body' } }] })
+  await s.run('docs_append', { id: 'd1', text: ' more' })
+  assert.deepEqual(calls.find((c) => c.url.pathname.endsWith('/d1:batchUpdate'))!.body, { requests: [{ insertText: { location: { index: 11 }, text: ' more' } }] })
+  s.cleanup()
+})
+
+test('sheets: read, write (USER_ENTERED) and create', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => {
+    if (r.method === 'GET') return { json: { range: 'Sheet1!A1:B2', values: [['a', 'b'], ['1', '2']] } }
+    if (r.method === 'PUT') return { json: { updatedCells: 4 } }
+    if (r.method === 'POST') return { json: { spreadsheetId: 'sp1', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/sp1' } }
+    return undefined
+  }
+  assert.deepEqual(JSON.parse(await s.run('sheets_read', { id: 'sp1', range: 'Sheet1!A1:B2' })), { range: 'Sheet1!A1:B2', values: [['a', 'b'], ['1', '2']] })
+  assert.deepEqual(JSON.parse(await s.run('sheets_write', { id: 'sp1', range: 'A1', values: [['x']] })), { updatedCells: 4 })
+  const put = calls.find((c) => c.method === 'PUT')!
+  assert.equal(put.url.searchParams.get('valueInputOption'), 'USER_ENTERED')
+  assert.deepEqual(put.body, { values: [['x']] })
+  await assert.rejects(s.run('sheets_write', { id: 'sp1', range: 'A1', values: ['x'] }), /array of rows/)
+  assert.deepEqual(JSON.parse(await s.run('sheets_create', { title: 'T' })), { id: 'sp1', url: 'https://docs.google.com/spreadsheets/d/sp1' })
+  s.cleanup()
+})
+
+test('a 401 triggers one token refresh and a retry; API errors are short and token-free', async () => {
+  const s = mk()
+  await signIn(s)
+  let n = 0
+  handler = (r) => {
+    if (r.url.pathname.endsWith('/tasks')) return ++n === 1 ? { status: 401, json: { error: { message: 'expired' } } } : { json: { items: [] } }
+    return undefined
+  }
+  await s.run('tasks_list', {})
+  assert.equal(n, 2)
+  handler = () => ({ status: 403, json: { error: { message: 'Rate limit '.repeat(100) } } })
+  await assert.rejects(s.run('tasks_list', {}), (e: Error) => /^Google API 403/.test(e.message) && e.message.length < 400 && !e.message.includes(TOKEN))
+  s.cleanup()
+})

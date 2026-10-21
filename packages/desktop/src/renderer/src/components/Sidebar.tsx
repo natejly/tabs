@@ -9,6 +9,7 @@ import { Icon, type IconName } from './icons'
 
 const NAV: { view: View; label: string; icon: IconName }[] = [
   { view: 'library', label: 'Library', icon: 'library' },
+  { view: 'apps', label: 'Apps', icon: 'apps' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
 

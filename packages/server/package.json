@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
-    "test": "tsx --test src/*.test.ts",
+    "test": "tsx --test src/*.test.ts src/providers/*.test.ts src/plugins/*/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

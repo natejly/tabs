@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Avatar, Field, Modal, Switch } from '../ui'
+import { ModelField } from './ModelSelect'
 
 const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
 const MIN_INTERVAL = 30
@@ -138,7 +139,7 @@ export function BotEditor() {
                 <Field label="Instructions">
                   {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
                 </Field>
-                {advancedMode && <Field label="Model">{(id) => <input id={id} value={model} placeholder="Use default" onChange={(e) => setModel(e.target.value)} />}</Field>}
+                {advancedMode && <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>}
               </>
             )}
           </>

@@ -7,8 +7,8 @@ import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKe
 import { SETTINGS_PAGES, settingsPage, type SettingsPage } from './lib/nav'
 import { useEvents } from './useEvents'
 
-export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'settings'
-const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'settings']
+export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'apps' | 'settings'
+const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'apps', 'settings']
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
 export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
 export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent }
@@ -42,7 +42,7 @@ interface AppState {
   markRead(id: string): void
   switcherOpen: boolean
   setSwitcherOpen(open: boolean): void
-  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'settings' | 'settings:<page>' | 'usage' | 'activity' (the last three open Settings at that page) */
+  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'apps' | 'settings' | 'settings:<page>' | 'usage' | 'activity' (the last three open Settings at that page) */
   navigate(view: string): void
   selectedId: string | null
   selected: Agent | null

@@ -14,13 +14,15 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   if (ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').length >= max)
     throw new Error(`At most ${max} subagents can run at once; wait for one to finish`)
   let persona = t.agent
-  if (i.agent && i.agent !== t.agent.id) {
-    const other = ctx.agents.get(i.agent)
-    if (!other || other.kind !== 'bot') {
-      const bots = ctx.agents.list().filter((a) => a.kind === 'bot').map((a) => `${a.id} (${a.name})`).join(', ')
-      throw new Error(`task failed because there is no Bot with id "${i.agent}". Use one of: ${bots}.`)
+  if (i.agent && i.agent !== t.agent.id && i.agent.toLowerCase() !== t.agent.name.toLowerCase()) {
+    const bots = ctx.agents.list().filter((a) => a.kind === 'bot')
+    const byId = bots.filter((a) => a.id === i.agent)
+    const hits = byId.length ? byId : bots.filter((a) => a.name.toLowerCase() === i.agent!.toLowerCase())
+    if (hits.length !== 1) {
+      const valid = bots.filter((a) => a.id !== t.agent.id).map((a) => `${a.name} (${a.id})`).join(', ')
+      throw new Error(`task failed because ${hits.length ? `the name "${i.agent}" is ambiguous; pass the id` : `there is no Bot with id or name "${i.agent}"`}. Use one of: ${valid}.`)
     }
-    persona = other
+    persona = hits[0]
   }
   const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', i.description)
   const mSessionId = `sub:${task.id}`
@@ -28,8 +30,10 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     role: 'user',
     content: `You are a subagent working for another instance of yourself. Complete the job below on your own, then reply with the final result only (no questions; make reasonable assumptions).\n\nJob: ${i.description}\n\n${i.prompt}`,
   })
+  // P5: a child of a tainted turn starts tainted (it may be handed private data); snapshot now, since a background parent keeps running.
+  const inheritSources = c.turn.tainted ? [...c.turn.sources] : undefined
   const run = (sig: AbortSignal) =>
-    ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task' })
+    ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources }) 
   if (i.background) {
     run(signal)
       .then((text) => ctx.tasks.finish(task.id, 'done', text || '(no output)'))
@@ -54,7 +58,7 @@ export const taskTools: ToolDef[] = [
     properties: {
       description: S('Short title for the job'),
       prompt: S('Complete, self-contained instructions and the expected result'),
-      agent: S('Optional id of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
+      agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
       background: { type: 'boolean', description: 'true = do not wait; the result arrives later as a message' },
     },
     required: ['description', 'prompt'],

@@ -1,4 +1,4 @@
-import { REVIEWER_MODEL, SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@grokbot/protocol'
+import { SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@grokbot/protocol'
 import type { ApprovalResolution, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
@@ -76,7 +76,7 @@ export async function autoReview(
     blockRules: blockInstructions,
   })
   try {
-    const r = (await ctx.claude.review({ model: REVIEWER_MODEL, system: REVIEW_SYSTEM, user, schema: REVIEW_SCHEMA, agentId: p.agentId })) as Partial<ReviewResult>
+    const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: REVIEW_SYSTEM, user, schema: REVIEW_SCHEMA, agentId: p.agentId })) as Partial<ReviewResult>
     if (r.verdict === 'allow' || r.verdict === 'block' || r.verdict === 'ask') return { verdict: r.verdict, reason: String(r.reason ?? '') }
     return { verdict: 'ask', reason: 'Reviewer gave an invalid answer' }
   } catch (e) {
@@ -105,6 +105,8 @@ interface ApprovalRec {
 interface Waiter {
   agentId: string
   surface: Surface
+  /** Policy/taint forced this card: 'Always allow' must not flip the whole surface. */
+  forced?: boolean
   settle(r: 'approved' | 'denied' | 'expired', why?: string): void
 }
 
@@ -181,7 +183,7 @@ export class Approvals {
         resolve({ r, why })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
-      this.waiters.set(approvalId, { agentId: t.tAgentId, surface: p.surface, settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, surface: p.surface, forced: p.force, settle })
       if (p.signal.aborted) onAbort()
       else p.signal.addEventListener('abort', onAbort, { once: true })
     })
@@ -198,7 +200,7 @@ export class Approvals {
   resolve(approvalId: string, resolution: ApprovalResolution): boolean {
     const w = this.waiters.get(approvalId)
     if (!w) return false
-    if (resolution === 'always') this.ctx.agents.setMode(w.agentId, w.surface, 'always-allow')
+    if (resolution === 'always' && !w.forced) this.ctx.agents.setMode(w.agentId, w.surface, 'always-allow')
     this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user')
     return true
   }

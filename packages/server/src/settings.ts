@@ -2,12 +2,14 @@ import { z } from 'zod'
 import { AUTO_REVIEW_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, SURFACES } from '@grokbot/protocol'
 import type { Agent, Mode, Settings, Surface } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
+import { normModel } from './providers/models.js'
 import { HttpError } from './util.js'
 
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
 const patchSchema = z
   .object({
-    model: z.string().min(1),
+    model: z.string().min(1).max(200),
+    reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().min(1),
     theme: z.enum(['dark', 'light']),
@@ -15,6 +17,7 @@ const patchSchema = z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
+    toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
     loop: z
       .object({
@@ -47,6 +50,8 @@ export class SettingsStore {
     return {
       ...DEFAULT_SETTINGS,
       ...s,
+      model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
+      reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
@@ -73,7 +78,12 @@ export class SettingsStore {
       loop: { ...cur.loop, ...p.loop },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
-    return next
+    return this.get()
+  }
+
+  /** The Bot's override, else the global model ('' = use default). */
+  modelFor(agent: Agent): string {
+    return agent.model ? normModel(agent.model) : this.get().model
   }
 
   /** H7 kill switch flag; deliberately not settable through put(). */

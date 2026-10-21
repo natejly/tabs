@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { Effort, Initiator, Settings } from '@grokbot/protocol'
+import { ProviderError } from './providers/wire.js'
 import { tokensOf, type Tokens, type Usage } from './usage.js'
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage
@@ -260,6 +261,12 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     if (e.status === 529 || e.status === 503) return { message: 'Model provider is overloaded', code: 'overloaded' }
     if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
     if (e.status === 401) return { message: 'The Claude API key was rejected', code: 'auth' }
+    return { message: `Model error (${e.status ?? 'network'}): ${e.message}`, code: 'api_error' }
+  }
+  if (e instanceof ProviderError) {
+    if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
+    if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
+    if (e.status === 503 || e.status === 529 || (e.status ?? 0) >= 500) return { message: 'Model provider is overloaded', code: 'overloaded' }
     return { message: `Model error (${e.status ?? 'network'}): ${e.message}`, code: 'api_error' }
   }
   return { message: e instanceof Error ? e.message : String(e) }

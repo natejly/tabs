@@ -7,6 +7,7 @@ import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 import { ApprovalCard } from './ApprovalCard'
 import { DigestCard } from './DigestCard'
+import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
@@ -46,7 +47,7 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   const now = useNow(60_000)
   return (
     <div className="quiet-card">
-      <span className="quiet-label"><Icon name={b.type === 'canvas' ? 'panel' : 'file'} size={13} /> {b.type === 'canvas' ? 'Canvas' : 'Document'}</span>
+      <span className="quiet-label"><Icon name={b.type === 'canvas' ? 'panel' : 'file'} size={13} /> {b.type === 'canvas' ? 'Canvas' : b.type === 'file' ? 'File' : 'Document'}</span>
       <strong className="truncate">{b.title}</strong>
       <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
       <span className="spacer" />
@@ -143,5 +144,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       return <SuggestionCard s={b} />
     case 'digest':
       return <DigestCard digest={b} />
+    case 'outbox':
+      return <OutboxCard o={b} />
   }
 }
