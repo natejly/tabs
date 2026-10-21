@@ -1,5 +1,5 @@
 // Pure voice helpers (no electron imports) so they can be unit-tested with fakes.
-import { DEFAULT_VOICE_SETTINGS, type VoiceSettings } from '@grokbot/protocol'
+import { DEFAULT_VOICE_SETTINGS, VOICE_MODEL_MODES, type VoiceSettings } from '@grokbot/protocol'
 import { permissionAllowed, type PermDetails } from './permissions'
 
 // ---- settings ----
@@ -35,6 +35,7 @@ export function validateVoicePatch(p: unknown): { patch: Partial<VoiceSettings> 
         if (typeof val !== 'number' || !Number.isInteger(val) || val < 300 || val > 2000) return { error: 'Silence must be 300 to 2000 ms' }
         out.vadSilenceMs = val
         break
+      case 'voiceModel': if (!(VOICE_MODEL_MODES as unknown[]).includes(val)) return { error: 'Invalid voice model' }; out.voiceModel = val as VoiceSettings['voiceModel']; break
       default: return { error: `Unknown setting ${k}` }
     }
   }

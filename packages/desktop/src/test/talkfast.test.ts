@@ -35,11 +35,12 @@ const feed = (s: ReturnType<typeof createSegmenter>, ms: number, amp: number) =>
 
 test('segmenter: quiet fires once at the short threshold, the turn ends at the dynamic hold, with the speculative audio length', () => {
   const log: string[] = []
-  let hold = 700, quietLen = -1, info: { endedAgoMs: number; quietLen: number | null } | null = null
+  let hold = 700, quietLen = -1
+  const got: { endedAgoMs: number; quietLen: number | null }[] = []
   const s = createSegmenter({
     sampleRate: SR, quietMs: 250, silenceMs: () => hold,
     onQuiet: (pcm) => { log.push('quiet'); quietLen = pcm.length },
-    onUtterance: (_p, _ms, i) => { log.push('utt'); info = i },
+    onUtterance: (_p, _ms, i) => { log.push('utt'); got.push(i) },
   })
   feed(s, 1000, 0); feed(s, 600, 0.1)
   feed(s, 240, 0); assert.deepEqual(log, [])
@@ -47,17 +48,18 @@ test('segmenter: quiet fires once at the short threshold, the turn ends at the d
   hold = 300 // the transcript came back complete: shorter hold, ends at once
   feed(s, 40, 0)
   assert.deepEqual(log, ['quiet', 'utt'])
-  assert.equal(info!.quietLen, quietLen)
-  assert.ok(info!.endedAgoMs >= 300)
+  assert.equal(got[0]!.quietLen, quietLen)
+  assert.ok(got[0]!.endedAgoMs >= 300)
 })
 test('segmenter: speech resuming after quiet invalidates the speculative transcript', () => {
-  let info: { endedAgoMs: number; quietLen: number | null } | null = null, quiets = 0
-  const s = createSegmenter({ sampleRate: SR, quietMs: 250, silenceMs: 500, onQuiet: () => { quiets++ }, onUtterance: (_p, _m, i) => { info = i } })
+  const got: { endedAgoMs: number; quietLen: number | null }[] = []
+  let quiets = 0
+  const s = createSegmenter({ sampleRate: SR, quietMs: 250, silenceMs: 500, onQuiet: () => { quiets++ }, onUtterance: (_p, _m, i) => { got.push(i) } })
   feed(s, 600, 0.1); feed(s, 300, 0); feed(s, 400, 0.1) // a thinking pause, then more
   assert.equal(quiets, 1)
   feed(s, 260, 0); assert.equal(quiets, 2)
   feed(s, 260, 0)
-  assert.ok(info && info.quietLen !== null)
+  assert.ok(got[0] && got[0].quietLen !== null)
 })
 test('segmenter: rolling progress while speaking, never during silence', () => {
   const sizes: number[] = []
@@ -196,4 +198,49 @@ test('chunker: only the first chunk is clause-split', () => {
   const out = [...c.push('Well I think, that works fine. Then again, we could also wait for the next release, if you want that instead. '), ...c.flush()]
   assert.equal(out[0], 'Well I think,')
   assert.ok(out.slice(1).every((x) => !/^Then again,$/.test(x)))
+})
+
+// ---- turn STT ----
+import { createTurnStt } from '../renderer/src/lib/talk/stt'
+function sttRig() {
+  const calls: { n: number; partial: boolean; res: (t: string) => void; rej: (e: unknown) => void }[] = []
+  const s = createTurnStt({ run: (pcm, partial) => new Promise<string>((res, rej) => { calls.push({ n: pcm.length, partial, res, rej }) }) })
+  return { s, calls }
+}
+const tick = () => new Promise((r) => setImmediate(r))
+test('stt: one rolling partial at a time; its text is the running guess', async () => {
+  const { s, calls } = sttRig()
+  s.progress(new Float32Array(10)); s.progress(new Float32Array(20))
+  assert.equal(calls.length, 1)
+  calls[0]!.res('hello there'); await tick()
+  assert.equal(s.text, 'hello there')
+  s.progress(new Float32Array(30)); assert.equal(calls.length, 2)
+})
+test('stt: the speculative transcript is reused when no speech resumed (no second request)', async () => {
+  const { s, calls } = sttRig()
+  s.quiet(new Float32Array(100))
+  const fin = s.final(new Float32Array(400), 100)
+  calls[0]!.res('turn it off.')
+  assert.equal(await fin, 'turn it off.')
+  assert.equal(calls.length, 1)
+  assert.equal(s.text, undefined) // the turn is over
+})
+test('stt: speech resumed after quiet: transcribes everything fresh', async () => {
+  const { s, calls } = sttRig()
+  s.quiet(new Float32Array(100))
+  const fin = s.final(new Float32Array(900), null)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1]!.n, 900); assert.equal(calls[1]!.partial, false)
+  calls[1]!.res('the whole thing'); assert.equal(await fin, 'the whole thing')
+})
+test('stt: a failed speculative request falls back to a fresh one; stale partials are ignored', async () => {
+  const { s, calls } = sttRig()
+  s.progress(new Float32Array(5))
+  s.quiet(new Float32Array(100))
+  const fin = s.final(new Float32Array(300), 100)
+  calls[1]!.rej(new Error('net')); await tick()
+  assert.equal(calls.length, 3)
+  calls[2]!.res('ok'); assert.equal(await fin, 'ok')
+  calls[0]!.res('stale'); await tick()
+  assert.equal(s.text, undefined)
 })

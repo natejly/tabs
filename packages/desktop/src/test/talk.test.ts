@@ -74,7 +74,7 @@ test('wav: header and samples', () => {
 
 test('chunker: abbreviations, decimals, urls', () => {
   assert.deepEqual(chunkSentences('Dr. Smith pays 3.5 dollars, e.g. today. See https://a.com/x.html for more. Bye now!'),
-    ['Dr. Smith pays 3.5 dollars,', 'e.g. today. See https://a.com/x.html for more.', 'Bye now!'] // the first chunk leaves at its first clause)
+    ['Dr. Smith pays 3.5 dollars,', 'e.g. today. See https://a.com/x.html for more.', 'Bye now!']) // the first chunk leaves at its first clause
 })
 
 test('chunker: first chunk eager, later short sentences merge', () => {
@@ -108,7 +108,7 @@ test('chunker: newline boundaries, overlong split, clean option', () => {
   assert.ok(parts.length >= 2 && parts.every((p) => p.length <= 200))
   assert.equal(parts.join(' ').replace(/\s+/g, ' '), long)
   assert.deepEqual(chunkSentences('**Hello there, friend.** Next: `x`.', { clean: (s) => s.replace(/[*`]/g, '') }), ['Hello there, friend.', 'Next: x.'])
-  assert.deepEqual(chunkSentences('Real words here, ok. ```\ncode\n```', { clean: (s) => s.replace(/code/g, '') }), ['Real words here, ok.'])
+  assert.deepEqual(chunkSentences('Real words here, ok. ```\ncode\n```', { clean: (s) => s.replace(/code/g, '') }), ['Real words here,', 'ok.'])
 })
 
 const deferred = () => { let res!: () => void, rej!: (e: unknown) => void; const p = new Promise<void>((a, b) => { res = a; rej = b }); return { p, res, rej } }
@@ -210,9 +210,9 @@ test('machine: a pending approval pauses the call (nothing sent) until it resolv
   assert.deepEqual(run(r.s, { type: 'utterance', text: 'hi' }).actions, ['send'])
 })
 
-test('machine: filler rate limited via state time', () => {
-  const r = run(createTalkState(0), { type: 'toolStart', name: 'calendar_events' }, { type: 'toolStart', name: 'web_search' }, { type: 'tick', nowMs: 5000 }, { type: 'toolStart', name: 'web_search' })
-  assert.deepEqual(r.actions, ['say', 'say'])
+test('machine: a tool starting is activity but says nothing itself (the filler scheduler decides)', () => {
+  const r = run(createTalkState(0), { type: 'toolStart', name: 'calendar_events' }, { type: 'toolStart', name: 'web_search' })
+  assert.deepEqual(r.actions, [])
 })
 
 test('machine: 5 minutes of silence ends the call; activity and busy defer it', () => {
