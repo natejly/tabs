@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@grokbot/protocol'
 import type { Machine, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@grokbot/protocol'
+import { isLoopback } from './auth.js'
 import { Coll, type DB } from './db.js'
 import type { Hub } from './events.js'
 import { uid } from './util.js'
@@ -69,12 +70,17 @@ export class Bridge {
     return a.length === b.length && crypto.timingSafeEqual(a, b)
   }
 
+  revokeCredential(machineId: string): void {
+    this.db.prepare('DELETE FROM credentials WHERE machine_id=?').run(machineId)
+  }
+
   // ---- machines ----
-  hello(machineId: string, h: UcHelloRequest): Machine {
+  hello(machineId: string, h: UcHelloRequest, home = false): Machine {
     const label = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
     const m: Machine = {
       machineId, label, localRoot: h.localRoot, supervised: !!h.supervised,
       lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: h.platform ?? 'darwin', // an old daemon without it is a Mac
+      ...(home ? { home: true } : {}),
     }
     this.machines.put(m)
     const out = { ...m, online: true }
@@ -204,7 +210,7 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
     await next()
   })
 
-  app.post('/hello', async (c) => c.json(bridge.hello(c.get('machineId'), await c.req.json<UcHelloRequest>())))
+  app.post('/hello', async (c) => c.json(bridge.hello(c.get('machineId'), await c.req.json<UcHelloRequest>(), isLoopback(c))))
 
   app.get('/watch', (c) => {
     const machineId = c.get('machineId')

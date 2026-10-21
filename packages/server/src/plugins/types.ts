@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Agent, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
 import type { Hono } from 'hono'
+import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { Provision } from '../slots.js'
@@ -67,6 +68,10 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   schema?: string[]
   /** Mounted after the core routes, always behind owner auth (even outside /api). */
   routes?(app: Hono, ctx: Ctx): void
+  /** Mounted before auth, like `/hooks/:id`. Only for routes that authenticate themselves (pairing). Boot-time only. */
+  publicRoutes?(app: Hono, ctx: Ctx): void
+  /** Resolve a non-owner bearer token (a paired device). Return undefined when it is not yours. */
+  principal?(ctx: Ctx, token: string): Principal | undefined
   /**
    * Websocket upgrades this plugin serves, matched against the request path (no query). Boot-time only, like `routes`.
    * The handler authenticates the caller itself (`makeAuthed` from http.ts) and owns the socket; a path no plugin matches is destroyed.
