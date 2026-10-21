@@ -1,5 +1,5 @@
 import type { BotFile, UploadKind } from '@grokbot/protocol'
-import { KIND_LABEL, LIMITS, MB, UNSUPPORTED, ZIP_MAX_BYTES, ZIP_MAX_ENTRIES } from './limits.js'
+import { MB, UNSUPPORTED, ZIP_MAX_ENTRIES, ZIP_MAX_RATIO, ZIP_RATIO_FLOOR } from './limits.js'
 
 export interface Detected { kind: UploadKind; fileKind: BotFile['kind']; mediaType: string; ext: string }
 
@@ -36,8 +36,8 @@ export function cleanName(name: string): string {
   return base.slice(0, 200 - ext.length) + ext
 }
 
-/** Central directory only (never inflates): entry names, with the zip-bomb limits applied. */
-export function checkZip(b: Buffer, maxBytes = ZIP_MAX_BYTES, maxEntries = ZIP_MAX_ENTRIES): string[] {
+/** Central directory only (never inflates): entry names, with the zip-bomb limits applied (entry count, and unpacked/packed RATIO; never the file's own size). */
+export function checkZip(b: Buffer, maxRatio = ZIP_MAX_RATIO, maxEntries = ZIP_MAX_ENTRIES, ratioFloor = ZIP_RATIO_FLOOR): string[] {
   let e = -1
   for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) if (b.readUInt32LE(i) === 0x06054b50) { e = i; break }
   if (e < 0) throw new Error("That file isn't a valid zip package")
@@ -52,7 +52,7 @@ export function checkZip(b: Buffer, maxBytes = ZIP_MAX_BYTES, maxEntries = ZIP_M
     names.push(b.toString('utf8', p + 46, p + 46 + len))
     p += 46 + len + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32)
   }
-  if (total > maxBytes) throw new Error(`That file is too large when unpacked (max ${Math.round(maxBytes / MB)} MB)`)
+  if (total > ratioFloor && total > maxRatio * b.length) throw new Error(`That file unpacks to ${Math.round(total / MB)} MB, ${Math.round(total / b.length)}x its size; it looks like a zip bomb`)
   return names
 }
 
@@ -67,8 +67,11 @@ const sniff = (b: Buffer): Sniff =>
   : b.readUInt32BE(0) === 0xd0cf11e0 ? 'ole'
   : 'other'
 
-/** Kind by magic bytes, with the extension naming what the owner meant. Throws an owner-readable Error. */
-export function detectKind(name: string, b: Buffer): Detected {
+/**
+ * Kind by magic bytes, with the extension naming what the owner meant. Throws an owner-readable Error.
+ * `partial`: `b` is only the start of a file too big to read whole (no zip directory to check; such files are never unpacked).
+ */
+export function detectKind(name: string, b: Buffer, partial = false): Detected {
   const ext = extOf(name)
   const d = BY_EXT[ext]
   if (!d) throw new Error(UNSUPPORTED)
@@ -81,14 +84,10 @@ export function detectKind(name: string, b: Buffer): Detected {
   }
   if (d.kind === 'docx' || (d.kind === 'xlsx' && ext === 'xlsx')) {
     if (s !== 'zip') throw fake
-    if (!checkZip(b).includes(d.kind === 'docx' ? 'word/document.xml' : 'xl/workbook.xml')) throw fake
+    if (!partial && !checkZip(b).includes(d.kind === 'docx' ? 'word/document.xml' : 'xl/workbook.xml')) throw fake
   }
   if (ext === 'xls' && s !== 'ole') throw fake
   // A note that merely mentions "%PDF-" is still text; only other binary signatures and NULs are fakes.
   if ((d.kind === 'text' || d.kind === 'csv') && ((s !== 'other' && s !== 'pdf') || b.includes(0))) throw fake
   return d
-}
-
-export function checkSize(kind: UploadKind, size: number): void {
-  if (size > LIMITS[kind]) throw new Error(`${KIND_LABEL[kind]} is too large; max ${LIMITS[kind] / MB} MB`)
 }

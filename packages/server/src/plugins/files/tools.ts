@@ -71,8 +71,9 @@ export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: '
   const old = files(ctx).byPath(ref, rel)
   const author = by.author ?? 'owner'
   const extra = { ...(by.source ? { source: by.source } : {}), ...(by.delivered ? { delivered: by.delivered } : {}) }
-  if (old && (old.blobId || old.kind === 'other') && (p.d.kind === 'text' || p.d.kind === 'csv')) files(ctx).purge(old.id) // a text upload replaces a binary of the same name
-  if (p.d.kind === 'text' || p.d.kind === 'csv') return old && !old.blobId && old.kind !== 'other' ? writeFile(ctx, { ...old, text: textOk(p.text), ...extra }, author) : createFile(ctx, agentId, rel, p.text, author, by.source, ownerKind, by.delivered ? { delivered: by.delivered } : {})
+  if (old && (old.blobId || old.kind === 'other') && (p.d.kind === 'text' || p.d.kind === 'csv') && !p.blobId) files(ctx).purge(old.id) // a text upload replaces a binary of the same name
+  // Text too big for a text row arrives with its original in the blob store: it is kept like any binary (read-only, excerpt in `text`).
+  if ((p.d.kind === 'text' || p.d.kind === 'csv') && !p.blobId) return old && !old.blobId && old.kind !== 'other' ? writeFile(ctx, { ...old, text: textOk(p.text), ...extra }, author) : createFile(ctx, agentId, rel, p.text, author, by.source, ownerKind, by.delivered ? { delivered: by.delivered } : {})
   if (!old && files(ctx).count(ref) >= caps.files) throw new Error(`At most ${caps.files} files per Bot`)
   const now = Date.now()
   const row = files(ctx).put({

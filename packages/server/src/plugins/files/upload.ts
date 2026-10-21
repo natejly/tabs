@@ -1,28 +1,32 @@
 import type { UploadKind } from '@grokbot/protocol'
 import type { Context, Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import type { Ctx } from '../../ctx.js'
-import { readBlob } from '../../uploads/blobs.js'
+import { assertRoom, discardStaged, readBlob, type Staged } from '../../uploads/blobs.js'
+import { readUpload } from '../../uploads/multipart.js'
 import { byExt, cleanName } from '../../uploads/detect.js'
 import { grid } from '../../uploads/extract.js'
-import { MAX_REQUEST_BYTES } from '../../uploads/limits.js'
 import { HttpError } from '../../util.js'
-import { addAttachment, attachments, prepare, serial, sweep } from './attach.js'
+import { addAttachment, attachments, prepareStaged, serial, sweep } from './attach.js'
 import { createFile, fileMeta, files, uploadFile } from './tools.js'
 
 /** `prepare` already stored the blob; when the row is then refused (file cap, image attachment) the blob must not linger. */
 const guard = <T>(ctx: Ctx, fn: () => T): T => { try { return fn() } catch (e) { sweep(ctx); throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message) } }
-const limit = bodyLimit({ maxSize: MAX_REQUEST_BYTES, onError: (c) => c.json({ error: 'Upload is too large; max 40 MB' }, 413) })
 
 /** Uploads, the blob route, grids and the composer's attachments. Mounted by the files plugin. */
 export function uploadRoutes(app: Hono, ctx: Ctx): void {
+  /** The multipart body is streamed to a temp file (no body limit, bounded memory); the caller must `discardStaged` it. */
   const form = async (c: Context, crewOk = false) => {
-    const b = await c.req.parseBody()
-    const agentId = typeof b.agentId === 'string' ? b.agentId : ''
-    const ownerKind = crewOk && (b.ownerKind === 'crew' || b.ownerKind === 'section') ? ('crew' as const) : undefined
-    if (ownerKind ? !ctx.store('crews').get(agentId) : !ctx.agents.get(agentId)) throw new HttpError(404, ownerKind ? 'No such crew' : 'No such Bot')
-    if (!(b.file instanceof File)) throw new HttpError(400, 'No file in the upload')
-    return { agentId, ownerKind, folder: typeof b.folder === 'string' && b.folder.trim() ? b.folder : undefined, name: b.file.name, bytes: Buffer.from(await b.file.arrayBuffer()) }
+    assertRoom(ctx.cfg.dataRoot, Number(c.req.header('content-length')) || 0)
+    const u = await readUpload(c.req.raw.body as AsyncIterable<Uint8Array> | null, c.req.header('content-type'), ctx.cfg.dataRoot)
+    const staged: Staged | undefined = u.file?.staged
+    try {
+      const b = u.fields
+      const agentId = b.agentId ?? ''
+      const ownerKind = crewOk && (b.ownerKind === 'crew' || b.ownerKind === 'section') ? ('crew' as const) : undefined
+      if (ownerKind ? !ctx.store('crews').get(agentId) : !ctx.agents.get(agentId)) throw new HttpError(404, ownerKind ? 'No such crew' : 'No such Bot')
+      if (!u.file) throw new HttpError(400, 'No file in the upload')
+      return { agentId, ownerKind, folder: b.folder?.trim() ? b.folder : undefined, name: u.file.name, staged: u.file.staged }
+    } catch (e) { if (staged) discardStaged(staged); throw e }
   }
   const file = (id: string) => files(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such file') })()
   const att = (id: string) => attachments(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such attachment') })()
@@ -34,11 +38,9 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   }
   const blobUrl = (blobId: string | undefined, name: string) => (blobId ? `/api/blobs/${blobId}?name=${encodeURIComponent(name)}` : undefined)
 
-  app.use('/api/files/upload', limit)
-  app.use('/api/attachments', limit)
   app.post('/api/files/upload', async (c) => {
-    const { agentId, ownerKind, folder, name, bytes } = await form(c, true)
-    return c.json(fileMeta(await serial(async () => { const p = await prepare(ctx, agentId, name, bytes); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind, folder ? { folder } : {})) })))
+    const { agentId, ownerKind, folder, name, staged } = await form(c, true)
+    try { return c.json(fileMeta(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind, folder ? { folder } : {})) }))) } finally { discardStaged(staged) }
   })
   app.get('/api/files/:id/blob', (c) => {
     const f = file(c.req.param('id'))
@@ -52,8 +54,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   })
 
   app.post('/api/attachments', async (c) => {
-    const { agentId, name, bytes } = await form(c)
-    return c.json(await serial(async () => { const p = await prepare(ctx, agentId, name, bytes); return guard(ctx, () => addAttachment(ctx, agentId, p)) }))
+    const { agentId, name, staged } = await form(c)
+    try { return c.json(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => addAttachment(ctx, agentId, p)) })) } finally { discardStaged(staged) }
   })
   app.get('/api/attachments/:id', (c) => c.json(att(c.req.param('id'))))
   app.delete('/api/attachments/:id', (c) => {

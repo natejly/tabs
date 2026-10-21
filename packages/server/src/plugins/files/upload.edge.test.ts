@@ -73,7 +73,7 @@ test('hostile archives and corrupt files get a 400 message, and leave no row and
   const many = zip(Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [i === 0 ? 'word/document.xml' : `f${i}.xml`, 'x'])))
   const cases: [string, Buffer, RegExp][] = [
     ['many.docx', many, /too many files/],
-    ['bomb.docx', zip({ 'word/document.xml': '<w:document/>' }, 150 * 1048576), /too large when unpacked/],
+    ['bomb.docx', zip({ 'word/document.xml': '<w:document/>' }, 150 * 1048576), /zip bomb/],
     ['enc.pdf', pdf(['secret'], true), /password-protected/],
     ['broken.pdf', Buffer.from('%PDF-1.4\n1 0 obj\ngarbage\n'), /Couldn't read that PDF/],
     ['broken.docx', zip({ 'word/document.xml': '<<<' }), /Couldn't read that DOCX/],
@@ -113,15 +113,6 @@ test('concurrent uploads are serialized: same name ends as one row, different na
   assert.equal(blobs(ctx).length, 2) // docx is content-addressed: eight uploads, one blob
 }))
 
-test('concurrent uploads cannot race past the Bot budget', () => withCtx(async ({ ctx, a, app }) => {
-  attachments(ctx).put({ id: 'big', agentId: a, blobId: 'f'.repeat(64), name: 'big.pdf', kind: 'pdf', size: 199 * 1048576, mediaType: 'application/pdf', text: '', createdAt: Date.now() } as Attachment)
-  const big = (i: number) => pdf([`p${i} ${'x'.repeat(600_000)}`])
-  const rs = await Promise.all([0, 1, 2].map((i) => up(app, a, `n${i}.pdf`, big(i), '/api/attachments')))
-  const ok = rs.filter((r) => r.status === 200).length
-  assert.ok(ok <= 1, `budget allowed ${ok} uploads of ~600 KB over a 1 MB headroom`)
-  assert.ok(rs.some((r) => r.status === 413))
-}))
-
 test('hitting the 50-file cap with a binary upload leaves nothing behind', () => withCtx(async ({ ctx, a, app }) => {
   for (let i = 0; i < 50; i++) assert.equal((await up(app, a, `f${i}.md`, Buffer.from('t'))).status, 200)
   const r = await up(app, a, 'one-too-many.pdf', hello())
@@ -131,13 +122,17 @@ test('hitting the 50-file cap with a binary upload leaves nothing behind', () =>
   assert.equal((await up(app, a, 'f0.md', Buffer.from('replaced'))).status, 200) // replacing by name is still allowed
 }))
 
-test('csv: over 1 MB is refused with a clear message (the text lives in the row); just under it grids whole', () => withCtx(async ({ a, app }) => {
+test('csv: over 1 MB is kept whole (original in the blob store, partial text in the row); just under it grids whole', () => withCtx(async ({ ctx, a, app }) => {
   const line = (i: number) => `${i},name${i},xxxxxxxxxx`
   const big = Buffer.from(Array.from({ length: 60_000 }, (_, i) => line(i)).join('\n'))
+  assert.ok(big.length > 1048576)
   for (const p of ['/api/files/upload', '/api/attachments']) {
     const r = await up(app, a, 'big.csv', big, p)
-    assert.equal(r.status, 400)
-    assert.match(await err(r), /CSV is too large; max 1 MB/)
+    assert.equal(r.status, 200)
+    const j = await r.json() as { id: string }
+    const row = p === '/api/attachments' ? attachments(ctx).get(j.id)! : diskFiles(ctx).get(j.id)!
+    assert.match(row.text, /Showing the first [\d,]+ rows; the full file is attached/)
+    assert.equal(fs.readFileSync(path.join(ctx.cfg.dataRoot, 'blobs', row.blobId!)).length, big.length)
   }
   const ok = Buffer.from(Array.from({ length: 30_000 }, (_, i) => line(i)).join('\n'))
   assert.ok(ok.length < 1048576)
@@ -208,13 +203,12 @@ test('attachments: gone row and gone blob degrade to text notes; huge text is cu
   assert.match(t, /more characters; save it to Files to read the rest with file_read/)
 }))
 
-test('claim: duplicates collapse, a bad id marks nothing, 11 ids refused', () => withCtx(async ({ ctx, a, app }) => {
+test('claim: duplicates collapse, a bad id marks nothing, no count cap', () => withCtx(async ({ ctx, a, app }) => {
   const ids = await Promise.all([0, 1].map(async (i) => ((await (await up(app, a, `c${i}.md`, Buffer.from(`${i}`), '/api/attachments')).json()) as AttachmentRef).id))
   assert.throws(() => claim(ctx, a, [ids[0]!, 'bogus'], 's'), /Unknown attachment/)
   assert.equal(attachments(ctx).get(ids[0]!)!.sentAt, undefined)
   assert.equal(claim(ctx, a, [ids[0]!, ids[0]!, ids[1]!], 's').length, 2)
   assert.throws(() => claim(ctx, a, ids, 's'), /already sent/)
-  assert.throws(() => claim(ctx, a, Array.from({ length: 11 }, (_, i) => `x${i}`), 's'), /At most 10/)
 }))
 
 test('a send with attachments but a failing turn still records the chips on the user message', () => withCtx(async ({ ctx, a, app }) => {

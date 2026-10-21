@@ -55,8 +55,8 @@ test('checkZip: truncated, garbage and out-of-range directories are errors, not 
   lie.writeUInt16LE(60000, lie.length - 12) // claims more entries than exist
   assert.match(msg(() => checkZip(lie)), /too many files|valid zip/)
   assert.deepEqual(checkZip(z), ['a.txt'])
-  assert.match(msg(() => checkZip(zip({ a: 'x' }), 10, 2000).length ? '' : 'ok'), /^$/) // declared == real size 1 byte, under 10
-  assert.match(msg(() => checkZip(zip({ a: 'x' }, 11), 10)), /too large when unpacked/)
+  assert.match(msg(() => checkZip(zip({ a: 'x' }), 10, 2000, 10).length ? '' : 'ok'), /^$/) // declared == real size 1 byte, under 10
+  assert.match(msg(() => checkZip(zip({ a: 'x' }, 100_000), 10, 2000, 10)), /zip bomb/)
 })
 
 test('cleanName: paths, dots, control chars, empties, length', () => {
