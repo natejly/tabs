@@ -4,6 +4,7 @@ import type { BotFile, Canvas, LibraryDocument } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { migrateDocuments } from './plugins/docs/index.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
+import { diskFiles } from './plugins/files/disk.js'
 
 const turn = () => ({ quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const })
 const write = (ctx: Ctx, a: string, input: Record<string, unknown>) =>
@@ -15,12 +16,12 @@ test('write_document: markdown becomes a Bot file, html a canvas, documentId rev
     const a = ctx.agents.ensureMain().id
     const r = await write(ctx, a, { title: 'Plan/2026', format: 'markdown', content: '# hi' })
     const id = /document (\S+) /.exec(r)![1]!
-    const f = ctx.store<BotFile>('files').get(id)!
+    const f = diskFiles(ctx).get(id)!
     assert.equal(f.agentId, a)
     assert.equal(f.name, 'Plan 2026.md')
     await write(ctx, a, { title: 'Plan', format: 'markdown', content: '# v2', documentId: id })
-    assert.equal(ctx.store<BotFile>('files').get(id)!.version, 2)
-    assert.equal(ctx.store<BotFile>('files').list().length, 1)
+    assert.equal(diskFiles(ctx).get(id)!.version, 2)
+    assert.equal(diskFiles(ctx).list().length, 1)
     const c = await write(ctx, a, { title: 'Page', format: 'html', content: '<p>x</p>' })
     assert.ok(ctx.store<Canvas>('canvases').get(/document (\S+) /.exec(c)![1]!))
     assert.equal(ctx.store<LibraryDocument>('documents').list().length, 0)
@@ -39,16 +40,16 @@ test('migration: legacy documents move to the authoring Bot, cards rewritten, id
     const card = ctx.tx.add(other, 's', { kind: 'document', documentId: 'd1', title: 'Report' })
     ctx.tx.add(other, 's', { kind: 'document', documentId: 'd2', title: 'Page' })
     migrateDocuments(ctx)
-    const f = ctx.store<BotFile>('files').get('d1')!
+    const f = diskFiles(ctx).get('d1')!
     assert.deepEqual([f.agentId, f.name, f.text, f.source], [other, 'Report.md', 'body', 'web'])
     assert.equal(ctx.store<Canvas>('canvases').get('d2')!.agentId, other)
-    assert.equal(ctx.store<BotFile>('files').get('d3')!.agentId, main)
+    assert.equal(diskFiles(ctx).get('d3')!.agentId, main)
     assert.equal(docs.list().length, 0)
     const b = ctx.tx.get(card.entryId)!.body
     assert.equal(b.kind, 'artifact')
     migrateDocuments(ctx)
-    assert.equal(ctx.store<BotFile>('files').get('d1')!.version, 1)
-    assert.equal(ctx.store<BotFile>('files').list().length, 2)
+    assert.equal(diskFiles(ctx).get('d1')!.version, 1)
+    assert.equal(diskFiles(ctx).list().length, 2)
   } finally { cleanup() }
 })
 
@@ -87,11 +88,11 @@ test('migration: crash midway, deleted authoring Bot, bad document, and several 
     ctx.tx.add(gone, 's', { kind: 'document', documentId: 'c', title: 'C' })
     ctx.agents.remove(gone) // its transcript goes with it; the documents must not
     // crash midway: the file was written (and then edited by the owner) but the legacy row is still there
-    ctx.store<BotFile>('files').put({ id: 'a', agentId: live, name: 'A.md', kind: 'md', version: 3, text: 'owner edit', createdAt: 1, updatedAt: 9 })
+    diskFiles(ctx).put({ id: 'a', agentId: live, name: 'A.md', kind: 'md', version: 3, text: 'owner edit', createdAt: 1, updatedAt: 9 })
     const origErr = console.error
     console.error = () => {}
     try { migrateDocuments(ctx) } finally { console.error = origErr }
-    const fs = ctx.store<BotFile>('files')
+    const fs = diskFiles(ctx)
     assert.deepEqual([fs.get('a')!.version, fs.get('a')!.text, fs.get('a')!.agentId], [3, 'owner edit', live]) // not rewritten
     assert.equal(fs.get('b')!.agentId, main) // authoring Bot deleted: main Bot keeps it
     assert.equal(fs.get('b')!.text, 'orphan')
@@ -108,9 +109,9 @@ test('write_document will not overwrite an upload or a section file by documentI
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const a = ctx.agents.ensureMain().id
-    ctx.store<BotFile>('files').put({ id: 'pdf', agentId: a, name: 'x.pdf', kind: 'pdf', version: 1, text: 'extracted', blobId: 'b', createdAt: 1, updatedAt: 1 } as BotFile)
+    diskFiles(ctx).put({ id: 'pdf', agentId: a, name: 'x.pdf', kind: 'pdf', version: 1, text: 'extracted', blobId: 'b', createdAt: 1, updatedAt: 1 } as BotFile)
     const r = await write(ctx, a, { title: 'Mine', format: 'markdown', content: 'new', documentId: 'pdf' })
     assert.notEqual(/document (\S+) /.exec(r)![1], 'pdf')
-    assert.equal(ctx.store<BotFile>('files').get('pdf')!.text, 'extracted')
+    assert.equal(diskFiles(ctx).get('pdf')!.text, 'extracted')
   } finally { cleanup() }
 })

@@ -377,6 +377,8 @@ export interface LibraryItem {
   author: 'bot' | 'owner'
   autoSaved?: boolean
   delivered?: boolean
+  /** Search only: the line of the text that matched, when the title did not. */
+  match?: string
   /** Opens in the side-panel viewer. */
   open?: { type: 'canvas' | 'doc' | 'file'; id: string; version?: number; fileKind?: string }
   /** Opens outside the app (https on the Google web apps only). */
@@ -390,7 +392,10 @@ export interface AttachmentRef { id: string; name: string; kind: UploadKind; siz
 export interface BotFile {
   id: string
   agentId: string
+  /** The file's own name (the last part of `path`). */
   name: string
+  /** Where it sits in the Bot's files folder, e.g. `notes/plan.md`. Absent on rows written before folders (then = `name`). */
+  path?: string
   kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image' | 'other'
   /** `agentId` is a section id (sections plugin) when 'section'; absent = a Bot's file. */
   ownerKind?: 'section'

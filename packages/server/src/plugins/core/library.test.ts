@@ -9,6 +9,7 @@ import { autoSavePlan, autoSaveTurn } from '../files/library.js'
 import { createFile, files } from '../files/tools.js'
 import { backfillCreated, recordCreated, DOC_MIME, SHEET_MIME } from '../google/created.js'
 import { kvSet } from '../../db.js'
+import { diskFiles } from '../files/disk.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 function setup() {
@@ -55,7 +56,7 @@ test('library: a legacy file row (no author) is inferred; a sourced file never e
   const s = setup()
   try {
     const f = createFile(s.ctx, s.main.id, 'old.md', 'secret needle', 'agent', 'web')
-    s.ctx.store<BotFile>('files').put({ ...files(s.ctx).get(f.id)!, author: undefined })
+    diskFiles(s.ctx).put({ ...files(s.ctx).get(f.id)!, author: undefined })
     const hit = (await s.lib()).items.find((i) => i.title === 'old.md')!
     assert.equal(hit.author, 'bot')
     assert.equal((await s.lib('?q=needle')).items.length, 0)

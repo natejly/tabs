@@ -27,6 +27,11 @@ export function sweepBlobs(root: string, referenced: Set<string>): number {
   let n = 0
   let names: string[] = []
   try { names = fs.readdirSync(dir(root)) } catch { return 0 }
-  for (const f of names) if (ID.test(f) && !referenced.has(f)) { fs.rmSync(path.join(dir(root), f), { force: true }); n++ }
+  for (const f of names) {
+    if (ID.test(f) && !referenced.has(f)) { fs.rmSync(path.join(dir(root), f), { force: true }); n++ }
+  }
+  try { // the extracted text cached next to a blob goes with it
+    for (const f of fs.readdirSync(path.join(root, 'blobtext'))) if (!referenced.has(f.replace(/\.txt$/, ''))) fs.rmSync(path.join(root, 'blobtext', f), { force: true })
+  } catch { /* no cache yet */ }
   return n
 }
