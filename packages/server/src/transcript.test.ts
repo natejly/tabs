@@ -50,3 +50,13 @@ test('messages.repair answers dangling tool_use blocks', () => {
   m.repair('s') // idempotent
   assert.equal(m.load('s').length, 3)
 })
+
+test('page filters by sessionId', () => {
+  const tx = new Transcript(openDb(':memory:'), new Hub())
+  tx.add('a', 's1', { kind: 'notice', text: 'x' })
+  tx.add('a', 's1', { kind: 'notice', text: 'y' })
+  tx.add('a', 's2', { kind: 'notice', text: 'z' })
+  assert.deepEqual(tx.page('a', undefined, 100, 's1').map((e) => e.seq), [1, 2])
+  assert.deepEqual(tx.page('a', undefined, 100, 's2').map((e) => e.seq), [3])
+  assert.deepEqual(tx.page('a', 3, 1).map((e) => e.sessionId), ['s1']) // the session before seq 3
+})

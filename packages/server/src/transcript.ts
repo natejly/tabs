@@ -42,11 +42,11 @@ export class Transcript {
     return r ? row(r) : undefined
   }
 
-  /** Newest `limit` entries with seq < before, returned oldest first. */
-  page(agentId: string, before?: number, limit = 100): Entry[] {
+  /** Newest `limit` entries with seq < before (optionally of one session), returned oldest first. */
+  page(agentId: string, before?: number, limit = 100, sessionId?: string): Entry[] {
     const rows = this.db
-      .prepare('SELECT data FROM entries WHERE agent_id=? AND seq<? ORDER BY seq DESC LIMIT ?')
-      .all(agentId, before ?? Number.MAX_SAFE_INTEGER, Math.min(Math.max(limit, 1), 500))
+      .prepare(`SELECT data FROM entries WHERE agent_id=? AND seq<?${sessionId ? ' AND session_id=?' : ''} ORDER BY seq DESC LIMIT ?`)
+      .all(agentId, before ?? Number.MAX_SAFE_INTEGER, ...(sessionId ? [sessionId] : []), Math.min(Math.max(limit, 1), 500))
     return rows.map(row).reverse()
   }
 

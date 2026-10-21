@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type AuditEvent, type Proactivity, type UsageResponse } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type AuditEvent, type ContextResponse, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, ApprovalResolution, BoxResponse, Canvas, CanvasVersion, ImageInput, InterruptResponse, LibraryDocument, Machine,
   MemoryLine, Routine, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
@@ -63,8 +63,9 @@ export const api = {
   updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${id}`, input),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
-  transcript: (id: string, before?: number, limit = 100) =>
-    req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit })}`),
+  context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
+  transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
+    req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
   sendPrompt: (agentId: string, text: string, images?: ImageInput[]) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {

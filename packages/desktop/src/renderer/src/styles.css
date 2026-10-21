@@ -793,3 +793,22 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .slash-pop li { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); font-size: var(--fs-1); cursor: pointer; }
 .slash-pop li.sel { background: var(--surface-hover); }
 .slash-hint { padding: 0 var(--s-3) var(--s-2); }
+
+/* Context bar (composer footer) */
+.ctx { position: relative; align-self: flex-end; margin-top: calc(var(--s-1) * -1); }
+.ctx-btn { display: inline-flex; align-items: center; gap: var(--s-2); background: none; border: 0; padding: 2px var(--s-2); border-radius: var(--radius-full); color: var(--text-3); font-size: 12px; cursor: pointer; --c: var(--text-3); }
+.ctx-btn:hover { background: var(--surface-hover); color: var(--text-2); }
+.ctx-btn.warn { --c: var(--warn); }
+.ctx-btn.bad { --c: var(--bad); color: var(--bad); }
+.ctx-track { display: inline-block; width: 40px; height: 4px; border-radius: var(--radius-full); background: var(--border-strong); overflow: hidden; }
+.ctx-track > span { display: block; height: 100%; background: var(--c, var(--accent)); border-radius: inherit; }
+.ctx-label { font-variant-numeric: tabular-nums; }
+.ctx-pop { position: absolute; right: 0; bottom: calc(100% + 4px); width: 280px; z-index: 20; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); font-size: 12.5px; color: var(--text-2); }
+.ctx-head { display: flex; flex-direction: column; gap: 2px; color: var(--text-3); }
+.ctx-head strong { color: var(--text); font-size: var(--fs-1); }
+.ctx-pop ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.ctx-pop li { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s-2); }
+.ctx-pop li .num { font-variant-numeric: tabular-nums; color: var(--text); }
+.ctx-pop li .ctx-track { grid-column: 1 / -1; width: 100%; height: 3px; --c: var(--accent); }
+.ctx-cached { color: var(--text-3); }
+.ctx-note { margin: 0; color: var(--text-3); font-size: 12px; line-height: 1.4; border-top: 1px solid var(--border); padding-top: var(--s-2); }

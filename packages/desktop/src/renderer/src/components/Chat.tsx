@@ -25,6 +25,8 @@ export function Chat() {
   const [entries, setEntries] = useState<Entry[]>([])
   const [loaded, setLoaded] = useState(false)
   const [hasMore, setHasMore] = useState(false)
+  const [ctxTick, setCtxTick] = useState(0)
+  const [hasPrev, setHasPrev] = useState(false)
   const [paneOpen, setPaneOpen] = useState(false)
   const [paneReq, setPaneReq] = useState<{ tab: PaneTab; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -34,7 +36,18 @@ export function Chat() {
   const panel = panels[agentId] ?? panelInit
   const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])
 
-  const add = useCallback((incoming: Entry[]) => setEntries((cur) => mergeEntries(cur, incoming)), [])
+  // Only the current session plus any the user revealed; replayed/updated entries of other sessions are ignored.
+  const sessionId = agent!.currentSessionId
+  const shown = useRef(new Set<string>())
+  const add = useCallback((incoming: Entry[]) => setEntries((cur) => mergeEntries(cur, incoming.filter((e) => shown.current.has(e.sessionId)))), [])
+  // Scroll anchor for prepends: keep the same content under the viewport.
+  const anchor = useRef<{ h: number; top: number } | null>(null)
+  const keepScroll = () => { const el = scroller.current; if (el) anchor.current = { h: el.scrollHeight, top: el.scrollTop } }
+  /** Is there anything older than `seq` (a previous session)? */
+  const probe = useCallback((seq: number | undefined) => {
+    if (seq === undefined) return setHasPrev(false)
+    api.transcript(agentId, seq, 1).then((r) => setHasPrev(r.entries.length > 0)).catch(() => {})
+  }, [agentId])
 
   const [confirming, setConfirming] = useState(false)
   useEffect(() => { if (!confirming) return; const t = setTimeout(() => setConfirming(false), 4000); return () => clearTimeout(t) }, [confirming])
@@ -44,16 +57,20 @@ export function Chat() {
   const load = useCallback(() => {
     let cancelled = false
     setError(null)
-    api.transcript(agentId, undefined, PAGE)
+    shown.current = new Set([sessionId])
+    setEntries([])
+    setHasPrev(false)
+    api.transcript(agentId, undefined, PAGE, sessionId)
       .then((r) => {
         if (cancelled) return
         add(r.entries)
         setHasMore(r.entries.length >= PAGE)
         setLoaded(true)
+        probe(r.entries[0]?.seq)
       })
       .catch((e) => { if (!cancelled) { setError(errText(e)); setLoaded(true) } })
     return () => { cancelled = true }
-  }, [agentId, add])
+  }, [agentId, sessionId, add, probe])
   useEffect(() => load(), [load])
   useEffect(() => { api.prewarm(agentId) }, [agentId])
 
@@ -66,6 +83,7 @@ export function Chat() {
         if (m.channel !== 'entry' || m.data.agentId !== agentId) return
         add([m.data])
         const b = m.data.body
+        if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
         // Turn boundary: an owner message clears "don't auto-open". Replays of old entries must not reopen anything.
         if (m.data.createdAt < mountedAt.current - 10_000) return
         if (b.kind === 'user_message' && b.initiator === 'user') dispatch({ t: 'ownerMessage' })
@@ -83,13 +101,23 @@ export function Chat() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
-  const loadEarlier = async () => {
+  /** More of the oldest shown session, or (older=true) the whole previous session above it. */
+  const loadEarlier = async (older = false) => {
     const first = entries[0]
     if (!first) return
     try {
-      const r = await api.transcript(agentId, first.seq, PAGE)
+      let sid = first.sessionId
+      if (older) {
+        const p = await api.transcript(agentId, first.seq, 1)
+        if (!p.entries[0]) return setHasPrev(false)
+        sid = p.entries[0].sessionId
+        shown.current.add(sid)
+      }
+      const r = await api.transcript(agentId, first.seq, PAGE, sid)
+      keepScroll()
       add(r.entries)
       setHasMore(r.entries.length >= PAGE)
+      if (r.entries.length < PAGE) probe(r.entries[0]?.seq ?? first.seq)
     } catch (e) {
       setError(errText(e))
     }
@@ -104,7 +132,9 @@ export function Chat() {
   }
   useLayoutEffect(() => {
     const el = scroller.current
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight
+    if (!el) return
+    if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
+    else if (atBottom.current) el.scrollTop = el.scrollHeight
   }, [entries, agent?.status])
 
   const items = useMemo(() => groupEntries(entries), [entries])
@@ -152,7 +182,8 @@ export function Chat() {
 
         <div className="transcript" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
           <div className="transcript-col">
-            {hasMore && <button className="btn sm ghost center load-earlier" onClick={loadEarlier}>Load earlier messages</button>}
+            {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
+            {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
             {!loaded && <SkeletonList rows={4} />}
             {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
             {loaded && !error && entries.length === 0 && (
@@ -165,7 +196,7 @@ export function Chat() {
           </div>
         </div>
 
-        <Composer agentId={agentId} agentName={agent.name} busy={busy} halted={halted}
+        <Composer agentId={agentId} ctxTick={ctxTick} agentName={agent.name} busy={busy} halted={halted}
           onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
           onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
       </section>

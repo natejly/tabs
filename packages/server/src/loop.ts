@@ -9,6 +9,7 @@ import { wrapRoutinePayload } from './payload.js'
 import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
 import { OUTBOUND_SURFACE } from './plugins/types.js'
+import { tokensOf } from './usage.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
@@ -497,6 +498,7 @@ export class Loop {
         if (signal.aborted) return finalText
         throw e
       }
+      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) ctx.usage.setLast(t.mSessionId, t.agent.model || settings.model, tk) }
       streams.finish(msg.content)
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
