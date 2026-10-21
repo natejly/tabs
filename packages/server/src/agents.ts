@@ -79,6 +79,8 @@ export class Agents {
     if (patch.model !== undefined) next.model = patch.model
     if (patch.homeCrewId !== undefined) patch.homeCrewId === null ? delete next.homeCrewId : (next.homeCrewId = patch.homeCrewId)
     if (patch.hidden !== undefined) patch.hidden ? (next.hidden = true) : delete next.hidden
+    if (patch.archived !== undefined) patch.archived ? (next.archived = true) : delete next.archived
+    if (patch.pauseBotMessages !== undefined) patch.pauseBotMessages ? (next.pauseBotMessages = true) : delete next.pauseBotMessages
     if (patch.markedUnread !== undefined) patch.markedUnread ? (next.markedUnread = true) : delete next.markedUnread
     if (patch.context !== undefined) next.context = patch.context
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)

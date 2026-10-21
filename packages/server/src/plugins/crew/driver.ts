@@ -31,7 +31,7 @@ export const crewThreads: ThreadDriver = {
     )
     const map = of(ctx)
     const open = map.get(crew.id)
-    const msg = { id: entry.entryId, by: from ? from.agentId : 'owner', text: req.text, chips }
+    const msg = { id: entry.entryId, by: from ? from.agentId : 'owner', text: req.text, chips, ...(from ? { from } : {}) }
     if (from && open?.active) {
       open.inject(msg)
       return { dispatched: true, mode: 'queued' }

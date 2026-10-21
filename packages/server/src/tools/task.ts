@@ -1,10 +1,11 @@
+import { patchExchange, saveExchange } from '../plugins/agents/exchange.js'
 import { errMsg } from '../util.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
 /** Kept for the legacy tool name and old tests; the limit now comes from Settings.loop.subagentMaxConcurrent. */
 export const MAX_RUNNING_SUBAGENTS = 3 // H2
 
-interface TaskInput { agent?: string; description: string; prompt: string; background: boolean }
+interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean }
 
 /** L9: run a job as a child conversation (depth 1: children never get task/spawn_subagent). */
 async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
@@ -24,8 +25,15 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     }
     persona = hits[0]
   }
-  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', i.description)
+  const asked = persona.id !== t.agent.id
+  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description)
   const mSessionId = `sub:${task.id}`
+  // Asking another Bot is a Bot-to-Bot exchange: the card, the Activity tab and the audit trail all read this record. Its id is the task id (the side session is `sub:<id>`).
+  if (asked) {
+    saveExchange(ctx, { id: task.id, kind: 'ask', from: t.agent.id, to: persona.id, text: i.prompt.slice(0, 4000), replyTo: false, hop: 1, status: 'thinking', at: Date.now(), fromChat: t.tAgentId, fromEntryId: c.toolEntryId, taint: c.turn.tainted })
+    ctx.audit.log('bot_ask', t.agent.id, { to: persona.id, exchangeId: task.id })
+  }
+  const done = (status: 'replied' | 'failed', text: string) => { if (asked) patchExchange(ctx, task.id, { status, repliedAt: Date.now(), replyText: text.slice(0, 4000) }) }
   ctx.msgs.append(mSessionId, {
     role: 'user',
     content: `You are a subagent working for another instance of yourself. Complete the job below on your own, then reply with the final result only (no questions; make reasonable assumptions).\n\nJob: ${i.description}\n\n${i.prompt}`,
@@ -33,18 +41,20 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   // P5: a child of a tainted turn starts tainted (it may be handed private data); snapshot now, since a background parent keeps running.
   const inheritSources = c.turn.tainted ? [...c.turn.sources] : undefined
   const run = (sig: AbortSignal) =>
-    ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources }) 
+    ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources })
   if (i.background) {
     run(signal)
-      .then((text) => ctx.tasks.finish(task.id, 'done', text || '(no output)'))
-      .catch((e) => ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e)))
+      .then((text) => (done('replied', text), ctx.tasks.finish(task.id, 'done', text || '(no output)')))
+      .catch((e) => (done('failed', errMsg(e)), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e))))
     return `Started subagent task ${task.id} ("${i.description}"). You will receive its result as a new message when it finishes.`
   }
   try {
     const text = await run(AbortSignal.any([c.signal, signal]))
+    done('replied', text)
     ctx.tasks.finish(task.id, 'done', text || '(no output)', false)
     return text || '(no output)'
   } catch (e) {
+    done('failed', errMsg(e))
     ctx.tasks.finish(task.id, c.signal.aborted || signal.aborted ? 'cancelled' : 'failed', errMsg(e), false)
     throw new Error(`task failed because ${errMsg(e)}. Do the work yourself or try a smaller job.`)
   }
@@ -52,6 +62,22 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
 
 export const taskTools: ToolDef[] = [
   {
+    name: 'ask_bot',
+    description:
+      'Ask another Bot a question and wait for its answer. It runs privately with its own persona, memory and tools (it cannot see this chat, so include what it needs) and its answer comes back as this result. It cannot ask further Bots. Use message_bot instead to hand something off without waiting.',
+    properties: {
+      bot: S('Id or exact name of the Bot to ask'),
+      question: S('The complete question or small job, with any context it needs'),
+    },
+    required: ['bot', 'question'],
+    surface: 'subagent',
+    parentOnly: true,
+    summary: (i) => `Ask ${i.bot}: ${String(i.question).slice(0, 80)}`,
+    detail: (i) => String(i.question),
+    run: (i, c) => startTask(c, { agent: str(i.bot, 'bot'), description: `Ask ${str(i.bot, 'bot')}`, prompt: str(i.question, 'question'), background: false, ask: true }),
+  },
+  {
+    // Older name of ask_bot (and of background copies of yourself); still works.
     name: 'task',
     description:
       'Hand a self-contained job to a subagent: a copy of you with its own conversation, your computer, web and memory tools (or, with "agent", another Bot with its own persona and plugins). It cannot see this chat, so give complete instructions. By default you wait for the result; with background=true it works while you carry on and you receive the result as a new message.',

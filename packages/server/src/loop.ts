@@ -106,6 +106,8 @@ export interface ConversationOpts {
   onUsage?: (usd: number) => void
   /** Another thread than the Bot's own: plugins' `context` hooks get this id (a shared thread). */
   thread?: string
+  /** Length of the Bot-to-Bot chain this turn belongs to. */
+  chain?: number
 }
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
@@ -180,6 +182,7 @@ export class Loop {
   private snapshots = new Map<string, { key: string; snap: Snapshot }>()
   /** Aborted by the kill switch: isolated routine runs are not queued runs. */
   private isolated = new Set<AbortController>()
+  private aux = new Map<string, Set<AbortController>>()
   /** P2 window in ms (tests shrink it). */
   batchMs = BATCH_MS
   constructor(private ctx: Ctx) {}
@@ -284,7 +287,7 @@ export class Loop {
         const n = run.queue.shift() as Queued
         const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
         const atts: AttachmentRef[] = [...(m.attachments ?? []), ...(n.attachments ?? [])]
-        m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined, attachments: atts.length ? atts : undefined, viewing: n.viewing }
+        m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined, attachments: atts.length ? atts : undefined, viewing: n.viewing, mentions: [...(m.mentions ?? []), ...(n.mentions ?? [])] }
         prev = n
       }
     }
@@ -296,8 +299,10 @@ export class Loop {
   interrupt(agentId: string): boolean {
     const driver = this.ctx.plugins.threadDriver(agentId)
     if (driver) return driver.threads!.interrupt(this.ctx, agentId)
+    const auxed = [...(this.aux.get(agentId) ?? [])]
+    for (const a of auxed) a.abort()
     const run = this.runs.get(agentId)
-    if (!run) return false
+    if (!run) return auxed.length > 0
     run.queue.length = 0
     this.save(agentId, run)
     run.abort.abort()
@@ -307,6 +312,7 @@ export class Loop {
   /** H7 kill switch: stop every run. */
   interruptAll(): number {
     for (const a of this.isolated) a.abort()
+    for (const set of this.aux.values()) for (const a of set) a.abort()
     for (const p of this.ctx.plugins.list()) p.threads?.interruptAll?.(this.ctx)
     return [...this.runs.keys()].filter((id) => this.interrupt(id)).length
   }
@@ -421,7 +427,10 @@ export class Loop {
         agent = this.sameProvider(agent)
         try {
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, run.abort.signal, m.why ?? 'Heartbeat check')
-          else await this.runTurn({ agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, m, run.abort.signal, m.initiator, { why: m.why })
+          else {
+            const text = await this.runTurn({ agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, m, run.abort.signal, m.initiator, { why: m.why })
+            if (!run.abort.signal.aborted) this.afterTurn(agent, m, text)
+          }
         } finally {
           run.current = undefined
         }
@@ -431,6 +440,21 @@ export class Loop {
       this.save(agentId, run)
       ctx.agents.setStatus(agentId, 'idle')
     }
+  }
+
+  /** Plugins hear that a Bot finished a turn in its own chat (replies to Bot-to-Bot messages, @mention invites). */
+  private afterTurn(agent: Agent, m: Queued, text: string): void {
+    for (const p of this.ctx.plugins.list()) {
+      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from }) } catch (e) { console.error(`[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
+    }
+  }
+
+  /** Work done for a Bot outside its queue (an invited reply in its chat) that Stop and the kill switch must also end. */
+  trackAux(agentId: string): { signal: AbortSignal; end(): void } {
+    const ac = new AbortController()
+    const set = this.aux.get(agentId) ?? this.aux.set(agentId, new Set()).get(agentId)!
+    set.add(ac)
+    return { signal: ac.signal, end: () => set.delete(ac) }
   }
 
   /** True when `agent`'s effective provider differs from the one session `sid` began with (sessions that predate the record were Anthropic's). */
@@ -486,7 +510,7 @@ export class Loop {
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return ''
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      return await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, ...o })
+      return await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, ...o })
     } catch (e) {
       if (signal.aborted) return ''
       const err = describeApiError(e)
@@ -553,7 +577,7 @@ export class Loop {
     const system = buildSystem(ctx, t.agent, snap, o.thread)
     const pro = !quiet && source !== 'user' && source !== 'agent' && source !== 'heartbeat' && !o.hold ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
-      quiet, source, why: pro?.why ?? o.why,
+      quiet, source, why: pro?.why ?? o.why, ...(o.chain ? { chain: o.chain } : {}),
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
     const guard = new Guard()

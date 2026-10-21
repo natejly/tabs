@@ -1,0 +1,72 @@
+import type { BotExchange, BotFrom, Crew } from '@grokbot/protocol'
+import type { Ctx } from '../../ctx.js'
+import { kvGet, kvSet } from '../../db.js'
+import { uid } from '../../util.js'
+
+/** Bot-to-Bot limits. The hop counter is per chain; the rates are per Bot and in total. */
+export const BOT_MSG = { maxHops: 3, perBot: 10, perBotMs: 600_000, total: 30, totalMs: 3_600_000, keep: 2000 }
+
+export const exchanges = (ctx: Ctx) => ctx.store<BotExchange>('exchanges')
+
+/** Every change is published, so both chats, the crew Activity tab and the global Activity update live. */
+export function saveExchange(ctx: Ctx, x: BotExchange): BotExchange {
+  exchanges(ctx).put(x)
+  ctx.hub.publish('exchange', x)
+  return x
+}
+export function patchExchange(ctx: Ctx, id: string, patch: Partial<BotExchange>): BotExchange | undefined {
+  const x = exchanges(ctx).get(id)
+  return x ? saveExchange(ctx, { ...x, ...patch }) : undefined
+}
+
+// ---- muting a pair ----
+const MUTE = 'exchange.muted'
+const pair = (from: string, to: string) => `${from}>${to}`
+const mutedList = (ctx: Ctx): string[] => { try { return JSON.parse(kvGet(ctx.db, MUTE) ?? '[]') as string[] } catch { return [] } }
+export const isMuted = (ctx: Ctx, from: string, to: string): boolean => mutedList(ctx).includes(pair(from, to))
+export function setMuted(ctx: Ctx, from: string, to: string, muted: boolean): string[] {
+  const rest = mutedList(ctx).filter((p) => p !== pair(from, to))
+  const next = muted ? [...rest, pair(from, to)] : rest
+  kvSet(ctx.db, MUTE, JSON.stringify(next))
+  return next
+}
+export const mutedPairs = (ctx: Ctx): { from: string; to: string }[] => mutedList(ctx).map((p) => { const [from, to] = p.split('>'); return { from: from!, to: to! } })
+
+/** Why `from` may not send another message right now, else undefined. */
+export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = Date.now()): string | undefined {
+  if (ctx.settings.get().halted) return 'Boathouse is stopped.'
+  const sender = ctx.agents.get(from)
+  if (sender?.pauseBotMessages) return 'The owner paused your outgoing Bot messages.'
+  if (isMuted(ctx, from, to)) return 'The owner muted messages from you to that recipient.'
+  if (hop > BOT_MSG.maxHops) return `This chain of Bot messages is already ${BOT_MSG.maxHops} long; do not pass it on. Tell the owner instead.`
+  const sent = exchanges(ctx).list().filter((x) => x.kind === 'message' && x.status !== 'blocked' && x.status !== 'muted')
+  if (sent.filter((x) => x.from === from && now - x.at < BOT_MSG.perBotMs).length >= BOT_MSG.perBot) return `You sent ${BOT_MSG.perBot} Bot messages in the last 10 minutes; wait before sending more.`
+  if (sent.filter((x) => now - x.at < BOT_MSG.totalMs).length >= BOT_MSG.total) return `Boathouse already carried ${BOT_MSG.total} Bot messages this hour; wait before sending more.`
+  return undefined
+}
+
+/** Keep the log bounded. */
+export function pruneExchanges(ctx: Ctx): void {
+  const all = exchanges(ctx).list()
+  if (all.length > BOT_MSG.keep) for (const x of all.slice(0, all.length - BOT_MSG.keep)) exchanges(ctx).del(x.id)
+}
+
+/** The replier's final text is in: close the exchange, and (replyTo) hand the reply back to the sender's chat as a message that wakes it. */
+export function completeExchange(ctx: Ctx, from: BotFrom, replier: { id: string; name: string }, text: string): void {
+  const x = exchanges(ctx).get(from.exchangeId)
+  if (!x || x.status === 'replied' || x.status === 'passed') return
+  const clean = text.trim()
+  saveExchange(ctx, { ...x, status: clean ? 'replied' : 'passed', repliedAt: Date.now(), ...(clean ? { replyText: clean.slice(0, 4000) } : {}) })
+  ctx.audit.log('bot_message_replied', replier.id, { exchangeId: x.id, to: x.from, chars: clean.length })
+  if (!from.replyTo || !clean) return
+  const chat = x.fromChat
+  const crew = ctx.store<Crew>('crews').get(chat)
+  const sender = ctx.agents.get(x.from)
+  // In a crew thread the reply tags the sender, so the floor gives it the turn.
+  const body = crew && sender ? `@${sender.name} ${clean}` : clean
+  void ctx.loop.sendPrompt({
+    agentId: chat, messageId: uid(), text: body, initiator: 'agent',
+    from: { agentId: replier.id, name: replier.name, hop: from.hop + 1, exchangeId: x.id, replyTo: false },
+    ...(x.taint ? { inheritSources: ['bot-message'] } : {}),
+  }).catch((e) => ctx.audit.log('bot_message_reply_failed', replier.id, { exchangeId: x.id, error: String(e) }))
+}
