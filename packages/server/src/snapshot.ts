@@ -60,7 +60,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const untrusted = new Set<string>()
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && CHILD_EXCLUDED.has(m.id)) continue
-    const take = (name: string) => !o.only || o.only.includes(name)
+    const take = (name: string) => (!o.only || o.only.includes(name)) && ctx.plugins.policy(m.id, name) !== 'block'
     for (const def of m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name)) continue
       entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name), def })
@@ -77,12 +77,12 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
 
   const mode = ctx.settings.get().loop.toolSearch
   const search = mode === 'on' || (mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD)
-  const isDeferred = (e: Entry) => search && !e.hot && !!e.def
+  const isDeferred = (e: Entry) => (search || (mode !== 'off' && !!e.def?.inputSchema)) && !e.hot && !!e.def // raw-schema (third-party) tools are always deferred
   const eager = entries.filter((e) => !isDeferred(e))
   const lazy = entries.filter(isDeferred)
 
   // Strict only on the first MAX_STRICT_TOOLS eager client tools (snapshot order); deferred tools never.
-  const closed = new Map(entries.filter((e) => e.def).map((e) => [e, closeObjects({ type: 'object', properties: e.def!.properties, required: e.def!.required })]))
+  const closed = new Map(entries.filter((e) => e.def).map((e) => [e, e.def!.inputSchema ? { schema: e.def!.inputSchema, bad: true } : closeObjects({ type: 'object', properties: e.def!.properties, required: e.def!.required })]))
   const strictSet = new Set(eager.filter((e) => e.def && !closed.get(e)!.bad).slice(0, MAX_STRICT_TOOLS))
   const toParam = (e: Entry): ToolParam =>
     e.param ??

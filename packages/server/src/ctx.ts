@@ -108,6 +108,7 @@ export async function recover(ctx: Ctx): Promise<void> {
       console.error(`[migrate] ${p.id}:`, errMsg(e))
     }
   }
+  ctx.plugins.start()
   ctx.agents.ensureMain()
   ctx.outputs.sweep() // L3: 7-day expiry
   ctx.scheduler.start()
