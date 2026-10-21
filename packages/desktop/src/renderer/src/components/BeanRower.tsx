@@ -44,7 +44,6 @@ function Oar({ side, b }: { side: 'L' | 'R'; b: Blade }) {
       <line x1={hx} y1="61" x2={L ? 3 : 117} y2="67.6" stroke="#B98A55" strokeWidth="1.6" strokeLinecap="round" />
       <g className="blade"><g transform={`rotate(${ang} ${bx} 67.2)`}>
         <ellipse cx={bx} cy="67.2" rx="7" ry="3" fill={COLORS[b.base]} stroke="var(--edge)" strokeWidth=".6" />
-        <ellipse cx={L ? bx - 4.6 : bx + 4.6} cy="67.2" rx="2" ry="2.4" fill={COLORS[b.accent]} />
       </g></g>
       <circle cx={hx} cy="61" r="3.3" fill={HAND} stroke="var(--edge)" strokeWidth=".7" />
     </g>
@@ -69,7 +68,7 @@ export function BeanRower({ agent, status, size, fx = true, live }: {
   const still = !live
   const bean = (
     <g className="body">
-      <g transform="translate(41 26) scale(.38)"><PebbleShape agent={agent} status={status} edge="var(--edge)" edgeWidth={2.4} /></g>
+      <g transform="translate(41 26) scale(.38)"><PebbleShape agent={agent} status={status} edgeWidth={2.4} /></g>
     </g>
   )
   const label = `${agent.name ?? 'Bot'}, ${CALLS[status]}`

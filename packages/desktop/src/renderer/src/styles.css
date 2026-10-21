@@ -672,7 +672,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
   --edge: color-mix(in srgb, var(--text) 40%, transparent); --grip: var(--text-2); --hold: var(--st-waiting); --muted: var(--text-3); }
 .rower-scene { border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border); }
 .rower { display: block; width: 100%; height: auto; user-select: none; }
-.pb { position: relative; flex: none; --pb-edge: color-mix(in srgb, var(--text) 30%, transparent); }
+.pb { position: relative; flex: none; }
 .pb > svg { display: block; width: 100%; height: 100%; }
 .pb[data-status="waiting"]::after, .pb[data-status="waiting"]::before { content: ""; position: absolute; right: -1px; top: -1px; width: 28%; height: 28%; max-width: 12px; max-height: 12px; border-radius: 50%; }
 .pb[data-status="waiting"]::after { background: var(--warn); box-shadow: 0 0 0 2px var(--surface); }
