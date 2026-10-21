@@ -72,3 +72,8 @@ test('pageCsp dev variant allows inline scripts and the HMR websocket', () => {
   assert.match(dev, /localhost:4000 ws:\/\/localhost:5173;/)
   assert.doesNotMatch(pageCsp(), /(default|script)-src[^;]*unsafe-inline/)
 })
+
+test('pageCsp allows only canvas: frames', () => {
+  assert.match(pageCsp(), /frame-src canvas:$/)
+  assert.match(pageCsp('https://h.ts.net', 'http://localhost:5173'), /frame-src canvas:$/)
+})

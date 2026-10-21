@@ -45,6 +45,8 @@ export interface PersonaExtras {
   notEnabled?: string[]
   /** OptMem wake text: its own block after the persona, so the cached prefix survives when memory changes. */
   wake?: string
+  /** Canvas usage rules; set when the turn has the canvas tools. */
+  canvasGuide?: string
 }
 
 /** System blocks: stable product prompt, then this Bot's persona (instructions, skills, not-connected index; rarely change, so the cache survives). */
@@ -53,6 +55,7 @@ export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBl
     `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
     (extras.globalInstructions?.trim() ? `\n\nInstructions for every Bot:\n${extras.globalInstructions.trim()}` : '') +
     (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
+    (extras.canvasGuide ? `\n\n${extras.canvasGuide}` : '') +
     (extras.notEnabled?.length ? `\n\nNot connected: ${extras.notEnabled.join(', ')}` : '')
   return [
     { type: 'text', text: PRODUCT_PROMPT },

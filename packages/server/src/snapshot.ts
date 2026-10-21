@@ -1,4 +1,5 @@
 import type { Agent } from '@grokbot/protocol'
+import { CANVAS_GUIDE } from './canvas.js'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { serverToolName } from './plugins/types.js'
@@ -100,6 +101,7 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
   const wake = snap.owner.has('memory_recall') ? ctx.mem.wake(agent.id, snap.owner.has('memory_nap')) : undefined
   return systemBlocks(agent, {
     wake,
+    canvasGuide: snap.owner.has('canvas_create') ? CANVAS_GUIDE : undefined,
     globalInstructions: ctx.settings.get().loop.globalInstructions,
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),

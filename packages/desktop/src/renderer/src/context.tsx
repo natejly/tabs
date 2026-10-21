@@ -1,13 +1,15 @@
 import { DEFAULT_SETTINGS, type Agent, type Machine, type Routine, type Settings, type Task } from '@grokbot/protocol'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
+import { panelsReducer, type PanelAction, type PanelItem, type PanelState } from './lib/panel'
 import { useEvents } from './useEvents'
 
 export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings'
 const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'activity', 'usage', 'settings']
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
+export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
 export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent }
 
 interface AppState {
@@ -39,8 +41,15 @@ interface AppState {
   select(id: string): void
   view: View
   setView(v: View): void
-  libraryDocId: string | null
-  openDocument(id: string): void
+  libraryItem: PanelItem | null
+  /** Side-panel tab state per Bot; survives leaving the chat view. */
+  panels: Record<string, PanelState>
+  panelDispatch(agentId: string, a: PanelAction): void
+  /** Select that Bot's chat and open the item in its side panel. */
+  openBeside(item: PanelItem, agentId: string): void
+  /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
+  subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
+  openInLibrary(item: PanelItem | null): void
   editor: BotEditorState
   setEditor(e: BotEditorState): void
   refreshAgents(): Promise<void>
@@ -65,7 +74,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<View>('chat')
-  const [libraryDocId, setLibraryDocId] = useState<string | null>(null)
+  const [libraryItem, setLibraryItem] = useState<PanelItem | null>(null)
+  const [panels, dispatchPanels] = useReducer(panelsReducer, {})
+  const panelDispatch = useCallback((agentId: string, a: PanelAction) => dispatchPanels({ agentId, a }), [])
+  const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const [editor, setEditor] = useState<BotEditorState>(null)
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [switcherOpen, setSwitcherOpen] = useState(false)
@@ -182,6 +194,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
+      else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
   }, [ready])
@@ -203,13 +216,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     selected: agents.find((a) => a.id === selectedId) ?? null,
     select,
     view, setView,
-    libraryDocId,
-    openDocument: (id) => { setLibraryDocId(id); setView('library') },
+    libraryItem,
+    panels, panelDispatch,
+    openBeside: (item, agentId) => { dispatchPanels({ agentId, a: { t: 'open', item } }); select(agentId) },
+    subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
+    openInLibrary: (item) => { setLibraryItem(item); setView('library') },
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryItem, panels, panelDispatch, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (
