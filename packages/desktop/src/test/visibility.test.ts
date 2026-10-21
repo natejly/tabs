@@ -19,6 +19,7 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
     { kind: 'assistant_text', text: 'hey', streaming: false },
     { kind: 'outbox', id: 'o', pluginId: 'p', summary: 's', dueAt: 1, status: 'held' },
     { kind: 'error', message: 'boom' },
+    { kind: 'routine_report', routineId: 'r', name: 'Watch', text: 'Package arrived', done: true },
   ]
   for (const b of hidden) { assert.equal(visibleEntry(e(b), false), false, b.kind); assert.equal(visibleEntry(e(b), true), true, b.kind) }
   for (const b of shown) assert.equal(visibleEntry(e(b), false), true, b.kind)
