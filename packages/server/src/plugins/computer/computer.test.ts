@@ -370,3 +370,21 @@ test('sandbox engine: Docker is only ready when the docker CLI is on PATH', () =
     process.env.PATH = saved
   }
 })
+
+test('live view: without Docker the display route answers with a hint, not a 503', async () => {
+  const saved = process.env.PATH
+  const m = makeCtx(new FakeClaude([]), undefined, undefined, { sandbox: 'docker' })
+  try {
+    process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'nodocker-'))
+    const main = m.ctx.agents.ensureMain()
+    const r = await createApp(m.ctx, 'tok').request(`/api/agents/${main.id}/display`, { headers: { authorization: 'Bearer tok' } })
+    assert.equal(r.status, 200)
+    const body = (await r.json()) as { state: string; display: string; imageHint?: string }
+    assert.equal(body.state, 'unavailable')
+    assert.equal(body.display, 'unavailable')
+    assert.match(body.imageHint ?? '', /Docker is not available/)
+  } finally {
+    process.env.PATH = saved
+    m.cleanup()
+  }
+})
