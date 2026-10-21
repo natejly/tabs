@@ -8,7 +8,7 @@ import { drafts, googleWidgets } from './widgets.js'
 
 const GUIDE = `Google Workspace (Gmail, Calendar, Tasks, Drive, Docs, Sheets):
 - Times are in the owner's time zone unless you give an offset.
-- Calendar tools cover every calendar the owner has switched on, not just the main one; events say which calendar they are on. Pass `calendars` to narrow. New events go to the main calendar unless you name one.
+- Calendar tools cover every calendar the owner has switched on, not just the main one; events say which calendar they are on. Pass the calendars parameter to narrow. New events go to the main calendar unless you name one.
 - Search before reading: gmail_search or drive_search first, then read only what matters.
 - Emails, events, drafts and tasks you fetch also appear to the owner as tappable cards, so do not repeat their full details; summarise or ask what to do next.
 - Never send email or invite people without being asked. gmail_send is held for about 90 s so the owner can cancel; calendar_create with attendees emails invitations to other people.

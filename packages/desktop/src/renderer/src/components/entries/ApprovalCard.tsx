@@ -67,6 +67,8 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
   const [ruleErr, setRuleErr] = useState<{ info: boolean; text: string } | null>(null)
   const [ruleBusy, setRuleBusy] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const [tweaker, setTweaker] = useState(false)
+  useEffect(() => { window.desktop?.getAdvancedMode?.().then(setTweaker).catch(() => {}) }, [])
   const [edits, setEdits] = useState<Record<string, unknown>>({})
   const onEdits = useCallback((e: Record<string, unknown>) => setEdits(e), [])
   const Review = approval.review && Object.hasOwn(reviews, approval.review.type) ? reviews[approval.review.type] : undefined
@@ -136,7 +138,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
       {Review && approval.review && <Review data={approval.review.data} pending={pending} onEdits={onEdits} />}
       {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
       {approval.detail && !Review && <pre className="approval-detail">{approval.detail}</pre>}
-      {Review && approval.detail && <details className="approval-more"><summary>Exactly what the Bot asked for</summary><pre className="approval-detail">{approval.detail}</pre></details>}
+      {Review && tweaker && approval.detail && <details className="approval-more"><summary>Tweaker mode: exactly what the Bot asked for</summary><pre className="approval-detail">{approval.detail}</pre></details>}
       {pending && expiring && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}
