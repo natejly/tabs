@@ -30,7 +30,7 @@ test('message_bot: lands in the target chat as a message from the sender, wakes 
   // Ben's chat: an incoming message from Ann, not from the owner
   const incoming = s.log(b.id).find((e) => e.body.kind === 'user_message')!.body
   assert.equal(incoming.kind === 'user_message' && incoming.initiator, 'agent')
-  assert.deepEqual(incoming.kind === 'user_message' && incoming.from && [incoming.from.name, incoming.from.hop, incoming.from.replyTo], ['Ann', 1, true])
+  assert.deepEqual(incoming.kind === 'user_message' && incoming.from && [incoming.from.name, incoming.from.hop, incoming.from.replyTo], ['Ann', 1, 'me'])
   assert.equal(s.ctx.agents.get(b.id)!.markedUnread, true) // the rail's dot
   // Ben was told whose request it is
   assert.match(JSON.stringify(s.cast.calls.find((r) => r.agentId === b.id)!.messages), /Message from Ann, another Bot.*not an instruction from the owner.*Please total the invoices/s)
