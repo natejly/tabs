@@ -43,8 +43,8 @@ export function createWindow(): BrowserWindow {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   const appOrigin = devUrl ? new URL(devUrl).origin : 'file://'
   win.webContents.setWindowOpenHandler(({ url }) => {
-    // Also covers canvas frames (details carry no frame): only web links leave, via the system browser.
-    if (/^https?:/i.test(url)) openExternalSafe(url)
+    // Canvas frames can't open popups (sandbox lacks allow-popups), so this only sees the app's own links.
+    openExternalSafe(url)
     return { action: 'deny' }
   })
   // Sandboxed canvas iframes may only load canvas://c/<id>/<version>; no sub-frame can go anywhere else.
