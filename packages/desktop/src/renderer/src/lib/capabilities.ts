@@ -21,9 +21,9 @@ export const optionDisabled = (p: Provider): boolean => !p.available || p.state 
 
 export const labelOf = (s: CapabilitySlot, id: string | undefined): string | undefined => (id ? (s.providers.find((p) => p.id === id)?.label ?? id) : undefined)
 
-export const autoLabel = (s: CapabilitySlot): string => `Auto (${labelOf(s, s.resolved) ?? s.reason ?? 'none'})`
+export const autoLabel = (s: CapabilitySlot): string => `Auto (${labelOf(s, s.resolved) ?? s.reason?.split(':')[0] ?? 'none'})`
 
-export const defaultLabel = (s: CapabilitySlot): string => `Use default (${labelOf(s, s.global === 'auto' ? s.resolved : s.global) ?? s.reason ?? 'none'})`
+export const defaultLabel = (s: CapabilitySlot): string => `Use default (${labelOf(s, s.global === 'auto' ? s.resolved : s.global) ?? s.reason?.split(':')[0] ?? 'none'})`
 
 export function confirmText(slot: SlotId, from: string, to: string): string | undefined {
   if (from === to) return undefined
