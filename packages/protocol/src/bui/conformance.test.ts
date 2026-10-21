@@ -7,8 +7,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createParser } from '@openuidev/lang-core'
-import { parseBui } from './index.js'
-import { TEST_FNS, TEST_REGISTRY } from './testregistry.js'
+import { COMPONENTS, FUNCTIONS, parseBui } from './index.js'
 
 const dir = new URL('./fixtures/', import.meta.url)
 const fixtures = readdirSync(dir).filter((f) => f.endsWith('.bui')).sort()
@@ -16,11 +15,11 @@ const fixtures = readdirSync(dir).filter((f) => f.endsWith('.bui')).sort()
 const BUILTIN = ['Count', 'First', 'Last', 'Sum', 'Avg', 'Min', 'Max', 'Round', 'Abs', 'Floor', 'Ceil', 'Sort', 'Filter', 'Each']
 // createParser(schema) keeps lang-core's builtin @fns and adds our library fns (a plain ParamMap.callDefs would replace the builtins).
 const oracle = createParser({
-  $defs: Object.fromEntries(Object.entries(TEST_REGISTRY).map(([n, s]) => [n, {
+  $defs: Object.fromEntries(Object.entries(COMPONENTS).map(([n, s]) => [n, {
     properties: Object.fromEntries(s.params.map((p) => [p.name, {}])),
     required: s.params.filter((p) => p.required).map((p) => p.name),
   }])),
-  functions: Object.fromEntries(TEST_FNS.filter((f) => !BUILTIN.includes(f)).map((f) => [f, { params: { properties: { a0: {}, a1: {}, a2: {}, a3: {} } } }])),
+  functions: Object.fromEntries(Object.keys(FUNCTIONS).filter((f) => !BUILTIN.includes(f)).map((f) => [f, { params: { properties: { a0: {}, a1: {}, a2: {}, a3: {} } } }])),
 } as any)
 
 const mv = (o: Record<string, any>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, norm(v)]))
@@ -44,7 +43,7 @@ function norm(x: any): any {
 for (const f of fixtures)
   test(`conformance: ${f}`, () => {
     const src = readFileSync(new URL(f, dir), 'utf8')
-    const ours = parseBui(src, { registry: TEST_REGISTRY, fns: TEST_FNS })
+    const ours = parseBui(src)
     const theirs = oracle.parse(src)
     assert.deepEqual(norm(ours.root), norm(theirs.root), f)
     assert.deepEqual(ours.unresolved, theirs.meta.unresolved.filter((n: string) => n !== 'data'), f)

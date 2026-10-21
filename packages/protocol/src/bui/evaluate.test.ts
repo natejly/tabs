@@ -2,18 +2,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createParser, evaluate } from '@openuidev/lang-core'
 import { evalAction, evalExpr, FUNCTIONS, makeEnv, parseBui, TooHeavy, type Env, type Expr } from './index.js'
-import { TEST_FNS, TEST_REGISTRY } from './testregistry.js'
 
 /** Evaluates `src` as the text prop of `root = Text(...)`. */
 function run(src: string, state: Record<string, unknown> = {}, data: unknown = null, now?: Date): { v: unknown; env: Env } {
-  const p = parseBui(`root = Text(${src})`, { registry: TEST_REGISTRY })
+  const p = parseBui(`root = Text(${src})`, {})
   assert.ok(p.root, src + ' ' + JSON.stringify(p.warnings))
   const env = makeEnv(state, data, now)
   return { v: evalExpr(p.root.props.text, env), env }
 }
 const v = (src: string, state?: Record<string, unknown>, data?: unknown, now?: Date) => run(src, state, data, now).v
 const act = (src: string, state: Record<string, unknown> = {}, data: unknown = null) => {
-  const p = parseBui(`root = Button("b", ${src})`, { registry: TEST_REGISTRY })
+  const p = parseBui(`root = Button("b", ${src})`, {})
   assert.ok(p.root, src + JSON.stringify(p.warnings))
   return evalAction(p.root.props.action, makeEnv(state, data))
 }
@@ -112,14 +111,14 @@ test('Each: values, loop vars, component templates', () => {
   assert.deepEqual(v('@Each(data.r, "x", x.n + "!")', {}, d), ['a!', 'b!', 'c!'])
   assert.deepEqual(v('@Each([1, 2], "i", @Each([10, 20], "j", i * j))'), [[10, 20], [20, 40]])
   assert.deepEqual(v('@Each([1, 2], "i", $k + i)', { k: 10 }), [11, 12])
-  const p = parseBui('root = Stack(@Each(data.r, "x", Text(x.n)))', { registry: TEST_REGISTRY, complete: true })
+  const p = parseBui('root = Stack(@Each(data.r, "x", Text(x.n)))', { complete: true })
   assert.deepEqual(p.unresolved, []); assert.deepEqual(p.warnings, [])
   const kids = evalExpr(p.root!.props.children, makeEnv({}, { r: rows })) as any[]
   assert.equal(kids.length, 3)
   assert.equal(kids[1].name, 'Text')
   assert.equal(evalExpr(kids[1].props.text, makeEnv({}, null)), 'b')
   // unbound names stay unresolved
-  assert.deepEqual(parseBui('root = Text(x.n)', { registry: TEST_REGISTRY }).unresolved, ['x'])
+  assert.deepEqual(parseBui('root = Text(x.n)', {}).unresolved, ['x'])
 })
 
 test('text and date functions', () => {
@@ -167,16 +166,16 @@ test('actions are pure results', () => {
 
 test('budget: call count and wall clock throw TooHeavy', () => {
   const big = '@Count(' + Array(10).fill('@Each(data.a, "i", @Each(data.a, "j", @Each(data.a, "k", i + j + k)))').join(', ') + ')'
-  const p = parseBui(`root = Text(${big})`, { registry: TEST_REGISTRY })
+  const p = parseBui(`root = Text(${big})`, {})
   const env = makeEnv({}, { a: Array.from({ length: 200 }, (_, i) => i) })
   assert.throws(() => evalExpr(p.root!.props.text, env), TooHeavy)
   const e2 = makeEnv({}, null); e2.budget.calls = 3
-  assert.throws(() => evalExpr(parseBui('root = Text(@Concat(@Upper("a"), @Upper("b"), @Upper("c"), @Upper("d")))', { registry: TEST_REGISTRY }).root!.props.text, e2), TooHeavy)
+  assert.throws(() => evalExpr(parseBui('root = Text(@Concat(@Upper("a"), @Upper("b"), @Upper("c"), @Upper("d")))', {}).root!.props.text, e2), TooHeavy)
   const e3 = makeEnv({}, null); e3.budget.deadline = Date.now() - 1
-  assert.throws(() => evalExpr(parseBui('root = Text(@Upper("a"))', { registry: TEST_REGISTRY }).root!.props.text, e3), TooHeavy)
+  assert.throws(() => evalExpr(parseBui('root = Text(@Upper("a"))', {}).root!.props.text, e3), TooHeavy)
   // plain expressions without calls cost nothing
   const e4 = makeEnv({}, null); e4.budget.calls = 0
-  assert.equal(evalExpr(parseBui('root = Text(1 + 2)', { registry: TEST_REGISTRY }).root!.props.text, e4), 3)
+  assert.equal(evalExpr(parseBui('root = Text(1 + 2)', {}).root!.props.text, e4), 3)
 })
 
 test('never throws on garbage', () => {
@@ -211,8 +210,7 @@ test('oracle agreement on builtin @fns', () => {
 })
 
 test('parser accepts exactly the FUNCTIONS table by default', () => {
-  const p = (s: string) => parseBui(`root = Text(${s})`, { registry: TEST_REGISTRY }).warnings.map((w) => w.code)
+  const p = (s: string) => parseBui(`root = Text(${s})`, {}).warnings.map((w) => w.code)
   assert.deepEqual(p('@Sum([1])'), [])
   assert.deepEqual(p('Concat(@Evil(1), 1)'.replace('Concat', '@Concat')), ['unknown-function'])
-  assert.deepEqual(Object.keys(FUNCTIONS).sort(), [...TEST_FNS].sort())
 })

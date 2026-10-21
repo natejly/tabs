@@ -2,12 +2,10 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fallbackText, isEl, MAX_DEPTH, MAX_NODES, MAX_STATEMENTS, MAX_STRING, parseBui, type BuiParse, type Expr } from './index.js'
-import { TEST_FNS, TEST_REGISTRY } from './testregistry.js'
 
 const dir = new URL('./fixtures/', import.meta.url)
 const fixtures = readdirSync(dir).filter((f) => f.endsWith('.bui')).sort().map((f) => ({ f, src: readFileSync(new URL(f, dir), 'utf8') }))
-const opts = { registry: TEST_REGISTRY, fns: TEST_FNS }
-const P = (src: string, complete = false) => parseBui(src, { ...opts, complete })
+const P = (src: string, complete = false) => parseBui(src, { complete })
 const codes = (r: BuiParse) => r.warnings.map((w) => w.code)
 
 /** Visit every node; throws on malformed shapes. */
