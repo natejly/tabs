@@ -37,7 +37,7 @@ const plugin: PluginManifest = {
   },
   viewing: (ctx, agent, r) => {
     const f = r.kind === 'file' ? files(ctx).get(r.id) : undefined
-    return f && canTouch(f, { own: agent.id, section: sectionFor(ctx, agent)?.id }) ? `owner is viewing file ${JSON.stringify(f.name)} (${f.id}) v${f.version}` : undefined
+    return f && canTouch(f, { own: agent.id, section: sectionFor(ctx, agent)?.id }) ? `owner is viewing file ${JSON.stringify(f.name)} (${f.id}) v${r.version ?? f.version}${r.version !== undefined && r.version !== f.version ? ` (the file is now at v${f.version})` : ''}` : undefined
   },
   purgeSource: (ctx, src) => {
     let n = 0

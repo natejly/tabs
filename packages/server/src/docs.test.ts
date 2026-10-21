@@ -65,6 +65,8 @@ test('viewing: each user message carries "owner is viewing" in its own block, sy
     const user = (i: number) => JSON.stringify(claude.calls[i]!.messages.filter((m) => m.role === 'user').at(-1))
     assert.match(user(0), new RegExp(`<viewing>owner is viewing file \\\\"Notes.md\\\\" \\(${id}\\) v1</viewing>`))
     assert.doesNotMatch(user(1), /owner is viewing/)
+    const note = ctx.plugins.get('files')!.viewing!(ctx, ctx.agents.get(a)!, { kind: 'file', id, version: 0 })
+    assert.match(note!, /v0 \(the file is now at v1\)/)
     assert.doesNotMatch(JSON.stringify(claude.calls[0]!.system), /owner is viewing/)
   } finally { cleanup() }
 })

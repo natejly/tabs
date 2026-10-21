@@ -126,7 +126,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     setError(null)
     last.current = payload
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id } : undefined)
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined)
       last.current = null
     } catch (e) {
       setError(errText(e))
