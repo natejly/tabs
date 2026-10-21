@@ -689,7 +689,23 @@ export interface LocalSettings {
   advancedMode?: boolean
   /** Desktop only: use this Boathouse server instead of the local one. Holds a secret; settings.json is 0600. */
   remoteServer?: ServerConnection | null
+  /** Desktop only: per-device voice settings (absent = defaults). */
+  voice?: VoiceSettings
 }
+export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
+export interface VoiceSettings {
+  /** Electron accelerator for the global quick-entry window. */
+  shortcut: string
+  /** Talk mode: read the Bot's replies aloud. */
+  talk: boolean
+  engine: 'local' | 'openai'
+  /** macOS `say` voice; absent = system default. */
+  sayVoice?: string
+  openaiVoice: string
+  /** Silence that ends a spoken turn, 300..2000 ms. */
+  vadSilenceMs: number
+}
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700 }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -727,6 +743,8 @@ export interface DesktopApi {
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
+  /** Fires when the main window is closed to the tray: anything holding the microphone (a /talk call) must let go. Returns an unsubscribe. */
+  onWindowHidden?(cb: () => void): () => void
   /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
   touchid?: {
     available(): Promise<boolean>
@@ -736,6 +754,20 @@ export interface DesktopApi {
     reveal(secretId: string, reason: string): Promise<string>
   }
   meetings?: MeetingsDesktopApi
+  /** Dictation, quick entry and spoken replies (macOS). Mic capture itself happens in the renderer. */
+  voice: {
+    getSettings(): Promise<VoiceSettings>
+    /** Validates the patch; a shortcut change is registered globally and rejected when in use. */
+    setSettings(patch: Partial<VoiceSettings>): Promise<{ ok: boolean; error?: string; settings: VoiceSettings }>
+    micStatus(): Promise<MicStatus>
+    askMic(): Promise<boolean>
+    openMicSettings(): Promise<void>
+    /** Speaks with local `say`; resolves when the utterance finished OR was stopped (never rejects). */
+    say(text: string): Promise<void>
+    stopSaying(): Promise<void>
+    listVoices(): Promise<{ name: string; lang: string }[]>
+    quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void> }
+  }
 }
 
 

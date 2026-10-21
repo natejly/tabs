@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { ImsgGallery } from './components/ImsgGallery'
+import { QuickEntry } from './components/QuickEntry'
 import { RowerGallery } from './components/RowerGallery'
 import './styles.css'
 import './widgets/widgets.css'
@@ -20,4 +21,7 @@ function Root() {
   return hash === '#rowers' ? <RowerGallery /> : <App />
 }
 
-createRoot(document.getElementById('root')!).render(<Root />)
+/** `#/quick` is the floating quick-entry window: it never mounts App (no second SSE stream). */
+const quick = location.hash === '#/quick'
+
+createRoot(document.getElementById('root')!).render(quick ? <QuickEntry /> : <Root />)

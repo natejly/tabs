@@ -1,7 +1,8 @@
-import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel } from '@grokbot/protocol'
+import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type VoiceSettings } from '@grokbot/protocol'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
+import { validateVoicePatch, voiceWithDefaults } from './voice'
 
 export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
 
@@ -52,4 +53,20 @@ export function getRemoteServer(): RemoteServer | null {
 
 export function setRemoteServer(remoteServer: RemoteServer | null): void {
   write({ ...read(), remoteServer })
+}
+
+/** Always complete: stored values override the defaults, bad stored values fall back per key. */
+export const getVoice = (): VoiceSettings => voiceWithDefaults(read().voice)
+
+/** Validates, applies the shortcut change (when given) and only then persists, so a rejected shortcut changes nothing. */
+export function setVoice(patch: unknown, applyShortcut: (accel: string) => { ok: boolean; error?: string } = () => ({ ok: true })): { ok: true; settings: VoiceSettings } | { ok: false; error: string } {
+  const v = validateVoicePatch(patch)
+  if ('error' in v) return { ok: false, error: v.error }
+  if (v.patch.shortcut) {
+    const r = applyShortcut(v.patch.shortcut)
+    if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
+  }
+  const settings = { ...getVoice(), ...v.patch }
+  write({ ...read(), voice: settings })
+  return { ok: true, settings }
 }
