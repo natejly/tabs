@@ -154,6 +154,8 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
   wc.reload()
   await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await sleep(2500)
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`) // the welcome tour
+  await sleep(600)
   for (const theme of ['light', 'dark']) {
     wc.send('desktop:navigate', 'settings:general')
     await sleep(900)
@@ -162,7 +164,9 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
     wc.send('desktop:navigate', 'settings:context')
     await sleep(1500)
     for (const state of ['off', 'on']) {
-      if (state === 'on') { await wc.executeJavaScript(`document.querySelector('button[role=switch][aria-label="Context index"]')?.click()`); await sleep(1500) }
+      const want = state === 'on'
+      await wc.executeJavaScript(`(() => { const b = document.querySelector('button[role=switch][aria-label="Context index"]'); if (b && (b.getAttribute('aria-checked') === 'true') !== ${want}) b.click() })()`)
+      await sleep(1500)
       await wc.executeJavaScript(`document.querySelector('[aria-label="Context index"]')?.scrollIntoView({ block: 'center' })`)
       await sleep(400)
       wc.invalidate()
