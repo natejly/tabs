@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS credentials(machine_id TEXT PRIMARY KEY, hash TEXT NO
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `
 // agents, routines, tasks, machines, approvals: JSON docs via Coll.
-export const COLLS = ['agents', 'routines', 'tasks', 'machines', 'approvals', 'skills', 'suggestions']
+export const COLLS = ['agents', 'routines', 'tasks', 'machines', 'approvals', 'skills', 'suggestions', 'inbox']
 
 export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }): DB {
   const db = new Database(dataRoot === ':memory:' ? dataRoot : path.join(dataRoot, 'server.db'))

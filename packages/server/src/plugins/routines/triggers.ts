@@ -31,7 +31,7 @@ export const triggerSchema: z.ZodType<RoutineTrigger> = z.discriminatedUnion('ki
 
 /** Where a push goes. A later capability-slots refactor makes this the notify slot. */
 export interface Notifier {
-  push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean }): Promise<PushResult>
+  push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string }): Promise<PushResult>
 }
 
 export interface Payload { label: string; text: string }
@@ -236,14 +236,15 @@ export class Triggers {
     if (!rt || !r || r.agentId !== c.t.agent.id) throw new Error('routine_report only works inside a triggered routine run')
     const agent = c.t.agent
     const extras = proactiveExtras(ctx, agent, 'routine', `Routine "${r.name}" reported`)
-    ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'routine_report', routineId: r.id, name: r.name, text: i.message, ...(i.done ? { done: true } : {}), ...extras })
+    const entry = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'routine_report', routineId: r.id, name: r.name, text: i.message, ...(i.done ? { done: true } : {}), ...extras })
+    const item = ctx.inbox.publish({ id: `result:${entry.entryId}`, pluginId: 'routines', agentId: agent.id, kind: 'result', title: r.name, summary: i.message.slice(0, 200), actionable: false, href: `chat/${agent.id}?entry=${entry.entryId}` })
     const prev = this.reports.get(rt.runId)
     const rep: Report = { message: i.message, done: i.done || !!prev?.done }
     let tail = ''
     if (i.notify) {
       if ('held' in extras) rep.note = 'Report held for quiet hours; no phone push'
       else {
-        const res = await this.notifier.push(ctx, agent.id, { title: r.name, message: i.message })
+        const res = await this.notifier.push(ctx, agent.id, { title: r.name, message: i.message, click: `grokbot-clone://inbox/${item.id}` })
         if (res !== 'sent') rep.note = res === 'failed' ? 'Report saved; phone push failed' : res === 'limited' ? 'Report saved; push limit reached' : 'Report saved; phone notifications are not set up'
       }
       tail = rep.note ? ` (${rep.note})` : ' and sent to the phone'

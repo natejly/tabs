@@ -331,6 +331,18 @@ Bots send short headlines only ("Mom emailed"): ntfy topics are not private chan
 
 **Limits worth knowing**: one run at a time per routine (events that arrive meanwhile are dropped, not queued); at most 30 runs an hour per routine; webhooks accept up to 64 KB; the Bot sees at most 8 KB of an incoming payload.
 
+## Agent inbox
+
+The bell at the top of the left rail opens the Agent inbox: everything any Bot left for you, in one place, with an unread count.
+
+- **Needs you:** approvals, questions (ask_owner cards, suggestions) and held sends. **Results:** routine reports. **Files:** files a Bot made for you.
+- Filter by Bot, and by crew once you have crews. Archive a row, or "Mark all read".
+- **Inline buttons only where safe.** Low-risk approvals (the Bot's own box, writes, subagents, automations) get Approve / Deny; questions get their answer buttons; a held email gets Cancel send; a suggestion gets Dismiss. Approving through the inbox goes through the same approval path as the chat card (same checks and audit).
+- **Everything else opens the card in its chat:** anything on your Mac, outbound sends, vault use, strict approvals and Touch ID approvals. The server refuses an inline approve for those even if asked.
+- Resolve a card anywhere (chat, inbox, phone) and the row disappears everywhere. Rows also vanish when the request expires, is cancelled or the Bot is steered away.
+- Phone notifications from routine reports link to the inbox item (`grokbot-clone://inbox/<id>`).
+- For plugin authors (Tweaker mode, Plugins): publish with `ctx.inbox.publish({...})`, retract with `ctx.inbox.retract(id)`, and handle inline buttons with the manifest hook `inbox.act`. Bot-to-Bot messages that cc you and the main Bot's "waiting on you" items post the same way.
+
 ## Welcome tour
 
 On a brand-new install (no shared owner memory, only the Boathouse Bot, no conversation yet) Boathouse opens a five-step welcome tour. Every step can be skipped with the close button or Esc, and skipping marks the tour done for good.

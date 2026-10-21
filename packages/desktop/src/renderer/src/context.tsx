@@ -1,17 +1,17 @@
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@grokbot/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@grokbot/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
 import { mergeExchanges, type Muted } from './lib/exchanges'
-import { isMock } from './lib/mock'
+import { applyInbox, parseHref, unreadCount } from './lib/inbox'
+import { isMock, mockInboxSink } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
-import { SETTINGS_PAGES, settingsPage, type SettingsPage } from './lib/nav'
+import { SETTINGS_PAGES, VIEWS, settingsPage, type SettingsPage, type View } from './lib/nav'
 import { BoathouseMark } from './ui'
 import { useEvents } from './useEvents'
 
-export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'apps' | 'settings'
-const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'apps', 'settings']
+export type { View }
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
 export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
 export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** New Bot created inside this crew. */ homeCrewId?: string }
@@ -44,6 +44,14 @@ interface AppState {
   /** Selected Settings page (remembered across launches). */
   page: SettingsPage
   setPage(p: SettingsPage): void
+  /** Agent inbox rows (archived included) and the unread count behind the rail bell. */
+  inbox: InboxItem[]
+  inboxUnread: number
+  /** Chat entry to scroll to and highlight once its Bot's transcript has loaded; Chat clears it. */
+  focusEntry: { agentId: string; entryId: string } | null
+  setFocusEntry(f: { agentId: string; entryId: string } | null): void
+  /** Open an inbox item's `chat/<agentId>?entry=<entryId>` link. */
+  openHref(href: string): void
   halted: boolean
   stopAll(): Promise<void>
   resume(): Promise<void>
@@ -106,6 +114,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [routines, setRoutines] = useState<Routine[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
+  const [inbox, setInbox] = useState<InboxItem[]>([])
+  const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<View>('chat')
@@ -134,6 +144,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null)])
     if (sec) setCrews(sec)
     setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
+    api.inbox().then((r) => setInbox(r.items)).catch(() => {}) // older servers have no inbox
     setSelectedId((cur) => cur && (a.some((x) => x.id === cur) || sec?.crews.some((c) => c.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
   }, [])
 
@@ -203,7 +214,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void loadExchanges(openCrewId ? { crewId: openCrewId } : { agentId: selectedId }).catch(() => {})
   }, [ready, selectedId, openCrewId, loadExchanges])
 
+  useEffect(() => { if (isMock()) { mockInboxSink((m) => setInbox((l) => applyInbox(l, m))); return () => mockInboxSink(null) } }, [])
+  const openHref = useCallback((href: string) => {
+    const t = parseHref(href)
+    if (!t) return
+    if (t.entryId) setFocusEntry({ agentId: t.agentId, entryId: t.entryId })
+    select(t.agentId)
+  }, [select])
+
+  const inboxRef = useRef(inbox)
+  inboxRef.current = inbox
+  /** `inbox/<id>` (phone link): open that item's card in its chat, scrolled and flashed; the inbox page if it is gone. */
+  const openInboxItem = useCallback(async (raw: string) => {
+    let id = raw
+    try { id = decodeURIComponent(raw) } catch { /* keep raw */ }
+    const item = inboxRef.current.find((i) => i.id === id) ?? (await api.inbox().catch(() => null))?.items.find((i) => i.id === id)
+    if (!item) return setView('inbox')
+    if (!item.read) api.inboxRead(item.id, true).catch(() => {})
+    openHref(item.href)
+  }, [openHref])
   const navigate = useCallback((target: string) => {
+    if (target.startsWith('inbox/') && target.length > 6) return void openInboxItem(target.slice(6))
     if (target.startsWith('chat:')) return select(target.slice(5))
     if (target === 'chat') {
       const a = agentsRef.current
@@ -212,8 +243,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     const p = settingsPage(target)
     if (p) { setPage(p); return setView('settings') }
-    if ((VIEWS as string[]).includes(target)) setView(target as View)
-  }, [select, setPage])
+    if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
+  }, [select, setPage, openInboxItem])
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
@@ -271,6 +302,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'crews') setCrews(m.data)
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
+      else if (m.channel === 'inbox') setInbox((l) => applyInbox(l, m.data))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
   }, [ready, advancedMode])
@@ -284,6 +316,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
     activity, advancedMode, setAdvancedMode, page, setPage,
+    inbox, inboxUnread: unreadCount(inbox), focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
@@ -304,7 +337,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, activity, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, activity, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 
