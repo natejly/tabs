@@ -28,14 +28,19 @@ const waiting: (() => void)[] = []
 function spawnWorker<T>(file: string | URL, data: unknown, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const w = new Worker(file, { workerData: data, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 512 } })
-    const timer = setTimeout(() => (w.terminate(), reject(new ExtractError('timeout', 'Reading that file took too long'))), ms)
+    const fail = () => (w.terminate(), reject(new ExtractError('timeout', 'Reading that file took too long')))
+    // Booting tsx and the parsers is not the file's fault: a boot.mjs worker gets BOOT_MS to say `booted`, then `ms` for the work itself.
+    let timer = setTimeout(fail, file === BOOT ? BOOT_MS : ms)
     const done = (f: () => void) => (clearTimeout(timer), f())
-    w.once('message', (m: { ok?: T; err?: { code: ExtractError['code']; message: string } }) =>
-      done(() => (m.err ? reject(new ExtractError(m.err.code, m.err.message)) : resolve(m.ok as T))))
+    w.on('message', (m: { booted?: boolean; ok?: T; err?: { code: ExtractError['code']; message: string } }) => {
+      if (m.booted) return void (clearTimeout(timer), (timer = setTimeout(fail, ms)))
+      done(() => (m.err ? reject(new ExtractError(m.err.code, m.err.message)) : resolve(m.ok as T)))
+    })
     w.once('error', () => done(() => reject(new ExtractError('corrupt', "Couldn't read that file"))))
     w.once('exit', (c) => done(() => reject(new ExtractError('corrupt', c ? "Couldn't read that file" : 'Worker exited without a result'))))
   })
 }
+const BOOT_MS = 60_000
 
 /** Text out of the original bytes. csv/text/image never need the worker. */
 export async function extract(kind: UploadKind, bytes: Buffer): Promise<Extracted> {
