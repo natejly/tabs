@@ -1,6 +1,6 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { Pebble } from './components/Pebble'
-import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
 
@@ -141,10 +141,28 @@ export function Combobox({ id, value, options, onChange, label }: {
   const [open, setOpen] = useState(false)
   const [i, setI] = useState(0)
   const known = options.includes(value)
-  const shown = options.filter((o) => o.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 80)
+  // The list is fixed-positioned from the input's rect so no scrolling/overflow:hidden ancestor can clip it; it opens upward when there is more room above.
+  const wrap = useRef<HTMLDivElement>(null)
+  const [place, setPlace] = useState<CSSProperties>()
+  useLayoutEffect(() => {
+    if (!open) return
+    const calc = () => {
+      const r = wrap.current!.getBoundingClientRect()
+      const below = window.innerHeight - r.bottom - 12, above = r.top - 12
+      const up = below < 200 && above > below
+      setPlace({ position: 'fixed', left: r.left, width: r.width, right: 'auto', maxHeight: Math.max(96, Math.min(260, up ? above : below)), ...(up ? { top: 'auto', bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) })
+    }
+    calc()
+    window.addEventListener('resize', calc)
+    const onScroll = (e: Event) => { if (!(e.target as Element | null)?.classList?.contains?.('combo-list')) calc() }
+    window.addEventListener('scroll', onScroll, true)
+    return () => { window.removeEventListener('resize', calc); window.removeEventListener('scroll', onScroll, true) }
+  }, [open])
+  const shown = options.filter((o) => o.toLowerCase().includes(q.trim().toLowerCase()))
+  useEffect(() => { if (open) document.getElementById(`${id}-opt-${i}`)?.scrollIntoView?.({ block: 'nearest' }) }, [open, i, id])
   const pick = (o: string) => { onChange(o); setOpen(false); setQ('') }
   return (
-    <div className="combo">
+    <div className="combo" ref={wrap}>
       <input
         id={id} role="combobox" aria-label={label} aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off" spellCheck={false}
         aria-invalid={!known && !!value}
@@ -160,10 +178,10 @@ export function Combobox({ id, value, options, onChange, label }: {
         }}
       />
       {open && (
-        <ul id={`${id}-list`} className="combo-list" role="listbox">
+        <ul id={`${id}-list`} className="combo-list" role="listbox" style={place}>
           {shown.length === 0 && <li className="hint">No match</li>}
           {shown.map((o, n) => (
-            <li key={o} role="option" aria-selected={o === value} className={n === i ? 'sel' : ''} ref={(el) => { if (el && n === i) el.scrollIntoView?.({ block: 'nearest' }) }}
+            <li key={o} id={`${id}-opt-${n}`} role="option" aria-selected={o === value} className={n === i ? 'sel' : ''}
               onMouseDown={(e) => { e.preventDefault(); pick(o) }} onMouseMove={() => setI(n)}>{o}</li>
           ))}
         </ul>
@@ -276,11 +294,18 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ x, y })
   const [openSub, setOpenSub] = useState<string | null>(null)
+  // Keep the whole menu on screen: re-clamp whenever it grows (a submenu opening) or the window resizes; CSS max-height + scroll covers taller-than-window menus.
+  const [vw, setVw] = useState(0)
   useEffect(() => {
+    const on = () => setVw((n) => n + 1)
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  useLayoutEffect(() => {
     const r = ref.current!.getBoundingClientRect()
-    setPos({ x: Math.min(x, window.innerWidth - r.width - 8), y: Math.min(y, window.innerHeight - r.height - 8) })
-    ref.current!.querySelector<HTMLElement>('button')?.focus()
-  }, [x, y])
+    setPos({ x: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) })
+  }, [x, y, openSub, vw])
+  useEffect(() => { ref.current!.querySelector<HTMLElement>('button')?.focus() }, [])
   useEffect(() => {
     const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
     window.addEventListener('mousedown', down)

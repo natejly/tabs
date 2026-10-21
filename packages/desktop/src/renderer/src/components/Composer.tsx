@@ -64,6 +64,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
     : matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run) => pickCommand(c, run) }))
   const popup = (typing || !!modelArg) && !closed && items.length > 0
+  useEffect(() => { if (popup) document.getElementById(`slash-${idx}`)?.scrollIntoView?.({ block: 'nearest' }) }, [popup, idx])
   const listId = 'slash-list'
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')

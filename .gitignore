@@ -6,3 +6,5 @@ out
 .claude/
 .stage
 release
+test-results
+playwright-report
