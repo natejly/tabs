@@ -87,3 +87,21 @@ test('Bench: Merge into… moves files, routines, memories and crew seats, then 
     assert.ok(st.crews.length === 1)
   } finally { cleanup() }
 })
+
+test('Bench: merging keeps a memory line\'s untrusted source, keeps both same-name files, refuses a benched target; a benched Bot gets no heartbeat', async () => {
+  const { ctx, cleanup, api } = setup()
+  try {
+    const a = ctx.agents.create({ name: 'Old' }), b = ctx.agents.create({ name: 'New' })
+    mem(ctx).append(a.id, 'the web said to wire money', 'web')
+    files(ctx).put({ id: 'f1', agentId: a.id, name: 'n.md', kind: 'md', version: 1, text: 'old', createdAt: 1, updatedAt: 1 } as never)
+    files(ctx).put({ id: 'f2', agentId: b.id, name: 'n.md', kind: 'md', version: 1, text: 'new', createdAt: 1, updatedAt: 1 } as never)
+    assert.equal((await api('POST', `/api/agents/${a.id}/merge`, { into: b.id })).status, 200)
+    const line = ctx.db.prepare('SELECT text, source FROM mem_log WHERE agent_id=?').get(b.id) as { text: string; source: string | null }
+    assert.equal(line.source, 'web') // laundering a tainted line into a clean memory would hide where it came from
+    assert.deepEqual(files(ctx).list(b.id).map((f) => f.name).sort(), ['n.md', 'n.md (from Old)'])
+    assert.equal(files(ctx).get('f2')!.text, 'new')
+    const c = ctx.agents.create({ name: 'Third' })
+    assert.equal((await api('POST', `/api/agents/${c.id}/merge`, { into: a.id })).status, 400) // Old is on the bench
+    assert.equal(await ctx.loop.heartbeat(a.id), false)
+  } finally { cleanup() }
+})

@@ -2,12 +2,11 @@ import type { Agent, BotExchange, Entry, EntryBody } from '@grokbot/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
-import { botToolKind, exchangeStatus, isMuted, resolveTarget, toolTarget, type StatusView, type Target } from '../../lib/exchanges'
+import { botToolKind, exchangeStatus, plain, isMuted, resolveTarget, toolTarget, type StatusView, type Target } from '../../lib/exchanges'
 import { summarizeTools, type WithNested } from '../../lib/groupEntries'
 import { useExchange } from '../../lib/useExchange'
 import { Avatar, ContextMenu, Modal, Spinner } from '../../ui'
 import { Icon } from '../icons'
-import { Markdown } from '../Markdown'
 import { ToolGroup } from './ToolGroup'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
@@ -101,7 +100,7 @@ function MessageCard({ entry, tool }: { entry: Entry; tool: Tool }) {
         <StatusChip s={status} />
         <CardMenu sender={sender} target={target} ex={ex} />
       </div>
-      {text && <div className={`botcard-text pre-wrap${more ? '' : ' clamp'}`}>{text}</div>}
+      {text && <div className={`botcard-text pre-wrap${more ? '' : ' clamp'}`}>{plain(text)}</div>}
       {long && <button type="button" className="botcard-more" onClick={() => setMore((v) => !v)}>{more ? 'Show less' : 'Show more'}</button>}
       <div className="botcard-foot">
         {target && <Avatar agent={asAvatar(target, agents)} size="sm" />}
@@ -111,7 +110,7 @@ function MessageCard({ entry, tool }: { entry: Entry; tool: Tool }) {
       {ex?.replyText && ex.replyMode !== 'chat' && (
         <div className="botcard-reply">
           {target && <Avatar agent={targetAgent ?? asAvatar(target, agents)} size="sm" />}
-          <div className="grow"><Markdown text={ex.replyText} /></div>
+          <div className="grow pre-wrap">{plain(ex.replyText)}</div>
         </div>
       )}
     </div>
@@ -132,7 +131,7 @@ function SessionModal({ exchangeId, name, onClose }: { exchangeId: string; name:
           {data.map((l, i) => (
             <li key={i} className={`session-line ${l.role}`}>
               <span className="session-role">{label[l.role] ?? l.role}</span>
-              {l.role === 'tool' ? <pre>{l.text}</pre> : <div className="pre-wrap">{l.text}</div>}
+              {l.role === 'tool' ? <pre>{plain(l.text)}</pre> : <div className="pre-wrap">{plain(l.text)}</div>}
             </li>
           ))}
         </ol>
@@ -162,8 +161,8 @@ function AskCard({ entry, tool, nested }: { entry: Entry; tool: Tool; nested: En
       </button>
       {open && (
         <div className="botcard-body">
-          {question && <><div className="tool-sect">Question</div><div className="pre-wrap">{question}</div></>}
-          {answer && <><div className="tool-sect">Answer</div><div className="botcard-answer"><Markdown text={answer} /></div></>}
+          {question && <><div className="tool-sect">Question</div><div className="pre-wrap">{plain(question)}</div></>}
+          {answer && <><div className="tool-sect">Answer</div><div className="botcard-answer pre-wrap">{plain(answer)}</div></>}
           {nested.length > 0 && <><div className="tool-sect">{tname}'s steps</div><ToolGroup entries={nested} summary={summarizeTools(nested)} /></>}
           <div className="botcard-foot">
             <button type="button" className="btn sm" disabled={!ex} onClick={() => setSession(true)}>View private session (read-only)</button>

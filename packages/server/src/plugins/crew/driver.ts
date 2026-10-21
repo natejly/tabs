@@ -24,15 +24,20 @@ export const crewThreads: ThreadDriver = {
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
     const from: BotFrom | undefined = req.from
     const chips: MentionChip[] | undefined = req.mentions
+    // Only the owner's own message is the owner's. A Bot's message, a finished background task or a routine report reaching the thread is not:
+    // it cannot tag @everyone, its speakers run as colleagues' requests, and what it carries is untrusted.
+    const initiator = from ? 'agent' : req.initiator ?? 'user'
+    const owner = initiator === 'user'
     const entry: Entry = ctx.tx.add(
       crew.id, crew.threadSessionId,
-      { kind: 'user_message', text: req.text, initiator: from ? 'agent' : 'user', ...(chips?.length ? { mentions: chips } : {}), ...(from ? { from } : {}) },
+      { kind: 'user_message', text: req.text, initiator, ...(owner && chips?.length ? { mentions: chips } : {}), ...(from ? { from } : {}) },
       undefined, req.messageId,
     )
     const map = of(ctx)
     const open = map.get(crew.id)
-    const msg = { id: entry.entryId, by: from ? from.agentId : 'owner', text: req.text, chips, ...(from ? { from } : {}) }
-    if (from && open?.active) {
+    const taint = req.inheritSources?.length ? req.inheritSources : owner || from ? [] : [initiator]
+    const msg = { id: entry.entryId, by: owner ? 'owner' : from ? from.agentId : initiator, text: req.text, chips: owner ? chips : undefined, ...(from ? { from } : {}), ...(taint.length ? { taint } : {}) }
+    if (!owner && open?.active) {
       open.inject(msg)
       return { dispatched: true, mode: 'queued' }
     }

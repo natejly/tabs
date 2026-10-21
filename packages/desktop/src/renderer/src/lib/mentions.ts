@@ -36,7 +36,7 @@ export function mentionOptions(
   const all: MentionOption[] = []
   if (opts.crewId) all.push({ kind: 'everyone', id: EVERYONE, name: EVERYONE })
   for (const b of bots) {
-    if (b.id === opts.self || b.archived || b.kind === 'room') continue
+    if (b.id === opts.self || b.archived) continue
     if (opts.crewId && opts.memberIds && !opts.memberIds.includes(b.id)) continue
     all.push({ kind: 'bot', id: b.id, name: b.name, color: b.color })
   }

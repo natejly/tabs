@@ -42,12 +42,14 @@ export function mergeBot(ctx: Ctx, from: string, into: string): { files: number;
   if (!a || !b) throw new HttpError(404, 'No such Bot')
   if (a.isMain) throw new HttpError(400, 'The main Bot cannot be merged away')
   if (from === into) throw new HttpError(400, 'Pick a different Bot')
+  if (b.archived) throw new HttpError(400, 'Bring that Bot back before merging into it')
   let nf = 0, nr = 0, nm = 0
-  for (const f of files(ctx).list(from)) { files(ctx).put({ ...f, agentId: into }); nf++ }
+  const taken = new Set(files(ctx).list(into).map((f) => f.name))
+  for (const f of files(ctx).list(from)) { files(ctx).put({ ...f, agentId: into, name: taken.has(f.name) ? `${f.name} (from ${a.name})` : f.name }); nf++ } // a same-name file keeps both
   for (const r of ctx.scheduler.list(from)) { ctx.scheduler.put({ ...ctx.scheduler.get(r.id)!, agentId: into }); nr++ }
-  const lines = ctx.db.prepare('SELECT text FROM mem_log WHERE agent_id=? AND dead=0 ORDER BY idx').all(from) as { text: string }[]
+  const lines = ctx.db.prepare('SELECT text, created_at, source, by FROM mem_log WHERE agent_id=? AND dead=0 ORDER BY idx').all(from) as { text: string; created_at: number; source: string | null; by: string | null }[]
   for (const l of lines) {
-    try { mem(ctx).append(into, `(from ${a.name}) ${l.text}`.slice(0, 270), undefined, Date.now(), undefined); nm++ } catch { /* a line too long once prefixed: skipped */ }
+    try { mem(ctx).append(into, `(from ${a.name}) ${l.text}`.slice(0, 270), l.source ?? undefined, l.created_at, l.by ?? undefined); nm++ /* the untrusted-source tag and author move with the line */ } catch { /* a line too long once prefixed: skipped */ }
   }
   for (const c of crews(ctx).list()) {
     if (!c.memberIds.includes(from)) continue

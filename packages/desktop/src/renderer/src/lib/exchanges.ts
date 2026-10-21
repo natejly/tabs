@@ -99,3 +99,7 @@ export const mutedFor = (muted: Muted[], crew?: { memberIds: string[] }): Muted[
 /** Entry ids of the tool calls that ran inside an ask_bot (their `via` is the ask's toolUseId). */
 export const isNestedIn = (e: Entry, askToolUseIds: Set<string>): boolean =>
   e.body.kind === 'tool_call' && !!e.body.via && askToolUseIds.has(e.body.via)
+
+/** Bot-written text is untrusted: cards show it as plain text (never Markdown or HTML), at most this long. */
+export const CARD_TEXT_MAX = 4000
+export const plain = (s: string): string => (s.length > CARD_TEXT_MAX ? `${s.slice(0, CARD_TEXT_MAX)}…` : s)

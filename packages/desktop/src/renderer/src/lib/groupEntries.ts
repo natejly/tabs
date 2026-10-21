@@ -142,13 +142,22 @@ export function fuzzyMatch(query: string, text: string): number {
   return score - t.length * 0.05
 }
 
-/** ⌘K ordering: empty query keeps original order with Bots before group chats; otherwise by fuzzy score. */
-export function rankAgents<T extends Pick<Agent, 'name' | 'kind'>>(query: string, agents: T[]): T[] {
-  const kindRank = (a: T) => ((a.kind as string) === 'room' ? 1 : 0) // legacy group chats sort last
-  const indexed = agents.map((a, i) => ({ a, i, s: fuzzyMatch(query, a.name) }))
+/** Every word of the query starts some word of the role ("mail cal" finds "Mail & calendar"). */
+export function roleMatch(query: string, role: string | undefined): boolean {
+  const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const words = (role ?? '').toLowerCase().match(/[a-z0-9]+/g) ?? []
+  return q.length > 0 && q.every((t) => words.some((w) => w.startsWith(t)))
+}
+
+/** ⌘K ordering: empty query keeps original order; otherwise name matches by fuzzy score, then role-word matches. */
+export function rankAgents<T extends Pick<Agent, 'name'> & { role?: string }>(query: string, agents: T[]): T[] {
+  const indexed = agents.map((a, i) => {
+    const s = fuzzyMatch(query, a.name)
+    return { a, i, s: s >= 0 ? s + 1000 : roleMatch(query, a.role) ? 0 : -1 } // name hits always outrank role-word hits
+  })
   return indexed
     .filter((x) => x.s >= 0)
-    .sort((x, y) => (query.trim() ? y.s - x.s : 0) || kindRank(x.a) - kindRank(y.a) || x.i - y.i)
+    .sort((x, y) => (query.trim() ? y.s - x.s : 0) || x.i - y.i)
     .map((x) => x.a)
 }
 

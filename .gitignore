@@ -6,3 +6,6 @@ out
 .claude/
 .stage
 release
+packages/desktop/resources/native/
+test-results
+playwright-report

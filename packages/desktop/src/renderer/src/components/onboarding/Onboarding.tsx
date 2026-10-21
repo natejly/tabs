@@ -5,9 +5,8 @@ import { useApp } from '../../context'
 import { COLORS } from '../../lib/bean'
 import { on } from '../../lib/bus'
 import { openAppNext } from '../../lib/tour'
-import { Banner, Field, Modal } from '../../ui'
+import { Banner, Field, MarkOnWater, Modal } from '../../ui'
 import { AppIcon } from '../apps/AppIcon'
-import { BeanRower } from '../BeanRower'
 import { Pebble } from '../Pebble'
 import { botInput, botNameOk, botPatch, NAME_MAX, ROLE_MAX, type BotDraft } from './bot'
 import { CARD_COPY, connectedIds, imessageComingSoon, onboardingCards } from './cards'
@@ -19,22 +18,10 @@ const TITLES: Record<Step, string> = { 1: 'Welcome to Boathouse', 2: 'About you'
 const MOOD: Record<Step, AgentStatus> = { 1: 'working', 2: 'thinking', 3: 'idle', 4: 'waiting', 5: 'working' }
 const PALETTE = Object.entries(COLORS)
 
-function useReducedMotion(): boolean {
-  const [r, set] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
-  useEffect(() => {
-    const mq = matchMedia('(prefers-reduced-motion: reduce)')
-    const f = () => set(mq.matches)
-    mq.addEventListener('change', f)
-    return () => mq.removeEventListener('change', f)
-  }, [])
-  return r
-}
-
 /** First-run welcome tour (also replayed from Settings). Server decides when to show it; every step is skippable. */
 export function Onboarding() {
   const { agents, refreshAgents, select, navigate } = useApp()
   const main = agents.find((a) => a.isMain) ?? agents[0]
-  const reduced = useReducedMotion()
   const [mode, setMode] = useState<'closed' | 'open' | 'away'>('closed')
   const [step, setStep] = useState<Step>(1)
   const [about, setAbout] = useState<About>({ name: '', basedIn: '', does: '' })
@@ -116,7 +103,7 @@ export function Onboarding() {
       }>
       <div className="ob" onKeyDown={(e) => { if (e.key === 'Enter' && !primary[2] && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); primary[1]() } }}>
         <div className="ob-hero">
-          {step === 1 ? <BeanRower agent={avatar} status={MOOD[1]} size={220} live={!reduced} /> : <Pebble agent={avatar} status={MOOD[step]} size={88} />}
+          {step === 1 ? <MarkOnWater size={120} /> : <Pebble agent={avatar} status={MOOD[step]} size={88} />}
         </div>
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {step === 1 && <p className="ob-lead">Your own Bots, on your own computer.</p>}

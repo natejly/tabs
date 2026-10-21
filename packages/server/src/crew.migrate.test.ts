@@ -71,6 +71,7 @@ test('migration is idempotent, and a run that died half-way is finished by the n
       migrateCrews(s.ctx)
       assert.equal(s.ctx.agents.get(s.room.id), undefined)
       assert.deepEqual(s.ctx.store<Crew>('crews').get(s.room.id)!.memberIds, []) // the crew written before the crash is kept as is
+      assert.equal(kvGet(s.ctx.db, `crew-cursor:${s.room.currentSessionId}:${s.a.id}`), '2') // the read cursor is copied on every run, so a crash cannot lose it
     } finally { s.cleanup() }
     void room
   } finally { cleanup() }
@@ -85,5 +86,17 @@ test('after migration the crew API lists them and the old room id opens the thre
     const st = (await r.json()) as { crews: Crew[]; layout: { order: string[] } }
     assert.deepEqual(st.crews.map((c) => c.id).sort(), ['sec1', 'sec2', room.id].sort())
     assert.ok(st.layout.order.includes(room.id))
+  } finally { cleanup() }
+})
+
+test('migration: section files become crew files (same id, same owner) and stay reachable by members', () => {
+  const { ctx, cleanup, a } = seed()
+  try {
+    migrateCrews(ctx)
+    const f = ctx.store<BotFile>('files').get('f1')!
+    assert.deepEqual([f.agentId, f.ownerKind], ['sec1', 'crew'])
+    assert.ok(ctx.store<Crew>('crews').get('sec1')!.memberIds.includes(a.id))
+    migrateCrews(ctx) // again: nothing moves
+    assert.equal(ctx.store<BotFile>('files').get('f1')!.ownerKind, 'crew')
   } finally { cleanup() }
 })

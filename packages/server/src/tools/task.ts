@@ -1,4 +1,4 @@
-import { confirmRoute, patchExchange, saveExchange } from '../plugins/agents/exchange.js'
+import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
 import { errMsg } from '../util.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
@@ -16,7 +16,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     throw new Error(`At most ${max} subagents can run at once; wait for one to finish`)
   let persona = t.agent
   if (i.agent && i.agent !== t.agent.id && i.agent.toLowerCase() !== t.agent.name.toLowerCase()) {
-    const bots = ctx.agents.list().filter((a) => a.kind === 'bot')
+    const bots = ctx.agents.list().filter((a) => a.kind === 'bot' && !a.archived)
     const byId = bots.filter((a) => a.id === i.agent)
     const hits = byId.length ? byId : bots.filter((a) => a.name.toLowerCase() === i.agent!.toLowerCase())
     if (hits.length !== 1) {
@@ -26,6 +26,11 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     persona = hits[0]
   }
   const asked = persona.id !== t.agent.id
+  if (asked) {
+    // The owner's pause and mute controls, the kill switch and the front-door rule cover a private ask as well as a posted message.
+    const no = refusal(ctx, t.agent.id, persona.id, 1) ?? conciergeRefusal(c)
+    if (no) throw new Error(`ask_bot failed because ${no}`)
+  }
   if (asked) await confirmRoute(c, 'ask_bot', persona.name, i.prompt)
   if (asked) ctx.agents.touch(persona.id)
   const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description)

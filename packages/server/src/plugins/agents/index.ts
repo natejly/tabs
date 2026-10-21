@@ -4,10 +4,10 @@ import { taskTools } from '../../tools/task.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { botMessageTools } from './botmsg.js'
+import { botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
 import { completeExchange, exchanges, mutedPairs, pruneExchanges, setMuted } from './exchange.js'
 
-const firstLine = (a: { instructions: string }) => a.instructions.split('\n').find((l) => l.trim())?.slice(0, 80) ?? ''
-const roleOf = (a: { instructions: string }) => (a as { role?: string }).role?.slice(0, 80) ?? firstLine(a)
+const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.instructions.split('\n').find((l) => l.trim()) || '').slice(0, 80)
 
 const agents: PluginManifest = {
   id: 'agents',
@@ -32,10 +32,11 @@ const agents: PluginManifest = {
   turnDone: (ctx, e) => {
     if (!e.from) return
     const me = ctx.agents.get(e.agentId)
-    if (me) completeExchange(ctx, e.from, { id: me.id, name: me.name }, e.text)
+    if (me) completeExchange(ctx, e.from, { id: me.id, name: me.name }, e.text, undefined, e.sources)
   },
-  migrate: (ctx) => pruneExchanges(ctx),
+  migrate: (ctx) => { migrateIdentity(ctx); pruneExchanges(ctx) },
   routes: (app, ctx) => {
+    botidRoutes(app, ctx)
     app.get('/api/exchanges', (c) => {
       const bot = c.req.query('agentId') || undefined
       const crew = c.req.query('crewId') || undefined
@@ -61,6 +62,7 @@ const agents: PluginManifest = {
       return c.json({ exchange: x, lines })
     })
   },
+  start: watchIdentity,
   outbound: [],
   defaultEnabled: true,
 }

@@ -100,7 +100,7 @@ test('P1: a user message behind a running user turn stays queued; queue orders b
     await send(ctx, main.id, 'a', 'first')
     await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
     assert.equal((await send(ctx, main.id, 'b', 'routine one', 'routine')).mode, 'queued')
-    assert.equal((await send(ctx, main.id, 'c', 'owner again')).mode, 'queued') // not preempting: current turn is the owner's
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'c', text: 'owner again', queue: true })).mode, 'queued') // not preempting: current turn is the owner's (Alt+Enter queues)
     release()
     await ctx.loop.idle(main.id)
     assert.deepEqual(claude.calls.map((c) => c.source), ['user', 'user', 'routine']) // owner message jumped ahead of the routine

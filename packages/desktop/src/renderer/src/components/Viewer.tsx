@@ -3,6 +3,7 @@ import { api } from '../api'
 import { isBinaryFile } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { Skeleton } from '../ui'
+import { MeetingPage } from './meetings/MeetingPage'
 import { DocCanvasView } from './viewers/DocCanvasView'
 
 // Heavy viewers load on first use, so the first paint pays nothing for pdf.js or the grid.
@@ -15,6 +16,7 @@ const loading = <div className="viewer-body"><p className="hint pad">Loading vie
 /** The side panel / Library viewer: picks the view by what the tab is. Canvases, docs and text files keep the editable DocCanvasView. */
 export function Viewer(props: Props) {
   const { item } = props
+  if (item.type === 'meeting') return <MeetingPage item={item} />
   if (item.type === 'attachment') return <Suspense fallback={loading}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
   return <DocCanvasView {...props} />

@@ -23,6 +23,8 @@ export class FakeClaude implements ClaudeClient {
     const content = typeof next === 'function' ? next(req) : next
     for (const b of content) {
       if (b.type === 'text') (h.start('text'), h.delta('text', b.text))
+      else if (b.type === 'thinking') (h.start('thinking'), b.thinking && h.delta('thinking', b.thinking))
+      else if ((b.type as string) === 'redacted_thinking') h.start('thinking')
     }
     const stop_reason = content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn'
     return { id: 'msg_fake', type: 'message', role: 'assistant', model: req.model, content, stop_reason } as unknown as BetaMessage
@@ -37,17 +39,21 @@ export const text = (t: string): Block => ({ type: 'text', text: t, citations: n
 export const toolUse = (id: string, name: string, input: Record<string, unknown>): Block =>
   ({ type: 'tool_use', id, name, input }) as unknown as Block
 
+export const thinking = (t: string, signature = 'sig'): Block => ({ type: 'thinking', thinking: t, signature }) as unknown as Block
+export const redacted = (): Block => ({ type: 'redacted_thinking', data: 'enc' }) as unknown as Block
+
 /** Box that records commands and answers without Docker. */
 export class FakeBox implements Box {
   commands: string[] = []
   state = async () => 'running' as const
   async exec(_a: string, command: string) {
-    this.commands.push(command)
+    if (!command.includes('-newermt')) this.commands.push(command) // the end-of-turn new-files scan is bookkeeping, not something a test scripted
     return { output: `ran: ${command}\n`, exitCode: 0 }
   }
   readFile = async () => ''
   writeFile = async () => {}
   list = async () => ''
+  copyOut: Box['copyOut'] = async () => Buffer.alloc(0)
   reset = async () => {}
 }
 

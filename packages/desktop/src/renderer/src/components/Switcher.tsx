@@ -4,6 +4,7 @@ import { useApp } from '../context'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import { Avatar } from '../ui'
+import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
 
 const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | string }[] = [
@@ -81,10 +82,10 @@ export function Switcher() {
             const a = r.bot
             const c = r.crew
             return (
-              <li key={(c ?? a)!.id} id={optId(i)} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
+              <li key={(c ?? a)!.id} id={optId(i)} role="option" aria-selected={i === idx} className={`${i === idx ? 'sel' : ''}${a?.role ? ' has-role' : ''}`}
                 onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
                 {c ? <span className="palette-icon" style={{ color: `var(--sec-${c.color})` }}><Icon name="folder" /></span> : <Avatar agent={a!} size="sm" />}
-                <span className="truncate">{(c ?? a)!.name}</span>
+                {c ? <span className="truncate">{c.name}</span> : <BotLabel agent={a!} />}
                 {c && <span className="badge">Crew</span>}
                 {a?.archived && <span className="badge">Archived</span>}
                 {a?.hidden && <span className="badge">Hidden</span>}
