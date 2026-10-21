@@ -14,6 +14,7 @@ const canvas: PluginManifest = {
   defaultEnabled: true,
   collections: ['canvases', 'canvas_versions'],
   guide: CANVAS_GUIDE,
+  index: (ctx, agent) => canvases(ctx).list(agent.id).map((c) => ({ kind: 'canvas', id: c.id, title: c.title, text: c.html, updatedAt: c.updatedAt, ...(c.source ? { untrusted: { source: c.source } } : {}) })),
   migrate: migrateCanvas,
   onAgentDelete: (ctx, id) => { for (const cv of canvases(ctx).list(id)) deleteCanvas(ctx, cv.id) },
   purgeSource: (ctx, src) => {

@@ -679,6 +679,7 @@ export class Loop {
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
       closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source })
+      if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
       return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
     }
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)

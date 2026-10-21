@@ -7,7 +7,8 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "test": "tsx --test src/*.test.ts src/*/*.test.ts src/plugins/*/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "eval:ctxindex": "tsx src/eval/ctxindex.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "latest",
