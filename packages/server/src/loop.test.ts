@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
-import { mem } from './plugins/memory/optmem.js'
-import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { mem } from './plugins/optmem/optmem.js'
+import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
 
 const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string) =>
   ctxLike.loop.sendPrompt({ agentId, messageId: id, text: msg })
@@ -111,7 +111,7 @@ test('loop: messages sent during a run are queued and delivered after it', async
     const main = ctx.agents.ensureMain()
     assert.equal((await send(ctx, main.id, 'a', 'one')).mode, 'started')
     await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
-    assert.equal((await send(ctx, main.id, 'b', 'two')).mode, 'queued')
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'two', queue: true })).mode, 'queued')
     release()
     await ctx.loop.idle(main.id)
     assert.deepEqual(kinds(ctx.tx.page(main.id)), ['user_message', 'user_message', 'assistant_text', 'assistant_text'])
@@ -124,6 +124,7 @@ test('loop: messages sent during a run are queued and delivered after it', async
 test('loop: interrupt aborts the run and marks the pending tool cancelled', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'sleep 100' })]])
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'a', 'go') // host_shell defaults to needs-approval -> waits
@@ -164,4 +165,25 @@ test('loop: the final assistant text carries cumulative turn stats (tokens, cost
     assert.equal(last.usd, 6)
     assert.equal(texts[0].turn!.toolCalls, 1)
   } finally { cleanup() }
+})
+
+test('loop: thinking text reaches the transcript; redacted/empty keeps a bare entry; blocks and signatures replay next turn', async () => {
+  const claude = new FakeClaude([
+    [thinking('Plan: check memory\nthen answer', 'sigA'), redacted(), thinking(''), text('Hi'), toolUse('tu_9', 'memory_note', { text: 'x' })],
+    [text('done')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'm1', 'hello')
+    await ctx.loop.idle(main.id)
+    const bodies = ctx.tx.page(main.id).map((e) => e.body)
+    const th = bodies.filter((b) => b.kind === 'thinking') as { summary: string; streaming: boolean }[]
+    assert.deepEqual(th.map((b) => [b.summary, b.streaming]), [['Plan: check memory\nthen answer', false], ['', false], ['', false]])
+    const replay = JSON.stringify(claude.calls[1].messages[1].content)
+    assert.match(replay, /"signature":"sigA"/)
+    assert.match(replay, /redacted_thinking/)
+  } finally {
+    cleanup()
+  }
 })

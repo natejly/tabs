@@ -171,15 +171,15 @@ export class Triggers {
   }
 
   // ---- plugin events ----
-  /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). Returns how many were started. */
-  fire(pluginId: string, event: string, payload: unknown, key?: string | string[]): number {
+  /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). `allow` (optional) can veto a routine by its Bot. Returns how many were started. */
+  fire(pluginId: string, event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean): number {
     const m = this.ctx.plugins.get(pluginId)
     if (!m?.triggers?.some((t) => t.event === event)) return 0
     const keys = key === undefined ? [] : [key].flat()
     let n = 0
     for (const r of this.ctx.scheduler.list()) {
       const t = r.trigger
-      if (r.state !== 'active' || t.kind !== 'plugin' || t.pluginId !== pluginId || t.event !== event || (t.key && !keys.includes(t.key)) || needsOf(this.ctx, r)) continue
+      if (r.state !== 'active' || t.kind !== 'plugin' || t.pluginId !== pluginId || t.event !== event || (t.key && !keys.includes(t.key)) || (allow && !allow(r.agentId)) || needsOf(this.ctx, r)) continue
       n++
       void this.fireRoutine(r.id, { label: pluginId, text: asText(payload) })
     }
@@ -187,7 +187,7 @@ export class Triggers {
   }
   /** A helper that can only emit this plugin's own events. */
   forPlugin(pluginId: string) {
-    return { fire: (event: string, payload: unknown, key?: string | string[]) => this.fire(pluginId, event, payload, key) }
+    return { fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean) => this.fire(pluginId, event, payload, key, allow) }
   }
 
   // ---- one run ----

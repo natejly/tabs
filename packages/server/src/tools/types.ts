@@ -1,13 +1,15 @@
 import type { Agent, AuthorizedBy, Initiator, Surface } from '@grokbot/protocol'
+import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
 
-/** Where a turn's output goes, and whose persona/box/memory it uses. For a room, entries land in the room's transcript. */
+/** Where a turn's output goes, and whose persona/box/memory it uses. For a thread a plugin drives, entries land in that thread's transcript. */
 export interface Target {
   agent: Agent // persona (box, memories, approval modes, instructions)
-  tAgentId: string // transcript owner (the Bot itself, or the room)
+  tAgentId: string // transcript owner (the Bot itself, or a plugin's thread)
   tSessionId: string
   mSessionId: string // Claude message history session
-  author?: string // authorAgentId on entries (room members)
+  author?: string // authorAgentId on entries (the Bot speaking in a shared thread)
+  via?: string // tool_use id of the call this turn runs inside (an ask_bot side session): its tool cards group under that call
 }
 
 /** Mutable per-turn state shared by every tool call of one runConversation. */
@@ -18,6 +20,8 @@ export interface TurnState {
   tainted: boolean
   /** Plugin ids whose untrusted content was read this turn (tags memories/docs for revocation, P6). */
   sources: Set<string>
+  /** Length of the Bot-to-Bot chain that started this turn (0 = not started by another Bot). */
+  chain?: number
   /** L5: the one plan card of this turn. */
   planEntryId?: string
   /** Source of the run (suggestions are held for proactive turns, S3). */
@@ -44,6 +48,13 @@ export interface ToolCtx {
   vaultAllows?: (host: string) => boolean
   /** Post an interactive card for the owner (the plugin's declared widget type). Returns its entryId, or '' when skipped (quiet turn, over a limit, bad data). The tool's text result is unchanged. */
   widget(type: string, data: unknown, fallback: string): string
+  /**
+   * Run another enabled tool of this turn through the full pipeline (policy, approval gate, taint, vault, audit, a tool_call card).
+   * Resolves with the tool's full text (not spilled) and whether it failed. Absent for owner-clicked runs.
+   */
+  callTool?(name: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }>
+  /** Set only by the server from an owner action, never from model input: a card click (`account`) or the fields the owner edited while approving (`edited`). */
+  trusted?: Record<string, unknown>
   /** Set only inside an isolated triggered-routine run; the tool takes the routine id from here, never from model input. */
   routine?: { id: string; runId: string }
 }
@@ -71,6 +82,8 @@ export interface ToolDef {
   when?(ctx: Ctx, agent: Agent): boolean
   /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */
   plugin?: string
+  /** A successful call ends the turn right away: no further model round (`pass`). */
+  endsTurn?: boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */
@@ -81,10 +94,32 @@ export interface ToolDef {
   inputSchema?: Record<string, unknown>
   /** Opt in to `{{vault:name}}` substitution in this tool's input. `site` returns the host the call talks to (omit when it has none). */
   vault?: { site?(input: Record<string, unknown>): string }
-  /** One line for the approval card. */
-  summary(input: Record<string, unknown>): string
+  /** The tool calls other tools through `ToolCtx.callTool`: siblings in the same round are treated as if it read untrusted data. */
+  callsTools?: boolean
+  /** Builds the description per Bot/session at snapshot time (replaces `description`); must be deterministic for a given tool set. */
+  describe?(ctx: Ctx, agent: Agent, o: { session?: string }): string
+  /**
+   * Runs before the approval gate. Returns the resolved input (what the approval card, audit and `run` see), or throws a tool error to refuse.
+   * Generic seam: a plugin resolves names to ids here so the owner approves what will really happen.
+   */
+  prepare?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; signal: AbortSignal }): Promise<Record<string, unknown>>
+  /**
+   * Consulted where the loop decides whether to ask. True skips the gate (authorizedBy stays 'standing'). The LOOP, not this hook,
+   * enforces the limits: it is never consulted on Ask, a blocked surface, a tainted turn, an unattended (non-user) turn, a
+   * subagent, or a tool that uses vault secrets. Only built-in plugin code can define it (packages and MCP tools cannot).
+   */
+  skipApproval?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; tainted: boolean; turn: TurnState }): boolean
+  /**
+   * Input fields the audit log (tool_call, approval_requested) and the approval rule record only as a character count (`<key>Chars`),
+   * e.g. a message body. Redaction only: every other field (who, what) is kept as is, so a call can never be hidden from the log.
+   */
+  auditRedact?: readonly string[]
+  /** Editable approval preview built from server data (see `Review` in approvals.ts). Called only when the owner is asked. */
+  review?(ctx: Ctx, t: Target, input: Record<string, unknown>): Promise<Review | undefined>
+  /** One line for the approval card. `x` is the calling Bot, for tools whose card names a resolved account. May throw: the call then fails before asking. */
+  summary(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
   /** Full detail for the approval card (defaults to pretty JSON). */
-  detail?(input: Record<string, unknown>): string
+  detail?(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
   run(input: Record<string, unknown>, c: ToolCtx): Promise<string>
 }
 

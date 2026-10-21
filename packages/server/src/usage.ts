@@ -108,9 +108,9 @@ export class Usage {
 
   /** Context bar: the session's latest model request (real input size). */
   setLast(sessionId: string, model: string, t: Tokens): void {
-    kvSet(this.db, `lastReq:${sessionId}`, JSON.stringify({ model, used: t.input + t.cacheRead + t.cacheWrite, cacheRead: t.cacheRead, at: this.now() }))
+    kvSet(this.db, `lastReq:${sessionId}`, JSON.stringify({ model, used: t.input + t.cacheRead + t.cacheWrite, input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite, at: this.now() }))
   }
-  last(sessionId: string): { model: string; used: number; cacheRead: number; at: number } | undefined {
+  last(sessionId: string): { model: string; used: number; input?: number; output?: number; cacheRead: number; cacheWrite?: number; at: number } | undefined {
     const v = kvGet(this.db, `lastReq:${sessionId}`)
     return v ? JSON.parse(v) : undefined
   }

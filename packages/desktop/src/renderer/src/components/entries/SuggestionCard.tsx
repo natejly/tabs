@@ -9,7 +9,7 @@ import { Markdown } from '../Markdown'
 type Suggestion = Extract<EntryBody, { kind: 'suggestion' }>
 const STATUS = { accepted: 'Accepted', dismissed: 'Dismissed' } as const
 
-/** A Bot's proposal (skill, Bot, group chat, routine, app): read the full text, then Accept or Dismiss. */
+/** A Bot's proposal (skill, Bot, crew, routine, app): read the full text, then Accept or Dismiss. */
 export function SuggestionCard({ s }: { s: Suggestion }) {
   const { navigate } = useApp()
   const [open, setOpen] = useState(false)

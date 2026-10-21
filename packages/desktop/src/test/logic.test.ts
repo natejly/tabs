@@ -154,9 +154,10 @@ test('fuzzy matching and agent ranking', () => {
   assert.equal(fuzzyMatch('xyz', 'Research Bot'), -1)
   assert.ok(fuzzyMatch('res', 'Research Bot') > fuzzyMatch('res', 'The Resident'))
   assert.ok(fuzzyMatch('bo', 'Research Bot') > fuzzyMatch('bo', 'Rubicon'))
-  const mk = (name: string, kind: 'bot' | 'room' = 'bot') => ({ name, kind }) as Agent
-  const list = [mk('Team', 'room'), mk('Zed'), mk('Alpha')]
-  assert.deepEqual(rankAgents('', list).map((a) => a.name), ['Zed', 'Alpha', 'Team'])
+  const mk = (name: string, role?: string) => ({ name, kind: 'bot', role }) as Agent
+  const list = [mk('Team'), mk('Zed'), mk('Alpha', 'Mail & calendar')]
+  assert.deepEqual(rankAgents('', list).map((a) => a.name), ['Team', 'Zed', 'Alpha'])
+  assert.deepEqual(rankAgents('mail cal', list).map((a) => a.name), ['Alpha'])
   assert.deepEqual(rankAgents('al', list).map((a) => a.name), ['Alpha'])
   assert.deepEqual(rankAgents('ZE', list).map((a) => a.name), ['Zed'])
   assert.equal(agentStatusLabel('waiting'), 'Waiting for you')
