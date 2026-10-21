@@ -10,13 +10,19 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@grokbot/protocol": "workspace:*",
     "@anthropic-ai/sdk": "latest",
-    "hono": "^4",
+    "@grokbot/protocol": "workspace:*",
     "@hono/node-server": "^1",
+    "@modelcontextprotocol/sdk": "^1.32.1",
     "better-sqlite3": "^11",
     "croner": "^9",
+    "hono": "^4",
     "zod": "^3"
   },
-  "devDependencies": { "@types/better-sqlite3": "^7", "@types/node": "^20", "tsx": "^4", "typescript": "^5.6.0" }
+  "devDependencies": {
+    "@types/better-sqlite3": "^7",
+    "@types/node": "^20",
+    "tsx": "^4",
+    "typescript": "^5.6.0"
+  }
 }
