@@ -185,6 +185,12 @@ export interface Agent {
   plugins?: string[]
   /** Enabled skill names (v3 K1). */
   skills?: string[]
+  /** Rail folder (sections plugin). A Bot or group chat is in at most one section. */
+  sectionId?: string
+  /** "Hide from sidebar": still reachable through the switcher. */
+  hidden?: boolean
+  /** Owner chose "Mark as unread"; cleared when the chat is opened. */
+  markedUnread?: boolean
   /** Tweaker › Context overrides for this Bot; missing field = the global setting. */
   context?: ContextOverride
   createdAt: number
@@ -202,8 +208,55 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context'>
->
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread'>
+> & { /** null removes the Bot from its section. */ sectionId?: string | null }
+
+// ---- Sections (rail folders with shared context) ----
+export const SECTION_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
+export type SectionColor = (typeof SECTION_COLORS)[number]
+export const MAX_SECTION_INSTRUCTIONS = 8000
+export interface Section {
+  id: string
+  name: string
+  color: SectionColor
+  collapsed: boolean
+  /** Shared brief: added to the context of every Bot and group chat in the section. */
+  instructions: string
+  createdAt: number
+}
+/** Rail order. `order` mixes ungrouped Bot/group-chat ids and section ids; `members` is each section's own order. */
+export interface SectionLayout {
+  order: string[]
+  pins: string[]
+  members: Record<string, string[]>
+}
+export interface SectionsState { sections: Section[]; layout: SectionLayout }
+export const EMPTY_LAYOUT: SectionLayout = { order: [], pins: [], members: {} }
+const uniq = <T,>(l: T[]): T[] => [...new Set(l)]
+/**
+ * Make a stored layout consistent with what exists: drops unknown ids, derives membership from each Bot's `sectionId`
+ * (the source of truth), appends anything new in creation order. The main Bot is the rail mark, never in the layout.
+ * Pure and shared so the server and the rail agree.
+ */
+export function normalizeLayout(layout: SectionLayout, agents: Pick<Agent, 'id' | 'sectionId' | 'isMain'>[], sectionIds: string[]): SectionLayout {
+  const secs = new Set(sectionIds)
+  const list = agents.filter((a) => !a.isMain)
+  const known = new Set(list.map((a) => a.id))
+  const grouped = (a: Pick<Agent, 'sectionId'>) => !!a.sectionId && secs.has(a.sectionId)
+  const members: Record<string, string[]> = {}
+  for (const sid of sectionIds) {
+    const mine = list.filter((a) => a.sectionId === sid).map((a) => a.id)
+    const want = new Set(mine)
+    members[sid] = uniq([...(layout.members[sid] ?? []).filter((id) => want.has(id)), ...mine])
+  }
+  const ungrouped = list.filter((a) => !grouped(a)).map((a) => a.id)
+  const okOrder = new Set([...ungrouped, ...sectionIds])
+  return {
+    pins: uniq(layout.pins.filter((id) => known.has(id))),
+    members,
+    order: uniq([...layout.order.filter((id) => okOrder.has(id)), ...ungrouped, ...sectionIds]),
+  }
+}
 
 // ---- 1.7 Routines / Tasks / Memory / Library / Machines ----
 export type TaskKind = 'subagent' | 'shell'
@@ -310,6 +363,8 @@ export interface BotFile {
   agentId: string
   name: string
   kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image'
+  /** `agentId` is a section id (sections plugin) when 'section'; absent = a Bot's file. */
+  ownerKind?: 'section'
   version: number
   /** Text kinds: the file. Binary kinds (pdf, docx, xlsx, image): text extracted from the original. */
   text: string
@@ -501,7 +556,9 @@ export interface Entry {
 }
 
 // ---- 1.3 HTTP API shapes ----
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (max 10) */ attachments?: string[] }
+/** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
+export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (max 10) */ attachments?: string[]; viewing?: ViewingRef }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' }
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }
@@ -550,9 +607,10 @@ export interface SseChannelMap {
   routine: Routine
   machine: Machine
   canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
+  sections: SectionsState
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'sections']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
