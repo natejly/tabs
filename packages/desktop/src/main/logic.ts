@@ -48,3 +48,6 @@ export const daemonBackoffMs = (attempt: number): number => Math.min(60_000, 200
 
 /** SSE reconnect delay: 1 s doubling to 15 s. */
 export const sseBackoffMs = (attempt: number): number => Math.min(15_000, 1000 * 2 ** Math.max(0, attempt))
+
+/** Masks a secret anywhere in a log line (updater errors must never carry BOATHOUSE_GH_TOKEN). */
+export const redactToken = (text: string, token: string): string => (token ? text.split(token).join('***') : text)

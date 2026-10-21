@@ -1,7 +1,7 @@
 import type { AttachmentRef, ImageInput, UploadKind } from '@grokbot/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
-import { useApp } from '../context'
+import { useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { prepareImage } from '../lib/image'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName, MAX_ATTACHMENTS } from '../lib/uploads'
@@ -30,6 +30,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
   onPane(tab: PaneTab): void
 }) {
   const { agents, advancedMode, setEditor, openBeside } = useApp()
+  const viewing = useActivePanelItem(agentId)
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
@@ -44,7 +45,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
   const [closed, setClosed] = useState(false)
   const [armed, setArmed] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
-  const last = useRef<{ text: string; images: ImageInput[]; docs: Doc[] } | null>(null)
+  const last = useRef<{ text: string; images: ImageInput[]; docs: Doc[]; queue: boolean } | null>(null)
 
   useEffect(() => { area.current?.focus() }, [agentId])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t) }, [toast])
@@ -125,9 +126,9 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
   const submit = async (payload: { text: string; images: ImageInput[]; docs: Doc[] }, queue = false) => {
     setSending(true)
     setError(null)
-    last.current = payload
+    last.current = { ...payload, queue }
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), queue)
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, queue)
       last.current = null
     } catch (e) {
       setError(errText(e))
@@ -173,7 +174,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
             setText((cur) => (cur === p.text ? '' : cur))
             setImages((cur) => (cur === p.images || cur.length === p.images.length ? [] : cur))
             setDocs([])
-            void submit(p)
+            void submit(p, p.queue)
           } : undefined}
         >
           {error}

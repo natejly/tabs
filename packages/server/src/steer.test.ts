@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody } from '@grokbot/protocol'
 import type { Block, Msg } from './claude.js'
+import { createApp } from './http.js'
 import { kvSet } from './db.js'
+import { LEGACY_PLUGINS } from './plugins/builtin.js'
+import { holdSend, outbox } from './plugins/google/outbox.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { Target } from './tools/types.js'
 
@@ -355,19 +358,130 @@ test('steer: a steer still pending at restart becomes a normal queued message an
   }
 })
 
-test('steer: core confirm/choice cards in the conversation are skipped by the widget hook', async () => {
+test('steer: the widget hook closes only the steered turn\'s cards, not older ones', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'x' })], [text('ok')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
-    const w = ctx.tx.add(main.id, main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: { title: 'Go?', label: 'Yes' }, fallback: 'f', state: 'active' })
+    const card = (title: string) => ctx.tx.add(main.id, main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: { title, label: 'Yes' }, fallback: 'f', state: 'active' })
+    const old = card('From an earlier turn')
+    await new Promise((r) => setTimeout(r, 10))
     await send(ctx, main.id, 'a', 'go')
     await waitFor(() => pendingApprovals(ctx, main.id).length === 1)
+    const mine = card('This turn')
     await send(ctx, main.id, 's1', 'nope')
-    const after = ctx.tx.get(w.entryId)!.body
-    assert.ok(after.kind === 'widget' && after.state === 'done' && after.note === 'Skipped. You replied in chat')
+    const state = (id: string) => { const b = ctx.tx.get(id)!.body; return b.kind === 'widget' ? [b.state, b.note] : [] }
+    assert.deepEqual(state(mine.entryId), ['done', 'Skipped. You replied in chat'])
+    assert.deepEqual(state(old.entryId), ['active', undefined])
     await ctx.loop.idle(main.id)
   } finally {
     cleanup()
+  }
+})
+
+test('steer: a stale Touch ID proof cannot complete a skipped approval (404, still skipped)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+    const e = ctx.tx.add(agent.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'vault_use', input: {}, status: 'running', startedAt: 0 })
+    const p = ctx.approvals.gate({ t, surface: 'outbound', toolName: 'vault_use', toolUseId: 'tu', toolEntryId: e.entryId, input: {}, summary: 's', detail: 'd', signal: new AbortController().signal, strict: true, strength: 'touchid', verify: () => true, source: 'user' })
+    await waitFor(() => pendingApprovals(ctx, agent.id).length === 1)
+    const card = pendingApprovals(ctx, agent.id)[0] as { approvalId: string; nonce: string }
+    const proof = 'valid-looking-proof' // verify() accepts anything: only the skipped state can stop it
+    const app = createApp(ctx, 'tok')
+    const resolve = (r: string) => app.request(`/api/approvals/${card.approvalId}/resolve`, { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ resolution: r, proof }) })
+    ctx.approvals.steer(agent.id, { id: 'm1', text: 'wait' })
+    assert.equal((await resolve('allow-once')).status, 404)
+    assert.equal((await resolve('deny')).status, 404)
+    assert.deepEqual(await p, { ok: false, reason: NOTE('wait'), steered: true })
+    const cards = bodies(ctx, agent.id).filter((b) => b.kind === 'approval')
+    assert.ok(cards.length === 1 && cards[0].kind === 'approval' && cards[0].status === 'skipped')
+  } finally {
+    cleanup()
+  }
+})
+
+/** A plugin whose tools leave a trace when (and only when) they run. */
+function tracePlugin(ctx: Ctx, ran: string[]): void {
+  ctx.plugins.register({
+    id: 'mcp:mailer', name: 'Mailer', icon: 'mail', version: '1', description: 'sends', hot: ['send_thing', 'queue_mail'], outbound: ['send_thing', 'queue_mail'], defaultEnabled: false,
+    tools: [
+      { name: 'send_thing', description: 'send', properties: {}, required: [], summary: () => 'Send thing', run: async () => (ran.push('sent'), 'sent') },
+      { name: 'queue_mail', description: 'mail', properties: {}, required: [], summary: () => 'Queue mail', run: async (_i, c) => (ran.push('queued'), holdSend(c, { to: ['a@b.c'], subject: 's', body: 'b' })) },
+    ],
+  })
+}
+const webFetch = (id: string) => [
+  { type: 'server_tool_use', id, name: 'web_fetch', input: { url: 'https://example.com' } },
+  { type: 'web_fetch_tool_result', tool_use_id: id, content: { type: 'web_fetch_result', url: 'https://example.com', content: {} } },
+] as unknown as Block[]
+
+test('steer: tools proposed before the steer never run: no side effect, no outbox entry', async () => {
+  const { claude, release } = slowClaude([[toolUse('t1', 'queue_mail', {}), toolUse('t2', 'send_thing', {})], [text('ok')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const ran: string[] = []
+    tracePlugin(ctx, ran)
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:mailer'], approvalModes: { outbound: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'mail it')
+    await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
+    await send(ctx, main.id, 's1', 'hold on')
+    release()
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(ran, [])
+    assert.equal(outbox(ctx).list().length, 0)
+    assert.equal(bodies(ctx, main.id).filter((b) => b.kind === 'outbox').length, 0)
+    assert.equal(bodies(ctx, main.id).filter((b) => b.kind === 'tool_call' && b.status === 'cancelled').length, 2)
+  } finally {
+    cleanup()
+  }
+})
+
+test('steer: steering neither adds nor clears taint', async () => {
+  // clean turn: a steer does not make the next outbound call ask
+  {
+    const { claude, release } = slowClaude([[toolUse('t1', 'send_thing', {})], [toolUse('t2', 'send_thing', {})], [text('ok')]])
+    const { ctx, cleanup } = makeCtx(claude)
+    try {
+      const ran: string[] = []
+      tracePlugin(ctx, ran)
+      const main = ctx.agents.ensureMain()
+      ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:mailer'], approvalModes: { outbound: 'always-allow' } })
+      await send(ctx, main.id, 'a', 'go')
+      await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
+      await send(ctx, main.id, 's1', 'carry on') // t1 is skipped, t2 runs after the steer
+      release()
+      await ctx.loop.idle(main.id)
+      assert.deepEqual(ran, ['sent'])
+      assert.equal(pendingApprovals(ctx, main.id).length, 0)
+      assert.ok(!ctx.audit.list().some((e) => e.kind === 'taint_forced_approval'))
+    } finally {
+      cleanup()
+    }
+  }
+  // tainted turn: a steer does not launder it; the outbound call still needs its own approval
+  {
+    const { claude, release } = slowClaude([[...webFetch('w1'), toolUse('t1', 'send_thing', {})], [toolUse('t2', 'send_thing', {})], [text('ok')]])
+    const { ctx, cleanup } = makeCtx(claude)
+    try {
+      const ran: string[] = []
+      tracePlugin(ctx, ran)
+      const main = ctx.agents.ensureMain()
+      ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:mailer'], approvalModes: { outbound: 'always-allow' } })
+      await send(ctx, main.id, 'a', 'go')
+      await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
+      await send(ctx, main.id, 's1', 'yes do it')
+      release()
+      await waitFor(() => pendingApprovals(ctx, main.id).length === 1)
+      assert.deepEqual(ran, [])
+      assert.ok(ctx.audit.list().some((e) => e.kind === 'taint_forced_approval'))
+      ctx.loop.interrupt(main.id)
+      await ctx.loop.idle(main.id)
+      assert.deepEqual(ran, [])
+    } finally {
+      cleanup()
+    }
   }
 })

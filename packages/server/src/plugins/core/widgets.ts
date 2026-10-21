@@ -36,7 +36,7 @@ async function answer(ctx: Ctx, w: WidgetEntry, label: string): Promise<{ state:
   const agent = ctx.agents.get(w.agentId)
   if (!agent || agent.currentSessionId !== w.sessionId) throw new HttpError(409, 'Conversation closed')
   const title = (w.body.data as { title: string }).title
-  await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"] ${label}`, initiator: 'user' })
+  await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"] ${label}`, initiator: 'user', queue: true }) // a tap answers its card; it never steers a turn or skips other cards
   return { state: 'done', note: label }
 }
 
@@ -63,10 +63,10 @@ export const coreWidgets: Record<string, WidgetType> = {
   },
 }
 
-/** The owner answered in chat instead: open confirm/choice cards of this conversation are closed (the reply is the answer; nothing is chosen for them). */
-export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string }): void {
+/** The owner answered in chat instead: open confirm/choice cards of the steered turn are closed (the reply is the answer; nothing is chosen for them). */
+export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string; since: number }): void {
   for (const e of ctx.tx.page(t.agentId, undefined, 100, t.sessionId))
-    if (e.body.kind === 'widget' && e.body.pluginId === 'core' && e.body.state === 'active' && Object.hasOwn(coreWidgets, e.body.type)) ctx.tx.update(e.entryId, { state: 'done', note: 'Skipped. You replied in chat' })
+    if (e.createdAt >= t.since && e.body.kind === 'widget' && e.body.pluginId === 'core' && e.body.state === 'active' && Object.hasOwn(coreWidgets, e.body.type)) ctx.tx.update(e.entryId, { state: 'done', note: 'Skipped. You replied in chat' })
 }
 
 export const askOwner: ToolDef = {
