@@ -38,6 +38,8 @@ export interface ToolCtx {
   /** Subagent children may not spawn more subagents. */
   isChild: boolean
   turn: TurnState
+  /** Post an interactive card for the owner (the plugin's declared widget type). Returns its entryId, or '' when skipped (quiet turn, over a limit, bad data). The tool's text result is unchanged. */
+  widget(type: string, data: unknown, fallback: string): string
 }
 
 export interface ToolDef {

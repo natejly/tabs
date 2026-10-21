@@ -1,0 +1,148 @@
+import type { WidgetActionResponse } from '@grokbot/protocol'
+import type { Hono } from 'hono'
+import { z } from 'zod'
+import type { Ctx } from '../../ctx.js'
+import { runOwnerTool, targetOf } from '../../toolpipeline.js'
+import { S, str, type ToolDef } from '../../tools/types.js'
+import { HttpError, errMsg, uid } from '../../util.js'
+import type { WidgetAction, WidgetEntry, WidgetType } from '../types.js'
+
+const clip = (v: unknown, name: string, max: number): string => {
+  const s = str(v, name).trim()
+  if (!s || s.length > max) throw new Error(`"${name}" must be 1-${max} characters`)
+  return s
+}
+const rec = (v: unknown): Record<string, unknown> => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('data must be an object')
+  return v as Record<string, unknown>
+}
+
+// ---- core.confirm / core.choice ----
+interface Choice { title: string; body?: string; options: { id: string; label: string }[] }
+interface Confirm { title: string; body?: string; label: string }
+const head = (d: Record<string, unknown>) => ({ title: clip(d.title, 'title', 200), ...(d.body ? { body: clip(d.body, 'body', 2000) } : {}) })
+const parseChoice = (v: unknown): Choice => {
+  const d = rec(v)
+  const o = d.options
+  if (!Array.isArray(o) || o.length < 2 || o.length > 6) throw new Error('"options" must list 2-6 choices')
+  const options = o.map((x) => ({ id: clip(rec(x).id, 'id', 40), label: clip(rec(x).label, 'label', 80) }))
+  if (new Set(options.map((x) => x.id)).size !== options.length) throw new Error('option ids must be unique')
+  return { ...head(d), options }
+}
+const parseConfirm = (v: unknown): Confirm => ({ ...head(rec(v)), label: clip(rec(v).label, 'label', 40) })
+
+/** The owner's answer goes back to the Bot as a normal message in the conversation the question was asked in. */
+async function answer(ctx: Ctx, w: WidgetEntry, label: string): Promise<{ state: 'done'; note: string }> {
+  const agent = ctx.agents.get(w.agentId)
+  if (!agent || agent.currentSessionId !== w.sessionId) throw new HttpError(409, 'Conversation closed')
+  const title = (w.body.data as { title: string }).title
+  await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"] ${label}`, initiator: 'user' })
+  return { state: 'done', note: label }
+}
+
+export const coreWidgets: Record<string, WidgetType> = {
+  'core.choice': {
+    parse: parseChoice,
+    actions: {
+      answer: {
+        input: { option: { type: 'string', max: 40 } },
+        async run(ctx, w, input) {
+          const hit = (w.body.data as Choice).options.find((o) => o.id === input.option)
+          if (!hit) throw new HttpError(400, 'Not one of the options')
+          return answer(ctx, w, hit.label)
+        },
+      },
+    },
+  },
+  'core.confirm': {
+    parse: parseConfirm,
+    actions: {
+      confirm: { run: (ctx, w) => answer(ctx, w, (w.body.data as Confirm).label) },
+      decline: { run: (ctx, w) => answer(ctx, w, 'No') },
+    },
+  },
+}
+
+export const askOwner: ToolDef = {
+  name: 'ask_owner',
+  description: 'Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice, or confirm for a yes/no. The answer arrives as their next message; end your turn after asking.',
+  properties: {
+    title: S('The question, short'),
+    body: S('Optional detail'),
+    options: { type: 'array', items: { type: 'object', properties: { id: S('Short id'), label: S('Button text') }, required: ['id', 'label'] }, description: '2-6 choices (omit for yes/no)' },
+    confirm: { type: 'object', properties: { label: S('Button text, e.g. "Go ahead"') }, description: 'Yes/no card with this affirmative label' },
+  },
+  required: ['title'],
+  summary: (i) => `Ask the owner: ${i.title}`,
+  async run(i, c) {
+    const base = { title: str(i.title, 'title'), ...(typeof i.body === 'string' && i.body ? { body: i.body } : {}) }
+    const opts = Array.isArray(i.options) ? (i.options as { id: string; label: string }[]) : undefined
+    if (opts) {
+      c.widget('core.choice', { ...base, options: opts }, `${base.title}: ${opts.map((o) => o.label).join(' / ')}. Reply with your pick.`)
+    } else {
+      const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
+      c.widget('core.confirm', { ...base, label }, `${base.title} (${label} / No). Reply to answer.`)
+    }
+    return 'Asked; the answer arrives as the next message.'
+  },
+}
+
+// ---- POST /api/widgets/:entryId/action ----
+const body = z.object({ action: z.string().min(1).max(60), input: z.record(z.unknown()).optional() })
+const busy = new Set<string>()
+
+/** Keep only the declared keys; wrong types and over-long strings are rejected. */
+export function cleanInput(decl: WidgetAction['input'], raw: Record<string, unknown> = {}): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [k, d] of Object.entries(decl ?? {})) {
+    const v = raw[k]
+    if (v === undefined) continue
+    if (typeof v !== d.type) throw new HttpError(400, `"${k}" must be a ${d.type}`)
+    if (typeof v === 'string' && v.length > (d.max ?? 500)) throw new HttpError(400, `"${k}" is too long`)
+    if (d.enum && !d.enum.includes(v as string)) throw new HttpError(400, `"${k}" is not an allowed value`)
+    out[k] = v
+  }
+  return out
+}
+
+export function widgetRoutes(app: Hono, ctx: Ctx): void {
+  app.post('/api/widgets/:entryId/action', async (c) => {
+    const b = body.parse(await c.req.json())
+    const id = c.req.param('entryId')
+    const e = ctx.tx.get(id)
+    if (!e || e.body.kind !== 'widget') throw new HttpError(404, 'No such widget')
+    const w = e as WidgetEntry
+    const m = ctx.plugins.get(w.body.pluginId)
+    const wt = m?.widgets?.[w.body.type]
+    const owner = ctx.agents.get(w.authorAgentId ?? w.agentId)
+    if (!m || !wt || !owner || !ctx.plugins.idsFor(owner).includes(m.id)) throw new HttpError(404, 'App is off')
+    if (ctx.plugins.status(m).state !== 'ready') throw new HttpError(409, `${m.name} is disconnected`)
+    const act = Object.hasOwn(wt.actions, b.action) ? wt.actions[b.action]! : undefined
+    if (!act) throw new HttpError(404, 'No such action')
+    if (w.body.state !== 'active' || busy.has(id)) throw new HttpError(409, 'Already done')
+    busy.add(id)
+    let ok = false
+    try {
+      const input = cleanInput(act.input, b.input)
+      const data = wt.parse(w.body.data)
+      const t = targetOf(ctx, w)
+      const runTool = (tool: string, inp: Record<string, unknown>) => runOwnerTool(ctx, { t, plugin: m.id, tool, input: inp })
+      let patch: { data?: unknown; state?: WidgetEntry['body']['state']; note?: string }
+      if (act.run) patch = await act.run(ctx, { ...w, body: { ...w.body, data } }, input, runTool)
+      else if (act.tool) {
+        await runTool(act.tool, act.toInput ? act.toInput(data, input) : input)
+        patch = act.done ?? {}
+      } else throw new Error('Action does nothing')
+      ok = true
+      const next = ctx.tx.update(id, { ...patch, ...(patch.note === undefined ? { note: undefined } : {}) })!
+      return c.json({ entry: next } satisfies WidgetActionResponse)
+    } catch (err) {
+      const note = errMsg(err).slice(0, 200)
+      ctx.tx.update(id, { note })
+      throw err instanceof HttpError ? err : new HttpError(500, note)
+    } finally {
+      busy.delete(id)
+      ctx.audit.log('widget_action', w.agentId, { entryId: id, plugin: m.id, type: w.body.type, action: b.action, tool: act.tool, ok })
+    }
+  })
+}

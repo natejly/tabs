@@ -317,6 +317,10 @@ export interface TurnStats {
   toolCalls: number
 }
 
+export type WidgetState = 'active' | 'done' | 'failed'
+export interface WidgetActionRequest { action: string; input?: Record<string, unknown> }
+export interface WidgetActionResponse { entry: Entry }
+
 /** Discriminated on `kind`. */
 export type EntryBody =
   | { kind: 'user_message'; text: string; images?: ImageInput[]; initiator: Initiator }
@@ -353,6 +357,19 @@ export type EntryBody =
   | { kind: 'document'; documentId: string; title: string }
   | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
   | { kind: 'outbox'; id: string; pluginId: string; summary: string; dueAt: number; status: 'held' | 'sent' | 'cancelled' | 'failed' | 'stale'; error?: string }
+  | {
+      kind: 'widget'
+      pluginId: string
+      /** Namespaced: 'google.email', 'core.confirm'. */
+      type: string
+      /** JSON, <= 16 KB, validated by the owning plugin. */
+      data: unknown
+      /** Plain text for non-desktop surfaces (<= 600 chars). */
+      fallback: string
+      state: WidgetState
+      note?: string
+      toolUseId?: string
+    }
   | { kind: 'error'; message: string; code?: string }
   | { kind: 'notice'; text: string }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
@@ -441,7 +458,8 @@ export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
-export type AuthorizedBy = 'approval' | 'standing' | 'auto-review'
+/** 'owner': a direct click on a widget. */
+export type AuthorizedBy = 'approval' | 'standing' | 'auto-review' | 'owner'
 
 export type RequestFrame =
   | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy }
@@ -632,3 +650,6 @@ export interface Suggestion {
   result?: Record<string, unknown>
 }
 export const MAX_OPEN_SUGGESTIONS = 2
+
+/** The one thing text surfaces (iMessage, Telegram, voice, notifications) call: a widget reads as its fallback. */
+export const entryText = (e: Entry): string | undefined => (e.body.kind === 'widget' ? e.body.fallback : 'text' in e.body && typeof e.body.text === 'string' ? e.body.text : undefined)
