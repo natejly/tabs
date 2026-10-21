@@ -27,12 +27,6 @@ export const getLocalToolPermission = (): PermissionLevel => {
   return isPermission(p) ? p : 'ask'
 }
 
-export const getShowAvatars = (): boolean => read().showAvatars !== false
-
-export function setShowAvatars(showAvatars: boolean): void {
-  write({ ...read(), showAvatars })
-}
-
 export const getAdvancedMode = (): boolean => read().advancedMode === true
 
 export function setAdvancedMode(advancedMode: boolean): void {

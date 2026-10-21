@@ -47,7 +47,7 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
 ]
 
 export function Settings() {
-  const { settings, patchSettings, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
+  const { settings, patchSettings, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const pages = PAGES.filter((p) => advancedMode || !ADVANCED_PAGES.includes(p.id))
   const cur = pages.some((p) => p.id === page) ? page : 'general'
@@ -104,7 +104,6 @@ export function Settings() {
                   </select>
                 )}
               </Field>
-              <LocalSwitch label="Show avatars" checked={showAvatars} set={setShowAvatars} />
               <TimezoneSection save={save} />
               <LocalSwitch label="Advanced mode" hint="Show models and approval controls" checked={advancedMode} set={setAdvancedMode} />
             </Sec>
