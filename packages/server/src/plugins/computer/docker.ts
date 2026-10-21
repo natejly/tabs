@@ -234,15 +234,14 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       .split('\n').map((l) => l.trim()).filter((n) => n.startsWith('grokbot-box-') && n !== name)
     if (others.length >= cap) {
       const idOf = (n: string) => n.slice('grokbot-box-'.length)
-      let evicted = false
+      let evicted = 0
       for (const n of others.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0))) {
         if (await running(n)) continue
         clearTimeout(idle.get(idOf(n))); idle.delete(idOf(n)); lastTouch.delete(idOf(n))
         await run(['stop', n])
-        evicted = true
-        break
+        if (others.length - ++evicted < cap) break
       }
-      if (!evicted) throw new Error(`${others.length} desktops are running (limit ${cap}). Stop one from its Computer tab.`)
+      if (others.length - evicted >= cap) throw new Error(`${others.length - evicted} desktops are running (limit ${cap}). Stop one from its Computer tab.`)
     }
     const r =
       s === 'stopped'
