@@ -6,6 +6,7 @@ import { startDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
+import { createQuickEntry } from './quick-entry'
 import { runScreenshots } from './screenshot'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
@@ -13,6 +14,7 @@ import { createTray } from './tray'
 import { createWindow, lockDownSession } from './window'
 
 let mainWindow: BrowserWindow | null = null
+const quick = createQuickEntry()
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -76,10 +78,12 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    registerIpc(() => mainWindow, ready)
+    registerIpc(() => mainWindow, ready, { quick, openMain: (id) => navigate(`chat:${id}`) })
     const win = open()
     createTray(showMain, quit)
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
+    const q = quick.start()
+    if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
     const shots = process.env.GROKBOT_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
     if (!shots) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
@@ -100,6 +104,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
   app.on('before-quit', () => {
     lifecycle.isQuitting = true
+    quick.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
     stopSpawnedServer()

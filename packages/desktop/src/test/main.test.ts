@@ -73,6 +73,11 @@ test('pageCsp dev variant allows inline scripts and the HMR websocket', () => {
   assert.doesNotMatch(pageCsp(), /(default|script)-src[^;]*unsafe-inline/)
 })
 
+test('pageCsp allows only blob: media (spoken replies)', () => {
+  assert.match(pageCsp(), /img-src 'self' data: blob:; media-src blob:; style-src/)
+  assert.doesNotMatch(pageCsp(), /media-src[^;]*(\*|https?:|data:)/)
+})
+
 test('pageCsp allows only canvas: frames', () => {
   assert.match(pageCsp(), /frame-src canvas:$/)
   assert.match(pageCsp('https://h.ts.net', 'http://localhost:5173'), /frame-src canvas:$/)
