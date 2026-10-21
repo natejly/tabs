@@ -17,7 +17,7 @@ const plugin: PluginManifest = {
   defaultEnabled: true,
   collections: ['files', 'file_versions'],
   guide: FILES_GUIDE,
-  context: (ctx, agent, has) => (has('file_read') ? filesContext(ctx, agent.id) : undefined),
+  context: (ctx, agent, has) => (has('file_read') ? filesContext(ctx, agent) : undefined),
   migrate: migrateFiles,
   onAgentDelete: (ctx, id) => { for (const f of files(ctx).list(id)) deleteFile(ctx, f.id) },
   purgeSource: (ctx, src) => {

@@ -171,7 +171,7 @@ test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch s
     await run(ctx, main.id, 'm2', 'y')
     assert.ok(!claude.calls[1].tools.some((t) => 'defer_loading' in t || (t as { type?: string }).type === 'tool_search_tool_bm25_20251119'))
 
-    ctx.settings.put({ loop: { toolSearch: 'on' } })
+    ctx.settings.put({ loop: { toolSearch: 'native' } })
     await run(ctx, main.id, 'm3', 'z')
     assert.ok(claude.calls[2].tools.some((t) => (t as { defer_loading?: boolean }).defer_loading))
 

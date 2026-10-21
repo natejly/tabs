@@ -1,10 +1,18 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, SURFACES } from '@grokbot/protocol'
-import type { Agent, Mode, Settings, Surface } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
+import type { Agent, Mode, ResolvedContext, Settings, Surface, ToolSearchMode } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { normModel } from './providers/models.js'
 import { HttpError } from './util.js'
 
+const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
+/** Every Tweaker › Context field, bounded; also validates a Bot's overrides. */
+export const contextFields = z.object({
+  ownWakeLines: lim('ownWakeLines'), sharedWakeLines: lim('sharedWakeLines'), filesInlineTokens: lim('filesInlineTokens'),
+  clearTrigger: lim('clearTrigger'), clearKeep: lim('clearKeep'), clearAtLeast: lim('clearAtLeast'), heartbeatExchanges: lim('heartbeatExchanges'),
+  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(),
+})
+export const contextOverride = contextFields.partial().strict()
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
 const patchSchema = z
   .object({
@@ -19,12 +27,13 @@ const patchSchema = z
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
+    context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     loop: z
       .object({
         thinkingDisplay: z.enum(['summarized', 'omitted']),
         maxRounds: z.number().int().min(1).max(200),
-        toolSearch: z.enum(['auto', 'on', 'off']),
-        spillChars: z.number().int().min(100).max(1_000_000),
+        toolSearch: contextFields.shape.toolSearch,
+        spillChars: contextFields.shape.spillChars,
         contextEditing: z.boolean(),
         compaction: z.boolean(),
         codeMode: z.boolean(),
@@ -56,7 +65,8 @@ export class SettingsStore {
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
       // Pre-profile installs stored the text as loop.globalInstructions; it is read as the profile (never rewritten away).
-      loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '' },
+      loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '', toolSearch: ((l.toolSearch as string) === 'on' ? 'native' : l.toolSearch) ?? DEFAULT_SETTINGS.loop.toolSearch }, // 'on' was renamed 'native'
+      context: { ...DEFAULT_SETTINGS.context, ...s.context },
     }
   }
 
@@ -78,6 +88,7 @@ export class SettingsStore {
       approvalModes: { ...cur.approvalModes, ...p.approvalModes },
       budget: { ...cur.budget, ...p.budget },
       loop: { ...cur.loop, ...p.loop },
+      context: { ...cur.context, ...p.context },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return this.get()
@@ -86,6 +97,12 @@ export class SettingsStore {
   /** The Bot's override, else the global model ('' = use default). */
   modelFor(agent: Agent): string {
     return agent.model ? normModel(agent.model) : this.get().model
+  }
+
+  /** What a turn uses: the global settings with the Bot's overrides on top. */
+  contextFor(agent?: Agent): ResolvedContext {
+    const { context, loop } = this.get()
+    return { ...context, toolSearch: loop.toolSearch, spillChars: loop.spillChars, compaction: loop.compaction, ...agent?.context }
   }
 
   /** H7 kill switch flag; deliberately not settable through put(). */

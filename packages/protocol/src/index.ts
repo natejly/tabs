@@ -70,11 +70,13 @@ export interface Settings {
   halted: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
+  /** How much of the prompt goes to memory, files and tools (Tweaker › Context). Per-Bot overrides: `Agent.context`. */
+  context: ContextSettings
 }
 export interface LoopSettings {
   thinkingDisplay: 'summarized' | 'omitted'
   maxRounds: number
-  toolSearch: 'auto' | 'on' | 'off'
+  toolSearch: ToolSearchMode
   /** Tool results longer than this are spilled to a file and replaced by head + tail (L3). */
   spillChars: number
   contextEditing: boolean
@@ -86,6 +88,42 @@ export interface LoopSettings {
   profile: string
 }
 export const PROFILE_MAX = 2000
+export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
+export const TOOL_SEARCH_MODES: ToolSearchMode[] = ['auto', 'native', 'local', 'off']
+/** The knobs of Tweaker › Context. The first seven live in `Settings.context`; the last three stay in `Settings.loop`. */
+export interface ContextSettings {
+  /** Lines of a Bot's own memory shown at wake. */
+  ownWakeLines: number
+  /** Lines of the shared owner memory shown at wake. */
+  sharedWakeLines: number
+  /** Token budget for Bot files inlined into the prompt. */
+  filesInlineTokens: number
+  /** Anthropic context editing: clear old tool results once the prompt passes this many tokens. */
+  clearTrigger: number
+  /** ...keeping this many of the latest tool uses. */
+  clearKeep: number
+  /** ...clearing at least this many tokens each time. */
+  clearAtLeast: number
+  /** Past exchanges a heartbeat run remembers. */
+  heartbeatExchanges: number
+}
+/** What a turn actually uses: global settings with the Bot's overrides on top. */
+export type ResolvedContext = ContextSettings & Pick<LoopSettings, 'toolSearch' | 'spillChars' | 'compaction'>
+export type ContextOverride = Partial<ResolvedContext>
+export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4 }
+/** Server-enforced [min, max] per field. */
+export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction'>, [number, number]> = {
+  ownWakeLines: [8, 400], sharedWakeLines: [4, 200], filesInlineTokens: [0, 100_000],
+  clearTrigger: [10_000, 1_000_000], clearKeep: [1, 50], clearAtLeast: [1_000, 200_000],
+  spillChars: [100, 1_000_000], heartbeatExchanges: [0, 20],
+}
+export type ContextPresetId = 'lean' | 'balanced' | 'generous'
+/** Balanced is exactly the built-in behaviour. */
+export const CONTEXT_PRESETS: Record<ContextPresetId, ResolvedContext> = {
+  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2 },
+  balanced: { ...DEFAULT_CONTEXT, toolSearch: 'auto', compaction: true, spillChars: 25_000 },
+  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8 },
+}
 export const DEFAULT_LOOP: LoopSettings = {
   thinkingDisplay: 'summarized',
   maxRounds: 40,
@@ -112,6 +150,7 @@ export const DEFAULT_SETTINGS: Settings = {
   budget: DEFAULT_BUDGET,
   halted: false,
   loop: DEFAULT_LOOP,
+  context: DEFAULT_CONTEXT,
 }
 
 // ---- 1.1 Agents ----
@@ -135,6 +174,8 @@ export interface Agent {
   plugins?: string[]
   /** Enabled skill names (v3 K1). */
   skills?: string[]
+  /** Tweaker › Context overrides for this Bot; missing field = the global setting. */
+  context?: ContextOverride
   createdAt: number
 }
 export interface Proactivity {
@@ -150,7 +191,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context'>
 >
 
 // ---- 1.7 Routines / Tasks / Memory / Library / Machines ----
