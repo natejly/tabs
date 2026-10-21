@@ -1,11 +1,15 @@
+import { randomUUID } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
-import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import type { Review } from '../../approvals.js'
+import { S, str, type Target, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { pick, pickAll, pickConnected } from './accounts.js'
+import { calendars, dayEvents, eventReview, pick as pickCal, rangeEvents } from './calendar.js'
 import { type Account, type Call, g, refOf } from './client.js'
+import { mailReview } from './compose.js'
 import { optRecipients, recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
 import { isDateOnly, withZone } from './time.js'
-import { agendaCard, drafts, draftCard, emailCard, eventCard, tasksCard, DRAFT_MAX, PREVIEW_MAX } from './widgets.js'
+import { agendaCard, type EventData, drafts, draftCard, emailCard, eventCard, tasksCard, DRAFT_MAX, PREVIEW_MAX } from './widgets.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const CAL = 'https://www.googleapis.com/calendar/v3'
@@ -25,7 +29,9 @@ const tz = (ctx: Ctx): string => ctx.settings.get().timezone
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [])
 /** What every tool body gets: the call context, the account it runs as, and `g` already bound to it. */
 type GC = ToolCtx & { a: Account; g: (url: string, o?: Call) => Promise<any> }
-type GTool = Omit<ToolDef, 'run' | 'summary' | 'detail'> & {
+type GTool = Omit<ToolDef, 'run' | 'summary' | 'detail' | 'review'> & {
+  /** The approval preview; `a` is the account the call would run as. */
+  review?(ctx: Ctx, t: Target, input: Record<string, unknown>, a: Account): Promise<Review | undefined>
   run(input: Record<string, unknown>, c: GC): Promise<string>
   /** `a` is the resolved account, given for tools that write (their approval card names it). */
   summary(input: Record<string, unknown>, a?: Account): string
@@ -74,12 +80,6 @@ export async function threadContext(ctx: Ctx, accountId: string, threadId: strin
   } catch { return {} }
 }
 
-/** The owner-edit check both mail tools share: plain addresses in to/cc/bcc. */
-const checkMail = (i: Record<string, unknown>): void => {
-  recipients(i.to)
-  optRecipients(i.cc, 'cc')
-  optRecipients(i.bcc, 'bcc')
-}
 const MAIL_PROPS = { to: S('Recipient address(es), comma separated'), cc: S('Cc address(es), comma separated (optional)'), bcc: S('Bcc address(es), comma separated (optional)'), subject: S('Subject') }
 const BODY_DOC = 'Body as light markdown: **bold**, *italic*, [text](https://link), "- " lists. Sent as both plain text and simple HTML.'
 const lines = (i: Record<string, unknown>) => `To: ${i.to}\n${opt(i.cc) ? `Cc: ${i.cc}\n` : ''}${opt(i.bcc) ? `Bcc: ${i.bcc}\n` : ''}Subject: ${i.subject}\n\n${i.body}`
@@ -121,7 +121,7 @@ const gmailTools: GTool[] = [
     properties: { ...MAIL_PROPS, body: S(BODY_DOC), threadId: S('Thread to reply in') },
     required: ['to', 'subject', 'body'],
     write: true,
-    validate: checkMail,
+    review: (ctx, t, i, a) => mailReview(ctx, t, i, a, 'draft', (id) => threadContext(ctx, a.id, id)),
     summary: (i, a) => `Draft email to ${i.to}${from(a)}`,
     detail: (i, a) => `${fromLine(a)}${lines(i)}`,
     async run(i, c) {
@@ -142,7 +142,7 @@ const gmailTools: GTool[] = [
     description: 'Send an email. It is usually held for a short while (the owner can cancel from the chat) and then sent. Only send when the owner asked you to.',
     properties: { ...MAIL_PROPS, body: S(BODY_DOC), threadId: S('Thread to reply in') },
     required: ['to', 'subject', 'body'],
-    validate: checkMail,
+    review: (ctx, t, i, a) => mailReview(ctx, t, i, a, 'send', (id) => threadContext(ctx, a.id, id)),
     summary: (i, a) => `Email ${i.to}: ${i.subject}${from(a)}`,
     detail: (i, a) => `${fromLine(a)}${lines(i)}`,
     async run(i, c) {
@@ -173,23 +173,50 @@ const gmailTools: GTool[] = [
 ]
 
 // ---- Calendar ----
-type Ev = { id?: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; location?: string; description?: string; attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean }; status?: string; htmlLink?: string }
-const evOut = (e: Ev) => clean({ id: e.id, title: e.summary, start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, location: e.location, attendees: e.attendees?.map((a) => a.email), status: e.status, link: e.htmlLink })
+type Ev = { calendarName?: string; id?: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; location?: string; description?: string; attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean }; status?: string; htmlLink?: string }
+const evOut = (e: Ev) => clean({ id: e.id, title: e.summary, start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, location: e.location, attendees: e.attendees?.map((a) => a.email), status: e.status, link: e.htmlLink, calendar: e.calendarName })
 const when = (ctx: Ctx, s: string) => (isDateOnly(s) ? { date: s.trim() } : { dateTime: withZone(s, tz(ctx)), timeZone: tz(ctx) })
 const cal = (i: Record<string, unknown>) => enc(opt(i.calendarId) ?? 'primary')
+
+const nextDay = (d: string) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + 1)).toISOString().slice(0, 10)
+const PREVIEW_MS = 6000
+/** The approval preview for a calendar write; never holds the owner up longer than PREVIEW_MS. */
+const preview = (mode: 'create' | 'update'): GTool['review'] => async (ctx, _t, input, a) => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const r = await Promise.race([eventReview(ctx, a.id, mode, input, tz(ctx)), new Promise<undefined>((res) => { timer = setTimeout(() => res(undefined), PREVIEW_MS) })])
+    return r && { ...r, data: { ...(r.data as object), account: refOf(a) } } // the card says which Google account the event is written to
+  } finally { clearTimeout(timer) }
+}
+const MEET = { conferenceData: { createRequest: { requestId: '', conferenceSolutionKey: { type: 'hangoutsMeet' } } } }
+/** Best effort: the event with that day's other events, for the grid on its card. */
+async function eventWithDay(c: GC, e: Ev, calendarId: string): Promise<{ data: EventData; fallback: string }> {
+  const z = tz(c.ctx)
+  const start = e.start?.dateTime ?? e.start?.date
+  try {
+    const cals = await calendars(c.ctx, c.a.id)
+    const date = e.start?.dateTime ? new Date(Date.parse(e.start.dateTime)).toLocaleDateString('en-CA', { timeZone: z }) : String(start).slice(0, 10)
+    const events = await dayEvents(c.ctx, c.a.id, date, z, cals, calendarId)
+    return eventCard(e, calendarId, z, { date, events }, cals.find((x) => x.id === calendarId || (calendarId === 'primary' && x.primary))?.color)
+  } catch { return eventCard(e, calendarId, z) }
+}
 
 const calendarTools: GTool[] = [
   {
     name: 'calendar_events',
-    description: "List calendar events between two times (ISO; read in the owner's time zone unless they carry an offset).",
-    properties: { from: S('Start, e.g. 2026-10-21 or 2026-10-21T09:00'), to: S('End'), calendarId: S('Calendar id (default primary)') },
+    description: "List calendar events between two times (ISO; read in the owner's time zone unless they carry an offset). Covers every calendar the owner has switched on in Google (work, family, subscribed...), merged by time; each event says which calendar it is on. Pass `calendars` (names or ids) to look at only some.",
+    properties: { from: S('Start, e.g. 2026-10-21 or 2026-10-21T09:00'), to: S('End'), calendars: { type: 'array', items: { type: 'string' }, description: 'Only these calendars (names or ids). Default: all visible calendars' }, calendarId: S('Only this calendar id (same as calendars)') },
     required: ['from', 'to'],
     summary: (i) => `Calendar ${i.from} to ${i.to}`,
     async run(i, c) {
       const z = tz(c.ctx)
-      const r = await c.g(`${CAL}/calendars/${cal(i)}/events`, { query: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), singleEvents: true, orderBy: 'startTime', maxResults: LIST_CAP, timeZone: z } })
-      const items = ((r.items ?? []) as Ev[]).slice(0, LIST_CAP)
-      card(c, 'google.agenda', agendaCard(items, str(i.from, 'from').slice(0, 10), z))
+      const cals = pickCal(await calendars(c.ctx, c.a.id), opt(i.calendarId) ? [i.calendarId] : i.calendars)
+      const items = (await rangeEvents(c.ctx, c.a.id, withZone(str(i.from, 'from'), z), withZone(str(i.to, 'to'), z), z, cals, LIST_CAP)).slice(0, LIST_CAP)
+      const from = str(i.from, 'from').slice(0, 10)
+      const toMs = Date.parse(withZone(str(i.to, 'to'), z))
+      const days = [from]
+      while (days.length < 7 && Date.parse(withZone(`${nextDay(days.at(-1)!)}T00:00`, z)) < toMs) days.push(nextDay(days.at(-1)!)) // more than one day: a week card
+      card(c, 'google.agenda', agendaCard(items, from, z, { days, ...(opt(i.calendarId) ? { calendarId: opt(i.calendarId) } : {}) }))
       return out(items.map(evOut))
     },
   },
@@ -199,17 +226,19 @@ const calendarTools: GTool[] = [
     properties: {
       title: S('Title'), start: S('Start, e.g. 2026-10-21T14:00 (or a date for all-day)'), end: S('End'),
       attendees: { type: 'array', items: { type: 'string' }, description: 'Attendee email addresses' }, location: S('Location'), description: S('Description'),
+      calendarId: S('Calendar id (default primary)'), meet: { type: 'boolean', description: 'Add a Google Meet link' },
     },
     required: ['title', 'start', 'end'],
+    review: preview('create'),
     summary: (i, a) => `Create event "${i.title}"${strs(i.attendees).length ? ` with ${strs(i.attendees).join(', ')}` : ''}${from(a)}`,
     detail: (i, a) => `${fromLine(a)}${JSON.stringify(i, null, 2)}`,
     async run(i, c) {
       const attendees = strs(i.attendees).map((email) => ({ email }))
-      const e: Ev = await c.g(`${CAL}/calendars/primary/events`, {
-        query: { sendUpdates: attendees.length ? 'all' : 'none' },
-        body: clean({ summary: str(i.title, 'title'), start: when(c.ctx, str(i.start, 'start')), end: when(c.ctx, str(i.end, 'end')), attendees, location: opt(i.location), description: opt(i.description) }),
+      const e: Ev = await c.g(`${CAL}/calendars/${cal(i)}/events`, {
+        query: { sendUpdates: attendees.length ? 'all' : 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) },
+        body: clean({ summary: str(i.title, 'title'), start: when(c.ctx, str(i.start, 'start')), end: when(c.ctx, str(i.end, 'end')), attendees, location: opt(i.location), description: opt(i.description), ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}) }),
       })
-      card(c, 'google.event', eventCard(e, 'primary', tz(c.ctx)))
+      card(c, 'google.event', await eventWithDay(c, e, opt(i.calendarId) ?? 'primary'))
       return out(evOut(e))
     },
   },
@@ -218,7 +247,7 @@ const calendarTools: GTool[] = [
     description: 'Answer an invitation as the owner: yes, maybe or no. This emails the organizer, so only do it when the owner asked you to.',
     properties: { id: S('Event id'), response: { type: 'string', enum: ['yes', 'maybe', 'no'], description: 'The owner\'s answer' }, calendarId: S('Calendar id (default primary)') },
     required: ['id', 'response'],
-    summary: (i) => `RSVP ${i.response} to event ${i.id}`,
+    summary: (i, a) => `RSVP ${i.response} to event ${i.id}${from(a)}`,
     async run(i, c) {
       const status = ({ yes: 'accepted', maybe: 'tentative', no: 'declined' } as Record<string, string>)[str(i.response, 'response')]
       if (!status) throw new Error('"response" must be yes, maybe or no.')
@@ -236,10 +265,12 @@ const calendarTools: GTool[] = [
     properties: {
       id: S('Event id'), calendarId: S('Calendar id (default primary)'), title: S('New title'), start: S('New start'), end: S('New end'),
       attendees: { type: 'array', items: { type: 'string' }, description: 'Replacement attendee list' }, location: S('New location'), description: S('New description'),
+      meet: { type: 'boolean', description: 'Add a Google Meet link' },
     },
     required: ['id'],
     write: true,
-    summary: (i) => `Update event ${i.id}`,
+    review: preview('update'),
+    summary: (i, a) => `Update event ${i.id}${from(a)}`,
     async run(i, c) {
       const body = clean({
         summary: opt(i.title),
@@ -247,8 +278,11 @@ const calendarTools: GTool[] = [
         end: opt(i.end) ? when(c.ctx, i.end as string) : undefined,
         attendees: Array.isArray(i.attendees) ? strs(i.attendees).map((email) => ({ email })) : undefined,
         location: opt(i.location), description: opt(i.description),
+        ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}),
       })
-      return out(evOut(await c.g(`${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'PATCH', query: { sendUpdates: 'none' }, body })))
+      const e: Ev = await c.g(`${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'PATCH', query: { sendUpdates: 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) }, body })
+      card(c, 'google.event', await eventWithDay(c, e, opt(i.calendarId) ?? 'primary'))
+      return out(evOut(e))
     },
   },
   {
@@ -257,7 +291,7 @@ const calendarTools: GTool[] = [
     properties: { id: S('Event id'), calendarId: S('Calendar id (default primary)') },
     required: ['id'],
     write: true,
-    summary: (i) => `Delete event ${i.id}`,
+    summary: (i, a) => `Delete event ${i.id}${from(a)}`,
     async run(i, c) {
       await c.g(`${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'DELETE', query: { sendUpdates: 'none' } })
       return out({ deleted: true })
@@ -265,14 +299,17 @@ const calendarTools: GTool[] = [
   },
   {
     name: 'calendar_freebusy',
-    description: 'When the owner is busy between two times (primary calendar).',
-    properties: { from: S('Start'), to: S('End') },
+    description: 'When the owner is busy between two times, across every calendar they have switched on (or only `calendars`). Each busy block says which calendar it is on.',
+    properties: { from: S('Start'), to: S('End'), calendars: { type: 'array', items: { type: 'string' }, description: 'Only these calendars (names or ids). Default: all visible calendars' } },
     required: ['from', 'to'],
     summary: (i) => `Free/busy ${i.from} to ${i.to}`,
     async run(i, c) {
       const z = tz(c.ctx)
-      const r = await c.g(`${CAL}/freeBusy`, { body: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), timeZone: z, items: [{ id: 'primary' }] } })
-      return out({ busy: r.calendars?.primary?.busy ?? [] })
+      const cals = pickCal(await calendars(c.ctx, c.a.id), i.calendars)
+      const r = await c.g(`${CAL}/freeBusy`, { body: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), timeZone: z, items: cals.map((x) => ({ id: x.id })) } })
+      const busy = cals.flatMap((x) => ((r.calendars?.[x.id]?.busy ?? []) as { start: string; end: string }[]).map((b) => ({ ...b, calendar: x.name })))
+      const unreadable = cals.filter((x) => r.calendars?.[x.id]?.errors?.length).map((x) => x.name) // never report "free" for a calendar Google would not answer for
+      return out({ busy: busy.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)), ...(unreadable.length ? { unreadable } : {}) })
     },
   },
 ]
@@ -473,19 +510,18 @@ const bind = (c: ToolCtx, a: Account): GC => ({ ...c, a, g: (url, o = {}) => g(c
 function withAccount(d: GTool): ToolDef {
   const write = !!d.write || OUTBOUND.has(d.name)
   const all = ALL.has(d.name)
-  const named = (x?: { ctx: Ctx; agent: { id: string }; owner?: boolean }, i: Record<string, unknown> = {}) =>
-    write && x ? (x.owner && typeof i.account === 'string' && i.account.trim() ? pickConnected(x.ctx, i.account) : pick(x.ctx, x.agent.id, i.account, true)) : undefined
-  const { summary, detail, ...rest } = d
+  const named = (x?: { ctx: Ctx; agent: { id: string } }, i: Record<string, unknown> = {}) => (write && x ? pick(x.ctx, x.agent.id, i.account, true) : undefined)
+  const { summary, detail, review, ...rest } = d
   return {
     ...rest,
     properties: { ...d.properties, account: S(`Which Google account, by email or label (see your Google accounts list)${all ? '; "all" covers every account you may use and tags each row with its account' : ''}.${write ? ' Required when you have several accounts and no default.' : ''}`) },
     summary: (i, x) => summary(i, named(x, i)),
-    ...(detail ? { detail: (i: Record<string, unknown>, x?: { ctx: Ctx; agent: { id: string }; owner?: boolean }) => detail(i, named(x, i)) } : {}),
-    // An owner edit of From may name any connected, signed-in account (the model's input stays limited to the Bot's list).
-    validate(i, x) {
-      if (typeof i.account === 'string' && i.account.trim()) pickConnected(x.ctx, i.account)
-      d.validate?.(i, x)
-    },
+    ...(detail ? { detail: (i: Record<string, unknown>, x?: { ctx: Ctx; agent: { id: string } }) => detail(i, named(x, i)) } : {}),
+    ...(review ? { review: async (ctx: Ctx, t: Target, i: Record<string, unknown>) => {
+      let a: Account
+      try { a = pick(ctx, t.agent.id, i.account, true) } catch { return undefined } // no usable account: the call fails on its own, nothing to preview
+      return review(ctx, t, i, a)
+    } } : {}),
     async run(i, c) {
       if (all && typeof i.account === 'string' && i.account.trim().toLowerCase() === 'all') {
         const rows: unknown[] = []
@@ -495,7 +531,7 @@ function withAccount(d: GTool): ToolDef {
         }
         return out(rows)
       }
-      const edited = Array.isArray(c.trusted?.edited) && c.trusted.edited.includes('account') // set only by the approval route when the owner changed From
+      const edited = Array.isArray(c.trusted?.edited) && c.trusted.edited.includes('account') // set only by the loop when the owner changed From while approving
       return d.run(i, bind(c, edited ? pickConnected(c.ctx, i.account) : pick(c.ctx, c.t.agent.id, i.account, write, c.trusted)))
     },
   }

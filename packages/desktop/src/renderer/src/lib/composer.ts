@@ -126,34 +126,23 @@ export function applyFormat(value: string, start: number, end: number, kind: For
 /** Keyboard shortcut to format, or undefined. */
 export const shortcutFormat = (key: string): Format | undefined => ({ b: 'bold', i: 'italic', k: 'link' } as const)[key.toLowerCase() as 'b' | 'i' | 'k']
 
-// ---- state <-> tool input / draft card ----
-const csv = (a: string[]): string => a.join(', ')
-const list = (v: unknown): string[] => (typeof v === 'string' ? splitRecipients(v) : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map(plainAddress).filter(Boolean) : [])
-
-/** The composer's starting state from a gmail_send/gmail_draft input (`account` may be an email, label or id; `fallbackAccount` is the default From). */
-export function fromToolInput(input: Record<string, unknown>, fallbackAccount = ''): ComposerState {
-  return {
-    account: typeof input.account === 'string' && input.account.trim() ? input.account.trim() : fallbackAccount,
-    to: list(input.to), cc: list(input.cc), bcc: list(input.bcc),
-    subject: typeof input.subject === 'string' ? input.subject : '',
-    body: typeof input.body === 'string' ? input.body : '',
-  }
-}
-
-/** The whole new tool input: the original with the composer's fields on top (threadId and any other key untouched). cc/bcc are dropped when empty. */
-export function toToolInput(original: Record<string, unknown>, s: ComposerState, initialAccount: string): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...original, to: csv(s.to), subject: s.subject, body: s.body }
-  for (const k of ['cc', 'bcc'] as const) { if (s[k].length) out[k] = csv(s[k]); else delete out[k] }
-  if (s.account && (s.account !== initialAccount || typeof original.account === 'string')) out.account = s.account
-  return out
+const csv = (a: string[]): string => a.join(", ")
+// ---- state <-> approval review / draft card ----
+/** The composer's starting state from a `google.compose` approval review (server-built; From is the account's email). */
+export function fromReview(d: Record<string, any> | undefined): ComposerState {
+  const s = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  return { account: typeof d?.from?.email === 'string' ? d.from.email : '', to: s(d?.to), cc: s(d?.cc), bcc: s(d?.bcc), subject: String(d?.subject ?? ''), body: String(d?.body ?? '') }
 }
 
 export const sameState = (a: ComposerState, b: ComposerState): boolean =>
   a.account === b.account && a.subject === b.subject && a.body === b.body && (['to', 'cc', 'bcc'] as const).every((k) => a[k].length === b[k].length && a[k].every((x, i) => x === b[k][i]))
 
-/** What to send as editedInput: undefined when the owner changed nothing (approve as proposed). */
-export function editedInputOf(original: Record<string, unknown>, initial: ComposerState, now: ComposerState, initialAccount: string): Record<string, unknown> | undefined {
-  return sameState(initial, now) ? undefined : toToolInput(original, now, initialAccount)
+/** The fields the owner changed since `initial`: what the approval card sends with Approve ({} = approve as proposed). */
+export function composeEdits(initial: ComposerState, now: ComposerState): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const k of ['to', 'cc', 'bcc'] as const) if (now[k].join(', ') !== initial[k].join(', ')) out[k] = now[k].join(', ')
+  for (const k of ['subject', 'body', 'account'] as const) if (now[k] !== initial[k]) out[k] = now[k]
+  return out
 }
 
 /** The draft widget's card data to composer state. */
@@ -184,5 +173,3 @@ export function matchAccount<T extends { id: string; email: string; label?: stri
   const r = ref.trim().toLowerCase()
   return r ? accounts.find((a) => a.email.toLowerCase() === r || a.id.toLowerCase() === r || (a.label ?? '').toLowerCase() === r) : undefined
 }
-/** The default From from an approval's detail text ("From: me@x.co" on its first line). */
-export const fromInDetail = (detail: string): string => /^From:\s*(\S+)/m.exec(detail)?.[1] ?? ''

@@ -1,5 +1,6 @@
 import { BotEditor } from './components/BotEditor'
 import { Chat } from './components/Chat'
+import { MeetingHost } from './components/meetings/MeetingHost'
 import { Onboarding } from './components/onboarding/Onboarding'
 import { HaltedBanner } from './components/HaltedBanner'
 import { Sidebar } from './components/Sidebar'
@@ -10,6 +11,7 @@ import { Library } from './pages/Library'
 import { Routines } from './pages/Routines'
 import { Settings } from './pages/Settings'
 import { Tasks } from './pages/Tasks'
+import { TalkProvider } from './components/TalkProvider'
 import { Avatar, EmptyState } from './ui'
 
 function Shell() {
@@ -19,6 +21,7 @@ function Shell() {
       <Sidebar />
       <main className="main">
         <HaltedBanner />
+        <MeetingHost />
         {view === 'chat' && (selected
           ? <Chat key={selected.id} />
           : (
@@ -44,7 +47,7 @@ function Shell() {
 export function App() {
   return (
     <AppProvider>
-      <Shell />
+      <TalkProvider><Shell /></TalkProvider>
     </AppProvider>
   )
 }

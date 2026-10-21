@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { colorVar } from '../../lib/googleAccounts'
 import { formatSize, matchAccount, recipientError, sameState, type ComposerState } from '../../lib/composer'
 import { CONFIRM_MS, confirmStep, type Armed } from '../../widgets/kit'
@@ -36,9 +36,8 @@ export interface EmailComposerProps {
   initial: ComposerState
   quoted?: string
   attachments?: { name: string; size: number }[]
-  primary: { label: string; confirm?: boolean; busy?: boolean; onClick(s: ComposerState, ctx: SendCtx): void }
-  /** More buttons after the primary one (Deny, Always allow). */
-  extra?: ReactNode
+  /** Omit inside an approval card: the card's own Approve/Deny buttons act, the composer only reports edits through `onChange`. */
+  primary?: { label: string; confirm?: boolean; busy?: boolean; onClick(s: ComposerState, ctx: SendCtx): void }
   /** Debounced save in the background (draft widget); also enables the Save draft button and the status text. */
   autosave?(s: ComposerState): Promise<boolean>
   onDiscard?(): void
@@ -60,7 +59,7 @@ export function EmailComposer(p: EmailComposerProps) {
   return <Inner {...p} initial={initial} />
 }
 
-function Inner({ initial, quoted, attachments, primary, extra, autosave, onDiscard, onChange, error, autoFocusTo }: EmailComposerProps) {
+function Inner({ initial, quoted, attachments, primary, autosave, onDiscard, onChange, error, autoFocusTo }: EmailComposerProps) {
   const { accounts } = useGoogleAccounts()
   const [s, setS] = useState(initial)
   const [showCc, setShowCc] = useState(initial.cc.length > 0)
@@ -100,18 +99,19 @@ function Inner({ initial, quoted, attachments, primary, extra, autosave, onDisca
 
   const pool = contactPool()
   const problem = recipientError(s)
-  const canSend = !problem && !primary.busy
+  const canSend = !problem && !primary?.busy
   const valid = (accounts ?? []).filter((a) => !a.invalid)
   const current = accounts ? matchAccount(accounts, s.account) : undefined
   const options = current && current.invalid ? [...valid, current] : valid
   const dot = colorVar(current?.color)
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (!primary) return
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (canSend) sending.current?.click() }
     else if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setCollapsed(true) }
   }
   const ctx = (): SendCtx => ({ initial, dirty, flush: runSave })
-  const go = () => primary.onClick(latest.current, ctx())
+  const go = () => primary?.onClick(latest.current, ctx())
 
   if (collapsed) {
     return (
@@ -165,16 +165,15 @@ function Inner({ initial, quoted, attachments, primary, extra, autosave, onDisca
           {attachments.map((a, i) => <span key={`${a.name}${i}`} className="cmp-chip ro"><span className="cmp-chip-text">{a.name}</span><span className="cmp-size">{formatSize(a.size)}</span></span>)}
         </div>
       )}
-      <div className="cmp-foot">
-        {primary.confirm
+      {(primary || autosave || onDiscard) && <div className="cmp-foot">
+        {primary && (primary.confirm
           ? <ConfirmButton btnRef={sending} className="btn primary" label={primary.label} disabled={!canSend} onConfirm={go} />
-          : <button type="button" ref={sending} className="btn primary" disabled={!canSend} onClick={go}>{primary.label}</button>}
-        {extra}
+          : <button type="button" ref={sending} className="btn primary" disabled={!canSend} onClick={go}>{primary.label}</button>)}
         {autosave && <button type="button" className="btn" disabled={!dirty || save === 'saving'} onClick={() => void runSave()}>Save draft</button>}
         {onDiscard && <ConfirmButton className="btn ghost" label="Discard" onConfirm={onDiscard} />}
         <span className="spacer" />
         {autosave && <span className="cmp-status" role="status">{save === 'saving' ? 'Saving...' : save === 'failed' ? `Not saved${saveErr ? `: ${saveErr}` : ''}` : save === 'saved' && !dirty ? 'Saved' : ''}</span>}
-      </div>
+      </div>}
       {problem && <div className="cmp-hint" role="status">{problem}</div>}
       {error && <div className="error-text" role="alert">{error}</div>}
     </div>

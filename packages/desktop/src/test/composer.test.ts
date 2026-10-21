@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatSize, fromInDetail, matchAccount, addRecipients, applyFormat, editedInputOf, fromDraft, fromToolInput, harvestContacts, heldView, isValidEmail, plainAddress, recipientError, removesLast, shouldCommit, splitRecipients, suggest, toSaveInput, toToolInput } from '../renderer/src/lib/composer'
+import { formatSize, matchAccount, addRecipients, applyFormat, composeEdits, fromDraft, fromReview, harvestContacts, heldView, isValidEmail, plainAddress, recipientError, removesLast, shouldCommit, splitRecipients, suggest, toSaveInput } from '../renderer/src/lib/composer'
 
 test('plainAddress and splitRecipients: paste forms', () => {
   assert.equal(plainAddress('Ann Lee <ann@x.co>'), 'ann@x.co')
@@ -55,17 +55,13 @@ test('toolbar: bold, italic, link, list', () => {
   assert.equal(applyFormat('x\ny', 2, 2, 'list').value, 'x\n- y')
 })
 
-const input = { to: 'a@x.co, b@x.co', subject: 'Hi', body: 'Yo', threadId: 't1' }
-test('tool input mapping and diff: unchanged sends no editedInput', () => {
-  const init = fromToolInput(input, 'me@x.co')
+test('review mapping and diff: unchanged sends no edits, only changed fields are sent', () => {
+  const init = fromReview({ from: { email: 'me@x.co' }, to: ['a@x.co', 'b@x.co'], cc: [], bcc: [], subject: 'Hi', body: 'Yo' })
   assert.deepEqual(init.to, ['a@x.co', 'b@x.co']); assert.equal(init.account, 'me@x.co')
-  assert.equal(editedInputOf(input, init, { ...init }, 'me@x.co'), undefined)
-  const next = { ...init, to: ['a@x.co'], cc: ['c@x.co'], body: 'Yo!' }
-  assert.deepEqual(editedInputOf(input, init, next, 'me@x.co'), { to: 'a@x.co', cc: 'c@x.co', subject: 'Hi', body: 'Yo!', threadId: 't1' })
-  const from = { ...init, account: 'other@x.co' }
-  assert.equal(editedInputOf(input, init, from, 'me@x.co')!.account, 'other@x.co')
-  // clearing cc removes the key; original account is kept
-  assert.deepEqual(toToolInput({ ...input, cc: 'z@x.co', account: 'work' }, { ...init, cc: [], account: 'work' }, 'work'), { ...input, to: 'a@x.co, b@x.co', account: 'work' })
+  assert.deepEqual(composeEdits(init, { ...init }), {})
+  assert.deepEqual(composeEdits(init, { ...init, to: ['a@x.co'], cc: ['c@x.co'], body: 'Yo!' }), { to: 'a@x.co', cc: 'c@x.co', body: 'Yo!' })
+  assert.deepEqual(composeEdits(init, { ...init, account: 'other@x.co' }), { account: 'other@x.co' })
+  assert.deepEqual(composeEdits({ ...init, cc: ['z@x.co'] }, { ...init, cc: [] }), { cc: '' }) // clearing a field is an edit
 })
 
 test('draft card mapping and save input', () => {
@@ -90,5 +86,4 @@ test('misc helpers', () => {
   assert.equal(formatSize(500), '500 B'); assert.equal(formatSize(2048), '2 KB'); assert.equal(formatSize(3 * 1024 * 1024), '3.0 MB')
   const accs = [{ id: 'a1', email: 'Me@x.co', label: 'Work' }, { id: 'a2', email: 'o@x.co' }]
   assert.equal(matchAccount(accs, 'work')?.id, 'a1'); assert.equal(matchAccount(accs, 'ME@x.co')?.id, 'a1'); assert.equal(matchAccount(accs, 'a2')?.id, 'a2'); assert.equal(matchAccount(accs, 'zz'), undefined)
-  assert.equal(fromInDetail('From: me@x.co\nTo: a@x.co'), 'me@x.co'); assert.equal(fromInDetail('To: a'), '')
 })

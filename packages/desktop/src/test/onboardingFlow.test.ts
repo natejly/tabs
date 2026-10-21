@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AppRow } from '@grokbot/protocol'
-import { connectedIds, imessageComingSoon, onboardingCards } from '../renderer/src/components/onboarding/cards'
+import { CARD_COPY, connectedIds, imessageComingSoon, onboardingCards } from '../renderer/src/components/onboarding/cards'
 import { chipsFor } from '../renderer/src/components/onboarding/examplePrompts'
 import { nextStep, prevStep } from '../renderer/src/components/onboarding/steps'
 
@@ -41,4 +41,16 @@ test('iMessage Coming soon card: only without a catalog row, never counted as a 
   assert.equal(imessageComingSoon([row('imessage', 'needs_connection')]), false)
   assert.deepEqual(onboardingCards([]), [])
   assert.equal(nextStep(3, onboardingCards([]).length > 0), 5)
+})
+
+test('real iMessage row (needs_connection or error): real card, no Coming soon, real copy', () => {
+  for (const st of ['needs_connection', 'error'] as const) {
+    const rows = [row('google', 'ready'), row('imessage', st)]
+    assert.deepEqual(onboardingCards(rows).map((r) => r.id), ['imessage'])
+    assert.equal(imessageComingSoon(rows), false)
+  }
+  assert.equal(onboardingCards([row('imessage', 'ready')]).length, 0)
+  assert.equal(imessageComingSoon([row('imessage', 'ready')]), false)
+  assert.match(CARD_COPY.imessage!, /texts/)
+  assert.doesNotMatch(CARD_COPY.imessage!, /coming soon/i)
 })

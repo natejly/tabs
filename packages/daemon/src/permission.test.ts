@@ -29,3 +29,12 @@ test('ask refusal message', () => {
 test('ceiling never beats always+approval', () => {
   assert.equal(decide('read-file', 'approval', { localToolPermission: 'always', localToolPermissionCeiling: 'never' }).allow, false)
 })
+
+test('messages actions: never refuses both; reads otherwise allowed; sends need approval even under always', () => {
+  const by2: (AuthorizedBy | undefined)[] = ['approval', 'standing', 'auto-review', undefined]
+  for (const p of perms) for (const c of ceilings) for (const b of by2) {
+    const eff = c && rank[c] < rank[p] ? c : p
+    assert.equal(decide('read-messages', b, { localToolPermission: p, localToolPermissionCeiling: c }).allow, eff !== 'never', `read ${p}/${c}/${b}`)
+    assert.equal(decide('send-message', b, { localToolPermission: p, localToolPermissionCeiling: c }).allow, eff !== 'never' && b === 'approval', `send ${p}/${c}/${b}`)
+  }
+})
