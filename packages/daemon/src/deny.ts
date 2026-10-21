@@ -15,7 +15,7 @@ const HOME_REL: { rel: string; prefix?: boolean }[] = [
   { rel: 'Library/Application Support/Google/Chrome' },
   { rel: 'Library/Application Support/BraveSoftware' },
   { rel: 'Library/Application Support/Firefox' },
-  { rel: 'Library/Safari' }, { rel: 'Library/Cookies' }, { rel: 'Library/Messages' },
+  { rel: 'Library/Safari' }, { rel: 'Library/Cookies' }, { rel: 'Library/Messages' }, { rel: 'Library/Application Support/AddressBook' },
   { rel: '.claude/.credentials', prefix: true },
 ]
 
@@ -54,6 +54,7 @@ const CMD: RegExp[] = [
   /\blaunchctl\s+(load|bootstrap|unload|bootout)/,
   /\bdefaults\s+write\b.*grokbot/i,
   /\bosascript\b.*(System Events|keystroke)/,
+  /\bosascript\b.*\bMessages\b/i, // texting goes through the Messages tools (approval + hold), not a shell script
   /(^|[\s;&|(`])sudo\s/,
   /(^|[\s/'"=])\.env(\.(?!example\b|sample\b|template\b)[\w.-]+)?(?![\w.-])/,
 ]

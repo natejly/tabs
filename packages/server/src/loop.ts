@@ -13,7 +13,7 @@ import { describeModel, providerOf, splitModel } from './providers/models.js'
 import { MAX_ATTACHMENTS } from './uploads/limits.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { LOCAL_SEARCH_NAME } from './toolsearch.js'
-import { closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
+import { auditView, closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
@@ -678,7 +678,7 @@ export class Loop {
     const { t, signal } = o
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
-    const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
+    let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
     const outbound = snap.outbound.has(u.name) || (!!def?.outboundWhenTainted && softTaint)
     const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
     const surface = surfaceOf(def, outbound, policy)
@@ -694,7 +694,7 @@ export class Loop {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
-      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, output, source })
+      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source })
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
       return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
     }
@@ -704,17 +704,28 @@ export class Loop {
 
     try {
       authorizedBy = 'standing'
+      if (def.prepare) {
+        input = await def.prepare(input, { ctx, t, turn, signal })
+        ctx.tx.update(entryId, { input }) // the card shows what will really happen
+      }
       if (surface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
         const tainted = outbound && turn.tainted
         const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
         if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
-        const g = await ctx.approvals.gate({
-          t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input,
-          summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,
-        })
-        if (!g.ok) return finish(signal.aborted ? 'cancelled' : 'denied', g.reason, true)
-        authorizedBy = g.authorizedBy
+        // A tool may waive the prompt (the owner's allow-list), but only on an attended owner turn: never past Ask, a blocked surface,
+        // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
+        const redacted = auditView(def.auditRedact, input)
+        const skip = !force && source === 'user' && !o.child && !def.vault && ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, surface) !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
+        if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redacted })
+        if (!skip) {
+          const g = await ctx.approvals.gate({
+            t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted,
+            summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,
+          })
+          if (!g.ok) return finish(signal.aborted ? 'cancelled' : 'denied', g.reason, true)
+          authorizedBy = g.authorizedBy
+        }
       }
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
       // Secrets: the original (placeholder) input is what the transcript, audit and approvals saw; only `def.run` gets the real one.

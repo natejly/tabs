@@ -632,6 +632,7 @@ export type RequestFrame =
   | { type: 'read'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'ls'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'upload'; requestId: string; path: string; contentBase64: string; authorizedBy: AuthorizedBy }
+  | { type: 'imsg'; requestId: string; op: ImsgOp; args: Record<string, unknown>; authorizedBy: AuthorizedBy }
   | { type: 'cancel'; requestId: string }
 
 export interface DirEntry { name: string; type: string; size: number }
@@ -642,6 +643,21 @@ export type ResponseFrame =
   | { type: 'file'; requestId: string; path: string; contentBase64?: string; entries?: DirEntry[] }
   | { type: 'file_error'; requestId: string; message: string }
   | { type: 'refused'; requestId: string; reason: string }
+  | { type: 'imsg'; requestId: string; ok: true; data: unknown }
+  | { type: 'imsg'; requestId: string; ok: false; code: ImsgError; message: string }
+
+// ---- iMessage (plugin `imessage`; daemon `imsg.ts` is the only code that touches chat.db or osascript) ----
+export type ImsgOp = 'status' | 'threads' | 'messages' | 'search' | 'contacts' | 'send'
+export type ImsgError = 'not_macos' | 'no_full_disk_access' | 'no_automation' | 'no_contacts_access' | 'not_found' | 'send_failed' | 'bad_args'
+/** `status` op result. `hostApp` is the app the owner grants the permissions to (the daemon's responsible parent). */
+export interface ImsgStatus { fullDiskAccess: boolean; automation: boolean | 'unknown'; contacts: boolean; hostApp: string }
+export interface ImsgThread { id: string; title: string; handles: string[]; isGroup: boolean; lastAt: number; unread: number; last: string }
+export interface ImsgMsg { id: number; thread: string; fromMe: boolean; sender: string; at: number; text: string; attachments: number }
+export interface ImsgPerson { name: string; handles: string[] }
+/** Owner-managed list of people the Bot may text. `withoutAsking` removes the approval prompt, never the 90 s hold. */
+export interface ImsgRecipient { id: string; handle: string; label: string; withoutAsking: boolean; addedAt: number }
+export const IMSG_PANES = ['files', 'automation', 'contacts'] as const
+export type ImsgPane = (typeof IMSG_PANES)[number]
 
 export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true }
 export interface UcHelloRequest {
@@ -675,7 +691,7 @@ export interface LocalSettings {
   remoteServer?: ServerConnection | null
 }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
-export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file'
+export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
 export interface LocalExecSupervisorState { pid: number; at: number }
 export interface CredentialIpcMessage { type: 'grokbot-local-exec-credential'; credential: string; machineId: string }
@@ -698,6 +714,8 @@ export interface DesktopApi {
   openExternal(url: string): Promise<void>
   /** Open a link from a widget card: https on the Google web apps only (checked in main). */
   openWidgetUrl(url: string): Promise<void>
+  /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
+  openPrivacyPane(pane: ImsgPane): Promise<void>
   /** Native folder picker; the absolute path, or null when cancelled. */
   pickFolder(): Promise<string | null>
   /** Native picker for a plugin package (folder or .zip); contents are read here so a remote server can stage them. */
