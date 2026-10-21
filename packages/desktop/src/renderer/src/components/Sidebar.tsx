@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
+import { navVisible } from '../lib/nav'
 import { Avatar } from '../ui'
 import { Icon, type IconName } from './icons'
 
@@ -10,8 +11,6 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
   { view: 'tasks', label: 'Tasks', icon: 'tasks' },
   { view: 'routines', label: 'Routines', icon: 'routines' },
   { view: 'library', label: 'Library', icon: 'library' },
-  { view: 'activity', label: 'Activity', icon: 'activity' },
-  { view: 'usage', label: 'Usage', icon: 'usage' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
@@ -43,11 +42,11 @@ function Tile({ label, tip = label, active, className = '', onClick, children }:
 }
 
 export function Sidebar() {
-  const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, showAvatars, navigate } = useApp()
+  const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, showAvatars, advancedMode, navigate } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const rooms = agents.filter((a) => a.kind === 'room')
   const runningTasks = tasks.filter((t) => t.status === 'running').length
-  const badge: Partial<Record<View, number>> = { tasks: runningTasks, activity: waitingCount }
+  const badge: Partial<Record<View, number>> = { tasks: runningTasks }
 
   const item = (a: Agent) => {
     const active = view === 'chat' && selectedId === a.id
@@ -88,12 +87,13 @@ export function Sidebar() {
         <Tile label="New group chat" className="rail-add" onClick={() => setEditor({ mode: 'room' })}><Icon name="plus" size={18} /></Tile>
       </div>
       <div className="rail-nav">
-        {NAV.map((n) => {
+        {NAV.filter((n) => navVisible(n.view, advancedMode)).map((n) => {
           const count = badge[n.view] ?? 0
           return (
             <Tile key={n.view} label={n.label} active={view === n.view} onClick={() => setView(n.view)}>
               <Icon name={n.icon} size={20} />
-              {count > 0 && <span className={`badge rail-badge ${n.view === 'activity' ? 'warn' : 'info'}`} aria-label={`${count} ${n.view === 'activity' ? 'waiting' : 'running'}`}>{count}</span>}
+              {count > 0 && <span className="badge rail-badge info" aria-label={`${count} running`}>{count}</span>}
+              {n.view === 'settings' && waitingCount > 0 && <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
             </Tile>
           )
         })}

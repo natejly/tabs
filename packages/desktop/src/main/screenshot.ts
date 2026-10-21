@@ -11,7 +11,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await ready
   await sleep(2500)
-  for (const view of ['chat', 'settings', 'activity', 'usage']) {
+  for (const view of ['chat', 'settings']) {
     wc.send('desktop:navigate', view)
     await sleep(1500)
     wc.invalidate()

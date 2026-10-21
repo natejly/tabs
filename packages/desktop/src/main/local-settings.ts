@@ -33,6 +33,12 @@ export function setShowAvatars(showAvatars: boolean): void {
   write({ ...read(), showAvatars })
 }
 
+export const getAdvancedMode = (): boolean => read().advancedMode === true
+
+export function setAdvancedMode(advancedMode: boolean): void {
+  write({ ...read(), advancedMode })
+}
+
 export const getHalted = (): boolean => read().halted === true
 
 /** Written first by Stop all so the daemon halts even when the server is unreachable. */

@@ -4,10 +4,11 @@ import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState } from './lib/panel'
+import { settingsAnchor } from './lib/nav'
 import { useEvents } from './useEvents'
 
-export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings'
-const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'activity', 'usage', 'settings']
+export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'settings'
+const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'settings']
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
 export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
 export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent }
@@ -24,6 +25,12 @@ interface AppState {
   /** Desktop-local display preference (main/local-settings.ts). */
   showAvatars: boolean
   setShowAvatars(show: boolean): Promise<void>
+  /** Desktop-local: reveals Tasks, Routines and the advanced Settings sections. */
+  advancedMode: boolean
+  setAdvancedMode(on: boolean): Promise<void>
+  /** Settings section to scroll to once; Settings clears it. */
+  anchor: string | null
+  setAnchor(a: string | null): void
   halted: boolean
   stopAll(): Promise<void>
   resume(): Promise<void>
@@ -34,7 +41,7 @@ interface AppState {
   markRead(id: string): void
   switcherOpen: boolean
   setSwitcherOpen(open: boolean): void
-  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings' */
+  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'settings' | 'usage' | 'activity' (the last two open Settings at that section) */
   navigate(view: string): void
   selectedId: string | null
   selected: Agent | null
@@ -83,6 +90,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
   const [showAvatars, setShowAvatarsState] = useState(true)
+  const [advancedMode, setAdvancedModeState] = useState(false)
+  const [anchor, setAnchor] = useState<string | null>(null)
   const startedAt = useRef(Date.now())
   const settingsRef = useRef(settings)
   settingsRef.current = settings
@@ -115,6 +124,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try { await window.desktop.setShowAvatars(show) } catch (e) { setShowAvatarsState(!show); throw e }
   }, [])
 
+  useEffect(() => { window.desktop.getAdvancedMode?.().then(setAdvancedModeState).catch(() => {}) }, [])
+  const setAdvancedMode = useCallback(async (on: boolean) => {
+    setAdvancedModeState(on)
+    try { await window.desktop.setAdvancedMode(on) } catch (e) { setAdvancedModeState(!on); throw e }
+  }, [])
+
   useEffect(() => { document.documentElement.dataset.theme = settings.theme }, [settings.theme])
 
   const refreshSettings = useCallback(async () => {
@@ -141,6 +156,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const main = a.find((x) => x.isMain) ?? a[0]
       return main ? select(main.id) : setView('chat')
     }
+    const a = settingsAnchor(target)
+    if (a) { setAnchor(a); return setView('settings') }
     if ((VIEWS as string[]).includes(target)) setView(target as View)
   }, [select])
   const navRef = useRef(navigate)
@@ -207,7 +224,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSettings(next)
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
-    showAvatars, setShowAvatars,
+    showAvatars, setShowAvatars, advancedMode, setAdvancedMode, anchor, setAnchor,
     halted: settings.halted === true,
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
@@ -225,7 +242,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryItem, panels, panelDispatch, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryItem, panels, panelDispatch, editor, unread, botEvents, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, anchor, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (

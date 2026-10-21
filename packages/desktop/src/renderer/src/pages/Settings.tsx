@@ -2,13 +2,14 @@ import {
   AUTO_REVIEW_LIMITS, DEFAULT_MODEL, MODES, REVIEWER_MODEL, SURFACES, SURFACE_TITLES,
   type Effort, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@grokbot/protocol'
-import { useEffect, useState, type ComponentType } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { errText } from '../api'
-import { Icon } from '../components/icons'
 import { useApp } from '../context'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, EmptyState, Field, Switch, useNow } from '../ui'
+import { Activity } from './Activity'
+import { Usage } from './Usage'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -20,19 +21,25 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 type Save = (patch: Partial<SettingsT>) => Promise<void>
 
-/** Advanced groups, in display order. To add a group (e.g. "Agent loop"), write a section component and append it here. */
-const ADVANCED: { id: string; title: string; Section: ComponentType<{ save: Save }> }[] = [
-  { id: 'effort', title: 'Effort', Section: EffortSection },
-  { id: 'timezone', title: 'Timezone', Section: TimezoneSection },
-  { id: 'approvals', title: 'Approval modes', Section: ApprovalSection },
-  { id: 'review', title: 'Auto-review', Section: AutoReview },
-  { id: 'limits', title: 'Hard limits', Section: LimitsSection },
-  { id: 'computers', title: 'Computers', Section: Computers },
-]
+function Sec({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section id={id} className="sec" aria-label={title}>
+      <h2 className="sec-title">{title}</h2>
+      {children}
+    </section>
+  )
+}
 
 export function Settings() {
-  const { settings, patchSettings } = useApp()
+  const { settings, patchSettings, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, anchor, setAnchor } = useApp()
   const [err, setErr] = useState<string | null>(null)
+
+  // Deep link (e.g. navigate('usage')): scroll to the section once.
+  useEffect(() => {
+    if (!anchor) return
+    document.getElementById(anchor)?.scrollIntoView()
+    setAnchor(null)
+  }, [anchor, setAnchor])
 
   /** Optimistic save (context applies it immediately); on failure show the error and roll back. */
   const save: Save = async (patch) => {
@@ -48,15 +55,7 @@ export function Settings() {
     <div className="page">
       <div className="page-head"><div><h1 className="page-title">Settings</h1></div></div>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <section className="section">
-        <Field label="Model">
-          {(id) => (
-            <>
-              <CommitInput id={id} list="models" value={settings.model} onCommit={(v) => save({ model: v })} />
-              <datalist id="models"><option value={DEFAULT_MODEL} /><option value="claude-opus-5-5" /><option value={REVIEWER_MODEL} /></datalist>
-            </>
-          )}
-        </Field>
+      <Sec id="general" title="General">
         <Field label="Theme">
           {(id) => (
             <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
@@ -65,22 +64,35 @@ export function Settings() {
             </select>
           )}
         </Field>
-        <ShowAvatars />
+        <LocalSwitch label="Show avatars" checked={showAvatars} set={setShowAvatars} />
+        <TimezoneSection save={save} />
+        <LocalSwitch label="Advanced mode" hint="Show tasks, routines, models and approval controls" checked={advancedMode} set={setAdvancedMode} />
+      </Sec>
+      <Usage />
+      <Activity />
+      <Sec id="server" title="Server">
         <ServerSection />
         <LocalExecution />
         <KillSwitch />
-      </section>
-      <details className="advanced">
-        <summary><span className="chev"><Icon name="chevron" size={12} /></span> Advanced</summary>
-        <div className="advanced-body">
-          {ADVANCED.map(({ id, title, Section }) => (
-            <section key={id} className="subsection" aria-label={title}>
-              <h3 className="subhead">{title}</h3>
-              <Section save={save} />
-            </section>
-          ))}
-        </div>
-      </details>
+      </Sec>
+      {advancedMode && (
+        <>
+          <Sec id="model" title="Model">
+            <Field label="Model">
+              {(id) => (
+                <>
+                  <CommitInput id={id} list="models" value={settings.model} onCommit={(v) => save({ model: v })} />
+                  <datalist id="models"><option value={DEFAULT_MODEL} /><option value="claude-opus-5-5" /><option value={REVIEWER_MODEL} /></datalist>
+                </>
+              )}
+            </Field>
+          </Sec>
+          <Sec id="effort" title="Effort"><EffortSection save={save} /></Sec>
+          <Sec id="approvals" title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>
+          <Sec id="limits" title="Limits"><LimitsSection /></Sec>
+          <Sec id="computers" title="Computers"><Computers /></Sec>
+        </>
+      )}
     </div>
   )
 }
@@ -106,21 +118,28 @@ function TimezoneSection({ save }: { save: Save }) {
   const { settings } = useApp()
   const zones: string[] = (Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []
   return (
-    <>
-      <CommitInput id="tz" aria-label="Timezone" list="zones" value={settings.timezone} onCommit={(v) => save({ timezone: v })} />
-      <datalist id="zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
-    </>
+    <Field label="Timezone">
+      {(id) => (
+        <>
+          <CommitInput id={id} list="zones" value={settings.timezone} onCommit={(v) => save({ timezone: v })} />
+          <datalist id="zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
+        </>
+      )}
+    </Field>
   )
 }
 
-function ShowAvatars() {
-  const { showAvatars, setShowAvatars } = useApp()
+/** Desktop-local on/off preference; shows the error if the main process rejects it. */
+function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: string; checked: boolean; set(v: boolean): Promise<void> }) {
   const [err, setErr] = useState<string | null>(null)
   return (
     <div className="field">
       <div className="row gap-3">
-        <span className="grow item-title">Show avatars</span>
-        <Switch checked={showAvatars} label="Show avatars" onChange={(v) => { setErr(null); setShowAvatars(v).catch((e) => setErr(errText(e))) }} />
+        <div className="grow stack">
+          <span className="item-title">{label}</span>
+          {hint && <span className="hint">{hint}</span>}
+        </div>
+        <Switch checked={checked} label={label} onChange={(v) => { setErr(null); set(v).catch((e) => setErr(errText(e))) }} />
       </div>
       {err && <div className="error-text" role="alert">{err}</div>}
     </div>
