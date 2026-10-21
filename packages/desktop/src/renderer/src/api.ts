@@ -1,7 +1,7 @@
 import { DEFAULT_BUDGET, type AuditEvent, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, ApprovalResolution, BoxResponse, ImageInput, InterruptResponse, LibraryDocument, Machine,
-  Memory, Routine, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
+  MemoryLine, Routine, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
 
@@ -107,7 +107,7 @@ export const api = {
   setRoutinePaused: (id: string, paused: boolean) => req<Routine>('PATCH', `/api/routines/${id}`, { paused }),
   deleteRoutine: (id: string) => req<void>('DELETE', `/api/routines/${id}`),
   runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
-  memories: async (agentId?: string) => list<Memory>(await req('GET', `/api/memories${q({ agentId })}`), 'memories'),
+  memories: async (agentId?: string) => list<MemoryLine>(await req('GET', `/api/memories${q({ agentId })}`), 'memories'),
   deleteMemory: (id: string) => req<void>('DELETE', `/api/memories/${id}`),
   // library
   documents: async () => list<LibraryDocument>(await req('GET', '/api/documents'), 'documents'),

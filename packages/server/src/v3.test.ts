@@ -46,7 +46,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(main.plugins, LEGACY_PLUGINS) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'code', 'google', 'voice'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'code', 'google', 'voice'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
@@ -78,7 +78,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
 
     // the prompt gets a one-line index of plugins with tools that are not enabled
     await run(ctx, main.id, 'm1', 'hello')
-    const persona = (claude.calls[0].system.at(-1) as { text: string }).text
+    const persona = (claude.calls[0].system[1] as { text: string }).text
     assert.match(persona, /Not connected: .*Web.*Routines.*Subagents.*Docs/)
     assert.doesNotMatch(persona, /Google Workspace|Voice|Code mode/) // nothing to suggest yet (no tools)
   })
@@ -105,10 +105,10 @@ test('plugins: runtime register (mcp:<id>) contributes tools, unregister removes
 
 test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle applies at the next turn', async () => {
   const script: Script = [
-    [toolUse('t1', 'memory_search', { query: 'a' })],
+    [toolUse('t1', 'memory_recall', { regex: 'a' })],
     (req) => {
       void req
-      return [toolUse('t2', 'memory_search', { query: 'b' })]
+      return [toolUse('t2', 'memory_recall', { regex: 'b' })]
     },
     [text('done')],
     [text('second turn')],
@@ -127,7 +127,7 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     await run(ctx, main.id, 'm2', 'again')
     const n = names(claude.calls[3])
     assert.ok(!n.includes('write_document') && !n.includes('host_shell') && !n.includes('web_search'))
-    assert.ok(n.includes('box_shell') && n.includes('memory_save'))
+    assert.ok(n.includes('box_shell') && n.includes('todo_write'))
     // stable order: eager tools sorted by plugin id then name, cache breakpoint on the last eager tool
     const tools = claude.calls[3].tools as (ToolParam & { cache_control?: unknown; defer_loading?: boolean })[]
     const eager = tools.filter((t) => !t.defer_loading && (t as { type?: string }).type !== 'tool_search_tool_bm25_20251119')
@@ -258,7 +258,7 @@ test('L5: todo_write updates one plan entry in place per turn', async () => {
 })
 
 test('L6: the last allowed round is sent with tool_choice none and a summary note', async () => {
-  await withCtx([[toolUse('t1', 'memory_search', { query: 'a' })], [text('Summary: did a, b is left.')]], async ({ ctx, claude, main }) => {
+  await withCtx([[toolUse('t1', 'memory_recall', { regex: 'a' })], [text('Summary: did a, b is left.')]], async ({ ctx, claude, main }) => {
     ctx.settings.put({ loop: { maxRounds: 2 } })
     await run(ctx, main.id, 'm1', 'go')
     assert.equal(claude.calls[0].toolChoice, undefined)
@@ -324,10 +324,10 @@ test('P6: purgeSource removes memories, documents and spilled outputs tagged wit
   })
 })
 
-test('P6: memory_save in a tainted turn is tagged with the untrusted source', async () => {
-  await withCtx([[...webFetch('w1'), toolUse('m1', 'memory_save', { text: 'from the web' })], [text('ok')]], async ({ ctx, main }) => {
+test('P6: memory_note in a tainted turn is tagged with the untrusted source', async () => {
+  await withCtx([[...webFetch('w1'), toolUse('m1', 'memory_note', { text: 'from the web' })], [text('ok')]], async ({ ctx, main }) => {
     await run(ctx, main.id, 'x', 'go')
-    assert.equal(ctx.memories.list(main.id)[0].source, 'web')
+    assert.equal(ctx.mem.list(main.id)[0]!.source, 'web')
   })
 })
 
@@ -366,7 +366,7 @@ test('K: install, spec validation, hash pinning (mismatch disables), index in pe
 
     ctx.agents.update(main.id, { skills: ['weekly-report'] })
     await run(ctx, main.id, 'm1', 'use the skill')
-    const persona = (claude.calls[0].system.at(-1) as { text: string }).text
+    const persona = (claude.calls[0].system[1] as { text: string }).text
     assert.match(persona, /- weekly-report: Use when reporting weekly/)
     const out = (id: string) => toolOut(ctx, main.id, id)!
     assert.match(out('k1').output ?? '', /1\. Do the thing\.[\s\S]*references\/tpl\.md/)
@@ -379,7 +379,7 @@ test('K: install, spec validation, hash pinning (mismatch disables), index in pe
     assert.equal(out('k4').status, 'error')
     assert.match(out('k4').output ?? '', /changed since the owner installed it/)
     assert.equal(ctx.skills.get('weekly-report')!.status, 'changed')
-    assert.doesNotMatch((claude.calls[2].system.at(-1) as { text: string }).text, /weekly-report/) // dropped from the index
+    assert.doesNotMatch((claude.calls[2].system[1] as { text: string }).text, /weekly-report/) // dropped from the index
     // owner reviews and re-pins
     assert.equal(ctx.skills.acceptChanges('weekly-report').status, 'ok')
     assert.ok(ctx.skills.verified('weekly-report'))
@@ -596,6 +596,6 @@ test('L8: global instructions are appended to every Bot persona', async () => {
   await withCtx([[text('x')]], async ({ ctx, claude, main }) => {
     ctx.settings.put({ loop: { globalInstructions: 'Always answer in French.' } })
     await run(ctx, main.id, 'm1', 'x')
-    assert.match((claude.calls[0].system.at(-1) as { text: string }).text, /Instructions for every Bot:\nAlways answer in French\./)
+    assert.match((claude.calls[0].system[1] as { text: string }).text, /Instructions for every Bot:\nAlways answer in French\./)
   })
 })

@@ -3,7 +3,6 @@ import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { serverToolName } from './plugins/types.js'
 import { systemBlocks } from './prompt.js'
-import { coreMemories } from './tools/memory.js'
 import type { ToolDef } from './tools/types.js'
 
 /** Plugins that subagent children never get: no recursion, no owner's Mac, no schedules. */
@@ -91,13 +90,16 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   }
 }
 
-/** The persona system blocks for a Bot: instructions, global instructions, core memories, skills index, not-connected index. */
-export function buildSystem(ctx: Ctx, agent: Agent) {
+/** The persona system blocks for a Bot: instructions, global instructions, skills index, not-connected index. */
+export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
   const skills = (agent.skills ?? []).flatMap((n) => {
     const s = ctx.skills.verified(n)
     return s ? [{ name: s.name, description: s.description }] : []
   })
-  return systemBlocks(agent, coreMemories(ctx.memories.list(agent.id)), {
+  // OptMem wake: its own block after the persona; only for turns that can read memory (never sub-agents), nap request only if they can answer it.
+  const wake = snap.owner.has('memory_recall') ? ctx.mem.wake(agent.id, snap.owner.has('memory_nap')) : undefined
+  return systemBlocks(agent, {
+    wake,
     globalInstructions: ctx.settings.get().loop.globalInstructions,
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),

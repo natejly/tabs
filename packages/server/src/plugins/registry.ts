@@ -106,6 +106,7 @@ export class Plugins {
     const { ctx } = this
     let memories = 0
     for (const m of ctx.memories.list()) if (m.source === pluginId) memories += ctx.memories.del(m.id) ? 1 : 0
+    memories += ctx.mem.purgeSource(pluginId)
     let documents = 0
     for (const d of ctx.docs.list()) if (d.source === pluginId) documents += ctx.docs.del(d.id) ? 1 : 0
     const outputs = ctx.outputs.purgeSource(pluginId)

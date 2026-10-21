@@ -160,15 +160,15 @@ test('P3: routine prompt reaches the model wrapped as data (H10) and the why nam
 test('P3: heartbeat is read-only, isolated, low effort; NO_REPLY shows nothing, a message is proactive', async () => {
   await withCtx([[text('NO_REPLY')], [text('Your 3pm call is in 20 minutes.')]], async ({ ctx, claude, main }) => {
     setPro(ctx, main.id, { heartbeat: { enabled: true, everyMinutes: 60 } })
-    ctx.memories.put({ id: 'm1', agentId: main.id, text: 'Owner is a vegetarian', createdAt: 1, pinned: true })
+    ctx.mem.append(main.id, 'Owner is a vegetarian')
     assert.equal(await ctx.loop.heartbeat(main.id), true)
     await ctx.loop.idle(main.id)
     const req = claude.calls[0]
     assert.equal(req.source, 'heartbeat')
     assert.equal(req.effort, 'low')
     const names = req.tools.map((t) => (t as { name: string }).name).sort()
-    assert.deepEqual(names, ['box_list_directory', 'box_read_file', 'memory_search', 'routine_list', 'web_fetch', 'web_search'])
-    assert.match(JSON.stringify(req.system), /vegetarian/) // core memories
+    assert.deepEqual(names, ['box_list_directory', 'box_read_file', 'memory_recall', 'routine_list', 'web_fetch', 'web_search'])
+    assert.match(JSON.stringify(req.system), /vegetarian/) // wake block
     assert.match(JSON.stringify(req.messages), /<recent-transcript/)
     assert.equal(ctx.tx.page(main.id).length, 0) // nothing shown, no tool cards, not even a user_message
     assert.ok(ctx.agents.get(main.id)!.lastHeartbeatAt)
@@ -347,58 +347,13 @@ test('P6: an interrupted or failed turn is not resumed after a restart', async (
   }
 })
 
-test('P7: pinned memories ride in the system block; update supersedes, delete invalidates, search hides history; conversation_search finds the past', async () => {
-  let cx!: Ctx
-  const oldId = () => cx.memories.list(cx.agents.ensureMain().id)[0].id
-  await withCtx(
-    [
-      [toolUse('a', 'memory_save', { text: 'Owner lives in Paris', pinned: true })],
-      () => [toolUse('b', 'memory_update', { id: oldId(), text: 'Owner lives in Berlin' })],
-      [toolUse('c', 'memory_search', { query: 'owner lives' })],
-      [text('noted')],
-      // turn 2
-      [toolUse('d', 'memory_search', { query: 'owner lives', includeHistory: true })],
-      [toolUse('e', 'conversation_search', { query: 'Paris relocation' })],
-      [text('done')],
-    ],
-    async ({ ctx, claude, main }) => {
-      const mems = () => ctx.memories.list(main.id)
-      cx = ctx
-      await send(ctx, main.id, 'p1', 'I moved from Paris, relocation done. Remember I live in Berlin now.')
-      await ctx.loop.idle(main.id)
-      const [old, next] = mems()
-      assert.ok(old.invalidAt && old.supersededBy === next.id && next.pinned === true && next.text.includes('Berlin'))
-      const out = (name: string) => toolCalls(ctx, main.id).filter((t) => t.name === name).map((t) => t.output)
-      assert.match(out('memory_search')[0]!, /Berlin/)
-      assert.doesNotMatch(out('memory_search')[0]!, /Paris/)
-
-      await send(ctx, main.id, 'p2', 'what do you know?')
-      await ctx.loop.idle(main.id)
-      // the next turn's persona block carries the live core memory only
-      const sys = JSON.stringify(claude.calls[4].system)
-      assert.match(sys, /Core memories/)
-      assert.match(sys, /Berlin/)
-      assert.doesNotMatch(sys, /Paris/)
-      assert.match(out('memory_search')[1]!, /Paris.*\[superseded\]/)
-      const conv = out('conversation_search')[0]!
-      assert.match(conv, /\[owner\].*relocation/)
-      assert.match(conv, /^\d{4}-\d\d-\d\d \d\d:\d\d /)
-
-      // delete never removes the row
-      const m = ctx.memories.get(next.id)!
-      ctx.memories.put({ ...m, invalidAt: Date.now() })
-      assert.equal(mems().length, 2)
-    },
-  )
-})
-
-test('P7: at most 20 pinned memories', async () => {
-  await withCtx([[toolUse('a', 'memory_save', { text: 'one more', pinned: true })], [text('ok')]], async ({ ctx, main }) => {
-    for (let i = 0; i < 20; i++) ctx.memories.put({ id: `p${i}`, agentId: main.id, text: `fact ${i}`, createdAt: i, pinned: true })
-    await send(ctx, main.id, 'm', 'pin it')
+test('P7: conversation_search finds the past', async () => {
+  await withCtx([[toolUse('e', 'conversation_search', { query: 'Paris relocation' })], [text('done')]], async ({ ctx, main }) => {
+    await send(ctx, main.id, 'p1', 'I moved from Paris, relocation done.')
     await ctx.loop.idle(main.id)
-    assert.equal(toolCalls(ctx, main.id)[0].status, 'error')
-    assert.equal(ctx.memories.list(main.id).length, 20)
+    const conv = toolCalls(ctx, main.id).find((t) => t.name === 'conversation_search')!.output ?? ''
+    assert.match(conv, /\[owner\].*relocation/)
+    assert.match(conv, /^\d{4}-\d\d-\d\d \d\d:\d\d /)
   })
 })
 
@@ -425,8 +380,8 @@ test('transcript: msgs.trim keeps the last N exchanges; tx.search ranks and filt
 })
 
 test('H2: the same call three times in a row stops the run before it executes again', async () => {
-  const same = (id: string, q: Record<string, unknown>) => [toolUse(id, 'memory_search', q)]
-  await withCtx([same('1', { query: 'x', includeHistory: false }), same('2', { includeHistory: false, query: 'x' }), same('3', { query: 'x', includeHistory: false }), [text('never')]], async ({ ctx, claude, main }) => {
+  const same = (id: string, q: Record<string, unknown>) => [toolUse(id, 'memory_recall', q)]
+  await withCtx([same('1', { regex: 'x', a: false }), same('2', { a: false, regex: 'x' }), same('3', { regex: 'x', a: false }), [text('never')]], async ({ ctx, claude, main }) => {
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
     assert.equal(claude.calls.length, 3)
@@ -440,7 +395,7 @@ test('H2: the same call three times in a row stops the run before it executes ag
 })
 
 test('H2: more than 25 calls to the same tool in one run stops it; the streak resets on different input', async () => {
-  const script: Script = Array.from({ length: 26 }, (_, i) => [toolUse(`t${i}`, 'memory_search', { query: `q${i}` })])
+  const script: Script = Array.from({ length: 26 }, (_, i) => [toolUse(`t${i}`, 'memory_recall', { regex: `q${i}` })])
   await withCtx(script, async ({ ctx, claude, main }) => {
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
@@ -460,7 +415,7 @@ test('H2: subagents are capped at 3 running per Bot and 15 rounds', async () => 
     assert.match(t.output ?? '', /At most 3 subagents/)
   })
 
-  const rounds: Script = Array.from({ length: 17 }, (_, i) => [toolUse(`c${i}`, 'memory_search', { query: `n${i}` })])
+  const rounds: Script = Array.from({ length: 17 }, (_, i) => [toolUse(`c${i}`, 'memory_recall', { regex: `n${i}` })])
   await withCtx(rounds, async ({ ctx, claude, main }) => {
     const mSessionId = 'sub:x'
     ctx.msgs.append(mSessionId, { role: 'user', content: 'job' })
@@ -489,7 +444,7 @@ test('H3: ten total denials stop an owner run even when other calls succeed in b
   const script: Script = []
   for (let i = 0; i < 10; i++) {
     script.push([toolUse(`d${i}`, 'box_shell', { command: `echo ${i}` })])
-    if (i < 9) script.push([toolUse(`o${i}`, 'memory_search', { query: `ok${i}` })])
+    if (i < 9) script.push([toolUse(`o${i}`, 'memory_recall', { regex: `ok${i}` })])
   }
   script.push([text('never')])
   await withCtx(script, async ({ ctx, claude, main }) => {

@@ -164,6 +164,15 @@ export interface Memory {
   /** Plugin whose untrusted content shaped this memory; purged on revocation (v3 P6). */
   source?: string
 }
+/** One line of a Bot's OptMem log (plugin `memory`). `id` is `<agentId>:<index>`. */
+export interface MemoryLine {
+  id: string
+  agentId: string
+  index: number
+  text: string
+  createdAt: number
+  source?: string
+}
 export interface LibraryDocument {
   id: string
   title: string
@@ -194,7 +203,7 @@ export const TOOL_NAMES = [
   'box_shell', 'box_read_file', 'box_write_file', 'box_list_directory',
   'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
   'web_search', 'web_fetch',
-  'memory_save', 'memory_search', 'memory_delete', 'memory_update', 'conversation_search',
+  'memory_note', 'memory_nap', 'memory_recall', 'memory_zoom', 'memory_forget', 'conversation_search',
   'routine_create', 'routine_update', 'routine_delete', 'routine_list',
   'spawn_subagent', 'write_document',
   'task', 'todo_write', 'output_read', 'suggest', 'skill', 'skill_file', 'skill_propose',
@@ -375,6 +384,8 @@ export interface LocalSettings {
   localToolPermissionCeiling?: PermissionLevel
   localRoot?: string
   halted?: boolean
+  /** Display preference (desktop only); absent = on. */
+  showAvatars?: boolean
 }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file'
@@ -389,6 +400,8 @@ export interface DesktopApi {
   getServerConnection(): Promise<ServerConnection>
   getLocalToolPermission(): Promise<PermissionLevel>
   setLocalToolPermission(p: PermissionLevel): Promise<void>
+  getShowAvatars(): Promise<boolean>
+  setShowAvatars(show: boolean): Promise<void>
   openExternal(url: string): Promise<void>
   stopAll?(): Promise<void>
   resume?(): Promise<void>

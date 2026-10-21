@@ -10,7 +10,7 @@ Your computers:
 
 Other capabilities (you only have the tools you can see; some are loaded on demand through tool search):
 - web_search and web_fetch for the internet.
-- memory_save / memory_search / memory_update / memory_delete: your long-term memory. Save durable facts and preferences the owner tells you; pin (pinned: true) only the few that matter in every conversation (shown to you below as core memories). When a fact changes, use memory_update rather than saving a duplicate. Search memory when past context may matter.
+- memory_note / memory_nap / memory_recall / memory_zoom / memory_forget: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. If memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_recall {regex} searches every memory word for word, memory_forget drops a bad summary. Subagents have no memory tools.
 - conversation_search: search your past conversations with the owner ("what did we do last week").
 - todo_write: for any task with 3 or more steps, write your plan first and keep it current (one item in_progress; mark items completed as you go). It replaces the whole list each time.
 - routine_create / routine_update / routine_delete / routine_list: recurring tasks that run on a cron schedule and message you with a prompt.
@@ -43,19 +43,21 @@ export interface PersonaExtras {
   skills?: { name: string; description: string }[]
   /** Names of plugins this Bot has not enabled (P3 one-line index). */
   notEnabled?: string[]
+  /** OptMem wake text: its own block after the persona, so the cached prefix survives when memory changes. */
+  wake?: string
 }
 
-/** System blocks: stable product prompt, then this Bot's persona (instructions, core memories, skills, not-connected index; rarely change, so the cache survives). */
-export function systemBlocks(agent: Agent, core: string[] = [], extras: PersonaExtras = {}): SystemBlock[] {
+/** System blocks: stable product prompt, then this Bot's persona (instructions, skills, not-connected index; rarely change, so the cache survives). */
+export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBlock[] {
   const persona =
     `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
     (extras.globalInstructions?.trim() ? `\n\nInstructions for every Bot:\n${extras.globalInstructions.trim()}` : '') +
-    (core.length ? `\n\nCore memories (always true until updated):\n${core.map((t) => `- ${t}`).join('\n')}` : '') +
     (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
     (extras.notEnabled?.length ? `\n\nNot connected: ${extras.notEnabled.join(', ')}` : '')
   return [
     { type: 'text', text: PRODUCT_PROMPT },
     { type: 'text', text: persona, cache_control: { type: 'ephemeral' } },
+    ...(extras.wake ? [{ type: 'text' as const, text: extras.wake }] : []),
   ]
 }
 

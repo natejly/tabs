@@ -20,9 +20,11 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'host_list_directory': return { label: 'List (your computer)', preview: str(i.path), mono: true }
     case 'web_search': return { label: 'Web search', preview: str(i.query), mono: false }
     case 'web_fetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
-    case 'memory_save': return { label: 'Save memory', preview: str(i.text), mono: false }
-    case 'memory_search': return { label: 'Search memory', preview: str(i.query), mono: false }
-    case 'memory_delete': return { label: 'Delete memory', preview: str(i.id), mono: true }
+    case 'memory_note': return { label: 'Save memory', preview: str(i.text), mono: false }
+    case 'memory_recall': return { label: 'Search memory', preview: str(i.regex), mono: false }
+    case 'memory_nap': return { label: 'Compress memories', preview: str(i.range), mono: true }
+    case 'memory_zoom': return { label: 'Open memory', preview: str(i.range), mono: true }
+    case 'memory_forget': return { label: 'Forget summary', preview: str(i.range), mono: true }
     case 'routine_create': return { label: 'Create routine', preview: `${str(i.name)} (${str(i.cron)})`, mono: false }
     case 'routine_update': return { label: 'Update routine', preview: str(i.name) || str(i.id), mono: false }
     case 'routine_delete': return { label: 'Delete routine', preview: str(i.id), mono: true }

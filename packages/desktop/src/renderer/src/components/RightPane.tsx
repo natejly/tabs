@@ -1,4 +1,4 @@
-import type { Agent, BoxResponse, BoxState, Memory } from '@grokbot/protocol'
+import type { Agent, BoxResponse, BoxState, MemoryLine } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -16,7 +16,7 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
 export function RightPane({ agent }: { agent: Agent }) {
   const { tasks, routines } = useApp()
   const [box, setBox] = useState<BoxResponse | null>(null)
-  const [memories, setMemories] = useState<Memory[] | null>(null)
+  const [memories, setMemories] = useState<MemoryLine[] | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [resetting, setResetting] = useState(false)
 
@@ -30,7 +30,7 @@ export function RightPane({ agent }: { agent: Agent }) {
     setResetting(true)
     try { await api.resetBox(agent.id); await loadBox() } catch (e) { setErr(e) } finally { setResetting(false) }
   }
-  const forget = (m: Memory) => api.deleteMemory(m.id).then(() => setMemories((l) => (l ?? []).filter((x) => x.id !== m.id))).catch(setErr)
+  const forget = (m: MemoryLine) => api.deleteMemory(m.id).then(() => setMemories((l) => (l ?? []).filter((x) => x.id !== m.id))).catch(setErr)
   const label = box ? BOX_LABEL[box.state] ?? { text: box.state, badge: '' } : null
 
   return (
@@ -67,23 +67,14 @@ export function RightPane({ agent }: { agent: Agent }) {
           <EmptyState title="No memories" />
         ) : (
           <ul className="list compact">
-            {memories.map((m) => {
-              const stale = m.invalidAt !== undefined || m.supersededBy !== undefined
-              return (
-                <li key={m.id} className={`memory ${stale ? 'stale' : ''}`}>
-                  <div className="grow stack gap-1">
-                    <span className="pre-wrap">{m.text}</span>
-                    {(m.pinned || stale) && (
-                      <span className="row gap">
-                        {m.pinned && <span className="badge accent" title="Included in every conversation">Pinned</span>}
-                        {stale && <span className="badge">superseded</span>}
-                      </span>
-                    )}
-                  </div>
-                  <button className="btn sm ghost icon" aria-label={`Delete memory: ${m.text.slice(0, 40)}`} title="Delete" onClick={() => forget(m)}>✕</button>
-                </li>
-              )
-            })}
+            {memories.map((m) => (
+              <li key={m.id} className="memory">
+                <div className="grow stack gap-1">
+                  <span className="pre-wrap">{m.text}</span>
+                </div>
+                <button className="btn sm ghost icon" aria-label={`Delete memory: ${m.text.slice(0, 40)}`} title="Delete" onClick={() => forget(m)}>✕</button>
+              </li>
+            ))}
           </ul>
         )}
       </section>
