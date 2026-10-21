@@ -82,6 +82,7 @@ export class Agents {
     if (patch.model !== undefined) next.model = patch.model
     if (patch.context !== undefined) next.context = patch.context
     for (const k of ['blade', 'role', 'roleBy', 'roleFrom', 'badge'] as const) if (patch[k] !== undefined && a.kind === 'bot') (next as unknown as Record<string, unknown>)[k] = patch[k] // identity fields (plugins/agents/botid.ts)
+    if (patch.badge === 'auto') delete next.badge
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)
     if (patch.proactivity !== undefined && a.kind === 'bot') next.proactivity = cleanProactivity(patch.proactivity)
     if (patch.plugins !== undefined && a.kind === 'bot') next.plugins = this.cleanPlugins(patch.plugins)

@@ -85,7 +85,7 @@ export function BotEditor() {
           ...(existing ? {} : { color, blade }),
           ...(existing && color !== existing.color ? { color } : {}),
           ...(existing && blade !== (existing.blade ?? 'solid') ? { blade } : {}),
-          ...(badge && badge !== existing?.badge ? { badge } : {}),
+          ...(badge !== (existing?.badge ?? '') ? { badge: badge || ('auto' as const) } : {}),
           ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
         }),
         ...(isRoom ? { kind: 'room' as const, memberAgentIds: members } : {}),
