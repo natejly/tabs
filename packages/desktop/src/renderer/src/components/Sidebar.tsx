@@ -94,7 +94,7 @@ function folderCells(memberIds: string[]): { ids: string[]; more: number } {
 }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, navigate, refreshAgents } = useApp()
+  const { agents, crews: st, setCrews, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, navigate, refreshAgents, inboxUnread } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -317,6 +317,10 @@ export function Sidebar() {
     <nav className="rail" aria-label="Main" style={{ width: rail.size }}>
       <Splitter pane={rail} edge="right" label="Resize sidebar" />
       <div className="rail-drag" />
+      <Tile label="Agent inbox" tip={inboxUnread > 0 ? `Agent inbox · ${inboxUnread} unread` : 'Agent inbox'} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}>
+        <Icon name="bell" size={20} />
+        {inboxUnread > 0 && <span className="badge rail-badge accent" aria-label={`${inboxUnread} unread`}>{inboxUnread > 99 ? '99+' : inboxUnread}</span>}
+      </Tile>
       <Tile
         label={home?.name ?? 'Boathouse'} tip={home ? state(home) : 'Boathouse'} className="rail-mark"
         active={!!home && view === 'chat' && selectedId === home.id} onClick={() => home ? select(home.id) : navigate('chat')} onContextMenu={ctx(home)}

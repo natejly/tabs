@@ -1,7 +1,7 @@
 import type { PluginManifest } from '../types.js'
 import { accountRoutes, allowedFor, prefs, prefsOf, removeAll } from './accounts.js'
 import { accounts, creds, choice, NEED_CREDS, nextColor, remember, saveAccount, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
-import { clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
+import { cancelHeld, heldInbox, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
 import { backfillCreated, libraryItems } from './created.js'
 import { googleTools } from './tools.js'
@@ -36,6 +36,7 @@ const google: PluginManifest = {
   triggers: gmailTriggers,
   guide: GUIDE,
   routes: (app, ctx) => (outboxRoutes(app, ctx), accountRoutes(app, ctx)),
+  inbox: { act: async (ctx, item) => cancelHeld(ctx, item.id.slice('held:'.length)), reconcile: heldInbox },
   status: (ctx) => {
     if (!creds()) return { state: 'needs_connection', hint: NEED_CREDS }
     return accounts(ctx).list().some((a) => !a.invalid) ? { state: 'ready' } : { state: 'needs_connection' }

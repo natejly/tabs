@@ -1,3 +1,6 @@
+export const VIEWS = ['chat', 'inbox', 'tasks', 'routines', 'library', 'apps', 'settings'] as const
+export type View = (typeof VIEWS)[number]
+
 export const SETTINGS_PAGES = ['general', 'plugins', 'usage', 'activity', 'models', 'context', 'providers', 'server', 'approvals', 'limits', 'crew', 'computers'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Tweaker mode is on. */
