@@ -5,7 +5,7 @@ import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { mergeSegments } from './plugins/meetings/merge.js'
 import { jobOf, pickUpcoming } from './plugins/meetings/routes.js'
-import { captureSetup, setTranscriber } from './plugins/meetings/slots.js'
+import { captureSetup, getTranscriber, setTranscriber } from './plugins/meetings/slots.js'
 import { env, meetings, segments } from './plugins/meetings/store.js'
 import { limits } from './plugins/meetings/summarize.js'
 import { openAiTranscriber, type Transcriber } from './plugins/meetings/transcriber.js'
@@ -467,4 +467,14 @@ test('meetings: reading the notes file or an invite-derived title taints the tur
   assert.ok(buildSnapshot(s.ctx, s.ctx.agents.update(main, { plugins: ['core', 'meetings'] })).untrusted.has('meeting_transcript'))
   assert.equal(t.out, 'No transcript.')
   s.cleanup()
+})
+
+test('slots: unpinned, the meetings transcriber is whatever the transcriber slot resolves to', async () => {
+  const fake = { id: 'x', async transcribe() { return { text: 'from the slot' } } }
+  const prov: import('./plugins/types.js').PluginManifest = { id: 'faket', name: 'F', icon: 'x', version: '1', description: 'f', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, provides: [{ slot: 'transcriber', id: 'fake', label: 'Fake', impl: fake }] }
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [prov], { transcriber: 'fake' })
+  assert.equal((await getTranscriber(ctx)!.transcribe({ bytes: Buffer.from('a'), mime: 'audio/webm' }, {})).text, 'from the slot')
+  ctx.settings.put({ capabilities: { transcriber: 'nope' } })
+  assert.equal(getTranscriber(ctx), undefined) // fails closed: never another provider
+  cleanup()
 })

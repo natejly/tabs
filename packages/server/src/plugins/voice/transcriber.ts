@@ -1,11 +1,8 @@
 import type { Ctx } from '../../ctx.js'
+import type { Transcriber } from '../../slots.js'
 import { isQuota, unreachable, upstreamError, VoiceError } from './errors.js'
 import { getOpenAiKey } from './key.js'
 
-/** The capability-slots `transcriber` shape, plus an optional `fast` hint. */
-export interface Transcriber {
-  transcribe(audio: { bytes: Buffer; mime: string }, o?: { prompt?: string; language?: string; fast?: boolean }): Promise<{ text: string }>
-}
 export interface Deps { fetch?: typeof fetch }
 
 const URL = 'https://api.openai.com/v1/audio/transcriptions'
@@ -45,6 +42,6 @@ export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof 
   }
 }
 
-/** slot seam: replace body with ctx.slots.get('transcriber') */
-export const transcriberFor = (ctx: Ctx, deps: Deps = {}): Transcriber =>
+/** The `transcriber:openai` provision's implementation (the key is read per call, so a key added later works without a restart). */
+export const openAiFor = (ctx: Ctx, deps: Deps = {}): Transcriber =>
   openAiTranscriber({ key: () => getOpenAiKey(ctx), fetch: deps.fetch ?? ((u, i) => globalThis.fetch(u, i)) })
