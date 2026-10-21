@@ -694,7 +694,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .screen-host > div { background: transparent !important; }
 .screen-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); padding: var(--s-4); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-2); text-align: center; }
 .screen-chip { position: absolute; top: var(--s-2); left: var(--s-2); height: 22px; padding: 0 var(--s-2); display: inline-flex; align-items: center; border-radius: var(--radius-full); font-size: 12px; font-weight: 500; pointer-events: none; background: var(--surface); color: var(--text-2); border: 1px solid var(--border-strong); }
-.screen-chip.control { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.screen-control-bar { width: 100%; font-size: 12px; padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); margin-bottom: var(--s-2); }
+.screen-control-bar.control { background: var(--accent); color: var(--accent-fg); }
+.screen-control-bar.watch { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
 .screen-chip.working { animation: screen-pulse 1.6s ease-in-out infinite; }
 @keyframes screen-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .screen-chip.working { animation: none; } }

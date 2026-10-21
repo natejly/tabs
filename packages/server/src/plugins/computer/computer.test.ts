@@ -341,6 +341,12 @@ test('deleting a Bot calls the provider reset; /box and /box/reset answer from t
     assert.equal((await call(ctx, 'POST', `/api/agents/${id}/box/reset`)).status, 200)
     assert.deepEqual(resets, [id])
     assert.equal((await call(ctx, 'POST', `/api/agents/nope/box/reset`)).status, 404)
+    const st = await call(ctx, 'POST', `/api/agents/${id}/box/stop`)
+    assert.equal(st.status, 200)
+    assert.ok((await st.json() as BoxResponse).state)
+    assert.equal((await call(ctx, 'POST', `/api/agents/nope/box/stop`)).status, 404)
+    const kinds = ctx.audit.list({ agentId: id }).map((e) => e.kind)
+    assert.ok(kinds.includes('box_stop') && kinds.includes('box_reset'))
     // provider not installed: GET never throws, reset is a 503
     ctx.agents.update(id, { capabilities: { sandbox: 'nope' } })
     assert.deepEqual(await (await call(ctx, 'GET', `/api/agents/${id}/box`)).json(), { state: 'unavailable', provider: 'nope', label: '' })
