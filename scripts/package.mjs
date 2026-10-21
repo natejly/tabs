@@ -39,3 +39,14 @@ run('pnpm', ['--filter', '@grokbot/desktop', 'build'])
 const env = { ...process.env }
 if (!env.CSC_LINK && !env.CSC_NAME) env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
 run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })
+
+// Post-build checks on the produced app: fuses as intended and (when signing) every Mach-O under Resources signed.
+const app = resolve(root, 'packages/desktop/release/mac-arm64/Boathouse.app')
+const fuses = execFileSync('pnpm', ['exec', 'electron-fuses', 'read', '--app', app], { cwd: resolve(root, 'packages/desktop'), encoding: 'utf8' })
+for (const want of ['RunAsNode is Disabled', 'EnableNodeOptionsEnvironmentVariable is Disabled', 'EnableNodeCliInspectArguments is Disabled', 'EnableEmbeddedAsarIntegrityValidation is Enabled', 'OnlyLoadAppFromAsar is Enabled'])
+  if (!fuses.includes(want)) throw new Error(`fuse check failed: expected "${want}"\n${fuses}`)
+if (env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false') {
+  const machos = execFileSync('find', [`${app}/Contents/Resources`, '-type', 'f', '(', '-name', '*.node', '-o', '-name', '*.dylib', '-o', '-perm', '+111', ')'], { encoding: 'utf8' }).split('\n').filter(Boolean)
+  for (const f of machos) if (/Mach-O/.test(execFileSync('file', [f], { encoding: 'utf8' }))) run('codesign', ['--verify', '--strict', f])
+  run('codesign', ['--verify', '--deep', '--strict', app])
+}

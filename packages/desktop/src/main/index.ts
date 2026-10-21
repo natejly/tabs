@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, globalShortcut, protocol } from 'electron'
 import { CANVAS_CSP, parseCanvasUrl } from './canvas'
 import { stopAll } from './control'
-import { startDaemon, stopHeartbeat } from './daemon'
+import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
@@ -104,6 +104,7 @@ if (!app.requestSingleInstanceLock()) {
     lifecycle.isQuitting = true
     globalShortcut.unregisterAll()
     stopHeartbeat()
+    stopDaemon()
     stopSpawnedServer()
   })
 }
