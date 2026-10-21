@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type AuditEvent, type ContextResponse, type Proactivity, type UsageResponse, type ViewingRef } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type AuditEvent, type ContextResponse, type Proactivity, type UsageResponse, type ViewingRef, type Section, type SectionLayout, type SectionsState } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
   MemoryLine, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, Suggestion, Task, ToolPolicy, TranscriptResponse,
@@ -145,7 +145,14 @@ export const api = {
   // files
   files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
   file: (id: string) => req<BotFile>('GET', `/api/files/${id}`),
-  uploadFile: (agentId: string, name: string, text: string) => req<BotFile>('POST', '/api/files', { agentId, name, text }),
+  /** `agentId` is a section id when ownerKind is 'section'. */
+  uploadFile: (agentId: string, name: string, text: string, ownerKind?: 'section') => req<BotFile>('POST', '/api/files', { agentId, name, text, ...(ownerKind ? { ownerKind } : {}) }),
+  // sections
+  sections: () => req<SectionsState>('GET', '/api/sections'),
+  createSection: (input: Partial<Pick<Section, 'name' | 'color' | 'instructions'>> & { memberIds?: string[] }) => req<Section>('POST', '/api/sections', input),
+  updateSection: (id: string, patch: Partial<Pick<Section, 'name' | 'color' | 'collapsed' | 'instructions'>>) => req<Section>('PATCH', `/api/sections/${id}`, patch),
+  deleteSection: (id: string) => req<{ ok: true; deletedFiles: number }>('DELETE', `/api/sections/${id}`),
+  saveLayout: (layout: SectionLayout) => req<SectionsState>('PUT', '/api/sections/layout', layout),
   /** 409 = changed since baseVersion. */
   saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
   fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
