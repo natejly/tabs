@@ -77,3 +77,8 @@ test('presentationText', () => {
   const s = presentationText({ title: 'T', summary: 'S', items: [{ icon: 'mail', primary: 'P', secondary: 'Q', meta: 'M' }, { icon: 'file', primary: 'Only' }], fields: [{ label: 'To', value: 'a@b' }], warning: 'W' })
   assert.equal(s, 'T\nS\n- P — Q · M\n- Only\nTo: a@b\nWarning: W')
 })
+
+test('sanitizePresentation: Change field keeps newlines', () => {
+  const p = sanitizePresentation({ title: 't', fields: [{ label: 'Change', value: '- a\n+ b' }] })
+  assert.equal(p.fields![0].value, '- a\n+ b')
+})
