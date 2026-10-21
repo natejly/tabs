@@ -1,7 +1,7 @@
 import { DEFAULT_BUDGET, type AuditEvent, type ContextOverride, type ContextResponse, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
-  MemoryLine, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, Suggestion, Task, ToolPolicy, TranscriptResponse,
+  MemoryLine, PackageInfo, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
 
@@ -32,12 +32,12 @@ export type AgentPatch = AgentInput & { proactivity?: Proactivity }
 const PREWARM_MIN_GAP_MS = 60_000
 const lastPrewarm = new Map<string, number>()
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }): Promise<T> {
   const conn = await getConnection()
   const res = await fetch(conn.url + path, {
     method,
-    headers: { authorization: `Bearer ${conn.token}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: { authorization: `Bearer ${conn.token}`, ...(raw ? { 'content-type': raw.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    body: raw ? raw.data : body !== undefined ? JSON.stringify(body) : undefined,
   })
   const text = await res.text()
   if (!res.ok) {
@@ -134,6 +134,19 @@ export const api = {
   disconnectApp: (id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(id)}/disconnect`),
   mcpServer: (id: string) => req<McpServerInfo>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}`),
   cancelOutbox: (pluginId: string, id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/cancel`),
+  // plugin manager (Settings > Plugins)
+  managePlugins: () => req<AppRow[]>('GET', '/api/plugins/manage'),
+  setPluginEnabled: (id: string, enabled: boolean) => req<unknown>('PUT', `/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled }),
+  stagePackage: (body: { url?: string; catalogId?: string; expectedSha256?: string; files?: Record<string, string>; name?: string }) => req<StageResponse>('POST', '/api/pkgs/stage', body),
+  stageZip: (data: Uint8Array, name: string) => req<StageResponse>('POST', `/api/pkgs/stage${q({ name })}`, undefined, { type: 'application/zip', data: data as BodyInit }),
+  installStaged: (token: string, sha256: string) => req<AppRow>('POST', `/api/pkgs/stage/${token}/install`, { sha256 }),
+  cancelStaged: (token: string) => req<unknown>('DELETE', `/api/pkgs/stage/${token}`),
+  checkPackage: (id: string) => req<StageResponse>('POST', `/api/pkgs/${encodeURIComponent(id)}/check`),
+  packageDetail: (id: string) => req<PackageInfo & { version: string; preview: PackagePreview | null }>('GET', `/api/pkgs/${encodeURIComponent(id)}`),
+  removePackage: (id: string) => req<unknown>('DELETE', `/api/pkgs/${encodeURIComponent(id)}`),
+  catalogRepo: () => req<{ repo: string }>('GET', '/api/pkgs/catalog'),
+  setCatalogRepo: (repo: string) => req<{ repo: string }>('PUT', '/api/pkgs/catalog', { repo }),
+  catalogEntries: (refresh = false) => req<CatalogResponse>('GET', `/api/pkgs/catalog/entries${refresh ? '?refresh=1' : ''}`),
   // skills / suggestions
   skills: async () => list<Skill>(await req('GET', '/api/skills'), 'skills'),
   skill: (name: string) => req<SkillDetail>('GET', `/api/skills/${encodeURIComponent(name)}`),

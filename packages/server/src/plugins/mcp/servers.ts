@@ -27,6 +27,10 @@ export interface McpServer {
   /** The server's tools differ from the approved ones: held here for the owner to review. */
   pending?: { hash: string; tools: McpTool[] }
   lastConnectedAt?: number
+  /** Owning plugin (`pkg:<id>`) when a package declared this server: managed in Settings > Plugins, not removable here. */
+  source?: string
+  /** Package-declared servers only: whether the owner must enter a bearer token on first connect. */
+  auth?: 'none' | 'bearer'
 }
 export const servers = (ctx: Ctx) => ctx.store<McpServer>('mcp_servers')
 export const pluginId = (id: string): string => `mcp:${id}`
@@ -220,17 +224,44 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
     status: () => {
       const cur = servers(ctx).get(id)
       if (!cur) return { state: 'error', error: 'Removed' }
+      const owner = cur.source ? ctx.plugins.get(cur.source) : undefined
+      if (cur.source && (!owner || ctx.plugins.status(owner).state !== 'ready')) return { state: 'needs_connection', hint: ctx.plugins.isOff(cur.source) ? 'Off in Settings' : 'Review the package in Settings > Plugins' }
+      if (!cur.hash) return { state: 'needs_connection' }
       if (cur.pending) return { state: 'needs_review' }
       return { state: 'ready' }
     },
+    connectFirst: () => {
+      const cur = servers(ctx).get(id)
+      return cur && !cur.hash ? { auth: cur.auth ?? 'none' } : undefined
+    },
+    source: rec.source,
     async connect(_c, input) {
+      const cur = servers(ctx).get(id)
+      if (cur && !cur.hash) return connectFirst(ctx, cur, input)
       if (input.step !== 'accept') throw new Error('step must be "accept"')
       return acceptChanges(ctx, id)
     },
     async disconnect() {
+      const cur = servers(ctx).get(id)
+      if (cur?.source) throw new HttpError(400, 'This server belongs to a plugin package. Remove the package in Settings > Plugins.')
       await forget(ctx, id)
     },
   }
+}
+
+/** First connection of a package-declared server: look at its tools (with the owner's token, if it wants one), then approve them. */
+async function connectFirst(ctx: Ctx, rec: McpServer, input: Record<string, unknown>) {
+  const tok = rec.auth === 'bearer' && typeof input.token === 'string' && input.token.trim() ? input.token.trim() : undefined
+  let tools: McpTool[]
+  try { tools = await peek(rec.url, tok) } catch (e) { throw new HttpError(400, `Could not connect: ${errMsg(e)}`) }
+  const hash = hashTools(tools)
+  if (input.step !== 'approve') return { step: 'review', name: rec.name, url: shown(rec.url), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
+  if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: connect again.')
+  const next: McpServer = { ...rec, ...(tok ? { token: sealToken(ctx, tok) } : {}), hash, tools, lastConnectedAt: Date.now() }
+  servers(ctx).put(next)
+  ctx.plugins.register(manifestFor(ctx, next))
+  ctx.audit.log('mcp_added', undefined, { id: rec.id, url: shown(rec.url), tools: tools.map((t) => t.name), hash, source: rec.source })
+  return { step: 'done', id: rec.id }
 }
 
 /** The owner reviewed the diff: approve what the server offers now, if it is still what they saw. */

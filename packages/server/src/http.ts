@@ -245,6 +245,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.delete('/api/skills/:name', (c) => {
     const name = c.req.param('name')
+    const src = ctx.skills.get(name)?.source
+    if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in Settings > Plugins instead.`)
     ctx.skills.remove(name)
     for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
     return c.json({ ok: true })
