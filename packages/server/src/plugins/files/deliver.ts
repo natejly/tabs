@@ -3,9 +3,8 @@ import type { BotFile } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { putBlob } from '../../uploads/blobs.js'
 import { byExt, cleanName, textKindOf } from '../../uploads/detect.js'
-import { BOT_BLOB_BUDGET } from '../../uploads/limits.js'
 import { HttpError, uid } from '../../util.js'
-import { prepare, serial, sweep, usedBytes } from './attach.js'
+import { prepare, serial, sweep } from './attach.js'
 import { COPY_FILE_MAX } from '../computer/docker.js'
 import { caps, diskFiles } from './disk.js'
 import { baseName, dirName, readFileSafe, resolveIn, type OwnerRef } from './paths.js'
@@ -46,7 +45,6 @@ export async function storeDelivered(ctx: Ctx, agentId: string, rawName: string,
     const rel = by.folder ? `${by.folder}/${name}` : name
     const old = files(ctx).byPath({ id: agentId, shared: false }, rel)
     if (!old && files(ctx).count({ id: agentId, shared: false }) >= caps.files) throw new Error(`At most ${caps.files} files per Bot`)
-    if (usedBytes(ctx, agentId) - (old?.size ?? 0) + bytes.length > BOT_BLOB_BUDGET) throw new Error("This Bot's file space is full")
     const now = Date.now()
     const row = files(ctx).put({
       id: old?.id ?? uid(), agentId, name, path: old?.path ?? rel, kind: 'other', version: (old?.version ?? 0) + 1, text: '', mediaType: d?.mediaType ?? mediaOf(name),

@@ -8,7 +8,7 @@ import { createApp } from '../../http.js'
 import { parts } from '../../providers/wire.js'
 import { csv, docx, hello, pdf, png, xlsx } from '../../uploads/fixtures/make-fixtures.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
-import { attachments, expire, usedBytes, type Attachment } from './attach.js'
+import { attachments, expire, type Attachment } from './attach.js'
 import { caps, diskFiles } from './disk.js'
 caps.files = 50 // these tests exercise the cap; the real one is 500
 
@@ -29,7 +29,7 @@ const blobs = (ctx: Ctx) => { try { return fs.readdirSync(path.join(ctx.cfg.data
 const call = (ctx: Ctx, a: string, name: string, input: Record<string, unknown>, t = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }) =>
   ctx.plugins.get('files')!.tools.find((x) => x.name === name)!.run(input, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn: t } as never)
 
-test('multipart: auth, normal upload, bad types, fakes and size cap', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => { // heavy fixtures: the default timeout flaked under load
+test('multipart: auth, normal upload, bad types, fakes; no size cap', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => { // heavy fixtures: the default timeout flaked under load
   assert.equal((await app.request('/api/files/upload', { ...form(a, 'x.md', Buffer.from('hi')), headers: {} })).status, 401)
   const r = await up(app, a, 'hello.pdf', hello())
   assert.equal(r.status, 200)
@@ -44,9 +44,7 @@ test('multipart: auth, normal upload, bad types, fakes and size cap', { timeout:
   const fake = await up(app, a, 'fake.pdf', png())
   assert.match(((await fake.json()) as { error: string }).error, /That file isn't a real pdf/)
   assert.equal((await up(app, a, 'x.md', Buffer.from('x'), '/api/files/upload')).status, 200)
-  const huge = new Uint8Array(41 * 1048576)
-  const big = await app.request('/api/files/upload', { method: 'POST', headers: { ...A, 'content-length': String(huge.length) }, body: huge })
-  assert.equal(big.status, 413)
+  assert.equal((await up(app, a, 'huge.txt', Buffer.alloc(41 * 1048576, 'a'))).status, 200) // the old 40 MB request cap is gone
   assert.equal((await up(app, 'nope', 'x.md', Buffer.from('x'))).status, 404)
 }))
 
@@ -160,18 +158,6 @@ test('attachment ids on send: unknown, foreign and already-sent are 400', () => 
   assert.equal(row.sessionId, ctx.agents.get(a)!.currentSessionId)
   assert.equal((await send(a, [ref.id])).status, 400)
 }, [[text('ok')]]))
-
-test('budget: unsent attachments count; a blob already held is free', () => withCtx(async ({ ctx, a, app }) => {
-  const b = ctx.agents.create({ name: 'B' }).id
-  attachments(ctx).put({ id: 'big', agentId: a, blobId: 'f'.repeat(64), name: 'big.pdf', kind: 'pdf', size: 199 * 1048576, mediaType: 'application/pdf', text: '', createdAt: Date.now() } as Attachment)
-  assert.equal(usedBytes(ctx, a), 199 * 1048576)
-  const r = await up(app, a, 'hello.pdf', hello(), '/api/attachments')
-  assert.equal(r.status, 200)
-  const full = await up(app, a, 'hello2.pdf', pdf(['more text here ' + 'x'.repeat(2 * 1048576)]), '/api/files/upload')
-  assert.equal(full.status, 413)
-  assert.match(((await full.json()) as { error: string }).error, /file space is full/)
-  assert.equal((await up(app, b, 'hello2.pdf', pdf(['ok']), '/api/files/upload')).status, 200)
-}))
 
 test('save to Files re-points the blob; onAgentDelete removes a Bot blobs', () => withCtx(async ({ ctx, a, app }) => {
   const ref = await (await up(app, a, 'hello.pdf', hello(), '/api/attachments')).json() as AttachmentRef

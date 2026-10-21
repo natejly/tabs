@@ -3,16 +3,17 @@ import type { UploadKind } from '@grokbot/protocol'
 import mammoth from 'mammoth'
 import { definePDFJSModule, extractText, getDocumentProxy } from 'unpdf'
 import * as XLSX from 'xlsx'
-import { MAX_EXTRACT_CHARS, SHEET } from './limits.js'
+import { MAX_EXTRACT_CHARS, partialNote, SHEET } from './limits.js'
 
 export interface Extracted { text: string; pages?: number; sheets?: string[]; warnings: string[] }
 export interface Grid { sheets: string[]; rows: string[][]; truncated?: boolean }
-export type ErrCode = 'password' | 'timeout' | 'corrupt'
+/** `limit`: the worker ran out of its heap cap; the file is fine, it is just too big to read here. */
+export type ErrCode = 'password' | 'timeout' | 'corrupt' | 'limit'
 export class ExtractError extends Error {
   constructor(public code: ErrCode, message: string) { super(message) }
 }
 
-const cap = (t: string) => (t.length > MAX_EXTRACT_CHARS ? `${t.slice(0, MAX_EXTRACT_CHARS)}\n[truncated at 1 MB]` : t)
+const cap = (t: string) => (t.length > MAX_EXTRACT_CHARS ? `${t.slice(0, MAX_EXTRACT_CHARS)}\n${partialNote(`the first ${MAX_EXTRACT_CHARS.toLocaleString('en-US')} characters`)}` : t)
 
 let pdfjs: Promise<void> | undefined
 // The serverless pdf.js bundle needs Node 22 iterator helpers; the legacy build runs on Node 20.
@@ -24,7 +25,16 @@ async function pdf(b: Buffer): Promise<Extracted> {
     const doc = await getDocumentProxy(new Uint8Array(b))
     const { totalPages, text } = await extractText(doc, { mergePages: false })
     if (text.every((t) => !t.trim())) return { text: '', pages: totalPages, warnings: ['no text layer'] }
-    return { text: text.map((t, i) => `--- page ${i + 1} ---\n\n${t}`).join('\n\n'), pages: totalPages, warnings: [] }
+    // Whole pages only, up to the text budget; the rest of the pages stay in the original.
+    const shown: string[] = []
+    let chars = 0
+    for (const [i, t] of text.entries()) {
+      if (chars + t.length > MAX_EXTRACT_CHARS && shown.length) break
+      shown.push(`--- page ${i + 1} ---\n\n${t}`)
+      chars += t.length
+    }
+    const note = shown.length < totalPages ? `\n\n${partialNote(`the first ${shown.length} of ${totalPages} pages`)}` : ''
+    return { text: shown.join('\n\n') + note, pages: totalPages, warnings: [] }
   } catch (e) {
     throw (e as Error).name === 'PasswordException' ? new ExtractError('password', 'This PDF is password-protected') : new ExtractError('corrupt', "Couldn't read that PDF")
   }
@@ -65,7 +75,7 @@ function xlsx(b: Buffer): Extracted {
     const w = Math.max(1, ...shown.map((r) => r.length))
     const line = (r: string[]) => `| ${Array.from({ length: w }, (_, i) => cell(r[i] ?? '')).join(' | ')} |`
     const body = shown.length ? [line(shown[0]!), `|${' --- |'.repeat(w)}`, ...shown.slice(1).map(line)] : []
-    return [`## ${n}`, '', ...body, ...(rows.length > shown.length ? ['', `…${rows.length - shown.length} more rows`] : [])].join('\n')
+    return [`## ${n}`, '', ...body, ...(rows.length > shown.length ? ['', partialNote(`the first ${SHEET.textRows} rows of this sheet`)] : [])].join('\n')
   }).join('\n\n')
   return { text, sheets: names, warnings }
 }

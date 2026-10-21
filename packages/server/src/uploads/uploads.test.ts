@@ -4,9 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { UploadKind } from '@grokbot/protocol'
-import { cleanName, checkSize, checkZip, detectKind, textKindOf } from './detect.js'
+import { cleanName, checkZip, detectKind, textKindOf } from './detect.js'
 import { extract, grid, runWorker } from './extract.js'
-import { LIMITS, MB, SUPPORTED_TYPES } from './limits.js'
+import { MB, SUPPORTED_TYPES } from './limits.js'
 import { putBlob, readBlob, sweepBlobs } from './blobs.js'
 import { csv, docx, hello, pdf, png, xlsx, zip } from './fixtures/make-fixtures.js'
 
@@ -30,21 +30,13 @@ test('detect: fake files and unsupported types get clear messages', () => {
   for (const n of ['a.pptx', 'a.exe', 'a.doc', 'noext']) assert.throws(() => detectKind(n, Buffer.from('x')), (e: Error) => e.message.includes(SUPPORTED_TYPES))
 })
 
-test('limits: each cap holds at its boundary', () => {
-  const max: Record<UploadKind, number> = { pdf: 32 * MB, docx: 10 * MB, xlsx: 10 * MB, csv: MB, image: 5 * MB, text: MB }
-  for (const [k, n] of Object.entries(max) as [UploadKind, number][]) {
-    assert.equal(LIMITS[k], n)
-    checkSize(k, n)
-    assert.throws(() => checkSize(k, n + 1), new RegExp(`too large; max ${n / MB} MB`))
-  }
-})
-
-test('zip bombs: entry count and declared size', () => {
+test('zip bombs: entry count and unpacked/packed ratio (never absolute size)', () => {
   checkZip(docx())
-  assert.throws(() => checkZip(zip({ 'a.xml': 'x' }, 101 * MB)), /too large when unpacked/)
+  assert.throws(() => checkZip(zip({ 'a.xml': 'x' }, 101 * MB)), /zip bomb/)
   const many = Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`f${i}`, 'x']))
   assert.throws(() => checkZip(zip(many)), /too many files/)
-  assert.throws(() => detectKind('b.docx', zip({ 'word/document.xml': 'x' }, 200 * MB)), /too large when unpacked/)
+  assert.throws(() => detectKind('b.docx', zip({ 'word/document.xml': 'x' }, 200 * MB)), /zip bomb/)
+  checkZip(zip({ 'a.xml': 'x' }, 30 * MB)) // a big expansion under the floor is harmless
 })
 
 test('names are sanitized', () => {

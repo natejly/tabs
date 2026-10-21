@@ -10,8 +10,8 @@ import { mailReview } from './compose.js'
 import { optRecipients, recipients, rfc822 } from './mail.js'
 import { DOC_MIME, recordCreated, SHEET_MIME } from './created.js'
 import { byExt, detectKind } from '../../uploads/detect.js'
-import { extract } from '../../uploads/extract.js'
-import { KIND_LABEL, LIMITS, MB, NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
+import { extract, ExtractError } from '../../uploads/extract.js'
+import { EXTRACT_READ_MAX, NATIVE_TEXT_CHARS, partialNote } from '../../uploads/limits.js'
 import { holdSend } from './outbox.js'
 import { isDateOnly, withZone } from './time.js'
 import { verdictText, verifyDraft, verifyEvent } from './verify.js'
@@ -25,7 +25,6 @@ const DOCS = 'https://docs.googleapis.com/v1/documents'
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets'
 const MAX_TEXT = 20_000
 const LIST_CAP = 50
-const MAX_BINARY = LIMITS.pdf
 
 const enc = encodeURIComponent
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
@@ -63,9 +62,13 @@ export async function documentText(name: string, mime: string, bytes: Buffer): P
   let d
   try { d = detectKind(file, bytes) } catch (e) { throw new Error(`Can't read "${name}": ${(e as Error).message}`) }
   if (d.kind === 'image') throw new Error(`"${name}" is an image; documents only (PDF, DOCX, XLSX, CSV, text).`)
-  if (bytes.length > LIMITS[d.kind]) throw new Error(`"${name}" is too large to read (${KIND_LABEL[d.kind]} max ${LIMITS[d.kind] / MB} MB).`)
-  let x
-  try { x = await extract(d.kind, bytes) } catch (e) { throw new Error(`Can't read "${name}": ${(e as Error).message}`) }
+  // No size gate: a file too big to parse here (or that the worker can't finish) comes back with a note instead of an error.
+  let x: { text: string; pages?: number; sheets?: string[] }
+  if (bytes.length > EXTRACT_READ_MAX) x = { text: partialNote('no text: this file is too large to read here') }
+  else try { x = await extract(d.kind, bytes) } catch (e) {
+    if (e instanceof ExtractError && (e.code === 'timeout' || e.code === 'limit')) x = { text: partialNote('no text: this file is too big or slow to read here') }
+    else throw new Error(`Can't read "${name}": ${(e as Error).message}`)
+  }
   const body = x.text.trim()
   const note = !body ? (d.kind === 'pdf' ? 'This PDF has no text layer (a scan or images); its content cannot be read as text.' : 'No text found in this file.') : undefined
   return { name, kind: d.kind, ...(x.pages ? { pages: x.pages } : {}), ...(x.sheets ? { sheets: x.sheets } : {}), text: body.length > NATIVE_TEXT_CHARS ? `${body.slice(0, NATIVE_TEXT_CHARS)}\n[truncated: ${body.length} chars]` : body, ...(note ? { note } : {}) }
@@ -160,8 +163,7 @@ const gmailTools: GTool[] = [
     async run(i, c) {
       const attId = str(i.attachmentId, 'attachmentId')
       if (attId.length > 2000 || /[\s\x00-\x1f]/.test(attId)) throw new Error('attachmentId is not valid; use the one from gmail_read.')
-      // The JSON body is base64url (4/3 of the bytes): cap it so a huge attachment is never buffered whole.
-      const a = await c.g(`${GMAIL}/messages/${enc(str(i.id, 'id'))}/attachments/${enc(attId)}`, { max: Math.ceil((MAX_BINARY * 4) / 3) + 4096 })
+            const a = await c.g(`${GMAIL}/messages/${enc(str(i.id, 'id'))}/attachments/${enc(attId)}`, {})
       return out(await documentText(str(i.filename, 'filename'), opt(i.mimeType) ?? '', Buffer.from(String(a.data ?? ''), 'base64url')))
     },
   },
@@ -465,9 +467,7 @@ const docTools: GTool[] = [
       const mt: string = meta.mimeType ?? ''
       const exp = EXPORT[mt]
       if (!exp && readable(meta.name ?? '', mt)) {
-        const size = Number(meta.size)
-        if (size > MAX_BINARY) throw new Error(`"${meta.name}" is too large to read (${Math.round(size / MB)} MB).`)
-        return out({ id: meta.id, mimeType: mt, ...(await documentText(meta.name ?? 'file', mt, await c.g(`${DRIVE}/files/${id}`, { query: { alt: 'media' }, as: 'bytes', max: MAX_BINARY }))) })
+        return out({ id: meta.id, mimeType: mt, ...(await documentText(meta.name ?? 'file', mt, await c.g(`${DRIVE}/files/${id}`, { query: { alt: 'media' }, as: 'bytes' }))) })
       }
       if (!exp && !/^text\/|json$|xml$/.test(mt)) throw new Error(`drive_read cannot read ${mt || 'this'} files as text.`)
       const body: string = exp

@@ -51,7 +51,7 @@ function spawnWorker<T>(file: string | URL, data: unknown, ms: number): Promise<
       if (m.booted) return void (clearTimeout(timer), (timer = setTimeout(fail, ms)))
       done(() => (m.err ? reject(new ExtractError(m.err.code, m.err.message)) : resolve(m.ok as T)))
     })
-    w.once('error', (e) => done(() => (console.error(`[extract] worker failed: ${e.message}`), reject(new ExtractError('corrupt', "Couldn't read that file")))))
+    w.once('error', (e) => done(() => (e as { code?: string }).code === 'ERR_WORKER_OUT_OF_MEMORY' ? reject(new ExtractError('limit', 'That file is too big to read as text')) : (console.error(`[extract] worker failed: ${e.message}`), reject(new ExtractError('corrupt', "Couldn't read that file")))))
     w.once('exit', (c) => done(() => reject(new ExtractError('corrupt', c ? "Couldn't read that file" : 'Worker exited without a result'))))
   })
 }
