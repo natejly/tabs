@@ -230,3 +230,49 @@ test('the crew view feeds the thread transcript and floor routes', run(async ({ 
 }))
 
 void ({} as Crew & Ctx)
+
+const botMsg = (s: S, from: Agent, crewId: string, text: string, id: string) =>
+  s.ctx.loop.sendPrompt({ agentId: crewId, messageId: id, text, initiator: 'agent', from: { agentId: from.id, name: from.name, hop: 1, exchangeId: `x-${id}` } })
+const BIG = { input_tokens: 150_000, output_tokens: 20_000 }
+
+test('budget: a Bot-started floor pauses at the per-crew hourly cap, says so, and tells the Agent inbox; the owner is not capped by it', run(async (s) => {
+  const { cast, ctx, a, owner, said, idle, notices } = s
+  const outsider = ctx.agents.create({ name: 'Zed', instructions: 'Zed things' })
+  const published: Record<string, unknown>[] = []
+  ;(ctx as unknown as { inbox: unknown }).inbox = { publish: (p: Record<string, unknown>) => published.push(p) }
+  ctx.settings.put({ crew: { botHourlyUsd: 0.01 } })
+  cast.route = () => []
+  cast.say(a.id, { text: 'long answer', usage: BIG })
+  await botMsg(s, outsider, s.crew.id, '@Ann please write a lot', 'b1')
+  await idle()
+  assert.deepEqual(notices(), ['Crew paused (budget). Say continue.'])
+  assert.equal(published.length, 1)
+  assert.equal(published[0]!.crewId, s.crew.id)
+  // still capped: the next Bot message pauses at once, nobody speaks
+  cast.say(a.id, { text: 'should not run' })
+  await botMsg(s, outsider, s.crew.id, '@Ann again', 'b2')
+  await idle()
+  assert.equal(said().length, 0)
+  assert.equal(notices().length, 2)
+  // the owner's own message keeps its per-message brake only
+  await owner('@Ann carry on', 'b3')
+  await idle()
+  assert.deepEqual(said(), ['Ann: should not run'])
+  assert.equal(notices().length, 2)
+}))
+
+test('budget: the global Bot-to-Bot cap spans crews', run(async (s) => {
+  const { cast, ctx, a, idle } = s
+  const outsider = ctx.agents.create({ name: 'Zed', instructions: 'Zed things' })
+  const other = createCrew(ctx, { name: 'Other', memberIds: [s.b.id] })
+  ctx.settings.put({ crew: { botHourlyUsd: 100, botGlobalHourlyUsd: 0.01 } })
+  cast.route = () => []
+  cast.say(a.id, { text: 'long answer', usage: BIG })
+  await botMsg(s, outsider, s.crew.id, '@Ann write', 'g1')
+  await idle()
+  cast.say(s.b.id, { text: 'nope' })
+  await botMsg(s, outsider, other.id, '@Ben hello', 'g2')
+  await floorIdle(ctx, other.id)
+  assert.equal(ctx.tx.page(other.id).some((e) => e.body.kind === 'assistant_text'), false)
+  assert.ok(ctx.tx.page(other.id).some((e) => e.body.kind === 'notice' && /budget/.test(e.body.text)))
+}))

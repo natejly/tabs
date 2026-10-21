@@ -9,6 +9,16 @@ import { pickSpeakers, type Candidate } from './router.js'
 /** The brakes. Enforced here, never by the model. Tests shrink them. */
 export const LIMITS = { botMsgs: 8, perBot: 3, ms: 300_000, parallel: 2, routerUsd: 0.0005 }
 export const PAUSED_NOTICE = 'Crew paused. Say continue to keep going.'
+export const BUDGET_NOTICE = 'Crew paused (budget). Say continue.'
+
+/** What Bot-started floors spent, per crew, over the last hour. In memory: a restart resets it (ponytail: persist in kv if restarts matter). */
+const spend = new WeakMap<Ctx, { at: number; crewId: string; usd: number }[]>()
+const HOUR = 3_600_000
+export function botSpent(ctx: Ctx, crewId?: string, now = Date.now()): number {
+  const l = (spend.get(ctx) ?? []).filter((s) => now - s.at < HOUR)
+  spend.set(ctx, l)
+  return l.filter((s) => !crewId || s.crewId === crewId).reduce((n, s) => n + s.usd, 0)
+}
 
 /** What the floor knows about one message in the thread. */
 export interface FloorMsg { id: string; by: 'owner' | string; text: string; chips?: MentionChip[]; /** A Bot wrote into the crew (message_bot): if it asked for a reply, the thread's answer goes back when the floor ends. */ from?: BotFrom; /** Untrusted sources the sending Bot's turn had read: every turn in this floor starts tainted. */ taint?: string[] }
@@ -42,6 +52,8 @@ export class Floor {
   private perBot = new Map<string, number>()
   private passes = 0
   private cost = 0
+  /** A Bot wrote into an idle crew: the owner's per-message brake does not apply, the hourly Bot caps do. */
+  private botStarted: boolean
   private brake?: string
   private thinking = new Set<string>()
   private said: { id: string; name: string; text: string }[] = []
@@ -55,6 +67,7 @@ export class Floor {
   private cause = new Map<string, 'user' | 'agent'>()
 
   constructor(private ctx: Ctx, readonly crew: Crew, first: FloorMsg) {
+    this.botStarted = first.by !== 'owner'
     this.done = this.run(first).finally(() => {
       this.thinking.clear()
       this.publish()
@@ -97,8 +110,14 @@ export class Floor {
   private tripped(): string | undefined {
     if (this.brake) return this.brake
     const cap = this.ctx.settings.get().crew.costCapUsd
-    if (this.cost >= cap) return this.trip('cost')
+    if (!this.botStarted && this.cost >= cap) return this.trip('cost')
+    const { botHourlyUsd, botGlobalHourlyUsd } = this.ctx.settings.get().crew
+    if (this.botStarted && (botSpent(this.ctx, this.crew.id) >= botHourlyUsd || botSpent(this.ctx) >= botGlobalHourlyUsd)) return this.trip('budget')
     return undefined
+  }
+  private charge(usd: number): void {
+    this.cost += usd
+    if (this.botStarted) spend.set(this.ctx, [...(spend.get(this.ctx) ?? []), { at: Date.now(), crewId: this.crew.id, usd }])
   }
   private trip(why: string): string {
     this.brake ??= why
@@ -126,9 +145,20 @@ export class Floor {
     } finally {
       clearTimeout(timer)
       // A brake (not the owner's Stop) leaves a quiet note; the thread keeps its place for "continue".
-      if (this.brake) ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'notice', text: PAUSED_NOTICE })
+      if (this.brake) ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'notice', text: this.brake === 'budget' ? BUDGET_NOTICE : PAUSED_NOTICE })
+      if (this.brake === 'budget') this.toInbox()
       for (const f of this.froms) completeExchange(ctx, f, { id: crew.id, name: crew.name }, this.said.map((p) => `${p.name}: ${p.text}`).join('\n\n'), this.said, [...this.taint])
     }
+  }
+
+  /** Tell the owner through the Agent inbox, when that plugin hook is installed. */
+  private toInbox(): void {
+    const inbox = (this.ctx as { inbox?: { publish?(p: Record<string, unknown>): unknown } }).inbox
+    inbox?.publish?.({
+      id: `crew-budget:${this.crew.id}`, pluginId: 'crew', agentId: this.crew.memberIds[0] ?? this.crew.id, crewId: this.crew.id, kind: 'info',
+      title: `${this.crew.name} paused (budget)`, summary: 'Bots talking to this crew reached the hourly spending cap. Say continue in the crew thread to resume.',
+      actionable: false, href: `chat/${this.crew.id}`,
+    })
   }
 
   /** Decide who may speak after message `m`: forced tags first, else the router. A pick the caps refuse trips the brake. */
@@ -142,7 +172,7 @@ export class Floor {
     let want = this.owed
     if (!want.length) {
       const candidates: Candidate[] = mem.filter((x) => x.id !== m.by && !this.running.has(x.id))
-      this.cost += LIMITS.routerUsd
+      this.charge(LIMITS.routerUsd)
       if (this.tripped()) return
       want = await pickSpeakers(this.ctx, this.crew, { candidates, history: this.history() })
       if (this.ac.signal.aborted) return
@@ -226,7 +256,7 @@ export class Floor {
     // Authority: only a Bot answering the owner's own message acts as the owner's turn. A crewmate's tag or a Bot's message is a colleague's request.
     await ctx.loop.runTurn(t, { text, ...(this.taint.size ? { inheritSources: [...this.taint] } : {}) }, this.ac.signal, cause, {
       hold: (x) => parts.push(x),
-      onUsage: (usd) => { this.cost += usd; this.tripped() },
+      onUsage: (usd) => { this.charge(usd); this.tripped() },
       extraTools: [passTool(flag)],
       thread: crew.id,
       ...(this.hop ? { chain: this.hop } : {}),
