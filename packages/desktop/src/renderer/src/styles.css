@@ -787,3 +787,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rower-grid { display: grid; grid-template-columns: repeat(4, 260px); gap: var(--s-4); padding: var(--s-4); }
 .rower-row { display: flex; gap: var(--s-4); align-items: center; }
 .lib-view { padding: 0; }
+
+/* slash-command popup */
+.slash-pop { list-style: none; margin: 0 0 var(--s-2); padding: var(--s-1); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); max-height: 260px; overflow-y: auto; }
+.slash-pop li { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); font-size: var(--fs-1); cursor: pointer; }
+.slash-pop li.sel { background: var(--surface-hover); }
+.slash-hint { padding: 0 var(--s-3) var(--s-2); }

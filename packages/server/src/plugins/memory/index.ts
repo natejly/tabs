@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import { legacy, mem, migrateMemory, oneLine, parseBlock } from './optmem.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
@@ -116,6 +117,13 @@ const memory: PluginManifest = {
   },
   routes: (app, ctx) => {
     app.get('/api/memories', (c) => c.json(mem(ctx).list(c.req.query('agentId') || undefined)))
+    // Owner-written note: same one-line/280-byte validation as memory_note, no model turn.
+    app.post('/api/memories', async (c) => {
+      const { agentId, text } = z.object({ agentId: z.string(), text: z.string() }).parse(await c.req.json())
+      if (!ctx.agents.get(agentId)) throw new HttpError(404, 'No such Bot')
+      try { mem(ctx).append(agentId, text, 'owner') } catch (e) { throw new HttpError(400, (e as Error).message) }
+      return c.json({ ok: true }, 201)
+    })
     app.delete('/api/memories/:id', (c) => {
       if (!mem(ctx).remove(c.req.param('id'))) throw new HttpError(404, 'No such memory')
       return c.json({ ok: true })
