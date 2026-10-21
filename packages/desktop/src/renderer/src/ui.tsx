@@ -1,5 +1,6 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { Pebble } from './components/Pebble'
+import { badgeOf, RoleBadge } from './components/RoleBadge'
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
@@ -20,14 +21,17 @@ export const BoathouseMark = ({ size = 30, status = 'idle' }: { size?: number; s
   </span>
 )
 
-/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. */
-export function Avatar({ agent, size = 'sm' }: {
-  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean }
+/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. Bots with a role badge (auto or chosen) get it in the corner at 24px and up. */
+export function Avatar({ agent, size = 'sm', badge = true }: {
+  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string } & Parameters<typeof badgeOf>[0]
   size?: keyof typeof AVATAR_PX | number
+  badge?: boolean
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  if (agent.isMain) return <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} /></span>
-  return <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
+  const face = agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
+  const id = badge && px >= 24 && !agent.isMain ? badgeOf(agent) : null
+  if (!id) return face
+  return <span className="av-wrap">{face}<span className="av-badge"><RoleBadge id={id} size={Math.min(22, Math.max(14, Math.round(px * .42)))} /></span></span>
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
