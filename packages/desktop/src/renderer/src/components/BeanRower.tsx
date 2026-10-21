@@ -1,6 +1,6 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { useId, type CSSProperties, type ReactNode } from 'react'
-import { CALLS, COLORS, deriveBlade, type Blade } from '../lib/bean'
+import { bladeFor, CALLS, COLORS, type Blade } from '../lib/bean'
 import { PebbleShape } from './Pebble'
 
 const HAND = '#FBE6D3'
@@ -54,7 +54,7 @@ const WAVES = [69, 75, 81, 87, 93, 99, 105]
 
 /** Pebble rower scene (in-chat presence): the full 120x100 stage with effects, or a bare boat when `fx` is false. Frozen unless `live`. */
 export function BeanRower({ agent, status, size, fx = true, live }: {
-  agent: { id?: string; name?: string }
+  agent: { id?: string; name?: string; color?: string }
   status: AgentStatus
   size: number
   /** scene: draw sky, water and overlay effects (false = bare boat + rower, transparent) */
@@ -64,7 +64,7 @@ export function BeanRower({ agent, status, size, fx = true, live }: {
 }) {
   const uid = useId()
   const k = `k${uid}`, h = `h${uid}`
-  const b = deriveBlade(agent.id ?? agent.name ?? 'bot')
+  const b = bladeFor(agent)
   const still = !live
   const bean = (
     <g className="body">

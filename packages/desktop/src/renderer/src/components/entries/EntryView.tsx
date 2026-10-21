@@ -2,6 +2,7 @@ import type { Entry, TurnStats } from '@grokbot/protocol'
 import { useState } from 'react'
 import { useApp } from '../../context'
 import { formatRelative, formatTokens, formatUsd } from '../../lib/format'
+import { displayName, fmtSize } from '../../lib/uploads'
 import { errorView, formatMs } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
@@ -12,6 +13,7 @@ import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
+import { WidgetCard } from './WidgetCard'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
@@ -99,6 +101,17 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
                 ))}
               </div>
             )}
+            {b.attachments && b.attachments.length > 0 && (
+              <div className="doc-chips">
+                {b.attachments.map((a) => (
+                  <button key={a.id} type="button" className="doc-chip" title={a.name} onClick={() => openBeside({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}>
+                    <Icon name={a.kind === 'xlsx' || a.kind === 'csv' ? 'sheet' : 'file'} size={14} />
+                    <span className="truncate">{displayName(a.name)}</span>
+                    <span className="hint tnum">{a.pages ? `${a.pages} p` : fmtSize(a.size)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {b.text && <div className="pre-wrap">{b.text}</div>}
           </div>
         </div>
@@ -125,6 +138,18 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
         <div className="quiet-card">
           <span className="quiet-label">Routine {b.event}</span>
           <strong className="truncate">{b.name}</strong>
+        </div>
+      )
+    case 'routine_report':
+      return (
+        <div className={`report-card${b.held ? ' held' : ''}`}>
+          {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
+          <div className="report-head">
+            <span className="quiet-label"><Icon name="routines" size={13} /> Routine</span>
+            <strong className="truncate">{b.name}</strong>
+            {b.done && <span className="badge ok">Watch finished</span>}
+          </div>
+          <div className="pre-wrap">{b.text}</div>
         </div>
       )
     case 'task_event':
@@ -164,5 +189,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       return <DigestCard digest={b} />
     case 'outbox':
       return <OutboxCard o={b} />
+    case 'widget':
+      return <WidgetCard entry={{ ...entry, body: b }} />
   }
 }

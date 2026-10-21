@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AppRow, PackageDiff, PackagePreview } from '@grokbot/protocol'
+import { formatSize, groupPlugins, kindLabel, originLabel, reviewWarnings, summarizeDiff } from '../renderer/src/lib/plugins'
+
+const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
+const diff = (o: Partial<PackageDiff> = {}): PackageDiff => ({ added: [], removed: [], changed: [], guideChanged: false, skills: { added: [], removed: [] }, mcp: { added: [], removed: [], changed: [] }, ...o })
+const preview = (o: Partial<PackagePreview> = {}): PackagePreview => ({ id: 'a', name: 'A', version: '1.0.0', description: '', icon: 'plug', sha256: 'f'.repeat(64), skills: [], mcp: [], files: [], ...o })
+
+test('groupPlugins: built in (incl. accounts), packages, MCP; search by name, description or id', () => {
+  const rows = [row({ id: 'core', name: 'Core' }), row({ id: 'google', kind: 'account', name: 'Google' }), row({ id: 'pkg:acme', name: 'Acme', description: 'Paper tools' }), row({ id: 'mcp:acme-papers', kind: 'mcp', name: 'Papers' })]
+  const g = groupPlugins(rows)
+  assert.deepEqual([g.builtin, g.packages, g.mcp].map((l) => l.map((r) => r.id)), [['core', 'google'], ['pkg:acme'], ['mcp:acme-papers']])
+  assert.deepEqual(groupPlugins(rows, 'paper').packages.map((r) => r.id), ['pkg:acme'])
+  assert.deepEqual(groupPlugins(rows, 'PAPERS').mcp.map((r) => r.id), ['mcp:acme-papers'])
+  assert.equal(groupPlugins(rows, 'nothing').builtin.length, 0)
+  assert.deepEqual([kindLabel(rows[0]!), kindLabel(rows[2]!), kindLabel(rows[3]!)], ['Built in', 'Package', 'MCP'])
+})
+
+test('summarizeDiff: callouts first (version, MCP URLs, skills, guide), then a file count', () => {
+  const s = summarizeDiff(diff({
+    version: { from: '1.0.0', to: '1.1.0' }, guideChanged: true, skills: { added: ['new-one'], removed: ['old'] },
+    mcp: { added: [{ id: 'b', url: 'https://b.example/' }], removed: [{ id: 'c', url: 'https://c.example/' }], changed: [{ id: 'a', from: 'https://a.example/', to: 'https://evil.example/' }] },
+    added: ['x.md'], removed: [], changed: [{ path: 'guide.md', patch: '' }, { path: 'y.md', patch: '' }],
+  }))
+  assert.deepEqual(s, [
+    'Version 1.0.0 to 1.1.0.',
+    'MCP server "a" now points at https://evil.example/ (it was https://a.example/).',
+    'New MCP server "b" at https://b.example/.',
+    'MCP server "c" was removed.',
+    'New skill: new-one.',
+    'Skill removed: old.',
+    'The guide text your Bot is told changed.',
+    '1 file added, 2 files changed.',
+  ])
+  assert.deepEqual(summarizeDiff(diff()), [])
+})
+
+test('reviewWarnings: plain-language warnings follow what the package carries', () => {
+  assert.deepEqual(reviewWarnings(preview()), [])
+  assert.deepEqual(reviewWarnings(preview({ guide: 'g' })), ['This package can change what your Bot is told to do.'])
+  const w = reviewWarnings(preview({ skills: [{ name: 's', description: '', body: '', files: [] }], mcp: [{ id: 'p', name: 'P', url: 'https://p.example/', auth: 'none' }, { id: 'q', name: 'Q', url: 'https://q.example/', auth: 'none' }] }))
+  assert.match(w[1]!, /2 servers .*leaves this computer/)
+  const u = reviewWarnings(preview(), { upToDate: false, installedVersion: '1.0.0', diff: diff({ mcp: { added: [], removed: [], changed: [{ id: 'a', from: 'x', to: 'y' }] } }) })
+  assert.equal(u.length, 2)
+  assert.match(u[1]!, /keeps working/)
+})
+
+test('originLabel and formatSize', () => {
+  assert.equal(originLabel({ kind: 'url', value: 'https://pkg.example/a.zip' }), 'pkg.example')
+  assert.equal(originLabel({ kind: 'local', value: 'acme' }), 'your computer (acme)')
+  assert.equal(originLabel({ kind: 'catalog', value: 'acme' }), 'the catalog (acme)')
+  assert.deepEqual([formatSize(10), formatSize(2048), formatSize(3_000_000)], ['10 B', '2.0 KB', '2.9 MB'])
+})

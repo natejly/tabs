@@ -1,5 +1,6 @@
+import crypto from 'node:crypto'
 import { SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@grokbot/protocol'
-import type { ApprovalResolution, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@grokbot/protocol'
+import type { ApprovalResolution, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { errMsg, HttpError, uid } from './util.js'
@@ -102,11 +103,16 @@ interface ApprovalRec {
   status: ApprovalStatus
   rule: string
 }
+/** Touch ID approvals expire after 2 minutes. */
+export const TOUCHID_TTL_MS = 120_000
 interface Waiter {
   agentId: string
   surface: Surface
   /** Policy/taint forced this card: 'Always allow' must not flip the whole surface. */
   forced?: boolean
+  strength?: ApprovalStrength
+  nonce?: string
+  verify?: (nonce: string, proof: string) => boolean
   settle(r: 'approved' | 'denied' | 'expired', why?: string): void
 }
 
@@ -138,6 +144,17 @@ export class Approvals {
     source?: Initiator
     /** P5: untrusted content was read this turn and this tool sends something out: always ask the owner (a blocked mode stays blocked). */
     force?: boolean
+    /** Skip the surface mode entirely (always-allow, auto-review, blocked cannot bypass): always ask the owner. 'Always' never flips a mode. */
+    strict?: boolean
+    /** Replaces the surface's card title. */
+    title?: string
+    /** 'touchid': a plain click is not enough; resolve needs `verify(nonce, proof)` to pass. Unattended runs are denied at once; expires after 2 minutes. */
+    strength?: ApprovalStrength
+    verify?: (nonce: string, proof: string) => boolean
+    /** Extra fields for the approval card (set by the plugin that asked). */
+    card?: Record<string, unknown>
+    /** Called with the approval id once the request is pending. */
+    onAsk?: (approvalId: string) => void
   }): Promise<GateResult> {
     const { ctx } = this
     const { t } = p
@@ -145,13 +162,15 @@ export class Approvals {
     let mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, p.surface)
     if (mode === 'auto-review' && !ctx.settings.get().autoReview.isEnabled) mode = 'needs-approval'
     if (p.force && mode !== 'blocked') mode = 'needs-approval'
-    let d = decide(p.surface, mode)
+    let d = decide(p.surface, p.strict ? 'needs-approval' : mode)
     if (d.outcome === 'review') {
       d = decide(p.surface, mode, await autoReview(ctx, { surface: p.surface, toolName: p.toolName, input: p.input, ownerMessages: ownerTexts(ctx, t.tAgentId), botInstructions: t.agent.instructions, agentId: t.agent.id }))
     }
-    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: SURFACE_TITLES[p.surface], summary: p.summary, detail: p.detail }
+    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: p.summary, detail: p.detail, ...(p.card as object) }
+    const touchid = p.strength === 'touchid'
+    const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
     const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean }, approvalId = uid()) => {
-      const e = ctx.tx.add(t.tAgentId, t.tSessionId, { ...base, approvalId, status, ...extra }, t.author)
+      const e = ctx.tx.add(t.tAgentId, t.tSessionId, { ...base, approvalId, status, ...(touchid ? { strength: 'touchid' as const, ...(status === 'pending' ? { nonce } : {}) } : {}), ...extra }, t.author)
       this.coll.put({ id: approvalId, agentId: t.tAgentId, entryId: e.entryId, toolEntryId: p.toolEntryId, surface: p.surface, status, rule: ruleFor(p.toolName, p.input) })
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
         approvalId, toolName: p.toolName, surface: p.surface, input: p.input, status, ...extra,
@@ -170,12 +189,18 @@ export class Approvals {
 
     // ask: pending approval. Owner turns wait indefinitely (interrupt cancels); unattended turns expire (H4).
     const unattended = !!p.source && p.source !== 'user'
-    const expiresAt = unattended ? Date.now() + this.ttlMs : undefined
-    const approvalId = addEntry('pending', unattended ? { expiresAt, unattended: true } : {})
+    if (touchid && unattended) {
+      addEntry('denied', { decidedBy: 'mode', reason: 'needs Touch ID' })
+      return { ok: false, reason: 'This needs Touch ID, so it cannot run unattended.' }
+    }
+    const ttl = touchid ? TOUCHID_TTL_MS : this.ttlMs
+    const expiresAt = unattended || touchid ? Date.now() + ttl : undefined
+    const approvalId = addEntry('pending', { ...(expiresAt ? { expiresAt } : {}), ...(unattended ? { unattended: true } : {}) })
+    p.onAsk?.(approvalId)
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     ctx.agents.setStatus(t.tAgentId, 'waiting')
     const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired'; why?: string }>((resolve) => {
-      const timer = unattended ? setTimeout(() => this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'), this.ttlMs) : undefined
+      const timer = expiresAt ? setTimeout(() => this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'), ttl) : undefined
       const settle = (r: 'approved' | 'denied' | 'expired', why?: string) => {
         clearTimeout(timer)
         p.signal.removeEventListener('abort', onAbort)
@@ -183,7 +208,7 @@ export class Approvals {
         resolve({ r, why })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
-      this.waiters.set(approvalId, { agentId: t.tAgentId, surface: p.surface, forced: p.force, settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, surface: p.surface, forced: p.force || p.strict, strength: p.strength, nonce, verify: p.verify, settle })
       if (p.signal.aborted) onAbort()
       else p.signal.addEventListener('abort', onAbort, { once: true })
     })
@@ -197,9 +222,13 @@ export class Approvals {
   }
 
   /** Owner clicked Approve / Deny / Always allow. False if nothing is pending under that id. */
-  resolve(approvalId: string, resolution: ApprovalResolution): boolean {
+  resolve(approvalId: string, resolution: ApprovalResolution, proof?: string): boolean {
     const w = this.waiters.get(approvalId)
     if (!w) return false
+    if (w.strength === 'touchid') {
+      if (resolution === 'always') throw new HttpError(400, 'A Touch ID approval cannot be turned into a standing allow')
+      if (resolution !== 'deny' && !(w.nonce && proof && w.verify?.(w.nonce, proof))) throw new HttpError(403, 'Touch ID is needed to approve this')
+    }
     if (resolution === 'always' && !w.forced) this.ctx.agents.setMode(w.agentId, w.surface, 'always-allow')
     this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user')
     return true

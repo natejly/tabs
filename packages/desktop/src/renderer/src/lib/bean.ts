@@ -21,3 +21,9 @@ export function deriveBlade(id: string): Blade {
   for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0
   return { base: NAMES[(h >>> 4) % NAMES.length] }
 }
+
+/** The agent's chosen palette color if it has one (the default gray is not in the palette), else the id-derived one. */
+export function bladeFor(agent: { id?: string; name?: string; color?: string }): Blade {
+  const hit = NAMES.find((n) => COLORS[n].toLowerCase() === agent.color?.toLowerCase())
+  return hit ? { base: hit } : deriveBlade(agent.id ?? agent.name ?? 'bot')
+}

@@ -10,6 +10,7 @@ export interface CommandEnv {
   /** Selectable models (full '<provider>:<id>'), from the server's provider list. */
   models(): Promise<{ id: string; label: string }[]>
   showHelp(): void
+  openGuide(): void
   notify(msg: string): void
 }
 export interface Command {
@@ -56,6 +57,7 @@ export const COMMANDS: Command[] = [
       await e.setModel(m.id); e.notify(`Model: ${m.label}`)
     },
   },
+  { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
 ]
 

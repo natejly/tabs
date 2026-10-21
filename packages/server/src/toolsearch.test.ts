@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Block, TurnRequest } from './claude.js'
+import type { Ctx } from './ctx.js'
+import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
+import { loadedTools, rank } from './toolsearch.js'
+
+type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
+async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; id: string }) => Promise<void>): Promise<void> {
+  const claude = new FakeClaude(script)
+  const { ctx, cleanup } = makeCtx(claude)
+  try { await fn({ ctx, claude, id: ctx.agents.ensureMain().id }) } finally { cleanup() }
+}
+const run = async (ctx: Ctx, id: string, mid: string, msg: string) => {
+  await ctx.loop.sendPrompt({ agentId: id, messageId: mid, text: msg })
+  await ctx.loop.idle(id)
+}
+const names = (req: TurnRequest) => req.tools.map((t) => (t as { name: string }).name)
+
+test('rank: BM25 prefers name hits, drops non-matches', () => {
+  const docs = [
+    { name: 'host_shell', description: "Run a shell command on the owner's Mac" },
+    { name: 'calendar_list', description: 'List upcoming calendar events' },
+    { name: 'mail_send', description: 'Send an email' },
+  ]
+  assert.deepEqual(rank(docs, 'calendar events').map((d) => d.name), ['calendar_list'])
+  assert.deepEqual(rank(docs, 'shell')[0]!.name, 'host_shell')
+  assert.deepEqual(rank(docs, 'zebra'), [])
+  assert.equal(rank(docs, 'e', 1).length, 0) // too short to prefix-match
+})
+
+test('local search: hot tools + tool_search, matches load for the next call and stay loaded', async () => {
+  await withCtx([[toolUse('s1', 'tool_search', { query: 'shell on the owner Mac' })], [text('done')], [text('again')]], async ({ ctx, claude, id }) => {
+    ctx.settings.put({ model: 'openai:gpt-5' })
+    await run(ctx, id, 'm1', 'run ls on my mac')
+    const first = names(claude.calls[0]!)
+    assert.ok(first.includes('tool_search') && first.includes('box_shell'))
+    assert.ok(!first.includes('host_shell'))
+    assert.ok(claude.calls[0]!.tools.every((t) => !('defer_loading' in t) && !String((t as { type?: string }).type ?? '').startsWith('tool_search_tool')))
+    const second = names(claude.calls[1]!)
+    assert.deepEqual(second.slice(0, first.length), first) // cache-friendly: same prefix
+    assert.ok(second.indexOf('host_shell') >= first.length) // loaded tools come after the hot ones
+    assert.ok(loadedTools(ctx, ctx.agents.get(id)!.currentSessionId).includes('host_shell'))
+    await run(ctx, id, 'm2', 'and again')
+    assert.deepEqual(names(claude.calls[2]!), second) // sticky across turns
+  })
+})
+
+test('local search: modes. off sends everything, local forces search, native does nothing for openai', async () => {
+  await withCtx([[text('a')], [text('b')], [text('c')]], async ({ ctx, claude, id }) => {
+    ctx.settings.put({ model: 'fireworks:accounts/x/models/y', loop: { toolSearch: 'off' } })
+    await run(ctx, id, 'm1', 'x')
+    assert.ok(names(claude.calls[0]!).includes('host_shell') && !names(claude.calls[0]!).includes('tool_search'))
+    ctx.settings.put({ loop: { toolSearch: 'native' } })
+    await run(ctx, id, 'm2', 'x')
+    assert.ok(names(claude.calls[1]!).includes('host_shell'))
+    ctx.agents.update(id, { plugins: ['core'] }) // few tools: auto would not search
+    ctx.settings.put({ loop: { toolSearch: 'local' } })
+    await run(ctx, id, 'm3', 'x')
+    const n = names(claude.calls[2]!)
+    assert.ok(n.includes('tool_search'))
+  })
+})
+
+test('local search: a per-Bot override wins; unloaded tools are refused with a hint; blocked tools are never found', async () => {
+  await withCtx([[toolUse('u1', 'host_list_directory', { path: '/' })], [toolUse('s1', 'tool_search', { query: 'shell command' })], [text('ok')]], async ({ ctx, claude, id }) => {
+    ctx.settings.put({ model: 'openai:gpt-5', loop: { toolSearch: 'off' }, toolPolicy: { host_shell: 'block' } })
+    ctx.agents.update(id, { context: { toolSearch: 'auto' } })
+    await run(ctx, id, 'm1', 'x')
+    assert.ok(names(claude.calls[0]!).includes('tool_search'))
+    const out = (tid: string) => { const b = ctx.tx.toolCall(tid)?.body; return b?.kind === 'tool_call' ? b : undefined }
+    assert.match(out('u1')!.output ?? '', /not loaded yet.*tool_search/)
+    assert.ok(!names(claude.calls[2]!).includes('host_shell')) // blocked: filtered before it can be found
+  })
+})
+
+test('anthropic keeps native tool search', async () => {
+  await withCtx([[text('a')]], async ({ ctx, claude, id }) => {
+    await run(ctx, id, 'm1', 'x')
+    const n = claude.calls[0]!.tools as { type?: string; name: string }[]
+    assert.equal(n[0]!.type, 'tool_search_tool_bm25_20251119')
+    assert.ok(!n.some((t) => t.name === 'tool_search'))
+  })
+})
+
+test('local search: a loaded tool still goes through approvals', async () => {
+  await withCtx([[toolUse('s1', 'tool_search', { query: 'shell command' })], [toolUse('h1', 'host_shell', { command: 'ls' })]], async ({ ctx, id }) => {
+    ctx.settings.put({ model: 'openai:gpt-5' })
+    await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'x' })
+    const end = Date.now() + 3000
+    while (ctx.tx.toolCall('h1')?.body.kind !== 'tool_call' && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+    const b = ctx.tx.toolCall('h1')!.body
+    assert.equal(b.kind === 'tool_call' && b.status, 'pending_approval')
+    ctx.loop.interrupt(id); await ctx.loop.idle(id)
+  })
+})
+
+test('local search: a routine run keeps its extra tools after tool_search refreshes the snapshot', async () => {
+  await withCtx([[toolUse('s1', 'tool_search', { query: 'shell on the owner Mac' })], [text('done')]], async ({ ctx, claude, id }) => {
+    ctx.settings.put({ model: 'openai:gpt-5' })
+    const extra = { name: 'routine_only', description: 'x', properties: {}, required: [], summary: () => 's', run: async () => 'ok' }
+    await ctx.loop.runIsolated({ agent: ctx.agents.get(id)!, text: 'go', wrapAs: 'r', why: 'w', routine: { id: 'r1', runId: 'u1' }, tools: [extra] })
+    assert.ok(names(claude.calls[0]!).includes('routine_only'))
+    assert.ok(names(claude.calls[1]!).includes('routine_only'))
+  })
+})

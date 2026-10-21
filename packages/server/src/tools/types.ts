@@ -30,6 +30,8 @@ export interface ToolCtx {
   t: Target
   signal: AbortSignal
   toolUseId: string
+  /** The transcript entry of this call. */
+  toolEntryId: string
   authorizedBy: AuthorizedBy
   /** Push live output (replaces the entry's outputTail). */
   tail(s: string): void
@@ -38,6 +40,29 @@ export interface ToolCtx {
   /** Subagent children may not spawn more subagents. */
   isChild: boolean
   turn: TurnState
+  /** Set when {{vault:...}} placeholders were filled in: may this host receive them (every redirect hop must pass)? */
+  vaultAllows?: (host: string) => boolean
+  /** Post an interactive card for the owner (the plugin's declared widget type). Returns its entryId, or '' when skipped (quiet turn, over a limit, bad data). The tool's text result is unchanged. */
+  widget(type: string, data: unknown, fallback: string): string
+  /**
+   * Run another enabled tool of this turn through the full pipeline (policy, approval gate, taint, vault, audit, a tool_call card).
+   * Resolves with the tool's full text (not spilled) and whether it failed. Absent for owner-clicked runs.
+   */
+  callTool?(name: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }>
+  /** Set only inside an isolated triggered-routine run; the tool takes the routine id from here, never from model input. */
+  routine?: { id: string; runId: string }
+}
+
+/** What a vault-like plugin installs on `ctx.vault`; the loop calls it around tools that opted in with `ToolDef.vault`. */
+export interface VaultHooks {
+  /** Throws a normal tool error when a placeholder is not allowed. `used` are the secret names filled in. */
+  resolve(call: {
+    t: Target; def: ToolDef; turn: TurnState; input: Record<string, unknown>
+    toolUseId: string; toolEntryId: string; signal: AbortSignal; source: Initiator; isChild: boolean
+  }): Promise<{ input: Record<string, unknown>; used: string[]; allows: (host: string) => boolean }>
+  scrub(text: string, used: string[]): string
+  /** Scrub every saved secret value from text that is not tied to one call (index lines, summaries). */
+  scrubAll?(text: string): string
 }
 
 export interface ToolDef {
@@ -47,6 +72,8 @@ export interface ToolDef {
   required: string[]
   /** Gated through approvals when set. */
   surface?: Surface
+  /** Offered only while this returns true (default: always). */
+  when?(ctx: Ctx, agent: Agent): boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */
@@ -55,6 +82,12 @@ export interface ToolDef {
   outboundWhenTainted?: boolean
   /** Raw JSON schema passed to the model as is (MCP tools); `properties`/`required` are then ignored. Never strict. */
   inputSchema?: Record<string, unknown>
+  /** Opt in to `{{vault:name}}` substitution in this tool's input. `site` returns the host the call talks to (omit when it has none). */
+  vault?: { site?(input: Record<string, unknown>): string }
+  /** The tool calls other tools through `ToolCtx.callTool`: siblings in the same round are treated as if it read untrusted data. */
+  callsTools?: boolean
+  /** Builds the description per Bot/session at snapshot time (replaces `description`); must be deterministic for a given tool set. */
+  describe?(ctx: Ctx, agent: Agent, o: { session?: string }): string
   /** One line for the approval card. */
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */
