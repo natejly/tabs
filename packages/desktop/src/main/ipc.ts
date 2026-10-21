@@ -1,10 +1,13 @@
-import { dialog, ipcMain, nativeTheme, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { dialog, ipcMain, nativeTheme, safeStorage, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
+import { confirmTouchId, createTouchId, macTouchId } from './touchid'
+import { dataFile } from './paths'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { openExternalSafe } from './window'
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
@@ -31,6 +34,25 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (t !== 'dark' && t !== 'light' && t !== 'system') throw new Error('Invalid theme')
     nativeTheme.themeSource = t
   })
+  // Touch ID (macOS) or a confirm dialog elsewhere; the device key is sealed with safeStorage and enrolled with the local server once.
+  const keyFile = () => dataFile('touchid.key')
+  const touchid = createTouchId({
+    provider: process.platform === 'darwin'
+      ? macTouchId(systemPreferences)
+      : confirmTouchId(async (reason) => (await dialog.showMessageBox(getWindow()!, { type: 'question', message: reason, buttons: ['Allow', 'Cancel'], defaultId: 1, cancelId: 1 })).response === 0),
+    local: () => !remoteServer() && safeStorage.isEncryptionAvailable(),
+    key: {
+      get: () => (existsSync(keyFile()) ? safeStorage.decryptString(readFileSync(keyFile())) : undefined),
+      set: (k) => { writeFileSync(keyFile(), safeStorage.encryptString(k), { mode: 0o600 }); chmodSync(keyFile(), 0o600) },
+    },
+    post: async (path, body) => {
+      const r = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) })
+      return { ok: r.ok, status: r.status, json: await r.json().catch(() => null) }
+    },
+  })
+  handle('desktop:touchidAvailable', () => touchid.available())
+  handle('desktop:touchidApprove', (id, nonce, reason) => touchid.approve(String(id), String(nonce), String(reason).slice(0, 200)))
+  handle('desktop:touchidReveal', (id, reason) => touchid.reveal(String(id), String(reason).slice(0, 200)))
   handle('desktop:getAdvancedMode', () => getAdvancedMode())
   handle('desktop:setAdvancedMode', (v) => {
     if (typeof v !== 'boolean') throw new Error('Invalid value')

@@ -616,6 +616,8 @@ export class Loop {
       t.author,
     )
     let closed = false
+    let used: string[] = []
+    const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
     let authorizedBy: AuthorizedBy | undefined
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
@@ -646,16 +648,20 @@ export class Loop {
         authorizedBy = g.authorizedBy
       }
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
+      // Secrets: the original (placeholder) input is what the transcript, audit and approvals saw; only `def.run` gets the real one.
+      const sealed = def.vault && ctx.vault ? await ctx.vault.resolve({ t, def, turn, input, toolUseId: u.id, toolEntryId: entry.entryId, signal, source, isChild: !!o.child }) : undefined
+      used = sealed?.used ?? []
+      if (signal.aborted) return finish('cancelled', 'Cancelled', true)
       status('working')
       let lastTail = 0
-      const out = await def.run(input, {
-        ctx, t, signal, authorizedBy, toolUseId: u.id, isChild: !!o.child, source, turn,
+      const out = scrub(await def.run(sealed?.input ?? input, {
+        ctx, t, signal, authorizedBy, toolUseId: u.id, toolEntryId: entry.entryId, isChild: !!o.child, source, turn, vaultAllows: sealed?.allows,
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return
           lastTail = Date.now()
-          ctx.tx.update(entry.entryId, { outputTail: s })
+          ctx.tx.update(entry.entryId, { outputTail: scrub(s) })
         },
-      })
+      }))
       this.taint(snap, turn, u.name)
       // L3: long results are stored server-side; the model gets head + tail and reads the rest with output_read.
       const spill = ctx.settings.contextFor(t.agent).spillChars
@@ -665,7 +671,7 @@ export class Loop {
       }
       return finish('done', cap(out), false)
     } catch (e) {
-      return signal.aborted ? finish('cancelled', 'Cancelled', true) : finish('error', errMsg(e), true)
+      return signal.aborted ? finish('cancelled', 'Cancelled', true) : finish('error', scrub(errMsg(e)), true)
     }
   }
 

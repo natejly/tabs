@@ -12,6 +12,7 @@ import { Outputs } from './outputs.js'
 import { BUILTIN } from './plugins/builtin.js'
 import { checkDeclarations, Plugins } from './plugins/registry.js'
 import type { PluginManifest } from './plugins/types.js'
+import type { VaultHooks } from './tools/types.js'
 import { Skills } from './skills.js'
 import { Suggestions } from './suggestions.js'
 import { Scheduler } from './scheduler.js'
@@ -43,6 +44,8 @@ export interface Ctx {
   skills: Skills
   outputs: Outputs
   suggestions: Suggestions
+  /** Installed by the vault plugin at boot. */
+  vault?: VaultHooks
   /** A collection a plugin declared in `collections`; throws on any other name. */
   store<T extends object>(name: string): Coll<T>
 }

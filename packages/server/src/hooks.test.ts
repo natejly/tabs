@@ -179,6 +179,10 @@ test('core files carry no canvas, memory or document references', () => {
   }
 })
 
+test('core files other than the loop seam carry no vault references', () => {
+  for (const f of ['http', 'db', 'prompt', 'snapshot', 'plugins/registry', 'approvals']) assert.doesNotMatch(fs.readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8'), /vault|Vault/, f)
+})
+
 const MEM_LINE = memory.guide!
 const DOC_LINE = `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library.`
 const count = (hay: string, needle: string) => hay.split(needle).length - 1

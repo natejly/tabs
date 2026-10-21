@@ -15,12 +15,14 @@ export const boxTools: ToolDef[] = [
     },
     required: ['command'],
     surface: 'box_shell',
+    vault: {},
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: (i) => String(i.command),
     async run(i, c) {
       const command = str(i.command, 'command')
       const timeoutSec = optNum(i.timeoutSec)
       if (i.background === true) {
+        if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
         const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, 'shell', command.slice(0, 80))
         c.ctx.box
           .exec(c.t.agent.id, command, { timeoutSec: timeoutSec ?? 3600, signal })
