@@ -18,9 +18,10 @@ export function openExternalSafe(raw: string): boolean {
 
 export function lockDownSession(): void {
   const s = session.defaultSession
-  const allow = (p: string) => p === 'clipboard-sanitized-write'
-  s.setPermissionRequestHandler((_wc, permission, cb) => cb(allow(permission)))
-  s.setPermissionCheckHandler((_wc, permission) => allow(permission))
+  const allow = (p: string, d?: { mediaTypes?: string[]; mediaType?: string }) =>
+    p === 'clipboard-sanitized-write' || (p === 'media' && !!d && (d.mediaTypes ? d.mediaTypes.includes('audio') && !d.mediaTypes.includes('video') : d.mediaType === 'audio'))
+  s.setPermissionRequestHandler((_wc, permission, cb, details) => cb(allow(permission, details as never)))
+  s.setPermissionCheckHandler((_wc, permission, _origin, details) => allow(permission, details as never))
   // CSP comes from here (not a <meta>) so connect-src can include the configured remote origin.
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   const csp = pageCsp(remoteServer()?.url, devUrl)
