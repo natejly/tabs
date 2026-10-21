@@ -2,6 +2,7 @@ import { CORE_PLUGIN } from '@grokbot/protocol'
 import type { Agent, PluginInfo, PluginState } from '@grokbot/protocol'
 import { serverToolName, type PluginManifest, type PluginStatus } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
+import { deleteCanvas } from '../canvas.js'
 import type { Ctx } from '../ctx.js'
 import { errMsg } from '../util.js'
 
@@ -102,16 +103,18 @@ export class Plugins {
    * P6: revocation. Drops memories, library documents and spilled outputs tagged `source: <pluginId>`, then lets the plugin
    * clear its own stores. Phase 2 calls this when a provider/server is disconnected. The audit log keeps the record.
    */
-  async purgeSource(pluginId: string): Promise<{ memories: number; documents: number; outputs: number }> {
+  async purgeSource(pluginId: string): Promise<{ memories: number; documents: number; canvases: number; outputs: number }> {
     const { ctx } = this
     let memories = 0
     for (const m of ctx.memories.list()) if (m.source === pluginId) memories += ctx.memories.del(m.id) ? 1 : 0
     memories += ctx.mem.purgeSource(pluginId)
     let documents = 0
     for (const d of ctx.docs.list()) if (d.source === pluginId) documents += ctx.docs.del(d.id) ? 1 : 0
+    let canvases = 0
+    for (const c of ctx.canvases.list()) if (c.source === pluginId) canvases += deleteCanvas(ctx, c.id) ? 1 : 0
     const outputs = ctx.outputs.purgeSource(pluginId)
     await this.get(pluginId)?.purge?.(ctx)
-    ctx.audit.log('plugin_purged', undefined, { pluginId, memories, documents, outputs })
-    return { memories, documents, outputs }
+    ctx.audit.log('plugin_purged', undefined, { pluginId, memories, documents, canvases, outputs })
+    return { memories, documents, canvases, outputs }
   }
 }

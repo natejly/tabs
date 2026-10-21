@@ -46,7 +46,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(main.plugins, LEGACY_PLUGINS) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'code', 'google', 'voice'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'code', 'google', 'voice'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
@@ -317,7 +317,7 @@ test('P6: purgeSource removes memories, documents and spilled outputs tagged wit
     ctx.docs.put({ id: 'd1', title: 't', format: 'markdown', content: 'c', createdAt: 1, updatedAt: 1, source: 'mcp:acme' })
     ctx.outputs.put(main.id, 'big', 'mcp:acme')
     ctx.outputs.put(main.id, 'other', 'web')
-    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { memories: 1, documents: 1, outputs: 1 })
+    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { memories: 1, documents: 1, canvases: 0, outputs: 1 })
     assert.deepEqual(ctx.memories.list().map((m) => m.id), ['m2'])
     assert.equal(ctx.docs.list().length, 0)
     assert.equal(purged, 1)

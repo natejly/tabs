@@ -1,16 +1,37 @@
-import { app, BrowserWindow, globalShortcut } from 'electron'
+import { app, BrowserWindow, globalShortcut, protocol } from 'electron'
+import { CANVAS_CSP, parseCanvasUrl } from './canvas'
 import { stopAll } from './control'
 import { startDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
 import { runScreenshots } from './screenshot'
-import { ensureServer, stopSpawnedServer } from './server'
+import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
 import { createTray } from './tray'
 import { createWindow, lockDownSession } from './window'
 
 let mainWindow: BrowserWindow | null = null
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+
+async function serveCanvas(url: string): Promise<Response> {
+  const c = parseCanvasUrl(url)
+  if (!c) return new Response('Not found', { status: 404 })
+  try {
+    const res = await fetch(`${serverUrl()}/api/canvases/${c.id}/versions/${c.version}`, {
+      headers: { authorization: `Bearer ${serverToken()}` },
+    })
+    if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
+    const { html } = (await res.json()) as { html?: unknown }
+    if (typeof html !== 'string') return new Response('Bad canvas', { status: 502 })
+    return new Response(html, {
+      headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' },
+    })
+  } catch {
+    return new Response('Unavailable', { status: 502 })
+  }
+}
 
 function open(): BrowserWindow {
   const win = createWindow()
@@ -50,6 +71,7 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     lockDownSession()
+    protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
     registerIpc(() => mainWindow, ready)

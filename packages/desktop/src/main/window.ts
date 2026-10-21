@@ -1,5 +1,6 @@
 import { BrowserWindow, session, shell } from 'electron'
 import { join } from 'node:path'
+import { parseCanvasUrl } from './canvas'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
 
@@ -53,8 +54,14 @@ export function createWindow(): BrowserWindow {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   const appOrigin = devUrl ? new URL(devUrl).origin : 'file://'
   win.webContents.setWindowOpenHandler(({ url }) => {
+    // Canvas frames can't open popups (sandbox lacks allow-popups), so this only sees the app's own links.
     openExternalSafe(url)
     return { action: 'deny' }
+  })
+  // Sandboxed canvas iframes may only load canvas://c/<id>/<version>; no sub-frame can go anywhere else.
+  win.webContents.on('will-frame-navigate', (e) => {
+    // about:srcdoc / about:blank: sandboxed html-document previews (<iframe srcDoc>).
+    if (!e.isMainFrame && !parseCanvasUrl(e.url) && e.url !== 'about:srcdoc' && e.url !== 'about:blank') e.preventDefault()
   })
   win.webContents.on('will-navigate', (e, url) => {
     let origin = ''
