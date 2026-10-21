@@ -1,5 +1,3 @@
-import { fillerFor } from './filler'
-
 export type Phase = 'listening' | 'thinking' | 'speaking' | 'waiting' | 'ending'
 export interface TalkState {
   phase: Phase
@@ -67,11 +65,7 @@ export function talkReduce(s: TalkState, e: TalkEvent, cfg: TalkCfg = DEFAULT_TA
     case 'botText': return { state: touch(s), actions: [] }
     case 'botBusy': return { state: settle(touch({ ...s, busy: e.busy, pending: e.busy ? s.pending : [] })), actions: [] }
     case 'tts': return { state: settle(touch({ ...s, ttsPlaying: e.playing })), actions: [] }
-    case 'toolStart': {
-      const st = touch(s)
-      if (s.now - s.lastFiller < cfg.fillerGapMs) return { state: st, actions: [] }
-      return { state: { ...st, lastFiller: s.now }, actions: [{ type: 'say', text: fillerFor(e.name, e.input) }] }
-    }
+    case 'toolStart': return { state: touch(s), actions: [] } // the spoken filler is the scheduler's (filler.ts): only after 1.2 s of silence
     case 'approvalPending': {
       if (s.announced.includes(e.id)) return none
       return { state: settle(touch({ ...s, announced: [...s.announced, e.id], pending: [...s.pending, e.id] })), actions: [{ type: 'say', text: 'I need your OK on screen' }] }
