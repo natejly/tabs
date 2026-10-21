@@ -10,7 +10,7 @@ import { AppIcon } from '../apps/AppIcon'
 import { BeanRower } from '../BeanRower'
 import { Pebble } from '../Pebble'
 import { botInput, botNameOk, botPatch, NAME_MAX, ROLE_MAX, type BotDraft } from './bot'
-import { CARD_COPY, connectedIds, onboardingCards } from './cards'
+import { CARD_COPY, connectedIds, imessageComingSoon, onboardingCards } from './cards'
 import { chipsFor } from './examplePrompts'
 import { FIELD_MAX, newNotes, parseOwnerNotes, type About } from './profile'
 import { nextStep, prevStep, type Step } from './steps'
@@ -150,6 +150,13 @@ export function Onboarding() {
                 <button className="btn" onClick={() => connect(r.id)}>{r.state === 'needs_connection' ? 'Connect' : 'Needs attention'}</button>
               </div>
             ))}
+            {imessageComingSoon(rows) && (
+              <div className="card row gap ob-card">
+                <AppIcon icon="" name="iMessage" />
+                <span className="grow stack"><strong>iMessage</strong><span className="hint">Read and reply to texts from your Mac.</span></span>
+                <button className="btn" disabled>Coming soon</button>
+              </div>
+            )}
             {[...connected].map((id) => <div key={id} className="hint">✓ {rows.find((r) => r.id === id)?.name ?? id} connected</div>)}
           </>
         )}

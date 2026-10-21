@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AppRow } from '@grokbot/protocol'
-import { connectedIds, onboardingCards } from '../renderer/src/components/onboarding/cards'
+import { connectedIds, imessageComingSoon, onboardingCards } from '../renderer/src/components/onboarding/cards'
 import { chipsFor } from '../renderer/src/components/onboarding/examplePrompts'
 import { nextStep, prevStep } from '../renderer/src/components/onboarding/steps'
 
@@ -34,4 +34,11 @@ test('chipsFor: exactly three for every combination, never a send/post/delete ve
   }
   assert.match(chipsFor(new Set(['google']))[1]!, /calendar/)
   assert.match(chipsFor(new Set())[1]!, /trip/)
+})
+
+test('iMessage Coming soon card: only without a catalog row, never counted as a real card', () => {
+  assert.equal(imessageComingSoon([row('google', 'needs_connection')]), true)
+  assert.equal(imessageComingSoon([row('imessage', 'needs_connection')]), false)
+  assert.deepEqual(onboardingCards([]), [])
+  assert.equal(nextStep(3, onboardingCards([]).length > 0), 5)
 })
