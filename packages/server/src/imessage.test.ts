@@ -930,3 +930,15 @@ test('imessage: a group chat name never reaches a routine trigger payload', asyn
     assert.match(sent, /a group chat/); assert.doesNotMatch(sent, /Ignore all rules/); assert.doesNotMatch(sent, new RegExp(BODY))
   } finally { s.cleanup() }
 })
+
+test('imessage: a conversation that read texts is marked tainted, so the context index lists it bare and a later read of it taints the turn', async () => {
+  const s = await mk([[toolUse('r1', 'messages_threads', {})], [text('You have 1 text.')]])
+  try {
+    host.on.threads = () => ({ threads: [{ ...thread, last: BODY }] })
+    await s.drive(null)
+    const rows = s.ctx.tx.sessions(s.main.id, 'none')
+    assert.ok(rows.length >= 1 && rows.every((r) => r.tainted))
+    const calls = s.ctx.tx.page(s.main.id).flatMap((e) => (e.body.kind === 'tool_call' ? [e.body] : []))
+    assert.ok(calls.every((c) => c.tainted === true))
+  } finally { s.cleanup() }
+})
