@@ -43,7 +43,7 @@ export function Sidebar() {
           aria-current={active ? 'page' : undefined}
           onClick={() => select(a.id)}
         >
-          {showAvatars ? <Avatar agent={a} size="sm" still={!active && a.status !== 'waiting'} /> : <span className={`dot ${a.status}`} role="img" aria-label={agentStatusLabel(a.status)} />}
+          {showAvatars ? <Avatar agent={a} size="sm" /> : <span className={`dot ${a.status}`} role="img" aria-label={agentStatusLabel(a.status)} />}
           <span className="side-name truncate">{a.name}</span>
           {isUnread && <span className="unread-dot" role="img" aria-label="Unread messages" />}
         </button>

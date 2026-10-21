@@ -47,7 +47,7 @@ import {
   isValidHHMM, summarizeUsage,
 } from '../renderer/src/lib/format'
 import {
-  agentStatusLabel, fuzzyMatch, groupEntries, isExpiring, rankAgents, runningStep, summarizeTools,
+  agentStatusLabel, fuzzyMatch, groupEntries, isExpiring, rankAgents, summarizeTools,
 } from '../renderer/src/lib/groupEntries'
 
 const ent = (seq: number, body: EntryBody): Entry => ({
@@ -139,23 +139,6 @@ test('summarizeTools', () => {
   assert.equal(summarizeTools([tool(1, 'box_shell', { command: 'a' }), tool(2, 'web_search', {}), tool(3, 'memory_note', {}), tool(4, 'box_read_file', {}), tool(5, 'web_fetch', {})]), 'Used 5 tools')
   assert.equal(summarizeTools([tool(1, 'box_shell', { command: 'uname -a' })]), 'Ran `uname -a`')
   assert.equal(summarizeTools([tool(1, 'memory_note', {})]), 'Saved a memory')
-})
-
-test('runningStep', () => {
-  const long = 'x'.repeat(100)
-  assert.equal(runningStep([], 'Bot'), null)
-  assert.equal(runningStep([tool(1, 'box_shell', { command: 'uname -a' }, 'running')], 'Bot'), "Running `uname -a` on Bot's computer")
-  assert.equal(runningStep([tool(1, 'host_shell', { command: 'ls' }, 'running')], 'Bot'), 'Running `ls` on your computer')
-  assert.match(runningStep([tool(1, 'box_shell', { command: long }, 'running')], 'Bot')!, /^Running `x{59}…` on/)
-  assert.equal(runningStep([tool(1, 'host_read_file', { path: '/etc/hosts' }, 'running')], 'Bot'), 'Reading /etc/hosts')
-  assert.equal(runningStep([tool(1, 'web_search', { query: 'cats' }, 'running')], 'Bot'), 'Searching the web for cats')
-  assert.equal(runningStep([tool(1, 'web_fetch', { url: 'http://x' }, 'running')], 'Bot'), 'Fetching http://x')
-  assert.equal(runningStep([tool(1, 'memory_note', {}, 'running')], 'Bot'), 'Saving a memory')
-  assert.equal(runningStep([ent(1, { kind: 'thinking', summary: '', streaming: true })], 'Bot'), 'Thinking…')
-  assert.equal(runningStep([text(1, true)], 'Bot'), 'Writing…')
-  assert.equal(runningStep([tool(1, 'box_shell', { command: 'a' }, 'running'), ent(2, { kind: 'approval', approvalId: 'p', toolUseId: 't1', surface: 'host_shell', title: '', summary: '', detail: '', status: 'pending' })], 'Bot'), 'Waiting for your approval')
-  assert.equal(runningStep([tool(1, 'box_shell', { command: 'a' }, 'done'), text(2)], 'Bot'), null)
-  assert.equal(runningStep([tool(1, 'box_shell', { command: 'a' }, 'running'), ent(2, { kind: 'user_message', text: 'q', initiator: 'user' })], 'Bot'), null)
 })
 
 test('isExpiring', () => {
