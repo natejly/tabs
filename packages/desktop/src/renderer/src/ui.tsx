@@ -239,7 +239,7 @@ export function Modal({ title, onClose, children, footer, size, label, dismissab
         {title && (
           <div className="modal-head">
             <h2 id={titleId}>{title}</h2>
-            {dismissable && <Tip label="Close"><button className="btn ghost icon sm" onClick={onClose} aria-label="Close">✕</button></Tip>}
+            {dismissable && <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">✕</button>}
           </div>
         )}
         <div className="modal-body">{children}</div>

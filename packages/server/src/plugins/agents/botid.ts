@@ -1,11 +1,11 @@
 // Bot identity (look + role) and the "new Bot from a description" helpers. All feature logic lives here; core only stores the fields.
-import { clampRole, fallbackRole, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@grokbot/protocol'
+import { BLADE_PATTERNS, clampRole, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { errMsg, HttpError } from '../../util.js'
 
-const RETRY_MS = 600_000, MAX_PARALLEL = 4
+const RETRY_MS = 600_000, MAX_PARALLEL = 4, SOURCE = 'botid'
 /** Overlap without a model: only a near-duplicate (score >= 0.6 of the description's key words) is shown. */
 export const STRICT_OVERLAP = 0.6
 
@@ -13,6 +13,12 @@ const running = new WeakMap<Ctx, Map<string, Promise<void>>>()
 const failedUntil = new WeakMap<Ctx, Map<string, number>>()
 const jobs = (ctx: Ctx) => running.get(ctx) ?? (running.set(ctx, new Map()), running.get(ctx)!)
 const fails = (ctx: Ctx) => failedUntil.get(ctx) ?? (failedUntil.set(ctx, new Map()), failedUntil.get(ctx)!)
+/** Min time between two refinements of one Bot (tests lower it). */
+export const tune = { minGapMs: 300_000 }
+const lastRun = new WeakMap<Ctx, Map<string, number>>()
+const runs = (ctx: Ctx) => lastRun.get(ctx) ?? (lastRun.set(ctx, new Map()), lastRun.get(ctx)!)
+/** Model text -> one plain line: no newlines, markup or secrets. */
+const plain = (ctx: Ctx, t: string): string => clean(ctx, t).replace(/[*_`#<>[\]{}\\|]/g, ' ')
 const refinedKey = (id: string): string => `botid:refined:${id}`
 const clean = (ctx: Ctx, t: string): string => (ctx.vault?.scrubAll?.(t) ?? t).replace(/\{\{\s*vault:/gi, '{vault:')
 const plugNames = (ctx: Ctx, a: Agent): string[] => (a.plugins ?? []).map((id) => ctx.plugins.get(id)?.name ?? id)
@@ -26,9 +32,19 @@ export function ensureIdentity(ctx: Ctx, agentId: string): void {
   const a = ctx.agents.get(agentId)
   if (!a || a.kind !== 'bot') return
   const patch: Record<string, unknown> = {}
-  if (!a.blade && !a.isMain) Object.assign(patch, pickLook(bots(ctx).filter((b) => b.id !== a.id)))
+  if (!a.blade && !a.isMain) {
+    const others = bots(ctx).filter((b) => b.id !== a.id)
+    if (a.color && a.color !== '#8b8b8b') { // the owner chose a color (onboarding, API): keep it, pick only the pattern furthest from the others
+      const far = (blade: string) => others.reduce((m, o) => Math.min(m, lookDistance({ color: a.color, blade }, { color: o.color, blade: o.blade || 'solid' })), Infinity)
+      Object.assign(patch, { blade: BLADE_PATTERNS.reduce((best, b) => (far(b) > far(best) + 1e-9 ? b : best), BLADE_PATTERNS[0]) })
+    } else Object.assign(patch, pickLook(others))
+  }
   const plugins = a.plugins ?? []
-  if (!a.role || (a.roleBy !== 'owner' && roleStale(a.roleFrom, a.name, a.instructions, plugins))) {
+  if (a.role && a.roleBy === 'auto' && !a.roleFrom) { // created with the suggested role: keep it, no second model call
+    const fp = roleFingerprint(a.name, a.instructions, plugins)
+    Object.assign(patch, { roleFrom: fp })
+    kvSet(ctx.db, refinedKey(a.id), fp)
+  } else if (!a.role || (a.roleBy !== 'owner' && roleStale(a.roleFrom, a.name, a.instructions, plugins))) {
     Object.assign(patch, { role: fallbackRole(a.name, a.instructions, plugins), roleBy: 'auto', roleFrom: roleFingerprint(a.name, a.instructions, plugins) })
     kvSet(ctx.db, refinedKey(a.id), '')
   }
@@ -39,12 +55,13 @@ export function ensureIdentity(ctx: Ctx, agentId: string): void {
 /** Background cheap-model role for an auto role: once per fingerprint, failure waits 10 min, 4 in flight. Never throws. */
 function refine(ctx: Ctx, a: Agent): void {
   const fp = a.roleFrom!, key = a.id, now = Date.now()
-  if (jobs(ctx).has(key) || jobs(ctx).size >= MAX_PARALLEL || (fails(ctx).get(`${key}:${fp}`) ?? 0) > now) return // ponytail: Bots beyond the cap wait for their next event
+  if (jobs(ctx).has(key) || now - (runs(ctx).get(key) ?? 0) < tune.minGapMs || jobs(ctx).size >= MAX_PARALLEL || (fails(ctx).get(`${key}:${fp}`) ?? 0) > now) return // ponytail: Bots beyond the cap wait for their next event
+  runs(ctx).set(key, now)
   const job = (async () => {
     try {
       const user = clean(ctx, `Name: ${a.name}\nApps: ${plugNames(ctx, a).join(', ') || 'none'}\nInstructions:\n${a.instructions.slice(0, 4000)}`)
-      const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: ROLE_SYSTEM, user, schema: ROLE_SCHEMA, agentId: a.id })) as { role?: unknown }
-      const role = typeof r?.role === 'string' ? clampRole(clean(ctx, r.role)) : ''
+      const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: ROLE_SYSTEM, user, schema: ROLE_SCHEMA, agentId: a.id, source: SOURCE })) as { role?: unknown }
+      const role = typeof r?.role === 'string' ? clampRole(plain(ctx, r.role)) : ''
       if (!role) throw new Error('no role in reply')
       const cur = ctx.agents.get(a.id)
       if (!cur || cur.roleBy !== 'auto' || cur.roleFrom !== fp) return
@@ -91,9 +108,9 @@ export function botidRoutes(app: Hono, ctx: Ctx): void {
     const top = cands[0]
     let overlap = top && top.score >= STRICT_OVERLAP ? top : undefined
     try {
-      const user = clean(ctx, `Description:\n${description}\n\nTaken names: ${taken.join(', ') || 'none'}\n\nCandidate Bots:\n${cands.map((x) => `- id ${x.id} | ${x.bot.name} | ${x.bot.role ?? ''} | ${x.bot.instructions.slice(0, 300).replace(/\s+/g, ' ')}`).join('\n') || 'none'}`)
-      const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: SUGGEST_SYSTEM, user, schema: SUGGEST_SCHEMA, agentId: ctx.agents.ensureMain().id })) as { name?: unknown; role?: unknown; overlapAgentId?: unknown }
-      const n = typeof r?.name === 'string' ? clean(ctx, r.name).trim().slice(0, 20) : '', ro = typeof r?.role === 'string' ? clampRole(clean(ctx, r.role)) : ''
+      const user = clean(ctx, `Description:\n${description}\n\nTaken names: ${taken.join(', ') || 'none'}\n\nCandidate Bots:\n${cands.map((x) => `- id ${x.id} | ${x.bot.name} | ${x.bot.role ?? ''}`).join('\n') || 'none'}`)
+      const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: SUGGEST_SYSTEM, user, schema: SUGGEST_SCHEMA, agentId: ctx.agents.ensureMain().id, source: SOURCE })) as { name?: unknown; role?: unknown; overlapAgentId?: unknown }
+      const n = typeof r?.name === 'string' ? plain(ctx, r.name).replace(/\s+/g, ' ').trim().slice(0, 20) : '', ro = typeof r?.role === 'string' ? clampRole(plain(ctx, r.role)) : ''
       if (n && !taken.some((t) => t.toLowerCase() === n.toLowerCase())) name = n
       if (ro) role = ro
       overlap = typeof r?.overlapAgentId === 'string' ? cands.find((x) => x.id === r.overlapAgentId) : undefined
