@@ -99,6 +99,31 @@ Typing a thought to a Bot is slower than saying it, and the Bot should be one ke
 4. `granted`: `getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}})`, record.
 5. If `getUserMedia` itself throws (no input device), show "No microphone found".
 
+### Conversation mode (`/talk`, owner request 2026-10-21)
+
+Hands-free voice conversation with the current Bot, using the real agent loop: the same tools, memory, approvals and model. It is not a separate realtime speech model.
+
+- **Start and stop:** `/talk` in the composer starts a conversation with this chat's Bot. `/talk` again, the **End** button on the pill, or Esc ends it. There's no global shortcut.
+- **Listening:** the mic stays open, and voice-activity detection (energy plus hangover in the renderer, about 700 ms of silence ends a turn, configurable) splits your speech into turns. No push-to-talk.
+- **Your turn:** each finished utterance is transcribed by the transcriber (later the transcriber slot) and sent as a normal user message, marked `initiator: 'owner'` and `surface: 'voice'`.
+- **The Bot's turn:**
+  - The reply is spoken **while it streams**. Text is cut at sentence boundaries, each sentence goes to TTS (OpenAI TTS with a key, otherwise macOS `say`), and the audio plays in a queue.
+  - `cleanForSpeech` strips markdown, code and URLs.
+  - First audio should start within about 1–2 s of the reply starting.
+- **Barge-in:** if voice activity is detected while the Bot is speaking, playback stops right away and the queue clears. The utterance becomes the next message. If the Bot was still generating, it's interrupted through the existing interrupt API.
+- **Tools and approvals:** while a tool runs, the Bot says a short filler line ("Checking your calendar…") produced by the client from the tool-call entry. It is not a model call. A pending approval is announced as "I need your OK on screen" and the card shows as usual. Nothing is ever approved by voice.
+- **Indicator:** a "Talking with <Bot> · 03:12" pill pinned in the rail, like the meeting pill. It shows a live mic level and an End button. The transcript still appears in the chat as normal messages.
+- **Guardrails:**
+  - It only runs while the app window is open.
+  - The mic is released on End, window close or quit.
+  - It ends automatically after 5 minutes of silence, with a spoken "Ending our call".
+  - Echo: the mic is muted while TTS plays, unless barge-in detection exceeds the TTS level, so the Bot doesn't hear itself.
+- **Tests:**
+  - VAD segmentation and sentence chunking (`chunkSentences`), both pure.
+  - The playback queue and barge-in, with fake audio and a fake clock.
+  - The `/talk` parser and that filler text is generated from tool entries.
+  - Manual: a real two-way conversation with an interruption mid-sentence.
+
 ## Security
 
 - Voice is owner-driven UI, not a Bot capability: no tools, so no approval policy, taint, or outbox applies. Audio leaves the machine only to our own server, then to OpenAI, only after an explicit owner gesture.
