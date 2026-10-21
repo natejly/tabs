@@ -3,10 +3,10 @@ import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
-import { looksLikeSeed, newSeed } from '../lib/blob'
+import { PALETTE, looksLikeSeed, newSeed, paletteColor } from '../lib/blob'
 import { Avatar, Field, Modal, Switch } from '../ui'
 
-const SWATCHES = ['#2f6feb', '#8b5cf6', '#ec4899', '#ef4444', '#f59e0b', '#10b981', '#06b6d4', '#64748b']
+const SWATCHES: string[] = [...PALETTE]
 const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
 const MIN_INTERVAL = 30
 
@@ -18,7 +18,7 @@ export function BotEditor() {
   const [tab, setTab] = useState<'general' | 'proactivity'>('general')
   const [name, setName] = useState(existing?.name ?? '')
   const [seed, setSeed] = useState(looksLikeSeed(existing?.emoji) ? existing.emoji : existing ? existing.id : newSeed())
-  const [color, setColor] = useState(existing?.color ?? SWATCHES[0])
+  const [color, setColor] = useState(existing?.color ?? paletteColor(seed))
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? settings.model ?? DEFAULT_MODEL)
   const [members, setMembers] = useState<string[]>(existing?.memberAgentIds ?? [])
@@ -120,8 +120,8 @@ export function BotEditor() {
           <>
             <div className="editor-id">
               <div className="stack" style={{ alignItems: 'center', gap: 4 }}>
-                <Avatar agent={{ seed, color }} size="xl" ring={false} />
-                <button type="button" className="btn sm ghost" onClick={() => setSeed(newSeed())} aria-label="Shuffle look">↻ Shuffle</button>
+                <Avatar agent={{ seed, color }} size="xl" ring={false} followPointer alive pokeKey={seed} />
+                <button type="button" className="btn sm ghost" onClick={() => { const n = newSeed(); setSeed(n); if (!existing) setColor(paletteColor(n)) }} aria-label="Shuffle look">↻ Shuffle</button>
               </div>
               <Field label="Name">{(id) => <input id={id} required value={name} onChange={(e) => setName(e.target.value)} />}</Field>
             </div>

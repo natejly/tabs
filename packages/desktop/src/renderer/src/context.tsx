@@ -7,6 +7,7 @@ import { useEvents } from './useEvents'
 
 export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings'
 const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'activity', 'usage', 'settings']
+export interface BotEvent { event: 'finished' | 'failed'; at: number }
 export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent }
 
 interface AppState {
@@ -24,6 +25,8 @@ interface AppState {
   anyRunning: boolean
   waitingCount: number
   unread: Set<string>
+  /** Last settled-turn outcome per Bot (drives the avatar's finished / failed reaction). */
+  botEvents: Record<string, BotEvent>
   markRead(id: string): void
   switcherOpen: boolean
   setSwitcherOpen(open: boolean): void
@@ -64,6 +67,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [editor, setEditor] = useState<BotEditorState>(null)
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
   const startedAt = useRef(Date.now())
   const settingsRef = useRef(settings)
   settingsRef.current = settings
@@ -153,6 +157,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
+        const ev = b.kind === 'error' ? 'failed' : b.kind === 'assistant_text' && !b.streaming && !b.held ? 'finished' : null
+        if (ev && e.createdAt >= startedAt.current - 10_000) setBotEvents((m) => ({ ...m, [e.agentId]: { event: ev, at: e.createdAt } }))
         const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
         const { view: v, selectedId: sel } = viewRef.current
         if (notable && e.createdAt >= startedAt.current && !(v === 'chat' && sel === e.agentId)) {
@@ -177,7 +183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     stopAll, resume,
     anyRunning: agents.some((a) => a.status !== 'idle'),
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
-    unread, markRead, switcherOpen, setSwitcherOpen, navigate,
+    unread, botEvents, markRead, switcherOpen, setSwitcherOpen, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
     select,
@@ -188,7 +194,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, editor, unread, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, editor, unread, botEvents, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (

@@ -645,24 +645,12 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 /* legacy token aliases so un-migrated components keep resolving old names (remove once migrated) */
 :root { --bg-elev: var(--surface); --bg-hover: var(--surface-hover); --text-dim: var(--text-3); --accent-text: var(--accent-fg); --radius: var(--radius-lg); }
 
-/* ===== blobotar (owned by blobotar agent) ===== */
+/* ===== blobotar ===== */
 .blobotar { flex: none; display: inline-block; vertical-align: middle; overflow: visible; user-select: none; }
 .blobotar.ringed { filter: drop-shadow(0 0 1.5px var(--ring)); }
-.blobotar .blob-body, .blobotar .blob-eyes { transform-box: fill-box; transform-origin: center; }
-.blobotar.st-idle .blob-body { animation: blob-breathe 4s ease-in-out infinite; }
-.blobotar.st-thinking .blob-body { animation: blob-wobble 2s ease-in-out infinite; }
-.blobotar.st-working .blob-body { animation: blob-pulse 0.9s ease-in-out infinite; }
-.blobotar.st-waiting .blob-eyes { transform: translateY(-4px); animation: blob-look 5s ease-in-out infinite; }
-.blobotar.st-happy .blob-body { animation: blob-bounce 0.6s ease-out 1; }
-@keyframes blob-breathe { 50% { transform: scale(1.04); } }
-@keyframes blob-wobble { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
-@keyframes blob-pulse { 50% { transform: scale(1.07); } }
-@keyframes blob-look { 0%, 100% { transform: translate(-3px, -4px); } 50% { transform: translate(3px, -4px); } }
-@keyframes blob-bounce { 40% { transform: translateY(-14%) scale(0.96, 1.05); } 70% { transform: translateY(0) scale(1.05, 0.95); } }
-@media (prefers-reduced-motion: reduce) {
-  .blobotar .blob-body, .blobotar .blob-eyes { animation: none !important; }
-  .blobotar.st-waiting .blob-eyes { transform: translateY(-4px); }
-}
+.empty-icon:has(.blobotar) { width: auto; height: auto; background: none; }
+.blob-grid { zoom: 0.85; display: grid; grid-template-columns: 90px repeat(9, 1fr); gap: 4px 8px; padding: 12px; font-size: 10px; color: var(--text-3); align-items: center; justify-items: center; }
+.blob-grid .blob-cap { justify-self: start; }
 
 /* ===== minimal pass ===== */
 .plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-3); color: var(--text-2); }
