@@ -68,6 +68,10 @@ export interface Settings {
   toolPolicy: Record<string, ToolPolicy>
   budget: Budget
   halted: boolean
+  /** Plugin ids the owner turned off for the whole app (`core` and `packages` cannot be). */
+  disabledPlugins: string[]
+  /** Plugin catalog source: `owner/repo[@ref][/path]` on GitHub; '' = none. */
+  pluginCatalog: string
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
   /** How much of the prompt goes to memory, files and tools (Tweaker › Context). Per-Bot overrides: `Agent.context`. */
@@ -149,6 +153,8 @@ export const DEFAULT_SETTINGS: Settings = {
   toolPolicy: {},
   budget: DEFAULT_BUDGET,
   halted: false,
+  disabledPlugins: [],
+  pluginCatalog: '',
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
 }
@@ -555,6 +561,8 @@ export interface DesktopApi {
   openExternal(url: string): Promise<void>
   /** Native folder picker; the absolute path, or null when cancelled. */
   pickFolder(): Promise<string | null>
+  /** Native picker for a plugin package (folder or .zip); contents are read here so a remote server can stage them. */
+  pickPackage(): Promise<PickedPackage | null>
   /** Start a one-shot loopback listener on this machine; returns the redirect URI to give the server. */
   oauthListen(): Promise<{ redirectUri: string }>
   /** Open `url` in the system browser and resolve with the callback's code and state (rejects on error or after 5 minutes). */
@@ -590,6 +598,8 @@ export interface PluginManifestDto {
   requires?: 'box' | 'mac'
   /** `core`: cannot be turned off. */
   alwaysOn?: boolean
+  /** The plugin that owns this one (e.g. `pkg:acme` for an MCP server a package declared). */
+  source?: string
 }
 /** One row of `GET /api/plugins?agentId=` (state is relative to that Bot; default the main Bot). */
 export interface PluginInfo extends PluginManifestDto {
@@ -615,7 +625,52 @@ export interface AppRow {
   usedBy: string[]
   tools: AppTool[]
   alwaysOn?: boolean
+  version: string
+  /** False = the owner turned it off in Settings > Plugins: no Bot gets it. */
+  enabledGlobally: boolean
+  /** Owning plugin (`pkg:<id>`) for package-declared MCP servers. */
+  source?: string
+  /** MCP server that still needs its first connection (and maybe a bearer token). */
+  connectFirst?: { auth: 'none' | 'bearer' }
+  /** Present on `GET /api/plugins/manage` rows of installed packages. */
+  package?: PackageInfo
 }
+export interface PackageInfo { origin: PackageOrigin; sha256: string; installedAt: number; needsReview?: boolean }
+export interface PackageOrigin { kind: 'url' | 'catalog' | 'local'; value: string }
+/** What the review dialog shows for a staged package (all text; nothing installed yet). */
+export interface PackagePreview {
+  id: string
+  name: string
+  version: string
+  description: string
+  icon: string
+  author?: string
+  homepage?: string
+  sha256: string
+  guide?: string
+  skills: { name: string; description: string; body: string; files: string[] }[]
+  mcp: { id: string; name: string; url: string; auth: 'none' | 'bearer' }[]
+  files: { path: string; size: number }[]
+}
+export interface PackageDiff {
+  added: string[]
+  removed: string[]
+  changed: { path: string; patch: string }[]
+  version?: { from: string; to: string }
+  guideChanged: boolean
+  skills: { added: string[]; removed: string[] }
+  mcp: { added: { id: string; url: string }[]; removed: { id: string; url: string }[]; changed: { id: string; from: string; to: string }[] }
+}
+/** `POST /api/pkgs/stage` and `/api/pkgs/:id/check`. `token` is absent when `upToDate`. */
+export interface StageResponse {
+  token?: string
+  preview: PackagePreview
+  update?: { upToDate: boolean; installedVersion: string; diff?: PackageDiff }
+}
+export interface CatalogEntry { id: string; name: string; version: string; description: string; icon?: string; url: string; sha256: string; homepage?: string }
+export interface CatalogResponse { repo: string; entries: CatalogEntry[]; fetchedAt: number }
+/** What the desktop's package picker returns (the server may not see this disk). */
+export type PickedPackage = { kind: 'folder'; name: string; files: Record<string, string> } | { kind: 'zip'; name: string; data: Uint8Array }
 /** Body and reply of `POST /api/apps/:id/connect` are plugin-defined (`{step, ...}`). */
 export type ConnectStep = { step?: string; [k: string]: unknown }
 
@@ -633,7 +688,8 @@ export interface Skill {
   /** SHA-256 over the folder, pinned at install. `changed` = the folder no longer matches: disabled until reviewed. */
   hash: string
   status: SkillStatus
-  source: 'folder' | 'claude' | 'agent' | 'builtin'
+  /** `pkg:<id>` = installed by a plugin package (managed there). */
+  source: 'folder' | 'claude' | 'agent' | 'builtin' | `pkg:${string}`
   installedAt: number
 }
 /** `GET /api/skills/:name`: full text for review. */

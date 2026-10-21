@@ -23,6 +23,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
    * Set false for plugins that are not Bot-facing (voice).
    */
   suggestable?: boolean
+  /** A runtime plugin that still needs its first connection (an MCP server a package declared): shown on Apps with a Connect button. */
+  connectFirst?(ctx: Ctx): { auth: 'none' | 'bearer' } | undefined
   /** Runtime readiness. Default ready. `needs_connection` / `error` plugins contribute no tools. */
   status?(ctx: Ctx): PluginStatus
   /** P6: drop anything this plugin stored when it is disconnected (its own stores; generic purge handles outputs; `purgeSource` handles the rest). */
@@ -43,6 +45,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | string[] | undefined
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
+  /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
+  bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   onAgentDelete?(ctx: Ctx, agentId: string): void
   /** Delete what came from `sourcePluginId`; return the count. */
   purgeSource?(ctx: Ctx, sourcePluginId: string): number

@@ -2,6 +2,7 @@ import { dialog, ipcMain, nativeTheme, type BrowserWindow, type IpcMainInvokeEve
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
+import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { openExternalSafe } from './window'
@@ -50,6 +51,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     const win = getWindow()
     const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })
     return r.canceled ? null : (r.filePaths[0] ?? null)
+  })
+  handle('desktop:pickPackage', async () => {
+    const r = await dialog.showOpenDialog(getWindow()!, { properties: ['openFile', 'openDirectory'], filters: [{ name: 'Plugin package (folder or .zip)', extensions: ['zip'] }] })
+    return r.canceled || !r.filePaths[0] ? null : readPackage(r.filePaths[0])
   })
   let pending: Awaited<ReturnType<typeof startLoopback>> | null = null
   handle('desktop:oauthListen', async () => {

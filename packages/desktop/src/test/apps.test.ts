@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AppRow } from '@grokbot/protocol'
 import { groupApps, mcpUrlError, outboxLabel, pillOf, runOAuth, suggestionText } from '../renderer/src/lib/apps'
 
-const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: ['a'], tools: [], ...o })
+const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: ['a'], tools: [], version: '1', enabledGlobally: true, ...o })
 
 test('groupApps splits by kind and keeps order', () => {
   const g = groupApps([row({ id: 'a', kind: 'mcp' }), row({ id: 'b', kind: 'account' }), row({ id: 'c' }), row({ id: 'd', kind: 'mcp' })])

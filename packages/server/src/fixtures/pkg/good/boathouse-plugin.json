@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "acme-research",
+  "name": "Acme Research",
+  "version": "1.2.0",
+  "description": "Summarize papers and search the Acme paper index.",
+  "icon": "book",
+  "author": "Acme",
+  "homepage": "https://acme.example",
+  "guide": "guide.md",
+  "skills": ["skills/summarize-papers"],
+  "mcp": [{ "id": "papers", "name": "Papers", "url": "https://mcp.acme.example/mcp", "auth": "bearer" }],
+  "widgets": []
+}
