@@ -1,16 +1,18 @@
 import {
-  AUTO_REVIEW_LIMITS, DEFAULT_MODEL, PROFILE_MAX, MODES, REVIEWER_MODEL, SURFACES, SURFACE_TITLES,
-  type Effort, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
+  AUTO_REVIEW_LIMITS, PROFILE_MAX, MODES, SURFACES, SURFACE_TITLES,
+  type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@grokbot/protocol'
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { errText } from '../api'
 import { useApp } from '../context'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
-import { Banner, EmptyState, Field, Switch, useNow } from '../ui'
+import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import { Activity } from './Activity'
+import { Sec, type Save } from './common'
+import { BotBoxes, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
 import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
 
@@ -22,25 +24,15 @@ const MODE_LABEL: Record<Mode, string> = {
 }
 const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', always: 'Always allow', never: 'Never' }
 
-type Save = (patch: Partial<SettingsT>) => Promise<void>
-
-function Sec({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="sec" aria-label={title}>
-      <h2 className="sec-title">{title}</h2>
-      {children}
-    </section>
-  )
-}
-
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'about', label: 'About you', icon: 'info' },
   { id: 'plugins', label: 'Plugins', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
+  { id: 'models', label: 'Models', icon: 'sparkle' },
+  { id: 'providers', label: 'Providers', icon: 'apps' },
   { id: 'server', label: 'Server', icon: 'globe' },
-  { id: 'model', label: 'Model', icon: 'sparkle' },
   { id: 'approvals', label: 'Approvals & review', icon: 'check' },
   { id: 'limits', label: 'Limits', icon: 'ban' },
   { id: 'computers', label: 'Computers', icon: 'terminal' },
@@ -83,14 +75,14 @@ export function Settings() {
     <div className="settings">
       <div className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Settings pages" onKeyDown={arrows}>
         {main.map(tab)}
-        {adv.length > 0 && <div className="set-group" role="presentation">Advanced</div>}
+        {adv.length > 0 && <div className="set-group" role="presentation">Tweaker</div>}
         {adv.map(tab)}
       </div>
       <div className="settings-body">
         <div className="settings-page">
           <select className="set-select" aria-label="Settings page" value={cur} onChange={(e) => setPage(e.target.value as SettingsPage)}>
             {main.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            {adv.length > 0 && <optgroup label="Advanced">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
+            {adv.length > 0 && <optgroup label="Tweaker">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
           </select>
           {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
           {cur === 'general' && (
@@ -105,50 +97,22 @@ export function Settings() {
               </Field>
               <LocalSwitch label="Show avatars" checked={showAvatars} set={setShowAvatars} />
               <TimezoneSection save={save} />
-              <LocalSwitch label="Advanced mode" hint="Show models and approval controls" checked={advancedMode} set={setAdvancedMode} />
+              <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
             </Sec>
           )}
           {cur === 'about' && <Sec title="About you"><ProfileSection save={save} /></Sec>}
           {cur === 'plugins' && <SettingsPluginsPage />}
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
-          {cur === 'server' && <Sec title="Server"><ServerSection /><LocalExecution /><KillSwitch /></Sec>}
-          {cur === 'model' && (
-            <Sec title="Model">
-              <Field label="Model">
-                {(id) => (
-                  <>
-                    <CommitInput id={id} list="models" value={settings.model} onCommit={(v) => save({ model: v })} />
-                    <datalist id="models"><option value={DEFAULT_MODEL} /><option value="claude-opus-5-5" /><option value={REVIEWER_MODEL} /></datalist>
-                  </>
-                )}
-              </Field>
-              <Field label="Effort">{(id) => <EffortSection id={id} save={save} />}</Field>
-            </Sec>
-          )}
+          {cur === 'models' && <ModelsPage save={save} />}
+          {cur === 'providers' && <ProvidersPage />}
+          {cur === 'server' && <Sec title="Server"><ServerSection /><KillSwitch /></Sec>}
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
-          {cur === 'limits' && <Sec title="Limits"><LimitsSection /></Sec>}
-          {cur === 'computers' && <Sec title="Computers"><Computers /></Sec>}
+          {cur === 'limits' && <LimitsPage save={save} />}
+          {cur === 'computers' && <Sec title="Computers"><LocalExecution /><Computers /><span className="item-title">Bot computers</span><BotBoxes /></Sec>}
         </div>
       </div>
     </div>
-  )
-}
-
-/** Text input that commits on blur / Enter instead of on every keystroke. */
-function CommitInput({ value, onCommit, ...rest }: { value: string; onCommit(v: string): void; list?: string; id?: string; 'aria-label'?: string }) {
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
-  const commit = () => { const t = draft.trim(); if (t && t !== value) onCommit(t); else setDraft(value) }
-  return <input {...rest} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
-}
-
-function EffortSection({ id, save }: { id: string; save: Save }) {
-  const { settings } = useApp()
-  return (
-    <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
-      {(['low', 'medium', 'high'] as Effort[]).map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
-    </select>
   )
 }
 
@@ -173,15 +137,17 @@ function ProfileSection({ save }: { save: Save }) {
   )
 }
 
+const MAC_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', MAC_ZONE])].sort()
+
 function TimezoneSection({ save }: { save: Save }) {
   const { settings } = useApp()
-  const zones: string[] = (Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []
   return (
     <Field label="Timezone">
       {(id) => (
         <>
-          <CommitInput id={id} list="zones" value={settings.timezone} onCommit={(v) => save({ timezone: v })} />
-          <datalist id="zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
+          <Combobox id={id} value={settings.timezone} options={ZONES} onChange={(v) => save({ timezone: v })} />
+          {settings.timezone !== MAC_ZONE && <div><button className="btn sm" onClick={() => save({ timezone: MAC_ZONE })}>Use this Mac's zone ({MAC_ZONE})</button></div>}
         </>
       )}
     </Field>
@@ -201,48 +167,6 @@ function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: stri
         <Switch checked={checked} label={label} onChange={(v) => { setErr(null); set(v).catch((e) => setErr(errText(e))) }} />
       </div>
       {err && <div className="error-text" role="alert">{err}</div>}
-    </div>
-  )
-}
-
-function ServerSection() {
-  const [remote, setRemote] = useState(false)
-  const [url, setUrl] = useState('')
-  const [token, setToken] = useState('')
-  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    window.desktop.getRemoteServer().then((r) => { if (r) { setRemote(true); setUrl(r.url); setToken(r.token) } }).catch((e) => setMsg({ kind: 'error', text: errText(e) }))
-  }, [])
-  const run = async (fn: () => Promise<{ kind: 'ok' | 'error'; text: string }>) => {
-    setBusy(true); setMsg(null)
-    try { setMsg(await fn()) } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
-  }
-  const test = () => run(async () => {
-    const r = await window.desktop.testRemoteServer({ url, token })
-    return r.ok ? { kind: 'ok', text: 'Connection OK' + (r.warning ? ` (warning: ${r.warning})` : '') } : { kind: 'error', text: r.error ?? 'Failed' }
-  })
-  const save = () => run(async () => {
-    await window.desktop.setRemoteServer(remote ? { url, token } : null)
-    const warning = remote && /^http:\/\//i.test(url.trim()) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(url.trim()) ? ' Warning: plain http to a non-local host is not encrypted.' : ''
-    return { kind: 'ok', text: 'Saved. Restart Boathouse to switch servers.' + warning }
-  })
-  return (
-    <div className="field">
-      <span className="item-title">Server</span>
-      <label className="row gap-3"><input type="radio" name="server" checked={!remote} onChange={() => setRemote(false)} /> Local (this computer)</label>
-      <label className="row gap-3"><input type="radio" name="server" checked={remote} onChange={() => setRemote(true)} /> Remote</label>
-      {remote && (
-        <>
-          <input aria-label="Server URL" placeholder="https://host.tailnet.ts.net" value={url} onChange={(e) => setUrl(e.target.value)} />
-          <input aria-label="Server token" type="password" placeholder="Owner token (server.json on the host)" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
-        </>
-      )}
-      <div className="row gap-3">
-        {remote && <button className="btn" disabled={busy || !url || !token} onClick={test}>Test connection</button>}
-        <button className="btn primary" disabled={busy || (remote && (!url || !token))} onClick={save}>Save</button>
-      </div>
-      {msg && <div className={msg.kind === 'error' ? 'error-text' : undefined} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
     </div>
   )
 }
@@ -317,30 +241,21 @@ function LocalExecution() {
 }
 
 function ApprovalSection({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, navigate } = useApp()
   return (
     <>
+      <p className="hint">How each kind of action is handled. Per-tool Allow / Ask / Block is set in <button className="btn sm ghost" onClick={() => navigate('apps')}>Apps</button>.</p>
       {SURFACES.map((s: Surface) => (
         <Field key={s} label={SURFACE_TITLES[s]}>
           {(id) => (
             <select id={id} value={settings.approvalModes[s]} onChange={(e) => save({ approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
+              {!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>Unknown ({settings.approvalModes[s]})</option>}
               {MODES.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
             </select>
           )}
         </Field>
       ))}
     </>
-  )
-}
-
-function LimitsSection() {
-  const { settings } = useApp()
-  return (
-    <ul className="plain">
-      <li>Daily budget: {formatUsd(settings.budget.dailyUsdPerBot)} per Bot, {formatUsd(settings.budget.dailyUsdTotal)} total</li>
-      <li>Unattended approvals expire after 10 minutes</li>
-      <li>Repeated actions and denials stop the run</li>
-    </ul>
   )
 }
 

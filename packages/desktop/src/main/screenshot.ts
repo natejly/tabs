@@ -21,6 +21,22 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     writeFileSync(file, (await wc.capturePage()).toPNG())
     console.log(file)
   }
+  // Tweaker mode: reload with it on, then every page of Settings plus Apps and the chat.
+  const wasTweaker = await wc.executeJavaScript('window.desktop.getAdvancedMode()')
+  await wc.executeJavaScript('window.desktop.setAdvancedMode(true)')
+  wc.reload()
+  await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+  await sleep(2500)
+  for (const view of ['chat', 'apps', ...['general', 'about', 'plugins', 'models', 'providers', 'server', 'approvals', 'limits', 'computers'].map((p) => `settings:${p}`)]) {
+    wc.send('desktop:navigate', view)
+    await sleep(1500)
+    wc.invalidate()
+    await sleep(400)
+    const file = join(dir, `tweaker-${view.replace(':', '-')}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  await wc.executeJavaScript(`window.desktop.setAdvancedMode(${wasTweaker === true})`)
   // dev rower gallery (#rowers): two captures so motion differs between frames
   await wc.executeJavaScript("location.hash = '#rowers'")
   for (const n of [1, 2]) {

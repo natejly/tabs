@@ -136,6 +136,45 @@ export function Field({ label, error, children }: {
   )
 }
 
+/** Searchable pick-one from a fixed list; the value can only ever be one of `options` (never free text). A stored value outside the list shows as "Unknown (<value>)". */
+export function Combobox({ id, value, options, onChange, label }: {
+  id?: string; value: string; options: string[]; onChange(v: string): void; label?: string
+}) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const [i, setI] = useState(0)
+  const known = options.includes(value)
+  const shown = options.filter((o) => o.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 80)
+  const pick = (o: string) => { onChange(o); setOpen(false); setQ('') }
+  return (
+    <div className="combo">
+      <input
+        id={id} role="combobox" aria-label={label} aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off" spellCheck={false}
+        aria-invalid={!known && !!value}
+        value={open ? q : known ? value : value ? `Unknown (${value})` : ''}
+        placeholder={open ? (known ? value : 'Search…') : 'Pick one…'}
+        onFocus={() => { setOpen(true); setQ(''); setI(0) }}
+        onBlur={() => setOpen(false)}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setI(0) }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); setI((n) => Math.max(0, Math.min(shown.length - 1, n + (e.key === 'ArrowDown' ? 1 : -1)))) }
+          else if (e.key === 'Enter') { e.preventDefault(); if (open && shown[i]) pick(shown[i]!) }
+          else if (e.key === 'Escape') { setOpen(false); setQ('') }
+        }}
+      />
+      {open && (
+        <ul id={`${id}-list`} className="combo-list" role="listbox">
+          {shown.length === 0 && <li className="hint">No match</li>}
+          {shown.map((o, n) => (
+            <li key={o} role="option" aria-selected={o === value} className={n === i ? 'sel' : ''} ref={(el) => { if (el && n === i) el.scrollIntoView?.({ block: 'nearest' }) }}
+              onMouseDown={(e) => { e.preventDefault(); pick(o) }} onMouseMove={() => setI(n)}>{o}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 
 /** Dialog shell: Esc closes, backdrop click closes, focus moves in, Tab is trapped, focus is restored on close. */

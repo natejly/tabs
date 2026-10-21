@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findCommand, matchCommands, parseCommand } from '../renderer/src/lib/commands'
+import { findCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
 
 test('parseCommand: name, args, case, non-commands', () => {
   assert.deepEqual(parseCommand('/clear'), { name: 'clear', args: '' })
@@ -19,4 +19,13 @@ test('aliases and advanced filtering', () => {
   assert.deepEqual(matchCommands('c', false).map((c) => c.name), ['clear', 'context', 'computer'])
   assert.deepEqual(matchCommands('ne', false).map((c) => c.name), ['clear'])
   assert.deepEqual(matchCommands('zz', true), [])
+})
+
+const M = [{ id: 'anthropic:claude-sonnet-5-5', label: 'Sonnet 5.5 · Anthropic' }, { id: 'openai:gpt-x', label: 'GPT X · OpenAI' }]
+test('/model choices come only from the provider list', () => {
+  assert.deepEqual(modelChoices(M, '').map((m) => m.id), ['default', ...M.map((m) => m.id)])
+  assert.deepEqual(modelChoices(M, 'gpt').map((m) => m.id), ['openai:gpt-x'])
+  assert.equal(pickModel(M, 'anthropic:claude-sonnet-5-5')?.id, 'anthropic:claude-sonnet-5-5')
+  assert.equal(pickModel(M, 'gpt-x')?.id, 'openai:gpt-x')
+  assert.equal(pickModel(M, 'made-up'), undefined)
 })
