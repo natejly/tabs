@@ -41,11 +41,12 @@ test('activity plugin: no subscribed simple-chat client (Tweaker mode) -> no sum
     ctx.agents.setStatus(main.id, 'working')
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'web_fetch', input: { url: 'https://x.test/?q=hunter2' }, status: 'running', startedAt: 1 })
     await new Promise((r) => setTimeout(r, 60))
-    assert.equal(claude.reviews.length, 0)
+    const mine = () => claude.reviews.filter((r) => r.source !== 'botid') // role labels share the fake
+    assert.equal(mine().length, 0)
     ctx.hub.activityViewers = 1
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u2', name: 'web_fetch', input: { url: 'https://x.test/?q=hunter2' }, status: 'running', startedAt: 2 })
-    await waitFor(() => claude.reviews.length === 1)
-    assert.ok(!claude.reviews[0]!.user.includes('hunter2'))
+    await waitFor(() => mine().length === 1)
+    assert.ok(!mine()[0]!.user.includes('hunter2'))
   } finally {
     ctx.plugins.stop()
     cleanup()

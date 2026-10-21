@@ -93,6 +93,24 @@ export async function mockUpload(file: File, onProgress?: (f: number) => void): 
   return { id: `mock-${file.name}`, name: file.name, kind: 'pdf', size: file.size, pages: 2 }
 }
 
+// ---- Bot identity fixtures (#botid): ten Bots with varied looks, roles and badges; Mailer and Scout share a color ----
+import type { Agent, AgentStatus, BadgeId, BladePattern } from '@grokbot/protocol'
+import { BLADE_COLORS as C } from '@grokbot/protocol'
+const bot = (id: string, name: string, role: string, color: string, blade: BladePattern, extra: Partial<Agent> = {}, status: AgentStatus = 'idle'): Agent => ({
+  id, name, role, roleBy: 'auto', color, blade, emoji: '', instructions: '', model: '', kind: 'bot', memberAgentIds: [], isMain: false, status, currentSessionId: id, createdAt: 0, ...extra,
+})
+export const mockBots = (): Agent[] => [
+  bot('b-main', 'Boathouse', 'Your main Bot', C.sky, 'solid', { isMain: true }),
+  bot('b-mailer', 'Mailer', 'Mail & calendar', C.teal, 'solid', { badge: 'mail' as BadgeId }),
+  bot('b-scout', 'Scout', 'Web research', C.teal, 'chevron', { badge: 'research' as BadgeId }, 'working'),
+  bot('b-ledger', 'Ledger', 'Invoices & budgets', C.butter, 'hoops', { badge: 'money' as BadgeId }),
+  bot('b-ship', 'Shipwright', 'Code helper', C.lilac, 'stripes', { badge: 'code' as BadgeId }, 'thinking'),
+  bot('b-notes', 'Minutes', 'Meeting notes', C.coral, 'spots', { badge: 'meetings' as BadgeId }),
+  bot('b-files', 'Filer', 'Tidies my documents', C.sage, 'quarters', { badge: 'files' as BadgeId }),
+  bot('b-text', 'Chatter', 'Texts & iMessage', C.rose, 'diagonal', { badge: 'imessage' as BadgeId }, 'waiting'),
+  bot('b-mac', 'Handy', 'Runs things on my Mac', C.tangerine, 'cross', { badge: 'computer' as BadgeId }),
+  bot('b-plan', 'Planner', 'Trips & schedules', C.sky, 'checks', { badge: 'calendar' as BadgeId }),
+]
 // ---- iMessage fixtures (#mock-imessage-*): widgets and the Messages detail without a server or a Mac ----
 
 export const mockImsgOk = () => window.location.hash.includes('-ok')

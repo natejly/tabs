@@ -1,5 +1,6 @@
 import { taskTools } from '../../tools/task.js'
 import type { PluginManifest } from '../types.js'
+import { botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
 
 const agents: PluginManifest = {
   id: 'agents',
@@ -13,8 +14,11 @@ const agents: PluginManifest = {
     if (!has('task')) return
     const bots = ctx.agents.list().filter((a) => a.kind === 'bot' && a.id !== agent.id).slice(0, 20)
     if (!bots.length) return
-    return `Other Bots you can hand jobs to with task {agent}:\n${bots.map((a) => `- ${a.name}: ${a.instructions.split('\n')[0].slice(0, 80)}`).join('\n')}`
+    return `Other Bots you can hand jobs to with task {agent}:\n${bots.map((a) => `- ${a.name}: ${(a.role || a.instructions.split('\n')[0]).slice(0, 80)}`).join('\n')}`
   },
+  migrate: migrateIdentity,
+  start: watchIdentity,
+  routes: botidRoutes,
   outbound: [],
   defaultEnabled: true,
 }

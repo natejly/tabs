@@ -12,6 +12,16 @@ Boathouse is a personal agent app. You (the owner) chat with Bots; each Bot has 
 - **Tweaker mode**: the power-user switch (Settings > General). Off by default; see below.
 - Coming soon: sections for grouping Bots, and more apps. They are not built yet.
 
+## Bot identity
+
+Every Bot has a look, a role line and (usually) a badge, so Bots are easy to tell apart in the rail, in chat and in ⌘K.
+
+- **Look**: a blade color plus a pattern (solid, stripes, hoops, chevron, quarters, spots, cross, diagonal, checks), painted on the Bot's pebble and on its oar blades in the rower scene. New Bots get the look least like your existing ones, so two Bots rarely share both. Change it in the Bot editor (General: Color swatches, Pattern grid with a live preview).
+- **Role line**: a short description (up to 32 characters) shown under the name in the chat header, in ⌘K, and in the rail tooltip. It is written for you from the Bot's instructions and tools. Type your own in the editor's Role field and it stays yours; press Regenerate to hand it back to Boathouse. ⌘K also finds Bots by role words (names rank first).
+- **Badge**: a small icon in the corner of the avatar (mail, calendar, money, research, computer, code, files, iMessage, meetings), picked from what the Bot does. Choose Auto, None or a specific one in the editor. The main Boathouse Bot and group chats have none.
+- **New Bot flow**: New bot first asks "What is this Bot for?". Continue suggests a name, role and look and fills in the instructions from your description; "Skip, I'll fill it in" goes straight to the form. If an existing Bot already covers the job you are asked to use it instead, add this job to it (you see exactly what will be appended), or create anyway.
+- Tweaker mode does not change any of this.
+
 ## Chat basics
 
 Type in the composer and press Enter to send (Shift+Enter adds a new line). Paste or drop images to attach them. Press Escape to close the slash popup. A Bot can stop to ask for your OK ("approval") before doing something sensitive; those show in the chat and in Settings > Activity. Simple chat shows messages, replies, approvals, files and canvases the Bot hands you. Thinking and tool calls are hidden unless Tweaker mode is on.
@@ -292,7 +302,7 @@ Bots send short headlines only ("Mom emailed"): ntfy topics are not private chan
 
 On a brand-new install (no shared owner memory, only the Boathouse Bot, no conversation yet) Boathouse opens a five-step welcome tour. Every step can be skipped with the close button or Esc, and skipping marks the tour done for good.
 
-1. Welcome: a rowing Pebble and a Get started button.
+1. Welcome: the Boathouse mark gliding on water and a Get started button.
 2. About you: your name, where you are based and what you do (all optional). These are saved as lines in the shared owner memory, so every Bot knows them. Change or delete them any time in Memory.
 3. Another Bot: name, one of eight colors and a one-line job (becomes the Bot's instructions as "Your job: ..."). Leave the name blank to skip.
 4. Connect apps: optional cards for apps you have not connected yet (Google today; iMessage is coming soon). Connect opens the Apps page on that app, and a "Continue welcome tour" pill brings you back.
@@ -324,6 +334,16 @@ You can attach or upload more than images. Boathouse reads the file for the Bot 
 - **Math and diagrams in replies**: LaTeX math between dollar signs, `\( \)` or `\[ \]` is typeset; a price like "$5 and $6" stays plain text. A mermaid code block turns into a diagram once it is complete, with a Source toggle, Copy and Open larger; a broken diagram shows its source and a one-line error.
 - **Privacy**: nothing in a file runs. PDFs are drawn to a canvas, sheets are plain text, diagrams are images. Files go only to the model provider you chose for the turn. The audit log records an upload's name, type, size and a fingerprint, never its contents.
 
+## The mark in motion
+
+The Boathouse mark has a few signature moves, all plain SVG with CSS transform and opacity (no extra libraries):
+
+- **Launch.** While the app connects to its server, the mark rows in (catch, drive, finish, recovery, about 1.2 seconds) and settles. If connecting takes longer it fades and rows in again, gently. When the app is ready the splash cross-fades into it.
+- **Hover.** In the rail the mark is still; hover it and it takes one small oar dip.
+- **On water.** Empty states (no Bots, a new chat with Boathouse, an empty Library) and the welcome tour show the mark gliding on slow water with a lazy ripple.
+- **Status.** Thinking, working and waiting keep their own moves.
+
+With "reduce motion" turned on in your system, every one of these is a still frame.
 ## Sections
 
 A section is a folder in the rail that holds Bots and group chats and gives all of them the same brief and files.

@@ -5,6 +5,8 @@ import { CalendarGallery } from './components/CalendarGallery'
 import { ImsgGallery } from './components/ImsgGallery'
 import { QuickEntry } from './components/QuickEntry'
 import { RowerGallery } from './components/RowerGallery'
+import { BotIdGallery } from './components/BotIdGallery'
+import { MarkGallery } from './components/MarkGallery'
 import './styles.css'
 import './widgets/widgets.css'
 
@@ -19,7 +21,7 @@ function Root() {
     return () => window.removeEventListener('hashchange', f)
   }, [])
   if (hash.startsWith('#mock-imessage-')) return <ImsgGallery key={hash} hash={hash} />
-  return hash === '#rowers' ? <RowerGallery /> : hash === '#calendar' ? <CalendarGallery /> : <App />
+  return hash === '#rowers' ? <RowerGallery /> : hash === '#calendar' ? <CalendarGallery /> : hash.startsWith('#botid') ? <BotIdGallery /> : hash === '#marks' ? <MarkGallery /> : <App />
 }
 
 /** `#/quick` is the floating quick-entry window: it never mounts App (no second SSE stream). */
