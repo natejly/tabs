@@ -3,11 +3,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
+import type { PanelItem } from './lib/panel'
 import { useEvents } from './useEvents'
 
 export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings'
 const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'activity', 'usage', 'settings']
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
+export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
 export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent }
 
 interface AppState {
@@ -40,6 +42,13 @@ interface AppState {
   view: View
   setView(v: View): void
   libraryDocId: string | null
+  /** Item for the chat's side panel; the chat consumes (clears) it. */
+  pendingOpen: PanelItem | null
+  clearPendingOpen(): void
+  /** Select that Bot's chat and open the item in its side panel. */
+  openBeside(item: PanelItem, agentId: string): void
+  /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
+  subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
   openDocument(id: string): void
   editor: BotEditorState
   setEditor(e: BotEditorState): void
@@ -66,6 +75,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<View>('chat')
   const [libraryDocId, setLibraryDocId] = useState<string | null>(null)
+  const [pendingOpen, setPendingOpen] = useState<PanelItem | null>(null)
+  const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const [editor, setEditor] = useState<BotEditorState>(null)
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [switcherOpen, setSwitcherOpen] = useState(false)
@@ -176,6 +187,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
+      else if (m.channel === 'canvas') canvasSubs.current.forEach((cb) => cb(m.data))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
   }, [ready])
@@ -198,12 +210,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     select,
     view, setView,
     libraryDocId,
+    pendingOpen,
+    clearPendingOpen: () => setPendingOpen(null),
+    openBeside: (item, agentId) => { setPendingOpen(item); select(agentId) },
+    subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
     openDocument: (id) => { setLibraryDocId(id); setView('library') },
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, pendingOpen, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (

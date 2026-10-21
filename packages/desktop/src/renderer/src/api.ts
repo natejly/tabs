@@ -1,6 +1,6 @@
 import { DEFAULT_BUDGET, type AuditEvent, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
-  Agent, AgentInput, ApprovalResolution, BoxResponse, ImageInput, InterruptResponse, LibraryDocument, Machine,
+  Agent, AgentInput, ApprovalResolution, BoxResponse, Canvas, CanvasVersion, ImageInput, InterruptResponse, LibraryDocument, Machine,
   MemoryLine, Routine, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
@@ -113,6 +113,13 @@ export const api = {
   documents: async () => list<LibraryDocument>(await req('GET', '/api/documents'), 'documents'),
   document: (id: string) => req<LibraryDocument>('GET', `/api/documents/${id}`),
   deleteDocument: (id: string) => req<void>('DELETE', `/api/documents/${id}`),
+  // canvases
+  canvases: async (agentId?: string) => list<Omit<Canvas, 'html'>>(await req('GET', `/api/canvases${q({ agentId })}`), 'canvases'),
+  canvas: (id: string) => req<Canvas>('GET', `/api/canvases/${id}`),
+  canvasVersions: async (id: string) => list<Pick<CanvasVersion, 'version' | 'createdAt' | 'author' | 'title'>>(await req('GET', `/api/canvases/${id}/versions`), 'versions'),
+  canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string }>('GET', `/api/canvases/${id}/versions/${v}`),
+  restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${id}/restore`, { version }),
+  deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
   // settings / machines / box
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),

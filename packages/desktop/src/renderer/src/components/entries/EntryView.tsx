@@ -1,7 +1,8 @@
 import type { Entry } from '@grokbot/protocol'
 import { useState } from 'react'
 import { useApp } from '../../context'
-import { Avatar } from '../../ui'
+import { formatRelative } from '../../lib/format'
+import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 import { ApprovalCard } from './ApprovalCard'
@@ -24,8 +25,22 @@ function Thinking({ summary, streaming }: { summary: string; streaming: boolean 
   )
 }
 
+function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }> }) {
+  const { openBeside } = useApp()
+  const now = useNow(60_000)
+  return (
+    <div className="quiet-card">
+      <span className="quiet-label"><Icon name={b.type === 'canvas' ? 'panel' : 'file'} size={13} /> {b.type === 'canvas' ? 'Canvas' : 'Document'}</span>
+      <strong className="truncate">{b.title}</strong>
+      <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
+      <span className="spacer" />
+      <button className="btn sm ghost" onClick={() => openBeside({ type: b.type, id: b.id, title: b.title }, entry.agentId)}>Open</button>
+    </div>
+  )
+}
+
 export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
-  const { agents, openDocument } = useApp()
+  const { agents, openDocument, openBeside } = useApp()
   const b = entry.body
   const author = showAuthor && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
   const byline = author ? (
@@ -93,9 +108,12 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           <span className="quiet-label"><Icon name="file" size={13} /> Document</span>
           <strong className="truncate">{b.title}</strong>
           <span className="spacer" />
+          <button className="btn sm ghost" onClick={() => openBeside({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)}>Open</button>
           <button className="btn sm ghost" onClick={() => openDocument(b.documentId)}>Open in Library</button>
         </div>
       )
+    case 'artifact':
+      return <ArtifactCard entry={entry} body={b} />
     case 'notice':
       return <div className="notice"><span>{b.text}</span></div>
     case 'error':

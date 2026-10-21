@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { MAX_TABS, panelInit, panelReducer as r, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
+
+const it = (id: string, version?: number, type: PanelItem['type'] = 'canvas'): PanelItem => ({ type, id, title: id, version })
+const ids = (s: PanelState) => s.tabs.map((t) => t.id)
+
+test('artifact on empty state opens and activates', () => {
+  const s = r(panelInit, { t: 'artifact', item: it('a', 1) })
+  assert.deepEqual(ids(s), ['a'])
+  assert.equal(s.active, 'canvas:a')
+})
+
+test('closing the last tab suppresses artifact until ownerMessage', () => {
+  let s = r(r(panelInit, { t: 'artifact', item: it('a', 1) }), { t: 'close', id: 'canvas:a' })
+  assert.equal(s.suppressed, true)
+  assert.equal(s.active, null)
+  s = r(s, { t: 'artifact', item: it('a', 2) })
+  assert.equal(s.tabs.length, 0)
+  s = r(r(s, { t: 'ownerMessage' }), { t: 'artifact', item: it('a', 2) })
+  assert.deepEqual(ids(s), ['a'])
+})
+
+test('open while suppressed opens and clears suppressed', () => {
+  const s = r(r(r(panelInit, { t: 'artifact', item: it('a') }), { t: 'close' }), { t: 'open', item: it('b') })
+  assert.deepEqual(ids(s), ['b'])
+  assert.equal(s.suppressed, false)
+})
+
+test('6th item drops the oldest non-active tab', () => {
+  let s = panelInit
+  for (const n of ['a', 'b', 'c', 'd', 'e', 'f']) s = r(s, { t: 'open', item: it(n) })
+  assert.equal(s.tabs.length, MAX_TABS)
+  assert.deepEqual(ids(s), ['b', 'c', 'd', 'e', 'f'])
+  assert.equal(s.active, 'canvas:f')
+  // oldest is active: next oldest goes
+  s = r(r(s, { t: 'open', item: it('b') }), { t: 'open', item: it('g') })
+  assert.deepEqual(ids(s), ['b', 'd', 'e', 'f', 'g'])
+})
+
+test('updated bumps version on matching tab only', () => {
+  let s = r(r(panelInit, { t: 'open', item: it('a', 1) }), { t: 'open', item: it('b', 1) })
+  s = r(s, { t: 'updated', id: 'a', version: 4 })
+  assert.deepEqual(s.tabs.map((t) => t.version), [4, 1])
+  assert.equal(r(s, { t: 'updated', id: 'zzz', version: 9 }), s)
+})
+
+test('deleted removes the tab; active falls back to previous or null', () => {
+  let s = ['a', 'b', 'c'].reduce((x, n) => r(x, { t: 'open', item: it(n) }), panelInit)
+  s = r(s, { t: 'deleted', id: 'c' })
+  assert.equal(s.active, 'canvas:b')
+  s = r(r(s, { t: 'deleted', id: 'b' }), { t: 'deleted', id: 'a' })
+  assert.equal(s.active, null)
+  assert.equal(s.tabs.length, 0)
+})
+
+test('artifact for open item focuses and updates version without duplicating', () => {
+  let s = r(r(panelInit, { t: 'open', item: it('a', 1) }), { t: 'open', item: it('b', 1) })
+  s = r(s, { t: 'artifact', item: it('a', 3) })
+  assert.deepEqual(ids(s), ['a', 'b'])
+  assert.equal(s.active, 'canvas:a')
+  assert.equal(s.tabs[0]!.version, 3)
+})

@@ -1,10 +1,11 @@
 import type { Entry } from '@grokbot/protocol'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
+import { panelInit, panelReducer } from '../lib/panel'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, EmptyState, SkeletonList } from '../ui'
 import { Composer } from './Composer'
@@ -13,11 +14,14 @@ import { ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { Icon } from './icons'
 import { RightPane } from './RightPane'
+import { SidePanel } from './SidePanel'
 
 const PAGE = 100
 
 export function Chat() {
-  const { selected: agent, setEditor, halted } = useApp()
+  const { selected: agent, setEditor, halted, pendingOpen, clearPendingOpen, subscribeCanvas } = useApp()
+  const [panel, dispatch] = useReducer(panelReducer, panelInit)
+  const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
   const [loaded, setLoaded] = useState(false)
   const [hasMore, setHasMore] = useState(false)
@@ -50,10 +54,21 @@ export function Chat() {
     {
       agentId,
       getSince: () => maxUpdatedSeq(entriesRef.current),
-      onMessage: (m) => { if (m.channel === 'entry' && m.data.agentId === agentId) add([m.data]) },
+      onMessage: (m) => {
+        if (m.channel !== 'entry' || m.data.agentId !== agentId) return
+        add([m.data])
+        const b = m.data.body
+        // Turn boundary: an owner message clears "don't auto-open". Replays of old entries must not reopen anything.
+        if (m.data.createdAt < mountedAt.current - 10_000) return
+        if (b.kind === 'user_message' && b.initiator === 'user') dispatch({ t: 'ownerMessage' })
+        else if (b.kind === 'artifact') dispatch({ t: 'artifact', item: { type: b.type, id: b.id, title: b.title, version: b.version } })
+      },
     },
     [agentId, loaded],
   )
+
+  useEffect(() => subscribeCanvas((m) => dispatch(m.type === 'updated' ? { t: 'updated', id: m.id, version: m.version } : { t: 'deleted', id: m.id })), [subscribeCanvas])
+  useEffect(() => { if (pendingOpen) { dispatch({ t: 'open', item: pendingOpen }); clearPendingOpen() } }, [pendingOpen, clearPendingOpen])
 
   useEffect(() => {
     const offNew = on('new-conversation', () => { api.freshSession(agentId).catch((e) => setError(errText(e))) })
@@ -132,7 +147,7 @@ export function Chat() {
 
         <Composer agentId={agentId} agentName={agent.name} busy={busy} halted={halted} />
       </section>
-      {paneOpen && <RightPane agent={agent} />}
+      {panel.tabs.length > 0 ? <SidePanel state={panel} dispatch={dispatch} /> : paneOpen && <RightPane agent={agent} />}
     </div>
   )
 }
