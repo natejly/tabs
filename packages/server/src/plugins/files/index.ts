@@ -20,6 +20,7 @@ const plugin: PluginManifest = {
   collections: ['files', 'file_versions', 'attachments'],
   guide: FILES_GUIDE,
   context: (ctx, agent, has) => (has('file_read') ? filesContext(ctx, agent) : undefined),
+  index: (ctx, agent) => files(ctx).list(agent.id).map((f) => ({ kind: 'file', id: f.id, title: f.name, text: f.kind === 'image' ? '' : f.text, updatedAt: f.updatedAt, ...(f.source ? { untrusted: { source: f.source } } : {}) })),
   migrate: migrateFiles,
   claimAttachments: claim,
   attachments: content,
