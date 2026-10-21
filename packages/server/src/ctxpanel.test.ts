@@ -6,7 +6,7 @@ import { contextReport, layout, messageTokens, type Seg } from './context.js'
 import { createApp } from './http.js'
 import { createFile } from './plugins/files/tools.js'
 import { addItems, MANIFEST_MAX } from './plugins/manifest.js'
-import { mem } from './plugins/memory/optmem.js'
+import { mem } from './plugins/optmem/optmem.js'
 import { remember, scrubText, view } from './plugins/ctxpanel/request.js'
 import vault from './plugins/vault/index.js'
 import { upsert } from './plugins/vault/store.js'
@@ -41,7 +41,7 @@ test('messageTokens: a tool_result user message is not the latest owner message'
   assert.ok(m.latest < 10 && m.history > 900)
 })
 
-test('contextReport: sources in request order, named per plugin block, free = window - estimate', () => {
+test('contextReport: sources in request order, named per plugin block, free = window - estimate', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const a = ctx.agents.ensureMain()
@@ -49,7 +49,7 @@ test('contextReport: sources in request order, named per plugin block, free = wi
     mem(ctx).append(a.id, 'I learned a thing')
     createFile(ctx, a.id, 'notes.md', 'hello '.repeat(50), 'owner')
     ctx.usage.setLast(a.currentSessionId, 'claude-sonnet-4-5', { input: 100, output: 7, cacheRead: 900, cacheWrite: 0, serverTools: 0 })
-    const r = contextReport(ctx, a)
+    const r = await contextReport(ctx, a)
     const ids = r.sources!.map((s) => s.label)
     assert.deepEqual(ids.slice(0, 2), ['Tools (always loaded)', 'System persona'])
     for (const l of ['Shared memory', 'Memory', 'Files inlined', 'Conversation', 'Latest message']) assert.ok(ids.includes(l), l)
@@ -178,7 +178,7 @@ test('scope: a chat can turn memory, files, index and tool search off; other cha
     const sys1 = fake.calls[0]!.system.map((b) => b.text).join('\n')
     assert.ok(!sys1.includes('Own memory line') && !sys1.includes('Owner likes tea') && !sys1.includes('FILE BODY HERE'))
     assert.ok(ctx.agents.get(a.id)!.context === undefined, 'the Bot itself is untouched')
-    const rep = contextReport(ctx, ctx.agents.get(a.id)!)
+    const rep = await contextReport(ctx, ctx.agents.get(a.id)!)
     assert.ok(!rep.sources!.some((s) => s.label === 'Shared memory'))
     // back on: null removes the override
     const back = (await (await put({ ownWakeLines: null, sharedWakeLines: null, filesInlineTokens: null, toolSearch: null })).json()) as CtxPanelResponse

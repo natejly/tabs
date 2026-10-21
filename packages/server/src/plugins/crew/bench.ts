@@ -4,7 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { HttpError } from '../../util.js'
 import { files } from '../files/tools.js'
-import { mem } from '../memory/optmem.js'
+import { mem } from '../optmem/optmem.js'
 import { announce, crews } from './store.js'
 
 const key = (id: string) => `archive:routines:${id}`

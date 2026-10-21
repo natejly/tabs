@@ -54,17 +54,17 @@ export function messageTokens(msgs: Msg[]): { history: number; attachments: numb
 }
 
 /** Context bar data: real size of the session's last request, plus chars/4 estimates of what the prompt is made of. */
-export function contextReport(ctx: Ctx, base: Agent, preview?: ContextOverride): ContextResponse {
-  const agent = preview ? { ...base, context: preview } : agentForTurn(ctx, base, base.currentSessionId) // preview: not saved; else this chat's overrides // preview: what the prompt would weigh with these settings (not saved)
+export async function contextReport(ctx: Ctx, base: Agent, preview?: ContextOverride): Promise<ContextResponse> {
+  const agent = preview ? { ...base, context: preview } : agentForTurn(ctx, base, base.currentSessionId) // preview: not saved; else this chat's overrides
   const last = ctx.usage.last(agent.currentSessionId)
   const model = last?.model || ctx.settings.modelFor(agent)
   const used = last?.used ?? 0
   const snap = buildSnapshot(ctx, agent, { provider: providerOf(model), session: agent.currentSessionId })
-  const sys = withoutSummaries(() => buildSystem(ctx, agent, snap)) // a preview never starts a paid summary
+  const sys = await withoutSummaries(() => buildSystem(ctx, agent, snap)) // a preview never starts a paid summary
   const owned = new Set(snap.owner.values())
   const memory = ctx.plugins.list().find((m) => m.id === 'memory' && owned.has(m.id))
   let mem = 0
-  try { mem = est([memory?.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? ''].flat().join('')) } catch { /* context failures are logged by buildSystem */ }
+  try { mem = est([(await memory?.context?.(ctx, agent, (t) => snap.owner.has(t))) ?? ''].flat().join('')) } catch { /* context failures are logged by buildSystem */ }
   const persona = sys.slice(0, 2).reduce((n, b) => n + est(b.text), 0)
   const blocks = sys.slice(2).reduce((n, b) => n + est(b.text), 0)
   const tools = est(JSON.stringify(snap.params.filter((p) => !(p as { defer_loading?: boolean }).defer_loading)))
@@ -79,7 +79,7 @@ export function contextReport(ctx: Ctx, base: Agent, preview?: ContextOverride):
     { id: 'tools:hot', label: 'Tools (always loaded)', group: 'tools', tokens: est(JSON.stringify(live.filter((p) => !isLoaded(p)))) },
     ...(loaded.size ? [{ id: 'tools:loaded', label: 'Tools (loaded by search)', group: 'tools' as const, tokens: est(JSON.stringify(live.filter(isLoaded))) }] : []),
     { id: 'system', label: 'System persona', group: 'system', tokens: persona },
-    ...withoutSummaries(() => contextParts(ctx, agent, snap)).map((p, i): Seg => ({ id: `ctx:${p.plugin}:${i}`, label: p.label, group: p.group, tokens: est(p.text), plugin: p.plugin })),
+    ...(await withoutSummaries(() => contextParts(ctx, agent, snap))).map((p, i): Seg => ({ id: `ctx:${p.plugin}:${i}`, label: p.label, group: p.group, tokens: est(p.text), plugin: p.plugin })),
     { id: 'history', label: 'Conversation', group: 'conversation', tokens: msgs.history },
     ...(msgs.attachments ? [{ id: 'attachments', label: 'Attachments', group: 'attachments' as const, tokens: msgs.attachments }] : []),
     { id: 'latest', label: 'Latest message', group: 'message', tokens: msgs.latest },

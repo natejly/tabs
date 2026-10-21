@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
-import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
+import { addMac, FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 import { loadedTools, rank } from './toolsearch.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; id: string }) => Promise<void>): Promise<void> {
   const claude = new FakeClaude(script)
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try { await fn({ ctx, claude, id: ctx.agents.ensureMain().id }) } finally { cleanup() }
 }
 const run = async (ctx: Ctx, id: string, mid: string, msg: string) => {

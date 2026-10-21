@@ -2,17 +2,18 @@ import { Agents } from './agents.js'
 import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
 import { Bridge } from './bridge.js'
-import { createDockerBox, type Box } from './box.js'
 import { withGuards, type ClaudeClient } from './claude.js'
 import { loadConfig, type Config } from './config.js'
 import { COLLS, Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
 import { Loop } from './loop.js'
 import { Outputs } from './outputs.js'
-import { BUILTIN } from './plugins/builtin.js'
+import { BUILTIN, SLOT_DEFAULTS } from './plugins/builtin.js'
 import { checkDeclarations, Plugins } from './plugins/registry.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { VaultHooks } from './tools/types.js'
+import { Slots } from './slots.js'
+import type { SlotId } from '@grokbot/protocol'
 import { Skills } from './skills.js'
 import { Suggestions } from './suggestions.js'
 import { Triggers } from './plugins/routines/triggers.js'
@@ -35,7 +36,6 @@ export interface Ctx {
   agents: Agents
   settings: SettingsStore
   claude: ClaudeClient
-  box: Box
   bridge: Bridge
   approvals: Approvals
   tasks: Tasks
@@ -44,6 +44,7 @@ export interface Ctx {
   triggers: Triggers
   loop: Loop
   plugins: Plugins
+  slots: Slots
   skills: Skills
   outputs: Outputs
   suggestions: Suggestions
@@ -53,7 +54,7 @@ export interface Ctx {
   store<T extends object>(name: string): Coll<T>
 }
 
-export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; plugins?: PluginManifest[] }): Ctx {
+export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>> }): Ctx {
   const cfg = o.cfg ?? loadConfig()
   const manifests = [...BUILTIN, ...(o.plugins ?? [])]
   const decl = checkDeclarations(manifests)
@@ -78,7 +79,6 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
         for (const r of ctx.scheduler.list(scope === 'total' ? undefined : agentId)) if (!r.paused) ctx.scheduler.update(r.id, { paused: true })
       },
     }),
-    box: o.box ?? createDockerBox(cfg.boxImage, { mounts: (id) => ctx.plugins.boxMounts(id) }),
     bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
     store: <T extends object>(name: string) => {
       if (!decl.colls.includes(name)) throw new Error(`undeclared collection ${name}`)
@@ -89,6 +89,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
   } as Ctx
   ctx.plugins = new Plugins(ctx)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
+  ctx.slots = new Slots(ctx, { ...SLOT_DEFAULTS, ...o.slotDefaults })
   ctx.skills = new Skills(db, cfg.dataRoot, () => ctx.cfg.claudeSkillsDir)
   ctx.outputs = new Outputs(cfg.dataRoot)
   ctx.suggestions = new Suggestions(ctx)

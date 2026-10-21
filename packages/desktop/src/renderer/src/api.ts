@@ -1,6 +1,6 @@
 import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState } from '@grokbot/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, FileTree, TrashItem, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
@@ -76,11 +76,11 @@ export async function speakBlob(text: string, voice: string, signal?: AbortSigna
   return res.blob()
 }
 
-export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }): Promise<T> {
+export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false): Promise<T> {
   const conn = await getConnection()
   const res = await fetch(conn.url + path, {
     method,
-    headers: { authorization: `Bearer ${conn.token}`, ...(raw ? { 'content-type': raw.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    headers: { authorization: `Bearer ${conn.token}`, 'x-boathouse-client': window.desktop.environment.platform, ...(raw ? { 'content-type': raw.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
     body: raw ? raw.data : body !== undefined ? JSON.stringify(body) : undefined,
   })
   const text = await res.text()
@@ -89,7 +89,7 @@ export async function req<T>(method: string, path: string, body?: unknown, raw?:
     try { msg = JSON.parse(text).error ?? msg } catch { /* plain text */ }
     throw new ApiError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
   }
-  return (text ? JSON.parse(text) : undefined) as T
+  return (asText ? text : text ? JSON.parse(text) : undefined) as T
 }
 
 /** List endpoints may return a bare array or `{ <key>: [...] }`; accept both. */
@@ -258,6 +258,10 @@ export const api = {
   editOutbox: (pluginId: string, id: string) => req<{ to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; threadId?: string; draftId?: string; entryId?: string }>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/edit`),
   cancelOutbox: (pluginId: string, id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/cancel`),
   // plugin manager (Settings > Plugins)
+  capabilities: () => req<CapabilitySlot[]>('GET', '/api/capabilities'),
+  setCapability: (slot: SlotId, provider: string | 'auto' | null, agentId?: string) => req<CapabilitySlot>('PUT', `/api/capabilities/${slot}`, { provider, ...(agentId ? { agentId } : {}) }),
+  exportMemories: (agentId?: string, scope?: string) => req<string>('GET', `/api/memories/export${q({ agentId, scope })}`, undefined, undefined, true),
+  importMemories: (text: string) => req<{ imported: number }>('POST', '/api/memories/import', undefined, { type: 'text/plain', data: text }),
   managePlugins: () => req<AppRow[]>('GET', '/api/plugins/manage'),
   setPluginEnabled: (id: string, enabled: boolean) => req<unknown>('PUT', `/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled }),
   stagePackage: (body: { url?: string; catalogId?: string; expectedSha256?: string; files?: Record<string, string>; name?: string }) => req<StageResponse>('POST', '/api/pkgs/stage', body),

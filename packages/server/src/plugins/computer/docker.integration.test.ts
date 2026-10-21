@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BotFile } from '@grokbot/protocol'
-import { createDockerBox } from '../../box.js'
+import { createDockerBox } from './docker.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'
 import type { ToolCtx } from '../../tools/types.js'

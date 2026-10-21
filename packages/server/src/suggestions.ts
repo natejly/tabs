@@ -6,7 +6,7 @@ import { proactiveExtras, type ProactiveSource } from './heartbeat.js'
 import { checkProposal } from './skills.js'
 import type { Target, TurnState } from './tools/types.js'
 import { createCrew } from './plugins/crew/store.js'
-import { mem, OWNER } from './plugins/memory/optmem.js'
+import { mem, OWNER } from './plugins/optmem/optmem.js'
 import { errMsg, HttpError, uid } from './util.js'
 
 const MAX_NOTICES = 10

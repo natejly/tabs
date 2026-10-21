@@ -37,15 +37,17 @@ Typing a thought to a Bot is slower than saying it, and the Bot should be one ke
 
 ### Server: `voice` plugin (`plugins/voice/index.ts`, plus `transcribe.ts`)
 
+Capability slots (`2026-10-22-capability-slots-design.md`, implemented): `transcribe.ts` is the `transcriber:openai` provision on the `voice` manifest (`provides: [{slot:'transcriber', id:'openai', label, impl, status}]`), and `voice` also has `consumes: ['transcriber']`. TTS (`/speak`, `say`) is not a slot (spec "Left out on purpose"; one implementation, renderer-driven) and is untouched.
+
 - Still `tools: []`, `suggestable: false` (the Bot never sees it). `defaultEnabled: true` (it was false only because it was a stub). No collections, no schema: nothing is stored server-side.
-- `status(ctx)`: `ready` when `getOpenAiKey(ctx)` returns a key, else `needs_connection`. `getOpenAiKey` lives in `plugins/voice/key.ts` and is the only seam: today it returns `process.env.OPENAI_API_KEY`; when swarm/providers merges it becomes `resolveKey(ctx, 'openai')` (one-line change, listed in the merge notes). The builder does not wait for providers. The status describes dictation and OpenAI voices; local `say` works regardless.
+- Provision `status` (the `transcriber:openai` provider's readiness): `ready` when `getOpenAiKey(ctx)` returns a key, else `needs_connection`. `voice`'s own `status(ctx)` for dictation comes from `ctx.slots.status('transcriber')`, so it follows whichever transcriber is chosen (the provider's hint reads through; the Voice settings line shows it). `getOpenAiKey` lives in `plugins/voice/key.ts` and is the only seam: today it returns `process.env.OPENAI_API_KEY`; when swarm/providers merges it becomes `resolveKey(ctx, 'openai')` (one-line change, listed in the merge notes). The builder does not wait for providers. The provision status describes dictation and OpenAI voices; local `say` works regardless.
 - `routes(app, ctx)`, behind owner auth like all plugin routes:
   - `GET /api/voice` returns `{dictation: {available: boolean, reason?: 'no_key'}, openaiVoices: string[]}`. `openaiVoices` is a static list (`alloy`, `ash`, `coral`, `echo`, `fable`, `nova`, `onyx`, `sage`, `shimmer`), empty without a key.
   - `POST /api/voice/transcribe`. Body is the raw audio; `Content-Type` one of `audio/webm`, `audio/mp4`, `audio/ogg`, `audio/wav`. Returns `{text}`.
     - Limits: 10 MB body (about 2 min of Opus is under 1 MB, so this is generous), 30 requests/min. Both are local to the voice routes, not global middleware: Hono's `bodyLimit` (`hono/body-limit`, `maxSize: 10*1024*1024`, `onError` -> 413, rejects on `Content-Length` and while streaming, before buffering) on `/transcribe`, and a ~15-line in-memory sliding-window limiter in `plugins/voice/limit.ts` (injectable clock) shared by `/transcribe` and `/speak`. Errors: `503 {error:'no_key', message}`, `413`, `415`, `429`, `502 {error:'provider', message}` with a plain sentence ("OpenAI said the key is out of credit"). Never echo the key or upstream bodies verbatim.
-    - Forwards multipart (`file`, `model=gpt-4o-transcribe`, `response_format=json`) to `https://api.openai.com/v1/audio/transcriptions`. On 400/404 "model not found/no access" it retries once with `whisper-1`, and remembers the fallback in memory for the process lifetime.
+    - Calls `ctx.slots.get('transcriber').transcribe({bytes, mime}, { fast })` (a `SlotError` maps to `503 {error:'no_key'|'provider_unavailable', message}`). The `fast?: boolean` option exists on the slot so a caller can prefer speed (the mini model); dictation passes nothing. The `openai` provider forwards multipart (`file`, `model=gpt-4o-transcribe`, `response_format=json`) to `https://api.openai.com/v1/audio/transcriptions`. On 400/404 "model not found/no access" it retries once with `whisper-1`, and remembers the fallback in memory for the process lifetime.
     - Trims the result; empty text returns `{text: ''}` (the UI says "Didn't catch that").
-    - The `fetch` is injected (`makeVoice({fetch})`) so tests never touch the network.
+    - The `fetch` is injected (`makeVoice({fetch})`, passed to the provision) so tests never touch the network. The `whisper-1` fallback stays inside the provider.
   - `POST /api/voice/speak` `{text (≤ 4000 chars), voice}` returns `audio/mpeg`, streamed from OpenAI `v1/audio/speech` (`gpt-4o-mini-tts`, `mp3`). Same limits and error shape. Only used when the owner picked the OpenAI engine.
 - Audit: one line per call, `voice.transcribe {bytes, ms, ok}` / `voice.speak {chars, ms, ok}`. No text, no audio.
 
@@ -105,7 +107,7 @@ Hands-free voice conversation with the current Bot, using the real agent loop: t
 
 - **Start and stop:** `/talk` in the composer starts a conversation with this chat's Bot. `/talk` again, the **End** button on the pill, or Esc ends it. There's no global shortcut.
 - **Listening:** the mic stays open, and voice-activity detection (energy plus hangover in the renderer, about 700 ms of silence ends a turn, configurable) splits your speech into turns. No push-to-talk.
-- **Your turn:** each finished utterance is transcribed by the transcriber (later the transcriber slot) and sent as a normal user message, marked `initiator: 'owner'` and `surface: 'voice'`.
+- **Your turn:** each finished utterance is transcribed by the `transcriber` slot (`POST /api/voice/transcribe`) and sent as a normal user message, marked `initiator: 'owner'` and `surface: 'voice'`.
 - **The Bot's turn:**
   - The reply is spoken **while it streams**. Text is cut at sentence boundaries, each sentence goes to TTS (OpenAI TTS with a key, otherwise macOS `say`), and the audio plays in a queue.
   - `cleanForSpeech` strips markdown, code and URLs.
@@ -140,7 +142,8 @@ No real network, microphone, OS speech, or global shortcuts in unit tests: injec
 All tests use the repo's runner: `node:test` via `tsx --test` with `node:assert/strict`. No vitest, no jsdom, no new dependencies. Server tests are flat in `packages/server/src/` (e.g. `voice.test.ts`) so the `src/*.test.ts` glob picks them up; desktop tests in `packages/desktop/src/test/*.test.ts`.
 
 Server (`packages/server/src/voice.test.ts`, fake `fetch`):
-- `status()`: no key -> `needs_connection`; env or stored key -> `ready`.
+- `transcriberContract` runs on the `transcriber:openai` provision with a fake `fetch` (`{text}` string, empty audio -> `''`, `fast` option accepted).
+- Provision `status()` / `ctx.slots.status('transcriber')`: no key -> `needs_connection`; env or stored key -> `ready`.
 - `/transcribe`: no key -> 503 `no_key`; missing/other content type -> 415; over 10 MB -> 413; 31st request in a minute -> 429; success returns trimmed text and sends `model=gpt-4o-transcribe` as multipart with the bearer key; model-access 404 retries with `whisper-1` once and sticks; upstream 401/429/500 map to plain 502 messages that contain neither the key nor the upstream body; empty transcript -> `{text:''}`.
 - `/speak`: over 4000 chars -> 413; unknown voice -> 400; success streams `audio/mpeg`.
 - Both routes 401 without owner auth. The audit entries contain no text and no audio. The response and logs never contain the test key string.
@@ -184,6 +187,7 @@ Manual / screenshot checklist (`/run`; in dev the mic prompt carries Electron's 
 
 ## Depends on
 
+- `2026-10-22-capability-slots-design.md` (implemented): the `transcriber` slot, `provides`/`consumes`, `ctx.slots`.
 - **Soft:** `swarm/providers` (`resolveKey`, key editor) and `swarm/apps` (Voice row). Neither gates this work: `build` has neither today, so ship with the `getOpenAiKey` env seam and no Add-key button; each merge turns on its piece with a one-line change.
 - The existing `/api/sendPrompt`, SSE events, notify path, `lockDownSession`, `pageCsp`, local-settings and plugin-route mounting (all in `build`).
 

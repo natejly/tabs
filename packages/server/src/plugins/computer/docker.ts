@@ -1,42 +1,12 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import type { BoxState } from '@grokbot/protocol'
-import { Capture, errMsg } from './util.js'
+import type { ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
+import { Capture, errMsg } from '../../util.js'
 
-export interface BoxExecOpts {
-  timeoutSec?: number
-  signal?: AbortSignal
-  /** Called with each output chunk (for live outputTail). */
-  onChunk?: (s: string) => void
-}
-export interface BoxExecResult {
-  output: string
-  exitCode: number | null
-}
-/** A long-running process in the box with a live stdin/stdout (the sandbox slot's streaming exec). */
-export interface BoxProc {
-  write(s: string): void
-  end(): void
-  kill(): void
-  /** Resolves with the exit code once the process and its output are done. */
-  exited: Promise<number | null>
-}
 export interface BoxSpawnOpts {
   onStdout(s: string): void
   onStderr?(s: string): void
-}
-/** A Bot's Docker container ("the Bot's computer"). Injectable for tests. */
-export interface Box {
-  state(agentId: string): Promise<BoxState>
-  exec(agentId: string, command: string, o?: BoxExecOpts): Promise<BoxExecResult>
-  readFile(agentId: string, path: string): Promise<string>
-  writeFile(agentId: string, path: string, content: string): Promise<void>
-  list(agentId: string, path: string): Promise<string>
-  /** Binary-safe copy of one regular file out of the box. Paths: the box home or /tmp only; symlinks and files over `maxBytes` (default 100 MB) are refused. */
-  copyOut(agentId: string, path: string, o?: { maxBytes?: number; signal?: AbortSignal }): Promise<Buffer>
-  reset(agentId: string): Promise<void>
-  /** Streaming exec: argv runs directly (no shell) with stdin kept open. Optional so simple fakes need not implement it. */
-  spawn?(agentId: string, argv: string[], o: BoxSpawnOpts): Promise<BoxProc>
 }
 
 export const BOX_HOME = '/home/box'
@@ -114,7 +84,7 @@ export function untar1(tar: Buffer, max: number): Buffer {
 /** Run in the box: one line, `file <bytes>` for a plain regular file, else why not. A path that changes under readlink -f has a symlink somewhere in it. */
 const PROBE = 'p="$1"; [ -e "$p" ] || { echo missing; exit 0; }; [ "$(readlink -f -- "$p")" = "$p" ] || { echo link; exit 0; }; [ -f "$p" ] || { echo notfile; exit 0; }; echo "file $(stat -c %s -- "$p")"'
 
-function docker(args: string[], o: RunOpts = {}): Promise<RunResult> {
+export function dockerCli(args: string[], o: RunOpts = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn('docker', args, { stdio: ['pipe', 'pipe', 'pipe'] })
     const out = new Capture(), err = new Capture(), both = new Capture()
@@ -148,8 +118,25 @@ export const HARDENING_FLAGS = [
 ]
 export const BOX_IDLE_MS = 15 * 60_000
 
-export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[] } = {}): Box {
-  const run: DockerFn = o.docker ?? docker
+export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
+/** Built locally by `pnpm box:build`; never pulled. */
+export const DISPLAY_BOX_IMAGE = 'grokbot-box-display:1'
+
+/**
+ * The image a new box starts from: an explicit GROKBOT_BOX_IMAGE wins; otherwise the local display image when it was built; otherwise the plain node image.
+ * ponytail: setting GROKBOT_BOX_IMAGE to the default name itself reads as unset; add a flag in Config if that ever matters.
+ */
+export async function resolveImage(configured: string, run: DockerFn): Promise<string> {
+  if (configured !== DEFAULT_BOX_IMAGE) return configured
+  try {
+    return (await run(['image', 'inspect', '-f', '{{.Id}}', DISPLAY_BOX_IMAGE])).code === 0 ? DISPLAY_BOX_IMAGE : configured
+  } catch {
+    return configured
+  }
+}
+
+export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[] } = {}): Sandbox {
+  const run: DockerFn = o.docker ?? dockerCli
   const bin: DockerBinFn = o.dockerBin ?? dockerBin
   const idleMs = o.idleMs ?? BOX_IDLE_MS
   const ensuring = new Map<string, Promise<void>>()
@@ -218,7 +205,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', ...HARDENING_FLAGS, image, 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await resolveImage(image, run), 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 
@@ -232,9 +219,9 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     return p
   }
 
-  const exec = (agentId: string, command: string, o: BoxExecOpts = {}): Promise<BoxExecResult> => busy(agentId, () => exec1(agentId, command, o))
+  const exec = (agentId: string, command: string, o: ExecOpts = {}): Promise<ExecResult> => busy(agentId, () => exec1(agentId, command, o))
 
-  async function exec1(agentId: string, command: string, o: BoxExecOpts): Promise<BoxExecResult> {
+  async function exec1(agentId: string, command: string, o: ExecOpts): Promise<ExecResult> {
     await ensure(agentId)
     const sec = Math.max(1, Math.min(o.timeoutSec ?? 120, 3600))
     // `timeout` inside the container kills the command itself; the host-side kill is only a backstop.
@@ -256,7 +243,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       return r.stdout
     })
 
-  async function spawnProc(agentId: string, argv: string[], so: BoxSpawnOpts): Promise<BoxProc> {
+  async function spawnProc(agentId: string, argv: string[], so: BoxSpawnOpts): Promise<SandboxProc> {
     await ensure(agentId)
     inflight.set(agentId, (inflight.get(agentId) ?? 0) + 1)
     touch(agentId)
@@ -278,6 +265,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
 
   return {
     state,
+    label: boxName,
     exec,
     spawn: spawnProc,
     readFile: (a, p) => mustRun(a, ['cat', '--', p]),

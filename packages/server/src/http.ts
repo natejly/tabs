@@ -6,8 +6,7 @@ import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { BADGE_CHOICES, BLADE_PATTERNS, MODES, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
-import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
-import { boxName } from './box.js'
+import type { CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
@@ -15,6 +14,7 @@ import type { Ctx } from './ctx.js'
 import { contextOverride } from './settings.js'
 import { hookRoutes } from './hooks.js'
 import { pub } from './plugins/routines/triggers.js'
+import { SlotError, slotRoutes } from './slots.js'
 import { errMsg, HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
@@ -38,6 +38,7 @@ const agentPatch = z.object({
   archived: z.boolean(),
   pauseBotMessages: z.boolean(),
   context: contextOverride,
+  // `capabilities` is deliberately not patchable here: PUT /api/capabilities/:slot checks the provider exists, is ready and runs for this client.
   blade: z.enum(BLADE_PATTERNS),
   role: z.string().max(ROLE_MAX),
   roleBy: z.enum(['auto', 'owner']),
@@ -70,13 +71,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status)
+    if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: err.message }, 503)
     if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }, 400)
     if (err instanceof SyntaxError) return c.json({ error: 'Invalid JSON body' }, 400)
     console.error('[http]', err)
     return c.json({ error: 'Internal error' }, 500)
   })
 
-  app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
+  app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true }))
   hookRoutes(app, ctx) // the only unauthenticated route besides /health; gated by its own secret and a Settings switch
@@ -131,10 +133,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.loop.interrupt(id)
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
     for (const p of ctx.plugins.list()) {
-      try { p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
+      try { await p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
     }
     ctx.agents.remove(id)
-    if (a.kind === 'bot') void ctx.box.reset(id).catch(() => {})
     return c.json({ ok: true })
   })
   app.post('/api/agents/:id/fresh', (c) => c.json(ctx.agents.fresh(c.req.param('id'))))
@@ -144,27 +145,16 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const before = c.req.query('before')
     return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100, c.req.query('sessionId') || undefined) })
   })
-  app.get('/api/agents/:id/context', (c) => {
+  app.get('/api/agents/:id/context', async (c) => {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-    return c.json(contextReport(ctx, a))
+    return c.json(await contextReport(ctx, a))
   })
   // Tweaker › Context live preview: the prompt's weight under unsaved settings.
   app.post('/api/agents/:id/context/preview', async (c) => {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-    return c.json(contextReport(ctx, a, contextOverride.parse(await c.req.json())))
-  })
-  app.get('/api/agents/:id/box', async (c) => {
-    const id = c.req.param('id')
-    const state = ctx.agents.get(id)?.kind === 'bot' ? await ctx.box.state(id) : 'absent'
-    return c.json({ state, containerName: boxName(id) } satisfies BoxResponse)
-  })
-  app.post('/api/agents/:id/box/reset', async (c) => {
-    const id = c.req.param('id')
-    if (ctx.agents.get(id)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-    await ctx.box.reset(id)
-    return c.json({ state: await ctx.box.state(id), containerName: boxName(id) } satisfies BoxResponse)
+    return c.json(await contextReport(ctx, a, contextOverride.parse(await c.req.json())))
   })
 
   // ---- runs ----
@@ -235,6 +225,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
 
   appRoutes(app, ctx)
+  slotRoutes(app, ctx)
 
   app.get('/api/skills', (c) => (ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)), c.json(ctx.skills.list()))) // re-checks pins so a changed folder shows as such
   app.post('/api/skills/install', async (c) => {
@@ -281,7 +272,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/settings', (c) => c.json(ctx.settings.get()))
   app.put('/api/settings', async (c) => {
     const before = ctx.settings.get() as unknown as Record<string, unknown>
-    const next = ctx.settings.put(await c.req.json())
+    // Clients PUT the whole Settings back; engines change only through /api/capabilities (validated against readiness and platform).
+    const raw = (await c.req.json()) as unknown
+    const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw)
     const changes: Record<string, { from: unknown; to: unknown }> = {}
     for (const [k, to] of Object.entries(next)) if (JSON.stringify(before[k]) !== JSON.stringify(to)) changes[k] = { from: before[k], to }
     if (Object.keys(changes).length) ctx.audit.log('settings_change', undefined, { changes })

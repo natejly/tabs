@@ -2,6 +2,8 @@ import type { Agent, AttachmentRef, BotFrom, ManifestItem, LibraryItem, ConnectS
 import type { Hono } from 'hono'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
+import type { Provision } from '../slots.js'
+import type { SlotId } from '@grokbot/protocol'
 import type { Target, ToolDef, TurnState } from '../tools/types.js'
 
 /** One openable thing in the context index. */
@@ -30,12 +32,16 @@ export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hin
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
  * with `ctx.plugins.register(manifest)` (or lazily through `ctx.plugins.addFactory('mcp', ...)`).
  */
-export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
+export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
+  /** Slot implementations this plugin offers (built-in plugins only). */
+  provides?: Provision[]
+  /** Slots this plugin's tools and routes use; it is unavailable while one has no ready provider. */
+  consumes?: SlotId[]
   /** Anthropic server-side tools (e.g. web_search). Never deferred. */
   serverTools?: ToolParam[]
-  /** Tools to use instead of `tools`/`serverTools` when the turn's model is not Anthropic's (Anthropic server tools do not exist there). */
-  forProvider?(provider: ProviderId, ctx: Ctx): { tools?: ToolDef[]; serverTools?: ToolParam[] }
+  /** Tools to use instead of `tools`/`serverTools` for this turn's model provider (Anthropic included). */
+  forProvider?(provider: ProviderId, ctx: Ctx, agent: Agent): { tools?: ToolDef[]; serverTools?: ToolParam[] }
   /** Tool names whose results are untrusted content: reading one taints the turn (P5). Server tool names allowed. */
   untrusted?: string[]
   /**
@@ -64,13 +70,13 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   /** Persona text, only when the turn has one of this plugin's tools. */
   guide?: string
   /** Own system block(s) after the persona (omit to add none). `thread` is the id of the conversation when it is not the Bot's own (a thread a plugin drives). */
-  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): string | string[] | undefined
+  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): string | string[] | undefined | Promise<string | string[] | undefined>
   /** `context` applies to every Bot whether or not the plugin has tools or is enabled for it (pair with `hidden`). */
   ambient?: boolean
   /** Names one of this plugin's `context` blocks for the context panel (default: the plugin's name, group 'plugin'). Metadata only. */
   contextInfo?(block: string): { label: string; group: ContextGroup } | undefined
   /** What this plugin's context blocks put into the prompt, for the turn manifest. Metadata only; must be cheap. */
-  injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[]
+  injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[] | Promise<ManifestItem[]>
   /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */
   opened?(ctx: Ctx, agent: Agent, tool: string, input: Record<string, unknown>, output: string): ManifestItem[]
   /** Adjusts the Bot for one chat before a turn (per-chat overrides). Return the same object for no change. */
@@ -108,11 +114,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
   /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
   onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number }): void
-  onAgentDelete?(ctx: Ctx, agentId: string): void
+  onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
   /** Host folders to mount read-write into this Bot's box (created if missing). Read when the box is made; a box made without one is replaced when idle. */
   boxMounts?(ctx: Ctx, agentId: string): { host: string; dest: string }[]
   /** Delete what came from `sourcePluginId`; return the count. */
-  purgeSource?(ctx: Ctx, sourcePluginId: string): number
+  purgeSource?(ctx: Ctx, sourcePluginId: string): number | Promise<number>
   /** Start or finish a connection flow (`POST /api/apps/:id/connect`; the body is passed through). */
   connect?(ctx: Ctx, input: Record<string, unknown>): Promise<ConnectStep>
   /** Revoke and forget credentials only; core then calls `purgeSource(id)` and audits. */

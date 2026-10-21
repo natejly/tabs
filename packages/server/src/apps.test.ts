@@ -190,3 +190,33 @@ test('GET /api/skills re-checks pins: an edited skill folder shows as changed', 
   assert.equal(((await (await call(app, 'GET', '/api/skills/demo')).json()) as { status: string }).status, 'changed')
   cleanup()
 })
+
+test('engines: provider-only plugins stay hidden; consumers show engines and the active provider tools', async () => {
+  const { ctx, app, cleanup } = mk()
+  const ids = async (p: string) => ((await (await call(app, 'GET', p)).json()) as AppRow[]).map((r) => r.id)
+  for (const p of ['/api/apps', '/api/plugins/manage']) {
+    const got = await ids(p)
+    assert.ok(!got.includes('optmem') && !got.includes('secrets'), p)
+  }
+  const rows = (await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]
+  const mem = rows.find((r) => r.id === 'memory')!
+  assert.deepEqual(mem.engines, [{ slot: 'memory', provider: 'optmem', label: 'OptMem (local)' }])
+  for (const n of ['memory_nap', 'memory_zoom', 'memory_forget']) assert.equal(mem.tools.find((t) => t.name === n)?.engine, 'OptMem (local)')
+  assert.equal(mem.tools.find((t) => t.name === 'memory_note')?.engine, undefined)
+  assert.equal(rows.find((r) => r.id === 'computer')!.engines![0]!.slot, 'sandbox') // the harness swaps docker for a fake
+
+  assert.equal((await call(app, 'PUT', '/api/apps/memory/tools/memory_nap', { policy: 'block' })).status, 200)
+  assert.equal(ctx.settings.get().toolPolicy.memory_nap, 'block')
+  assert.ok(ctx.audit.list().some((e) => e.kind === 'tool_policy' && (e.data as { pluginId?: string }).pluginId === 'optmem'))
+  assert.equal((await call(app, 'PUT', '/api/apps/web/tools/memory_nap', { policy: 'block' })).status, 404) // web does not consume memory
+
+  const main = ctx.agents.ensureMain()
+  assert.ok(!ctx.plugins.notEnabled(main).some((n) => n.includes('(optmem)') || n.includes('(secrets)')))
+
+  ctx.settings.put({ capabilities: { memory: 'nope' } })
+  const bad = ((await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]).find((r) => r.id === 'memory')!
+  assert.deepEqual(bad.engines, [{ slot: 'memory', provider: 'nope', label: 'Not available' }])
+  assert.equal(bad.state, 'needs_connection')
+  assert.equal((await call(app, 'PUT', '/api/apps/memory/tools/memory_zoom', { policy: 'block' })).status, 404) // no active provider
+  cleanup()
+})

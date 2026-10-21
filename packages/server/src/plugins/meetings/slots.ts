@@ -1,25 +1,25 @@
 import type { CaptureProviderId, CaptureProviderInfo } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
-import { resolveKey } from '../../providers/keys.js'
-import { openAiTranscriber, type Transcriber } from './transcriber.js'
+import type { Transcriber } from './transcriber.js'
 
 /**
- * THE ONE server-side adapter for capability slots, written without ctx.slots (a parallel branch is building it).
- * Mirrors /Users/natejly/Desktop/personal-agent/app/.claude/worktrees/build/docs/superpowers/specs/2026-10-22-capability-slots-design.md
- * ('audio-capture' and 'transcriber').
- * Once ctx.slots exists, change only this file: replace getTranscriber() with ctx.slots.get('transcriber'), and
- * captureSetup() with the GET /api/capabilities resolution of the 'audio-capture' slot. setTranscriber() then goes (tests register a fake provider).
+ * THE ONE server-side adapter for capability slots. `transcriber` goes through ctx.slots (the voice plugin provides
+ * `openai`); `audio-capture` runs in the client, so its providers are declared here and resolved by captureSetup()
+ * (the spec's "most specific wins" rule would tie sck and device on a Mac, so the order below is explicit).
  */
 
 const overrides = new WeakMap<Ctx, Transcriber | undefined>()
 /** Test seam: pin (or with undefined, clear) the transcriber for one ctx. */
 export const setTranscriber = (ctx: Ctx, t: Transcriber | undefined): void => void (t ? overrides.set(ctx, t) : overrides.delete(ctx))
 
+/** The chosen `transcriber` provider, or undefined while it is not ready (the caller says what to fix). */
 export function getTranscriber(ctx: Ctx): Transcriber | undefined {
   const o = overrides.get(ctx)
   if (o) return o
-  const k = resolveKey(ctx, 'openai')
-  return k ? openAiTranscriber(k.key) : undefined
+  try {
+    const t = ctx.slots.get('transcriber')
+    return { id: ctx.slots.status('transcriber').provider ?? 'transcriber', transcribe: (a, x) => t.transcribe(a, x) }
+  } catch { return undefined }
 }
 
 type Decl = Omit<CaptureProviderInfo, 'available' | 'reason'>

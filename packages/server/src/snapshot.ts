@@ -36,7 +36,7 @@ export interface SnapshotOpts {
   child?: boolean
   /** Restrict to these tool names (heartbeat). */
   only?: string[]
-  /** The turn's model provider. Anything but Anthropic: no tool search, no strict, plugins swap in `forProvider` tools. */
+  /** The turn's model provider. Anything but Anthropic: no tool search, no strict. Plugins may swap in `forProvider` tools for any provider. */
   provider?: ProviderId
   /** Message session: its loaded tools (local search) join the list. */
   session?: string
@@ -81,7 +81,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     if (o.child && CHILD_EXCLUDED.has(m.id)) continue
     const take = (name: string) => (!o.only || o.only.includes(name)) && ctx.plugins.policy(m.id, name) !== 'block'
     const shown = (def: ToolDef) => def.when?.(ctx, agent) !== false
-    const v = o.provider && o.provider !== 'anthropic' ? m.forProvider?.(o.provider, ctx) : undefined
+    const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent)
     for (const def of v?.tools ?? m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name) || !shown(def)) continue
       entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name), def: described(ctx, agent, def, o.session) })
@@ -145,17 +145,19 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
 export interface ContextPart { plugin: string; label: string; group: ContextGroup; text: string }
 
 /** The plugin `context` blocks in prompt order. */
-export function contextParts(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: string): ContextPart[] {
+export async function contextParts(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: string): Promise<ContextPart[]> {
   const owners = new Set(snap.owner.values())
-  return ctx.plugins.list().filter((m) => owners.has(m.id) || m.ambient).sort((a, b) => (a.contextOrder ?? 0) - (b.contextOrder ?? 0)).flatMap((m) => {
+  const parts: ContextPart[] = []
+  for (const m of ctx.plugins.list().filter((m) => owners.has(m.id) || m.ambient).sort((a, b) => (a.contextOrder ?? 0) - (b.contextOrder ?? 0))) { // awaited one at a time
     let blocks: string[] = []
-    try { blocks = [m.context?.(ctx, agent, (t) => snap.owner.has(t), thread) ?? []].flat() } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`) }
-    return blocks.map((text) => ({ plugin: m.id, ...(m.contextInfo?.(text) ?? { label: m.name, group: 'plugin' as const }), text }))
-  })
+    try { blocks = [(await m.context?.(ctx, agent, (t) => snap.owner.has(t), thread)) ?? []].flat() } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`) }
+    for (const text of blocks) parts.push({ plugin: m.id, ...(m.contextInfo?.(text) ?? { label: m.name, group: 'plugin' as const }), text })
+  }
+  return parts
 }
 
 /** The persona system blocks for a Bot: instructions, skills index, not-connected index. */
-export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: string) {
+export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: string) {
   // Context index on: skills are listed in the index block, not the persona.
   const skills = ctx.settings.contextFor(agent).contextIndex ? [] : (agent.skills ?? []).flatMap((n) => {
     const s = ctx.skills.verified(n)
@@ -167,7 +169,7 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: str
   return systemBlocks(agent, {
     // A tool-less plugin that opts in with `suggestable: true` (a package) speaks whenever the Bot has it.
     guides: mods.flatMap((m) => (m.guide && (owners.has(m.id) || (m.suggestable === true && !m.tools.length && active.has(m.id))) ? [m.guide] : [])),
-    context: contextParts(ctx, agent, snap, thread).map((p) => p.text),
+    context: (await contextParts(ctx, agent, snap, thread)).map((p) => p.text),
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),
   })
