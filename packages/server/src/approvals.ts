@@ -113,10 +113,11 @@ interface Waiter {
   strength?: ApprovalStrength
   nonce?: string
   verify?: (nonce: string, proof: string) => boolean
-  settle(r: 'approved' | 'denied' | 'expired', why?: string): void
+  settle(r: 'approved' | 'denied' | 'expired' | 'skipped', why?: string): void
 }
 
-export type GateResult = { ok: true; authorizedBy: AuthorizedBy } | { ok: false; reason: string }
+/** `steered`: the owner replied in chat instead; not a denial (nothing counts against the Bot). */
+export type GateResult = { ok: true; authorizedBy: AuthorizedBy } | { ok: false; reason: string; steered?: true }
 
 export const EXPIRED_REASON = 'The approval request expired; the action did not run.'
 
@@ -125,6 +126,10 @@ export class Approvals {
   ttlMs = UNATTENDED_APPROVAL_TTL_MS
   private coll: Coll<ApprovalRec>
   private waiters = new Map<string, Waiter>()
+  /** Owner chat messages sent into a running turn that the model has not seen yet, per transcript (steering). */
+  private steers = new Map<string, { id: string; text: string }[]>()
+  /** Messages already delivered inside a decline note: the loop must not repeat them as a message. */
+  private told = new Set<string>()
   constructor(private ctx: Ctx) {
     this.coll = new Coll<ApprovalRec>(ctx.db, 'approvals')
   }
@@ -201,9 +206,9 @@ export class Approvals {
     p.onAsk?.(approvalId)
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     ctx.agents.setStatus(t.tAgentId, 'waiting')
-    const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired'; why?: string }>((resolve) => {
+    const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped'; why?: string }>((resolve) => {
       const timer = expiresAt ? setTimeout(() => this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'), ttl) : undefined
-      const settle = (r: 'approved' | 'denied' | 'expired', why?: string) => {
+      const settle = (r: 'approved' | 'denied' | 'expired' | 'skipped', why?: string) => {
         clearTimeout(timer)
         p.signal.removeEventListener('abort', onAbort)
         this.waiters.delete(approvalId)
@@ -212,6 +217,7 @@ export class Approvals {
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
       this.waiters.set(approvalId, { agentId: t.tAgentId, surface: p.surface, forced: p.force || p.strict, strength: p.strength, nonce, verify: p.verify, settle })
       if (p.signal.aborted) onAbort()
+      else if (this.steers.has(t.tAgentId)) this.finish(approvalId, 'skipped', this.steerNote(t.tAgentId), 'user') // the owner already replied
       else p.signal.addEventListener('abort', onAbort, { once: true })
     })
     ctx.agents.setStatus(t.tAgentId, 'working')
@@ -220,6 +226,7 @@ export class Approvals {
       return { ok: true, authorizedBy: 'approval' }
     }
     if (verdict.r === 'expired') return { ok: false, reason: EXPIRED_REASON }
+    if (verdict.r === 'skipped') return { ok: false, reason: verdict.why!, steered: true }
     return { ok: false, reason: verdict.why === 'interrupted' ? 'Cancelled' : `Denied${verdict.why ? `: ${verdict.why}` : ' by the owner'}` }
   }
 
@@ -232,8 +239,35 @@ export class Approvals {
       if (resolution !== 'deny' && !(w.nonce && proof && w.verify?.(w.nonce, proof))) throw new HttpError(403, 'Touch ID is needed to approve this')
     }
     if (resolution === 'always' && !w.forced) this.ctx.agents.setMode(w.agentId, w.surface, 'always-allow')
-    this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user')
-    return true
+    return this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user')
+  }
+
+  /** Is this approval still waiting on the owner? */
+  isPending = (approvalId: string): boolean => this.waiters.has(approvalId)
+
+  /**
+   * The owner typed in chat while this transcript's turn was running. Every card it is waiting on is skipped (declined, never approved);
+   * the note tells the model what the owner said. Remembered so a card requested a moment later is skipped too. Returns how many it skipped.
+   */
+  steer(agentId: string, m: { id: string; text: string }): number {
+    this.steers.set(agentId, [...(this.steers.get(agentId) ?? []), m])
+    const ids = [...this.waiters].filter(([, w]) => w.agentId === agentId).map(([id]) => id)
+    if (!ids.length) return 0
+    const note = this.steerNote(agentId)
+    return ids.filter((id) => this.finish(id, 'skipped', note, 'user')).length
+  }
+  /** The messages are delivered to the model (or dropped): later cards wait for the owner again. */
+  clearSteers(agentId: string): void {
+    this.steers.delete(agentId)
+  }
+  /** Was this message already shown to the model inside a decline note? (Consumes the mark.) */
+  wasTold(messageId: string): boolean {
+    return this.told.delete(messageId)
+  }
+  private steerNote(agentId: string): string {
+    const ms = this.steers.get(agentId) ?? []
+    ms.forEach((m) => this.told.add(m.id))
+    return `The owner didn't approve this. Instead they said: ${ms.map((m) => m.text).join('\n\n')}`
   }
 
   /** H4: turn a pending/expired request into an auto-review allow rule. Executes nothing. */
@@ -255,7 +289,9 @@ export class Approvals {
     return ids.length
   }
 
-  private finish(approvalId: string, status: 'approved' | 'denied' | 'expired', reason: string | undefined, decidedBy: DecidedBy): void {
+  /** First resolution wins: false when the approval was already settled. */
+  private finish(approvalId: string, status: 'approved' | 'denied' | 'expired' | 'skipped', reason: string | undefined, decidedBy: DecidedBy): boolean {
+    if (!this.waiters.has(approvalId)) return false
     const rec = this.coll.get(approvalId)
     if (rec) {
       this.coll.put({ ...rec, status })
@@ -263,6 +299,7 @@ export class Approvals {
       this.ctx.audit.log('approval_decided', rec.agentId, { approvalId, surface: rec.surface, status, decidedBy, ...(reason ? { reason } : {}) })
     }
     this.waiters.get(approvalId)?.settle(status, reason)
+    return true
   }
 
   /** After a restart nothing is waiting: deny what was pending and cancel the tool calls it gated. */

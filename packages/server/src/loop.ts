@@ -47,6 +47,8 @@ interface Queued {
   why?: string
   /** Deliver `text` to the model wrapped as untrusted data under this name (H10). */
   wrapAs?: string
+  /** Sent into the running turn (owner Enter): the turn takes it at its next boundary; if it ends first it runs as a normal queued message. */
+  steer?: boolean
   viewing?: ViewingRef
 }
 class Run {
@@ -55,6 +57,8 @@ class Run {
   done: Promise<void> = Promise.resolve()
   /** Source of the turn executing right now (undefined between turns / before start). */
   current?: Initiator
+  /** When the executing turn started: steering only closes cards from this turn on. */
+  turnAt = 0
   lastUserAt = 0
   resume?: { source: Initiator }
 }
@@ -95,6 +99,8 @@ export interface ConversationOpts {
   /** Isolated triggered-routine run: tool calls carry this, and `extraTools` exist for this run only. */
   routine?: { id: string; runId: string }
   extraTools?: ToolDef[]
+  /** Owner messages sent into this turn since the last boundary, as content to append (undefined/empty: none). Called after each model step and tool round. */
+  steer?: () => Promise<Content | undefined>
   /** This turn's request sends `content` in place of the stored user message at index `at` (see `attachmentContent`). */
   native?: { at: number; content: Content }
 }
@@ -200,15 +206,27 @@ export class Loop {
       if (!owner) throw new HttpError(400, 'Attachments are not available')
       attachments = owner.claimAttachments!(ctx, agent.id, req.attachments, agent.currentSessionId)
     }
+    // Steering: an owner message into a running owner turn is delivered at its next boundary (Alt+Enter / `queue` waits instead). Rooms and other initiators queue.
+    const live = this.runs.get(agent.id)
+    const steer = initiator === 'user' && !req.queue && agent.kind === 'bot' && live?.current === 'user' && !live.abort.signal.aborted
     const q: Queued = {
+      ...(steer ? { steer: true } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
     }
     if (initiator !== 'heartbeat')
-      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator }, undefined, q.messageId)
+      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator, ...(steer ? { steering: true } : {}) }, undefined, q.messageId)
     const active = this.runs.get(agent.id)
     const run = active ?? new Run()
     for (const c of [q, ...carry]) this.enqueue(agent.id, run, c)
+    if (steer) {
+      // Cards the turn is waiting on are declined (never approved) with what the owner said; other plugins close theirs through `onSteer`.
+      ctx.approvals.steer(agent.id, { id: q.messageId, text: q.text })
+      for (const m of ctx.plugins.list()) {
+        try { m.onSteer?.(ctx, { agentId: agent.id, sessionId: agent.currentSessionId, since: live!.turnAt }) } catch (e) { console.error(`[plugin ${m.id}] onSteer failed: ${errMsg(e)}`) }
+      }
+      return { dispatched: true, mode: 'steered' }
+    }
     if (active) return { dispatched: true, mode: 'queued' }
     this.runs.set(agent.id, run)
     run.done = this.drain(agent.id, run)
@@ -262,10 +280,12 @@ export class Loop {
   /** Next message to run; consecutive owner messages less than the batch window apart merge into one (P2). */
   private next(agentId: string, run: Run): Queued | undefined {
     let m = run.queue.shift()
+    if (m) this.unsteer(m)
     if (m?.initiator === 'user') {
       let prev = m
       while (run.queue[0]?.initiator === 'user' && run.queue[0].at - prev.at < this.batchMs && (m.attachments?.length ?? 0) + (run.queue[0].attachments?.length ?? 0) <= MAX_ATTACHMENTS) {
         const n = run.queue.shift() as Queued
+        this.unsteer(n)
         const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
         const atts: AttachmentRef[] = [...(m.attachments ?? []), ...(n.attachments ?? [])]
         m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined, attachments: atts.length ? atts : undefined, viewing: n.viewing }
@@ -276,10 +296,36 @@ export class Loop {
     return m
   }
 
+  /** A steer that did not make it into its turn is an ordinary message now: drop the chip. */
+  private unsteer(q: Queued): void {
+    if (!q.steer) return
+    q.steer = false
+    this.ctx.tx.update(q.messageId, { steering: false })
+  }
+
+  /** The turn's boundary: remove this Bot's pending steers from the queue and turn them into model content, oldest first. */
+  private async takeSteers(t: Target, run: Run): Promise<Content | undefined> {
+    const mine = run.queue.filter((q) => q.steer)
+    if (!mine.length) return undefined
+    run.queue = run.queue.filter((q) => !q.steer)
+    this.save(t.tAgentId, run)
+    this.ctx.approvals.clearSteers(t.tAgentId)
+    const out: Content = []
+    for (const q of mine) {
+      this.unsteer(q)
+      if (this.ctx.approvals.wasTold(q.messageId)) continue // the model already read it in a declined card's note
+      const att = await this.attachmentContent(t, q.attachments)
+      out.push(...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), { type: 'text', text: q.text })
+    }
+    return out
+  }
+
   /** Abort the stream and running tools, drop queued messages. */
   interrupt(agentId: string): boolean {
     const run = this.runs.get(agentId)
     if (!run) return false
+    run.queue.forEach((q) => this.unsteer(q))
+    this.ctx.approvals.clearSteers(agentId)
     run.queue.length = 0
     this.save(agentId, run)
     run.abort.abort()
@@ -365,6 +411,7 @@ export class Loop {
     for (const agent of ctx.agents.list()) {
       if (this.runs.has(agent.id)) continue
       const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat')
+      queue.forEach((q) => this.unsteer(q)) // a steer pending at the restart runs as a normal queued message
       const f = JSON.parse(kvGet(ctx.db, `inflight:${agent.id}`) || 'null') as { session: string; source: Initiator } | null
       const last = agent.kind === 'bot' && f?.session === agent.currentSessionId ? ctx.msgs.last(agent.currentSessionId) : undefined
       const unanswered = !!last && (last.role === 'user' || (Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use')))
@@ -399,6 +446,7 @@ export class Loop {
         let agent = ctx.agents.get(agentId)
         if (!agent) break
         run.current = m.initiator
+        run.turnAt = Date.now()
         agent = this.sameProvider(agent)
         try {
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, run.abort.signal, m.why ?? 'Heartbeat check')
@@ -410,6 +458,7 @@ export class Loop {
       }
     } finally {
       if (this.runs.get(agentId) === run) this.runs.delete(agentId)
+      this.ctx.approvals.clearSteers(agentId)
       this.save(agentId, run)
       ctx.agents.setStatus(agentId, 'idle')
     }
@@ -484,7 +533,7 @@ export class Loop {
         ctx.msgs.append(t.mSessionId, { role: 'user', content: [...head, ...(att?.history ?? []), ...tail] })
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return
-      await this.runConversation({ t, signal: run.abort.signal, source, why, native, untrusted: source === 'routine' }) // H10/P5: routine payloads are untrusted data
+      await this.runConversation({ t, signal: run.abort.signal, source, why, native, untrusted: source === 'routine', ...(source === 'user' ? { steer: () => this.takeSteers(t, run) } : {}) }) // H10/P5: routine payloads are untrusted data
     } catch (e) {
       if (run.abort.signal.aborted) return
       const err = describeApiError(e)
@@ -630,11 +679,26 @@ export class Loop {
       ctx.msgs.append(t.mSessionId, { role: 'assistant', content: msg.content })
       this.serverToolEntries(t, msg.content, snap, turn)
       if (msg.stop_reason === 'pause_turn') continue
-      if (!uses.length) return finalText
+      if (!uses.length) {
+        // The owner spoke while this reply was being written: keep the turn going with it rather than ending behind it.
+        const late = await o.steer?.()
+        if (!late?.length) return finalText
+        ctx.msgs.append(t.mSessionId, { role: 'user', content: late })
+        continue
+      }
       if (lastRound) {
         // The model ignored tool_choice none: answer its calls so the history stays valid, then give up.
         ctx.msgs.append(t.mSessionId, { role: 'user', content: uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Not run: out of tool rounds.' })) })
         break
+      }
+
+      // The owner spoke while the model was deciding: its calls have not run, so they are not run blindly; it answers the owner first.
+      const early = await o.steer?.()
+      if (early !== undefined) {
+        const skipped = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Not run: the owner sent a new message first.' }))
+        for (const u of uses) { const e = openCall(ctx, t, { toolUseId: u.id, name: u.name, input: u.input }); closeCall(ctx, e, t.agent.id, { tool: u.name, input: u.input, source, status: 'cancelled', output: 'Not run: the owner sent a new message first.' }) }
+        ctx.msgs.append(t.mSessionId, { role: 'user', content: [...skipped, ...early] })
+        continue
       }
 
       // H2: identical call 3x in a row, or more than 25 calls to one tool, stops the run before anything else runs.
@@ -661,7 +725,7 @@ export class Loop {
       for (const u of uses) this.taint(snap, turn, u.name)
       if (uses.length > 1) for (const u of uses) if (risky(u) && !snap.untrusted.has(u.name)) { turn.tainted = true; turn.sources.add(snap.owner.get(u.name) ?? u.name) }
       const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
-      ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
+      ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...((await o.steer?.()) ?? [])] }) // the owner's steers ride in after the tool results
       if (!quiet && !o.child) {
         uses.forEach((u, i) => { if (!results[i]?.is_error) addItems(manifest, openedItems(ctx, t.agent, snap, u.name, (u.input ?? {}) as Record<string, unknown>, results[i]?.content ?? '')) })
         saveManifest(ctx, t.tSessionId, manifest)
@@ -732,7 +796,7 @@ export class Loop {
             t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted,
             summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,
           })
-          if (!g.ok) return finish(signal.aborted ? 'cancelled' : 'denied', g.reason, true)
+          if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
           authorizedBy = g.authorizedBy
         }
       }

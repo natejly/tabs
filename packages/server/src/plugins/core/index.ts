@@ -12,7 +12,7 @@ import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
 
 const TOOL_LINE = /^- ([\w.-]+):/gm
 const HIT_LINE = /^\[([^\]]+)\] (\w+) · (.*?)(?: · ~|$)/gm
-import { askOwner, coreWidgets, widgetRoutes } from './widgets.js'
+import { askOwner, coreWidgets, skipCards, widgetRoutes } from './widgets.js'
 
 /** Always on: plan, long-output reader, skills, suggestions. */
 const core: PluginManifest = {
@@ -54,5 +54,6 @@ const core: PluginManifest = {
     app.get('/api/guide', (c) => c.json({ id: 'guide', title: 'Boathouse guide', format: 'markdown', content: guideText(), createdAt: 0, updatedAt: 0 }))
   },
   widgets: coreWidgets,
+  onSteer: skipCards,
 }
 export default core

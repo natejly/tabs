@@ -66,6 +66,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'steer') {
+    await steerStep(wc, dir, setTheme) // fast path: steering (pending card + hint + tooltip, skipped badge, Steering chip), both themes; needs a Bot that proposes host_shell and then keeps thinking (see the stub in the steer PR notes)
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -435,5 +440,53 @@ async function sectionsStep(wc: BrowserWindow['webContents'], dir: string, setTh
     await clickText('Take theirs')
     await clickText('Done')
     await call('PUT', `/api/files/${f.id}`, { baseVersion: (await call('GET', `/api/files/${f.id}`)).version, text: '# Weekend plan\n\nDraft for the trip.\n\n- Friday: pack\n- Saturday: hike\n' })
+  }
+}
+
+/**
+ * Steering, in both themes. Needs a Bot whose first model call proposes host_shell (so an approval card waits) and whose later calls hang
+ * (so the turn stays busy): pending card + composer hint + send tooltip, then the Skipped badge, then the Steering chip on a second message.
+ */
+async function steerStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  const js = (code: string) => wc.executeJavaScript(code)
+  const shot = async (name: string, ms = 600) => {
+    await sleep(ms)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const type = (text: string) => js(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus() })()`)
+  const enter = async () => { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }) }
+  const tip = (on: boolean) => js(`(() => { const b = document.querySelector('.composer-wrap button.send'); b?.dispatchEvent(new MouseEvent('${on ? 'mouseover' : 'mouseout'}', { bubbles: true })) })()`)
+  const themes = (process.env.GROKBOT_STEER_THEMES ?? 'light,dark').split(',')
+  for (const theme of themes) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await js(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1200)
+    // 1. a turn that proposes a command: the card waits, the composer says replying skips it
+    await type('Clean up the temp folder')
+    await enter()
+    await js(`new Promise((r) => { const t = setInterval(() => { if (document.querySelector('.approval.pending')) { clearInterval(t); r() } }, 200); setTimeout(r, 15000) })`)
+    await type('Actually, leave it alone')
+    await tip(true)
+    await shot(`steer-pending-${theme}`, 700)
+    await tip(false)
+    // 2. reply: the card is skipped and the turn goes on
+    await enter()
+    await sleep(1500)
+    await shot(`steer-skipped-${theme}`)
+    // 3. a second message while the model is mid-step: the chip shows until it is picked up
+    await type('And tell me what you found')
+    await enter()
+    await sleep(800)
+    await shot(`steer-chip-${theme}`)
+    await js(`document.querySelector('.composer-wrap button.send[aria-label="Stop"], .composer-wrap button[aria-label="Stop"]')?.click()`)
+    await sleep(800)
   }
 }

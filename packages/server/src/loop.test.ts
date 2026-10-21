@@ -111,7 +111,7 @@ test('loop: messages sent during a run are queued and delivered after it', async
     const main = ctx.agents.ensureMain()
     assert.equal((await send(ctx, main.id, 'a', 'one')).mode, 'started')
     await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
-    assert.equal((await send(ctx, main.id, 'b', 'two')).mode, 'queued')
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'two', queue: true })).mode, 'queued')
     release()
     await ctx.loop.idle(main.id)
     assert.deepEqual(kinds(ctx.tx.page(main.id)), ['user_message', 'user_message', 'assistant_text', 'assistant_text'])

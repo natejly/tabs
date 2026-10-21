@@ -25,11 +25,13 @@ const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', 
 type Item = { key: string; left: string; right: string; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat, onPane }: {
+export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane }: {
   agentId: string
   ctxTick: number
   agentName: string
   busy: boolean
+  /** An approval card is waiting on the owner: a reply skips it. */
+  waiting: boolean
   halted: boolean
   onNewChat(): void
   onPane(tab: PaneTab): void
@@ -50,7 +52,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
   const [closed, setClosed] = useState(false)
   const [armed, setArmed] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
-  const last = useRef<{ text: string; images: ImageInput[]; docs: Doc[] } | null>(null)
+  const last = useRef<{ text: string; images: ImageInput[]; docs: Doc[]; queue: boolean } | null>(null)
 
   useEffect(() => { area.current?.focus() }, [agentId])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t) }, [toast])
@@ -130,14 +132,14 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     else dropped.current.add(d.key)
   }
 
-  const submit = async (payload: { text: string; images: ImageInput[]; docs: Doc[] }) => {
+  const submit = async (payload: { text: string; images: ImageInput[]; docs: Doc[] }, queue = false) => {
     setSending(true)
     setError(null)
-    last.current = payload
+    last.current = { ...payload, queue }
     try {
       stopSpeaking()
       recordOwnSend(agentId)
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined)
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, queue)
       last.current = null
     } catch (e) {
       setError(errText(e))
@@ -159,7 +161,8 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
 
   const ready = docs.filter((d) => d.ref)
   const uploading = docs.some((d) => !d.ref)
-  const send = () => {
+  /** Enter steers the running turn; Alt+Enter queues for after it. */
+  const send = (queue = false) => {
     if (cmd && parsed) return void runCommand(cmd, parsed.args)
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
@@ -169,7 +172,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     setImages([])
     setDocs([])
     setAttachErr(null)
-    void submit(payload)
+    void submit(payload, queue)
   }
   const pickCommand = (c: (typeof COMMANDS)[number], run: boolean) => {
     if (c.args || !run) { setText(`/${c.name} `); area.current?.focus() } else void runCommand(c, '')
@@ -191,7 +194,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
             setText((cur) => (cur === p.text ? '' : cur))
             setImages((cur) => (cur === p.images || cur.length === p.images.length ? [] : cur))
             setDocs([])
-            void submit(p)
+            void submit(p, p.queue)
           } : undefined}
         >
           {error}
@@ -264,7 +267,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
                 if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
               }
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(e.altKey) }
             }}
           />
           {showStop ? (
@@ -272,13 +275,14 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
               <Icon name="stop" size={14} />
             </button></Tip>
           ) : (
-            <Tip label={busy ? 'Queue message (Enter)' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || !hasContent} aria-busy={uploading}
-              aria-label={uploading ? 'Uploading attachments' : busy ? 'Queue message' : 'Send'}>
+            <Tip label={busy ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || !hasContent} aria-busy={uploading}
+              aria-label={uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>
           )}
         </div>
       </form>
+      {waiting && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
       {advancedMode && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
     </div>
   )
