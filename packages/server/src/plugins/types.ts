@@ -97,6 +97,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
    * PDF `document`, that only some models read); `history` is what is stored and replayed. `caps.documents`: the model reads PDFs natively.
    */
   attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
+  /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
+  onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void
   /** Delete what came from `sourcePluginId`; return the count. */
   purgeSource?(ctx: Ctx, sourcePluginId: string): number

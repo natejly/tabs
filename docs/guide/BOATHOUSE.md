@@ -16,6 +16,13 @@ Boathouse is a personal agent app. You (the owner) chat with Bots; each Bot has 
 
 Type in the composer and press Enter to send (Shift+Enter adds a new line). Paste or drop images to attach them. Press Escape to close the slash popup. A Bot can stop to ask for your OK ("approval") before doing something sensitive; those show in the chat and in Settings > Activity. Simple chat shows messages, replies, approvals, files and canvases the Bot hands you. Thinking and tool calls are hidden unless Tweaker mode is on.
 
+**Replying while the Bot is working (steering).** You can type while the Bot is busy or waiting on a card.
+- **Enter** steers: your message goes into the running turn right after the current step or tool finishes (never in the middle of a tool), and the Bot adapts. A small "Steering…" chip shows on your message until the Bot has picked it up. Several messages in a row arrive together, in order.
+- **Alt+Enter** queues: your message waits and runs after the current turn ends.
+- If the Bot is waiting on an approval card, a question card (confirm or choice), or a vault request, replying skips it. The card shows "Skipped. You replied in chat" and the Bot is told you did not approve and what you said instead. Typing "yes" never approves anything; to approve, use the card, or ask the Bot to propose the action again and approve the new card. Touch ID and vault approvals are skipped the same way and are never approved by chat.
+- Routines, heartbeats and other background work never steer a turn; they wait their turn as before. Your message still takes priority over a running routine.
+- Use the Stop button to cancel a turn; steering only adds your message.
+
 ## Slash commands
 
 Type `/` in the composer to see them. Use `/help` to list them.
