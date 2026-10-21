@@ -36,6 +36,36 @@ export type AgentPatch = AgentInput & { proactivity?: Proactivity }
 const PREWARM_MIN_GAP_MS = 60_000
 const lastPrewarm = new Map<string, number>()
 
+/** Authenticated fetch against the server with no JSON handling (audio upload / audio download). */
+export async function rawFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const conn = await getConnection()
+  const headers = new Headers(init.headers)
+  headers.set('authorization', `Bearer ${conn.token}`)
+  return fetch(conn.url + path, { ...init, headers })
+}
+
+async function rawOk(res: Response): Promise<Response> {
+  if (res.ok) return res
+  const text = await res.text()
+  let msg = text || res.statusText
+  try { const j = JSON.parse(text); msg = j.message ?? j.error ?? msg } catch { /* plain text */ }
+  throw new ApiError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
+}
+
+export interface VoiceInfo { dictation: { available: boolean; reason?: 'no_key' }; openaiVoices: string[] }
+export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
+export async function transcribe(blob: Blob, o: { fast?: boolean; language?: string } = {}): Promise<string> {
+  const qs = new URLSearchParams()
+  if (o.fast) qs.set('fast', '1')
+  if (o.language) qs.set('language', o.language)
+  const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob }))
+  return ((await res.json()) as { text: string }).text
+}
+export async function speakBlob(text: string, voice: string): Promise<Blob> {
+  const res = await rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice }) }))
+  return res.blob()
+}
+
 async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }): Promise<T> {
   const conn = await getConnection()
   const res = await fetch(conn.url + path, {
