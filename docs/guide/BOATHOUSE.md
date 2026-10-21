@@ -80,11 +80,12 @@ Turn it on in Settings > General ("Tweaker mode"). It adds:
 - **Context bar**: how full the Bot's context window is.
 - **Model per Bot**: a Model field in Edit Bot and the `/model` command.
 - **Settings pages**: Models (default model, reviewer model, effort, per-Bot models), Providers (model providers and their API keys), Server (local or remote), Approvals & review, Limits (daily spending caps per Bot and total, with usage bars) and Computers (local execution and each Bot's computer).
+- **Engines**: Settings > Plugins gains an Engines list (one engine per capability), and Edit Bot gains a per-Bot Engines override. See Engines below.
 - **Observability**: Settings > Usage and Settings > Activity (also visible outside Tweaker mode) show spending and a log of what happened.
 
 ## Settings pages
 
-General (theme: dark, light or system; timezone; Tweaker mode), Plugins, Usage and Activity are always shown. Models, Providers, Server, Approvals & review, Limits and Computers appear with Tweaker mode. The Server page also holds the stop-everything switch (halts all Bots; resume to continue).
+General (theme: dark, light or system; timezone; Tweaker mode), Plugins, Usage and Activity are always shown. Settings > Plugins also holds the Engines list when Tweaker mode is on. Models, Providers, Server, Approvals & review, Limits and Computers appear with Tweaker mode. The Server page also holds the stop-everything switch (halts all Bots; resume to continue).
 
 ## Remote server and Tailscale
 
@@ -141,6 +142,24 @@ Settings > Plugins is where you decide what Boathouse is allowed to do at all. A
 - **Remove** a package from its detail page (two clicks). That deletes its skills, its MCP servers (with any saved token) and its files, and turns it off for every Bot.
 
 Typical questions: "Which plugins are installed?", "How do I turn off the Mac plugin everywhere?", "Is it safe to install a plugin from a link?" (it can only carry text, and you read all of it first), "Why does my plugin say Review changes?" (its files no longer match the fingerprint).
+
+## Engines
+
+An engine is one way of doing a job that several things could do. Each job is called a capability, and Boathouse has one engine chosen for each: the Bot's computer, Browser, Memory, Web search, Owner's computer (your Mac's shell and files) and Secret storage. Later ones are Transcription (turning speech into text), Phone notifications, Approval confirmation (how you confirm a strong approval) and Meeting audio. The Bot's tools stay the same whichever engine is behind them; only where the work happens changes.
+
+- **Where to pick them.** Settings > Plugins > Engines, shown with Tweaker mode on. An app's page in Apps has an "Engine" line that says which one it is using and links to the same place. To give one Bot a different engine, open Edit Bot and use Engines (also Tweaker mode); each row says "Use default" or lets you pick one.
+- **Auto.** Some engines depend on the device, such as running things on your Mac, confirming with Touch ID or recording meeting audio. For these, Auto means the most specific engine available for this computer or client. If there is none, the row says "Not available on this platform".
+- **What happens when you switch.** It takes effect at the Bot's next turn. Nothing is copied. For memory, the memories you already have stay with the old engine and come back if you switch back; to move them, use Export and Import on Apps > Memory. For secret storage, enter your keys again after switching.
+- **If an engine is not ready.** Boathouse never quietly falls back to another one. The app that uses it says what is wrong (for example "Brave Search needs a key"), and its tools disappear from the Bot until you fix it or choose another engine. A Bot with its own override that has stopped working tells you in the chat when it tries to use it.
+- **Today's engines.**
+  - Bot's computer: Docker (this computer).
+  - Browser: Chromium in the Bot's computer.
+  - Memory: OptMem.
+  - Web search: "Model's own search, Brave fallback" (the default: the model's built-in search where there is one, otherwise Brave when a key is set) and "Brave Search" (always Brave).
+  - Owner's computer: zsh on macOS.
+  - Secret storage: a file on this computer.
+
+Typical questions: "Can I use a different search engine?" (yes, pick Brave Search under Engines; it needs a Brave key), "Where are my memories after I switch engines?" (still with the old engine, and they return if you switch back; Export and Import on Apps > Memory moves them), "Why did the web tools vanish?" (the chosen search engine is not ready; the Web app's Engine line says why), "Why does it say Not available on this platform?" (no engine for that capability works on this computer or client).
 
 ## Vault
 
