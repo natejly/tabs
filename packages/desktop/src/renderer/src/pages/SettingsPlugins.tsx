@@ -113,6 +113,7 @@ function Detail({ r, onBack, reload, onStage }: { r: AppRow; onBack(): void; rel
         <p className="hint">Change a tool's policy on the Apps page.</p>
       </section>
 
+      {confirming && <p className="hint" role="status">Deletes the package, its skills and its MCP servers (with any saved token), and turns it off for every Bot.</p>}
       <div className="row gap wrap">
         <button type="button" className="btn" onClick={() => navigate('apps')}>Use per Bot in Apps</button>
         {r.package && <button type="button" className="btn" disabled={busy} aria-busy={busy} onClick={check}>Check for updates</button>}
@@ -121,7 +122,6 @@ function Detail({ r, onBack, reload, onStage }: { r: AppRow; onBack(): void; rel
           ? <><button className="btn danger primary" disabled={busy} onClick={remove}>Confirm remove</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
           : <button className="btn danger" disabled={busy} onClick={remove}>Remove</button>)}
       </div>
-      {confirming && <p className="hint" role="status">Deletes the package, its skills and its MCP servers (with any saved token), and turns it off for every Bot.</p>}
     </section>
   )
 }
