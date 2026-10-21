@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type AuditEvent, type ContextOverride, type ContextResponse, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type Crew, type CrewLayout, type CrewsState } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type AuditEvent, type ContextOverride, type ContextResponse, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
@@ -63,7 +63,7 @@ const q = (params: Record<string, string | number | undefined>) => {
 }
 
 /** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
-async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'section'): Promise<T> {
+async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew'): Promise<T> {
   const conn = await getConnection()
   const body = new FormData()
   body.set('agentId', agentId)
@@ -106,9 +106,9 @@ export const api = {
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef) =>
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[]) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}),
+      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}),
     }),
   interrupt: (agentId: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution) =>
@@ -216,20 +216,31 @@ export const api = {
   // files
   files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
   file: (id: string) => (isMock() && mockFiles[id] ? Promise.resolve(mockFiles[id] as BotFile) : req<BotFile>('GET', `/api/files/${id}`)),
-  /** `agentId` is a section id when ownerKind is 'section'. */
-  uploadFile: (agentId: string, file: File, ownerKind?: 'section') => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, undefined, ownerKind),
+  /** `agentId` is a crew id when ownerKind is 'crew'. */
+  uploadFile: (agentId: string, file: File, ownerKind?: 'crew') => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, undefined, ownerKind),
   uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress)),
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
   bytes,
   grid: (path: string, sheet?: string) => (isMock() ? Promise.resolve(mockGrid(sheet)) : req<Grid>('GET', `${path}${q({ sheet })}`)),
+  // Bot-to-Bot exchanges
+  exchanges: (opts: { agentId?: string; crewId?: string; limit?: number } = {}) =>
+    req<{ exchanges: BotExchange[]; muted: { from: string; to: string }[] }>('GET', `/api/exchanges${q(opts)}`),
+  muteExchangePair: (from: string, to: string, muted: boolean) => req<{ muted: { from: string; to: string }[] }>('POST', '/api/exchanges/mute', { from, to, muted }),
+  exchangeSession: (id: string) => req<{ exchange: BotExchange; lines: { role: 'user' | 'assistant' | 'tool'; text: string }[] }>('GET', `/api/exchanges/${id}/session`),
   // crews
   crews: () => req<CrewsState>('GET', '/api/crews'),
   createCrew: (input: Partial<Pick<Crew, 'name' | 'color' | 'instructions'>> & { memberIds?: string[] }) => req<Crew>('POST', '/api/crews', input),
-  updateCrew: (id: string, patch: Partial<Pick<Crew, 'name' | 'color' | 'collapsed' | 'instructions'>>) => req<Crew>('PATCH', `/api/crews/${id}`, patch),
-  /** Ungroup (default) moves the section's files to the main Bot; `deleteFiles` deletes them with the section. */
+  updateCrew: (id: string, patch: Partial<Pick<Crew, 'name' | 'color' | 'collapsed' | 'instructions' | 'memberIds'>>) => req<Crew>('PATCH', `/api/crews/${id}`, patch),
+  /** Ungroup (default) moves the crew's files to the main Bot; `deleteFiles` deletes them with the crew. */
   deleteCrew: (id: string, deleteFiles = false) => req<{ ok: true; deletedFiles: number; movedFiles: number; movedTo?: { id: string; name: string } }>('DELETE', `/api/crews/${id}${deleteFiles ? '?files=delete' : ''}`),
+  crewFloor: (id: string) => req<CrewFloor>('GET', `/api/crews/${id}/floor`),
+  freshCrew: (id: string) => req<Crew>('POST', `/api/crews/${id}/fresh`),
+  stopCrew: (id: string) => req<{ hadActiveRun: boolean }>('POST', `/api/crews/${id}/stop`),
+  /** Archive pauses the Bot's active routines and returns exactly those; `false` resumes them. */
+  archiveAgent: (id: string, archived: boolean) => req<{ routines: { id: string; name: string }[] }>('POST', `/api/agents/${id}/archive`, { archived }),
+  mergeAgent: (id: string, into: string) => req<{ files: number; routines: number; memories: number }>('POST', `/api/agents/${id}/merge`, { into }),
   saveLayout: (layout: CrewLayout) => req<CrewsState>('PUT', '/api/crews/layout', layout),
   /** 409 = changed since baseVersion. */
   saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),

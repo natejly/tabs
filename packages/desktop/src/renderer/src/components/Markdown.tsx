@@ -2,6 +2,7 @@ import { Children, isValidElement, useEffect, useState, type ReactNode } from 'r
 import ReactMarkdown, { type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { containsMath, mermaidClosed, prepMath } from '../lib/md'
+import { tokenizeMentions } from '../lib/mentions'
 import { Icon } from './icons'
 import { MermaidBlock } from './MermaidBlock'
 
@@ -17,6 +18,16 @@ const textOf = (n: ReactNode): string =>
   : Array.isArray(n) ? n.map(textOf).join('')
   : isValidElement(n) ? textOf((n.props as { children?: ReactNode }).children)
   : ''
+
+/** Text children with `@Name` mentions turned into chips; code and links are never passed through here. */
+function chipify(children: ReactNode, names: string[]): ReactNode {
+  return Children.map(children, (c) => typeof c === 'string' && c.includes('@')
+    ? tokenizeMentions(c, names).map((s, i) => ('mention' in s ? <span key={i} className="mention">@{s.mention}</span> : s.text))
+    : c)
+}
+const MENTION_TAGS = ['p', 'li', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'em', 'strong'] as const
+const mentionComponents = (names: string[]): NonNullable<Options['components']> =>
+  Object.fromEntries(MENTION_TAGS.map((Tag) => [Tag, ({ node: _n, children, ...rest }: { node?: unknown; children?: ReactNode }) => <Tag {...rest}>{chipify(children, names)}</Tag>]))
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false)
@@ -41,7 +52,8 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 }
 
 /** Links open in the system browser through the preload bridge. */
-export function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+/** `mentions`: Bot/crew names whose `@Name` shows as a chip (plain text only). */
+export function Markdown({ text, streaming, mentions }: { text: string; streaming?: boolean; mentions?: string[] }) {
   const wantsMath = containsMath(text)
   const [math, setMath] = useState<{ remark: Plug; rehype: Plug } | null>(null)
   useEffect(() => { if (wantsMath && !math) void loadMath().then(setMath).catch(() => {}) }, [wantsMath, math])
@@ -53,6 +65,7 @@ export function Markdown({ text, streaming }: { text: string; streaming?: boolea
         remarkPlugins={withMath ? [remarkGfm, math.remark] : [remarkGfm]}
         rehypePlugins={withMath ? [math.rehype] : []}
         components={{
+          ...(mentions && text.includes('@') ? mentionComponents(mentions) : {}),
           a: ({ href, children }) => (
             <a
               href={href}

@@ -2,26 +2,48 @@ import { normalizeLayout, type Agent, type Crew, type CrewLayout, type CrewsStat
 
 // Pure rail model + layout edits (unit-tested). Every edit takes a normalized layout and returns a new one; the Sidebar PUTs it.
 
-type A = Pick<Agent, 'id' | 'homeCrewId' | 'isMain'>
-export type RailItem = { type: 'agent'; id: string } | { type: 'section'; section: Crew; members: string[] }
-export interface RailModel { pinned: string[]; items: RailItem[] }
+type A = Pick<Agent, 'id' | 'homeCrewId' | 'isMain'> & { hidden?: boolean; archived?: boolean; lastActiveAt?: number; createdAt?: number; status?: string; markedUnread?: boolean }
+export interface CrewTile { crew: Crew; /** Bots whose folder this is. */ homeMembers: string[]; /** Every member (the tile's avatar grid). */ memberIds: string[] }
+export interface RailModel { pinned: string[]; crews: CrewTile[]; recent: string[]; bench: { id: string; archived: boolean }[] }
+export const BENCH_DAYS = 30
+const DAY = 86_400_000
 
 /**
- * What the rail shows: pinned ids first, then the ordered ungrouped Bots/chats and crews (members in their own order).
- * Hidden Bots are left out unless `keep` (the open chat). The main Bot is the mark, never listed.
+ * What the rail shows, in order: Pinned, Crews (folder tiles), Recent, Bench. The main Bot is the mark, never listed.
+ * Ungrouped Bots are Recent when used or created within BENCH_DAYS, or open, waiting or unread; otherwise (and always when archived) they sit on the Bench.
+ * Recent keeps the owner's manual order; Bots not in it follow, most recently used first. Hidden Bots stay out unless open.
  */
-export function railModel(agents: (A & { hidden?: boolean })[], st: CrewsState, keep?: string | null): RailModel {
+export function railModel(agents: A[], st: CrewsState, opts: { keep?: string | null; now: number; unread?: ReadonlySet<string> }): RailModel {
+  const { keep, now } = opts
   const lay = normalizeLayout(st.layout, agents, st.crews.map((s) => s.id))
-  const shown = new Set(agents.filter((a) => !a.isMain && (!a.hidden || a.id === keep)).map((a) => a.id))
-  const pinned = lay.pins.filter((id) => shown.has(id))
+  const bots = new Map(agents.filter((a) => !a.isMain).map((a) => [a.id, a]))
+  const pinned = lay.pins.filter((id) => bots.has(id) && (!bots.get(id)!.archived || id === keep))
   const pin = new Set(pinned)
-  const open = (id: string) => shown.has(id) && !pin.has(id)
-  const items: RailItem[] = lay.order.flatMap((id): RailItem[] => {
-    const section = st.crews.find((s) => s.id === id)
-    if (section) return [{ type: 'section', section, members: (lay.members[id] ?? []).filter(open) }]
-    return open(id) ? [{ type: 'agent', id }] : []
+  const known = new Set(agents.map((a) => a.id))
+  const crews = lay.order.flatMap((id): CrewTile[] => {
+    const crew = st.crews.find((s) => s.id === id)
+    return crew ? [{ crew, homeMembers: (lay.members[id] ?? []).filter((m) => bots.has(m)), memberIds: crew.memberIds.filter((m) => known.has(m)) }] : []
   })
-  return { pinned, items }
+  const last = (a: A) => Math.max(a.lastActiveAt ?? 0, a.createdAt ?? 0)
+  const loose = [...bots.values()].filter((a) => !pin.has(a.id) && !(a.homeCrewId && st.crews.some((s) => s.id === a.homeCrewId)))
+  const recent: A[] = []
+  const bench: A[] = []
+  for (const a of loose) {
+    if (a.archived) bench.push(a)
+    else if (a.hidden && a.id !== keep) continue
+    else if (a.id === keep || a.status === 'waiting' || a.markedUnread || opts.unread?.has(a.id) || now - last(a) <= BENCH_DAYS * DAY) recent.push(a)
+    else bench.push(a)
+  }
+  const manual = new Map(st.layout.order.map((id, i) => [id, i]))
+  recent.sort((x, y) => {
+    const mx = manual.get(x.id), my = manual.get(y.id)
+    if (mx !== undefined && my !== undefined) return mx - my
+    if (mx !== undefined) return -1
+    if (my !== undefined) return 1
+    return last(y) - last(x)
+  })
+  bench.sort((x, y) => Number(!!x.archived) - Number(!!y.archived) || last(y) - last(x))
+  return { pinned, crews, recent: recent.map((a) => a.id), bench: bench.map((a) => ({ id: a.id, archived: !!a.archived })) }
 }
 
 const without = (l: string[], id: string) => l.filter((x) => x !== id)

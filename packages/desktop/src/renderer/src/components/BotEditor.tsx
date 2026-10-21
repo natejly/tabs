@@ -14,13 +14,11 @@ const MIN_INTERVAL = 30
 export function BotEditor() {
   const { editor, setEditor, agents, advancedMode, refreshAgents, select, removeAgent, settings } = useApp()
   const existing = editor?.agent
-  const isRoom = editor?.mode === 'room'
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
   const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>('general')
   const [name, setName] = useState(existing?.name ?? '')
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')
-  const [members, setMembers] = useState<string[]>(existing?.memberAgentIds ?? [])
   const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
   const [hbMin, setHbMin] = useState(initialPro.heartbeat.everyMinutes)
   const [ahOn, setAhOn] = useState(initialPro.activeHours !== null)
@@ -36,7 +34,6 @@ export function BotEditor() {
 
   if (!editor) return null
   const close = () => setEditor(null)
-  const candidates = agents.filter((a) => a.kind === 'bot')
   const intervals = INTERVALS.includes(hbMin) ? INTERVALS : [...INTERVALS, hbMin].sort((a, b) => a - b)
 
   const pro: Proactivity = {
@@ -56,21 +53,19 @@ export function BotEditor() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (isRoom && members.length < 1) { setTab('general'); setErr('Pick at least one member'); return }
-    const pe = isRoom ? null : proError()
+    const pe = proError()
     if (pe) { setTab('proactivity'); setErr(pe); return }
     setBusy(true)
     setErr(null)
     try {
       const input = {
         name: name.trim(), instructions, model,
-        ...(isRoom ? { kind: 'room' as const, memberAgentIds: members } : {}),
       }
       let saved
-      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(!isRoom && proChanged ? { proactivity: pro } : {}), ...(!isRoom && advancedMode && ctxChanged ? { context: ctxOverride } : {}) })
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(advancedMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
-        saved = await api.createAgent({ kind: editor.mode, ...input, ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
-        if (!isRoom && proChanged) {
+        saved = await api.createAgent({ ...input, ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
+        if (proChanged) {
           try { await api.updateAgent(saved.id, { proactivity: pro }) } catch (e3) { setErr(`Bot created, but proactivity was not saved: ${errText(e3)}`) }
         }
       }
@@ -95,7 +90,7 @@ export function BotEditor() {
     }
   }
 
-  const title = `${existing ? 'Edit' : 'New'} ${isRoom ? 'group chat' : 'Bot'}`
+  const title = `${existing ? 'Edit' : 'New'} Bot`
   return (
     <Modal
       title={title}
@@ -110,49 +105,28 @@ export function BotEditor() {
       }
     >
       <form id="bot-editor" className="stack gap-4" onSubmit={submit}>
-        {!isRoom && (
-          <div className="tabs" role="tablist">
-            {(['general', 'proactivity', ...(advancedMode && existing ? (['context'] as const) : [])] as const).map((t) => (
-              <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-                {t === 'general' ? 'General' : t === 'proactivity' ? 'Proactivity' : 'Context'}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="tabs" role="tablist">
+          {(['general', 'proactivity', ...(advancedMode && existing ? (['context'] as const) : [])] as const).map((t) => (
+            <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+              {t === 'general' ? 'General' : t === 'proactivity' ? 'Proactivity' : 'Context'}
+            </button>
+          ))}
+        </div>
 
-        {(tab === 'general' || isRoom) && (
+        {tab === 'general' && (
           <>
             <div className="editor-id">
               {existing && <Avatar agent={existing} size="xl" />}
               <Field label="Name">{(id) => <input id={id} required value={name} onChange={(e) => setName(e.target.value)} />}</Field>
             </div>
-            {isRoom ? (
-              <fieldset>
-                <legend>Members</legend>
-                {candidates.length === 0 && <span className="hint">No Bots</span>}
-                {candidates.map((a) => (
-                  <label key={a.id} className="check">
-                    <input
-                      type="checkbox"
-                      checked={members.includes(a.id)}
-                      onChange={(e) => setMembers((m) => (e.target.checked ? [...m, a.id] : m.filter((x) => x !== a.id)))}
-                    />
-                    <Avatar agent={a} size="sm" /> {a.name}
-                  </label>
-                ))}
-              </fieldset>
-            ) : (
-              <>
-                <Field label="Instructions">
-                  {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
-                </Field>
-                {advancedMode && <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>}
-              </>
-            )}
+            <Field label="Instructions">
+              {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
+            </Field>
+            {advancedMode && <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>}
           </>
         )}
 
-        {tab === 'proactivity' && !isRoom && (
+        {tab === 'proactivity' && (
           <>
             <div className="pro-row">
               <div className="grow item-title">Heartbeat</div>
@@ -185,7 +159,7 @@ export function BotEditor() {
           </>
         )}
 
-        {tab === 'context' && !isRoom && existing && (
+        {tab === 'context' && existing && (
           <>
             <div className="pro-row">
               <div className="grow stack">

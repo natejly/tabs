@@ -8,18 +8,54 @@ const sec = (id: string): Crew => ({ id, name: id, color: 'blue', collapsed: fal
 const L = (l: Partial<CrewLayout>): CrewLayout => ({ order: [], pins: [], members: {}, ...l })
 const layoutOf = (r: ReturnType<typeof dropOn>): CrewLayout | null => (r && 'layout' in r ? r.layout : null)
 
-test('railModel: pinned first, section members ordered, hidden and main left out, open chat kept', () => {
-  const agents = [{ id: 'main', isMain: true }, ag('a'), ag('b', 's'), ag('c', 's'), ag('d', undefined, { hidden: true }), ag('e')]
-  const st: CrewsState = { crews: [sec('s')], layout: L({ order: ['e', 's', 'a'], pins: ['c'], members: { s: ['c', 'b'] } }) }
-  const m = railModel(agents, st)
+const DAY = 86_400_000
+const NOW = 100 * DAY
+const used = (days: number, extra: object = {}) => ({ lastActiveAt: NOW - days * DAY, createdAt: 0, ...extra })
+const ids = (r: ReturnType<typeof railModel>) => ({ recent: r.recent, bench: r.bench.map((b) => b.id) })
+
+test('railModel: pinned first, crew homes, main left out, grouped Bots not listed separately', () => {
+  const agents = [{ id: 'main', isMain: true }, ag('a', undefined, used(1)), ag('b', 's', used(1)), ag('c', 's', used(1)), ag('e', undefined, used(1))]
+  const st: CrewsState = { crews: [{ ...sec('s'), memberIds: ['b', 'c', 'main'] }], layout: L({ order: ['e', 's', 'a'], pins: ['c'], members: { s: ['c', 'b'] } }) }
+  const m = railModel(agents, st, { now: NOW })
   assert.deepEqual(m.pinned, ['c'])
-  assert.deepEqual(m.items.map((i) => (i.type === 'agent' ? i.id : `${i.section.id}[${i.members}]`)), ['e', 's[b]', 'a'])
-  assert.ok(railModel(agents, st, 'd').items.some((i) => i.type === 'agent' && i.id === 'd'))
+  assert.deepEqual(m.crews.map((t) => [t.crew.id, t.homeMembers, t.memberIds]), [['s', ['c', 'b'], ['b', 'c', 'main']]])
+  assert.deepEqual(m.recent, ['e', 'a'])
 })
 
-test('railModel: new Bots land at the end, deleted ids vanish, dangling homeCrewId is ungrouped', () => {
-  const m = railModel([ag('a'), ag('n'), ag('x', 'gone')], { crews: [], layout: L({ order: ['ghost', 'a'] }) })
-  assert.deepEqual(m.items.map((i) => i.type === 'agent' && i.id), ['a', 'n', 'x'])
+test('railModel: Recent vs Bench boundaries (6/8/29/31 days)', () => {
+  const agents = [6, 8, 29, 31].map((d) => ag(`d${d}`, undefined, used(d)))
+  const r = railModel(agents, { crews: [], layout: L({}) }, { now: NOW })
+  assert.deepEqual(ids(r), { recent: ['d6', 'd8', 'd29'], bench: ['d31'] })
+})
+
+test('railModel: open, pinned, waiting, unread Bots never drop to the Bench; created recently counts as used', () => {
+  const agents = [
+    ag('open', undefined, used(60)), ag('pin', undefined, used(60)), ag('wait', undefined, used(60, { status: 'waiting' })),
+    ag('unr', undefined, used(60)), ag('fresh', undefined, { lastActiveAt: undefined, createdAt: NOW - 2 * DAY }), ag('old', undefined, used(60)),
+  ]
+  const r = railModel(agents, { crews: [], layout: L({ pins: ['pin'] }) }, { now: NOW, keep: 'open', unread: new Set(['unr']) })
+  assert.deepEqual(r.pinned, ['pin'])
+  assert.deepEqual(ids(r), { recent: ['fresh', 'open', 'wait', 'unr'], bench: ['old'] })
+})
+
+test('railModel: archived always on the Bench (even if used), hidden stays out unless open', () => {
+  const agents = [ag('x', undefined, used(1, { archived: true })), ag('h', undefined, used(1, { hidden: true })), ag('ok', undefined, used(1))]
+  const st: CrewsState = { crews: [], layout: L({}) }
+  const r = railModel(agents, st, { now: NOW })
+  assert.deepEqual(ids(r), { recent: ['ok'], bench: ['x'] })
+  assert.equal(r.bench[0]!.archived, true)
+  assert.deepEqual(railModel(agents, st, { now: NOW, keep: 'h' }).recent, ['h', 'ok'])
+})
+
+test('railModel: manual order wins in Recent; others follow most-recently-used first', () => {
+  const agents = [ag('a', undefined, used(5)), ag('b', undefined, used(4)), ag('n1', undefined, used(3)), ag('n2', undefined, used(1))]
+  const r = railModel(agents, { crews: [], layout: L({ order: ['b', 'a'] }) }, { now: NOW })
+  assert.deepEqual(r.recent, ['b', 'a', 'n2', 'n1'])
+})
+
+test('railModel: deleted ids vanish, dangling homeCrewId is ungrouped', () => {
+  const m = railModel([ag('a', undefined, used(1)), ag('x', 'gone', used(1))], { crews: [], layout: L({ order: ['ghost', 'a'] }) }, { now: NOW })
+  assert.deepEqual(m.recent, ['a', 'x'])
 })
 
 test('pin, unpin, move to section, remove from section (in place)', () => {

@@ -1,4 +1,5 @@
 import type { Entry, EntryBody, TurnStats } from '@grokbot/protocol'
+import { botToolKind } from './exchanges'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
@@ -7,10 +8,12 @@ const SIMPLE = new Set<EntryBody['kind']>([
 
 /** The one visibility rule for the transcript: Tweaker mode off = simple chat, on = everything. */
 export function visibleEntry(e: Entry, tweaker: boolean): boolean {
-  if (tweaker) return true
   const b = e.body
+  if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
+  if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || tweaker // Bot-to-Bot cards are part of the chat in every mode
+  if (tweaker) return true
   if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, plan, routine/task events
-  return !(b.kind === 'user_message' && b.initiator !== 'user') // "Routine fired" prompts are noise
+  return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise
 }
 
 /** Error as shown: a plain sentence always; the raw message and code only in Tweaker mode. */

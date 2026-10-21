@@ -1,6 +1,6 @@
 import { CREW_COLORS, MAX_CREW_INSTRUCTIONS, type Crew } from '@grokbot/protocol'
 import { z } from 'zod'
-import { HttpError } from '../../util.js'
+import { HttpError, uid } from '../../util.js'
 import { deleteFile, files } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 import { benchRoutes } from './bench.js'
@@ -90,6 +90,17 @@ const plugin: PluginManifest = {
 
     app.get('/api/crews/:id/floor', (c) => c.json(floorOf(ctx, crew(c.req.param('id')).id)?.state() ?? { crewId: c.req.param('id'), running: false, thinking: [] }))
     app.post('/api/crews/:id/stop', (c) => c.json({ hadActiveRun: ctx.loop.interrupt(crew(c.req.param('id')).id) }))
+
+    // A fresh conversation: a new thread session (the old transcript stays visible, like a Bot's).
+    app.post('/api/crews/:id/fresh', (c) => {
+      const s = crew(c.req.param('id'))
+      ctx.loop.interrupt(s.id)
+      const next: Crew = { ...s, threadSessionId: uid() }
+      crews(ctx).put(next)
+      ctx.tx.add(next.id, next.threadSessionId, { kind: 'notice', text: 'Started a fresh conversation' })
+      announce(ctx)
+      return c.json(next)
+    })
 
     app.patch('/api/crews/:id', async (c) => {
       const s = crew(c.req.param('id'))

@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
+import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { visibleEntry } from '../lib/visibility'
 import { panelInit, type PanelAction } from '../lib/panel'
@@ -20,8 +21,13 @@ import { SidePanel } from './SidePanel'
 
 const PAGE = 100
 
-export function Chat() {
-  const { selected: agent, halted, panels, panelDispatch, advancedMode } = useApp()
+/**
+ * A Bot's 1:1 chat, or (a crew selected) the crew thread. `embedded` renders just transcript + composer, for the crew view
+ * which supplies its own header.
+ */
+export function Chat({ embedded = false }: { embedded?: boolean }) {
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, advancedMode } = useApp()
+  const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -33,12 +39,12 @@ export function Chat() {
   const [error, setError] = useState<string | null>(null)
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
-  const agentId = agent!.id
+  const agentId = (crew ?? agent)!.id
   const panel = panels[agentId] ?? panelInit
   const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])
 
   // Only the current session plus any the user revealed; replayed/updated entries of other sessions are ignored.
-  const sessionId = agent!.currentSessionId
+  const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
   const shown = useRef(new Set<string>())
   const add = useCallback((incoming: Entry[]) => setEntries((cur) => mergeEntries(cur, incoming.filter((e) => shown.current.has(e.sessionId)))), [])
   // Scroll anchor for prepends: keep the same content under the viewport.
@@ -52,6 +58,7 @@ export function Chat() {
 
   // ⌘I / Ctrl+I toggles the details pane.
   useEffect(() => {
+    if (crew) return
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { e.preventDefault(); setPaneOpen((v) => !v) }
@@ -62,7 +69,10 @@ export function Chat() {
   const [confirming, setConfirming] = useState(false)
   useEffect(() => { if (!confirming) return; const t = setTimeout(() => setConfirming(false), 4000); return () => clearTimeout(t) }, [confirming])
   useEffect(() => setConfirming(false), [agentId])
-  const startFresh = () => { setConfirming(false); api.freshSession(agentId).catch((e) => setError(errText(e))) }
+  const startFresh = () => {
+    setConfirming(false)
+    ;(crew ? api.freshCrew(crew.id) : api.freshSession(agentId)).catch((e) => setError(errText(e)))
+  }
 
   const load = useCallback(() => {
     let cancelled = false
@@ -82,7 +92,7 @@ export function Chat() {
     return () => { cancelled = true }
   }, [agentId, sessionId, add, probe])
   useEffect(() => load(), [load])
-  useEffect(() => { api.prewarm(agentId) }, [agentId])
+  useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
 
   // Wait for the transcript so `since` starts from what we already have.
   useEvents(
@@ -106,7 +116,7 @@ export function Chat() {
 
   useEffect(() => {
     const offNew = on('new-conversation', startFresh)
-    const offStop = on('stop-run', () => { api.interrupt(agentId).catch((e) => setError(errText(e))) })
+    const offStop = on('stop-run', () => { (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
     return () => { offNew(); offStop() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
@@ -145,61 +155,75 @@ export function Chat() {
     if (!el) return
     if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
     else if (atBottom.current) el.scrollTop = el.scrollHeight
-  }, [entries, agent?.status])
+  }, [entries, agent?.status, floor?.thinking.length])
 
   const items = useMemo(() => groupEntries(entries.filter((e) => visibleEntry(e, advancedMode))), [entries, advancedMode])
 
-  if (!agent) return null
-  const busy = agent.status !== 'idle'
-  const isRoom = agent.kind === 'room'
+  if (!agent && !crew) return null
+  const busy = crew ? !!floor?.running : agent!.status !== 'idle'
+  const name = (crew ?? agent)!.name
+  const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
+  const header = agent && (
+    <header className="chat-head">
+      <Avatar agent={agent!} size="md" />
+      <div className="chat-title">
+        <h1 className="truncate">{agent!.name}</h1>
+        <span className="status"><span className={`dot ${agent!.status}`} aria-hidden="true" /> {agentStatusLabel(agent!.status)}</span>
+      </div>
+      <span className="spacer" />
+      <Tip label={`${paneOpen ? 'Hide' : 'Show'} details (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}I)`}>
+        <button className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide details' : 'Show details'}
+          aria-pressed={paneOpen} onClick={() => setPaneOpen((v) => !v)}>
+          <Icon name="panel" />
+        </button>
+      </Tip>
+    </header>
+  )
+  const body = (
+    <>
+      <div className="transcript" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
+        <div className="transcript-col">
+          {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
+          {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
+          {!loaded && <SkeletonList rows={4} />}
+          {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
+          {loaded && !error && entries.length === 0 && (
+            <EmptyState icon={<Avatar agent={(crew ?? agent)!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
+          )}
+          {items.map((it) => it.type === 'tools'
+            ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
+            : (
+              <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`} className={it.entry.body.kind === 'widget' ? 'entry-widget' : undefined}>
+                <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} />
+              </div>
+            ))}
+          {agent && <Presence agent={agent} />}
+          {thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
+        </div>
+      </div>
+
+      {confirming && (
+        <div className="new-chat-confirm" role="group" aria-label="Confirm new chat">
+          Start new chat?
+          <button className="btn sm primary" autoFocus onClick={startFresh}>Confirm</button>
+          <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
+        </div>
+      )}
+      <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy} halted={halted}
+        onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
+        onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
+    </>
+  )
+  if (embedded) return body
   return (
     <div className="chat-layout">
-      <section className="chat" aria-label={`Chat with ${agent.name}`}>
-        <header className="chat-head">
-          <Avatar agent={agent} size="md" />
-          <div className="chat-title">
-            <h1 className="truncate">{agent.name}</h1>
-            <span className="status"><span className={`dot ${agent.status}`} aria-hidden="true" /> {agentStatusLabel(agent.status)}</span>
-          </div>
-          <span className="spacer" />
-          <Tip label={`${paneOpen ? 'Hide' : 'Show'} details (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}I)`}>
-            <button className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide details' : 'Show details'}
-              aria-pressed={paneOpen} onClick={() => setPaneOpen((v) => !v)}>
-              <Icon name="panel" />
-            </button>
-          </Tip>
-        </header>
-
-        <div className="transcript" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
-          <div className="transcript-col">
-            {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
-            {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
-            {!loaded && <SkeletonList rows={4} />}
-            {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
-            {loaded && !error && entries.length === 0 && (
-              <EmptyState icon={<Avatar agent={agent} size="xl" />} title={`Say hello to ${agent.name}`} />
-            )}
-            {items.map((it) => it.type === 'tools'
-              ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
-              : <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`} className={it.entry.body.kind === 'widget' ? 'entry-widget' : undefined}><EntryView entry={it.entry} showAuthor={isRoom} /></div>)}
-            <Presence agent={agent} />
-          </div>
-        </div>
-
-        {confirming && (
-          <div className="new-chat-confirm" role="group" aria-label="Confirm new chat">
-            Start new chat?
-            <button className="btn sm primary" autoFocus onClick={startFresh}>Confirm</button>
-            <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
-          </div>
-        )}
-        <Composer agentId={agentId} ctxTick={ctxTick} agentName={agent.name} busy={busy} halted={halted}
-          onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
-          onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
+      <section className="chat" aria-label={`Chat with ${name}`}>
+        {header}
+        {body}
       </section>
-      {panel.tabs.length > 0 ? <SidePanel state={panel} dispatch={dispatch} /> : paneOpen && <RightPane agent={agent} request={paneReq} />}
+      {panel.tabs.length > 0 ? <SidePanel state={panel} dispatch={dispatch} /> : paneOpen && <RightPane agent={agent!} request={paneReq} />}
     </div>
   )
 }
