@@ -350,6 +350,8 @@ export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
+/** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
+export type ApprovalStrength = 'normal' | 'touchid'
 /** What the turn has used so far, stamped on its assistant text when that text is final (Tweaker-mode footer). usd is 0 when the model has no known price. */
 export interface TurnStats {
   model: string
@@ -394,6 +396,11 @@ export type EntryBody =
       reason?: string
       expiresAt?: number
       unattended?: boolean
+      strength?: ApprovalStrength
+      /** Challenge for a touchid approval (the proof is an HMAC of it with the Mac's enrolled key). */
+      nonce?: string
+      /** Vault: a use of secret `secret`, or (with `request`) the Bot asking the owner to save one. */
+      vault?: { secret: string; request?: { kind: string; note: string; tools: string[]; sites: string[] } }
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
@@ -438,7 +445,7 @@ export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queue
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
-export interface ResolveApprovalRequest { resolution: ApprovalResolution }
+export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string }
 export interface TranscriptResponse { entries: Entry[] }
 
 /** GET /api/agents/:id/context: how full the Bot's current session context is (breakdown = estimates). */
@@ -570,6 +577,14 @@ export interface DesktopApi {
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
+  /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
+  touchid?: {
+    available(): Promise<boolean>
+    /** Prompt, then approve with a proof; the server verifies it. */
+    approve(approvalId: string, nonce: string, reason: string): Promise<void>
+    /** Prompt, then return the value (show it for 10 s at most). */
+    reveal(secretId: string, reason: string): Promise<string>
+  }
 }
 
 

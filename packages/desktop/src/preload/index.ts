@@ -19,6 +19,11 @@ const api: DesktopApi = {
   oauthResult: (url) => ipcRenderer.invoke('desktop:oauthResult', url),
   stopAll: () => ipcRenderer.invoke('desktop:stopAll'),
   resume: () => ipcRenderer.invoke('desktop:resume'),
+  touchid: {
+    available: () => ipcRenderer.invoke('desktop:touchidAvailable'),
+    approve: (id, nonce, reason) => ipcRenderer.invoke('desktop:touchidApprove', id, nonce, reason),
+    reveal: (id, reason) => ipcRenderer.invoke('desktop:touchidReveal', id, reason),
+  },
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
