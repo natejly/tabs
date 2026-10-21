@@ -60,6 +60,8 @@ export type ToolPolicy = 'allow' | 'ask' | 'block'
 export type Effort = 'low' | 'medium' | 'high'
 export interface Settings {
   model: string
+  /** Machine id of the default agent box (where host tools run); null = the home computer. */
+  agentBox: string | null
   /** Model for the approval reviewer; if its provider has no key, approvals need the owner. */
   reviewerModel: string
   effort: Effort
@@ -174,6 +176,7 @@ export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
 export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
+  agentBox: null,
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
@@ -197,6 +200,8 @@ export const DEFAULT_SETTINGS: Settings = {
 export type AgentStatus = 'idle' | 'thinking' | 'working' | 'waiting'
 export interface Agent {
   id: string
+  /** Per-Bot agent box override; missing = Settings.agentBox. */
+  agentBox?: string | null
   name: string
   emoji: string
   color: string
@@ -534,7 +539,20 @@ export interface Machine {
   online?: boolean
   localToolPermission: PermissionLevel
   platform: Platform
+  /** Its daemon dialled in over loopback: the computer that runs the server. */
+  home?: boolean
 }
+
+/** Who a request is: the owner token, or a paired device's token. */
+export type Principal = { kind: 'owner' } | { kind: 'device'; deviceId: string }
+export type DeviceKind = 'home' | 'computer' | 'phone'
+/** What `GET /api/devices` returns; the home row comes from its machine only. */
+export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean }
+export interface PairStartRequest { url: string }
+export interface PairStartResponse { code: string; url: string; expiresAt: number }
+export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
+export interface PairCompleteResponse { deviceId: string; deviceToken: string }
+export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean }
 
 // ---- 1.5 Tool names ----
 export const TOOL_NAMES = [
@@ -1013,6 +1031,14 @@ export interface ServerConnection { url: string; token: string }
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true }
   getServerConnection(): Promise<ServerConnection>
+  /** Is Tailscale installed and connected on this computer? */
+  tailscaleStatus?(): Promise<TailscaleStatus>
+  /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
+  tailscaleServe?(): Promise<TailscaleStatus>
+  /** Pair this computer with a home server using a code from its QR. */
+  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string }>
+  /** This computer's stable machine id (the daemon's). */
+  machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>
   setLocalToolPermission(p: PermissionLevel): Promise<void>
   /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS. */

@@ -20,10 +20,11 @@
     "@codemirror/view": "^6.43.15",
     "@electron/fuses": "^1.8.0",
     "@grokbot/protocol": "workspace:*",
-    "@novnc/novnc": "1.5.0",
     "@lezer/highlight": "^1.2.5",
+    "@novnc/novnc": "1.5.0",
     "@playwright/test": "^1.64.1",
     "@types/node": "^20",
+    "@types/qrcode": "1.5.5",
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "@vitejs/plugin-react": "^4",
@@ -45,5 +46,8 @@
     "vite": "^5"
   },
   "description": "Boathouse",
-  "author": "natejly"
+  "author": "natejly",
+  "dependencies": {
+    "qrcode": "1.5.4"
+  }
 }

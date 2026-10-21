@@ -5,6 +5,9 @@ import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMo
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
+import { machineId } from './daemon'
+import { pairWithHome } from './pairing'
+import * as tailscale from './tailscale'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
@@ -83,6 +86,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     setRemoteServer({ url: n.url, token: s.token.trim() })
   })
   handle('desktop:testRemoteServer', (s) => testServer(String(s?.url), String(s?.token ?? '').trim()))
+  handle('desktop:tailscaleStatus', () => tailscale.status())
+  handle('desktop:tailscaleServe', () => tailscale.serve())
+  handle('desktop:pairWithHome', (s) => pairWithHome(s))
+  handle('desktop:machineId', () => machineId())
   handle('desktop:stopAll', () => stopAll())
   handle('desktop:resume', () => resume())
   handle('desktop:pickFolder', async () => {

@@ -82,6 +82,7 @@ export function ToolCard({ tool }: { tool: Tool }) {
   const [open, setOpen] = useState(false)
   const { label, preview, mono } = describeTool(tool)
   const running = tool.status === 'running'
+  const device = str((tool.input as Record<string, unknown> | undefined)?.device)
   const out = tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
   return (
     <div className={`tool-row status-${tool.status}${open ? ' open' : ''}`}>
@@ -89,6 +90,7 @@ export function ToolCard({ tool }: { tool: Tool }) {
         <span className="tool-ico"><Icon name={toolIcon(tool.name)} size={14} /></span>
         <span className="tool-label">{label}</span>
         {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
+        {device && <span className="badge" title="Ran on">on {device}</span>}
         <span className="spacer" />
         {tool.endedAt != null && <span className="hint tnum">{formatMs(tool.endedAt - tool.startedAt)}</span>}
         <StatusGlyph status={tool.status} />
