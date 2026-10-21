@@ -1,6 +1,7 @@
 import type { BotExchange, BotFrom, Crew } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import type { ToolCtx } from '../../tools/types.js'
 import { uid } from '../../util.js'
 
 /** Bot-to-Bot limits. The hop counter is per chain; the rates are per Bot and in total. */
@@ -45,14 +46,33 @@ export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = D
   return undefined
 }
 
+/**
+ * Concierge "Suggest only": the main Bot may not route on its own. Each route becomes an approval card the owner answers
+ * (it always asks, whatever the surface mode). Throws when declined. Other settings, and every other Bot, pass straight through.
+ */
+export async function confirmRoute(c: ToolCtx, toolName: string, who: string, detail: string): Promise<void> {
+  if (!c.t.agent.isMain || c.ctx.settings.get().crew.concierge !== 'suggest') return
+  const g = await c.ctx.approvals.gate({
+    t: c.t, surface: 'subagent', toolName, toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { to: who }, summary: `Route this to ${who}`, detail,
+    signal: c.signal, source: c.source, strict: true, title: `Ask ${who}?`,
+  })
+  if (!g.ok) throw new Error(`${toolName} failed because the owner declined routing this to ${who}. Do it yourself.`)
+}
+
 /** Keep the log bounded. */
 export function pruneExchanges(ctx: Ctx): void {
   const all = exchanges(ctx).list()
   if (all.length > BOT_MSG.keep) for (const x of all.slice(0, all.length - BOT_MSG.keep)) exchanges(ctx).del(x.id)
 }
 
-/** The replier's final text is in: close the exchange, and (replyTo) hand the reply back to the sender's chat as a message that wakes it. */
-export function completeExchange(ctx: Ctx, from: BotFrom, replier: { id: string; name: string }, text: string): void {
+/** The chat session an id names: a Bot's current one, or a crew thread's. */
+const sessionOf = (ctx: Ctx, chat: string): string | undefined => ctx.agents.get(chat)?.currentSessionId ?? ctx.store<Crew>('crews').get(chat)?.threadSessionId
+
+/**
+ * The replier's final text is in: close the exchange, and hand the reply back to the sender's chat when asked. 'me' arrives as a message
+ * that wakes the sender; 'chat' is shown as the replier's own bubble(s) (`parts`, one per Bot that spoke) and only noted for the sender's next turn.
+ */
+export function completeExchange(ctx: Ctx, from: BotFrom, replier: { id: string; name: string }, text: string, parts?: { id: string; name: string; text: string }[]): void {
   const x = exchanges(ctx).get(from.exchangeId)
   if (!x || x.status === 'replied' || x.status === 'passed') return
   const clean = text.trim()
@@ -60,13 +80,19 @@ export function completeExchange(ctx: Ctx, from: BotFrom, replier: { id: string;
   ctx.audit.log('bot_message_replied', replier.id, { exchangeId: x.id, to: x.from, chars: clean.length })
   if (!from.replyTo || !clean) return
   const chat = x.fromChat
+  if (from.replyTo === 'chat') {
+    const sid = sessionOf(ctx, chat)
+    if (sid) for (const p of parts ?? [{ id: replier.id, name: replier.name, text: clean }]) ctx.tx.add(chat, sid, { kind: 'assistant_text', text: p.text, streaming: false }, p.id)
+    ctx.suggestions.addNotice(x.from, `${replier.name} answered your message in this chat: ${clean.slice(0, 1500)}`)
+    return
+  }
   const crew = ctx.store<Crew>('crews').get(chat)
   const sender = ctx.agents.get(x.from)
   // In a crew thread the reply tags the sender, so the floor gives it the turn.
   const body = crew && sender ? `@${sender.name} ${clean}` : clean
   void ctx.loop.sendPrompt({
     agentId: chat, messageId: uid(), text: body, initiator: 'agent',
-    from: { agentId: replier.id, name: replier.name, hop: from.hop + 1, exchangeId: x.id, replyTo: false },
+    from: { agentId: replier.id, name: replier.name, hop: from.hop + 1, exchangeId: x.id },
     ...(x.taint ? { inheritSources: ['bot-message'] } : {}),
   }).catch((e) => ctx.audit.log('bot_message_reply_failed', replier.id, { exchangeId: x.id, error: String(e) }))
 }

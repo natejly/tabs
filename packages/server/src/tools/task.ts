@@ -1,4 +1,4 @@
-import { patchExchange, saveExchange } from '../plugins/agents/exchange.js'
+import { confirmRoute, patchExchange, saveExchange } from '../plugins/agents/exchange.js'
 import { errMsg } from '../util.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
@@ -26,6 +26,8 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     persona = hits[0]
   }
   const asked = persona.id !== t.agent.id
+  if (asked) await confirmRoute(c, 'ask_bot', persona.name, i.prompt)
+  if (asked) ctx.agents.touch(persona.id)
   const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description)
   const mSessionId = `sub:${task.id}`
   // Asking another Bot is a Bot-to-Bot exchange: the card, the Activity tab and the audit trail all read this record. Its id is the task id (the side session is `sub:<id>`).

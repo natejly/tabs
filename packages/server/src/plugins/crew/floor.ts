@@ -44,7 +44,7 @@ export class Floor {
   private cost = 0
   private brake?: string
   private thinking = new Set<string>()
-  private said: string[] = []
+  private said: { id: string; name: string; text: string }[] = []
   /** Bot messages that opened or joined this floor and want an answer. */
   private froms: BotFrom[] = []
 
@@ -117,7 +117,7 @@ export class Floor {
       clearTimeout(timer)
       // A brake (not the owner's Stop) leaves a quiet note; the thread keeps its place for "continue".
       if (this.brake) ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'notice', text: PAUSED_NOTICE })
-      for (const f of this.froms) completeExchange(ctx, f, { id: crew.id, name: crew.name }, this.said.join('\n\n'))
+      for (const f of this.froms) completeExchange(ctx, f, { id: crew.id, name: crew.name }, this.said.map((p) => `${p.name}: ${p.text}`).join('\n\n'), this.said)
     }
   }
 
@@ -172,7 +172,7 @@ export class Floor {
           if (text && !this.ac.signal.aborted) {
             const e = this.ctx.tx.add(this.crew.id, this.crew.threadSessionId, { kind: 'assistant_text', text, streaming: false }, id)
             this.posted++
-            this.said.push(`${this.ctx.agents.get(id)?.name ?? 'Bot'}: ${text}`)
+            this.said.push({ id, name: this.ctx.agents.get(id)?.name ?? 'Bot', text })
             this.perBot.set(id, (this.perBot.get(id) ?? 0) + 1)
             this.passes = 0
             this.events.push(() => this.evaluate({ id: e.entryId, by: id, text }))
@@ -191,6 +191,7 @@ export class Floor {
     const { ctx, crew } = this
     const member = ctx.agents.get(botId)
     if (!member) return ''
+    ctx.agents.touch(botId)
     const t: Target = { agent: member, tAgentId: crew.id, tSessionId: crew.threadSessionId, mSessionId: `${crew.threadSessionId}:${botId}`, author: botId }
     const key = `crew-cursor:${t.mSessionId}`
     if (ctx.loop.providerSwitched(member, t.mSessionId)) { ctx.msgs.clear(t.mSessionId); kvSet(ctx.db, key, '0') } // provider changed: this member starts fresh

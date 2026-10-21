@@ -265,6 +265,7 @@ export interface BotExchange {
   text: string
   /** The sender asked for the reply to come back to its chat. */
   replyTo: boolean
+  replyMode?: 'me' | 'chat'
   /** Chain length: 1 for a first message. */
   hop: number
   status: ExchangeStatus
@@ -496,7 +497,7 @@ export type Initiator = 'user' | 'routine' | 'task' | 'heartbeat' | 'agent'
 /** An @mention the owner picked in the composer (a Bot or a crew). The text carries the `@name`; this is the stored chip. */
 export interface MentionChip { type: 'mention'; id: string; name: string }
 /** Where a Bot-to-Bot message came from. */
-export interface BotFrom { agentId: string; name: string; /** Chain length so far (the first message is 1). */ hop: number; /** Ties the message, its reply and the sender's card together. */ exchangeId: string; /** The sender wants the reply delivered back to its chat. */ replyTo?: boolean }
+export interface BotFrom { agentId: string; name: string; /** Chain length so far (the first message is 1). */ hop: number; /** Ties the message, its reply and the sender's card together. */ exchangeId: string; /** The sender wants the reply back: 'me' as a message that wakes it, 'chat' as the replier's own bubble in the sender's chat. */ replyTo?: 'me' | 'chat' }
 export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired'

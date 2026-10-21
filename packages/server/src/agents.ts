@@ -57,6 +57,7 @@ export class Agents {
       status: 'idle',
       currentSessionId: uid(),
       createdAt: Date.now(),
+      lastActiveAt: Date.now(),
     }
     agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
     if (input.skills) agent.skills = this.cleanSkills(input.skills)
@@ -96,6 +97,16 @@ export class Agents {
   setMode(id: string, surface: (typeof SURFACES)[number], mode: (typeof MODES)[number]): void {
     const a = this.get(id)
     if (a) this.update(id, { approvalModes: { ...a.approvalModes, [surface]: mode } })
+  }
+
+  /** The owner (or another Bot) used this Bot just now: feeds the rail's Recent / Bench split. Used again = off the Bench. */
+  touch(id: string, now = Date.now()): void {
+    const a = this.get(id)
+    if (!a || (a.lastActiveAt && now - a.lastActiveAt < 60_000 && !a.archived)) return
+    a.lastActiveAt = now
+    delete a.archived
+    this.coll.put(a)
+    this.hub.publish('agent', a)
   }
 
   setStatus(id: string, status: AgentStatus): void {

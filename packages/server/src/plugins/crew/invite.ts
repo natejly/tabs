@@ -42,6 +42,7 @@ const lineOf = (ctx: Ctx, host: Agent, e: Entry): string | undefined => {
 }
 
 async function invite(ctx: Ctx, host: Agent, guest: Agent, by: string): Promise<void> {
+  ctx.agents.touch(guest.id)
   const aux = ctx.loop.trackAux(host.id)
   try {
     const history = ctx.tx.page(host.id, undefined, 40, host.currentSessionId).flatMap((e) => lineOf(ctx, host, e) ?? []).slice(-INVITE.history)

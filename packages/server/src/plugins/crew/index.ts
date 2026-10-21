@@ -3,9 +3,11 @@ import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import { deleteFile, files } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
+import { benchRoutes } from './bench.js'
+import { conciergeBlock } from './concierge.js'
 import { crewThreads, floorOf } from './driver.js'
 import { inviteFromTurn } from './invite.js'
-import { migrateCrews } from './migrate.js'
+import { backfillActivity, migrateCrews } from './migrate.js'
 import { announce, createCrew, crews, crewsOf, state, writeLayout } from './store.js'
 
 const color = z.enum(CREW_COLORS)
@@ -34,9 +36,10 @@ const plugin: PluginManifest = {
   collections: ['crews', 'sections'],
   context: (ctx, agent) => {
     const blocks = crewsOf(ctx, agent.id).filter((c) => c.instructions.trim()).map((c) => `Crew "${c.name}":\n${c.instructions.trim()}`)
-    return blocks.length ? blocks : undefined
+    const door = conciergeBlock(ctx, agent)
+    return door || blocks.length ? [...blocks, ...(door ? [door] : [])] : undefined
   },
-  migrate: migrateCrews,
+  migrate: (ctx) => { migrateCrews(ctx); backfillActivity(ctx) },
   threads: crewThreads,
   turnDone: inviteFromTurn,
   onAgentDelete: (ctx, id) => {
@@ -44,6 +47,7 @@ const plugin: PluginManifest = {
     announce(ctx)
   },
   routes: (app, ctx) => {
+    benchRoutes(app, ctx)
     const crew = (id: string) => crews(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such crew') })()
     const bots = () => new Set(ctx.agents.list().filter((a) => !a.isMain).map((a) => a.id))
     const checkBots = (list: string[]) => {

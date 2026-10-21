@@ -54,3 +54,12 @@ export function migrateCrews(ctx: Ctx): void {
     }
   }
 }
+
+/** Bots from before the Bench: last active = their newest message, else when they were made (so nothing starts out fresh by accident). */
+export function backfillActivity(ctx: Ctx): void {
+  for (const a of ctx.agents.list()) {
+    if (a.lastActiveAt) continue
+    const last = ctx.tx.page(a.id, undefined, 1)[0]
+    new Coll<Agent>(ctx.db, 'agents').put({ ...a, lastActiveAt: last?.createdAt ?? a.createdAt })
+  }
+}
