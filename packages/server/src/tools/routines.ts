@@ -25,17 +25,18 @@ export const routineTools: ToolDef[] = [
     name: 'routine_create',
     description:
       'Create a routine. When it fires, the prompt is sent to you as a new message. Write the prompt as a complete instruction to your future self. Use cron (5-field) for recurring work, or trigger for a one-shot time, a webhook or an app event. Set until:true to keep watching until you report done.',
-    properties: { name: S('Short name'), prompt: S('What to do each time'), cron: S('Cron expression, e.g. "0 9 * * 1-5"'), trigger: TRIGGER, until: UNTIL, timezone: TZ },
-    required: ['name', 'prompt'],
+    properties: { name: S('Short name'), prompt: S('What to do each time (omit for a plain reminder)'), reminder: S('Plain reminder only: the exact message to send the owner when it fires, written now ("Time to look for jobs."). Nothing runs at fire time; no prompt needed.'), cron: S('Cron expression, e.g. "0 9 * * 1-5"'), trigger: TRIGGER, until: UNTIL, timezone: TZ },
+    required: ['name'],
     surface: 'automation_write',
     summary: (i) => {
       const k = (i.trigger as { kind?: string } | undefined)?.kind ?? 'cron'
       return `Create routine "${i.name}" (${k === 'cron' ? (i.cron ?? (i.trigger as { cron?: string } | undefined)?.cron ?? 'cron') : `${k} trigger`})`
     },
-    detail: (i) => `${i.name}\ntrigger: ${JSON.stringify(i.trigger ?? { kind: 'cron', cron: i.cron })}${i.until ? ' (watch until done)' : ''}${i.timezone ? ` (${i.timezone})` : ''}\n\n${i.prompt}`,
+    detail: (i) => `${i.name}\ntrigger: ${JSON.stringify(i.trigger ?? { kind: 'cron', cron: i.cron })}${i.until ? ' (watch until done)' : ''}${i.timezone ? ` (${i.timezone})` : ''}\n\n${i.reminder ? `reminder: ${i.reminder}` : i.prompt}`,
     async run(i, c) {
+      const reminder = typeof i.reminder === 'string' && i.reminder.trim() ? i.reminder.trim().slice(0, 500) : undefined
       const r = c.ctx.scheduler.create(c.t.tAgentId, {
-        name: str(i.name, 'name'), prompt: str(i.prompt, 'prompt'), cron: typeof i.cron === 'string' ? i.cron : undefined,
+        name: str(i.name, 'name'), prompt: reminder && typeof i.prompt !== 'string' ? reminder : str(i.prompt, 'prompt'), reminder, cron: typeof i.cron === 'string' ? i.cron : undefined,
         trigger: trig(i.trigger), until: i.until === true, timezone: typeof i.timezone === 'string' ? i.timezone : undefined,
       })
       return `Created routine ${r.id}. ${r.nextRunAt ? `Next run: ${new Date(r.nextRunAt).toISOString()}` : 'It runs when its trigger fires.'}`
@@ -43,9 +44,9 @@ export const routineTools: ToolDef[] = [
   },
   {
     name: 'routine_update',
-    description: 'Change a routine (name, prompt, cron, trigger, until, timezone) or pause/resume it.',
+    description: 'Change a routine (name, prompt, reminder text, cron, trigger, until, timezone) or pause/resume it.',
     properties: {
-      id: S('Routine id'), name: S('New name'), prompt: S('New prompt'), cron: S('New cron expression'), trigger: TRIGGER, until: UNTIL, timezone: TZ,
+      id: S('Routine id'), name: S('New name'), prompt: S('New prompt'), reminder: S('New reminder text (reminder routines only)'), cron: S('New cron expression'), trigger: TRIGGER, until: UNTIL, timezone: TZ,
       paused: { type: 'boolean', description: 'true to pause, false to resume' },
     },
     required: ['id'],
@@ -57,6 +58,7 @@ export const routineTools: ToolDef[] = [
       const r = c.ctx.scheduler.update(mine.id, {
         name: typeof i.name === 'string' ? i.name : undefined,
         prompt: typeof i.prompt === 'string' ? i.prompt : undefined,
+        reminder: typeof i.reminder === 'string' ? i.reminder.trim().slice(0, 500) || undefined : undefined,
         cron: typeof i.cron === 'string' ? i.cron : undefined,
         timezone: typeof i.timezone === 'string' ? i.timezone : undefined,
         paused: typeof i.paused === 'boolean' ? i.paused : undefined,
@@ -97,8 +99,9 @@ export const routineTools: ToolDef[] = [
 /** Offered only inside a triggered routine run (loop `extraTools`); never in the normal tool list. */
 export const routineReportTool: ToolDef = {
   name: 'routine_report',
+  plugin: 'routines',
   description:
-    'Tell the owner something from this routine run. A triggered run is silent unless you call this. Call it only when the owner would want to know. For a watch, set done:true when the thing you were waiting for has happened. Write the message so your next run can pick up from it (max 500 chars).',
+    'Tell the owner something from this routine run. A triggered run is silent unless you call this. Call it only when the owner would want to know. For a watch, set done:true when the thing you were waiting for has happened. Write it as if speaking directly to the owner: short and plain, no meta narration ("Reminder delivered", "as you asked", "I can help right now" offers). It must also let your next run pick up from it (max 500 chars).',
   properties: { message: S('What the owner should know'), notify: { type: 'boolean', description: 'Also push to their phone (a short headline only)' }, done: { type: 'boolean', description: 'Watch finished: stop this routine' } },
   required: ['message'],
   summary: () => 'Report to the owner',

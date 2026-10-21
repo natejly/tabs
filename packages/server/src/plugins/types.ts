@@ -56,6 +56,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   collections?: string[]
   /** Raw CREATE TABLE IF NOT EXISTS statements this plugin owns. */
   schema?: string[]
+  /** Subagent children never get this plugin's tools (no recursion, no owner's Mac, no schedules). */
+  childExcluded?: boolean
   /** Mounted after the core routes, always behind owner auth (even outside /api). */
   routes?(app: Hono, ctx: Ctx): void
   /** Interactive cards this plugin can post (`ctx.widget`), by namespaced type ('google.email'). */

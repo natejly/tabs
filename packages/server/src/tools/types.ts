@@ -69,6 +69,8 @@ export interface ToolDef {
   surface?: Surface
   /** Offered only while this returns true (default: always). */
   when?(ctx: Ctx, agent: Agent): boolean
+  /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */
+  plugin?: string
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */

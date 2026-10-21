@@ -4,8 +4,9 @@ import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
 
-const GUIDE = `Routines: routine_create makes a recurring (cron), one-shot (trigger {kind:"once", at}), webhook or app-event routine; until:true makes it a watch.
-A triggered run is silent unless you call routine_report. Call it only when the owner would want to know. For a watch, call it with done:true when the thing you were waiting for has happened. Write the report so your next run can pick up from it.`
+const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message to send the owner, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, the Bot just sends that text.
+Routines: routine_create makes a recurring (cron), one-shot (trigger {kind:"once", at}), webhook or app-event routine; until:true makes it a watch.
+A triggered run is silent unless you call routine_report. Call it only when the owner would want to know. Write the message as if speaking directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked", "I can help right now" offers). For a watch, call it with done:true when the thing you were waiting for has happened. Write the report so your next run can pick up from it.`
 
 const routines: PluginManifest = {
   id: 'routines',
@@ -17,6 +18,7 @@ const routines: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
+  childExcluded: true,
   guide: GUIDE,
   migrate: migrateRoutines,
   routes: (app, ctx) => {
@@ -26,14 +28,22 @@ const routines: PluginManifest = {
       if (r.trigger.kind !== 'webhook') throw new HttpError(404, 'Not a webhook routine')
       return r
     }
+    app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).map((r) => pub(ctx, r))))
+    app.patch('/api/routines/:id', async (c) => {
+      const { paused } = z.object({ paused: z.boolean() }).parse(await c.req.json())
+      return c.json(pub(ctx, ctx.scheduler.update(c.req.param('id'), { paused }) as Stored))
+    })
+    app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
+    app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
     // Owner-created routine (no approval card: the owner is the one asking).
     app.post('/api/routines', async (c) => {
       const b = z.object({
-        agentId: z.string(), name: z.string().min(1).max(100), prompt: z.string().min(1).max(20_000),
+        agentId: z.string(), name: z.string().min(1).max(100), prompt: z.string().min(1).max(20_000).optional(), reminder: z.string().min(1).max(500).optional(),
         trigger: triggerSchema, until: z.boolean().optional(), timezone: z.string().optional(),
       }).parse(await c.req.json())
       if (ctx.agents.get(b.agentId)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-      return c.json(pub(ctx, ctx.scheduler.create(b.agentId, b) as Stored), 201)
+      if (!b.prompt && !b.reminder) throw new HttpError(400, 'A routine needs a prompt or a reminder')
+      return c.json(pub(ctx, ctx.scheduler.create(b.agentId, { ...b, prompt: b.prompt ?? b.reminder! }) as Stored), 201)
     })
     // The secret URL path (owner auth). The desktop prefixes its own server address.
     app.get('/api/routines/:id/webhook', (c) => c.json({ path: webhookPath(ctx, hook(c.req.param('id'))) }))

@@ -3,6 +3,7 @@ import type { PluginManifest } from '../types.js'
 
 const agents: PluginManifest = {
   id: 'agents',
+  childExcluded: true,
   name: 'Subagents',
   icon: 'users',
   version: '1.0.0',

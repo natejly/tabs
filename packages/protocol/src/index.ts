@@ -245,6 +245,8 @@ export interface Routine {
   webhookUrlHint?: string
   /** Why it cannot fire right now ("Needs Google", "Webhooks are off"). */
   needs?: string
+  /** Plain reminder: the exact message the Bot sends at fire time, written when the routine was created. No model run. */
+  reminder?: string
 }
 /** What a plugin can emit (manifest `triggers`). */
 export interface TriggerDef {
@@ -414,7 +416,7 @@ export interface WidgetActionResponse { entry: Entry }
 /** Discriminated on `kind`. */
 export type EntryBody =
   | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'
