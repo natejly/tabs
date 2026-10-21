@@ -49,7 +49,8 @@ export class RfbClientFilter {
           case 5: len = 6; break
           case 6: {
             if (b.length < 8) return { forward }
-            const n = b.readUInt32BE(4)
+            // A negative length is the Extended Clipboard form (noVNC sends it when the server offers it): |length| bytes follow.
+            const n = Math.abs(b.readInt32BE(4))
             if (n > MAX_CUT_TEXT) return stop('cut text too long')
             len = 8 + n; break
           }

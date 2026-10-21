@@ -12,6 +12,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await ready
   await sleep(2500)
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'liveview') {
+    await liveViewStep(wc, dir) // needs a server whose main Bot's screen is awake (see the live view guide)
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -97,6 +102,36 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   await wc.executeJavaScript(`window.desktop.setAdvancedMode(${wasTweaker === true})`)
   await viewersStep(wc, dir)
   console.log('screenshots done')
+}
+
+/** The Computer tab's Screen card in both themes: live and view-only, then with control on. Run against a server whose Bot's screen is already up. */
+async function liveViewStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  const shot = async (name: string, ms = 800) => {
+    await sleep(ms)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const click = (label: string) => wc.executeJavaScript(`[...document.querySelectorAll('button,[role=tab]')].find((b) => b.textContent?.trim() === ${JSON.stringify(label)})?.click()`)
+  await wc.executeJavaScript('(window.confirm = () => true, 0)') // the take-control confirm dialog would block a headless run
+  wc.on('console-message', (_e, level, message) => { if (level >= 2) console.log('[renderer]', message.slice(0, 300)) })
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label*="lose"]')?.click()`) // the first-run welcome tour
+  for (const type of ['keyDown', 'keyUp'] as const) wc.sendInputEvent({ type, keyCode: 'Escape' })
+  await sleep(500)
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1000)
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    await click('Computer')
+    await shot(`liveview-${theme}`, 6000)
+    await wc.executeJavaScript(`document.querySelector('.screen-card input[role=switch]')?.click()`)
+    await shot(`liveview-control-${theme}`, 2500)
+    await wc.executeJavaScript(`document.querySelector('.screen-card input[role=switch]')?.click()`)
+    await sleep(500)
+  }
 }
 
 /**
