@@ -15,7 +15,7 @@ export function sanitizeText(s: unknown, max: number, keepNewlines = false): str
   return t.length > max ? t.slice(0, Math.max(0, max - 1)) + '…' : t
 }
 
-const NEWLINE_LABELS = /^(command|script|code|body|text)$/i
+const NEWLINE_LABELS = /^(command|script|code|body|text|change)$/i
 const clean = (s: string | undefined, max: number, nl = false) => (s === undefined ? undefined : sanitizeText(s, max, nl))
 const safeHref = (h: string | undefined) => (h && /^https?:\/\//i.test(h.trim()) ? sanitizeText(h.trim(), 500) : undefined)
 
