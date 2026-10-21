@@ -54,6 +54,14 @@ These are new tools on the `agents` plugin. The existing crew list context block
   - Loops are prevented with a hop counter on each chain (max 3) plus rate limits: 10 Bot-to-Bot messages per Bot per 10 minutes, and 30 per hour in total.
   - The owner sees every Bot-to-Bot message in the target chat, and can mute a pair.
 - **Routines and quiet runs** can use `message_bot` to hand off ("Mail found an invoice → message Budget").
+- **Visible on the frontend (owner requirement): every Bot-to-Bot exchange shows up live, on both sides.**
+  - **Sender's chat:** an outgoing card, "→ Planner messaged Budget", showing the text, the target's avatar, a link to jump to the target chat, and a live status: Delivered, then Budget is thinking… (the activity line), then Replied. When the reply comes back it's threaded under that card.
+  - **Target's chat:** an incoming message bubble labelled "from Planner" with Planner's avatar, styled differently from the owner's messages. The rail shows an unread dot for the target.
+  - **`ask_bot`:** a collapsible card in the asking Bot's turn, "Asked Budget", showing the question, Budget's live activity line, then the answer. Expanding it shows Budget's tool calls the same way subagent cards do. The private side session can be opened read-only from the card.
+  - **Crew threads:** Bot messages show as normal bubbles from each Bot, and `@tags` are highlighted chips.
+  - **Crew activity:** the crew view has an Activity tab listing every Bot-to-Bot message across Boathouse that involves its members (who, to whom, when, hop count, status), with filters by Bot. There's also a global version under Activity, which already exists as a page.
+  - **Muting** a pair or pausing a Bot's outbound messages works from the card's ⋯ menu.
+  - Everything is in the transcript and audit log, so nothing a Bot sends to another Bot is invisible.
 
 ## UI
 
