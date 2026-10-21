@@ -78,7 +78,17 @@ export interface Settings {
   loop: LoopSettings
   /** How much of the prompt goes to memory, files and tools (Tweaker › Context). Per-Bot overrides: `Agent.context`. */
   context: ContextSettings
+  /** Tweaker › Crew and the main Bot's routing. */
+  crew: CrewSettings
 }
+export type ConciergeMode = 'off' | 'suggest' | 'auto'
+export interface CrewSettings {
+  /** Most a crew thread may spend on one owner message, in USD. */
+  costCapUsd: number
+  /** Whether the main Bot routes to other Bots and crews: Off, Suggest only, Auto. */
+  concierge: ConciergeMode
+}
+export const DEFAULT_CREW_SETTINGS: CrewSettings = { costCapUsd: 0.5, concierge: 'auto' }
 export interface LoopSettings {
   thinkingDisplay: 'summarized' | 'omitted'
   maxRounds: number
@@ -162,6 +172,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowWebhooks: false,
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
+  crew: DEFAULT_CREW_SETTINGS,
 }
 
 // ---- 1.1 Agents ----
@@ -239,6 +250,35 @@ export interface CrewLayout {
   order: string[]
   pins: string[]
   members: Record<string, string[]>
+}
+/** Live state of a crew thread. */
+export interface CrewFloor { crewId: string; running: boolean; /** Bot ids holding the floor right now. */ thinking: string[]; paused?: string }
+export type ExchangeStatus = 'delivered' | 'thinking' | 'replied' | 'passed' | 'failed' | 'muted' | 'blocked'
+/** One Bot-to-Bot message (message_bot) or question (ask_bot), kept so both sides, the crew Activity tab and the audit trail can show it. */
+export interface BotExchange {
+  id: string
+  kind: 'message' | 'ask'
+  from: string
+  /** A Bot id, or a crew id when `toCrew`. */
+  to: string
+  toCrew?: boolean
+  text: string
+  /** The sender asked for the reply to come back to its chat. */
+  replyTo: boolean
+  /** Chain length: 1 for a first message. */
+  hop: number
+  status: ExchangeStatus
+  at: number
+  repliedAt?: number
+  /** The reply, once it came back (ask_bot: the answer). */
+  replyText?: string
+  /** Transcript entry ids of the cards on each side, so a card can find its exchange. */
+  fromEntryId?: string
+  toEntryId?: string
+  /** The sender's chat (agent id or crew id). */
+  fromChat: string
+  taint?: boolean
+  note?: string
 }
 export interface CrewsState { crews: Crew[]; layout: CrewLayout }
 export const EMPTY_LAYOUT: CrewLayout = { order: [], pins: [], members: {} }
@@ -623,9 +663,13 @@ export interface SseChannelMap {
   machine: Machine
   canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
   crews: CrewsState
+  /** A crew thread's floor: who is thinking, whether it is running, and why it paused. */
+  crewfloor: CrewFloor
+  /** A Bot-to-Bot message changed (created, delivered, thinking, replied). */
+  exchange: BotExchange
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----

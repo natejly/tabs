@@ -31,6 +31,7 @@ const patchSchema = z
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
+    crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']) }).partial().strict(),
     loop: z
       .object({
         thinkingDisplay: z.enum(['summarized', 'omitted']),
@@ -70,6 +71,7 @@ export class SettingsStore {
       // Pre-profile installs stored the text as loop.globalInstructions; it is read as the profile (never rewritten away).
       loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '', toolSearch: ((l.toolSearch as string) === 'on' ? 'native' : l.toolSearch) ?? DEFAULT_SETTINGS.loop.toolSearch }, // 'on' was renamed 'native'
       context: { ...DEFAULT_SETTINGS.context, ...s.context },
+      crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
     }
   }
 
@@ -92,6 +94,7 @@ export class SettingsStore {
       budget: { ...cur.budget, ...p.budget },
       loop: { ...cur.loop, ...p.loop },
       context: { ...cur.context, ...p.context },
+      crew: { ...cur.crew, ...p.crew },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return this.get()

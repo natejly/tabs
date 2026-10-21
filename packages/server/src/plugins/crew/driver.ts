@@ -1,14 +1,59 @@
+import type { BotFrom, Entry, MentionChip } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { ThreadDriver } from '../types.js'
+import { Floor } from './floor.js'
 import { crews } from './store.js'
 
-/** The crew thread: the transcript scope is the crew id. Step 3 puts the floor engine behind `send`. */
+const floors = new WeakMap<Ctx, Map<string, Floor>>()
+const of = (ctx: Ctx) => floors.get(ctx) ?? (floors.set(ctx, new Map()), floors.get(ctx)!)
+
+/** The open floor of a crew thread, if one is running. */
+export const floorOf = (ctx: Ctx, crewId: string): Floor | undefined => {
+  const f = of(ctx).get(crewId)
+  return f?.active ? f : undefined
+}
+
+/**
+ * The crew thread is the transcript scope `crew.id`. An owner message halts whatever is in flight and opens a new floor; a Bot's
+ * message (message_bot) joins the open floor, or opens one when the thread is quiet.
+ */
 export const crewThreads: ThreadDriver = {
-  owns: (ctx: Ctx, id) => !!crews(ctx).get(id),
+  owns: (ctx, id) => !!crews(ctx).get(id),
   async send(ctx, req) {
     const crew = crews(ctx).get(req.agentId)!
-    if (!ctx.tx.get(req.messageId)) ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'user_message', text: req.text, initiator: 'user' }, undefined, req.messageId)
+    if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
+    const from: BotFrom | undefined = req.from
+    const chips: MentionChip[] | undefined = req.mentions
+    const entry: Entry = ctx.tx.add(
+      crew.id, crew.threadSessionId,
+      { kind: 'user_message', text: req.text, initiator: from ? 'agent' : 'user', ...(chips?.length ? { mentions: chips } : {}), ...(from ? { from } : {}) },
+      undefined, req.messageId,
+    )
+    const map = of(ctx)
+    const open = map.get(crew.id)
+    const msg = { id: entry.entryId, by: from ? from.agentId : 'owner', text: req.text, chips }
+    if (from && open?.active) {
+      open.inject(msg)
+      return { dispatched: true, mode: 'queued' }
+    }
+    if (open) {
+      open.stop() // a new owner message halts everything in flight
+      await open.done
+    }
+    const floor = new Floor(ctx, crew, msg)
+    map.set(crew.id, floor)
+    void floor.done.finally(() => { if (map.get(crew.id) === floor) map.delete(crew.id) })
     return { dispatched: true, mode: 'started' }
   },
-  interrupt: () => false,
+  interrupt(ctx, id) {
+    const f = floorOf(ctx, id)
+    f?.stop()
+    return !!f
+  },
+  interruptAll(ctx) {
+    for (const f of of(ctx).values()) f.stop()
+  },
 }
+
+/** Resolves when the crew's floor has finished (tests). */
+export const floorIdle = async (ctx: Ctx, crewId: string): Promise<void> => { while (of(ctx).get(crewId)) await of(ctx).get(crewId)!.done }
