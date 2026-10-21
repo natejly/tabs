@@ -124,6 +124,9 @@ export const api = {
   canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string }>('GET', `/api/canvases/${id}/versions/${v}`),
   restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${id}/restore`, { version }),
   deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
+  // onboarding
+  onboarding: () => req<{ show: boolean; done: boolean }>('GET', '/api/onboarding'),
+  completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
   // apps
   apps: () => req<AppRow[]>('GET', '/api/apps'),
   setAppAgent: (id: string, agentId: string, enabled: boolean) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/agents/${agentId}`, { enabled }),

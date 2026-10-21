@@ -5,6 +5,7 @@ import {
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { errText } from '../api'
 import { useApp } from '../context'
+import { emit } from '../lib/bus'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
@@ -96,6 +97,7 @@ export function Settings() {
                 )}
               </Field>
               <TimezoneSection save={save} />
+              <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
               <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
             </Sec>
           )}
