@@ -17,6 +17,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'files') {
+    await filesStep(wc, dir) // needs a server whose Bot already has files (the real blob route, pdf.js worker and CSP)
+    console.log('screenshots done')
+    return
+  }
   for (const theme of ['light', 'dark'] as const) {
     // Drive the real Theme <select> in Settings (saves the setting, applies data-theme, sets nativeTheme).
     wc.send('desktop:navigate', 'settings')
@@ -123,10 +128,14 @@ async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promi
   wc.send('desktop:navigate', 'chat')
   await sleep(1000)
   for (const theme of ['light', 'dark']) {
+    const where = (tag: string) => wc.executeJavaScript(`document.querySelector('.main')?.innerText.slice(0, 40)`).then((t) => console.log(`[viewers] ${tag}: ${JSON.stringify(t)}`))
+    await where(`${theme} before nav`)
     wc.send('desktop:navigate', 'chat')
     await sleep(800)
+    await where(`${theme} after nav`)
     await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`) // mermaid re-renders on theme change
     await sleep(500)
+    await where(`${theme} after theme`)
     await open('mock-pdf', 'contract.pdf', 'pdf'); await shot(`viewer-pdf-${theme}`, 3000)
     await open('mock-xlsx', 'sales.xlsx', 'xlsx'); await shot(`viewer-sheet-${theme}`)
     await open('mock-image', 'diagram.png', 'image'); await shot(`viewer-image-${theme}`)
@@ -140,5 +149,38 @@ async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promi
   if (bad.length) {
     process.exitCode = 1
     throw new Error(`viewers step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
+  }
+}
+
+/** The Bot's Files list and each file opened from it, against the real server: blob route, pdf.js worker and grid route under the real CSP. */
+async function filesStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  const bad: string[] = []
+  wc.on('console-message', (_e, level, message) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) })
+  const shot = async (name: string, ms = 1500) => {
+    await sleep(ms)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const click = (label: string) => wc.executeJavaScript(`[...document.querySelectorAll('button,[role=tab]')].find((b) => b.textContent?.trim().startsWith(${JSON.stringify(label)}))?.click()`)
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1000)
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab],.tabs')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    await click('Context'); await shot(`files-list-${theme}`, 1200)
+    for (const [name, wait] of [['contract.pdf', 3000], ['sales.xlsx', 2000], ['memo.docx', 1500], ['pixel.png', 1500], ['table.csv', 1500], ['scan-not-really.pdf', 2500]] as const) {
+      await click(name); await shot(`files-${name.replace(/\W/g, '-')}-${theme}`, wait)
+      await click('Close') // the viewer replaces the details pane; closing it brings the list back
+      await sleep(600)
+      if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab],.tabs')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(800) }
+      await click('Context'); await sleep(600)
+    }
+  }
+  if (bad.length) {
+    process.exitCode = 1
+    throw new Error(`files step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
   }
 }
