@@ -107,11 +107,29 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
       const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
       return fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Work Mac', platform: 'darwin', machineId: 'm-dup' }) })
     }
+    const hello = (id: string, home: boolean) => ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, home)
+    hello('m-dup', false) // legacy Remote laptop: machine row exists, no device row
     assert.equal((await pair()).status, 200)
     const again = await pair()
     assert.equal(again.status, 409)
     assert.deepEqual(await again.json(), { error: 'That computer is already paired' })
     assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).filter((d) => d.id === 'm-dup').length, 1)
+
+    // never take over the home daemon
+    hello('home', true)
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const homeTry = await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'x', platform: 'darwin', machineId: 'home' }) })
+    assert.equal(homeTry.status, 409)
+
+    // revoke drops the machine row and the stale agent-box default; no ghost row
+    ctx.settings.put({ agentBox: 'm-dup' })
+    assert.equal((await fetch(base + '/api/devices/m-dup', { method: 'DELETE', headers: owner })).status, 200)
+    assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).some((d) => d.id === 'm-dup'), false)
+    assert.equal(ctx.bridge.machines.get('m-dup'), undefined)
+    assert.equal(ctx.settings.get().agentBox, null)
+
+    // and a revoked computer can pair again
+    assert.equal((await pair()).status, 200)
   } finally {
     server.close()
     ;(server as unknown as Server).closeAllConnections()
