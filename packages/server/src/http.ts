@@ -45,6 +45,7 @@ const sendPrompt = z.object({
   messageId: z.string().min(1),
   text: z.string(),
   images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
+  attachments: z.array(z.string().min(1)).max(10).optional(),
 })
 
 export function createApp(ctx: Ctx, token: string): Hono {
