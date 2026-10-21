@@ -26,7 +26,7 @@ export interface RunResult {
 
 export type DockerFn = (args: string[], o?: RunOpts) => Promise<RunResult>
 
-function docker(args: string[], o: RunOpts = {}): Promise<RunResult> {
+export function dockerCli(args: string[], o: RunOpts = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn('docker', args, { stdio: ['pipe', 'pipe', 'pipe'] })
     const out = new Capture(), err = new Capture(), both = new Capture()
@@ -60,8 +60,25 @@ export const HARDENING_FLAGS = [
 ]
 export const BOX_IDLE_MS = 15 * 60_000
 
+export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
+/** Built locally by `pnpm box:build`; never pulled. */
+export const DISPLAY_BOX_IMAGE = 'grokbot-box-display:1'
+
+/**
+ * The image a new box starts from: an explicit GROKBOT_BOX_IMAGE wins; otherwise the local display image when it was built; otherwise the plain node image.
+ * ponytail: setting GROKBOT_BOX_IMAGE to the default name itself reads as unset; add a flag in Config if that ever matters.
+ */
+export async function resolveImage(configured: string, run: DockerFn): Promise<string> {
+  if (configured !== DEFAULT_BOX_IMAGE) return configured
+  try {
+    return (await run(['image', 'inspect', '-f', '{{.Id}}', DISPLAY_BOX_IMAGE])).code === 0 ? DISPLAY_BOX_IMAGE : configured
+  } catch {
+    return configured
+  }
+}
+
 export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn } = {}): Sandbox {
-  const run: DockerFn = o.docker ?? docker
+  const run: DockerFn = o.docker ?? dockerCli
   const idleMs = o.idleMs ?? BOX_IDLE_MS
   const ensuring = new Map<string, Promise<void>>()
   const idle = new Map<string, NodeJS.Timeout>()
@@ -107,7 +124,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, '-w', '/home/box', '--memory', '2g', '--cpus', '2', ...HARDENING_FLAGS, image, 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await resolveImage(image, run), 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 
