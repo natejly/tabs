@@ -1,5 +1,5 @@
 import {
-  AUTO_REVIEW_LIMITS, PROFILE_MAX, MODES, SURFACES, SURFACE_TITLES,
+  AUTO_REVIEW_LIMITS, MODES, SURFACES, SURFACE_TITLES,
   type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@grokbot/protocol'
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
@@ -26,7 +26,6 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
-  { id: 'about', label: 'About you', icon: 'info' },
   { id: 'plugins', label: 'Plugins', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
@@ -100,7 +99,6 @@ export function Settings() {
               <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
             </Sec>
           )}
-          {cur === 'about' && <Sec title="About you"><ProfileSection save={save} /></Sec>}
           {cur === 'plugins' && <SettingsPluginsPage />}
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
@@ -113,27 +111,6 @@ export function Settings() {
         </div>
       </div>
     </div>
-  )
-}
-
-/** "About you": shared owner facts every Bot sees. Commits on blur. */
-function ProfileSection({ save }: { save: Save }) {
-  const { settings } = useApp()
-  const value = settings.loop.profile
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
-  return (
-    <Field label="About you">
-      {(id) => (
-        <>
-          <textarea
-            id={id} rows={5} maxLength={PROFILE_MAX} value={draft} onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => { if (draft !== value) void save({ loop: { ...settings.loop, profile: draft } }) }}
-          />
-          <span className="hint">Basic facts every Bot should know: your name, time zone, where you live, work, people, preferences. {draft.length}/{PROFILE_MAX}</span>
-        </>
-      )}
-    </Field>
   )
 }
 

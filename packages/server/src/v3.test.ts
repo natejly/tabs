@@ -47,10 +47,10 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS, 'files', 'profile']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS, 'files']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'code', 'google', 'mcp', 'voice', 'providers', 'profile'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'code', 'google', 'mcp', 'voice', 'providers'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
@@ -668,17 +668,6 @@ test('L8: Settings.loop defaults, partial PUT merges, validation', async () => {
   })
 })
 
-test('L8: the About-you profile is in every Bot persona; old globalInstructions migrate', async () => {
-  await withCtx([[text('x')]], async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { profile: 'I am Ada, in Lisbon.' } })
-    await run(ctx, main.id, 'm1', 'x')
-    assert.match((claude.calls[0].system[1] as { text: string }).text, /About the owner:\nI am Ada, in Lisbon\./)
-    const other = ctx.agents.create({ name: 'Other', instructions: 'hi' })
-    assert.match(systemBlocks(other, { profile: ctx.settings.get().loop.profile })[1].text, /About the owner:\nI am Ada/)
-    assert.throws(() => ctx.settings.put({ loop: { profile: 'x'.repeat(2001) } }))
-  })
-})
-
 test('profile: stored globalInstructions read as the profile; old key still accepted on put', async () => {
   await withCtx([], async ({ ctx }) => {
     kvSet(ctx.db, 'settings', JSON.stringify({ loop: { maxRounds: 7, globalInstructions: 'Old text' } }))
@@ -692,42 +681,6 @@ test('profile: stored globalInstructions read as the profile; old key still acce
     kvSet(ctx.db, 'settings', JSON.stringify({ loop: { globalInstructions: 'z'.repeat(5000) } }))
     assert.equal(ctx.settings.put({ loop: ctx.settings.get().loop }).loop.profile.length, 5000)
     assert.throws(() => ctx.settings.put({ loop: { profile: 'q'.repeat(2001) } }))
-  })
-})
-
-test('profile_suggest creates a suggestion; accept appends; cap enforced; subagents do not get the tool', async () => {
-  const script: Script = [
-    [toolUse('p1', 'profile_suggest', { text: 'Lives in Lisbon', why: 'You mentioned it' })],
-    [text('ok')],
-    [toolUse('k1', 'task', { description: 'd', prompt: 'p', agent: 'OTHER' })],
-    [text('child done')],
-    [text('done')],
-  ]
-  await withCtx(script, async ({ ctx, claude, main }) => {
-    ctx.agents.update(main.id, { plugins: ['core', 'agents', 'profile'] })
-    ctx.settings.put({ loop: { profile: 'Name: Ada' } })
-    await run(ctx, main.id, 'm1', 'hi')
-    const [s] = ctx.suggestions.list(main.id, 'open')
-    assert.equal(s.kind, 'profile')
-    assert.deepEqual(s.payload, { kind: 'profile', text: 'Lives in Lisbon' })
-    assert.equal(ctx.settings.get().loop.profile, 'Name: Ada') // nothing auto-applies
-    await ctx.suggestions.accept(s.id)
-    assert.equal(ctx.settings.get().loop.profile, 'Name: Ada\nLives in Lisbon')
-    // full: accept fails with an actionable message and the card stays open
-    const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
-    const t = { agent: ctx.agents.get(main.id)!, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'x' }
-    ctx.settings.put({ loop: { profile: 'y'.repeat(1990) } })
-    const big = ctx.suggestions.create(t, turn, { kind: 'profile', text: 'Likes tea a lot' }, 'r')
-    await assert.rejects(ctx.suggestions.accept(big.id), /About you is full.*Settings/)
-    assert.equal(ctx.suggestions.get(big.id)!.status, 'open')
-    // subagent child
-    const other = ctx.agents.create({ name: 'Kid', instructions: 'k', plugins: ['core', 'profile'] })
-    script[2] = [toolUse('k1', 'task', { description: 'd', prompt: 'p', agent: other.id })]
-    await run(ctx, main.id, 'm2', 'delegate')
-    const childTools = names(claude.calls[3])
-    assert.match(JSON.stringify(claude.calls[3].system), /Your name is Kid/)
-    assert.ok(!childTools.includes('profile_suggest'))
-    assert.ok(names(claude.calls[0]).includes('profile_suggest'))
   })
 })
 

@@ -47,7 +47,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     await shot('chat-slash')
     wc.send('desktop:navigate', 'settings')
     await sleep(800)
-    for (const page of ['About you', 'Plugins', 'Usage', 'Activity', 'Server', 'Model', 'Approvals & review', 'Limits', 'Computers']) { await click(page); await sleep(900); await shot(`settings-${page.split(' ')[0].toLowerCase()}`) }
+    for (const page of ['Plugins', 'Usage', 'Activity', 'Server', 'Model', 'Approvals & review', 'Limits', 'Computers']) { await click(page); await sleep(900); await shot(`settings-${page.split(' ')[0].toLowerCase()}`) }
     // dev rower gallery (#rowers): two captures so motion differs between frames
     await wc.executeJavaScript("location.hash = '#rowers'")
     for (const n of [1, 2]) {
