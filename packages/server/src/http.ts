@@ -9,6 +9,7 @@ import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
 import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { boxName } from './box.js'
 import { bridgeRoutes } from './bridge.js'
+import { deleteCanvas } from './canvas.js'
 import type { Ctx } from './ctx.js'
 import { HttpError } from './util.js'
 
@@ -110,6 +111,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
     ctx.memories.delByAgent(id)
     ctx.mem.delByAgent(id)
+    for (const c of ctx.canvases.list(id)) deleteCanvas(ctx, c.id)
     ctx.agents.remove(id)
     if (a.kind === 'bot') void ctx.box.reset(id).catch(() => {})
     return c.json({ ok: true })

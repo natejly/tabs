@@ -173,6 +173,28 @@ export interface MemoryLine {
   createdAt: number
   source?: string
 }
+/** A live html page the agent builds and edits in small steps (canvas plugin). */
+export interface Canvas {
+  id: string
+  agentId: string
+  title: string
+  version: number
+  html: string
+  createdAt: number
+  updatedAt: number
+  /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
+  source?: string
+}
+export interface CanvasVersion {
+  id: string // `${canvasId}:${version}`
+  agentId: string // = canvasId (the Coll agent_id column is reused so list/delByAgent work per canvas)
+  canvasId: string
+  version: number
+  html: string
+  title: string
+  createdAt: number
+  author: 'agent' | 'owner'
+}
 export interface LibraryDocument {
   id: string
   title: string
@@ -265,6 +287,7 @@ export type EntryBody =
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
+  | { kind: 'artifact'; type: 'canvas' | 'doc'; id: string; title: string; version?: number }
   | { kind: 'error'; message: string; code?: string }
   | { kind: 'notice'; text: string }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
@@ -334,9 +357,10 @@ export interface SseChannelMap {
   task: Task
   routine: Routine
   machine: Machine
+  canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
