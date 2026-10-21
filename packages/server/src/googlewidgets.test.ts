@@ -48,7 +48,7 @@ async function mk() {
   const t = { agent: m.ctx.agents.get(main.id)!, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId }
   const run = (name: string, input: Record<string, unknown>) => {
     const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
-    const c: ToolCtx = { ctx: m.ctx, t, signal: new AbortController().signal, toolUseId: 'tu', authorizedBy: 'standing', tail() {}, source: 'user', isChild: false, turn, widget: widgetPoster(m.ctx, 'google', t, turn, 'tu') }
+    const c: ToolCtx = { ctx: m.ctx, t, signal: new AbortController().signal, toolUseId: 'tu', toolEntryId: '', authorizedBy: 'standing', tail() {}, source: 'user', isChild: false, turn, widget: widgetPoster(m.ctx, 'google', t, turn, 'tu') }
     return m.ctx.plugins.get('google')!.tools.find((x) => x.name === name)!.run(input, c)
   }
   const cards = (type?: string): Entry[] => m.ctx.tx.page(main.id).filter((e) => e.body.kind === 'widget' && (!type || e.body.type === type))
@@ -368,7 +368,7 @@ test('tool-posted cards are skipped on quiet turns and the tool text is unchange
   handler = () => ({ json: { items: [{ id: 't1', title: 'Milk', status: 'needsAction' }] } })
   const t = { agent: s.ctx.agents.get(s.main.id)!, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }
   const turn = { quiet: true, tainted: false, sources: new Set<string>(), source: 'heartbeat' as const }
-  const c = { ctx: s.ctx, t, signal: new AbortController().signal, toolUseId: 'q', authorizedBy: 'standing', tail() {}, source: 'heartbeat', isChild: false, turn, widget: widgetPoster(s.ctx, 'google', t, turn, 'q') } as ToolCtx
+  const c = { ctx: s.ctx, t, signal: new AbortController().signal, toolUseId: 'q', toolEntryId: '', authorizedBy: 'standing', tail() {}, source: 'heartbeat', isChild: false, turn, widget: widgetPoster(s.ctx, 'google', t, turn, 'q') } as ToolCtx
   const out = await s.ctx.plugins.get('google')!.tools.find((x) => x.name === 'tasks_list')!.run({}, c)
   assert.deepEqual(JSON.parse(out), [{ id: 't1', title: 'Milk', status: 'needsAction' }])
   assert.equal(s.cards().length, 0)

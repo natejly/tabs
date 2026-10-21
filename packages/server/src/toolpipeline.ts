@@ -65,7 +65,7 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   try {
     const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source }
     const out = await def.run(o.input, {
-      ctx, t, signal: o.signal ?? new AbortController().signal, toolUseId, authorizedBy, source, isChild: false, turn, tail() {},
+      ctx, t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {},
       widget: widgetPoster(ctx, o.plugin, t, turn, toolUseId),
     })
     fin('done', out)
