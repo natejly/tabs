@@ -11,6 +11,7 @@ import { createApp } from './http.js'
 import type { PluginManifest } from './plugins/types.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
+import { buildSnapshot } from './snapshot.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 
@@ -597,5 +598,22 @@ test('L8: global instructions are appended to every Bot persona', async () => {
     ctx.settings.put({ loop: { globalInstructions: 'Always answer in French.' } })
     await run(ctx, main.id, 'm1', 'x')
     assert.match((claude.calls[0].system[1] as { text: string }).text, /Instructions for every Bot:\nAlways answer in French\./)
+  })
+})
+
+test('strict tool schemas set additionalProperties:false on every object node', async () => {
+  await withCtx([], async ({ ctx, main }) => {
+    ctx.agents.update(main.id, { plugins: ctx.plugins.list().map((p) => p.id) })
+    const snap = buildSnapshot(ctx, ctx.agents.get(main.id)!)
+    const strict = snap.params.filter((p) => (p as { strict?: boolean }).strict)
+    assert.ok(strict.length > 0)
+    const walk = (n: unknown, path: string) => {
+      if (Array.isArray(n)) return n.forEach((x, i) => walk(x, `${path}[${i}]`))
+      if (!n || typeof n !== 'object') return
+      const o = n as Record<string, unknown>
+      if (o.type === 'object') assert.equal(o.additionalProperties, false, path)
+      for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`)
+    }
+    for (const p of strict) walk((p as { input_schema: unknown }).input_schema, (p as { name: string }).name)
   })
 })

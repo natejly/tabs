@@ -145,7 +145,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             console.warn('[claude] server-side fallback beta rejected (400); continuing without it')
             continue
           }
-          if (strictOn && /strict/.test(m)) {
+          if (strictOn && /strict|additionalproperties|tools\.\d+/.test(m)) {
             strictOn = false
             console.warn(`[claude] strict tools rejected (400: ${e.message}); continuing without strict`)
             continue

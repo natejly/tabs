@@ -33,6 +33,25 @@ export interface SnapshotOpts {
   only?: string[]
 }
 
+/** Constraint keywords strict mode rejects; a tool using any stays non-strict. */
+const STRICT_UNSUPPORTED = new Set(['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'maxItems', 'uniqueItems', 'oneOf', 'allOf', 'not'])
+
+/** Deep copy with `additionalProperties:false` on every object node (strict mode needs it at any depth); `bad` = uses a keyword strict can't take. */
+export function closeObjects(node: unknown, st = { bad: false }): { schema: unknown; bad: boolean } {
+  const go = (n: unknown): unknown => {
+    if (Array.isArray(n)) return n.map(go)
+    if (!n || typeof n !== 'object') return n
+    const o: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(n)) {
+      if (STRICT_UNSUPPORTED.has(k) || (k === 'minItems' && v !== 0 && v !== 1)) st.bad = true
+      o[k] = k === 'enum' || k === 'const' || k === 'default' || k === 'required' ? v : go(v)
+    }
+    if (o.type === 'object' || (o.properties && typeof o.properties === 'object')) o.additionalProperties = false
+    return o
+  }
+  return { schema: go(node), bad: st.bad }
+}
+
 interface Entry { plugin: string; name: string; hot: boolean; def?: ToolDef; param?: ToolParam }
 
 export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Snapshot {
@@ -63,14 +82,15 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const lazy = entries.filter(isDeferred)
 
   // Strict only on the first MAX_STRICT_TOOLS eager client tools (snapshot order); deferred tools never.
-  const strictSet = new Set(eager.filter((e) => e.def).slice(0, MAX_STRICT_TOOLS))
+  const closed = new Map(entries.filter((e) => e.def).map((e) => [e, closeObjects({ type: 'object', properties: e.def!.properties, required: e.def!.required })]))
+  const strictSet = new Set(eager.filter((e) => e.def && !closed.get(e)!.bad).slice(0, MAX_STRICT_TOOLS))
   const toParam = (e: Entry): ToolParam =>
     e.param ??
     ({
       name: e.def!.name,
       description: e.def!.description,
       ...(strictSet.has(e) ? { strict: true } : {}),
-      input_schema: { type: 'object', properties: e.def!.properties, required: e.def!.required, additionalProperties: false },
+      input_schema: closed.get(e)!.schema,
       ...(isDeferred(e) ? { defer_loading: true } : {}),
     } as ToolParam)
 
