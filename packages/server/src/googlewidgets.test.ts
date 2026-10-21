@@ -164,9 +164,9 @@ const event = (o: Record<string, unknown> = {}) => ({
 
 test('calendar_events posts one agenda and the text is unchanged; created event card has invitee data', async () => {
   const s = await mk()
-  handler = () => ({ json: { items: [event(), event({ id: 'e2', summary: 'Lunch', start: { date: '2026-10-21' }, end: { date: '2026-10-22' } })] } })
+  handler = (r) => (r.url.pathname.endsWith('/calendarList') ? undefined : { json: { items: [event(), event({ id: 'e2', summary: 'Lunch', start: { date: '2026-10-21' }, end: { date: '2026-10-22' } })] } })
   const out = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' }))
-  assert.deepEqual(out[0], { id: 'e1', title: 'Standup', start: '2026-10-21T09:00:00-04:00', end: '2026-10-21T09:30:00-04:00', attendees: ['boss@x.com', 'me@example.com'], link: 'https://calendar.google.com/event?eid=x' })
+  assert.deepEqual(out.find((e: any) => e.id === 'e1'), { id: 'e1', title: 'Standup', start: '2026-10-21T09:00:00-04:00', end: '2026-10-21T09:30:00-04:00', attendees: ['boss@x.com', 'me@example.com'], link: 'https://calendar.google.com/event?eid=x', calendar: 'Calendar' })
   assert.equal(s.cards('google.agenda').length, 1)
   assert.match((s.cards('google.agenda')[0]!.body as any).fallback, /^2026-10-21: /)
   handler = () => ({ json: event() })
@@ -350,12 +350,12 @@ test('tasks toggle: bad done type, missing taskId and a Google error leave the c
   s.cleanup()
 })
 
-test('agenda: 40 events keep 30, an empty day reads nothing scheduled, fallback is within 600 and has no tags', async () => {
+test('agenda: 40 events are kept, an empty day reads nothing scheduled, fallback is within 600 and has no tags', async () => {
   const s = await mk()
-  handler = () => ({ json: { items: Array.from({ length: 40 }, (_, i) => event({ id: `e${i}`, summary: `<b>Meeting ${i}</b> ${'x'.repeat(50)}` })) } })
+  handler = (r) => (r.url.pathname.endsWith('/calendarList') ? undefined : { json: { items: Array.from({ length: 40 }, (_, i) => event({ id: `e${i}`, summary: `<b>Meeting ${i}</b> ${'x'.repeat(50)}` })) } })
   await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' })
   const a = s.cards('google.agenda')[0]!.body as any
-  assert.equal(a.data.events.length, 30)
+  assert.equal(a.data.events.length, 40)
   assert.ok(a.fallback.length <= 600 && !/[<>]/.test(a.fallback))
   handler = () => ({ json: { items: [] } })
   await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' })
@@ -397,4 +397,111 @@ test('safeUrl and fromHeader edge cases', () => {
   assert.deepEqual(fromHeader('<sam@x.com>'), { email: 'sam@x.com' })
   assert.deepEqual(fromHeader('"Lee, Sam" <sam@x.com>'), { name: 'Lee, Sam', email: 'sam@x.com' })
   assert.deepEqual(fromHeader(''), { email: '' })
+})
+
+// ---- every calendar, the week card, the editable create/update preview ----
+const CALS = [
+  { id: 'me@example.com', summary: 'Me', primary: true, selected: true, backgroundColor: '#9fe1e7', accessRole: 'owner' },
+  { id: 'work@group', summary: 'Work', summaryOverride: 'Work cal', selected: true, backgroundColor: '#fa573c', accessRole: 'writer' },
+  { id: 'holidays', summary: 'Holidays', selected: false, backgroundColor: '#16a765', accessRole: 'reader' },
+  { id: 'old', summary: 'Old', selected: true, hidden: true, backgroundColor: '#ff7537', accessRole: 'owner' },
+]
+const multi = (per: Record<string, unknown[]> = {}) => (r: Req) => {
+  if (r.url.pathname.endsWith('/calendarList')) return { json: { items: CALS } }
+  const m = /\/calendars\/([^/]+)\/events$/.exec(r.url.pathname)
+  if (m && r.method === 'GET') return { json: { items: per[decodeURIComponent(m[1]!)] ?? [] } }
+  return undefined
+}
+const at = (id: string, summary: string, h: number, d = '2026-10-21') => ({ id, summary, start: { dateTime: `${d}T${String(h).padStart(2, '0')}:00:00-04:00` }, end: { dateTime: `${d}T${String(h).padStart(2, '0')}:30:00-04:00` } })
+const eventCalls = () => calls.filter((c) => c.method === 'GET' && c.url.pathname.endsWith('/events')).map((c) => decodeURIComponent(c.url.pathname.split('/')[4]!))
+
+test('calendar_events queries every visible calendar, merges and tags them; hidden and unchecked ones are skipped; list is cached', async () => {
+  const s = await mk()
+  s.ctx.settings.put({ timezone: 'America/New_York' })
+  handler = multi({ 'me@example.com': [at('a', 'Mine', 10)], 'work@group': [at('b', 'Board', 9)] })
+  const out = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' }))
+  assert.deepEqual(eventCalls().sort(), ['me@example.com', 'work@group'])
+  assert.deepEqual(out.map((e: any) => [e.title, e.calendar]), [['Board', 'Work cal'], ['Mine', 'Me']])
+  const d = (s.cards('google.agenda')[0]!.body as any).data
+  assert.deepEqual(d.events.map((e: any) => [e.calendar, e.color]), [['Work cal', '#fa573c'], ['Me', '#9fe1e7']])
+  calls = []
+  await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' })
+  assert.equal(calls.filter((c) => c.url.pathname.endsWith('/calendarList')).length, 0) // cached
+  s.cleanup()
+})
+test('calendars filter takes names or ids and refuses unknown ones', async () => {
+  const s = await mk()
+  handler = multi({ 'work@group': [at('b', 'Board', 9)] })
+  await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22', calendars: ['work cal'] })
+  assert.deepEqual(eventCalls(), ['work@group'])
+  calls = []
+  await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22', calendars: ['holidays'] }) // the owner asked for it by name
+  assert.deepEqual(eventCalls(), ['holidays'])
+  await assert.rejects(s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22', calendars: ['nope'] }), /No calendar "nope".*Work cal/)
+  s.cleanup()
+})
+test('calendar_freebusy asks for every visible calendar and tags the blocks', async () => {
+  const s = await mk()
+  handler = (r) => (r.url.pathname.endsWith('/freeBusy') ? { json: { calendars: { 'me@example.com': { busy: [{ start: '2026-10-21T14:00:00Z', end: '2026-10-21T15:00:00Z' }] }, 'work@group': { busy: [{ start: '2026-10-21T13:00:00Z', end: '2026-10-21T13:30:00Z' }] } } } } : multi()(r))
+  const out = JSON.parse(await s.run('calendar_freebusy', { from: '2026-10-21', to: '2026-10-22' }))
+  assert.deepEqual(calls.find((c) => c.url.pathname.endsWith('/freeBusy'))!.body.items, [{ id: 'me@example.com' }, { id: 'work@group' }])
+  assert.deepEqual(out.busy.map((b: any) => b.calendar), ['Work cal', 'Me'])
+  s.cleanup()
+})
+test('a multi-day range makes a week card; the Week button fetches Monday to Sunday', async () => {
+  const s = await mk()
+  s.ctx.settings.put({ timezone: 'America/New_York' })
+  handler = multi({ 'me@example.com': [at('a', 'Mon', 9, '2026-10-19')] })
+  await s.run('calendar_events', { from: '2026-10-19', to: '2026-10-26' })
+  const w = (s.cards('google.agenda')[0]!.body as any).data
+  assert.deepEqual([w.view, w.days.length, w.days[0], w.days[6]], ['week', 7, '2026-10-19', '2026-10-25'])
+  await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' })
+  const day = s.cards('google.agenda')[1]!
+  assert.equal((day.body as any).data.view, undefined)
+  calls = []
+  assert.equal((await s.act(day, 'week')).status, 200)
+  const nd = (s.state(day).data as any)
+  assert.deepEqual([nd.view, nd.days[0], nd.days[6]], ['week', '2026-10-19', '2026-10-25'])
+  assert.equal(calls.find((c) => c.url.pathname.endsWith('/events'))!.url.searchParams.get('timeMin'), '2026-10-19T00:00:00-04:00')
+  s.cleanup()
+})
+
+test('calendar_create review: proposed event among the real events of every calendar; edits are validated and become the input', async () => {
+  const s = await mk()
+  s.ctx.settings.put({ timezone: 'America/New_York' })
+  handler = multi({ 'me@example.com': [at('a', 'Standup', 10)], 'work@group': [at('b', 'Board', 11)] })
+  const def = s.ctx.plugins.get('google')!.tools.find((x) => x.name === 'calendar_create')!
+  const t = { agent: s.ctx.agents.get(s.main.id)!, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }
+  const input = { title: 'Sync', start: '2026-10-21T10:00', end: '2026-10-21T10:30' }
+  const rv = (await def.review!(s.ctx, t, input))!
+  const d = rv.data as any
+  assert.equal(rv.type, 'google.eventReview')
+  assert.deepEqual([d.mode, d.date, d.proposed.start, d.proposed.calendarId], ['create', '2026-10-21', '2026-10-21T10:00:00-04:00', 'primary'])
+  assert.deepEqual(d.events.map((e: any) => e.title), ['Standup', 'Board'])
+  assert.deepEqual(d.calendars.map((c: any) => c.name), ['Me', 'Work cal']) // writable only
+  const ok = rv.edit!({ title: ' Planning ', start: '2026-10-21T14:00', end: '2026-10-21T15:00', calendarId: 'work@group', attendees: ['a@b.co'], meet: true, location: 'HQ' })
+  assert.deepEqual(ok, { ...input, title: 'Planning', start: '2026-10-21T14:00', end: '2026-10-21T15:00', calendarId: 'work@group', attendees: ['a@b.co'], meet: true, location: 'HQ' })
+  for (const bad of [{ calendarId: 'holidays' }, { calendarId: 'random@x' }, { color: 'red' }, { title: '  ' }, { attendees: ['not-an-email'] }, { end: '2026-10-21T09:00' }, { start: '2026-10-21' }, { meet: 'yes' }, { description: 'x' }])
+    assert.throws(() => rv.edit!(bad), (e: any) => e.status === 400, JSON.stringify(bad))
+  s.cleanup()
+})
+test('calendar_update review keeps the event on its calendar; created event card carries that day for the grid', async () => {
+  const s = await mk()
+  s.ctx.settings.put({ timezone: 'America/New_York' })
+  handler = (r) => {
+    if (r.method === 'GET' && r.url.pathname.endsWith('/events/e9')) return { json: { ...at('e9', 'Old name', 13), location: 'Room 1', attendees: [{ email: 'p@q.co' }], hangoutLink: 'https://meet.google.com/x' } }
+    if (r.method === 'POST' && r.url.pathname.endsWith('/events')) return { json: at('n1', r.body.summary, 15) }
+    return multi({ 'me@example.com': [at('e9', 'Old name', 13), at('a', 'Standup', 10)] })(r)
+  }
+  const def = s.ctx.plugins.get('google')!.tools.find((x) => x.name === 'calendar_update')!
+  const t = { agent: s.ctx.agents.get(s.main.id)!, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }
+  const rv = (await def.review!(s.ctx, t, { id: 'e9', title: 'New name' }))!
+  const d = rv.data as any
+  assert.deepEqual([d.proposed.id, d.proposed.title, d.proposed.location, d.proposed.attendees, d.proposed.meet, d.locked], ['e9', 'New name', 'Room 1', ['p@q.co'], true, { calendar: true, meet: true }])
+  assert.deepEqual(d.events.map((e: any) => e.id), ['a']) // the event being changed is not shown twice
+  assert.throws(() => rv.edit!({ calendarId: 'work@group' }), (e: any) => e.status === 400)
+  await s.run('calendar_create', { title: 'Sync', start: '2026-10-21T15:00', end: '2026-10-21T15:30' })
+  const g = (s.cards('google.event')[0]!.body as any).data.grid
+  assert.deepEqual([g.date, g.tz, g.events.length > 0], ['2026-10-21', 'America/New_York', true])
+  s.cleanup()
 })
