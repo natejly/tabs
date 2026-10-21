@@ -1,6 +1,7 @@
 import type { ProviderInfo } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { useApp } from '../context'
 
 /** Providers + their models from the server; `list` is null until loaded and stays null if the server can't say. */
 export function useProviders() {
@@ -24,6 +25,7 @@ export function modelLine(list: ProviderInfo[] | null, value: string): string {
 export function ModelSelect({ id, list, value, onChange, none, label }: {
   id?: string; list: ProviderInfo[]; value: string; onChange(v: string): void; none?: string; label?: string
 }) {
+  const { advancedMode } = useApp()
   const groups = list.filter((p) => p.connected && p.models.length)
   const known = new Set(groups.flatMap((p) => p.models.map((m) => m.id)))
   const cur = value && !value.includes(':') ? `anthropic:${value}` : value
@@ -31,11 +33,11 @@ export function ModelSelect({ id, list, value, onChange, none, label }: {
     <select id={id} aria-label={label} value={cur} onChange={(e) => onChange(e.target.value)}>
       {none && <option value="">{none}</option>}
       {cur && !known.has(cur) && <option value={cur}>Unknown ({cur})</option>}
-      {groups.map((p) => (
-        <optgroup key={p.id} label={p.name}>
-          {p.models.map((m) => <option key={m.id} value={m.id}>{m.label}{m.hint ? ` · ${m.hint}` : ''}</option>)}
+      {groups.flatMap((p) => (['latest', 'older', undefined] as const).map((g) => ({ p, g, ms: p.models.filter((m) => m.group === g) })).filter((x) => x.ms.length).map(({ p, g, ms }) => (
+        <optgroup key={`${p.id}-${g}`} label={g ? `${p.name} · ${g === 'latest' ? 'Latest' : 'Older'}` : p.name}>
+          {ms.map((m) => <option key={m.id} value={m.id}>{m.label}{m.hint ? ` · ${m.hint}` : ''}{advancedMode && m.price ? ` · ${m.price}` : ''}</option>)}
         </optgroup>
-      ))}
+      )))}
     </select>
   )
 }

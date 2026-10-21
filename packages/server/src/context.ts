@@ -8,7 +8,7 @@ import { withoutSummaries } from './plugins/core/ctxindex.js'
 import { buildSnapshot, buildSystem, contextParts } from './snapshot.js'
 
 /** Context window (tokens) per model family; first match wins. Extend here for new providers. */
-const WINDOWS: [RegExp, number][] = [[/\[1m\]/i, 1_000_000]]
+const WINDOWS: [RegExp, number][] = [[/\[1m\]/i, 1_000_000], [/^openai:gpt-6/, 1_050_000]]
 export const DEFAULT_WINDOW = 200_000
 export const contextWindow = (model: string): number => WINDOWS.find(([re]) => re.test(model))?.[1] ?? DEFAULT_WINDOW
 
