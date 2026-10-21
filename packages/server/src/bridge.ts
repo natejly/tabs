@@ -70,7 +70,7 @@ export class Bridge {
     const label = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
     const m: Machine = {
       machineId, label, localRoot: h.localRoot, supervised: !!h.supervised,
-      lastSeen: Date.now(), localToolPermission: h.localToolPermission,
+      lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: 'darwin',
     }
     this.machines.put(m)
     const out = { ...m, online: true }
@@ -86,7 +86,7 @@ export class Bridge {
   }
   /** Machines with `online` computed (H8). */
   listMachines(): Machine[] {
-    return this.machines.list().map((m) => ({ ...m, online: this.isConnected(m) }))
+    return this.machines.list().map((m) => ({ ...m, platform: m.platform ?? 'darwin', online: this.isConnected(m) }))
   }
   /** Most recently seen machine that is currently connected. */
   connectedMachine(): Machine | undefined {

@@ -66,6 +66,8 @@ export interface Settings {
   approvalModes: Record<Surface, Mode>
   /** Global per-tool override keyed by full tool name; missing = the plugin's default. */
   toolPolicy: Record<string, ToolPolicy>
+  /** Capability slot -> provider id; a missing slot uses its default. */
+  capabilities: Partial<Record<SlotId, string>>
   budget: Budget
   halted: boolean
   /** Plugin ids the owner turned off for the whole app (`core` and `packages` cannot be). */
@@ -153,6 +155,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   toolPolicy: {},
+  capabilities: {},
   budget: DEFAULT_BUDGET,
   halted: false,
   disabledPlugins: [],
@@ -185,6 +188,8 @@ export interface Agent {
   skills?: string[]
   /** Tweaker › Context overrides for this Bot; missing field = the global setting. */
   context?: ContextOverride
+  /** Per-Bot capability provider overrides; missing slot = the global setting. */
+  capabilities?: Partial<Record<SlotId, string>>
   createdAt: number
 }
 export interface Proactivity {
@@ -200,7 +205,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'capabilities'>
 >
 
 // ---- 1.7 Routines / Tasks / Memory / Library / Machines ----
@@ -264,6 +269,7 @@ export interface Memory {
   /** Plugin whose untrusted content shaped this memory; purged on revocation (v3 P6). */
   source?: string
 }
+export type MemoryScope = 'bot' | 'owner'
 /** One line of a Bot's OptMem log (plugin `memory`). `id` is `<agentId>:<index>`. */
 export interface MemoryLine {
   id: string
@@ -273,7 +279,7 @@ export interface MemoryLine {
   createdAt: number
   source?: string
   /** 'owner' = the shared layer (about the owner, every Bot reads it); agentId is then 'owner'. */
-  scope: 'bot' | 'owner'
+  scope: MemoryScope
   /** Shared lines: the Bot that wrote it, or 'owner'. */
   by?: string
 }
@@ -355,6 +361,7 @@ export interface Machine {
   lastSeen: number
   online?: boolean
   localToolPermission: PermissionLevel
+  platform: Platform
 }
 
 // ---- 1.5 Tool names ----
@@ -649,6 +656,34 @@ export interface DesktopApi {
 
 
 // ---- v3: plugins (P1-P3) ----
+// ---- capability slots ----
+export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'local-exec', 'secure-approval', 'audio-capture'] as const
+export type SlotId = (typeof SLOT_IDS)[number]
+/** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
+export type Side = 'server' | 'agent' | 'client'
+export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram'
+export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram']
+export interface CapabilitySlot {
+  id: SlotId; label: string; side: Side; default: string | 'auto'
+  /** The setting. */
+  global: string | 'auto'
+  /** What `auto` (or the setting) resolves to for this request's client and the online daemons; absent = not available. */
+  resolved?: string
+  /** "Not available on this platform", "Choose one in Settings › Plugins". */
+  reason?: string
+  /** agentId -> provider id */
+  overrides: Record<string, string>
+  providers: { id: string; label: string; description?: string; pluginId: string; platforms?: Platform[]; available: boolean; state: PluginState; error?: string; hint?: string }[]
+}
+/** The track surface the capture contract needs; a browser MediaStreamTrack satisfies it. */
+export interface CaptureTrack { readonly readyState: 'live' | 'ended'; stop(): void }
+/** Client-side audio capture (the `audio-capture` slot runs in the renderer). */
+export interface AudioCapture {
+  probe(): Promise<'available' | 'unavailable'>
+  start(o: { micDeviceId?: string }): Promise<{ me: CaptureTrack; them?: CaptureTrack }>
+  stop(): Promise<void>
+}
+
 export type PluginState = 'enabled' | 'available' | 'needs_connection' | 'error' | 'needs_review'
 export type AppKind = 'builtin' | 'account' | 'mcp'
 export interface SkillRef { name: string }
@@ -672,6 +707,9 @@ export interface PluginManifestDto {
   /** Not an app card (a host for routes and storage, or not Bot-facing). */
   hidden?: boolean
   defaultEnabled: boolean
+  /** Slots this plugin implements / uses (no implementations here). */
+  provides?: { slot: SlotId; id: string; label: string }[]
+  consumes?: SlotId[]
   requires?: 'box' | 'mac'
   /** `core`: cannot be turned off. */
   alwaysOn?: boolean

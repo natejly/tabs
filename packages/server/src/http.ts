@@ -5,7 +5,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
+import { MODES, SLOT_IDS, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
 import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { boxName } from './box.js'
 import { appRoutes } from './apps.js'
@@ -15,6 +15,7 @@ import type { Ctx } from './ctx.js'
 import { contextOverride } from './settings.js'
 import { hookRoutes } from './hooks.js'
 import { pub } from './plugins/routines/triggers.js'
+import { SlotError, slotRoutes } from './slots.js'
 import { errMsg, HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
@@ -35,6 +36,7 @@ const agentPatch = z.object({
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),
   context: contextOverride,
+  capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
@@ -59,6 +61,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status)
+    if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: err.message }, 503)
     if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }, 400)
     if (err instanceof SyntaxError) return c.json({ error: 'Invalid JSON body' }, 400)
     console.error('[http]', err)
@@ -117,7 +120,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.loop.interrupt(id)
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
     for (const p of ctx.plugins.list()) {
-      try { p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
+      try { await p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
     }
     ctx.agents.remove(id)
     if (a.kind === 'bot') void ctx.box.reset(id).catch(() => {})
@@ -130,16 +133,16 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const before = c.req.query('before')
     return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100, c.req.query('sessionId') || undefined) })
   })
-  app.get('/api/agents/:id/context', (c) => {
+  app.get('/api/agents/:id/context', async (c) => {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-    return c.json(contextReport(ctx, a))
+    return c.json(await contextReport(ctx, a))
   })
   // Tweaker › Context live preview: the prompt's weight under unsaved settings.
   app.post('/api/agents/:id/context/preview', async (c) => {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-    return c.json(contextReport(ctx, a, contextOverride.parse(await c.req.json())))
+    return c.json(await contextReport(ctx, a, contextOverride.parse(await c.req.json())))
   })
   app.get('/api/agents/:id/box', async (c) => {
     const id = c.req.param('id')
@@ -221,6 +224,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
 
   appRoutes(app, ctx)
+  slotRoutes(app, ctx)
 
   app.get('/api/skills', (c) => (ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)), c.json(ctx.skills.list()))) // re-checks pins so a changed folder shows as such
   app.post('/api/skills/install', async (c) => {

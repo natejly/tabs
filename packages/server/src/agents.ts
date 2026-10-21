@@ -66,6 +66,7 @@ export class Agents {
     if (kind === 'bot' && input.skills) agent.skills = this.cleanSkills(input.skills)
     if (kind === 'bot') agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
+    if (input.capabilities) agent.capabilities = input.capabilities
     this.coll.put(agent)
     this.hub.publish('agent', agent)
     return agent
@@ -81,6 +82,7 @@ export class Agents {
     if (patch.instructions !== undefined) next.instructions = patch.instructions
     if (patch.model !== undefined) next.model = patch.model
     if (patch.context !== undefined) next.context = patch.context
+    if (patch.capabilities !== undefined) next.capabilities = patch.capabilities
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)
     if (patch.proactivity !== undefined && a.kind === 'bot') next.proactivity = cleanProactivity(patch.proactivity)
     if (patch.plugins !== undefined && a.kind === 'bot') next.plugins = this.cleanPlugins(patch.plugins)

@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { SLOT_IDS } from '@grokbot/protocol'
+import type { CapabilitySlot } from '@grokbot/protocol'
+import { createApp } from './http.js'
+import type { PluginManifest, PluginStatus } from './plugins/types.js'
+import { SlotError, type Provision } from './slots.js'
+import { buildSnapshot } from './snapshot.js'
+import { FakeClaude, makeCtx } from './testutil.js'
+import type { SlotId } from '@grokbot/protocol'
+
+const tool = (name: string) => ({ name, description: 'd', properties: {}, required: [], summary: () => 's', run: async () => 'ok' })
+const plug = (id: string, o: Partial<PluginManifest> = {}): PluginManifest => ({ id, name: id, icon: 'x', version: '1', description: id, hot: [], outbound: [], defaultEnabled: false, tools: [tool(`${id}_tool`)], ...o })
+const prov = (slot: SlotId, id: string, o: Partial<Provision> = {}): Provision => ({ slot, id, label: `L-${id}`, impl: {} as never, ...o })
+const notReady = (hint: string): (() => PluginStatus) => () => ({ state: 'needs_connection', hint })
+const mk = (plugins: PluginManifest[], defaults?: Partial<Record<SlotId, string>>) => makeCtx(new FakeClaude([]), undefined, plugins, defaults)
+const ids = (ctx: ReturnType<typeof mk>['ctx'], enabled: string[]) => ctx.plugins.activeFor(ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', ...enabled] })).map((m) => m.id)
+
+test('a duplicate (slot, id) across plugins throws naming both; a server slot with platforms throws', () => {
+  assert.throws(() => mk([plug('p1', { provides: [prov('search', 'x')] }), plug('p2', { provides: [prov('search', 'x')] })]), /search.*"x".*p1.*p2/)
+  assert.throws(() => mk([plug('p1', { provides: [prov('search', 'x', { platforms: ['darwin'] })] })]), /server slot/)
+})
+
+test('chosen: Bot override, then Settings, then the slot default', () => {
+  const { ctx, cleanup } = mk([], { search: 'dflt' })
+  const a = ctx.agents.ensureMain()
+  assert.equal(ctx.slots.chosen('search', a), 'dflt')
+  ctx.settings.put({ capabilities: { search: 'glob' } })
+  assert.equal(ctx.slots.chosen('search', a), 'glob')
+  assert.equal(ctx.slots.chosen('search', ctx.agents.update(a.id, { capabilities: { search: 'mine' } })), 'mine')
+  assert.equal(ctx.slots.chosen('memory'), 'optmem')
+  cleanup()
+})
+
+test('status: an unknown id is "not installed"; get throws SlotError and never returns another provider', () => {
+  const { ctx, cleanup } = mk([plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] }), plug('pb', { provides: [prov('search', 'b', { impl: { search: async () => 'B' } as never })] })], { search: 'a' })
+  assert.deepEqual(ctx.slots.status('search'), { state: 'needs_connection', hint: 'no key', provider: 'a' })
+  assert.throws(() => ctx.slots.get('search'), (e: unknown) => e instanceof SlotError && /Web search provider "a" is not available: no key\. Choose another in Settings › Plugins\./.test(e.message))
+  ctx.settings.put({ capabilities: { search: 'nope' } })
+  assert.deepEqual(ctx.slots.status('search'), { state: 'error', error: 'not installed', provider: 'nope' })
+  assert.throws(() => ctx.slots.get('search'), /"nope" is not available: not installed/)
+  ctx.settings.put({ capabilities: { search: 'b' } })
+  assert.ok(ctx.slots.get('search').search)
+  cleanup()
+})
+
+test('a consumer with a not-ready default provider is needs_connection with the slot hint and offers no tools', () => {
+  const { ctx, cleanup } = mk([plug('cons', { consumes: ['search'] }), plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] })], { search: 'a' })
+  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('cons')!), { state: 'needs_connection', hint: 'Web search: L-a — no key' })
+  const main = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', 'cons'] })
+  assert.ok(!buildSnapshot(ctx, main).defs.some((d) => d.name === 'cons_tool'))
+  cleanup()
+})
+
+test('a provider plugin joins only while a consumer of its slot is enabled, and leaves when the slot is switched', () => {
+  const extra = plug('pa', { provides: [prov('search', 'a')] })
+  const other = plug('pb', { provides: [prov('search', 'b')] })
+  const { ctx, cleanup } = mk([plug('cons', { consumes: ['search'] }), extra, other], { search: 'a' })
+  assert.deepEqual(ids(ctx, []), ['core'])
+  assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'pa'])
+  ctx.settings.put({ capabilities: { search: 'b' } })
+  assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'pb'])
+  cleanup()
+})
+
+test('two consumers of one slot bring the provider in once', () => {
+  const { ctx, cleanup } = mk([plug('c1', { consumes: ['search'] }), plug('c2', { consumes: ['search'] }), plug('pa', { provides: [prov('search', 'a')] })], { search: 'a' })
+  assert.deepEqual(ids(ctx, ['c1', 'c2']), ['core', 'c1', 'c2', 'pa'])
+  cleanup()
+})
+
+test('async context, purgeSource and onAgentDelete are awaited in order; a rejection is logged and skipped', async () => {
+  const order: string[] = []
+  const slow = (id: string, ms: number, fail = false) => plug(id, {
+    context: async () => { await new Promise((r) => setTimeout(r, ms)); order.push(`ctx ${id}`); if (fail) throw new Error('boom'); return `CTX-${id}` },
+    purgeSource: async () => { await new Promise((r) => setTimeout(r, ms)); order.push(`purge ${id}`); return 1 },
+    onAgentDelete: async () => { await new Promise((r) => setTimeout(r, ms)); order.push(`del ${id}`) },
+  })
+  const { ctx, cleanup } = mk([slow('s1', 20), slow('s2', 1, true), slow('s3', 1)])
+  const orig = console.error
+  const logged: string[] = []
+  console.error = (...a: unknown[]) => void logged.push(a.join(' '))
+  try {
+    const main = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', 's1', 's2', 's3'] })
+    const { buildSystem } = await import('./snapshot.js')
+    const text = (await buildSystem(ctx, main, buildSnapshot(ctx, main))).map((b) => b.text).join('\n')
+    assert.match(text, /CTX-s1/); assert.match(text, /CTX-s3/); assert.doesNotMatch(text, /CTX-s2/)
+    assert.deepEqual(order, ['ctx s1', 'ctx s2', 'ctx s3'])
+    assert.ok(logged.some((l) => l.includes('[plugin s2] context failed: boom')))
+    order.length = 0
+    const r = await ctx.plugins.purgeSource('web')
+    assert.deepEqual([r.plugins.s1, r.plugins.s2, r.plugins.s3], [1, 1, 1])
+    const bot = ctx.agents.create({ name: 'B', plugins: ['core'] })
+    await createApp(ctx, 'tok').request(`/api/agents/${bot.id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })
+    assert.deepEqual(order, ['purge s1', 'purge s2', 'purge s3', 'del s1', 'del s2', 'del s3'])
+  } finally { console.error = orig; cleanup() }
+})
+
+const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+const routes = (plugins: PluginManifest[] = [], defaults?: Partial<Record<SlotId, string>>) => {
+  const m = mk(plugins, defaults)
+  const app = createApp(m.ctx, 'tok')
+  const put = (slot: string, body: unknown) => app.request(`/api/capabilities/${slot}`, { method: 'PUT', headers: H, body: JSON.stringify(body) })
+  return { ...m, app, put }
+}
+const searchPlugins = () => [plug('pa', { provides: [prov('search', 'a')] }), plug('pb', { provides: [prov('search', 'b', { status: notReady('Brave needs BRAVE_API_KEY') })] })]
+
+test('GET /api/capabilities lists every slot, including ones with no provider', async () => {
+  const { app, cleanup } = routes(searchPlugins(), { search: 'a' })
+  const rows = (await (await app.request('/api/capabilities', { headers: H })).json()) as CapabilitySlot[]
+  assert.deepEqual(rows.map((r) => r.id), [...SLOT_IDS])
+  const s = rows.find((r) => r.id === 'search')!
+  assert.deepEqual({ side: s.side, default: s.default, global: s.global, resolved: s.resolved, overrides: s.overrides }, { side: 'server', default: 'a', global: 'a', resolved: 'a', overrides: {} })
+  assert.deepEqual(s.providers.map((p) => [p.id, p.state, p.available, p.hint]), [['a', 'enabled', true, undefined], ['b', 'needs_connection', true, 'Brave needs BRAVE_API_KEY']])
+  assert.deepEqual(rows.find((r) => r.id === 'sandbox')!.providers, [])
+  cleanup()
+})
+
+test('PUT with an unknown or not-ready provider is 400 with the hint; global and per-Bot writes land; null clears; audited', async () => {
+  const { ctx, put, cleanup } = routes(searchPlugins(), { search: 'a' })
+  const bad = await put('search', { provider: 'zzz' })
+  assert.equal(bad.status, 400)
+  const nr = await put('search', { provider: 'b' })
+  assert.equal(nr.status, 400)
+  assert.match(((await nr.json()) as { error: string }).error, /Brave needs BRAVE_API_KEY/)
+  assert.equal((await put('nope', { provider: 'a' })).status, 404)
+  assert.equal((await put('search', { provider: 'a' })).status, 200)
+  assert.deepEqual(ctx.settings.get().capabilities, { search: 'a' })
+  const main = ctx.agents.ensureMain().id
+  const row = (await (await put('search', { provider: 'a', agentId: main })).json()) as CapabilitySlot
+  assert.deepEqual(ctx.agents.get(main)!.capabilities, { search: 'a' })
+  assert.deepEqual(row.overrides, { [main]: 'a' })
+  await put('search', { provider: null, agentId: main })
+  assert.deepEqual(ctx.agents.get(main)!.capabilities, {})
+  await put('search', { provider: null })
+  assert.deepEqual(ctx.settings.get().capabilities, {})
+  assert.ok(ctx.audit.list().some((e) => e.kind === 'capability_set' && e.data.slot === 'search' && e.data.provider === 'a'))
+  cleanup()
+})
+
+test('both capability routes are 401 without the owner token', async () => {
+  const { app, cleanup } = routes()
+  assert.equal((await app.request('/api/capabilities')).status, 401)
+  assert.equal((await app.request('/api/capabilities/search', { method: 'PUT', body: '{}' })).status, 401)
+  cleanup()
+})
+
+test('a SlotError from a route is 503 provider_unavailable', async () => {
+  const p = plug('cons', { consumes: ['search'], routes: (app, ctx) => void app.get('/api/cons', (c) => (ctx.slots.get('search'), c.text('ok'))) })
+  const { app, cleanup } = routes([p, plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] })], { search: 'a' })
+  const r = await app.request('/api/cons', { headers: H })
+  assert.equal(r.status, 503)
+  const b = (await r.json()) as { error: string; message: string }
+  assert.equal(b.error, 'provider_unavailable')
+  assert.match(b.message, /Settings › Plugins/)
+  cleanup()
+})
