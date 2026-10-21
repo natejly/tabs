@@ -52,6 +52,8 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   const m = ctx.plugins.get(o.plugin)
   const def = m?.tools.find((d) => d.name === o.tool)
   if (!m || !def) throw new HttpError(404, `No such tool "${o.tool}"`)
+  // Owner clicks never resolve {{vault:...}}: only host/box/vault tools opt in, and no widget plugin owns one. Fail closed if that changes.
+  if (def.vault) throw new HttpError(403, 'Tools that use saved secrets cannot run from a card')
   const policy = ctx.plugins.policy(o.plugin, o.tool)
   if (policy === 'block') throw new HttpError(403, 'Blocked in Apps')
   if (ctx.settings.get().halted) throw new HttpError(403, 'Everything is halted')
