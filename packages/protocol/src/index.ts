@@ -446,6 +446,11 @@ export type EntryBody =
       strength?: ApprovalStrength
       /** Challenge for a touchid approval (the proof is an HMAC of it with the Mac's enrolled key). */
       nonce?: string
+      /** The tool's input can be edited by the owner while approving: `input` is the current (proposed or edited) input. */
+      editable?: boolean
+      input?: Record<string, unknown>
+      /** The owner changed the input before approving. */
+      edited?: boolean
       /** Vault: a use of secret `secret`, or (with `request`) the Bot asking the owner to save one. */
       vault?: { secret: string; request?: { kind: string; note: string; tools: string[]; sites: string[] } }
     }
@@ -506,7 +511,12 @@ export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queue
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
-export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string }
+export interface ResolveApprovalRequest {
+  resolution: ApprovalResolution
+  proof?: string
+  /** Only with 'allow-once': the whole new tool input (owner edits; re-validated by the server, 400 if invalid and the approval stays pending). */
+  editedInput?: Record<string, unknown>
+}
 export interface TranscriptResponse { entries: Entry[] }
 
 /** GET /api/agents/:id/context: how full the Bot's current session context is (breakdown = estimates). */
