@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import { createApp } from './http.js'
 import { slidingLimiter } from './plugins/voice/limit.js'
-import { OPENAI_VOICES, openAiSpeech } from './plugins/voice/speech.js'
+import { OPENAI_VOICES, TTS_INSTRUCTIONS, openAiSpeech } from './plugins/voice/speech.js'
 import { openAiTranscriber, resetTranscriberFallback } from './plugins/voice/transcriber.js'
 import { VoiceError } from './plugins/voice/errors.js'
 import { storeKey } from './providers/keys.js'
@@ -86,14 +86,50 @@ test('transcribe: 415, 413, 503, 401', async () => {
   } finally { t.cleanup(); n.cleanup() }
 })
 
-test('transcribe: 31st request in a minute is 429 (shared with speak)', async () => {
+test('limits: finals have their own 30/min; speak (120/min) and partial/spec traffic can never starve a final', async () => {
   const t = mk()
   try {
-    for (let i = 0; i < 29; i++) assert.equal((await t.tr()).status, 200)
-    reply = () => new Response('mp3', { headers: { 'content-type': 'audio/mpeg' } })
-    assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 200)
+    reply = () => new Response('wav', { headers: { 'content-type': 'audio/wav' } })
+    for (let i = 0; i < 120; i++) assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 200)
+    assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 429) // speak exhausted...
+    reply = () => Response.json({ text: 'x' })
+    for (let i = 0; i < 120; i++) assert.equal((await t.tr(undefined, undefined, i % 2 ? '?partial=1' : '?fast=1&spec=1')).status, 200)
+    assert.equal((await t.tr(undefined, undefined, '?spec=1')).status, 429) // ...and so is the partial/spec bucket
+    for (let i = 0; i < 30; i++) assert.equal((await t.tr()).status, 200) // ...yet every final still goes through
     assert.equal((await t.tr()).status, 429)
-    assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 429)
+  } finally { t.cleanup() }
+})
+
+test('transcribe ?partial=1: small model, own limiter, does not touch the fallback or the main budget', async () => {
+  const t = mk()
+  try {
+    assert.equal((await t.tr(undefined, undefined, '?partial=1')).status, 200)
+    assert.equal(model(calls[0]!), 'gpt-4o-mini-transcribe')
+    for (let i = 0; i < 29; i++) assert.equal((await t.tr(undefined, undefined, '?partial=1')).status, 200) // past 30 partials: main budget untouched
+    assert.equal((await t.tr()).status, 200)
+    for (let i = 0; i < 90; i++) await t.tr(undefined, undefined, '?partial=1')
+    assert.equal((await t.tr(undefined, undefined, '?partial=1')).status, 429)
+    assert.equal((await t.tr()).status, 200)
+  } finally { t.cleanup() }
+})
+
+test('partial: a model-access 404 does not flip the fallback; whisper-1 only once it is set; slot without partial uses fast transcribe', async () => {
+  const tr = openAiTranscriber({ key: () => KEY, fetch: globalThis.fetch })
+  reply = () => new Response('{"error":{"message":"model not found"}}', { status: 404 })
+  await assert.rejects(tr.partial!({ bytes: Buffer.from('a'), mime: 'audio/wav' }))
+  reply = () => Response.json({ text: 'x' })
+  await tr.transcribe({ bytes: Buffer.from('a'), mime: 'audio/wav' })
+  assert.equal(model(calls.at(-1)!), 'gpt-4o-transcribe') // still not sticky
+  const t = mk()
+  try {
+    const slot = t.ctx.slots.get('transcriber')
+    const seen: unknown[] = []
+    const orig = slot.partial
+    ;(slot as { partial?: unknown }).partial = undefined
+    ;(slot as { transcribe: unknown }).transcribe = async (_a: unknown, o: unknown) => { seen.push(o); return { text: 'ok' } }
+    assert.equal(await (await t.tr(undefined, undefined, '?partial=1')).json().then((j: { text: string }) => j.text), 'ok')
+    assert.deepEqual(seen, [{ fast: true, language: undefined }])
+    void orig
   } finally { t.cleanup() }
 })
 
@@ -154,19 +190,19 @@ test('transcribe: upstream errors map to plain 502s without key or body; empty t
   } finally { t.cleanup() }
 })
 
-test('speak: 413, 400, streams audio/mpeg with the right request', async () => {
+test('speak: 413, 400, streams audio/wav with the right request', async () => {
   const t = mk()
   try {
     assert.equal((await t.sp({ text: 'x'.repeat(4001), voice: 'nova' })).status, 413)
     assert.equal((await t.sp({ text: 'x'.repeat(200_000), voice: 'nova' })).status, 413) // rejected by the body limit, never parsed
     assert.equal((await t.sp({ text: 'hi', voice: 'bogus' })).status, 400)
     assert.equal(calls.length, 0)
-    reply = () => new Response(new Uint8Array([9, 9, 9]), { headers: { 'content-type': 'audio/mpeg' } })
+    reply = () => new Response(new Uint8Array([9, 9, 9]), { headers: { 'content-type': 'audio/wav' } })
     const r = await t.sp({ text: 'hi', voice: 'nova' })
     assert.equal(r.status, 200)
-    assert.equal(r.headers.get('content-type'), 'audio/mpeg')
+    assert.equal(r.headers.get('content-type'), 'audio/wav')
     assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [9, 9, 9])
-    assert.deepEqual(JSON.parse(calls[0]!.init.body as string), { model: 'gpt-4o-mini-tts', input: 'hi', voice: 'nova', response_format: 'mp3' })
+    assert.deepEqual(JSON.parse(calls[0]!.init.body as string), { model: 'gpt-4o-mini-tts', input: 'hi', voice: 'nova', response_format: 'wav', instructions: TTS_INSTRUCTIONS })
     reply = () => new Response('nope', { status: 401 })
     assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 502)
     const n = mk(false)

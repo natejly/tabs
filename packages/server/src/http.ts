@@ -62,6 +62,7 @@ const sendPrompt = z.object({
   attachments: z.array(z.string().min(1)).max(10).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
+  voice: z.object({ model: z.enum(['auto', 'same', 'fast']), heard: z.string().max(2000).optional() }).optional(),
 })
 
 /** The owner-token check (constant time), shared with plugin `upgrades` handlers that authenticate a websocket themselves. */

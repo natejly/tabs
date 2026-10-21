@@ -23,7 +23,19 @@ export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof 
     if (x.language) form.set('language', x.language)
     try { return await o.fetch(URL, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form }) } catch { throw unreachable() }
   }
+  const post = async (key: string, model: string, audio: { bytes: Buffer; mime: string }, opt: { prompt?: string; language?: string }) => {
+    const res = await call(key, model, audio, opt)
+    if (!res.ok) throw upstreamError(res.status, res.status === 429 && (await isQuota(res)))
+    const j = (await res.json().catch(() => ({}))) as { text?: unknown }
+    return { text: typeof j.text === 'string' ? j.text.trim() : '' }
+  }
   return {
+    // A rolling guess while the owner still speaks: the small model, and it never flips the process-wide fallback.
+    async partial(audio, opt = {}) {
+      const key = o.key()
+      if (!key) throw new VoiceError(503, 'no_key', 'Dictation needs an OpenAI key.')
+      return post(key, fallback ? 'whisper-1' : 'gpt-4o-mini-transcribe', audio, opt)
+    },
     async transcribe(audio, opt = {}) {
       const key = o.key()
       if (!key) throw new VoiceError(503, 'no_key', 'Dictation needs an OpenAI key.')

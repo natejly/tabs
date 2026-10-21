@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
@@ -64,11 +64,13 @@ async function rawOk(res: Response): Promise<Response> {
 
 export interface VoiceInfo { dictation: { available: boolean; reason?: 'no_key' }; openaiVoices: string[] }
 export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
-export async function transcribe(blob: Blob, o: { fast?: boolean; language?: string } = {}): Promise<string> {
+export async function transcribe(blob: Blob, o: { fast?: boolean; partial?: boolean; spec?: boolean; language?: string; signal?: AbortSignal } = {}): Promise<string> {
   const qs = new URLSearchParams()
   if (o.fast) qs.set('fast', '1')
+  if (o.partial) qs.set('partial', '1')
+  if (o.spec) qs.set('spec', '1')
   if (o.language) qs.set('language', o.language)
-  const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob }))
+  const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob, signal: o.signal }))
   return ((await res.json()) as { text: string }).text
 }
 export async function speakBlob(text: string, voice: string, signal?: AbortSignal): Promise<Blob> {
@@ -154,9 +156,9 @@ export const api = {
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean) =>
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean, voice?: { model: VoiceModelMode; heard?: string }) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}),
+      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(voice ? { voice } : {}),
     }),
   interrupt: (agentId: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution, edits?: Record<string, unknown>) =>

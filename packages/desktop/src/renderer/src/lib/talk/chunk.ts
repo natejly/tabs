@@ -6,6 +6,21 @@ export interface ChunkerOpts {
 }
 
 const FIRST_MIN = 12
+const FIRST_CLAUSE_WORDS = 3 // the first chunk may end at a comma/semicolon once it has this many words
+const FIRST_FORCE_WORDS = 8 // ...or be cut after this many words with no punctuation at all
+
+/** End of the first speakable clause in `s` (index just past it), else -1. A trailing partial word is never cut. */
+function clauseCut(s: string, force = true): number {
+  const words = (t: string) => (t.match(/\S+/g) ?? []).length
+  for (let i = 0; i < s.length; i++) {
+    if (!/[,;:]/.test(s[i]!) || !/\s/.test(s[i + 1] ?? '')) continue
+    if (words(s.slice(0, i)) >= FIRST_CLAUSE_WORDS) return i + 1
+  }
+  if (!force) return -1
+  let n = 0
+  for (const m of s.matchAll(/\S+\s/g)) { if (++n >= FIRST_FORCE_WORDS) return m.index! + m[0].length }
+  return -1
+}
 const ABBREV = new Set(['mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'vs', 'etc', 'e.g', 'i.e', 'a.m', 'p.m', 'inc', 'no'])
 
 /** Index just past the first speakable boundary in `s` (`final`: end of input counts), else -1. */
@@ -76,7 +91,13 @@ export function createSentenceChunker(o: ChunkerOpts = {}) {
       let held = ''
       if (k < 0 && !final) { const m = /`{1,2}$/.exec(text); if (m) { held = m[0]; text = text.slice(0, -held.length) } }
       let rest = text
-      for (let b; (b = boundary(rest, final && k < 0)) >= 0;) { addSentence(out, rest.slice(0, b)); rest = rest.slice(b) }
+      for (let b; (b = boundary(rest, final && k < 0)) >= 0;) {
+        const sent = rest.slice(0, b), c = first ? clauseCut(sent, false) : -1
+        if (c > 0 && c < sent.length) { addSentence(out, sent.slice(0, c)); addSentence(out, sent.slice(c)) } else addSentence(out, sent)
+        rest = rest.slice(b)
+      }
+      // The first words out: do not wait for a whole sentence.
+      for (let c; first && !acc && (c = clauseCut(rest)) >= 0;) { addSentence(out, rest.slice(0, c)); rest = rest.slice(c) }
       if (k >= 0) {
         addSentence(out, rest); flushAcc(out)
         buf = buf.slice(k + 3); inFence = true

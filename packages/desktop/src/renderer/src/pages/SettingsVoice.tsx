@@ -1,4 +1,4 @@
-import { DEFAULT_VOICE_SETTINGS, type MicStatus, type VoiceSettings } from '@grokbot/protocol'
+import { DEFAULT_VOICE_SETTINGS, type MicStatus, type VoiceModelMode, type VoiceSettings } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo, type VoiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
@@ -9,6 +9,12 @@ import { Field } from '../ui'
 const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not allowed', 'not-determined': 'Not asked', restricted: 'Blocked by your Mac' }
 const PAUSES = [500, 700, 1000, 1500]
 const OPENAI = 'openai:'
+const MODEL_MODES: { id: VoiceModelMode; label: string }[] = [{ id: 'auto', label: 'Auto' }, { id: 'same', label: 'Same as the Bot' }, { id: 'fast', label: 'Fast' }]
+const MODEL_HINT: Record<VoiceModelMode, string> = {
+  auto: 'Short, casual turns that need no tools get a quick answer from a small fast model; everything else uses the Bot\'s own model.',
+  same: 'Every spoken turn uses the Bot\'s own model.',
+  fast: 'Every spoken turn uses a small fast model of the same provider. Fastest, but it may think less on hard questions.',
+}
 
 /** Settings > Voice: talk-mode status, quick-entry shortcut, voice, microphone. Always shown (not a Tweaker mode item). */
 export function VoiceSection() {
@@ -86,7 +92,17 @@ export function VoiceSection() {
           </>
         )}
       </Field>
-      <Field label="Pause before I'm done speaking">
+      <Field label="Model for spoken turns">
+        {(id) => (
+          <>
+            <select id={id} value={vs.voiceModel} onChange={(e) => void save({ voiceModel: e.target.value as VoiceModelMode })}>
+              {MODEL_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+            <span className="hint">{MODEL_HINT[vs.voiceModel]} Same Bot, memory and instructions either way; only the model differs.</span>
+          </>
+        )}
+      </Field>
+      <Field label="Longest pause before I'm done speaking">
         {(id) => (
           <select id={id} value={PAUSES.includes(vs.vadSilenceMs) ? vs.vadSilenceMs : DEFAULT_VOICE_SETTINGS.vadSilenceMs} onChange={(e) => void save({ vadSilenceMs: Number(e.target.value) })}>
             {PAUSES.map((p) => <option key={p} value={p}>{p / 1000}s</option>)}

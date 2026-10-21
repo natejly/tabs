@@ -104,7 +104,11 @@ export interface SearchProvider {
 }
 
 // ---- transcriber / notify / credential-store ----
-export interface Transcriber { transcribe(audio: { bytes: Buffer; mime: string }, o?: { prompt?: string; language?: string; /** Prefer speed over accuracy (a provider may pick a smaller model). */ fast?: boolean }): Promise<{ text: string }> }
+export interface Transcriber {
+  /** Optional cheap guess at a still-running utterance (rolling partials); callers fall back to `transcribe({ fast: true })`. */
+  partial?(audio: { bytes: Buffer; mime: string }, o?: { language?: string }): Promise<{ text: string }>
+  transcribe(audio: { bytes: Buffer; mime: string }, o?: { prompt?: string; language?: string; /** Prefer speed over accuracy (a provider may pick a smaller model). */ fast?: boolean }): Promise<{ text: string }>
+}
 export interface Notifier { push(n: { title?: string; message: string; urgent?: boolean }): Promise<void> }
 export interface CredentialStore {
   get(name: string): Promise<string | undefined>
