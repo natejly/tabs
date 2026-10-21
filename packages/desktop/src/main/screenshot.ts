@@ -17,6 +17,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'deliver') {
+    await deliverStep(wc, dir, setTheme) // fast path: the Delivered and new-files cards in chat, and the Library with mixed items, both themes
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -175,5 +180,30 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
       writeFileSync(file, (await wc.capturePage()).toPNG())
       console.log(file)
     }
+  }
+}
+
+/** Needs a data root seeded with a Bot, its Delivered and new-files cards, and Library items. */
+async function deliverStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`)
+  await sleep(600)
+  const shot = async (name: string) => {
+    wc.invalidate()
+    await sleep(500)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1800)
+    await shot(`deliver-chat-${theme}`)
+    wc.send('desktop:navigate', 'library')
+    await sleep(1800)
+    await shot(`deliver-library-${theme}`)
   }
 }

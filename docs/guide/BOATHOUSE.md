@@ -51,7 +51,9 @@ Memory is permanent and kept as a log of one-line notes that older Bots compress
 - **Files**: text files attached to a Bot; it always knows about them and edits them with you. List them in the Context tab. Files have versions, history and restore.
 - **Canvases**: live HTML pages a Bot makes. They open beside the chat in the side panel, with versions, history, View source and Save .html.
 - **Docs**: documents and reports a Bot writes (Markdown or HTML).
-- **Library** (left rail): everything in one place, filterable by All, Canvases, Files and Docs, by Bot, and with search. Open any item beside the chat.
+- **Library** (left rail): everything in one place. Plugins list what they hold (Bot files, docs, canvases, Google files a Bot made or edited), and the Library merges them, newest first. Filter by Kind (Docs, Canvases, Files, Code, Uploads, Google), by Author (Made by the Bot or Yours) and by Bot; search covers titles and, where the item has text, its contents. Open an item beside the chat; Google files open in your browser. Files a Bot handed over carry a Delivered badge.
+- **Save to Library**: every reply, code block and table in chat has a Save button. A reply is saved as Markdown, a code block with the right extension, a table as CSV. All three become Bot files made by the Bot.
+- **Auto-save**: when a single reply is a standalone deliverable (a structured document over 1,500 words, or one code file of 80+ lines that is most of the reply), it is saved as a Bot file with an Auto-saved badge and a note in the chat. Turn it off with the checkbox at the bottom of the Library.
 
 ## Apps
 
@@ -226,6 +228,17 @@ On a brand-new install (no shared owner memory, only the Boathouse Bot, no conve
 5. Try it: three read-only example prompts. Clicking one sends it to your new Bot (or Boathouse) and closes the tour.
 
 To run it again: Settings, General, Welcome tour, Replay. Replaying prefills your answers and never deletes anything.
+
+## The Bot's computer and delivering files
+
+Each Bot has its own Linux computer (a Docker container). Files it makes there are invisible to you until it hands them over.
+
+- **deliver**: the Bot calls `deliver` with paths from its computer. Text files (md, txt, csv, json, up to 1 MB) become versioned Bot files; PDF, DOCX, XLSX and images keep their original so the usual viewers work; anything else (zip, pptx, html, svg, ...) is kept as a file with no preview. Folders and many files can be packed into one zip. Delivering the same name again replaces the file (a new version for text).
+- **The Delivered card**: appears in the chat and lists each file with its name, size and type. **Open** shows it in the side panel viewer, **Save as…** opens the Mac save dialog, **Reveal** shows it in Finder (the first time, Boathouse puts a copy under its own Delivered folder; after Save as, it reveals your saved copy). The app never lets a page choose a path: you pick it in the dialog.
+- **Limits and safety**: only files under the Bot's home (/home/box) and /tmp can be delivered; symlinks (and files behind one) are refused; 100 MB per file, 500 MB per delivery. A file delivered in a turn that read untrusted content (web, email) keeps that source, so reading it later taints the turn like any other sourced file.
+- **New-files card**: when a turn ends and the Bot made documents or media (pdf, docx, xlsx, csv, md, png, jpg, svg, html, zip, pptx) but did not deliver them, a quiet card offers them: **Deliver all**, **Pick…** or **Dismiss**. Other new files (scripts, data) are offered only when the Bot's closing message sounds like a hand-over. Dotfiles, caches, node_modules, .git and files over 100 MB are ignored. It is one `find` run in the computer after the turn; there is no background watcher.
+- **Where they live**: delivered files are Bot files (the Files list shows a Delivered badge and date) and appear in the Library as Made by the Bot. In Tweaker mode, Settings > Computers shows each Bot's computer.
+- Code mode (when installed) can call `deliver` like any other tool.
 
 ## Files and viewers
 

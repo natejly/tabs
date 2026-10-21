@@ -6,7 +6,7 @@ import { displayName, fmtSize } from '../../lib/uploads'
 import { errorView, formatMs } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
-import { Markdown } from '../Markdown'
+import { Markdown, SaveButton } from '../Markdown'
 import { ApprovalCard } from './ApprovalCard'
 import { DigestCard } from './DigestCard'
 import { OutboxCard } from './OutboxCard'
@@ -123,7 +123,8 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           {byline}
           {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
           {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
-          <Markdown text={b.text} streaming={b.streaming} />
+          <Markdown text={b.text} streaming={b.streaming} saveTo={entry.authorAgentId ?? entry.agentId} />
+          {!b.streaming && b.text.length > 200 && <div className="assistant-actions"><SaveButton agentId={entry.authorAgentId ?? entry.agentId} get={() => b.text} format="md" /></div>}
           {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
         </div>
       )

@@ -19,15 +19,19 @@ function Delivered({ data }: WidgetProps) {
       <Row><strong className="wg-title">Delivered</strong><Meta>{files.length} file{files.length === 1 ? '' : 's'}{data?.zipped ? ' (zipped)' : ''}</Meta></Row>
       {data?.note ? <Row><Meta>{String(data.note)}</Meta></Row> : null}
       {files.map((f) => (
-        <Row key={f.id} className="wg-file">
-          <Icon name={KIND_ICON[f.kind] ?? 'file'} size={14} />
-          <span className="truncate grow" title={f.name}>{displayName(f.name)}</span>
-          <span className="wg-chip">{ext(f.name)}</span>
-          <Meta>{fmtSize(f.size)}</Meta>
-          <ActionButton label="Open" onClick={() => openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind })} />
-          <ActionButton label="Save as…" onClick={() => guard(saveAs(f.id))} />
-          <ActionButton label="Reveal" onClick={() => guard(reveal(f.id))} />
-        </Row>
+        <div key={f.id} className="wg-file">
+          <Row>
+            <Icon name={KIND_ICON[f.kind] ?? 'file'} size={14} />
+            <span className="truncate grow wg-name" title={f.name}>{displayName(f.name, 60)}</span>
+            <span className="wg-chip">{ext(f.name)}</span>
+            <Meta>{fmtSize(f.size)}</Meta>
+          </Row>
+          <Actions>
+            <ActionButton label="Open" onClick={() => openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind })} />
+            <ActionButton label="Save as…" onClick={() => guard(saveAs(f.id))} />
+            <ActionButton label="Reveal" onClick={() => guard(reveal(f.id))} />
+          </Actions>
+        </div>
       ))}
       {err && <Row><span className="error-text" role="alert">{err}</span></Row>}
     </Card>
