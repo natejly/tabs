@@ -10,7 +10,7 @@ const BUDGET = 15_000
 const est = (s: string) => Math.ceil(s.length / 4)
 
 for (const provider of ['anthropic', 'openai'] as ProviderId[])
-  test(`prompt budget: all plugins + full memory stays under ${BUDGET} tokens (${provider})`, () => {
+  test(`prompt budget: all plugins + full memory stays under ${BUDGET} tokens (${provider})`, async () => {
     const { ctx, cleanup } = makeCtx(new FakeClaude([]))
     try {
       const id = ctx.agents.ensureMain().id
@@ -20,7 +20,7 @@ for (const provider of ['anthropic', 'openai'] as ProviderId[])
       for (let i = 0; i < 200; i++) mem(ctx).append(id, line(i), undefined, 0)
       for (let i = 0; i < 60; i++) mem(ctx).append(OWNER, line(i), 'owner', 0, id)
       const snap = buildSnapshot(ctx, agent, { provider })
-      const sys = buildSystem(ctx, agent, snap)
+      const sys = await buildSystem(ctx, agent, snap)
       const parts = [
         ...sys.map((b, i) => ({ label: i === 0 ? 'product prompt' : i === 1 ? 'persona + plugin guides' : `context block ${i - 1} (memory, files)`, tokens: est(b.text) })),
         ...snap.params.filter((p) => !(p as { defer_loading?: boolean }).defer_loading).map((p) => ({ label: `tool ${(p as { name?: string }).name}`, tokens: est(JSON.stringify(p)) })),

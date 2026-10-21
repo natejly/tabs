@@ -9,10 +9,12 @@ import { COLLS, Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
 import { Loop } from './loop.js'
 import { Outputs } from './outputs.js'
-import { BUILTIN } from './plugins/builtin.js'
+import { BUILTIN, SLOT_DEFAULTS } from './plugins/builtin.js'
 import { checkDeclarations, Plugins } from './plugins/registry.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { VaultHooks } from './tools/types.js'
+import { Slots } from './slots.js'
+import type { SlotId } from '@grokbot/protocol'
 import { Skills } from './skills.js'
 import { Suggestions } from './suggestions.js'
 import { Triggers } from './plugins/routines/triggers.js'
@@ -44,6 +46,7 @@ export interface Ctx {
   triggers: Triggers
   loop: Loop
   plugins: Plugins
+  slots: Slots
   skills: Skills
   outputs: Outputs
   suggestions: Suggestions
@@ -53,7 +56,7 @@ export interface Ctx {
   store<T extends object>(name: string): Coll<T>
 }
 
-export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; plugins?: PluginManifest[] }): Ctx {
+export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>> }): Ctx {
   const cfg = o.cfg ?? loadConfig()
   const manifests = [...BUILTIN, ...(o.plugins ?? [])]
   const decl = checkDeclarations(manifests)
@@ -89,6 +92,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
   } as Ctx
   ctx.plugins = new Plugins(ctx)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
+  ctx.slots = new Slots(ctx, { ...SLOT_DEFAULTS, ...o.slotDefaults })
   ctx.skills = new Skills(db, cfg.dataRoot, () => ctx.cfg.claudeSkillsDir)
   ctx.outputs = new Outputs(cfg.dataRoot)
   ctx.suggestions = new Suggestions(ctx)

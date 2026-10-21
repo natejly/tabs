@@ -70,7 +70,7 @@ test('docx and image uploads; the pdf text is found in the Bot context; images a
   await up(app, a, 'hello.pdf', hello())
   const sys = (await import('../../snapshot.js'))
   const ag = ctx.agents.get(a)!
-  const txt = sys.buildSystem(ctx, ag, sys.buildSnapshot(ctx, ag)).map((b) => b.text).join('\n')
+  const txt = (await sys.buildSystem(ctx, ag, sys.buildSnapshot(ctx, ag))).map((b) => b.text).join('\n')
   assert.match(txt, /=== hello\.pdf/)
   assert.match(txt, /Revenue grew steadily/)
   assert.doesNotMatch(txt, /=== pixel\.png/)

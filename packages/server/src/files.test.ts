@@ -17,7 +17,7 @@ const call = (ctx: Ctx, a: string, name: string, input: Record<string, unknown>,
   ctx.plugins.get('files')!.tools.find((x) => x.name === name)!.run(input, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn: t } as never)
 const mk = async (ctx: Ctx, a: string, text = 'a\nb\nc', name = 'n.md') => /file (\S+) /.exec(await call(ctx, a, 'file_create', { name, text }))![1]!
 const files = (ctx: Ctx) => ctx.store<BotFile>('files')
-const sys = (ctx: Ctx, a: string) => { const ag = ctx.agents.get(a)!; return buildSystem(ctx, ag, buildSnapshot(ctx, ag)).map((b) => b.text).join('\n') }
+const sys = async (ctx: Ctx, a: string) => { const ag = ctx.agents.get(a)!; return (await buildSystem(ctx, ag, buildSnapshot(ctx, ag))).map((b) => b.text).join('\n') }
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 
 test('create, list, read (with line range), edit, versions, card', () => withCtx(async ({ ctx, a }) => {
@@ -73,12 +73,12 @@ test('taint: a file created in a tainted turn records source and reading it tain
 }))
 
 test('context: listed by name · size · version, small files inlined smallest first, sourced files never inlined', () => withCtx(async ({ ctx, a }) => {
-  assert.doesNotMatch(sys(ctx, a), /Bot files/)
+  assert.doesNotMatch(await sys(ctx, a), /Bot files/)
   await mk(ctx, a, 'SMALL-BODY', 's.md')
   await mk(ctx, a, 'x'.repeat(100_000), 'big.txt') // 25k tokens: over the 20k budget alone
   const d = turn(); d.sources.add('web')
   await call(ctx, a, 'file_create', { name: 'dirty.md', text: 'DIRTY-BODY' }, d)
-  const all = buildSystem(ctx, ctx.agents.get(a)!, buildSnapshot(ctx, ctx.agents.get(a)!))
+  const all = await buildSystem(ctx, ctx.agents.get(a)!, buildSnapshot(ctx, ctx.agents.get(a)!))
   const text = all.map((b) => b.text).join('\n')
   assert.match(text, /s\.md · 10 B · v1/)
   assert.match(text, /big\.txt · 97\.7 KB · v1/)
@@ -89,12 +89,12 @@ test('context: listed by name · size · version, small files inlined smallest f
   assert.match(all[all.length - 1]!.text, /^Files of this Bot/)
   // off when the plugin is off
   ctx.agents.update(a, { plugins: ['core'] })
-  assert.doesNotMatch(sys(ctx, a), /Files of this Bot/)
+  assert.doesNotMatch(await sys(ctx, a), /Files of this Bot/)
 }))
 
 test('context inlining respects the total budget', () => withCtx(async ({ ctx, a }) => {
   for (let i = 0; i < 5; i++) await mk(ctx, a, String(i).repeat(40_000), `f${i}.txt`) // 10k tokens each: two fit
-  const text = sys(ctx, a)
+  const text = await sys(ctx, a)
   assert.equal(text.split('0'.repeat(1000)).length > 1, true)
   assert.equal(text.split('1'.repeat(1000)).length > 1, true)
   assert.equal(text.split('2'.repeat(1000)).length > 1, false)

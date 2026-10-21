@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
 import type { Agent, Mode, ResolvedContext, Settings, Surface, ToolSearchMode } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { normModel } from './providers/models.js'
@@ -29,6 +29,7 @@ const patchSchema = z
     pluginCatalog: z.string().max(300),
     allowWebhooks: z.boolean(),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
+    capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
     budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     loop: z

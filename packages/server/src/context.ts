@@ -11,17 +11,17 @@ export const contextWindow = (model: string): number => WINDOWS.find(([re]) => r
 const est = (s: string): number => Math.ceil(s.length / 4)
 
 /** Context bar data: real size of the session's last request, plus chars/4 estimates of what the prompt is made of. */
-export function contextReport(ctx: Ctx, base: Agent, preview?: ContextOverride): ContextResponse {
+export async function contextReport(ctx: Ctx, base: Agent, preview?: ContextOverride): Promise<ContextResponse> {
   const agent = preview ? { ...base, context: preview } : base // preview: what the prompt would weigh with these settings (not saved)
   const last = ctx.usage.last(agent.currentSessionId)
   const model = last?.model || ctx.settings.modelFor(agent)
   const used = last?.used ?? 0
   const snap = buildSnapshot(ctx, agent, { provider: providerOf(model), session: agent.currentSessionId })
-  const sys = buildSystem(ctx, agent, snap)
+  const sys = await buildSystem(ctx, agent, snap)
   const owned = new Set(snap.owner.values())
   const memory = ctx.plugins.list().find((m) => m.id === 'memory' && owned.has(m.id))
   let mem = 0
-  try { mem = est([memory?.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? ''].flat().join('')) } catch { /* context failures are logged by buildSystem */ }
+  try { mem = est([(await memory?.context?.(ctx, agent, (t) => snap.owner.has(t))) ?? ''].flat().join('')) } catch { /* context failures are logged by buildSystem */ }
   const persona = sys.slice(0, 2).reduce((n, b) => n + est(b.text), 0)
   const blocks = sys.slice(2).reduce((n, b) => n + est(b.text), 0)
   const tools = est(JSON.stringify(snap.params.filter((p) => !(p as { defer_loading?: boolean }).defer_loading)))

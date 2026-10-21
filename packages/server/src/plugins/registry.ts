@@ -4,6 +4,7 @@ import { serverToolName, type PluginManifest, type PluginStatus } from './types.
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, SCHEMA } from '../db.js'
 import type { Ctx } from '../ctx.js'
+import { checkProvisions, SLOTS } from '../slots.js'
 import { errMsg } from '../util.js'
 
 const tableOf = (ddl: string) => /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\[]?(\w+)/i.exec(ddl)?.[1]?.toLowerCase()
@@ -43,6 +44,8 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
   ...(m.hidden || m.suggestable === false ? { hidden: true } : {}),
   defaultEnabled: m.defaultEnabled,
   ...(m.requires ? { requires: m.requires } : {}),
+  ...(m.provides?.length ? { provides: m.provides.map(({ slot, id, label }) => ({ slot, id, label })) } : {}),
+  ...(m.consumes?.length ? { consumes: m.consumes } : {}),
   ...(m.id === CORE_PLUGIN ? { alwaysOn: true } : {}),
   ...(m.source ? { source: m.source } : {}),
 })
@@ -57,10 +60,11 @@ export class Plugins {
   private factories = new Map<string, Factory>()
   private stops: (() => void)[] = []
   constructor(private ctx: Ctx) {
-    for (const m of BUILTIN) this.map.set(m.id, m)
+    for (const m of BUILTIN) this.register(m)
   }
 
   register(m: PluginManifest): void {
+    checkProvisions(m, this.map.values())
     this.map.set(m.id, m)
   }
   unregister(id: string): void {
@@ -97,11 +101,23 @@ export class Plugins {
   /** Readiness of the plugin itself, independent of any Bot. */
   status(m: PluginManifest): PluginStatus {
     if (this.isOff(m.id)) return { state: 'needs_connection', hint: 'Off in Settings' }
+    let st: PluginStatus
     try {
-      return m.status?.(this.ctx) ?? { state: 'ready' }
+      st = m.status?.(this.ctx) ?? { state: 'ready' }
     } catch (e) {
       return { state: 'error', error: errMsg(e) }
     }
+    if (st.state !== 'ready') return st
+    // A consumer is only as ready as its slots' global providers. Client slots depend on the request, so their routes check them.
+    for (const slot of m.consumes ?? []) {
+      if (SLOTS[slot].side === 'client') continue
+      const s = this.ctx.slots.status(slot)
+      if (s.state === 'ready') continue
+      const msg = s.state === 'error' ? s.error : s.state === 'needs_connection' ? (s.hint ?? 'needs setup') : 'needs review'
+      const prov = s.provider ? `${this.ctx.slots.providers(slot).find((x) => x.p.id === s.provider)?.p.label ?? s.provider} — ` : ''
+      return { state: 'needs_connection', hint: `${SLOTS[slot].label}: ${prov}${msg}` }
+    }
+    return st
   }
 
   defaultIds(): string[] {
@@ -116,10 +132,14 @@ export class Plugins {
 
   /** Manifests that are enabled for the Bot AND ready: these contribute tools. */
   activeFor(agent: Agent): PluginManifest[] {
-    return this.idsFor(agent).flatMap((id) => {
+    const on = this.idsFor(agent).flatMap((id) => {
       const m = this.get(id)
       return m && this.status(m).state === 'ready' ? [m] : []
     })
+    // Providers of the slots those plugins use bring their extra tools into the turn.
+    const have = new Set(on.map((m) => m.id))
+    const extra = this.ctx.slots.providerPlugins([...new Set(on.flatMap((m) => m.consumes ?? []))], agent).filter((id) => !have.has(id)).flatMap((id) => this.get(id) ?? [])
+    return [...on, ...extra]
   }
 
   info(m: PluginManifest, agent?: Agent): PluginInfo {
@@ -178,7 +198,7 @@ export class Plugins {
     try { await this.get(pluginId)?.purge?.(ctx) } catch (e) { fail(pluginId, 'purge', e) }
     const plugins: Record<string, number> = {}
     for (const p of this.list()) {
-      try { if (p.purgeSource) plugins[p.id] = p.purgeSource(ctx, pluginId) } catch (e) { fail(p.id, 'purgeSource', e) }
+      try { if (p.purgeSource) plugins[p.id] = await p.purgeSource(ctx, pluginId) } catch (e) { fail(p.id, 'purgeSource', e) }
     }
     ctx.audit.log('plugin_purged', undefined, { pluginId, outputs, plugins, ...(errors.length ? { errors } : {}) })
     return { outputs, plugins }

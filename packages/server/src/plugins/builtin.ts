@@ -17,6 +17,7 @@ import routines from './routines/index.js'
 import vault from './vault/index.js'
 import voice from './voice/index.js'
 import web from './web/index.js'
+import type { SlotId } from '@grokbot/protocol'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
@@ -24,3 +25,9 @@ export const BUILTIN: PluginManifest[] = [core, memory, computer, mac, web, rout
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
+
+/** Which provider each slot uses until the owner picks another (`Settings.capabilities`, Bot override). */
+export const SLOT_DEFAULTS: Record<SlotId, string | 'auto'> = {
+  sandbox: 'docker', browser: 'box', memory: 'optmem', search: 'model', transcriber: 'openai', notify: 'ntfy',
+  'credential-store': 'file', 'local-exec': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
+}

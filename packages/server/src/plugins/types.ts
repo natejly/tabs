@@ -2,6 +2,8 @@ import type { Agent, AttachmentRef, ConnectStep, Entry, EntryBody, WidgetState, 
 import type { Hono } from 'hono'
 import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
+import type { Provision } from '../slots.js'
+import type { SlotId } from '@grokbot/protocol'
 import type { ToolDef } from '../tools/types.js'
 
 export type ContentBlock = Exclude<Msg['content'], string>[number]
@@ -11,8 +13,12 @@ export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hin
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
  * with `ctx.plugins.register(manifest)` (or lazily through `ctx.plugins.addFactory('mcp', ...)`).
  */
-export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
+export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
+  /** Slot implementations this plugin offers (built-in plugins only). */
+  provides?: Provision[]
+  /** Slots this plugin's tools and routes use; it is unavailable while one has no ready provider. */
+  consumes?: SlotId[]
   /** Anthropic server-side tools (e.g. web_search). Never deferred. */
   serverTools?: ToolParam[]
   /** Tools to use instead of `tools`/`serverTools` when the turn's model is not Anthropic's (Anthropic server tools do not exist there). */
@@ -45,7 +51,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   /** Persona text, only when the turn has one of this plugin's tools. */
   guide?: string
   /** Own system block(s) after the persona (omit to add none). */
-  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | string[] | undefined
+  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | string[] | undefined | Promise<string | string[] | undefined>
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
@@ -57,9 +63,9 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
    * PDF `document`, that only some models read); `history` is what is stored and replayed. `caps.documents`: the model reads PDFs natively.
    */
   attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
-  onAgentDelete?(ctx: Ctx, agentId: string): void
+  onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
   /** Delete what came from `sourcePluginId`; return the count. */
-  purgeSource?(ctx: Ctx, sourcePluginId: string): number
+  purgeSource?(ctx: Ctx, sourcePluginId: string): number | Promise<number>
   /** Start or finish a connection flow (`POST /api/apps/:id/connect`; the body is passed through). */
   connect?(ctx: Ctx, input: Record<string, unknown>): Promise<ConnectStep>
   /** Revoke and forget credentials only; core then calls `purgeSource(id)` and audits. */

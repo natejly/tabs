@@ -250,9 +250,9 @@ const callAs = (ctx: Ctx, a: string, name: string, input: Record<string, unknown
   const turn = { quiet: false, tainted: !!o.tainted, sources: new Set(o.sources ?? []), source: o.source ?? 'user' }
   return def.run(input, { ctx, t: { agent: ctx.agents.get(a)! }, turn, source: turn.source, isChild: !!o.isChild } as never)
 }
-const sysText = (ctx: Ctx, a: string, child = false) => {
+const sysText = async (ctx: Ctx, a: string, child = false) => {
   const ag = ctx.agents.get(a)!
-  return buildSystem(ctx, ag, buildSnapshot(ctx, ag, child ? { child: true } : {})).map((b) => b.text).join('\n---\n')
+  return (await buildSystem(ctx, ag, buildSnapshot(ctx, ag, child ? { child: true } : {}))).map((b) => b.text).join('\n---\n')
 }
 
 test('shared note: accepted only in a clean owner turn, else saved to the Bot with the reason', async () => {
@@ -294,19 +294,19 @@ test('every Bot sees the shared block, before its own; subagents and empty share
     const other = ctx.agents.create({ name: 'Other', instructions: 'o', plugins: ['core', 'memory'] }).id
     mem(ctx).append(other, 'other private fact')
     mem(ctx).append(a, 'a own fact')
-    assert.doesNotMatch(sysText(ctx, other), /shared by all Bots/)
+    assert.doesNotMatch(await sysText(ctx, other), /shared by all Bots/)
     mem(ctx).append(OWNER, 'Lives in Lisbon', 'owner', 0, a)
     for (const id of [a, other]) {
-      const t = sysText(ctx, id)
+      const t = await sysText(ctx, id)
       assert.ok(t.indexOf('shared by all Bots') > 0 && t.indexOf('Lives in Lisbon') < t.indexOf('Your memory, oldest first'), id)
     }
-    assert.doesNotMatch(sysText(ctx, other), /Lisbon[\s\S]*Lisbon/)
-    assert.doesNotMatch(sysText(ctx, a), /other private fact/)
-    assert.doesNotMatch(sysText(ctx, a, true), /shared by all Bots|Lisbon/)
+    assert.doesNotMatch(await sysText(ctx, other), /Lisbon[\s\S]*Lisbon/)
+    assert.doesNotMatch(await sysText(ctx, a), /other private fact/)
+    assert.doesNotMatch(await sysText(ctx, a, true), /shared by all Bots|Lisbon/)
     // cache stability: a new shared line leaves the persona block byte-identical
-    const before = sysText(ctx, a).split('\n---\n').slice(0, 2).join()
+    const before = (await sysText(ctx, a)).split('\n---\n').slice(0, 2).join()
     mem(ctx).append(OWNER, 'Has a dog', 'owner', 0, a)
-    assert.equal(sysText(ctx, a).split('\n---\n').slice(0, 2).join(), before)
+    assert.equal((await sysText(ctx, a)).split('\n---\n').slice(0, 2).join(), before)
   })
 })
 

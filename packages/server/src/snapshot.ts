@@ -133,7 +133,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
 }
 
 /** The persona system blocks for a Bot: instructions, skills index, not-connected index. */
-export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
+export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
   const skills = (agent.skills ?? []).flatMap((n) => {
     const s = ctx.skills.verified(n)
     return s && ctx.plugins.skillOk(s) ? [{ name: s.name, description: s.description }] : []
@@ -141,13 +141,15 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
   const mods = ctx.plugins.list()
   const owners = new Set(snap.owner.values())
   const active = new Set(ctx.plugins.activeFor(agent).map((m) => m.id))
+  const context: (string | string[])[] = []
+  for (const m of mods) { // manifest order, awaited one at a time
+    if (!owners.has(m.id)) continue
+    try { context.push((await m.context?.(ctx, agent, (t) => snap.owner.has(t))) ?? []) } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`) }
+  }
   return systemBlocks(agent, {
     // A tool-less plugin that opts in with `suggestable: true` (a package) speaks whenever the Bot has it.
     guides: mods.flatMap((m) => (m.guide && (owners.has(m.id) || (m.suggestable === true && !m.tools.length && active.has(m.id))) ? [m.guide] : [])),
-    context: mods.flatMap((m) => {
-      if (!owners.has(m.id)) return []
-      try { return m.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? [] } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`); return [] }
-    }),
+    context: context.flat(),
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),
   })
