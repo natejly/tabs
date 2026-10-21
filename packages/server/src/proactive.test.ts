@@ -40,6 +40,7 @@ const withCtx = async (script: Script, fn: (c: { ctx: Ctx; claude: FakeClaude; m
   const claude = new FakeClaude(script)
   const box = new FakeBox()
   const { ctx, cleanup } = makeCtx(claude, box)
+  ctx.settings.put({ timezone: 'UTC' }) // these tests pin wall-clock times
   try {
     await fn({ ctx, claude, main: ctx.agents.ensureMain(), box })
   } finally {
@@ -193,6 +194,7 @@ test('P3: a heartbeat is skipped (not queued) while the Bot is busy, and the sch
   const claude = new FakeClaude([[text('NO_REPLY')], [text('x')]])
   hangFirst(claude)
   const { ctx, cleanup } = makeCtx(claude)
+  ctx.settings.put({ timezone: 'UTC' }) // these tests pin wall-clock times
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'u', 'work')

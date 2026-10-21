@@ -21,7 +21,7 @@ export function parseSites(raw: string): string[] {
 export const approvalOf = (a: Extract<EntryBody, { kind: 'approval' }>) => ({
   touchid: a.strength === 'touchid',
   /** A Touch ID card never offers "Always allow"; neither does any vault card (the server ignores it). */
-  canAlways: !a.vault && a.strength !== 'touchid',
+  canAlways: !a.vault && a.strength !== 'touchid' && a.surface !== 'outbound',
   request: a.vault?.request,
 })
 

@@ -14,6 +14,7 @@ import { MAX_ATTACHMENTS } from './uploads/limits.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
+import { redactSecrets } from './redact.js'
 import { LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { auditView, closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
@@ -159,7 +160,7 @@ class BlockStreams implements StreamHandlers {
     if (b.kind === 'thinking') return { kind: 'thinking', summary: b.buf, streaming } as const
     const extras = this.pro ? proactiveExtras(this.ctx, this.t.agent, this.pro.source, this.pro.why) : {}
     if ('held' in extras) this.ctx.audit.log('proactive_held', this.t.tAgentId, { source: this.pro?.source })
-    return { kind: 'assistant_text', text: b.buf, streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...extras } as const
+    return { kind: 'assistant_text', text: redactSecrets(b.buf), streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...extras } as const
   }
 }
 
@@ -681,6 +682,9 @@ export class Loop {
       streams.finish(msg.content)
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
+      // Tell the owner we're on it before the tool cards appear (chat only, not in the model history).
+      if (round === 0 && source === 'user' && !quiet && !o.child && msg.content.some((b) => b.type === 'tool_use' || b.type === 'server_tool_use') && !finalText.trim())
+        ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'assistant_text', text: 'On it, checking now.', streaming: false }, t.author)
 
       if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') {
         // A cut-off tool_use can't be answered, so only keep the turn when it has none.
@@ -804,12 +808,15 @@ export class Loop {
       if (surface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
         const tainted = outbound && turn.tainted
-        const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
+        const destructive = !!def.destructive?.(input)
+        const askAnyway = tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
+        const force = askAnyway || outbound // sends and destructive calls always ask
+        if (destructive) ctx.audit.log('destructive_forced_approval', t.agent.id, { tool: u.name })
         if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
         // A tool may waive the prompt (the owner's allow-list), but only on an attended owner turn: never past Ask, a blocked surface,
         // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
         const redacted = auditView(def.auditRedact, input)
-        const skip = !force && source === 'user' && !o.child && !def.vault && ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, surface) !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
+        const skip = !askAnyway && source === 'user' && !o.child && !def.vault && ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, surface) !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
         if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redacted })
         if (!skip) {
           const g = await ctx.approvals.gate({
@@ -841,7 +848,7 @@ export class Loop {
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return
           lastTail = Date.now()
-          ctx.tx.update(entryId, { outputTail: scrub(s) })
+          ctx.tx.update(entryId, { outputTail: redactSecrets(scrub(s)) })
         },
       }))
       this.taint(snap, turn, u.name)
