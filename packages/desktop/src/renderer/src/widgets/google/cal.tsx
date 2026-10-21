@@ -1,6 +1,7 @@
 import type { FC } from 'react'
 import { ActionButton, Actions, Avatar, Card, Chip, dayLabel, Meta, OpenButton, Row, timeRange, openUrl, type WidgetProps } from '../kit'
 
+import { CardAccount as Acct } from './accounts'
 const MORE = 3
 const status = (s?: string) => ({ accepted: 'Going', declined: 'Declined', tentative: 'Maybe' } as Record<string, string>)[s ?? ''] ?? 'No reply'
 
@@ -18,6 +19,7 @@ const Event: FC<WidgetProps> = ({ data: d, state, act }) => {
           {att.length > MORE && <Meta>+{att.length - MORE}</Meta>}
         </Row>
       )}
+      <Acct d={d} />
       {state === 'active' && (
         <Actions>
           {canRsvp && (['yes', 'maybe', 'no'] as const).map((r) => <ActionButton key={r} confirm label={r === 'yes' ? 'Yes' : r === 'no' ? 'No' : 'Maybe'} onClick={() => void act('rsvp', { response: r })} />)}
@@ -33,6 +35,7 @@ const Agenda: FC<WidgetProps> = ({ data: d }) => {
   return (
     <Card>
       <Row><strong className="wg-title">{dayLabel(String(d?.date ?? ''))}</strong></Row>
+      <Acct d={d} />
       {evs.length === 0 && <Row><Meta>Nothing scheduled</Meta></Row>}
       {evs.map((e) => (
         <button key={String(e.id)} type="button" className="wg-line" disabled={!e.url} onClick={() => openUrl(e.url)}>
@@ -49,6 +52,7 @@ const Tasks: FC<WidgetProps> = ({ data: d, state, act }) => {
   return (
     <Card>
       <Row><strong className="wg-title">{String(d?.title ?? 'Tasks')}</strong></Row>
+      <Acct d={d} />
       {tasks.length === 0 && <Row><Meta>No tasks</Meta></Row>}
       {tasks.map((k) => (
         <label key={String(k.id)} className={`check wg-task${k.done ? ' done' : ''}`}>
