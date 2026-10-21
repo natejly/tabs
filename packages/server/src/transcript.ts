@@ -42,11 +42,11 @@ export class Transcript {
     return r ? row(r) : undefined
   }
 
-  /** Newest `limit` entries with seq < before, returned oldest first. */
-  page(agentId: string, before?: number, limit = 100): Entry[] {
+  /** Newest `limit` entries with seq < before (optionally of one session), returned oldest first. */
+  page(agentId: string, before?: number, limit = 100, sessionId?: string): Entry[] {
     const rows = this.db
-      .prepare('SELECT data FROM entries WHERE agent_id=? AND seq<? ORDER BY seq DESC LIMIT ?')
-      .all(agentId, before ?? Number.MAX_SAFE_INTEGER, Math.min(Math.max(limit, 1), 500))
+      .prepare(`SELECT data FROM entries WHERE agent_id=? AND seq<?${sessionId ? ' AND session_id=?' : ''} ORDER BY seq DESC LIMIT ?`)
+      .all(agentId, before ?? Number.MAX_SAFE_INTEGER, ...(sessionId ? [sessionId] : []), Math.min(Math.max(limit, 1), 500))
     return rows.map(row).reverse()
   }
 
@@ -58,9 +58,13 @@ export class Transcript {
     return rows.map(row).reverse()
   }
 
-  /** Entries of an agent after a seq, oldest first (room context). */
+  /** Entries of an agent after a seq, oldest first (thread context). */
   after(agentId: string, seq: number): Entry[] {
     return this.db.prepare('SELECT data FROM entries WHERE agent_id=? AND seq>? ORDER BY seq').all(agentId, seq).map(row)
+  }
+
+  count(agentId: string): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM entries WHERE agent_id=?').get(agentId) as { n: number }).n
   }
 
   lastUserText(agentId: string): string {
@@ -92,10 +96,33 @@ export class Transcript {
       .map((x) => x.e)
   }
 
+  /**
+   * Past conversations of an agent (every session but `except`): id, when it last moved, and its owner/assistant text in order. Newest `limit` sessions.
+   * `tainted`: untrusted content was read in it, or something other than the owner started a turn (assistant text may quote that content).
+   */
+  sessions(agentId: string, except: string, limit = 30): { id: string; updatedAt: number; tainted: boolean; messages: { role: 'owner' | 'you'; at: number; text: string }[] }[] {
+    const ids = this.db
+      .prepare("SELECT session_id AS s FROM entries WHERE agent_id=? AND session_id<>? AND kind IN ('user_message','assistant_text') GROUP BY session_id ORDER BY MAX(seq) DESC LIMIT ?")
+      .all(agentId, except, limit) as { s: string }[]
+    return ids.map(({ s }) => {
+      const messages: { role: 'owner' | 'you'; at: number; text: string }[] = []
+      let tainted = false
+      for (const e of this.db.prepare("SELECT data FROM entries WHERE agent_id=? AND session_id=? AND kind IN ('user_message','assistant_text','tool_call') ORDER BY seq").all(agentId, s).map(row)) {
+        const b = e.body
+        if (b.kind === 'tool_call') tainted ||= !!b.tainted
+        else if (b.kind === 'user_message') (messages.push({ role: 'owner', at: e.createdAt, text: b.text }), (tainted ||= b.initiator !== 'user'))
+        else if (b.kind === 'assistant_text' && !b.streaming) messages.push({ role: 'you', at: e.createdAt, text: b.text })
+      }
+      return { id: s, updatedAt: messages.at(-1)?.at ?? 0, tainted, messages }
+    })
+  }
+
   removeAgent(agentId: string): void {
     this.db.prepare('DELETE FROM entries WHERE agent_id=?').run(agentId)
   }
 }
+
+export const IMAGE_STUB = '[image removed: it was too large or unreadable for the model]'
 
 /** Append-only Claude MessageParams per session. Earlier turns are never rewritten. */
 export class Messages {
@@ -108,6 +135,9 @@ export class Messages {
       .prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id')
       .all(sessionId)
       .map((r) => JSON.parse((r as { data: string }).data) as Msg)
+  }
+  clear(sessionId: string): void {
+    this.db.prepare('DELETE FROM messages WHERE session_id=?').run(sessionId)
   }
   last(sessionId: string): Msg | undefined {
     const r = this.db.prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId)
@@ -130,6 +160,21 @@ export class Messages {
         return { type: 'tool_result' as const, tool_use_id: id, content: k ? k.content || '(empty)' : why, ...(k && !k.isError ? {} : { is_error: true }) }
       }),
     })
+  }
+  /** Replace every image block in the session (incl. inside tool results) with a text stub. Returns whether any changed. */
+  stripImages(sessionId: string): boolean {
+    const stub = { type: 'text', text: IMAGE_STUB }
+    const walk = (c: unknown): unknown =>
+      Array.isArray(c) ? c.map((b) => (b?.type === 'image' ? stub : b?.type === 'tool_result' ? { ...b, content: walk(b.content) } : b)) : c
+    let changed = false
+    const upd = this.db.prepare('UPDATE messages SET data=? WHERE id=?')
+    for (const r of this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]) {
+      if (!r.data.includes('"image"')) continue
+      const m = JSON.parse(r.data) as Msg
+      const next = JSON.stringify({ ...m, content: walk(m.content) })
+      if (next !== r.data) (upd.run(next, r.id), (changed = true))
+    }
+    return changed
   }
   /** Keep only the last `turns` exchanges (a turn starts at a user message that is not a tool_result). Isolated sessions only (heartbeat). */
   trim(sessionId: string, turns: number): void {

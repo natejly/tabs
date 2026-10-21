@@ -1,5 +1,6 @@
 import type { EntryBody } from '@grokbot/protocol'
 import { useState } from 'react'
+import { formatMs } from '../../lib/visibility'
 import { Icon, type IconName } from '../icons'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
@@ -21,7 +22,7 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'web_search': return { label: 'Web search', preview: str(i.query), mono: false }
     case 'web_fetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
     case 'memory_note': return { label: 'Save memory', preview: str(i.text), mono: false }
-    case 'memory_recall': return { label: 'Search memory', preview: str(i.regex), mono: false }
+    case 'memory_recall': return { label: 'Search memory', preview: str(i.query ?? i.regex), mono: false }
     case 'memory_nap': return { label: 'Compress memories', preview: str(i.range), mono: true }
     case 'memory_zoom': return { label: 'Open memory', preview: str(i.range), mono: true }
     case 'memory_forget': return { label: 'Forget summary', preview: str(i.range), mono: true }
@@ -76,6 +77,7 @@ export function ToolCard({ tool }: { tool: Tool }) {
         <span className="tool-label">{label}</span>
         {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
         <span className="spacer" />
+        {tool.endedAt != null && <span className="hint tnum">{formatMs(tool.endedAt - tool.startedAt)}</span>}
         <StatusGlyph status={tool.status} />
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
       </button>

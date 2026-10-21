@@ -5,12 +5,17 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
-import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
-import { boxName } from './box.js'
+import { BADGE_CHOICES, BLADE_PATTERNS, MODES, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
+import type { CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
+import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
+import { contextReport } from './context.js'
 import type { Ctx } from './ctx.js'
-import { HttpError } from './util.js'
+import { contextOverride } from './settings.js'
+import { hookRoutes } from './hooks.js'
+import { pub } from './plugins/routines/triggers.js'
+import { SlotError, slotRoutes } from './slots.js'
+import { errMsg, HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
 const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
@@ -23,12 +28,22 @@ const agentPatch = z.object({
   emoji: z.string().max(16),
   color: z.string().max(32),
   instructions: z.string().max(20_000),
-  model: z.string().max(100),
-  kind: z.enum(['bot', 'room']),
-  memberAgentIds: z.array(z.string()).max(50),
+  model: z.string().max(200),
   approvalModes: modes,
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),
+  homeCrewId: z.string().min(1).max(64).nullable(),
+  hidden: z.boolean(),
+  markedUnread: z.boolean(),
+  archived: z.boolean(),
+  pauseBotMessages: z.boolean(),
+  context: contextOverride,
+  // `capabilities` is deliberately not patchable here: PUT /api/capabilities/:slot checks the provider exists, is ready and runs for this client.
+  blade: z.enum(BLADE_PATTERNS),
+  role: z.string().max(ROLE_MAX),
+  roleBy: z.enum(['auto', 'owner']),
+  roleFrom: z.string().max(2000),
+  badge: z.enum(BADGE_CHOICES),
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
@@ -43,6 +58,10 @@ const sendPrompt = z.object({
   messageId: z.string().min(1),
   text: z.string(),
   images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
+  viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional() }).optional(),
+  attachments: z.array(z.string().min(1)).max(10).optional(),
+  mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
+  queue: z.boolean().optional(),
 })
 
 export function createApp(ctx: Ctx, token: string): Hono {
@@ -52,15 +71,17 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status)
+    if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: err.message }, 503)
     if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }, 400)
     if (err instanceof SyntaxError) return c.json({ error: 'Invalid JSON body' }, 400)
     console.error('[http]', err)
     return c.json({ error: 'Internal error' }, 500)
   })
 
-  app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
+  app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true }))
+  hookRoutes(app, ctx) // the only unauthenticated route besides /health; gated by its own secret and a Settings switch
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
 
   // H6: failures are audited with path only, never the presented token.
@@ -81,11 +102,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/events', (c) => {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
+    const wantsActivity = c.req.query('activity') === '1' // simple chat only; Tweaker mode shows the real thinking instead
     return streamSSE(c, async (stream) => {
+      if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = (event: string, data: unknown) => void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
       // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
       const off = ctx.hub.subscribe((ch, p) => {
         if (ch === 'entry' && agentId && (p as Entry).agentId !== agentId) return
+        if (ch === 'activity' && !wantsActivity) return
         send(ch, p)
       })
       stream.onAbort(off)
@@ -108,29 +132,29 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (a.isMain) throw new HttpError(400, 'The main Bot cannot be deleted')
     ctx.loop.interrupt(id)
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
-    ctx.memories.delByAgent(id)
-    ctx.mem.delByAgent(id)
+    for (const p of ctx.plugins.list()) {
+      try { await p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
+    }
     ctx.agents.remove(id)
-    if (a.kind === 'bot') void ctx.box.reset(id).catch(() => {})
     return c.json({ ok: true })
   })
   app.post('/api/agents/:id/fresh', (c) => c.json(ctx.agents.fresh(c.req.param('id'))))
   app.get('/api/agents/:id/transcript', (c) => {
     const id = c.req.param('id')
-    if (!ctx.agents.get(id)) throw new HttpError(404, 'No such agent')
+    if (!ctx.agents.get(id) && !ctx.plugins.threadDriver(id)) throw new HttpError(404, 'No such agent')
     const before = c.req.query('before')
-    return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100) })
+    return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100, c.req.query('sessionId') || undefined) })
   })
-  app.get('/api/agents/:id/box', async (c) => {
-    const id = c.req.param('id')
-    const state = ctx.agents.get(id)?.kind === 'bot' ? await ctx.box.state(id) : 'absent'
-    return c.json({ state, containerName: boxName(id) } satisfies BoxResponse)
+  app.get('/api/agents/:id/context', async (c) => {
+    const a = ctx.agents.get(c.req.param('id'))
+    if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+    return c.json(await contextReport(ctx, a))
   })
-  app.post('/api/agents/:id/box/reset', async (c) => {
-    const id = c.req.param('id')
-    if (ctx.agents.get(id)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-    await ctx.box.reset(id)
-    return c.json({ state: await ctx.box.state(id), containerName: boxName(id) } satisfies BoxResponse)
+  // Tweaker › Context live preview: the prompt's weight under unsaved settings.
+  app.post('/api/agents/:id/context/preview', async (c) => {
+    const a = ctx.agents.get(c.req.param('id'))
+    if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+    return c.json(await contextReport(ctx, a, contextOverride.parse(await c.req.json())))
   })
 
   // ---- runs ----
@@ -175,8 +199,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
-    const { resolution } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']) }).parse(await c.req.json())
-    if (!ctx.approvals.resolve(c.req.param('id'), resolution)) throw new HttpError(404, 'No pending approval with that id')
+    const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
+    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits))) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
   })
 
@@ -184,30 +208,13 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
 
-  app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined)))
+  app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).map((r) => pub(ctx, r))))
   app.patch('/api/routines/:id', async (c) => {
     const { paused } = z.object({ paused: z.boolean() }).parse(await c.req.json())
-    return c.json(ctx.scheduler.update(c.req.param('id'), { paused }))
+    return c.json(pub(ctx, ctx.scheduler.update(c.req.param('id'), { paused }) as never))
   })
   app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
   app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
-
-  app.get('/api/memories', (c) => c.json(ctx.mem.list(c.req.query('agentId') || undefined)))
-  app.delete('/api/memories/:id', (c) => {
-    if (!ctx.mem.remove(c.req.param('id'))) throw new HttpError(404, 'No such memory')
-    return c.json({ ok: true })
-  })
-
-  app.get('/api/documents', (c) => c.json(ctx.docs.list()))
-  app.get('/api/documents/:id', (c) => {
-    const d = ctx.docs.get(c.req.param('id'))
-    if (!d) throw new HttpError(404, 'No such document')
-    return c.json(d)
-  })
-  app.delete('/api/documents/:id', (c) => {
-    if (!ctx.docs.del(c.req.param('id'))) throw new HttpError(404, 'No such document')
-    return c.json({ ok: true })
-  })
 
   // ---- plugins (P3) / skills (K) / suggestions (S) ----
   app.get('/api/plugins', (c) => {
@@ -217,7 +224,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json(ctx.plugins.catalog(agent))
   })
 
-  app.get('/api/skills', (c) => c.json(ctx.skills.list()))
+  appRoutes(app, ctx)
+  slotRoutes(app, ctx)
+
+  app.get('/api/skills', (c) => (ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)), c.json(ctx.skills.list()))) // re-checks pins so a changed folder shows as such
   app.post('/api/skills/install', async (c) => {
     const b = installBody.parse(await c.req.json())
     if (!path.isAbsolute(b.path)) throw new HttpError(400, 'Install failed because the path must be absolute.')
@@ -236,7 +246,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const b = importBody.parse(await c.req.json().catch(() => ({})))
     return c.json(await importClaude(b.names, b.replace))
   })
-  app.get('/api/skills/:name', (c) => c.json(ctx.skills.detail(c.req.param('name'))))
+  app.get('/api/skills/:name', (c) => (ctx.skills.verified(c.req.param('name')), c.json(ctx.skills.detail(c.req.param('name')))))
   app.post('/api/skills/:name/accept-changes', (c) => {
     const s = ctx.skills.acceptChanges(c.req.param('name'))
     ctx.audit.log('skill_repinned', undefined, { name: s.name, hash: s.hash })
@@ -244,6 +254,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.delete('/api/skills/:name', (c) => {
     const name = c.req.param('name')
+    const src = ctx.skills.get(name)?.source
+    if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in Settings > Plugins instead.`)
     ctx.skills.remove(name)
     for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
     return c.json({ ok: true })
@@ -260,7 +272,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/settings', (c) => c.json(ctx.settings.get()))
   app.put('/api/settings', async (c) => {
     const before = ctx.settings.get() as unknown as Record<string, unknown>
-    const next = ctx.settings.put(await c.req.json())
+    // Clients PUT the whole Settings back; engines change only through /api/capabilities (validated against readiness and platform).
+    const raw = (await c.req.json()) as unknown
+    const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw)
     const changes: Record<string, { from: unknown; to: unknown }> = {}
     for (const [k, to] of Object.entries(next)) if (JSON.stringify(before[k]) !== JSON.stringify(to)) changes[k] = { from: before[k], to }
     if (Object.keys(changes).length) ctx.audit.log('settings_change', undefined, { changes })
@@ -271,6 +285,28 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
     return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)
   })
+
+  // Plugin routes: mounted last, and every path they claim gets the owner-auth check (even outside /api).
+  const seen = new Map<string, string>()
+  const sub = new Hono()
+  for (const p of ctx.plugins.list()) {
+    if (!p.routes) continue
+    const mine = new Hono()
+    p.routes(mine, ctx)
+    for (const r of mine.routes) {
+      const key = `${r.method} ${r.path}`
+      if (seen.has(key)) throw new Error(`route ${key} declared by both ${seen.get(key)} and ${p.id}`)
+      seen.set(key, p.id)
+    }
+    sub.route('/', mine)
+  }
+  for (const path of new Set(sub.routes.map((r) => r.path))) {
+    app.use(path, async (c, next) => {
+      if (!authed(c.req.header('authorization')?.replace(/^Bearer /, ''))) return deny(c)
+      await next()
+    })
+  }
+  app.route('/', sub)
 
   return app
 }

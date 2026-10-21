@@ -1,0 +1,30 @@
+// Pure helpers (no electron imports) so they can be unit-tested.
+export interface RemoteServer { url: string; token: string }
+/** PORT overrides the default so a test instance never collides with a running app on 4000. */
+export const LOCAL_URL = `http://localhost:${process.env.PORT ?? 4000}`
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/** Validates and canonicalises a user-typed server URL (http/https only, no trailing slash, no query/hash). */
+export function normalizeServerUrl(raw: string): { url: string; warning?: string } | { error: string } {
+  let u: URL
+  try { u = new URL(raw.trim()) } catch { return { error: 'Not a valid URL' } }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return { error: 'URL must start with http:// or https://' }
+  const url = u.origin + u.pathname.replace(/\/+$/, '')
+  const warning = u.protocol === 'http:' && !LOCAL_HOSTS.has(u.hostname) ? 'Plain http to a non-local host: traffic is not encrypted' : undefined
+  return warning ? { url, warning } : { url }
+}
+
+/** Which server main talks to: the remote one when configured, else the local server and its server.json token. */
+export function resolveServer(remote: RemoteServer | null, localToken: () => string): RemoteServer {
+  return remote ?? { url: LOCAL_URL, token: localToken() }
+}
+
+/** Page CSP; connect-src varies (self + local + remote origin). In dev (devUrl) vite's inline refresh script and HMR websocket are allowed. */
+export function pageCsp(remoteUrl?: string, devUrl?: string): string {
+  const origins = [LOCAL_URL.replace('localhost', '127.0.0.1'), LOCAL_URL]
+  if (remoteUrl) origins.push(new URL(remoteUrl).origin)
+  if (devUrl) origins.push(`ws://${new URL(devUrl).host}`)
+  const inline = devUrl ? " 'unsafe-inline'" : ''
+  return `default-src 'self'${inline}; script-src 'self'${inline}; connect-src 'self' ${origins.join(' ')}; img-src 'self' data: blob:; media-src blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self'; frame-src canvas:`
+}

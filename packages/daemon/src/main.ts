@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import type { CredentialIpcMessage, CredentialResponse, UcHelloRequest } from '@grokbot/protocol'
+import type { CredentialIpcMessage, CredentialResponse, Platform, UcHelloRequest } from '@grokbot/protocol'
 import { createAudit } from './audit.js'
 import { scrubProcessEnv } from './env.js'
 import { createExecutor } from './executor.js'
@@ -28,7 +28,17 @@ function machineId(): string {
 /** Env, else IPC handoff from the desktop app, else mint via the owner token in server.json. */
 async function getCredential(): Promise<{ credential: string; machineId: string; standalone?: boolean }> {
   if (envCredential) return { credential: envCredential, machineId: machineId() }
-  if (process.send && process.connected) {
+  const parentPort = (process as unknown as { parentPort?: { once(ev: 'message', cb: (e: { data: unknown }) => void): void } }).parentPort
+  if (parentPort) { // packaged: started by the desktop app as an Electron utilityProcess
+    const msg = await new Promise<CredentialIpcMessage | null>((res) => {
+      const t = setTimeout(() => res(null), 10_000)
+      parentPort.once('message', (e) => {
+        if ((e.data as CredentialIpcMessage)?.type === 'grokbot-local-exec-credential') { clearTimeout(t); res(e.data as CredentialIpcMessage) }
+      })
+    })
+    if (msg) return { credential: msg.credential, machineId: msg.machineId }
+    log('no parentPort credential within 10 s; trying standalone mint')
+  } else if (process.send && process.connected) {
     const msg = await new Promise<CredentialIpcMessage | null>((res) => {
       const t = setTimeout(() => res(null), 10_000)
       process.on('message', (m: unknown) => {
@@ -66,6 +76,7 @@ async function main() {
     return {
       label: hostname(), localRoot: s.localRoot, supervised, localToolPermission: effectivePermission(s),
       capabilities: { shell: true, read: true, ls: true, upload: true, download: true },
+      platform: process.platform as Platform,
     }
   }
   let reminted = false

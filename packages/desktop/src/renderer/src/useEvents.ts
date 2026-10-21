@@ -5,6 +5,8 @@ import { backoffMs, buildEventsUrl, decodeFrame, type SseMessage } from './lib/s
 
 interface Options {
   agentId?: string
+  /** Ask the server for the live `activity` line (it only pays for summaries while someone wants them). */
+  activity?: boolean
   /** Highest updatedSeq already known; reconnects resume from the latest value of `getSince()`. */
   getSince?: () => number
   onMessage: (m: SseMessage) => void
@@ -26,7 +28,7 @@ export function useEvents(opts: Options, deps: unknown[]): void {
       try {
         const conn = await getConnection()
         if (stopped) return
-        es = new EventSource(buildEventsUrl(conn, { agentId: ref.current.agentId, since: ref.current.getSince?.() }))
+        es = new EventSource(buildEventsUrl(conn, { agentId: ref.current.agentId, since: ref.current.getSince?.(), activity: ref.current.activity }))
         es.onopen = () => { attempt = 0; ref.current.onOpen?.() }
         es.onerror = () => {
           es?.close()

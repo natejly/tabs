@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
-import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { mem } from './plugins/optmem/optmem.js'
+import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
 
 const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string) =>
   ctxLike.loop.sendPrompt({ agentId, messageId: id, text: msg })
@@ -29,7 +30,7 @@ test('loop: memory_note tool round trip produces the expected entries and histor
     assert.equal(tool.kind === 'tool_call' && tool.toolUseId, 'tu_1')
     assert.deepEqual(a2, { kind: 'assistant_text', text: 'Saved! Green it is.', streaming: false })
 
-    const mems = ctx.mem.list(main.id)
+    const mems = mem(ctx).list(main.id)
     assert.equal(mems.length, 1)
     assert.equal(mems[0].text, 'Favorite color is green')
     assert.equal(ctx.agents.get(main.id)!.status, 'idle')
@@ -43,7 +44,7 @@ test('loop: memory_note tool round trip produces the expected entries and histor
     // volatile date context rides in the (persisted) user message, not the system prompt
     assert.match(JSON.stringify(second[0].content), /<context>Current time/)
     assert.doesNotMatch(JSON.stringify(claude.calls[0].system), /Current time/)
-    assert.equal(claude.calls[0].model, 'claude-sonnet-5-5') // Bot model '' -> settings.model
+    assert.equal(claude.calls[0].model, 'anthropic:claude-sonnet-5-5') // Bot model '' -> settings.model
     // tools prefix is stable across rounds (prompt caching)
     assert.deepEqual(claude.calls[0].tools, claude.calls[1].tools)
 
@@ -110,7 +111,7 @@ test('loop: messages sent during a run are queued and delivered after it', async
     const main = ctx.agents.ensureMain()
     assert.equal((await send(ctx, main.id, 'a', 'one')).mode, 'started')
     await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
-    assert.equal((await send(ctx, main.id, 'b', 'two')).mode, 'queued')
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'two', queue: true })).mode, 'queued')
     release()
     await ctx.loop.idle(main.id)
     assert.deepEqual(kinds(ctx.tx.page(main.id)), ['user_message', 'user_message', 'assistant_text', 'assistant_text'])
@@ -123,6 +124,7 @@ test('loop: messages sent during a run are queued and delivered after it', async
 test('loop: interrupt aborts the run and marks the pending tool cancelled', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'sleep 100' })]])
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'a', 'go') // host_shell defaults to needs-approval -> waits
@@ -136,6 +138,51 @@ test('loop: interrupt aborts the run and marks the pending tool cancelled', asyn
     assert.equal(appr.kind === 'approval' && appr.status, 'denied')
     assert.equal(ctx.loop.interrupt(main.id), false)
     assert.equal(ctx.agents.get(main.id)!.status, 'idle')
+  } finally {
+    cleanup()
+  }
+})
+
+test('loop: the final assistant text carries cumulative turn stats (tokens, cost, tool calls)', async () => {
+  const claude = new FakeClaude([
+    [text('Looking.'), toolUse('tu_1', 'memory_note', { text: 'x' })],
+    [text('Done.')],
+  ])
+  const stream = claude.stream.bind(claude)
+  claude.stream = async (req, h) => ({ ...(await stream(req, h)), usage: { input_tokens: 1_000_000, output_tokens: 100_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }) as never
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'm1', 'go')
+    await ctx.loop.idle(main.id)
+    const texts = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body] : []))
+    assert.equal(texts.length, 2)
+    const last = texts[1].turn!
+    assert.equal(last.inputTokens, 2_000_000)
+    assert.equal(last.outputTokens, 200_000)
+    assert.equal(last.toolCalls, 1)
+    assert.equal(last.priced, true)
+    assert.equal(last.usd, 6)
+    assert.equal(texts[0].turn!.toolCalls, 1)
+  } finally { cleanup() }
+})
+
+test('loop: thinking text reaches the transcript; redacted/empty keeps a bare entry; blocks and signatures replay next turn', async () => {
+  const claude = new FakeClaude([
+    [thinking('Plan: check memory\nthen answer', 'sigA'), redacted(), thinking(''), text('Hi'), toolUse('tu_9', 'memory_note', { text: 'x' })],
+    [text('done')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'm1', 'hello')
+    await ctx.loop.idle(main.id)
+    const bodies = ctx.tx.page(main.id).map((e) => e.body)
+    const th = bodies.filter((b) => b.kind === 'thinking') as { summary: string; streaming: boolean }[]
+    assert.deepEqual(th.map((b) => [b.summary, b.streaming]), [['Plan: check memory\nthen answer', false], ['', false], ['', false]])
+    const replay = JSON.stringify(claude.calls[1].messages[1].content)
+    assert.match(replay, /"signature":"sigA"/)
+    assert.match(replay, /redacted_thinking/)
   } finally {
     cleanup()
   }

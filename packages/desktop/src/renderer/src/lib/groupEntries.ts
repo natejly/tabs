@@ -1,7 +1,10 @@
 import type { Agent, AgentStatus, Entry, EntryBody } from '@grokbot/protocol'
+import { botToolKind } from './exchanges'
 
+/** An ask_bot card entry carrying the tool calls that ran inside it (their `via` is its toolUseId). */
+export type WithNested = Entry & { nested?: Entry[] }
 export type RenderItem =
-  | { type: 'entry'; entry: Entry }
+  | { type: 'entry'; entry: WithNested }
   | { type: 'tools'; entries: Entry[]; summary: string }
 
 type ToolBody = Extract<EntryBody, { kind: 'tool_call' }>
@@ -42,10 +45,19 @@ export function toolLabel(name: string, input: unknown): string {
     case 'conversation_search': return 'Searched past conversations'
     case 'spawn_subagent': return 'Started a subagent'
     case 'write_document': return 'Wrote a document'
+    case 'canvas_create': return 'Made a canvas'
+    case 'canvas_edit': return 'Edited a canvas'
+    case 'canvas_read': return 'Read a canvas'
+    case 'canvas_list': return 'Listed canvases'
+    case 'file_create': return 'Made a file'
+    case 'file_edit': return 'Edited a file'
+    case 'file_read': return 'Read a file'
+    case 'file_list': return 'Listed files'
     case 'routine_create': return 'Created a routine'
     case 'routine_update': return 'Updated a routine'
     case 'routine_delete': return 'Deleted a routine'
     case 'routine_list': return 'Listed routines'
+    case 'routine_report': return 'Reported to you'
     default: return name
   }
 }
@@ -73,8 +85,14 @@ export function summarizeTools(tools: Entry[]): string {
   return `Used ${n} tools`
 }
 
-/** Collapses consecutive tool_call entries into one group; everything else passes through. */
+/** Bot-to-Bot cards (message_bot / ask_bot) render on their own, never inside a "Ran 3 commands" group. */
+const isBotCard = (e: Entry): boolean => e.body.kind === 'tool_call' && botToolKind(e.body.name, e.body.input) !== null
+
+/** Collapses consecutive tool_call entries into one group; everything else passes through. Calls made inside an ask_bot nest under its card. */
 export function groupEntries(entries: Entry[]): RenderItem[] {
+  const asks = new Set(entries.flatMap((e) => (e.body.kind === 'tool_call' && botToolKind(e.body.name, e.body.input) === 'ask' ? [e.body.toolUseId] : [])))
+  const nested = new Map<string, Entry[]>()
+  for (const e of entries) if (e.body.kind === 'tool_call' && e.body.via && asks.has(e.body.via)) nested.set(e.body.via, [...(nested.get(e.body.via) ?? []), e])
   const out: RenderItem[] = []
   let run: Entry[] = []
   const flush = () => {
@@ -82,7 +100,13 @@ export function groupEntries(entries: Entry[]): RenderItem[] {
     run = []
   }
   for (const entry of entries) {
-    if (isTool(entry)) run.push(entry)
+    const b = entry.body
+    if (b.kind === 'tool_call' && b.via && asks.has(b.via)) continue
+    if (isBotCard(entry)) {
+      flush()
+      const id = (entry.body as ToolBody).toolUseId
+      out.push({ type: 'entry', entry: asks.has(id) ? Object.assign({}, entry, { nested: nested.get(id) ?? [] }) : entry })
+    } else if (isTool(entry)) run.push(entry)
     else { flush(); out.push({ type: 'entry', entry }) }
   }
   flush()
@@ -118,13 +142,22 @@ export function fuzzyMatch(query: string, text: string): number {
   return score - t.length * 0.05
 }
 
-/** ⌘K ordering: empty query keeps original order with Bots before group chats; otherwise by fuzzy score. */
-export function rankAgents<T extends Pick<Agent, 'name' | 'kind'>>(query: string, agents: T[]): T[] {
-  const kindRank = (a: T) => (a.kind === 'room' ? 1 : 0)
-  const indexed = agents.map((a, i) => ({ a, i, s: fuzzyMatch(query, a.name) }))
+/** Every word of the query starts some word of the role ("mail cal" finds "Mail & calendar"). */
+export function roleMatch(query: string, role: string | undefined): boolean {
+  const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const words = (role ?? '').toLowerCase().match(/[a-z0-9]+/g) ?? []
+  return q.length > 0 && q.every((t) => words.some((w) => w.startsWith(t)))
+}
+
+/** ⌘K ordering: empty query keeps original order; otherwise name matches by fuzzy score, then role-word matches. */
+export function rankAgents<T extends Pick<Agent, 'name'> & { role?: string }>(query: string, agents: T[]): T[] {
+  const indexed = agents.map((a, i) => {
+    const s = fuzzyMatch(query, a.name)
+    return { a, i, s: s >= 0 ? s + 1000 : roleMatch(query, a.role) ? 0 : -1 } // name hits always outrank role-word hits
+  })
   return indexed
     .filter((x) => x.s >= 0)
-    .sort((x, y) => (query.trim() ? y.s - x.s : 0) || kindRank(x.a) - kindRank(y.a) || x.i - y.i)
+    .sort((x, y) => (query.trim() ? y.s - x.s : 0) || x.i - y.i)
     .map((x) => x.a)
 }
 

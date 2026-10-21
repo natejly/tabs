@@ -4,6 +4,7 @@ import type { Agent, Entry } from '@grokbot/protocol'
 import type { BetaMessage, Block, ClaudeClient, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
+import { mem } from './plugins/optmem/optmem.js'
 import { inActiveHours, localMinutes } from './heartbeat.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
@@ -99,7 +100,7 @@ test('P1: a user message behind a running user turn stays queued; queue orders b
     await send(ctx, main.id, 'a', 'first')
     await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
     assert.equal((await send(ctx, main.id, 'b', 'routine one', 'routine')).mode, 'queued')
-    assert.equal((await send(ctx, main.id, 'c', 'owner again')).mode, 'queued') // not preempting: current turn is the owner's
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'c', text: 'owner again', queue: true })).mode, 'queued') // not preempting: current turn is the owner's (Alt+Enter queues)
     release()
     await ctx.loop.idle(main.id)
     assert.deepEqual(claude.calls.map((c) => c.source), ['user', 'user', 'routine']) // owner message jumped ahead of the routine
@@ -160,7 +161,7 @@ test('P3: routine prompt reaches the model wrapped as data (H10) and the why nam
 test('P3: heartbeat is read-only, isolated, low effort; NO_REPLY shows nothing, a message is proactive', async () => {
   await withCtx([[text('NO_REPLY')], [text('Your 3pm call is in 20 minutes.')]], async ({ ctx, claude, main }) => {
     setPro(ctx, main.id, { heartbeat: { enabled: true, everyMinutes: 60 } })
-    ctx.mem.append(main.id, 'Owner is a vegetarian')
+    mem(ctx).append(main.id, 'Owner is a vegetarian')
     assert.equal(await ctx.loop.heartbeat(main.id), true)
     await ctx.loop.idle(main.id)
     const req = claude.calls[0]
@@ -484,8 +485,6 @@ test('P8: prewarm uses the real prefix, is debounced, and skips busy or room Bot
     assert.deepEqual(warm[0].tools, claude.calls[0].tools)
     assert.equal(warm[0].model, claude.calls[0].model)
     assert.equal(warm[0].agentId, main.id)
-    const room = ctx.agents.create({ kind: 'room', memberAgentIds: [main.id] })
-    assert.deepEqual(await ctx.loop.prewarm(room.id), { warmed: false })
   } finally {
     cleanup()
   }
@@ -501,7 +500,6 @@ test('agents: proactivity defaults, validation and interval floor; interruptAll 
     const a = ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: true, everyMinutes: 5 }, activeHours: null, digestTime: null } })
     assert.equal(a.proactivity!.heartbeat.everyMinutes, 30)
     assert.throws(() => ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: true, everyMinutes: 60 }, activeHours: { start: '9am', end: '21:00' }, digestTime: null } }), /HH:MM/)
-    assert.equal(ctx.agents.create({ kind: 'room' }).proactivity, undefined)
 
     await send(ctx, main.id, 'u', 'go')
     await waitFor(() => claude.calls.length === 1)

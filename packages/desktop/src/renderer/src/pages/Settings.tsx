@@ -1,14 +1,25 @@
 import {
-  AUTO_REVIEW_LIMITS, DEFAULT_MODEL, MODES, REVIEWER_MODEL, SURFACES, SURFACE_TITLES,
-  type Effort, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
+  AUTO_REVIEW_LIMITS, MODES, SURFACES, SURFACE_TITLES,
+  type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@grokbot/protocol'
-import { useEffect, useState, type ComponentType } from 'react'
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { errText } from '../api'
-import { Icon } from '../components/icons'
 import { useApp } from '../context'
+import { emit } from '../lib/bus'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
-import { Banner, EmptyState, Field, Switch, useNow } from '../ui'
+import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
+import { Icon, type IconName } from '../components/icons'
+import { Splitter, usePane } from '../components/Splitter'
+import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
+import { MeetingsSettings } from '../components/meetings/MeetingsSettings'
+import { Activity } from './Activity'
+import { Sec, type Save } from './common'
+import { BotBoxes, CrewPage, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
+import { ContextPage } from './SettingsContext'
+import { VoiceSection } from './SettingsVoice'
+import { SettingsPluginsPage } from './SettingsPlugins'
+import { Usage } from './Usage'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -18,21 +29,29 @@ const MODE_LABEL: Record<Mode, string> = {
 }
 const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', always: 'Always allow', never: 'Never' }
 
-type Save = (patch: Partial<SettingsT>) => Promise<void>
-
-/** Advanced groups, in display order. To add a group (e.g. "Agent loop"), write a section component and append it here. */
-const ADVANCED: { id: string; title: string; Section: ComponentType<{ save: Save }> }[] = [
-  { id: 'effort', title: 'Effort', Section: EffortSection },
-  { id: 'timezone', title: 'Timezone', Section: TimezoneSection },
-  { id: 'approvals', title: 'Approval modes', Section: ApprovalSection },
-  { id: 'review', title: 'Auto-review', Section: AutoReview },
-  { id: 'limits', title: 'Hard limits', Section: LimitsSection },
-  { id: 'computers', title: 'Computers', Section: Computers },
+const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
+  { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'plugins', label: 'Plugins', icon: 'tool' },
+  { id: 'usage', label: 'Usage', icon: 'usage' },
+  { id: 'activity', label: 'Activity', icon: 'activity' },
+  { id: 'models', label: 'Models', icon: 'sparkle' },
+  { id: 'context', label: 'Context', icon: 'brain' },
+  { id: 'providers', label: 'Providers', icon: 'apps' },
+  { id: 'server', label: 'Server', icon: 'globe' },
+  { id: 'approvals', label: 'Approvals & review', icon: 'check' },
+  { id: 'limits', label: 'Limits', icon: 'ban' },
+  { id: 'crew', label: 'Crew', icon: 'folder' },
+  { id: 'computers', label: 'Computers', icon: 'terminal' },
 ]
 
+const NAV_MAX = () => 320
+
 export function Settings() {
-  const { settings, patchSettings } = useApp()
+  const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
+  const { settings, patchSettings, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
   const [err, setErr] = useState<string | null>(null)
+  const pages = PAGES.filter((p) => advancedMode || !ADVANCED_PAGES.includes(p.id))
+  const cur = pages.some((p) => p.id === page) ? page : 'general'
 
   /** Optimistic save (context applies it immediately); on failure show the error and roll back. */
   const save: Save = async (patch) => {
@@ -44,82 +63,114 @@ export function Settings() {
     }
   }
 
+  // ArrowUp/Down moves focus between pages; Enter / click selects.
+  const arrows = (e: KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const t = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')]
+    t[t.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+    e.preventDefault()
+  }
+  const tab = (p: (typeof PAGES)[number]) => (
+    <button key={p.id} role="tab" aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
+      <Icon name={p.icon} size={15} />
+      <span className="grow">{p.label}</span>
+      {p.id === 'activity' && waitingCount > 0 && <span className="rail-dot set-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
+    </button>
+  )
+  const main = pages.filter((p) => !ADVANCED_PAGES.includes(p.id))
+  const adv = pages.filter((p) => ADVANCED_PAGES.includes(p.id))
+
   return (
-    <div className="page">
-      <div className="page-head"><div><h1 className="page-title">Settings</h1></div></div>
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <section className="section">
-        <Field label="Model">
-          {(id) => (
+    <div className="settings">
+      <div className="set-nav-wrap" style={{ width: nav.size }}>
+      <Splitter pane={nav} edge="right" label="Resize settings sidebar" />
+      <div className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Settings pages" onKeyDown={arrows}>
+        {main.map(tab)}
+        {adv.length > 0 && <div className="set-group" role="presentation">Tweaker</div>}
+        {adv.map(tab)}
+      </div>
+      </div>
+      <div className="settings-body">
+        <div className="settings-page">
+          <select className="set-select" aria-label="Settings page" value={cur} onChange={(e) => setPage(e.target.value as SettingsPage)}>
+            {main.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            {adv.length > 0 && <optgroup label="Tweaker">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
+          </select>
+          {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+          {cur === 'general' && (
             <>
-              <CommitInput id={id} list="models" value={settings.model} onCommit={(v) => save({ model: v })} />
-              <datalist id="models"><option value={DEFAULT_MODEL} /><option value="claude-opus-5-5" /><option value={REVIEWER_MODEL} /></datalist>
+            <Sec title="General">
+              <Field label="Theme">
+                {(id) => (
+                  <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
+                    <option value="dark">Dark</option>
+                    <option value="light">Light</option>
+                    <option value="system">System</option>
+                  </select>
+                )}
+              </Field>
+              <TimezoneSection save={save} />
+              <div className="field">
+                <div className="row gap-3">
+                  <div className="grow stack">
+                    <span className="item-title">Allow incoming webhooks</span>
+                    <span className="hint">Lets a routine's secret web address wake a Bot. Off by default. It only works if your server is reachable from the internet.</span>
+                  </div>
+                  <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
+                </div>
+              </div>
+              <VoiceSection />
+              <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
+              <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
+            </Sec>
+            <MeetingsSettings />
             </>
           )}
-        </Field>
-        <Field label="Theme">
-          {(id) => (
-            <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
-            </select>
-          )}
-        </Field>
-        <ShowAvatars />
-        <LocalExecution />
-        <KillSwitch />
-      </section>
-      <details className="advanced">
-        <summary><span className="chev"><Icon name="chevron" size={12} /></span> Advanced</summary>
-        <div className="advanced-body">
-          {ADVANCED.map(({ id, title, Section }) => (
-            <section key={id} className="subsection" aria-label={title}>
-              <h3 className="subhead">{title}</h3>
-              <Section save={save} />
-            </section>
-          ))}
+          {cur === 'plugins' && <SettingsPluginsPage />}
+          {cur === 'usage' && <Usage />}
+          {cur === 'activity' && <Activity />}
+          {cur === 'models' && <ModelsPage save={save} />}
+          {cur === 'context' && <ContextPage save={save} />}
+          {cur === 'providers' && <ProvidersPage />}
+          {cur === 'server' && <Sec title="Server"><ServerSection /><KillSwitch /></Sec>}
+          {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
+          {cur === 'limits' && <LimitsPage save={save} />}
+          {cur === 'crew' && <CrewPage save={save} />}
+          {cur === 'computers' && <Sec title="Computers"><LocalExecution /><Computers /><span className="item-title">Bot computers</span><BotBoxes /></Sec>}
         </div>
-      </details>
+      </div>
     </div>
   )
 }
 
-/** Text input that commits on blur / Enter instead of on every keystroke. */
-function CommitInput({ value, onCommit, ...rest }: { value: string; onCommit(v: string): void; list?: string; id?: string; 'aria-label'?: string }) {
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
-  const commit = () => { const t = draft.trim(); if (t && t !== value) onCommit(t); else setDraft(value) }
-  return <input {...rest} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
-}
-
-function EffortSection({ save }: { save: Save }) {
-  const { settings } = useApp()
-  return (
-    <select aria-label="Effort" value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
-      {(['low', 'medium', 'high'] as Effort[]).map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
-    </select>
-  )
-}
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
 
 function TimezoneSection({ save }: { save: Save }) {
   const { settings } = useApp()
-  const zones: string[] = (Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []
   return (
-    <>
-      <CommitInput id="tz" aria-label="Timezone" list="zones" value={settings.timezone} onCommit={(v) => save({ timezone: v })} />
-      <datalist id="zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
-    </>
+    <Field label="Timezone">
+      {(id) => (
+        <>
+          <Combobox id={id} value={settings.timezone} options={ZONES} onChange={(v) => save({ timezone: v })} />
+          {settings.timezone !== LOCAL_ZONE && <div><button className="btn sm" onClick={() => save({ timezone: LOCAL_ZONE })}>Use this computer's zone ({LOCAL_ZONE})</button></div>}
+        </>
+      )}
+    </Field>
   )
 }
 
-function ShowAvatars() {
-  const { showAvatars, setShowAvatars } = useApp()
+/** Desktop-local on/off preference; shows the error if the main process rejects it. */
+function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: string; checked: boolean; set(v: boolean): Promise<void> }) {
   const [err, setErr] = useState<string | null>(null)
   return (
     <div className="field">
       <div className="row gap-3">
-        <span className="grow item-title">Show avatars</span>
-        <Switch checked={showAvatars} label="Show avatars" onChange={(v) => { setErr(null); setShowAvatars(v).catch((e) => setErr(errText(e))) }} />
+        <div className="grow stack">
+          <span className="item-title">{label}</span>
+          {hint && <span className="hint">{hint}</span>}
+        </div>
+        <Switch checked={checked} label={label} onChange={(v) => { setErr(null); set(v).catch((e) => setErr(errText(e))) }} />
       </div>
       {err && <div className="error-text" role="alert">{err}</div>}
     </div>
@@ -196,30 +247,21 @@ function LocalExecution() {
 }
 
 function ApprovalSection({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, navigate } = useApp()
   return (
     <>
+      <p className="hint">How each kind of action is handled. Per-tool Allow / Ask / Block is set in <button className="btn sm ghost" onClick={() => navigate('apps')}>Apps</button>.</p>
       {SURFACES.map((s: Surface) => (
         <Field key={s} label={SURFACE_TITLES[s]}>
           {(id) => (
             <select id={id} value={settings.approvalModes[s]} onChange={(e) => save({ approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
+              {!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>Unknown ({settings.approvalModes[s]})</option>}
               {MODES.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
             </select>
           )}
         </Field>
       ))}
     </>
-  )
-}
-
-function LimitsSection() {
-  const { settings } = useApp()
-  return (
-    <ul className="plain">
-      <li>Daily budget: {formatUsd(settings.budget.dailyUsdPerBot)} per Bot, {formatUsd(settings.budget.dailyUsdTotal)} total</li>
-      <li>Unattended approvals expire after 10 minutes</li>
-      <li>Repeated actions and denials stop the run</li>
-    </ul>
   )
 }
 

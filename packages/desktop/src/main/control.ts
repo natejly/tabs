@@ -1,13 +1,12 @@
-import { SERVER_URL } from './paths'
 import { setHalted } from './local-settings'
-import { readToken } from './server'
+import { serverToken, serverUrl } from './server'
 import { emitState, state } from './state'
 
 async function post(path: string): Promise<void> {
   try {
-    const res = await fetch(`${SERVER_URL}${path}`, {
+    const res = await fetch(`${serverUrl()}${path}`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${readToken()}` },
+      headers: { authorization: `Bearer ${serverToken()}` },
       signal: AbortSignal.timeout(5000),
     })
     if (!res.ok) console.error(`[desktop] ${path} -> ${res.status}`)

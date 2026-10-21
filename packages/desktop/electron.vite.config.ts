@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 
 // The package is ESM, but sandboxed preloads must be CommonJS (and main uses __dirname), so emit .cjs.
 const cjs = { format: 'cjs' as const, entryFileNames: '[name].cjs' }
-const deps = () => externalizeDepsPlugin({ exclude: ['@grokbot/protocol'] })
+const deps = () => externalizeDepsPlugin({ exclude: ['@grokbot/protocol', 'electron-updater'] })
 
 export default defineConfig({
   main: { plugins: [deps()], build: { rollupOptions: { output: cjs } } },
@@ -12,15 +12,16 @@ export default defineConfig({
     plugins: [
       react(),
       {
-        // dev only: the React refresh preamble is an inline script and HMR uses a websocket
-        name: 'dev-csp',
+        // dev only: the React refresh preamble is an inline script; the meta's script-src would otherwise block it (the header CSP handles the rest)
+        name: 'dev-meta-csp',
         apply: 'serve',
         transformIndexHtml: (html) =>
           html
-            .replace("default-src 'self';", "default-src 'self' 'unsafe-inline';")
-            .replace("connect-src 'self'", "connect-src 'self' ws://localhost:5173"),
+            .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'"),
       },
     ],
+    // font-src is 'self' (no data:), so fonts (KaTeX) are never inlined into the CSS
+    build: { assetsInlineLimit: (file: string) => (/\.(woff2?|ttf)$/.test(file) ? false : undefined) },
     server: { port: 5173, strictPort: true },
   },
 })

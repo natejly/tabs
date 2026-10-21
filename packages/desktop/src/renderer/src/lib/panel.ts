@@ -1,0 +1,68 @@
+// Side-panel tab state. Pure so it's unit-tested; the app context keeps one per Bot so tabs survive leaving the chat view.
+/** `kind` (files and attachments): the file's kind, when the opener knows it; the Viewer asks the server otherwise. */
+export type PanelItem = { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'meeting'; id: string; title: string; version?: number; kind?: string; /** The version the owner is looking at while hand-editing (older than `version` once the Bot wrote). */ seen?: number }
+export interface PanelState { tabs: PanelItem[]; active: string | null; suppressed: boolean }
+export type PanelAction =
+  | { t: 'open'; item: PanelItem }
+  | { t: 'artifact'; item: PanelItem }
+  | { t: 'close'; id?: string }
+  | { t: 'ownerMessage' }
+  | { t: 'updated'; id: string; version: number }
+  | { t: 'deleted'; id: string }
+  | { t: 'seen'; id: string; version?: number }
+
+export const MAX_TABS = 5
+export const panelInit: PanelState = { tabs: [], active: null, suppressed: false }
+export const tabKey = (i: Pick<PanelItem, 'type' | 'id'>) => `${i.type}:${i.id}`
+
+function focus(s: PanelState, item: PanelItem): PanelState {
+  const k = tabKey(item)
+  if (s.tabs.some((t) => tabKey(t) === k)) {
+    return { ...s, active: k, tabs: s.tabs.map((t) => (tabKey(t) === k ? { ...t, title: item.title, version: item.version ?? t.version } : t)) }
+  }
+  let tabs = [...s.tabs, item]
+  if (tabs.length > MAX_TABS) {
+    const old = s.tabs.find((t) => tabKey(t) !== s.active) ?? s.tabs[0]!
+    tabs = tabs.filter((t) => t !== old)
+  }
+  return { ...s, tabs, active: k }
+}
+
+function drop(s: PanelState, keep: (t: PanelItem) => boolean, suppress: boolean): PanelState {
+  const tabs = s.tabs.filter(keep)
+  if (tabs.length === s.tabs.length) return s
+  let active = s.active
+  if (!active || !tabs.some((t) => tabKey(t) === active)) {
+    const at = s.tabs.findIndex((t) => tabKey(t) === active)
+    active = tabs.length ? tabKey(tabs[Math.max(0, Math.min(at - 1, tabs.length - 1))]!) : null
+  }
+  return { tabs, active, suppressed: s.suppressed || (suppress && tabs.length === 0) }
+}
+
+export function panelReducer(s: PanelState, a: PanelAction): PanelState {
+  switch (a.t) {
+    case 'open': return focus({ ...s, suppressed: false }, a.item)
+    case 'artifact': return s.suppressed ? s : focus(s, a.item)
+    case 'close': return drop(s, a.id ? (t) => tabKey(t) !== a.id : () => false, true)
+    case 'ownerMessage': return s.suppressed ? { ...s, suppressed: false } : s
+    case 'updated': {
+      if (!s.tabs.some((t) => t.id === a.id)) return s
+      return { ...s, tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, version: a.version } : t)) }
+    }
+    case 'seen': return { ...s, tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, seen: a.version } : t)) }
+    case 'deleted': return drop(s, (t) => t.id !== a.id, false)
+  }
+}
+
+/** One PanelState per Bot. `agentId` omitted = broadcast (canvas SSE updated/deleted). */
+export type PanelsState = Record<string, PanelState>
+export function panelsReducer(s: PanelsState, m: { agentId?: string; a: PanelAction }): PanelsState {
+  const ids = m.agentId ? [m.agentId] : Object.keys(s)
+  let out = s
+  for (const id of ids) {
+    const cur = s[id] ?? panelInit
+    const next = panelReducer(cur, m.a)
+    if (next !== cur) out = { ...out, [id]: next }
+  }
+  return out
+}

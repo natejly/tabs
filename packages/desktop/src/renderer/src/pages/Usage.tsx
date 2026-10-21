@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { isMock, mockUsage } from '../lib/mock'
-import { budgetBar, formatTokens, formatUsd, summarizeUsage } from '../lib/format'
+import { budgetBar, formatTokens, formatUsd, spendLabel, summarizeUsage } from '../lib/format'
 import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList } from '../ui'
 import { ErrorBanner } from './common'
 
@@ -44,9 +44,9 @@ export function Usage() {
   const maxDay = Math.max(0.0001, ...summary.byDay.map((d) => d.usd))
 
   return (
-    <div className="page">
+    <section className="sec">
       <div className="page-head">
-        <div><h1 className="page-title">Usage</h1></div>
+        <h2 className="sec-title">Usage</h2>
         <div className="page-actions">
           <Segmented label="Range" value={days} options={DAY_OPTIONS} onChange={setDays} />
           <button className="btn" onClick={() => { setData(null); void load() }}>Refresh</button>
@@ -105,17 +105,18 @@ export function Usage() {
             </div>
             <BreakdownTable title="Bot" rows={summary.byBot.map((b) => ({ ...b, key: b.agentId }))} />
             <BreakdownTable title="Source" rows={summary.bySource.map((s) => ({ key: s.source, name: s.source, ...s }))} />
+            {data.rows.some((r) => r.priced === false) && <p className="hint">Some models have no known price: their tokens are counted, their cost shows as —, and daily caps only count models with a known price.</p>}
           </>
         ))}
       </section>
       </>)}
 
       <BudgetEditor />
-    </div>
+    </section>
   )
 }
 
-function BreakdownTable({ title, rows }: { title: string; rows: { key: string; name: string; usd: number; inputTokens: number; outputTokens: number; cacheTokens: number }[] }) {
+function BreakdownTable({ title, rows }: { title: string; rows: { key: string; name: string; usd: number; inputTokens: number; outputTokens: number; cacheTokens: number; priced: number; unpriced: number }[] }) {
   return (
     <table className="table">
       <thead><tr><th>{title}</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cache</th><th className="num">Spend</th></tr></thead>
@@ -126,7 +127,7 @@ function BreakdownTable({ title, rows }: { title: string; rows: { key: string; n
             <td className="num">{formatTokens(r.inputTokens)}</td>
             <td className="num">{formatTokens(r.outputTokens)}</td>
             <td className="num">{formatTokens(r.cacheTokens)}</td>
-            <td className="num">{formatUsd(r.usd)}</td>
+            <td className="num">{spendLabel(r)}</td>
           </tr>
         ))}
       </tbody>

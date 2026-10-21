@@ -6,7 +6,8 @@ import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAud
 import { formatRelative } from '../lib/format'
 import { isMock, mockAudit } from '../lib/mock'
 import { Avatar, EmptyState, SkeletonList, Switch, useNow } from '../ui'
-import { ErrorBanner } from './common'
+import { BotMessages } from '../components/BotMessages'
+import { ErrorBanner, Sec } from './common'
 
 const PAGE = 200
 const AUTO_MS = 10_000
@@ -81,9 +82,11 @@ export function Activity() {
   }
 
   return (
-    <div className="page">
+    <>
+    <Sec title="Bot messages"><BotMessages /></Sec>
+    <section className="sec">
       <div className="page-head">
-        <div><h1 className="page-title">Activity</h1></div>
+        <h2 className="sec-title">Activity</h2>
         <div className="page-actions">
           <label className="check" title="Refresh every 10 seconds">
             <Switch checked={auto} onChange={setAuto} label="Auto-refresh" /> Auto-refresh
@@ -166,6 +169,7 @@ export function Activity() {
           </div>
         </>
       )}
-    </div>
+    </section>
+    </>
   )
 }

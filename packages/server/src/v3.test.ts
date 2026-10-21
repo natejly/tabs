@@ -3,20 +3,25 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry, LibraryDocument } from '@grokbot/protocol'
+import { legacy, mem } from './plugins/optmem/optmem.js'
 import type { Block, ToolParam, TurnRequest } from './claude.js'
 import { CLEAR_TOOL_USES, withoutToolSearch } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import type { PluginManifest } from './plugins/types.js'
-import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { addMac, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
+import { kvSet } from './db.js'
+import { systemBlocks } from './prompt.js'
+import { buildSnapshot } from './snapshot.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; main: ReturnType<Ctx['agents']['ensureMain']> }) => Promise<void>): Promise<void> {
   const claude = new FakeClaude(script)
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     await fn({ ctx, claude, main: ctx.agents.ensureMain() })
   } finally {
@@ -43,10 +48,10 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, LEGACY_PLUGINS) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS, 'files', 'notify', 'voice', 'meetings']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'code', 'google', 'voice'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'meetings', 'activity', 'crew', 'ctxpanel', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
@@ -80,7 +85,9 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     await run(ctx, main.id, 'm1', 'hello')
     const persona = (claude.calls[0].system[1] as { text: string }).text
     assert.match(persona, /Not connected: .*Web.*Routines.*Subagents.*Docs/)
-    assert.doesNotMatch(persona, /Google Workspace|Voice|Code mode/) // nothing to suggest yet (no tools)
+    assert.match(persona, /Google Workspace \(google\)/) // has tools now, so the Bot may suggest it
+    assert.match(persona, /Code mode \(code\)/) // has tools now
+    assert.doesNotMatch(persona, /Voice/) // nothing to suggest yet (no tools)
   })
 })
 
@@ -166,7 +173,7 @@ test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch s
     await run(ctx, main.id, 'm2', 'y')
     assert.ok(!claude.calls[1].tools.some((t) => 'defer_loading' in t || (t as { type?: string }).type === 'tool_search_tool_bm25_20251119'))
 
-    ctx.settings.put({ loop: { toolSearch: 'on' } })
+    ctx.settings.put({ loop: { toolSearch: 'native' } })
     await run(ctx, main.id, 'm3', 'z')
     assert.ok(claude.calls[2].tools.some((t) => (t as { defer_loading?: boolean }).defer_loading))
 
@@ -308,18 +315,66 @@ test('P5: after web_fetch in a turn, an outbound tool needs approval even in alw
   })
 })
 
+// Parent and child turns interleave in background mode, so route each request by who is asking (children never get `task`).
+const split = (parent: Block[][], child: Block[][]): Script => {
+  const out: Script = []
+  for (let i = 0; i < parent.length + child.length; i++) out.push((req) => (names(req).includes('task') ? parent.shift() : child.shift()) ?? [text('end')])
+  return out
+}
+const taskCall = (extra: Record<string, unknown> = {}) => toolUse('t1', 'task', { description: 'send', prompt: 'send it', ...extra })
+
+for (const mode of ['foreground', 'background', 'other Bot'] as const) {
+  test(`P5: subagent (${mode}) of a tainted turn starts tainted: its outbound tool needs approval`, async () => {
+    const script = split([[...webFetch('w1'), taskCall(mode === 'background' ? { background: true } : {})], [text('ok')], [text('ok2')]], [[toolUse('s1', 'send_thing', {})], [text('child done')]])
+    await withCtx(script, async ({ ctx, main }) => {
+      const ran: string[] = []
+      outboundPlugin(ctx, ran)
+      const plugins = [...LEGACY_PLUGINS, 'mcp:mailer']
+      ctx.agents.update(main.id, { plugins, approvalModes: { outbound: 'always-allow' } })
+      let agent: string | undefined
+      if (mode === 'other Bot') {
+        const other = ctx.agents.create({ name: 'Mailer', instructions: 'You mail.', plugins })
+        ctx.agents.update(other.id, { approvalModes: { outbound: 'always-allow' } })
+        agent = other.id
+        script[0] = (req) => (names(req).includes('task') ? [...webFetch('w1'), taskCall({ agent })] : [toolUse('s1', 'send_thing', {})])
+      }
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+      await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
+      const ap = entries(ctx, main.id, 'approval')[0].body
+      assert.ok(ap.kind === 'approval' && ap.status === 'pending' && ap.surface === 'outbound')
+      assert.deepEqual(ran, [])
+      assert.ok(ctx.approvals.resolve(ap.approvalId, 'deny'))
+      await waitFor(() => ctx.tasks.list(main.id).every((t) => t.status !== 'running'))
+      await ctx.loop.idle(main.id)
+      assert.deepEqual(ran, [])
+    })
+  })
+}
+
+test('P5: subagent of a clean turn is unchanged: always-allow outbound runs without approval', async () => {
+  const script = split([[taskCall()], [text('ok')]], [[toolUse('s1', 'send_thing', {})], [text('child done')]])
+  await withCtx(script, async ({ ctx, main }) => {
+    const ran: string[] = []
+    outboundPlugin(ctx, ran)
+    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:mailer'], approvalModes: { outbound: 'always-allow' } })
+    await run(ctx, main.id, 'm1', 'go')
+    assert.deepEqual(ran, ['sent'])
+    assert.equal(entries(ctx, main.id, 'approval').length, 0)
+  })
+})
+
 test('P6: purgeSource removes memories, documents and spilled outputs tagged with the plugin, and calls its purge hook', async () => {
   await withCtx([[text('x')]], async ({ ctx, main }) => {
     let purged = 0
     ctx.plugins.register({ id: 'mcp:acme', name: 'Acme', icon: 'x', version: '1', description: 'd', tools: [], hot: [], outbound: [], defaultEnabled: false, purge: () => void purged++ })
-    ctx.memories.put({ id: 'm1', agentId: main.id, text: 'from acme', createdAt: 1, source: 'mcp:acme' })
-    ctx.memories.put({ id: 'm2', agentId: main.id, text: 'mine', createdAt: 2 })
-    ctx.docs.put({ id: 'd1', title: 't', format: 'markdown', content: 'c', createdAt: 1, updatedAt: 1, source: 'mcp:acme' })
+    legacy(ctx).put({ id: 'm1', agentId: main.id, text: 'from acme', createdAt: 1, source: 'mcp:acme' })
+    legacy(ctx).put({ id: 'm2', agentId: main.id, text: 'mine', createdAt: 2 })
+    ctx.store<LibraryDocument>('documents').put({ id: 'd1', title: 't', format: 'markdown', content: 'c', createdAt: 1, updatedAt: 1, source: 'mcp:acme' })
     ctx.outputs.put(main.id, 'big', 'mcp:acme')
     ctx.outputs.put(main.id, 'other', 'web')
-    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { memories: 1, documents: 1, outputs: 1 })
-    assert.deepEqual(ctx.memories.list().map((m) => m.id), ['m2'])
-    assert.equal(ctx.docs.list().length, 0)
+    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, optmem: 0, docs: 1, canvas: 0, files: 0 } })
+    assert.deepEqual(legacy(ctx).list().map((m) => m.id), ['m2'])
+    assert.equal(ctx.store<LibraryDocument>('documents').list().length, 0)
     assert.equal(purged, 1)
   })
 })
@@ -327,7 +382,7 @@ test('P6: purgeSource removes memories, documents and spilled outputs tagged wit
 test('P6: memory_note in a tainted turn is tagged with the untrusted source', async () => {
   await withCtx([[...webFetch('w1'), toolUse('m1', 'memory_note', { text: 'from the web' })], [text('ok')]], async ({ ctx, main }) => {
     await run(ctx, main.id, 'x', 'go')
-    assert.equal(ctx.mem.list(main.id)[0]!.source, 'web')
+    assert.equal(mem(ctx).list(main.id)[0]!.source, 'web')
   })
 })
 
@@ -421,7 +476,7 @@ test('K: import from the Claude skills folder lists candidates and installs the 
 test('S: suggest creates a card; accept creates a Bot and a group chat (new:<name>), queues notices; limits, dedupe, dismiss', async () => {
   const script: Script = [
     [toolUse('a1', 'suggest', { kind: 'agent', name: 'Chef', instructions: 'You cook.', reason: 'You asked about recipes' })],
-    [toolUse('g1', 'suggest', { kind: 'group_chat', name: 'Kitchen', memberIds: ['new:Chef', 'MAIN'], reason: 'Plan meals together' })],
+    [toolUse('g1', 'suggest', { kind: 'crew', name: 'Kitchen', memberIds: ['new:Chef', 'MAIN'], reason: 'Plan meals together' })],
     [toolUse('i1', 'suggest', { kind: 'integration', pluginId: 'google', reason: 'Email would help' }), toolUse('d1', 'suggest', { kind: 'agent', name: 'chef', instructions: 'dup', reason: 'again' })],
     [text('proposed')],
     [text('after notices')],
@@ -431,7 +486,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
   try {
     const main = ctx.agents.ensureMain()
     // patch the real member id into the scripted input
-    script[1] = [toolUse('g1', 'suggest', { kind: 'group_chat', name: 'Kitchen', memberIds: ['new:Chef', main.id], reason: 'Plan meals together' })]
+    script[1] = [toolUse('g1', 'suggest', { kind: 'crew', name: 'Kitchen', memberIds: ['new:Chef', main.id], reason: 'Plan meals together' })]
     await run(ctx, main.id, 'm1', 'I want to cook more')
     const cards = entries(ctx, main.id, 'suggestion')
     // agent + group chat (travels with its agent card, not counted) + integration => 3 cards; the duplicate agent is rejected
@@ -439,7 +494,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
     assert.match(toolOut(ctx, main.id, 'd1')!.output ?? '', /already suggested/)
     const [agentCard, groupCard, intCard] = cards.map((c) => c.body as Extract<Entry['body'], { kind: 'suggestion' }>)
     assert.equal(agentCard.title, 'New Bot: Chef')
-    assert.equal(groupCard.title, 'New group chat: Kitchen')
+    assert.equal(groupCard.title, 'New crew: Kitchen')
     assert.equal(intCard.title, 'Add Google Workspace')
     assert.ok(cards.every((c) => (c.body as { status: string }).status === 'open'))
 
@@ -451,19 +506,19 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
 
     const app = createApp(ctx, 'tok'.repeat(20))
     const h = { Authorization: `Bearer ${'tok'.repeat(20)}`, 'Content-Type': 'application/json' }
-    const groupSug = sugg.find((s) => s.kind === 'group_chat')!
+    const groupSug = sugg.find((s) => s.kind === 'crew')!
     const r = await app.request(`/api/suggestions/${groupSug.id}/accept`, { method: 'POST', headers: h })
     assert.equal(r.status, 200)
-    const room = ctx.agents.list().find((a) => a.kind === 'room')!
+    const room = ctx.store<import('@grokbot/protocol').Crew>('crews').list().find((c) => c.name === 'Kitchen')!
     const chef = ctx.agents.list().find((a) => a.name === 'Chef')!
     assert.ok(chef && chef.kind === 'bot' && chef.plugins)
-    assert.deepEqual(room.memberAgentIds, [chef.id, main.id])
+    assert.deepEqual(room.memberIds, [chef.id, main.id])
     assert.equal(room.name, 'Kitchen')
     // both the group chat and the agent it needed are accepted; the card entries updated in place
     assert.equal(ctx.suggestions.list(main.id, 'accepted').length, 2)
     assert.equal((ctx.tx.get(groupSug.entryId)!.body as { status: string }).status, 'accepted')
     const notices = ctx.suggestions.pendingNotices(main.id)
-    assert.ok(notices.some((n) => /Owner accepted: New group chat: Kitchen/.test(n)))
+    assert.ok(notices.some((n) => /Owner accepted: New crew: Kitchen/.test(n)))
     assert.ok(notices.some((n) => /Owner accepted: New Bot: Chef/.test(n)))
     assert.equal((await app.request(`/api/suggestions/${groupSug.id}/accept`, { method: 'POST', headers: h })).status, 409)
 
@@ -476,7 +531,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
 
     // notices ride along with the Bot's next turn, then are cleared
     await run(ctx, main.id, 'm2', 'thanks')
-    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /<notice>Owner accepted: New group chat: Kitchen/)
+    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /<notice>Owner accepted: New crew: Kitchen/)
     assert.deepEqual(ctx.suggestions.pendingNotices(main.id), [])
   } finally {
     cleanup()
@@ -570,8 +625,31 @@ test('L9: task background returns immediately and notifies on completion; unknow
     await waitFor(() => ctx.tasks.list(main.id).some((t) => t.status === 'done'))
     await ctx.loop.idle(main.id)
     assert.match(toolOut(ctx, main.id, 'k1')!.output ?? '', /Started subagent task/)
-    assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /no Bot with id "nope"/)
+    assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /no Bot with id or name "nope"/)
     assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Background subagent task \\"bg\\" finished/)
+  })
+})
+
+test('crew: context lists other Bots (not self/rooms, capped); task.agent takes a name; bad names list valid ones', async () => {
+  const script: Script = [
+    [toolUse('k1', 'task', { description: 'a', prompt: 'p', agent: 'scribe' })],
+    [text('done')],
+    [toolUse('k2', 'task', { description: 'b', prompt: 'p', agent: 'Twin' })],
+    [text('ok')],
+    [text('final')],
+  ]
+  await withCtx(script, async ({ ctx, claude, main }) => {
+    ctx.agents.create({ name: 'Scribe', instructions: 'You write docs.\nSecond line.', plugins: ['core', 'docs'] })
+    ctx.agents.create({ name: 'Twin', instructions: 'a', plugins: ['core'] })
+    ctx.agents.create({ name: 'twin', instructions: 'b', plugins: ['core'] })
+    await run(ctx, main.id, 'm1', 'delegate')
+    const sys = JSON.stringify(claude.calls[0].system)
+    assert.match(sys, /- Scribe \[[^\]]+\]: You write docs\./)
+    assert.doesNotMatch(sys, /Second line/)
+    assert.match(JSON.stringify(claude.calls[1].system), /Your name is Scribe/)
+    const bad = toolOut(ctx, main.id, 'k2')!.output ?? ''
+    assert.match(bad, /ambiguous/)
+    assert.match(bad, /Twin/)
   })
 })
 
@@ -583,7 +661,7 @@ test('L8: Settings.loop defaults, partial PUT merges, validation', async () => {
     assert.equal(d.toolSearch, 'auto')
     assert.equal(d.subagentMaxConcurrent, 3)
     assert.equal(d.subagentMaxRounds, 15)
-    const next = ctx.settings.put({ loop: { maxRounds: 10, globalInstructions: 'Be kind' } })
+    const next = ctx.settings.put({ loop: { maxRounds: 10, profile: 'Be kind' } })
     assert.equal(next.loop.maxRounds, 10)
     assert.equal(next.loop.spillChars, 25_000)
     assert.throws(() => ctx.settings.put({ loop: { maxRounds: 0 } }))
@@ -601,10 +679,47 @@ test('Settings: a full Settings object (incl. read-only halted) round-trips; hal
   })
 })
 
-test('L8: global instructions are appended to every Bot persona', async () => {
-  await withCtx([[text('x')]], async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { globalInstructions: 'Always answer in French.' } })
-    await run(ctx, main.id, 'm1', 'x')
-    assert.match((claude.calls[0].system[1] as { text: string }).text, /Instructions for every Bot:\nAlways answer in French\./)
+test('profile: stored globalInstructions read as the profile; old key still accepted on put', async () => {
+  await withCtx([], async ({ ctx }) => {
+    kvSet(ctx.db, 'settings', JSON.stringify({ loop: { maxRounds: 7, globalInstructions: 'Old text' } }))
+    assert.equal(ctx.settings.get().loop.profile, 'Old text')
+    assert.equal(ctx.settings.get().loop.maxRounds, 7)
+    ctx.settings.put({ loop: { globalInstructions: 'Via old client' } })
+    assert.equal(ctx.settings.get().loop.profile, 'Via old client')
+    ctx.settings.put({ loop: { profile: 'New' } })
+    assert.equal(ctx.settings.get().loop.profile, 'New')
+    // an oversized pre-cap value survives a full-settings PUT unchanged, but cannot be replaced by another oversized one
+    kvSet(ctx.db, 'settings', JSON.stringify({ loop: { globalInstructions: 'z'.repeat(5000) } }))
+    assert.equal(ctx.settings.put({ loop: ctx.settings.get().loop }).loop.profile.length, 5000)
+    assert.throws(() => ctx.settings.put({ loop: { profile: 'q'.repeat(2001) } }))
+  })
+})
+
+test('strict tool schemas set additionalProperties:false on every object node', async () => {
+  await withCtx([], async ({ ctx, main }) => {
+    ctx.agents.update(main.id, { plugins: ctx.plugins.list().map((p) => p.id) })
+    const snap = buildSnapshot(ctx, ctx.agents.get(main.id)!)
+    const strict = snap.params.filter((p) => (p as { strict?: boolean }).strict)
+    assert.ok(strict.length > 0)
+    const walk = (n: unknown, path: string) => {
+      if (Array.isArray(n)) return n.forEach((x, i) => walk(x, `${path}[${i}]`))
+      if (!n || typeof n !== 'object') return
+      const o = n as Record<string, unknown>
+      if (o.type === 'object') assert.equal(o.additionalProperties, false, path)
+      for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`)
+    }
+    for (const p of strict) walk((p as { input_schema: unknown }).input_schema, (p as { name: string }).name)
+  })
+})
+
+test('main Bot: default name Boathouse; Grok/Stroke migrate, custom names kept', async () => {
+  await withCtx([], async ({ ctx, main }) => {
+    assert.equal(main.name, 'Boathouse')
+    for (const n of ['Grok', 'Stroke']) {
+      ctx.agents.update(main.id, { name: n })
+      assert.equal(ctx.agents.ensureMain().name, 'Boathouse')
+    }
+    ctx.agents.update(main.id, { name: 'Zed' })
+    assert.equal(ctx.agents.ensureMain().name, 'Zed')
   })
 })
