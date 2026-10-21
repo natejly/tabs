@@ -1,6 +1,6 @@
 import { DEFAULT_BUDGET, type AuditEvent, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
-  Agent, AgentInput, ApprovalResolution, BoxResponse, Canvas, CanvasVersion, ImageInput, InterruptResponse, LibraryDocument, Machine,
+  Agent, AgentInput, ApprovalResolution, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ImageInput, InterruptResponse, LibraryDocument, Machine,
   MemoryLine, Routine, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
@@ -120,6 +120,15 @@ export const api = {
   canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string }>('GET', `/api/canvases/${id}/versions/${v}`),
   restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${id}/restore`, { version }),
   deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
+  // files
+  files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
+  file: (id: string) => req<BotFile>('GET', `/api/files/${id}`),
+  uploadFile: (agentId: string, name: string, text: string) => req<BotFile>('POST', '/api/files', { agentId, name, text }),
+  /** 409 = changed since baseVersion. */
+  saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
+  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
+  restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
+  deleteFile: (id: string) => req<void>('DELETE', `/api/files/${id}`),
   // settings / machines / box
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),

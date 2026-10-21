@@ -1,4 +1,4 @@
-import type { Canvas, LibraryDocument } from '@grokbot/protocol'
+import type { BotFile, Canvas, LibraryDocument } from '@grokbot/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/icons'
@@ -10,13 +10,14 @@ import { tabKey } from '../lib/panel'
 import { Avatar, EmptyState, SkeletonList, useNow } from '../ui'
 import { ErrorBanner } from './common'
 
-const KINDS = [['all', 'All'], ['canvas', 'Canvases'], ['doc', 'Docs']] as const
+const KINDS = [['all', 'All'], ['canvas', 'Canvases'], ['file', 'Files'], ['doc', 'Docs']] as const
 
 export function Library() {
   const { libraryItem, openInLibrary, openBeside, agents, subscribeCanvas } = useApp()
   const [docs, setDocs] = useState<LibraryDocument[] | null>(null)
   const [canvases, setCanvases] = useState<Omit<Canvas, 'html'>[] | null>(null)
-  const [kind, setKind] = useState<'all' | 'canvas' | 'doc'>('all')
+  const [files, setFiles] = useState<Omit<BotFile, 'text'>[] | null>(null)
+  const [kind, setKind] = useState<'all' | 'canvas' | 'doc' | 'file'>('all')
   const [agentId, setAgentId] = useState('')
   const [q, setQ] = useState('')
   const [confirming, setConfirming] = useState(false)
@@ -28,6 +29,7 @@ export function Library() {
     setErr(null)
     api.documents().then(setDocs).catch((e) => { setErr(e); setDocs((d) => d ?? []) })
     api.canvases().then(setCanvases).catch((e) => { setErr(e); setCanvases((c) => c ?? []) })
+    api.files().then(setFiles).catch((e) => { setErr(e); setFiles((c) => c ?? []) })
   }, [])
   useEffect(load, [load])
   useEffect(() => subscribeCanvas((m) => { if (m.type === 'deleted' && m.id === libraryItem?.id) openInLibrary(null); load() }), [subscribeCanvas, load, libraryItem?.id, openInLibrary])
@@ -35,14 +37,14 @@ export function Library() {
   useEffect(() => () => clearTimeout(timer.current), [])
 
   const rows = useMemo(
-    () => libraryRows(docs ?? [], canvases ?? [], { kind, agentId: kind === 'doc' ? undefined : agentId || undefined, q }),
-    [docs, canvases, kind, agentId, q],
+    () => libraryRows(docs ?? [], canvases ?? [], { kind, agentId: kind === 'doc' ? undefined : agentId || undefined, q }, files ?? []),
+    [docs, canvases, files, kind, agentId, q],
   )
-  const bots = useMemo(() => agents.filter((a) => canvases?.some((c) => c.agentId === a.id)), [agents, canvases])
-  const all = useMemo(() => libraryRows(docs ?? [], canvases ?? [], { kind: 'all' }), [docs, canvases])
+  const bots = useMemo(() => agents.filter((a) => canvases?.some((c) => c.agentId === a.id) || files?.some((f) => f.agentId === a.id)), [agents, canvases, files])
+  const all = useMemo(() => libraryRows(docs ?? [], canvases ?? [], { kind: 'all' }, files ?? []), [docs, canvases, files])
   const sel = libraryItem && all.find((r) => tabKey(r) === tabKey(libraryItem))
   const item = libraryItem && { ...libraryItem, version: sel?.version ?? libraryItem.version }
-  const canvasAgent = sel?.agentId ?? canvases?.find((c) => c.id === libraryItem?.id)?.agentId
+  const canvasAgent = sel?.agentId ?? canvases?.find((c) => c.id === libraryItem?.id)?.agentId ?? files?.find((c) => c.id === libraryItem?.id)?.agentId
 
   const remove = async () => {
     if (!libraryItem) return
@@ -54,7 +56,7 @@ export function Library() {
     clearTimeout(timer.current)
     setConfirming(false)
     try {
-      await (libraryItem.type === 'canvas' ? api.deleteCanvas(libraryItem.id) : api.deleteDocument(libraryItem.id))
+      await (libraryItem.type === 'canvas' ? api.deleteCanvas(libraryItem.id) : libraryItem.type === 'file' ? api.deleteFile(libraryItem.id) : api.deleteDocument(libraryItem.id))
       openInLibrary(null)
       load()
     } catch (e) {
@@ -69,7 +71,7 @@ export function Library() {
         <button className="doc-item" onClick={() => openInLibrary({ type: r.type, id: r.id, title: r.title, version: r.version })}>
           <span className="row gap"><Icon name={r.type === 'canvas' ? 'panel' : 'file'} size={13} />
             <span className="truncate item-title grow">{r.title}</span>{a && <Avatar agent={a} size="sm" />}</span>
-          <span className="hint">{r.type === 'canvas' ? 'Canvas' : 'Doc'} · {formatRelative(r.updatedAt, now)}</span>
+          <span className="hint">{r.type === 'canvas' ? 'Canvas' : r.type === 'file' ? 'File' : 'Doc'} · {formatRelative(r.updatedAt, now)}</span>
         </button>
       </li>
     )
@@ -90,14 +92,14 @@ export function Library() {
           </select>
         </div>
         <input className="input" type="search" placeholder="Search titles" aria-label="Search titles" value={q} onChange={(e) => setQ(e.target.value)} />
-        {docs === null || canvases === null ? <SkeletonList rows={4} /> : rows.length === 0 ? (
+        {docs === null || canvases === null || files === null ? <SkeletonList rows={4} /> : rows.length === 0 ? (
           !err && <EmptyState title="Nothing here" />
         ) : <ul className="list doc-list">{rows.map(row)}</ul>}
       </div>
       <article className="split-view lib-view" aria-label="Viewer">
         {!item ? <EmptyState title="Select an item" /> : (
           <Viewer key={tabKey(item)} item={item} actions={<>
-            {item.type === 'canvas' && canvasAgent && <button className="btn sm ghost" onClick={() => openBeside(item, canvasAgent)}>Open beside chat</button>}
+            {item.type !== 'doc' && canvasAgent && <button className="btn sm ghost" onClick={() => openBeside(item, canvasAgent)}>Open beside chat</button>}
             <button className="btn sm danger" onClick={remove}>{confirming ? 'Confirm delete' : 'Delete'}</button>
           </>} />
         )}
