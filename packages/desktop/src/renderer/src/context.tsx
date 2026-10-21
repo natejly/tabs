@@ -4,7 +4,7 @@ import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
-import { settingsAnchor } from './lib/nav'
+import { SETTINGS_PAGES, settingsPage, type SettingsPage } from './lib/nav'
 import { useEvents } from './useEvents'
 
 export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'settings'
@@ -29,8 +29,9 @@ interface AppState {
   advancedMode: boolean
   setAdvancedMode(on: boolean): Promise<void>
   /** Settings section to scroll to once; Settings clears it. */
-  anchor: string | null
-  setAnchor(a: string | null): void
+  /** Selected Settings page (remembered across launches). */
+  page: SettingsPage
+  setPage(p: SettingsPage): void
   halted: boolean
   stopAll(): Promise<void>
   resume(): Promise<void>
@@ -41,7 +42,7 @@ interface AppState {
   markRead(id: string): void
   switcherOpen: boolean
   setSwitcherOpen(open: boolean): void
-  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'settings' | 'usage' | 'activity' (the last two open Settings at that section) */
+  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'settings' | 'settings:<page>' | 'usage' | 'activity' (the last three open Settings at that page) */
   navigate(view: string): void
   selectedId: string | null
   selected: Agent | null
@@ -94,7 +95,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
   const [showAvatars, setShowAvatarsState] = useState(true)
   const [advancedMode, setAdvancedModeState] = useState(false)
-  const [anchor, setAnchor] = useState<string | null>(null)
+  const [page, setPageState] = useState<SettingsPage>(() => {
+    try { return SETTINGS_PAGES.find((p) => p === localStorage.getItem('settings-page')) ?? 'general' } catch { return 'general' }
+  })
+  const setPage = useCallback((p: SettingsPage) => { setPageState(p); try { localStorage.setItem('settings-page', p) } catch { /* private mode */ } }, [])
   const startedAt = useRef(Date.now())
   const settingsRef = useRef(settings)
   settingsRef.current = settings
@@ -159,10 +163,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const main = a.find((x) => x.isMain) ?? a[0]
       return main ? select(main.id) : setView('chat')
     }
-    const a = settingsAnchor(target)
-    if (a) { setAnchor(a); return setView('settings') }
+    const p = settingsPage(target)
+    if (p) { setPage(p); return setView('settings') }
     if ((VIEWS as string[]).includes(target)) setView(target as View)
-  }, [select])
+  }, [select, setPage])
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
@@ -227,7 +231,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSettings(next)
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
-    showAvatars, setShowAvatars, advancedMode, setAdvancedMode, anchor, setAnchor,
+    showAvatars, setShowAvatars, advancedMode, setAdvancedMode, page, setPage,
     halted: settings.halted === true,
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
@@ -247,7 +251,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, anchor, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (

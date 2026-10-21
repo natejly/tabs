@@ -81,7 +81,7 @@ export function Activity() {
   }
 
   return (
-    <section id="activity" className="sec">
+    <section className="sec">
       <div className="page-head">
         <h2 className="sec-title">Activity</h2>
         <div className="page-actions">
