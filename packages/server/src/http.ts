@@ -30,6 +30,7 @@ const agentPatch = z.object({
   color: z.string().max(32),
   instructions: z.string().max(20_000),
   model: z.string().max(200),
+  agentBox: z.string().max(200).nullable(),
   approvalModes: modes,
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),

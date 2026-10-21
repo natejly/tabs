@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@grokbot/protocol'
-import type { Machine, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@grokbot/protocol'
+import type { Agent, Machine, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@grokbot/protocol'
 import { isLoopback } from './auth.js'
 import { Coll, type DB } from './db.js'
 import type { Hub } from './events.js'
@@ -98,9 +98,18 @@ export class Bridge {
   listMachines(): Machine[] {
     return this.machines.list().map((m) => ({ ...m, platform: m.platform ?? 'darwin', online: this.isConnected(m) }))
   }
-  /** Most recently seen machine that is currently connected. */
-  connectedMachine(): Machine | undefined {
-    return this.machines.list().filter((m) => this.isConnected(m)).sort((a, b) => b.lastSeen - a.lastSeen)[0]
+  /** `preferred` if connected, else the connected home machine, else the most recently seen connected one. */
+  connectedMachine(preferred?: string): Machine | undefined {
+    const up = this.machines.list().filter((m) => this.isConnected(m)).sort((a, b) => b.lastSeen - a.lastSeen)
+    return up.find((m) => m.machineId === preferred) ?? up.find((m) => m.home) ?? up[0]
+  }
+  /** Where an agent's host tools run: its box (else the global one, else home). An offline box falls back to home/most recent and says which one it skipped. */
+  resolveBox(agent: Agent, settings: { agentBox: string | null }): { machine: Machine; fallbackFrom?: Machine } | undefined {
+    const wanted = agent.agentBox ?? settings.agentBox
+    const machine = this.connectedMachine(wanted ?? undefined)
+    if (!machine) return undefined
+    if (!wanted || machine.machineId === wanted) return { machine }
+    return { machine, fallbackFrom: this.machines.get(wanted) ?? ({ machineId: wanted, label: 'an unpaired computer' } as Machine) } // a forgotten box is still announced
   }
 
   // ---- daemon-facing ----
@@ -139,10 +148,11 @@ export class Bridge {
    */
   request(
     frame: RequestFrame,
-    o: { onFrame?: (f: ResponseFrame) => void; signal?: AbortSignal; timeoutMs: number },
+    o: { onFrame?: (f: ResponseFrame) => void; signal?: AbortSignal; timeoutMs: number; /** Run on this machine; offline = reject (the caller decides on a fallback). */ machineId?: string },
   ): Promise<ResponseFrame> {
     if (this.opts.halted?.()) return Promise.reject(new Error('Boathouse is stopped. Resume in Settings.'))
-    const machine = this.connectedMachine()
+    const machine = this.connectedMachine(o.machineId)
+    if (o.machineId && machine?.machineId !== o.machineId) return Promise.reject(new Error(OFFLINE_MESSAGE))
     if (!machine)
       return Promise.reject(new Error(this.machines.list().length ? OFFLINE_MESSAGE : 'No computer is connected. Open the desktop app.'))
     const rid = 'requestId' in frame ? frame.requestId : uid()

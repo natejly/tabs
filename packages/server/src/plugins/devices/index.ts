@@ -29,6 +29,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts' }, 429)
     const b = completeBody.parse(await c.req.json())
     if (p.complete(b.code) !== 'ok') return c.json({ error: 'Wrong or expired code' }, 400)
+    if (b.machineId && (ctx.bridge.machines.get(b.machineId) || (rows(ctx).get(b.machineId) && !rows(ctx).get(b.machineId)!.revokedAt))) return c.json({ error: 'That computer is already paired' }, 409)
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
     const now = Date.now()

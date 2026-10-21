@@ -94,3 +94,27 @@ test('devices: pairing, device-token scope, revoke, no secrets in audit', async 
     cleanup()
   }
 })
+
+test('devices: pairing a machine id that is already paired is a 409 and creates no second row', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  try {
+    const pair = async () => {
+      const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+      return fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Work Mac', platform: 'darwin', machineId: 'm-dup' }) })
+    }
+    assert.equal((await pair()).status, 200)
+    const again = await pair()
+    assert.equal(again.status, 409)
+    assert.deepEqual(await again.json(), { error: 'That computer is already paired' })
+    assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).filter((d) => d.id === 'm-dup').length, 1)
+  } finally {
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})

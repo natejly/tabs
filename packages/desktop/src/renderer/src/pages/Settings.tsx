@@ -20,6 +20,7 @@ import { ContextPage } from './SettingsContext'
 import { VoiceSection } from './SettingsVoice'
 import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
+import { DevicesPage } from './SettingsDevices'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -31,6 +32,7 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'devices', label: 'Devices', icon: 'computer' },
   { id: 'plugins', label: 'Plugins', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
@@ -126,6 +128,7 @@ export function Settings() {
             <MeetingsSettings />
             </>
           )}
+          {cur === 'devices' && <DevicesPage />}
           {cur === 'plugins' && <SettingsPluginsPage />}
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
@@ -136,7 +139,7 @@ export function Settings() {
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
           {cur === 'limits' && <LimitsPage save={save} />}
           {cur === 'crew' && <CrewPage save={save} />}
-          {cur === 'computers' && <Sec title="Computers"><LocalExecution /><Computers /><span className="item-title">Bot computers</span><BotBoxes /></Sec>}
+          {cur === 'computers' && <Sec title="Computers"><LocalExecution /><span className="item-title">Bot computers</span><BotBoxes /></Sec>}
         </div>
       </div>
     </div>
@@ -325,25 +328,5 @@ function RuleList({ title, rules, onChange }: { title: string; rules: string[]; 
         {problem && <span className="error-text" role="alert">{problem}</span>}
       </div>
     </div>
-  )
-}
-
-function Computers() {
-  const { machines } = useApp()
-  const now = useNow(30_000)
-  if (machines.length === 0) return <EmptyState title="No computers" />
-  return (
-    <ul className="plain">
-      {machines.map((m) => (
-        <li key={m.machineId} className="row gap-3">
-          <span className={`dot ${m.online ? 'ok' : 'idle'}`} role="img" aria-label={m.online ? 'Online' : 'Offline'} title={m.online ? 'Online' : 'Offline'} />
-          <div className="grow stack">
-            <span className="item-title">{m.label}</span>
-            <span className="hint">{m.online ? 'Online' : `Last seen ${formatRelative(m.lastSeen, now)}`} · {m.supervised ? 'Supervised' : 'Standalone'}</span>
-          </div>
-          <span className={`badge ${m.localToolPermission === 'always' ? 'warn' : m.localToolPermission === 'never' ? 'bad' : ''}`}>{LOCAL_LABEL[m.localToolPermission]}</span>
-        </li>
-      ))}
-    </ul>
   )
 }

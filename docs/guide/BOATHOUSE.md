@@ -177,6 +177,12 @@ General (theme: dark, light or system; timezone; Tweaker mode), Plugins, Usage a
 
 By default Boathouse runs its own server on this computer. To run the server on another machine, start it there, expose it with `tailscale serve --bg 4000`, copy the owner token from `server.json` on the host, then in Settings > Server choose Remote, enter the https URL and the token, Test connection, Save and restart Boathouse. Choose Local to go back. Use the https Tailscale URL, not plain http, over a network.
 
+## Devices and the agent box
+
+The computer that runs your server is the home device; all chats, memory and secrets live there and never leave it. Other computers and phones pair with it in Settings > Devices. On the home computer, turn on tailnet access (`tailscale serve --bg 4000`), choose Show pairing code, and scan the QR code or enter the six-digit code (valid for 5 minutes) on the other device. Boathouse refuses to pair while Tailscale Funnel is on. A paired device gets its own token; Revoke removes it at any time.
+
+The agent box is the device where Bots run their tools. By default it is the home device. Pick another online computer with Set as agent box, or override it for one Bot in the Bot editor (Tweaker mode > Agent box). If the chosen device is offline, Bots fall back to the home device and say so in the chat. Tool calls show which device they ran on.
+
 ## Keyboard shortcuts
 
 Use Cmd on Mac, Ctrl elsewhere.
