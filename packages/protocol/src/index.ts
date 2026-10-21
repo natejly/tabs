@@ -726,7 +726,7 @@ export interface PluginInfo extends PluginManifestDto {
 export const CORE_PLUGIN = 'core'
 
 /** `GET /api/apps`: one row per plugin, for the Apps page. */
-export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy }
+export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string }
 export interface AppRow {
   id: string
   name: string
@@ -741,6 +741,8 @@ export interface AppRow {
   /** Agent ids that have this plugin enabled. */
   usedBy: string[]
   tools: AppTool[]
+  /** Consumer rows: which provider runs each slot this app uses. provider '' + label 'Not available' = nothing resolves. */
+  engines?: { slot: SlotId; provider: string; label: string }[]
   alwaysOn?: boolean
   version: string
   /** False = the owner turned it off in Settings > Plugins: no Bot gets it. */
