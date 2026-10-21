@@ -202,3 +202,20 @@ test('run: the owner taking control while the screen is still starting stops the
     assert.equal(f.shots.length, 0)
   } finally { s.cleanup() }
 })
+
+test('box_shell: refused while the owner controls the screen and during the handback grace, then runs again', async () => {
+  const s = setup(fake().sb)
+  const shell = computer.tools.find((t) => t.name === 'box_shell')!
+  try {
+    const control = controlFor(s.ctx)
+    let now = 1_000
+    control.now = () => now
+    control.start(s.agent.id)
+    assert.match(await shell.run({ command: 'ls' }, s.c), /The owner is controlling the screen/)
+    assert.match(await shell.run({ command: 'ls', background: true }, s.c), /The owner is controlling the screen/)
+    control.stop(s.agent.id)
+    assert.match(await shell.run({ command: 'ls' }, s.c), /The owner is controlling the screen/)
+    now += HANDBACK_GRACE_MS + 1
+    assert.match(await shell.run({ command: 'ls' }, s.c), /exit code: 0/)
+  } finally { s.cleanup() }
+})
