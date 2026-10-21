@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import electron from 'electron' // default import: named `app` doesn't exist outside Electron, which would break unit tests
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -19,5 +19,5 @@ export function logsDir(): string {
 }
 
 /** app path is packages/desktop in dev and in the built (unpackaged) app. */
-export const repoRoot = () => resolve(app.getAppPath(), '../..')
+export const repoRoot = () => resolve(electron.app.getAppPath(), '../..')
 export const packageDir = (name: 'server' | 'daemon') => join(repoRoot(), 'packages', name)

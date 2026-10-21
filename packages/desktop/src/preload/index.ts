@@ -25,6 +25,20 @@ const api: DesktopApi = {
     approve: (id, nonce, reason) => ipcRenderer.invoke('desktop:touchidApprove', id, nonce, reason),
     reveal: (id, reason) => ipcRenderer.invoke('desktop:touchidReveal', id, reason),
   },
+  voice: {
+    getSettings: () => ipcRenderer.invoke('voice:getSettings'),
+    setSettings: (patch) => ipcRenderer.invoke('voice:setSettings', patch),
+    micStatus: () => ipcRenderer.invoke('voice:micStatus'),
+    askMic: () => ipcRenderer.invoke('voice:askMic'),
+    openMicSettings: () => ipcRenderer.invoke('voice:openMicSettings'),
+    say: (text) => ipcRenderer.invoke('voice:say', text),
+    stopSaying: () => ipcRenderer.invoke('voice:stopSaying'),
+    listVoices: () => ipcRenderer.invoke('voice:listVoices'),
+    quickEntry: {
+      hide: () => ipcRenderer.invoke('quick:hide'),
+      openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),
+    },
+  },
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
