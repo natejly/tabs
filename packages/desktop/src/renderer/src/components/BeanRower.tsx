@@ -93,24 +93,21 @@ function Oar({ side, b }: { side: 'L' | 'R'; b: Blade }) {
 
 const WAVES = [69, 75, 81, 87, 93, 99, 105]
 
-/** Bean rower avatar. 'scene' is the full 120x100 stage with effects; 'avatar' is just the bean in a circle crop with a status ring. Frozen unless `live`. */
-export function BeanRower({ agent, status, size, mode = 'avatar', fx = true, live, ring = true }: {
+/** Bean rower scene (in-chat presence): the full 120x100 stage with effects, or a bare boat when `fx` is false. Frozen unless `live`. */
+export function BeanRower({ agent, status, size, fx = true, live }: {
   agent: { id?: string; name?: string }
   status: AgentStatus
   size: number
-  mode?: 'scene' | 'avatar'
   /** scene: draw sky, water and overlay effects (false = bare boat + rower, transparent) */
   fx?: boolean
-  /** scene: animate; avatars are always frozen (only the in-chat presence moves) */
+  /** animate; otherwise frozen */
   live?: boolean
-  /** avatar mode: show the status ring */
-  ring?: boolean
 }) {
   const uid = useId()
   const k = `k${uid}`, h = `h${uid}`, bd = `bd${uid}`
   const b = deriveBlade(agent.id ?? agent.name ?? 'bot')
   const delay = useRef(`${(-Math.random() * 4).toFixed(2)}s`).current
-  const mini = mode === 'avatar', still = !live
+  const still = !live
   const bean = (
   <g className="body">
     <g clipPath={`url(#${bd})`}>
@@ -126,17 +123,6 @@ export function BeanRower({ agent, status, size, mode = 'avatar', fx = true, liv
   </g>
   )
   const label = `${agent.name ?? 'Bot'}, ${CALLS[status]}`
-  if (mini) {
-    // avatar: just the bean (body, suit, cap, face), cropped tight
-    return (
-      <div className="av" style={{ '--s': `${size}px` } as CSSProperties} data-status={ring ? status : undefined}>
-        <svg className={`rower st-${status} mini still`} viewBox="36 21 48 48" role="img" aria-label={label}>
-          <defs><clipPath id={bd}><ellipse cx="60" cy="48" rx="17" ry="21" /></clipPath></defs>
-          {bean}
-        </svg>
-      </div>
-    )
-  }
   return (
     <div className={fx ? 'rower-scene' : undefined} style={{ width: size }}>
     <svg className={`rower st-${status}${still ? ' still' : ''}`} viewBox={fx ? '0 0 120 100' : '0 22 120 54'} role="img" aria-label={label}>

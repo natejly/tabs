@@ -75,7 +75,7 @@ export function Usage() {
               <div className="usage-rows">
                 {rows.map((a) => (
                   <div key={a.id} className="usage-row">
-                    <div className="row gap usage-who"><Avatar agent={a} size="sm" ring={false} /><span className="truncate">{a.name}</span></div>
+                    <div className="row gap usage-who"><Avatar agent={a} size="sm" /><span className="truncate">{a.name}</span></div>
                     <Bar spent={perBot[a.id] ?? 0} cap={budget.dailyUsdPerBot} />
                   </div>
                 ))}
