@@ -197,6 +197,8 @@ async function inboxStep(wc: BrowserWindow['webContents'], dir: string): Promise
   await sleep(3000)
   wc.send('desktop:navigate', 'inbox')
   await sleep(1200)
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label*="lose"]')?.click()`) // fresh data root shows the welcome tour
+  await sleep(500)
   const scroller = `(() => { let e = document.querySelector('.page'); while (e && !(e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return e })()`
   for (const theme of ['light', 'dark']) {
     await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
