@@ -126,3 +126,8 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .imsg-fix { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
 .imsg-greyed { opacity: 0.55; }
 .imsg-free { align-items: flex-end; flex: 0 1 15rem; text-align: right; }
+/* the account chip in a card head must not squeeze the title: label only (email in the tooltip), ellipsis when still too long */
+.wg-head .wg-title { white-space: nowrap; flex: 0 0 auto; }
+.wg-head .wg-slot { min-width: 0; flex: 0 1 auto; }
+.wg-head .acc-email { display: none; }
+.wg-head .acc-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -3,6 +3,7 @@ import { CalGrid, Seg } from './calview'
 import { wall, type GEvent } from './calgrid'
 import { ActionButton, Actions, Avatar, Card, Chip, dayLabel, Meta, OpenButton, Row, timeRange, openUrl, type WidgetProps } from '../kit'
 
+import { AccountChip, CardAccount as Acct } from './accounts'
 const MORE = 3
 const status = (s?: string) => ({ accepted: 'Going', declined: 'Declined', tentative: 'Maybe' } as Record<string, string>)[s ?? ''] ?? 'No reply'
 
@@ -11,7 +12,7 @@ const Event: FC<WidgetProps> = ({ data: d, state, act }) => {
   const canRsvp = state === 'active' && d?.myResponse !== undefined && !d?.organizerIsMe
   return (
     <Card>
-      <Row className="wg-head"><Meta>{timeRange(String(d?.start ?? ''), String(d?.end ?? ''), !!d?.allDay)}</Meta><span className="wg-slot" data-slot="account" />{d?.myResponse !== undefined && <Chip>{status(d.myResponse)}</Chip>}</Row>
+      <Row className="wg-head"><Meta>{timeRange(String(d?.start ?? ''), String(d?.end ?? ''), !!d?.allDay)}</Meta><span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>{d?.myResponse !== undefined && <Chip>{status(d.myResponse)}</Chip>}</Row>
       <Row><strong className="wg-title truncate">{String(d?.title ?? '')}</strong></Row>
       {d?.location ? <Row><Meta>{String(d.location)}</Meta></Row> : null}
       {att.length > 0 && (
@@ -58,7 +59,7 @@ const Agenda: FC<WidgetProps> = ({ data: d, act }) => {
     <Card>
       <Row className="wg-head">
         <strong className="wg-title">{week ? rangeLabel(days) : dayLabel(one)}</strong>
-        <span className="wg-slot" data-slot="account" />
+        <span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>
         <Seg label="View" value={week ? 'week' : 'day'} onChange={pick} options={[{ id: 'day', label: 'Day' }, { id: 'week', label: 'Week' }]} />
       </Row>
       {evs.length === 0 && <Row><Meta>Nothing scheduled</Meta></Row>}
@@ -72,6 +73,7 @@ const Tasks: FC<WidgetProps> = ({ data: d, state, act }) => {
   return (
     <Card>
       <Row><strong className="wg-title">{String(d?.title ?? 'Tasks')}</strong></Row>
+      <Acct d={d} />
       {tasks.length === 0 && <Row><Meta>No tasks</Meta></Row>}
       {tasks.map((k) => (
         <label key={String(k.id)} className={`check wg-task${k.done ? ' done' : ''}`}>

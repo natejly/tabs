@@ -11,6 +11,16 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   const wc = win.webContents
   const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'gaccounts') {
+    await gaccountsStep(wc, dir, setTheme) // fast path: Apps > Google (accounts + per-Bot) and a Google card with an account chip, both themes
+    console.log('screenshots done')
+    return
+  }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'composer') {
+    await composerStep(wc, dir, setTheme) // fast path: the email composer (new draft, reply with quote, approval, held send), both themes
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') await sleep(1500) // mock gallery: needs no server, so do not wait for one
   else if (!['mark', 'botid'].includes(process.env.GROKBOT_SCREENSHOT_ONLY ?? '')) await ready // the mark and botid galleries need no server
   await sleep(2500)
@@ -512,6 +522,81 @@ async function steerStep(wc: BrowserWindow['webContents'], dir: string, setTheme
     await shot(`steer-chip-${theme}`)
     await js(`document.querySelector('.composer-wrap button.send[aria-label="Stop"], .composer-wrap button[aria-label="Stop"]')?.click()`)
     await sleep(800)
+  }
+}
+
+/** Apps > Google Workspace with several accounts (seeded fixtures), then a Google card in chat, in light and dark. */
+async function gaccountsStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`) // the welcome tour
+  await sleep(600)
+  const shot = async (name: string) => {
+    wc.invalidate()
+    await sleep(500)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'apps')
+    await sleep(1500)
+    await wc.executeJavaScript(`[...document.querySelectorAll('button.app-card')].find((b) => b.textContent?.includes('Google'))?.click()`)
+    await sleep(1500)
+    await shot(`google-accounts-${theme}`)
+    await wc.executeJavaScript(`document.querySelector('[aria-label="Per Bot"]')?.scrollIntoView({ block: 'start' })`)
+    await sleep(400)
+    await shot(`google-perbot-${theme}`)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1500)
+    await wc.executeJavaScript(`document.querySelector('.wg-card')?.scrollIntoView({ block: 'center' })`)
+    await sleep(400)
+    await shot(`google-card-${theme}`)
+  }
+}
+
+/** The email composer in a seeded chat (fake accounts, no Google): new draft, reply with quoted thread, gmail_send approval, held and sent mail. */
+async function composerStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`) // the welcome tour
+  await sleep(600)
+  const shot = async (name: string) => {
+    wc.invalidate()
+    await sleep(500)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const show = async (sel: string, n = 0) => {
+    await wc.executeJavaScript(`document.querySelectorAll(${JSON.stringify(sel)})[${n}]?.scrollIntoView({ block: 'center' })`)
+    await sleep(500)
+  }
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1800)
+    await show('.wg .cmp', 0)
+    await shot(`composer-new-draft-${theme}`)
+    await show('.wg .cmp', 1)
+    await shot(`composer-reply-collapsed-${theme}`)
+    await wc.executeJavaScript(`[...document.querySelectorAll('.cmp-quote .cmp-toggle')].forEach((b) => b.click())`)
+    await sleep(300)
+    await show('.wg .cmp', 1)
+    await shot(`composer-reply-quoted-${theme}`)
+    await show('.approval .cmp')
+    await shot(`composer-approval-${theme}`)
+    await show('.approval .cr')
+    await shot(`calendar-approval-account-${theme}`) // the calendar event preview names the Google account
+    await show('.wg .cg', 0)
+    await shot(`calendar-card-account-${theme}`)
+    await show('.outbox-mail.held')
+    await shot(`composer-held-${theme}`)
+    await show('.outbox-mail.sent')
+    await shot(`composer-sent-${theme}`)
   }
 }
 

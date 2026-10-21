@@ -1,7 +1,7 @@
 import type { Ctx } from '../../ctx.js'
 import type { Review } from '../../approvals.js'
 import { HttpError } from '../../util.js'
-import { account, g } from './client.js'
+import { accounts, g } from './client.js'
 import { isDateOnly, withZone } from './time.js'
 
 const CAL = 'https://www.googleapis.com/calendar/v3'
@@ -16,6 +16,8 @@ export type GEv = {
   attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean }
   /** Set on events merged from the owner's calendars. */
   calendarId?: string; calendarName?: string; color?: string
+  /** Set on rows of `account: 'all'`: the account (email) the event came from. */
+  account?: string
 }
 export interface Cal { id: string; name: string; color?: string; primary?: boolean; selected: boolean; hidden: boolean; writable: boolean
   /** The owner can only see free/busy here: events cannot be listed. */
@@ -24,22 +26,24 @@ export interface Cal { id: string; name: string; color?: string; primary?: boole
 /** `#rrggbb` only: a colour ends up in a style attribute. */
 export const hex = (v: unknown): string | undefined => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : undefined)
 
-const listed = new WeakMap<Ctx, { at: number; who: string; list: Cal[] }>()
+const listed = new WeakMap<Ctx, Map<string, { at: number; who: number; list: Cal[] }>>()
 const LIST_TTL_MS = 30_000
 const PRIMARY: Cal = { id: 'primary', name: 'Calendar', primary: true, selected: true, hidden: false, writable: true }
 
-/** The owner's calendars with their colours, cached for 30 s and per signed-in account (signing out, in or into another account never serves the old list). Empty when the list cannot be read. */
-export async function calendars(ctx: Ctx): Promise<Cal[]> {
-  const a = account(ctx)
-  const who = a && !a.invalid ? `${a.email}|${a.connectedAt}` : ''
-  const hit = listed.get(ctx)
+/** One account's calendars with their colours, cached for 30 s per Google account id (signing in again, i.e. a new `connectedAt`, never serves the old list). Empty when the list cannot be read. */
+export async function calendars(ctx: Ctx, accountId: string): Promise<Cal[]> {
+  const a = accounts(ctx).get(accountId)
+  const who = a && !a.invalid ? a.connectedAt : 0
+  const byId = listed.get(ctx) ?? new Map<string, { at: number; who: number; list: Cal[] }>()
+  listed.set(ctx, byId)
+  const hit = byId.get(accountId)
   if (hit && hit.who === who && Date.now() - hit.at < LIST_TTL_MS) return hit.list
   try {
-    const r = await g(ctx, `${CAL}/users/me/calendarList`, { query: { maxResults: 50 } })
+    const r = await g(ctx, `${CAL}/users/me/calendarList`, { query: { maxResults: 50 } }, accountId)
     const list = ((r.items ?? []) as { id?: string; summary?: string; summaryOverride?: string; backgroundColor?: string; primary?: boolean; selected?: boolean; hidden?: boolean; accessRole?: string }[])
       .filter((c) => c.id)
       .map((c): Cal => ({ id: String(c.id), name: String(c.summaryOverride ?? c.summary ?? c.id).slice(0, 100), ...(hex(c.backgroundColor) ? { color: hex(c.backgroundColor) } : {}), ...(c.primary ? { primary: true } : {}), selected: !!c.selected || !!c.primary, hidden: !!c.hidden, writable: c.accessRole === 'owner' || c.accessRole === 'writer', ...(c.accessRole === 'freeBusyReader' ? { busyOnly: true } : {}) }))
-    listed.set(ctx, { at: Date.now(), who, list })
+    byId.set(accountId, { at: Date.now(), who, list })
     return list
   } catch { return [] }
 }
@@ -61,14 +65,14 @@ export function pick(cals: Cal[], filter: unknown): Cal[] {
 }
 
 /** Events in [timeMin, timeMax) from each calendar, merged by start and tagged with the calendar's name and colour. One calendar failing does not hide the rest. */
-export async function rangeEvents(ctx: Ctx, timeMin: string, timeMax: string, tz: string, cals: Cal[], max = DAY_CAP, skip?: string): Promise<GEv[]> {
+export async function rangeEvents(ctx: Ctx, accountId: string, timeMin: string, timeMax: string, tz: string, cals: Cal[], max = DAY_CAP, skip?: string): Promise<GEv[]> {
   const use = cals.slice(0, MAX_CALS * 3)
   const results = await Promise.allSettled(use.map(async (c) => {
     if (c.busyOnly) { // free/busy access only: events.list would be refused, so show its busy blocks
-      const fb = await g(ctx, `${CAL}/freeBusy`, { body: { timeMin, timeMax, timeZone: tz, items: [{ id: c.id }] } })
+      const fb = await g(ctx, `${CAL}/freeBusy`, { body: { timeMin, timeMax, timeZone: tz, items: [{ id: c.id }] } }, accountId)
       return ((fb.calendars?.[c.id]?.busy ?? []) as { start: string; end: string }[]).map((b, i): GEv => ({ id: `${c.id}-busy${i}`, summary: 'Busy', start: { dateTime: b.start }, end: { dateTime: b.end }, calendarId: c.id, calendarName: c.name, ...(c.color ? { color: c.color } : {}) }))
     }
-    const r = await g(ctx, `${CAL}/calendars/${enc(c.id)}/events`, { query: { timeMin, timeMax, singleEvents: true, orderBy: 'startTime', maxResults: max, timeZone: tz } })
+    const r = await g(ctx, `${CAL}/calendars/${enc(c.id)}/events`, { query: { timeMin, timeMax, singleEvents: true, orderBy: 'startTime', maxResults: max, timeZone: tz } }, accountId)
     return ((r.items ?? []) as GEv[]).filter((e) => e.status !== 'cancelled' && e.id !== skip).map((e): GEv => ({ ...e, calendarId: c.id, calendarName: c.name, ...(c.color ? { color: c.color } : {}) }))
   }))
   const bad = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
@@ -78,9 +82,9 @@ export async function rangeEvents(ctx: Ctx, timeMin: string, timeMax: string, tz
 }
 
 /** One local day across the owner's visible calendars (plus `extra`, the calendar being written to). */
-export async function dayEvents(ctx: Ctx, date: string, tz: string, cals: Cal[], extra?: string, skip?: string): Promise<GEv[]> {
+export async function dayEvents(ctx: Ctx, accountId: string, date: string, tz: string, cals: Cal[], extra?: string, skip?: string): Promise<GEv[]> {
   const use = [...visible(cals), ...(extra ? cals.filter((c) => c.id === extra && !visible(cals).includes(c)) : [])]
-  return rangeEvents(ctx, withZone(date, tz), withZone(day(date, 1), tz), tz, use.slice(0, MAX_CALS * 3), DAY_CAP, skip)
+  return rangeEvents(ctx, accountId, withZone(date, tz), withZone(day(date, 1), tz), tz, use.slice(0, MAX_CALS * 3), DAY_CAP, skip)
 }
 
 const clip = (s: unknown, n: number) => (typeof s === 'string' ? s.slice(0, n) : '')
@@ -92,11 +96,11 @@ export interface Proposed { id?: string; title: string; start: string; end: stri
  * The approval preview of calendar_create / calendar_update: the proposed event among that day's real events, built from the
  * owner's own calendars, plus `edit`, which accepts only the fields the editor offers.
  */
-export async function eventReview(ctx: Ctx, mode: 'create' | 'update', input: Record<string, unknown>, tz: string): Promise<Review | undefined> {
-  const cals = await calendars(ctx)
+export async function eventReview(ctx: Ctx, accountId: string, mode: 'create' | 'update', input: Record<string, unknown>, tz: string): Promise<Review | undefined> {
+  const cals = await calendars(ctx, accountId)
   const calId = typeof input.calendarId === 'string' && input.calendarId.trim() ? input.calendarId : 'primary'
   let cur: GEv | undefined
-  if (mode === 'update') cur = await g(ctx, `${CAL}/calendars/${enc(calId)}/events/${enc(String(input.id ?? ''))}`) as GEv
+  if (mode === 'update') cur = await g(ctx, `${CAL}/calendars/${enc(calId)}/events/${enc(String(input.id ?? ''))}`, {}, accountId) as GEv
   const startIn = typeof input.start === 'string' && input.start.trim() ? input.start : cur?.start?.dateTime ?? cur?.start?.date
   const endIn = typeof input.end === 'string' && input.end.trim() ? input.end : cur?.end?.dateTime ?? cur?.end?.date
   if (!startIn || !endIn) return undefined
@@ -104,7 +108,7 @@ export async function eventReview(ctx: Ctx, mode: 'create' | 'update', input: Re
   const start = allDay ? startIn.trim() : withZone(startIn, tz)
   const end = isDateOnly(endIn) ? endIn.trim() : withZone(endIn, tz)
   const date = allDay ? start : new Date(Date.parse(start)).toLocaleDateString('en-CA', { timeZone: tz })
-  const events = await dayEvents(ctx, date, tz, cals, calId, cur?.id)
+  const events = await dayEvents(ctx, accountId, date, tz, cals, calId, cur?.id)
   const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : undefined)
   const proposed: Proposed = {
     ...(cur?.id ? { id: cur.id } : {}),

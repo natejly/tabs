@@ -408,7 +408,7 @@ function tracePlugin(ctx: Ctx, ran: string[]): void {
     id: 'mcp:mailer', name: 'Mailer', icon: 'mail', version: '1', description: 'sends', hot: ['send_thing', 'queue_mail'], outbound: ['send_thing', 'queue_mail'], defaultEnabled: false,
     tools: [
       { name: 'send_thing', description: 'send', properties: {}, required: [], summary: () => 'Send thing', run: async () => (ran.push('sent'), 'sent') },
-      { name: 'queue_mail', description: 'mail', properties: {}, required: [], summary: () => 'Queue mail', run: async (_i, c) => (ran.push('queued'), holdSend(c, { to: ['a@b.c'], subject: 's', body: 'b' })) },
+      { name: 'queue_mail', description: 'mail', properties: {}, required: [], summary: () => 'Queue mail', run: async (_i, c) => (ran.push('queued'), holdSend(c, { id: 'main', email: 'me@x.co', color: 'blue', refresh: '', connectedAt: 0 }, { to: ['a@b.c'], subject: 's', body: 'b' })) },
     ],
   })
 }

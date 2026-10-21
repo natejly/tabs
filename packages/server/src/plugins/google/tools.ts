@@ -1,16 +1,21 @@
 import { randomUUID } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
+import type { Review } from '../../approvals.js'
+import { errMsg } from '../../util.js'
+import { S, str, type Target, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { allowedFor, pick, pickAll, pickConnected } from './accounts.js'
+import { calendars, dayEvents, eventReview, pick as pickCal, rangeEvents } from './calendar.js'
+import { type Account, type Call, g, refOf, relogin } from './client.js'
+import { mailReview } from './compose.js'
+import { optRecipients, recipients, rfc822 } from './mail.js'
 import { DOC_MIME, recordCreated, SHEET_MIME } from './created.js'
-import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { byExt, detectKind } from '../../uploads/detect.js'
 import { extract } from '../../uploads/extract.js'
 import { KIND_LABEL, LIMITS, MB, NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
-import { calendars, dayEvents, eventReview, pick, rangeEvents } from './calendar.js'
-import { g } from './client.js'
-import { recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
 import { isDateOnly, withZone } from './time.js'
-import { agendaCard, type EventData, drafts, draftCard, emailCard, eventCard, tasksCard, DRAFT_MAX } from './widgets.js'
+import { verdictText, verifyDraft, verifyEvent } from './verify.js'
+import { agendaCard, type EventData, drafts, draftCard, emailCard, eventCard, tasksCard, DRAFT_MAX, PREVIEW_MAX } from './widgets.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const CAL = 'https://www.googleapis.com/calendar/v3'
@@ -29,10 +34,22 @@ const text = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEX
 const out = (v: unknown): string => JSON.stringify(v)
 const tz = (ctx: Ctx): string => ctx.settings.get().timezone
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [])
-/** Post an owner card. The tool's text result never depends on it. */
-const card = (c: ToolCtx, type: string, w: { data: unknown; fallback: string }): void => {
-  try { c.widget(type, w.data, w.fallback) } catch (e) { console.error(`[google] ${type} card skipped: ${e instanceof Error ? e.message : e}`) }
+/** What every tool body gets: the call context, the account it runs as, and `g` already bound to it. */
+type GC = ToolCtx & { a: Account; g: (url: string, o?: Call) => Promise<any> }
+type GTool = Omit<ToolDef, 'run' | 'summary' | 'detail' | 'review'> & {
+  /** The approval preview; `a` is the account the call would run as. */
+  review?(ctx: Ctx, t: Target, input: Record<string, unknown>, a: Account): Promise<Review | undefined>
+  run(input: Record<string, unknown>, c: GC): Promise<string>
+  /** `a` is the resolved account, given for tools that write (their approval card names it). */
+  summary(input: Record<string, unknown>, a?: Account): string
+  detail?(input: Record<string, unknown>, a?: Account): string
 }
+/** Post an owner card stamped with the account it came from. The tool's text result never depends on it. */
+const card = (c: GC, type: string, w: { data: unknown; fallback: string }): void => {
+  try { c.widget(type, { ...(w.data as object), account: refOf(c.a) }, w.fallback) } catch (e) { console.error(`[google] ${type} card skipped: ${e instanceof Error ? e.message : e}`) }
+}
+const from = (a?: Account): string => (a ? ` (From: ${a.email})` : '')
+const fromLine = (a?: Account): string => (a ? `From: ${a.email}\n` : '')
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length))) as T
 
 /** Binary docs (PDF, DOCX, XLSX, XLS, CSV, text) go through the same extraction as composer uploads; the Bot gets text, never a base64 blob. */
@@ -55,13 +72,13 @@ export async function documentText(name: string, mime: string, bytes: Buffer): P
 }
 
 // ---- Gmail ----
-type Part = { mimeType?: string; filename?: string; body?: { data?: string; attachmentId?: string; size?: number }; parts?: Part[]; headers?: { name: string; value: string }[] }
-const header = (p: Part, n: string) => p.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
+export type Part = { mimeType?: string; filename?: string; body?: { data?: string; size?: number; attachmentId?: string }; parts?: Part[]; headers?: { name: string; value: string }[] }
+export const header = (p: Part, n: string) => p.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
 const decode = (d?: string) => (d ? Buffer.from(d, 'base64url').toString('utf8') : '')
 const strip = (h: string) =>
   h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n').replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim()
-function bodyOf(p: Part): string {
+export function bodyOf(p: Part): string {
   const found: { plain: string[]; html: string[] } = { plain: [], html: [] }
   const walk = (x: Part) => {
     if (x.mimeType === 'text/plain') found.plain.push(decode(x.body?.data))
@@ -71,6 +88,27 @@ function bodyOf(p: Part): string {
   walk(p)
   return found.plain.join('\n').trim() || strip(found.html.join('\n'))
 }
+
+/** Replies: the last message of the thread as read-only plain text (4 KB) and its attachment names. Best effort: any failure gives nothing. */
+export async function threadContext(ctx: Ctx, accountId: string, threadId: string): Promise<{ quoted?: string; attachments?: { name: string; size: number }[] }> {
+  try {
+    const t = await g(ctx, `${GMAIL}/threads/${enc(threadId)}`, { query: { format: 'full' } }, accountId)
+    const p: Part | undefined = t?.messages?.at(-1)?.payload
+    if (!p) return {}
+    const quoted = bodyOf(p).slice(0, PREVIEW_MAX)
+    const attachments: { name: string; size: number }[] = []
+    const walk = (x: Part) => {
+      if (x.filename && x.body?.attachmentId) attachments.push({ name: x.filename.slice(0, 200), size: Number(x.body.size) || 0 })
+      x.parts?.forEach(walk)
+    }
+    walk(p)
+    return { ...(quoted ? { quoted } : {}), ...(attachments.length ? { attachments: attachments.slice(0, 20) } : {}) }
+  } catch { return {} }
+}
+
+const MAIL_PROPS = { to: S('Recipient address(es), comma separated'), cc: S('Cc address(es), comma separated (optional)'), bcc: S('Bcc address(es), comma separated (optional)'), subject: S('Subject') }
+const BODY_DOC = 'Body as light markdown: **bold**, *italic*, [text](https://link), "- " lists. Sent as both plain text and simple HTML.'
+const lines = (i: Record<string, unknown>) => `To: ${i.to}\n${opt(i.cc) ? `Cc: ${i.cc}\n` : ''}${opt(i.bcc) ? `Bcc: ${i.bcc}\n` : ''}Subject: ${i.subject}\n\n${i.body}`
 
 function attachmentsOf(p: Part): { filename: string; mimeType: string; size: number; attachmentId: string }[] {
   const out: ReturnType<typeof attachmentsOf> = []
@@ -82,7 +120,7 @@ function attachmentsOf(p: Part): { filename: string; mimeType: string; size: num
   return out
 }
 
-const gmailTools: ToolDef[] = [
+const gmailTools: GTool[] = [
   {
     name: 'gmail_search',
     description: 'Search Gmail with Gmail query syntax (from:, subject:, newer_than:2d, is:unread...). Returns id, threadId, from, subject, date and snippet. Search first, then read what matters.',
@@ -90,9 +128,9 @@ const gmailTools: ToolDef[] = [
     required: ['query'],
     summary: (i) => `Search Gmail: ${i.query}`,
     async run(i, c) {
-      const list = await g(c.ctx, `${GMAIL}/messages`, { query: { q: str(i.query, 'query'), maxResults: cap(i.max) } })
+      const list = await c.g(`${GMAIL}/messages`, { query: { q: str(i.query, 'query'), maxResults: cap(i.max) } })
       const found = await Promise.all(((list.messages ?? []) as { id: string }[]).slice(0, LIST_CAP).map(async ({ id }) => {
-        const m = await g(c.ctx, `${GMAIL}/messages/${enc(id)}`, { query: { format: 'metadata' } })
+        const m = await c.g(`${GMAIL}/messages/${enc(id)}`, { query: { format: 'metadata' } })
         const p: Part = m.payload ?? {}
         return { row: { id, threadId: m.threadId, from: header(p, 'from'), subject: header(p, 'subject'), date: header(p, 'date'), snippet: m.snippet }, m }
       }))
@@ -107,7 +145,7 @@ const gmailTools: ToolDef[] = [
     required: ['id'],
     summary: (i) => `Read email ${i.id}`,
     async run(i, c) {
-      const m = await g(c.ctx, `${GMAIL}/messages/${enc(str(i.id, 'id'))}`, { query: { format: 'full' } })
+      const m = await c.g(`${GMAIL}/messages/${enc(str(i.id, 'id'))}`, { query: { format: 'full' } })
       const p: Part = m.payload ?? {}
       card(c, 'google.email', emailCard(m, header(p, 'from'), header(p, 'subject'), tz(c.ctx)))
       return out({ id: m.id, threadId: m.threadId, from: header(p, 'from'), to: header(p, 'to'), cc: header(p, 'cc'), subject: header(p, 'subject'), date: header(p, 'date'), labels: m.labelIds, body: text(bodyOf(p)), ...clean({ attachments: attachmentsOf(p) }) })
@@ -123,37 +161,42 @@ const gmailTools: ToolDef[] = [
       const attId = str(i.attachmentId, 'attachmentId')
       if (attId.length > 2000 || /[\s\x00-\x1f]/.test(attId)) throw new Error('attachmentId is not valid; use the one from gmail_read.')
       // The JSON body is base64url (4/3 of the bytes): cap it so a huge attachment is never buffered whole.
-      const a = await g(c.ctx, `${GMAIL}/messages/${enc(str(i.id, 'id'))}/attachments/${enc(attId)}`, { max: Math.ceil((MAX_BINARY * 4) / 3) + 4096 })
+      const a = await c.g(`${GMAIL}/messages/${enc(str(i.id, 'id'))}/attachments/${enc(attId)}`, { max: Math.ceil((MAX_BINARY * 4) / 3) + 4096 })
       return out(await documentText(str(i.filename, 'filename'), opt(i.mimeType) ?? '', Buffer.from(String(a.data ?? ''), 'base64url')))
     },
   },
   {
     name: 'gmail_draft',
     description: 'Save a draft email (nothing is sent). threadId makes it a reply.',
-    properties: { to: S('Recipient address(es), comma separated'), subject: S('Subject'), body: S('Plain-text body'), threadId: S('Thread to reply in') },
+    properties: { ...MAIL_PROPS, body: S(BODY_DOC), threadId: S('Thread to reply in') },
     required: ['to', 'subject', 'body'],
     write: true,
-    summary: (i) => `Draft email to ${i.to}`,
-    detail: (i) => `To: ${i.to}\nSubject: ${i.subject}\n\n${i.body}`,
+    review: (ctx, t, i, a) => mailReview(ctx, t, i, a, 'draft', (id) => threadContext(ctx, a.id, id)),
+    summary: (i, a) => `Draft email to ${i.to}${from(a)}`,
+    detail: (i, a) => `${fromLine(a)}${lines(i)}`,
     async run(i, c) {
       const to = recipients(i.to)
+      const cc = optRecipients(i.cc, 'cc')
+      const bcc = optRecipients(i.bcc, 'bcc')
       const subject = str(i.subject, 'subject')
       const body = str(i.body, 'body').slice(0, DRAFT_MAX)
-      const d = await g(c.ctx, `${GMAIL}/drafts`, { body: { message: clean({ raw: rfc822(to, subject, body), threadId: opt(i.threadId) }) } })
-      const row = drafts(c.ctx).put({ id: String(d.id), agentId: c.t.agent.id, to, subject, body, ...(opt(i.threadId) ? { threadId: opt(i.threadId) } : {}) })
-      card(c, 'google.draft', draftCard(row))
-      return out({ draftId: d.id, saved: true })
+      const d = await c.g(`${GMAIL}/drafts`, { body: { message: clean({ raw: rfc822(to, subject, body, { cc, bcc }), threadId: opt(i.threadId) }) } })
+      const row = drafts(c.ctx).put({ id: String(d.id), agentId: c.t.agent.id, accountId: c.a.id, to, ...(cc.length ? { cc } : {}), ...(bcc.length ? { bcc } : {}), subject, body, ...(opt(i.threadId) ? { threadId: opt(i.threadId) } : {}) })
+      const w = draftCard(row)
+      card(c, 'google.draft', opt(i.threadId) ? { ...w, data: { ...w.data, ...(await threadContext(c.ctx, c.a.id, opt(i.threadId)!)) } } : w)
+      return out({ draftId: d.id, saved: true, verify: verdictText(await verifyDraft(c.ctx, c.a.id, d.id && String(d.id), { to, cc, bcc, subject, body })) })
     },
   },
   {
     name: 'gmail_send',
-    description: 'Send an email. It is held for about 90 seconds (the owner can cancel from the chat) and then sent. Only send when the owner asked you to.',
-    properties: { to: S('Recipient address(es), comma separated'), subject: S('Subject'), body: S('Plain-text body'), threadId: S('Thread to reply in') },
+    description: 'Send an email. It is usually held for a short while (the owner can cancel from the chat) and then sent. Only send when the owner asked you to.',
+    properties: { ...MAIL_PROPS, body: S(BODY_DOC), threadId: S('Thread to reply in') },
     required: ['to', 'subject', 'body'],
-    summary: (i) => `Email ${i.to}: ${i.subject}`,
-    detail: (i) => `To: ${i.to}\nSubject: ${i.subject}\n\n${i.body}`,
+    review: (ctx, t, i, a) => mailReview(ctx, t, i, a, 'send', (id) => threadContext(ctx, a.id, id)),
+    summary: (i, a) => `Email ${i.to}: ${i.subject}${from(a)}`,
+    detail: (i, a) => `${fromLine(a)}${lines(i)}`,
     async run(i, c) {
-      return holdSend(c, { to: recipients(i.to), subject: str(i.subject, 'subject'), body: str(i.body, 'body'), threadId: opt(i.threadId) })
+      return holdSend(c, c.a, { to: recipients(i.to), cc: optRecipients(i.cc, 'cc'), bcc: optRecipients(i.bcc, 'bcc'), subject: str(i.subject, 'subject'), body: str(i.body, 'body'), threadId: opt(i.threadId) })
     },
   },
   {
@@ -173,7 +216,7 @@ const gmailTools: ToolDef[] = [
       const ids = strs(i.ids).slice(0, LIST_CAP)
       if (!ids.length) throw new Error('"ids" must list at least one message id.')
       const remove = [...strs(i.remove), ...(i.archive ? ['INBOX'] : []), ...(i.markRead ? ['UNREAD'] : [])]
-      await g(c.ctx, `${GMAIL}/messages/batchModify`, { body: { ids, addLabelIds: strs(i.add), removeLabelIds: remove } })
+      await c.g(`${GMAIL}/messages/batchModify`, { body: { ids, addLabelIds: strs(i.add), removeLabelIds: remove } })
       return out({ modified: ids.length })
     },
   },
@@ -188,26 +231,27 @@ const cal = (i: Record<string, unknown>) => enc(opt(i.calendarId) ?? 'primary')
 const nextDay = (d: string) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + 1)).toISOString().slice(0, 10)
 const PREVIEW_MS = 6000
 /** The approval preview for a calendar write; never holds the owner up longer than PREVIEW_MS. */
-const preview = (mode: 'create' | 'update'): ToolDef['review'] => async (ctx, _t, input) => {
+const preview = (mode: 'create' | 'update'): GTool['review'] => async (ctx, _t, input, a) => {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    return await Promise.race([eventReview(ctx, mode, input, tz(ctx)), new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), PREVIEW_MS) })])
+    const r = await Promise.race([eventReview(ctx, a.id, mode, input, tz(ctx)), new Promise<undefined>((res) => { timer = setTimeout(() => res(undefined), PREVIEW_MS) })])
+    return r && { ...r, data: { ...(r.data as object), account: refOf(a) } } // the card says which Google account the event is written to
   } finally { clearTimeout(timer) }
 }
 const MEET = { conferenceData: { createRequest: { requestId: '', conferenceSolutionKey: { type: 'hangoutsMeet' } } } }
 /** Best effort: the event with that day's other events, for the grid on its card. */
-async function eventWithDay(c: ToolCtx, e: Ev, calendarId: string): Promise<{ data: EventData; fallback: string }> {
+async function eventWithDay(c: GC, e: Ev, calendarId: string): Promise<{ data: EventData; fallback: string }> {
   const z = tz(c.ctx)
   const start = e.start?.dateTime ?? e.start?.date
   try {
-    const cals = await calendars(c.ctx)
+    const cals = await calendars(c.ctx, c.a.id)
     const date = e.start?.dateTime ? new Date(Date.parse(e.start.dateTime)).toLocaleDateString('en-CA', { timeZone: z }) : String(start).slice(0, 10)
-    const events = await dayEvents(c.ctx, date, z, cals, calendarId)
+    const events = await dayEvents(c.ctx, c.a.id, date, z, cals, calendarId)
     return eventCard(e, calendarId, z, { date, events }, cals.find((x) => x.id === calendarId || (calendarId === 'primary' && x.primary))?.color)
   } catch { return eventCard(e, calendarId, z) }
 }
 
-const calendarTools: ToolDef[] = [
+const calendarTools: GTool[] = [
   {
     name: 'calendar_events',
     description: "List calendar events between two times (ISO; read in the owner's time zone unless they carry an offset). Covers every calendar the owner has switched on in Google (work, family, subscribed...), merged by time; each event says which calendar it is on. Pass `calendars` (names or ids) to look at only some.",
@@ -216,8 +260,8 @@ const calendarTools: ToolDef[] = [
     summary: (i) => `Calendar ${i.from} to ${i.to}`,
     async run(i, c) {
       const z = tz(c.ctx)
-      const cals = pick(await calendars(c.ctx), opt(i.calendarId) ? [i.calendarId] : i.calendars)
-      const items = (await rangeEvents(c.ctx, withZone(str(i.from, 'from'), z), withZone(str(i.to, 'to'), z), z, cals, LIST_CAP)).slice(0, LIST_CAP)
+      const cals = pickCal(await calendars(c.ctx, c.a.id), opt(i.calendarId) ? [i.calendarId] : i.calendars)
+      const items = (await rangeEvents(c.ctx, c.a.id, withZone(str(i.from, 'from'), z), withZone(str(i.to, 'to'), z), z, cals, LIST_CAP)).slice(0, LIST_CAP)
       const from = str(i.from, 'from').slice(0, 10)
       const toMs = Date.parse(withZone(str(i.to, 'to'), z))
       const days = [from]
@@ -236,15 +280,14 @@ const calendarTools: ToolDef[] = [
     },
     required: ['title', 'start', 'end'],
     review: preview('create'),
-    summary: (i) => `Create event "${i.title}"${strs(i.attendees).length ? ` with ${strs(i.attendees).join(', ')}` : ''}`,
+    summary: (i, a) => `Create event "${i.title}"${strs(i.attendees).length ? ` with ${strs(i.attendees).join(', ')}` : ''}${from(a)}`,
+    detail: (i, a) => `${fromLine(a)}${JSON.stringify(i, null, 2)}`,
     async run(i, c) {
       const attendees = strs(i.attendees).map((email) => ({ email }))
-      const e: Ev = await g(c.ctx, `${CAL}/calendars/${cal(i)}/events`, {
-        query: { sendUpdates: attendees.length ? 'all' : 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) },
-        body: clean({ summary: str(i.title, 'title'), start: when(c.ctx, str(i.start, 'start')), end: when(c.ctx, str(i.end, 'end')), attendees, location: opt(i.location), description: opt(i.description), ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}) }),
-      })
+      const body = clean({ summary: str(i.title, 'title'), start: when(c.ctx, str(i.start, 'start')), end: when(c.ctx, str(i.end, 'end')), attendees, location: opt(i.location), description: opt(i.description), ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}) })
+      const e: Ev = await c.g(`${CAL}/calendars/${cal(i)}/events`, { query: { sendUpdates: attendees.length ? 'all' : 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) }, body })
       card(c, 'google.event', await eventWithDay(c, e, opt(i.calendarId) ?? 'primary'))
-      return out(evOut(e))
+      return out({ ...evOut(e), verify: verdictText(await verifyEvent(c.ctx, c.a.id, opt(i.calendarId) ?? 'primary', e.id, body)) })
     },
   },
   {
@@ -252,15 +295,15 @@ const calendarTools: ToolDef[] = [
     description: 'Answer an invitation as the owner: yes, maybe or no. This emails the organizer, so only do it when the owner asked you to.',
     properties: { id: S('Event id'), response: { type: 'string', enum: ['yes', 'maybe', 'no'], description: 'The owner\'s answer' }, calendarId: S('Calendar id (default primary)') },
     required: ['id', 'response'],
-    summary: (i) => `RSVP ${i.response} to event ${i.id}`,
+    summary: (i, a) => `RSVP ${i.response} to event ${i.id}${from(a)}`,
     async run(i, c) {
       const status = ({ yes: 'accepted', maybe: 'tentative', no: 'declined' } as Record<string, string>)[str(i.response, 'response')]
       if (!status) throw new Error('"response" must be yes, maybe or no.')
       const url = `${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`
-      const e: Ev = await g(c.ctx, url)
+      const e: Ev = await c.g(url)
       if (!e.attendees?.some((a) => a.self)) throw new Error('The owner is not an invitee of this event.')
       if (e.organizer?.self) throw new Error('The owner organized this event.')
-      const r: Ev = await g(c.ctx, url, { method: 'PATCH', query: { sendUpdates: 'all' }, body: { attendees: e.attendees.map((a) => (a.self ? { ...a, responseStatus: status } : a)) } })
+      const r: Ev = await c.g(url, { method: 'PATCH', query: { sendUpdates: 'all' }, body: { attendees: e.attendees.map((a) => (a.self ? { ...a, responseStatus: status } : a)) } })
       return out(evOut(r))
     },
   },
@@ -275,7 +318,7 @@ const calendarTools: ToolDef[] = [
     required: ['id'],
     write: true,
     review: preview('update'),
-    summary: (i) => `Update event ${i.id}`,
+    summary: (i, a) => `Update event ${i.id}${from(a)}`,
     async run(i, c) {
       const body = clean({
         summary: opt(i.title),
@@ -285,9 +328,9 @@ const calendarTools: ToolDef[] = [
         location: opt(i.location), description: opt(i.description),
         ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}),
       })
-      const e: Ev = await g(c.ctx, `${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'PATCH', query: { sendUpdates: 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) }, body })
+      const e: Ev = await c.g(`${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'PATCH', query: { sendUpdates: 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) }, body })
       card(c, 'google.event', await eventWithDay(c, e, opt(i.calendarId) ?? 'primary'))
-      return out(evOut(e))
+      return out({ ...evOut(e), verify: verdictText(await verifyEvent(c.ctx, c.a.id, opt(i.calendarId) ?? 'primary', e.id ?? str(i.id, 'id'), body)) })
     },
   },
   {
@@ -296,9 +339,9 @@ const calendarTools: ToolDef[] = [
     properties: { id: S('Event id'), calendarId: S('Calendar id (default primary)') },
     required: ['id'],
     write: true,
-    summary: (i) => `Delete event ${i.id}`,
+    summary: (i, a) => `Delete event ${i.id}${from(a)}`,
     async run(i, c) {
-      await g(c.ctx, `${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'DELETE', query: { sendUpdates: 'none' } })
+      await c.g(`${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'DELETE', query: { sendUpdates: 'none' } })
       return out({ deleted: true })
     },
   },
@@ -310,8 +353,8 @@ const calendarTools: ToolDef[] = [
     summary: (i) => `Free/busy ${i.from} to ${i.to}`,
     async run(i, c) {
       const z = tz(c.ctx)
-      const cals = pick(await calendars(c.ctx), i.calendars)
-      const r = await g(c.ctx, `${CAL}/freeBusy`, { body: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), timeZone: z, items: cals.map((x) => ({ id: x.id })) } })
+      const cals = pickCal(await calendars(c.ctx, c.a.id), i.calendars)
+      const r = await c.g(`${CAL}/freeBusy`, { body: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), timeZone: z, items: cals.map((x) => ({ id: x.id })) } })
       const busy = cals.flatMap((x) => ((r.calendars?.[x.id]?.busy ?? []) as { start: string; end: string }[]).map((b) => ({ ...b, calendar: x.name })))
       const unreadable = cals.filter((x) => r.calendars?.[x.id]?.errors?.length).map((x) => x.name) // never report "free" for a calendar Google would not answer for
       return out({ busy: busy.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)), ...(unreadable.length ? { unreadable } : {}) })
@@ -330,7 +373,7 @@ function dueOf(v: unknown): string | undefined {
   return `${s.slice(0, 10)}T00:00:00.000Z`
 }
 
-const taskTools: ToolDef[] = [
+const taskTools: GTool[] = [
   {
     name: 'tasks_list',
     description: 'List open tasks (Google Tasks).',
@@ -338,7 +381,7 @@ const taskTools: ToolDef[] = [
     required: [],
     summary: () => 'List tasks',
     async run(i, c) {
-      const r = await g(c.ctx, `${TASKS}/lists/${tl(i)}/tasks`, { query: { showCompleted: true, showHidden: true, maxResults: LIST_CAP } })
+      const r = await c.g(`${TASKS}/lists/${tl(i)}/tasks`, { query: { showCompleted: true, showHidden: true, maxResults: LIST_CAP } })
       const all = ((r.items ?? []) as Task[]).slice(0, LIST_CAP)
       card(c, 'google.tasks', tasksCard(all, opt(i.list) ?? '@default'))
       return out(all.filter((t) => t.status !== 'completed').map(taskOut)) // the model sees open tasks only
@@ -352,7 +395,7 @@ const taskTools: ToolDef[] = [
     write: true,
     summary: (i) => `Add task "${i.title}"`,
     async run(i, c) {
-      return out(taskOut(await g(c.ctx, `${TASKS}/lists/${tl(i)}/tasks`, { body: clean({ title: str(i.title, 'title'), notes: opt(i.notes), due: dueOf(i.due) }) })))
+      return out(taskOut(await c.g(`${TASKS}/lists/${tl(i)}/tasks`, { body: clean({ title: str(i.title, 'title'), notes: opt(i.notes), due: dueOf(i.due) }) })))
     },
   },
   {
@@ -363,7 +406,7 @@ const taskTools: ToolDef[] = [
     write: true,
     summary: (i) => `Update task ${i.id}`,
     async run(i, c) {
-      return out(taskOut(await g(c.ctx, `${TASKS}/lists/${tl(i)}/tasks/${enc(str(i.id, 'id'))}`, { method: 'PATCH', body: clean({ title: opt(i.title), notes: opt(i.notes), due: dueOf(i.due), ...(i.status === 'needsAction' ? { status: 'needsAction', completed: null } : i.status === 'completed' ? { status: 'completed' } : {}) }) })))
+      return out(taskOut(await c.g(`${TASKS}/lists/${tl(i)}/tasks/${enc(str(i.id, 'id'))}`, { method: 'PATCH', body: clean({ title: opt(i.title), notes: opt(i.notes), due: dueOf(i.due), ...(i.status === 'needsAction' ? { status: 'needsAction', completed: null } : i.status === 'completed' ? { status: 'completed' } : {}) }) })))
     },
   },
   {
@@ -374,7 +417,7 @@ const taskTools: ToolDef[] = [
     write: true,
     summary: (i) => `Complete task ${i.id}`,
     async run(i, c) {
-      return out(taskOut(await g(c.ctx, `${TASKS}/lists/${tl(i)}/tasks/${enc(str(i.id, 'id'))}`, { method: 'PATCH', body: { status: 'completed' } })))
+      return out(taskOut(await c.g(`${TASKS}/lists/${tl(i)}/tasks/${enc(str(i.id, 'id'))}`, { method: 'PATCH', body: { status: 'completed' } })))
     },
   },
 ]
@@ -397,7 +440,7 @@ function docText(content: Content): string {
   }).join('')
 }
 
-const docTools: ToolDef[] = [
+const docTools: GTool[] = [
   {
     name: 'drive_search',
     description: "Search Drive files. A plain phrase searches file text and names; a Drive query (name contains 'x' and mimeType = '...') is passed through.",
@@ -406,7 +449,7 @@ const docTools: ToolDef[] = [
     summary: (i) => `Search Drive: ${i.query}`,
     async run(i, c) {
       const q = str(i.query, 'query')
-      const r = await g(c.ctx, `${DRIVE}/files`, { query: { q: /\b(contains|=|in parents)\b/.test(q) ? q : `fullText contains '${esc(q)}' and trashed = false`, pageSize: LIST_CAP, fields: 'files(id,name,mimeType,modifiedTime,webViewLink)' } })
+      const r = await c.g(`${DRIVE}/files`, { query: { q: /\b(contains|=|in parents)\b/.test(q) ? q : `fullText contains '${esc(q)}' and trashed = false`, pageSize: LIST_CAP, fields: 'files(id,name,mimeType,modifiedTime,webViewLink)' } })
       return out(((r.files ?? []) as object[]).slice(0, LIST_CAP))
     },
   },
@@ -418,18 +461,18 @@ const docTools: ToolDef[] = [
     summary: (i) => `Read Drive file ${i.id}`,
     async run(i, c) {
       const id = enc(str(i.id, 'id'))
-      const meta = await g(c.ctx, `${DRIVE}/files/${id}`, { query: { fields: 'id,name,mimeType,size' } })
+      const meta = await c.g(`${DRIVE}/files/${id}`, { query: { fields: 'id,name,mimeType,size' } })
       const mt: string = meta.mimeType ?? ''
       const exp = EXPORT[mt]
       if (!exp && readable(meta.name ?? '', mt)) {
         const size = Number(meta.size)
         if (size > MAX_BINARY) throw new Error(`"${meta.name}" is too large to read (${Math.round(size / MB)} MB).`)
-        return out({ id: meta.id, mimeType: mt, ...(await documentText(meta.name ?? 'file', mt, await g(c.ctx, `${DRIVE}/files/${id}`, { query: { alt: 'media' }, as: 'bytes', max: MAX_BINARY }))) })
+        return out({ id: meta.id, mimeType: mt, ...(await documentText(meta.name ?? 'file', mt, await c.g(`${DRIVE}/files/${id}`, { query: { alt: 'media' }, as: 'bytes', max: MAX_BINARY }))) })
       }
       if (!exp && !/^text\/|json$|xml$/.test(mt)) throw new Error(`drive_read cannot read ${mt || 'this'} files as text.`)
       const body: string = exp
-        ? await g(c.ctx, `${DRIVE}/files/${id}/export`, { query: { mimeType: exp }, as: 'text' })
-        : await g(c.ctx, `${DRIVE}/files/${id}`, { query: { alt: 'media' }, as: 'text' })
+        ? await c.g(`${DRIVE}/files/${id}/export`, { query: { mimeType: exp }, as: 'text' })
+        : await c.g(`${DRIVE}/files/${id}`, { query: { alt: 'media' }, as: 'text' })
       return out({ id: meta.id, name: meta.name, mimeType: mt, text: text(body) })
     },
   },
@@ -440,7 +483,7 @@ const docTools: ToolDef[] = [
     required: ['id'],
     summary: (i) => `Read doc ${i.id}`,
     async run(i, c) {
-      const d = await g(c.ctx, `${DOCS}/${enc(str(i.id, 'id'))}`)
+      const d = await c.g(`${DOCS}/${enc(str(i.id, 'id'))}`)
       return out({ id: d.documentId, title: d.title, text: text(docText(d.body?.content ?? [])) })
     },
   },
@@ -452,11 +495,11 @@ const docTools: ToolDef[] = [
     write: true,
     summary: (i) => `Create doc "${i.title}"`,
     async run(i, c) {
-      const d = await g(c.ctx, DOCS, { body: { title: str(i.title, 'title') } })
+      const d = await c.g(DOCS, { body: { title: str(i.title, 'title') } })
       const t = str(i.text, 'text')
-      if (t) await g(c.ctx, `${DOCS}/${enc(d.documentId)}:batchUpdate`, { body: { requests: [{ insertText: { location: { index: 1 }, text: t } }] } })
+      if (t) await c.g(`${DOCS}/${enc(d.documentId)}:batchUpdate`, { body: { requests: [{ insertText: { location: { index: 1 }, text: t } }] } })
       const url = `https://docs.google.com/document/d/${d.documentId}/edit`
-      recordCreated(c.ctx, c.t.agent.id, { id: d.documentId, title: d.title, mime: DOC_MIME, url, action: 'created' })
+      recordCreated(c.ctx, c.t.agent.id, { id: d.documentId, title: d.title, mime: DOC_MIME, url, action: 'created', account: c.a.email })
       return out({ id: d.documentId, title: d.title, url })
     },
   },
@@ -469,10 +512,10 @@ const docTools: ToolDef[] = [
     summary: (i) => `Append to doc ${i.id}`,
     async run(i, c) {
       const id = enc(str(i.id, 'id'))
-      const d = await g(c.ctx, `${DOCS}/${id}`)
+      const d = await c.g(`${DOCS}/${id}`)
       const end = ((d.body?.content ?? []) as { endIndex?: number }[]).at(-1)?.endIndex ?? 2
-      await g(c.ctx, `${DOCS}/${id}:batchUpdate`, { body: { requests: [{ insertText: { location: { index: Math.max(end - 1, 1) }, text: str(i.text, 'text') } }] } })
-      recordCreated(c.ctx, c.t.agent.id, { id: d.documentId ?? str(i.id, 'id'), title: d.title, mime: DOC_MIME, action: 'edited' })
+      await c.g(`${DOCS}/${id}:batchUpdate`, { body: { requests: [{ insertText: { location: { index: Math.max(end - 1, 1) }, text: str(i.text, 'text') } }] } })
+      recordCreated(c.ctx, c.t.agent.id, { id: d.documentId ?? str(i.id, 'id'), title: d.title, mime: DOC_MIME, action: 'edited', account: c.a.email })
       return out({ appended: true })
     },
   },
@@ -483,7 +526,7 @@ const docTools: ToolDef[] = [
     required: ['id', 'range'],
     summary: (i) => `Read sheet ${i.id} ${i.range}`,
     async run(i, c) {
-      const r = await g(c.ctx, `${SHEETS}/${enc(str(i.id, 'id'))}/values/${enc(str(i.range, 'range'))}`)
+      const r = await c.g(`${SHEETS}/${enc(str(i.id, 'id'))}/values/${enc(str(i.range, 'range'))}`)
       return text(out({ range: r.range, values: r.values ?? [] }))
     },
   },
@@ -497,8 +540,8 @@ const docTools: ToolDef[] = [
     detail: (i) => JSON.stringify(i.values, null, 1).slice(0, 4000),
     async run(i, c) {
       if (!Array.isArray(i.values) || !i.values.every(Array.isArray)) throw new Error('"values" must be an array of rows (arrays).')
-      const r = await g(c.ctx, `${SHEETS}/${enc(str(i.id, 'id'))}/values/${enc(str(i.range, 'range'))}`, { method: 'PUT', query: { valueInputOption: 'USER_ENTERED' }, body: { values: i.values } })
-      recordCreated(c.ctx, c.t.agent.id, { id: str(i.id, 'id'), mime: SHEET_MIME, action: 'edited' })
+      const r = await c.g(`${SHEETS}/${enc(str(i.id, 'id'))}/values/${enc(str(i.range, 'range'))}`, { method: 'PUT', query: { valueInputOption: 'USER_ENTERED' }, body: { values: i.values } })
+      recordCreated(c.ctx, c.t.agent.id, { id: str(i.id, 'id'), mime: SHEET_MIME, action: 'edited', account: c.a.email })
       return out({ updatedCells: r.updatedCells })
     },
   },
@@ -510,11 +553,60 @@ const docTools: ToolDef[] = [
     write: true,
     summary: (i) => `Create sheet "${i.title}"`,
     async run(i, c) {
-      const r = await g(c.ctx, SHEETS, { body: { properties: { title: str(i.title, 'title') } } })
-      recordCreated(c.ctx, c.t.agent.id, { id: r.spreadsheetId, title: r.properties?.title ?? str(i.title, 'title'), mime: SHEET_MIME, url: r.spreadsheetUrl, action: 'created' })
+      const r = await c.g(SHEETS, { body: { properties: { title: str(i.title, 'title') } } })
+      recordCreated(c.ctx, c.t.agent.id, { id: r.spreadsheetId, title: r.properties?.title ?? str(i.title, 'title'), mime: SHEET_MIME, url: r.spreadsheetUrl, action: 'created', account: c.a.email })
       return out({ id: r.spreadsheetId, url: r.spreadsheetUrl })
     },
   },
 ]
 
-export const googleTools: ToolDef[] = [...gmailTools, ...calendarTools, ...taskTools, ...docTools]
+const OUTBOUND = new Set(['gmail_send', 'calendar_create', 'calendar_rsvp'])
+const ALL = new Set(['gmail_search', 'calendar_events', 'tasks_list'])
+const bind = (c: ToolCtx, a: Account): GC => ({ ...c, a, g: (url, o = {}) => g(c.ctx, url, o, a.id) })
+
+/** Adds the optional `account` input: validated against the calling Bot's list, defaulted, and (for three read tools) `"all"`. */
+function withAccount(d: GTool): ToolDef {
+  const write = !!d.write || OUTBOUND.has(d.name)
+  const all = ALL.has(d.name)
+  const named = (x?: { ctx: Ctx; agent: { id: string } }, i: Record<string, unknown> = {}) => (write && x ? pick(x.ctx, x.agent.id, i.account, true) : undefined)
+  const { summary, detail, review, ...rest } = d
+  return {
+    ...rest,
+    properties: { ...d.properties, account: S(`Which Google account, by email or label (see your Google accounts list)${all ? '; "all" covers every account you may use and tags each row with its account' : ''}.${write ? ' Required when you have several accounts and no default.' : ''}`) },
+    summary: (i, x) => summary(i, named(x, i)),
+    ...(detail ? { detail: (i: Record<string, unknown>, x?: { ctx: Ctx; agent: { id: string } }) => detail(i, named(x, i)) } : {}),
+    ...(review ? { review: async (ctx: Ctx, t: Target, i: Record<string, unknown>) => {
+      let a: Account
+      try { a = pick(ctx, t.agent.id, i.account, true) } catch { return undefined } // no usable account: the call fails on its own, nothing to preview
+      return review(ctx, t, i, a)
+    } } : {}),
+    async run(i, c) {
+      if (all && typeof i.account === 'string' && i.account.trim().toLowerCase() === 'all') {
+        // One account failing (or signed out) must not hide the others: rows from the rest plus a per-account error list; all failing is an error.
+        const rows: unknown[] = []
+        const ok = pickAll(c.ctx, c.t.agent.id)
+        const errors = allowedFor(c.ctx, c.t.agent.id).filter((a) => a.invalid).map((a) => ({ account: a.email, error: relogin(a) }))
+        let failed = 0
+        for (const a of ok) {
+          try {
+            const part = JSON.parse(await d.run(i, bind(c, a))) as unknown
+            rows.push(...(Array.isArray(part) ? part : []).map((r) => ({ ...(r as object), account: a.email })))
+          } catch (e) { failed++; errors.push({ account: a.email, error: errMsg(e).slice(0, 300) }) }
+        }
+        if (failed === ok.length) throw new Error(`Every account failed: ${errors.map((x) => `${x.account}: ${x.error}`).join('; ')}`)
+        return out(errors.length ? { rows, errors } : rows)
+      }
+      const edited = !!review && Array.isArray(c.trusted?.edited) && c.trusted.edited.includes('account') // set only by the loop when the owner changed From while approving
+      if (edited) {
+        const chosen = pickConnected(c.ctx, i.account)
+        let had: string | undefined
+        try { had = pick(c.ctx, c.t.agent.id, undefined, false).email } catch { /* the Bot had no usable account */ }
+        c.ctx.audit.log('google_from_override', c.t.agent.id, { tool: d.name, from: chosen.email, botAccount: had })
+        return d.run(i, bind(c, chosen))
+      }
+      return d.run(i, bind(c, pick(c.ctx, c.t.agent.id, i.account, write, c.trusted)))
+    },
+  }
+}
+
+export const googleTools: ToolDef[] = [...gmailTools, ...calendarTools, ...taskTools, ...docTools].map(withAccount)

@@ -9,8 +9,10 @@ export interface WidgetProps {
   note?: string
   createdAt: number
   /** Posts to the action route; shows busy and errors in the frame. Never throws. */
-  act(action: string, input?: Record<string, unknown>): Promise<boolean>
+  act(action: string, input?: Record<string, unknown>, opts?: ActOpts): Promise<boolean>
 }
+/** `quiet`: a background call (autosave). It does not show busy (which would disable the card while typing); a failure goes to `onError`. */
+export interface ActOpts { quiet?: boolean; onError?(msg: string): void }
 
 /** What a plugin's editable approval preview (see `reviews` in widgets/registry.ts) receives. */
 export interface ReviewProps {
@@ -32,12 +34,15 @@ export function confirmStep(s: Armed, now: number): { state: Armed; fire: boolea
 /** One in-flight action at a time: a second activation while busy is ignored. */
 export function createActor(post: (action: string, input?: Record<string, unknown>) => Promise<unknown>, on: { busy(b: boolean): void; error(msg: string | null): void }) {
   let busy = false
-  return async (action: string, input?: Record<string, unknown>): Promise<boolean> => {
+  return async (action: string, input?: Record<string, unknown>, opts?: ActOpts): Promise<boolean> => {
     if (busy) return false
     busy = true
-    on.busy(true)
-    on.error(null)
-    try { await post(action, input); return true } catch (e) { on.error(e instanceof Error ? e.message : String(e)); return false } finally { busy = false; on.busy(false) }
+    if (!opts?.quiet) { on.busy(true); on.error(null) }
+    try { await post(action, input); return true } catch (e) {
+      const m = e instanceof Error ? e.message : String(e)
+      if (opts?.quiet) opts.onError?.(m); else on.error(m)
+      return false
+    } finally { busy = false; if (!opts?.quiet) on.busy(false) }
   }
 }
 
@@ -96,6 +101,6 @@ export function ActionButton({ label, onClick, confirm, disabled, primary, title
   )
 }
 export function OpenButton({ url }: { url?: string }) {
-  return isWidgetUrl(url) ? <ActionButton label="Open" onClick={() => openUrl(url)} /> : null
+  return isWidgetUrl(url) ? <ActionButton label="Open" title={url} onClick={() => openUrl(url)} /> : null
 }
 export const Done = ({ note }: { note?: string }) => <span className="wg-note"><Icon name="check" size={13} /> {note ?? 'Done'}</span>
