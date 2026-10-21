@@ -96,11 +96,11 @@ export async function peek(url: string, token?: string): Promise<McpTool[]> {
 }
 
 // ---- live sessions, state, rate limit (per Ctx) ----
-interface Live { sessions: Map<string, Promise<Client>>; errors: Map<string, string>; calls: Map<string, number[]> }
+interface Live { sessions: Map<string, Promise<Client>>; calls: Map<string, number[]> }
 const live = new WeakMap<Ctx, Live>()
 const L = (ctx: Ctx): Live => {
   let l = live.get(ctx)
-  if (!l) live.set(ctx, (l = { sessions: new Map(), errors: new Map(), calls: new Map() }))
+  if (!l) live.set(ctx, (l = { sessions: new Map(), calls: new Map() }))
   return l
 }
 
@@ -128,11 +128,10 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
         throw new Error(`${cur.name} changed its tools since you approved them. The owner must review the changes in Apps.`)
       }
       servers(ctx).put({ ...cur, pending: undefined, lastConnectedAt: Date.now() })
-      l.errors.delete(id)
       return client
     })()
     l.sessions.set(id, s)
-    s.catch((e) => { l.sessions.delete(id); l.errors.set(id, errMsg(e)) })
+    s.catch(() => { l.sessions.delete(id) }) // a failed connect is retried by the next call; the error surfaces there, not in the plugin state
   }
   return s
 }
@@ -141,7 +140,6 @@ export async function closeSession(ctx: Ctx, id: string): Promise<void> {
   const l = L(ctx)
   const s = l.sessions.get(id)
   l.sessions.delete(id)
-  l.errors.delete(id)
   l.calls.delete(id)
   try { await (await s)?.close() } catch { /* never connected */ }
 }
@@ -222,8 +220,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
       const cur = servers(ctx).get(id)
       if (!cur) return { state: 'error', error: 'Removed' }
       if (cur.pending) return { state: 'needs_review' }
-      const e = L(ctx).errors.get(id)
-      return e ? { state: 'error', error: e } : { state: 'ready' }
+      return { state: 'ready' }
     },
     async connect(_c, input) {
       if (input.step !== 'accept') throw new Error('step must be "accept"')
@@ -248,7 +245,6 @@ export async function acceptChanges(ctx: Ctx, id: string): Promise<{ step: strin
   const next: McpServer = { ...rec, tools: fresh, hash, pending: undefined }
   servers(ctx).put(next)
   ctx.plugins.register(manifestFor(ctx, next))
-  L(ctx).errors.delete(id)
   await closeSession(ctx, id)
   ctx.audit.log('mcp_changes_accepted', undefined, { id, hash })
   return { step: 'done' }

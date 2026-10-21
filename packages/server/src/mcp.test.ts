@@ -15,7 +15,7 @@ import type { ToolCtx } from './tools/types.js'
 
 interface FakeTool { name: string; description: string; run?: (a: Record<string, unknown>) => string | Promise<string>; fail?: boolean }
 /** An in-process MCP server over streamable HTTP (stateless). Tools can change between requests. */
-async function fakeMcp(initial: FakeTool[], auth?: string) {
+async function fakeMcp(initial: FakeTool[], auth?: string, port = 0) {
   const state = { tools: initial, hits: [] as { auth?: string; method?: string }[], calls: 0 }
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = []
@@ -37,7 +37,7 @@ async function fakeMcp(initial: FakeTool[], auth?: string) {
     await mcp.connect(transport)
     await transport.handleRequest(req, res, body)
   })
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  await new Promise<void>((r) => server.listen(port, '127.0.0.1', r))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`
   return { url, state, close: () => new Promise<void>((r) => (server.closeAllConnections(), server.close(() => r()))) }
 }
@@ -258,18 +258,24 @@ test('boot rebuilds one runtime plugin per stored server, enabled Bots keep it',
   assert.equal((await s.rows()).find((r) => r.id === `mcp:${id}`)!.state, 'ready')
 })
 
-test('an unreachable stored server shows an error and offers no tools', async () => {
+test('a server down at boot still offers its tools, and works once it is back', async () => {
   const f = await fakeMcp([T('a')])
   const s = mk()
   cleanups.push(() => s.ctx.plugins.stop())
   const id = await add(s, f.url, 'Acme')
   s.ctx.agents.update(s.main.id, { plugins: ['core', `mcp:${id}`] })
+  const port = new URL(f.url).port
   await f.close()
   limits.connectMs = 500
   await recover(s.ctx)
-  await waitFor(() => /./.test((s.ctx.plugins.status(s.ctx.plugins.get(`mcp:${id}`)!) as { error?: string }).error ?? ''), 4000)
-  assert.equal((await s.rows()).find((r) => r.id === `mcp:${id}`)!.state, 'error')
-  assert.ok(!buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!).defs.some((d) => d.name.startsWith('mcp_')))
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal((await s.rows()).find((r) => r.id === `mcp:${id}`)!.state, 'enabled')
+  assert.ok(buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!).defs.some((d) => d.name.startsWith('mcp_')))
+  await assert.rejects(s.run(`mcp:${id}`, `mcp_${id}_a`))
+  // the server returns on the same address: the next call reconnects
+  const srv = await fakeMcp([T('a')], undefined, Number(port))
+  cleanups.push(srv.close)
+  assert.match(String(await s.run(`mcp:${id}`, `mcp_${id}_a`)), /ran a/)
 })
 
 test('disconnect forgets the server: record, plugin, Bot enablement and anything sourced from it', async () => {
