@@ -38,6 +38,8 @@ interface AppState {
   unread: Set<string>
   /** Last settled-turn outcome per Bot (drives the avatar's finished / failed reaction). */
   botEvents: Record<string, BotEvent>
+  /** Transient live line per working Bot (server `activity` events); absent = none yet. */
+  activity: Record<string, string>
   markRead(id: string): void
   switcherOpen: boolean
   setSwitcherOpen(open: boolean): void
@@ -92,6 +94,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
+  const [activity, setActivity] = useState<Record<string, string>>({})
   const [advancedMode, setAdvancedModeState] = useState(false)
   const [page, setPageState] = useState<SettingsPage>(() => {
     try { return SETTINGS_PAGES.find((p) => p === localStorage.getItem('settings-page')) ?? 'general' } catch { return 'general' }
@@ -217,6 +220,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
       } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
+      else if (m.channel === 'activity') setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } })
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
@@ -232,7 +236,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSettings(next)
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
-    advancedMode, setAdvancedMode, page, setPage,
+    activity, advancedMode, setAdvancedMode, page, setPage,
     halted: settings.halted === true,
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
@@ -252,7 +256,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, activity, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 
