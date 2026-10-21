@@ -70,7 +70,7 @@ export class Bridge {
     const label = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
     const m: Machine = {
       machineId, label, localRoot: h.localRoot, supervised: !!h.supervised,
-      lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: 'darwin',
+      lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: h.platform ?? 'darwin', // an old daemon without it is a Mac
     }
     this.machines.put(m)
     const out = { ...m, online: true }

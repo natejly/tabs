@@ -585,6 +585,8 @@ export interface UcHelloRequest {
   supervised: boolean
   localToolPermission: PermissionLevel
   capabilities: UcCapabilities
+  /** The daemon's `process.platform`; an old daemon without it is a Mac. */
+  platform?: Platform
 }
 export interface UcPollRequest { ackIds: string[]; limit: number }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }

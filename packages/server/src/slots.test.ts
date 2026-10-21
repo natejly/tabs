@@ -155,3 +155,68 @@ test('a SlotError from a route is 503 provider_unavailable', async () => {
   assert.match(b.message, /Settings › Plugins/)
   cleanup()
 })
+
+// ---- platforms ----
+const hello = (ctx: ReturnType<typeof mk>['ctx'], id: string, platform?: 'darwin' | 'win32' | 'linux') =>
+  ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'ask', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, ...(platform ? { platform } : {}) })
+const approvalPlugins = () => [plug('touch', { provides: [prov('secure-approval', 'touchid', { platforms: ['darwin'] })] }), plug('pw', { provides: [prov('secure-approval', 'password')] })]
+const client = (c?: string) => ({ ...H, ...(c ? { 'x-boathouse-client': c } : {}) })
+const slotRow = async (app: ReturnType<typeof createApp>, slot: SlotId, c?: string) =>
+  ((await (await app.request('/api/capabilities', { headers: client(c) })).json()) as CapabilitySlot[]).find((r) => r.id === slot)!
+
+test('an agent-slot provider is available only while a daemon of its platform is online; its consumer goes needs_connection, never throws', () => {
+  const { ctx, cleanup } = mk([plug('cons', { consumes: ['local-exec'] }), plug('zsh', { provides: [prov('local-exec', 'zsh', { platforms: ['darwin'] })] })])
+  const cons = ctx.plugins.get('cons')!
+  assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "Owner's computer: Not available on this platform" })
+  assert.deepEqual(ids(ctx, ['cons']), ['core'])
+  hello(ctx, 'm1', 'linux')
+  assert.equal(ctx.plugins.status(cons).state, 'needs_connection')
+  hello(ctx, 'm2', 'darwin')
+  assert.equal(ctx.plugins.status(cons).state, 'ready')
+  assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'zsh'])
+  ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 })
+  assert.equal(ctx.plugins.status(cons).state, 'needs_connection')
+  assert.deepEqual(ids(ctx, ['cons']), ['core'])
+  cleanup()
+})
+
+test('a daemon hello without platform reads as darwin', () => {
+  const { ctx, cleanup } = mk([])
+  assert.equal(hello(ctx, 'old').platform, 'darwin')
+  assert.equal(hello(ctx, 'win', 'win32').platform, 'win32')
+  assert.deepEqual(ctx.bridge.listMachines().map((m) => m.platform).sort(), ['darwin', 'win32'])
+  cleanup()
+})
+
+test('a client-slot provider resolves per request: darwin -> touchid, web -> password, no header -> nothing', async () => {
+  const { app, cleanup } = routes(approvalPlugins())
+  const mac = await slotRow(app, 'secure-approval', 'darwin')
+  assert.equal(mac.resolved, 'touchid')
+  assert.deepEqual(mac.providers.map((p) => [p.id, p.available]), [['touchid', true], ['password', true]])
+  const web = await slotRow(app, 'secure-approval', 'web')
+  assert.equal(web.resolved, 'password')
+  assert.deepEqual(web.providers.map((p) => [p.id, p.available]), [['touchid', false], ['password', true]])
+  const none = await slotRow(app, 'secure-approval')
+  assert.equal(none.resolved, undefined)
+  assert.equal(none.reason, 'Not available on this platform')
+  assert.equal((await slotRow(app, 'secure-approval', 'bogus')).resolved, undefined) // unknown header values are ignored
+  cleanup()
+})
+
+test('auto reports "Choose one" on a tie between providers naming the same platform', async () => {
+  const { app, ctx, cleanup } = routes([plug('t1', { provides: [prov('secure-approval', 'one', { platforms: ['darwin'] })] }), plug('t2', { provides: [prov('secure-approval', 'two', { platforms: ['darwin'] })] })])
+  assert.deepEqual(await slotRow(app, 'secure-approval', 'darwin').then((r) => [r.resolved, r.reason]), [undefined, 'Choose one in Settings › Plugins'])
+  assert.deepEqual(ctx.slots.resolve('secure-approval', { client: 'darwin' }), { reason: 'Choose one in Settings › Plugins' })
+  cleanup()
+})
+
+test('PUT refuses a provider that is ready but unavailable for the requesting client', async () => {
+  const { app, ctx, cleanup } = routes(approvalPlugins())
+  const put = (c: string) => app.request('/api/capabilities/secure-approval', { method: 'PUT', headers: client(c), body: JSON.stringify({ provider: 'touchid' }) })
+  const web = await put('web')
+  assert.equal(web.status, 400)
+  assert.match(((await web.json()) as { error: string }).error, /Not available on this platform/)
+  assert.equal((await put('darwin')).status, 200)
+  assert.equal(ctx.settings.get().capabilities['secure-approval'], 'touchid')
+  cleanup()
+})
