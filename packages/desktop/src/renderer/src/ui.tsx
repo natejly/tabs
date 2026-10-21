@@ -9,14 +9,23 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 
 const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 
-/** Pebble agent icon. Renders nothing when avatars are turned off in Settings. */
+/** The Boathouse mark (outline pebble); currentColor. */
+export const BoathouseMark = ({ size = 30 }: { size?: number }) => (
+  <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
+    <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
+    <path d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
+  </svg>
+)
+
+/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. Renders nothing when avatars are turned off in Settings. */
 export function Avatar({ agent, size = 'sm' }: {
-  agent: { id?: string; name?: string; status?: AgentStatus }
+  agent: { id?: string; name?: string; status?: AgentStatus; isMain?: boolean }
   size?: keyof typeof AVATAR_PX | number
 }) {
   const { showAvatars } = useApp()
   if (!showAvatars) return null
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
+  if (agent.isMain) return <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} /></span>
   return <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
 }
 
