@@ -30,6 +30,8 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     const r = ref(q(c))
     return c.json({ folders: store.folders(r), files: store.meta(r.id).filter((f) => !!f.ownerKind === r.shared).map(fileMeta) })
   })
+  /** The folder itself, for Reveal in Finder. */
+  app.get('/api/files/root', (c) => c.json({ dir: store.ensure(ref(q(c))) }))
   app.post('/api/files/move', async (c) => {
     const b = owner.extend({ id: z.string(), to: z.string() }).parse(await c.req.json())
     const r = ref(b)

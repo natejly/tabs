@@ -419,6 +419,12 @@ export interface BotFile {
   /** Set when the Bot handed this file over with `deliver` (ms epoch of the last delivery). */
   delivered?: number
 }
+/** GET /api/files/tree: every file and every folder (empty ones too) of a Bot or section. */
+export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number }> }
+/** A deleted file waiting in the Trash (30 days). */
+export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
+/** One search hit; `n` is the [n] citation. */
+export interface FileHit { n: number; id: string; path: string; line: number; text: string; shared: boolean }
 export interface BotFileVersion {
   id: string // `${fileId}:${version}`
   agentId: string // = fileId (the Coll agent_id column is reused so list/delByAgent work per file)
@@ -822,6 +828,8 @@ export interface DesktopApi {
   saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
+  /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
+  revealPath(file: string): Promise<boolean>
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
   /** Native folder picker; the absolute path, or null when cancelled. */

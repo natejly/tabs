@@ -76,6 +76,7 @@ export function Library() {
             {KIND_LABEL[i.kind]}{i.size ? ` · ${fmtSize(i.size)}` : ''} · {i.author === 'bot' ? 'Made by the Bot' : 'Yours'} · {formatRelative(i.updatedAt, now)}
             {i.delivered && <span className="badge ok">Delivered</span>}{i.autoSaved && <span className="badge">Auto-saved</span>}{i.external && <span className="badge info">Google</span>}
           </span>
+          {i.match && <span className="hint lib-match">{i.match}</span>}
         </button>
         {deletable(i) && <button className="btn sm danger" onClick={() => void remove(i)}>{confirming === key(i) ? 'Confirm' : 'Delete'}</button>}
       </li>
