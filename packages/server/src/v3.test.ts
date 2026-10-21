@@ -48,7 +48,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(main.plugins, LEGACY_PLUGINS) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'code', 'google', 'voice'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'code', 'google', 'mcp', 'voice'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
@@ -82,7 +82,8 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     await run(ctx, main.id, 'm1', 'hello')
     const persona = (claude.calls[0].system[1] as { text: string }).text
     assert.match(persona, /Not connected: .*Web.*Routines.*Subagents.*Docs/)
-    assert.doesNotMatch(persona, /Google Workspace|Voice|Code mode/) // nothing to suggest yet (no tools)
+    assert.match(persona, /Google Workspace \(google\)/) // has tools now, so the Bot may suggest it
+    assert.doesNotMatch(persona, /Voice|Code mode/) // nothing to suggest yet (no tools)
   })
 })
 

@@ -1,6 +1,7 @@
-import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getShowAvatars, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission, setShowAvatars } from './local-settings'
+import { startLoopback } from './loopback'
 import { normalizeServerUrl } from './remote'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { openExternalSafe } from './window'
@@ -46,6 +47,23 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:testRemoteServer', (s) => testServer(String(s?.url), String(s?.token ?? '').trim()))
   handle('desktop:stopAll', () => stopAll())
   handle('desktop:resume', () => resume())
+  handle('desktop:pickFolder', async () => {
+    const win = getWindow()
+    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })
+    return r.canceled ? null : (r.filePaths[0] ?? null)
+  })
+  let pending: Awaited<ReturnType<typeof startLoopback>> | null = null
+  handle('desktop:oauthListen', async () => {
+    pending = await startLoopback()
+    return { redirectUri: pending.redirectUri }
+  })
+  handle('desktop:oauthResult', async (url) => {
+    const l = pending
+    if (!l) throw new Error('Start sign-in first')
+    pending = null
+    if (typeof url !== 'string' || !url.startsWith('https://') || !openExternalSafe(url)) throw new Error('Unsupported URL')
+    return l.result
+  })
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })

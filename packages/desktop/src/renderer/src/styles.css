@@ -774,3 +774,27 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rower-grid { display: grid; grid-template-columns: repeat(4, 260px); gap: var(--s-4); padding: var(--s-4); }
 .rower-row { display: flex; gap: var(--s-4); align-items: center; }
 .lib-view { padding: 0; }
+
+/* ---------- apps ---------- */
+.apps-groups { gap: var(--s-8); margin-top: var(--s-6); }
+.app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-3); }
+.app-card { text-align: left; color: var(--text); font: inherit; border: 0; }
+.app-card-text { min-width: 0; }
+.app-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.app-add { display: flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 92px; border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); background: none; color: var(--text-3); }
+.app-add:hover { background: var(--surface); color: var(--text); }
+.app-tile { flex: none; display: inline-grid; place-content: center; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-2); font-weight: 600; }
+.app-stack { display: inline-flex; align-items: center; }
+.app-stack > * + * { margin-left: -8px; }
+.app-detail { display: flex; flex-direction: column; gap: var(--s-5); }
+.app-detail .page-head { align-items: center; }
+.back { align-self: flex-start; margin-left: calc(var(--s-2) * -1); }
+.app-tool { gap: var(--s-4); }
+.app-review { border-left: 3px solid var(--warn); }
+.diff { font: 12px/1.5 var(--mono); }
+.diff.add { color: var(--ok); } .diff.del { color: var(--bad); } .diff.chg { color: var(--warn); }
+.suggestion { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-4); border-radius: var(--radius-lg); background: var(--surface); border-left: 3px solid var(--accent); }
+.suggestion.held { opacity: .7; }
+.suggestion-text { max-height: 320px; overflow: auto; padding: var(--s-2) var(--s-3); background: var(--bg); border-radius: var(--radius-md); }
+.outbox.held { border-left: 3px solid var(--warn); }
+.outbox.failed, .outbox.stale { border-left: 3px solid var(--bad); }

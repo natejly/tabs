@@ -1,5 +1,5 @@
 import { CORE_PLUGIN } from '@grokbot/protocol'
-import type { Agent, PluginInfo, PluginState } from '@grokbot/protocol'
+import type { Agent, AppKind, PluginInfo, PluginState, ToolPolicy } from '@grokbot/protocol'
 import { serverToolName, type PluginManifest, type PluginStatus } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, SCHEMA } from '../db.js'
@@ -30,12 +30,16 @@ export function checkDeclarations(ms: PluginManifest[]): { colls: string[]; sche
 
 type Factory = (id: string) => PluginManifest | undefined
 
+export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connection.provider === 'mcp' ? 'mcp' : 'account') : 'builtin')
+
 export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> => ({
   id: m.id, name: m.name, icon: m.icon, version: m.version, description: m.description,
   tools: [...m.tools.map((t) => t.name), ...(m.serverTools ?? []).map(serverToolName)],
   hot: m.hot, outbound: m.outbound,
   ...(m.skills ? { skills: m.skills } : {}),
   ...(m.connection ? { connection: m.connection } : {}),
+  kind: kindOf(m),
+  ...(m.hidden || m.suggestable === false ? { hidden: true } : {}),
   defaultEnabled: m.defaultEnabled,
   ...(m.requires ? { requires: m.requires } : {}),
   ...(m.id === CORE_PLUGIN ? { alwaysOn: true } : {}),
@@ -49,6 +53,7 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
 export class Plugins {
   private map = new Map<string, PluginManifest>()
   private factories = new Map<string, Factory>()
+  private stops: (() => void)[] = []
   constructor(private ctx: Ctx) {
     for (const m of BUILTIN) this.map.set(m.id, m)
   }
@@ -106,13 +111,35 @@ export class Plugins {
   info(m: PluginManifest, agent?: Agent): PluginInfo {
     const st = this.status(m)
     const on = m.id === CORE_PLUGIN || (agent ? this.idsFor(agent).includes(m.id) : false)
-    const state: PluginState = st.state === 'error' ? 'error' : st.state === 'needs_connection' ? 'needs_connection' : on ? 'enabled' : 'available'
+    const state: PluginState = st.state === 'ready' ? (on ? 'enabled' : 'available') : st.state
     return { ...toDto(m), state, ...(st.state === 'error' ? { error: st.error } : {}) }
   }
 
   /** P3: `GET /api/plugins`. */
   catalog(agent?: Agent): PluginInfo[] {
     return this.list().map((m) => this.info(m, agent))
+  }
+
+  /** Effective policy of one tool: the owner's global override, else the plugin's default (connected-app writes and every MCP tool ask first). */
+  policy(pluginId: string | undefined, tool: string): ToolPolicy {
+    return this.ctx.settings.get().toolPolicy[tool] ?? this.defaultPolicy(pluginId, tool)
+  }
+  defaultPolicy(pluginId: string | undefined, tool: string): ToolPolicy {
+    const c = pluginId ? this.get(pluginId) : undefined
+    return c?.connection && (c.connection.provider === 'mcp' || c.outbound.includes(tool)) ? 'ask' : 'allow'
+  }
+
+  /** Run every plugin's `start` (after migrate); `stop()` ends them. */
+  start(): void {
+    for (const p of this.list()) {
+      try {
+        const stop = p.start?.(this.ctx)
+        if (stop) this.stops.push(stop)
+      } catch (e) { console.error(`[plugin ${p.id}] start failed: ${errMsg(e)}`) }
+    }
+  }
+  stop(): void {
+    for (const s of this.stops.splice(0)) try { s() } catch (e) { console.error(`[plugin] stop failed: ${errMsg(e)}`) }
   }
 
   /** P3: names for the prompt's one-line "not connected" index: plugins with tools that this Bot has not enabled. */
