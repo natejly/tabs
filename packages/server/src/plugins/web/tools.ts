@@ -116,6 +116,7 @@ export const webFetchTool: ToolDef = {
   description: 'Fetch a web page by URL and return its text. Only public http(s) pages.',
   properties: { url: S('Full http(s) URL') },
   required: ['url'],
+  outboundWhenTainted: true,
   summary: (i) => `Fetch ${String(i.url ?? '')}`,
   run: async (i) => fetchPage(str(i.url, 'url')),
 }
@@ -124,6 +125,7 @@ export const webSearchTool: ToolDef = {
   description: 'Search the web and return titles, links and snippets.',
   properties: { query: S('Search query') },
   required: ['query'],
+  outboundWhenTainted: true,
   summary: (i) => `Search ${String(i.query ?? '')}`,
   run: async (i) => braveSearch(str(i.query, 'query'), process.env.BRAVE_API_KEY ?? ''),
 }

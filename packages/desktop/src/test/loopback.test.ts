@@ -24,3 +24,11 @@ test('times out and closes', async () => {
   await assert.rejects(l.result, /timed out/)
   await assert.rejects(fetch(l.redirectUri))
 })
+
+test('close() shuts a listener that is no longer wanted', async () => {
+  const l = await startLoopback()
+  const p = l.result.then(() => '', (e: Error) => e.message)
+  l.close()
+  assert.match(await p, /restarted/)
+  await assert.rejects(fetch(l.redirectUri))
+})

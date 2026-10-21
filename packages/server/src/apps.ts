@@ -47,6 +47,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     const m = plugin(c.req.param('id'))
     const tool = c.req.param('tool')
     if (![...m.tools.map((t) => t.name), ...(m.serverTools ?? []).map(serverToolName)].includes(tool)) throw new HttpError(404, 'No such tool')
+    if (policy === 'ask' && (m.serverTools ?? []).some((p) => serverToolName(p) === tool)) throw new HttpError(400, 'Server-side tools run on the provider and cannot ask first: choose Allow or Block')
     const next = { ...ctx.settings.get().toolPolicy }
     delete next[tool]
     if (ctx.plugins.defaultPolicy(m.id, tool) !== policy) next[tool] = policy // only differences from the default are stored

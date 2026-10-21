@@ -54,6 +54,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   let pending: Awaited<ReturnType<typeof startLoopback>> | null = null
   handle('desktop:oauthListen', async () => {
+    pending?.close() // a restarted sign-in must not leave the previous listener open
     pending = await startLoopback()
     return { redirectUri: pending.redirectUri }
   })

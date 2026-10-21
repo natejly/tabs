@@ -46,7 +46,9 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
   if (sweeping) return
   sweeping = true
   try {
-    for (const h of outbox(ctx).list()) {
+    for (const snapshot of outbox(ctx).list()) {
+      const h = outbox(ctx).get(snapshot.id) // re-read: the owner may have cancelled (or disconnected) while an earlier send was in flight
+      if (!h) continue
       if (h.status === 'sending') { setStatus(ctx, h, 'failed', 'Interrupted while sending: check Sent mail before resending'); continue } // died mid-send: unknown outcome, never auto-resent
       if (h.status !== 'held') continue
       if (ctx.settings.get().halted) { setStatus(ctx, h, 'cancelled'); ctx.audit.log('google_send_cancelled', h.agentId, { id: h.id, why: 'halted' }); continue }

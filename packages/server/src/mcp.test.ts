@@ -152,7 +152,8 @@ test('a call goes to the server; the result is wrapped as untrusted and capped a
   assert.ok(big.length < 101_000 && big.includes('truncated'))
   const inj = await s.run(`mcp:${id}`, `mcp_${id}_inject`)
   assert.equal(inj.split('</mcp-tool-output>').length, 2) // cannot close the wrapper early
-  await assert.rejects(s.run(`mcp:${id}`, `mcp_${id}_boom`), /tool exploded/)
+  await assert.rejects(s.run(`mcp:${id}`, `mcp_${id}_boom`), /untrusted data[\s\S]*<mcp-tool-output[\s\S]*tool exploded/) // error text is wrapped too
+  assert.match(String(await s.run(`mcp:${id}`, `mcp_${id}_echo`)), /ran echo/) // a tool error is not a broken connection
   assert.ok(s.ctx.plugins.get(`mcp:${id}`)!.untrusted!.length === 4) // reading any of them taints the turn
 })
 
@@ -296,4 +297,20 @@ test('disconnect forgets the server: record, plugin, Bot enablement and anything
   assert.equal((await s.app.request(`/api/apps/mcp/servers/${id}`, { headers: H })).status, 404)
   // the Bot can still be edited afterwards (no dangling plugin id)
   assert.equal(s.ctx.agents.update(s.main.id, { name: 'Renamed' }).name, 'Renamed')
+})
+
+test('a key in the URL query never reaches the audit log, the detail route or the approval card; disconnect drops its tool policies', async () => {
+  const f = await fakeMcp([T('del')])
+  cleanups.push(f.close)
+  const s = mk()
+  const id = await add(s, `${f.url}?api_key=SECRETKEY`, 'Notes')
+  assert.ok(!JSON.stringify(s.ctx.db.prepare('SELECT * FROM audit').all()).includes('SECRETKEY'))
+  const d = await (await s.app.request(`/api/apps/mcp/servers/${id}`, { headers: H })).text()
+  assert.ok(!d.includes('SECRETKEY'))
+  const tool = s.ctx.plugins.get(`mcp:${id}`)!.tools[0]!
+  assert.ok(!tool.detail!({}).includes('SECRETKEY'))
+  assert.equal((await s.app.request(`/api/apps/mcp:${id}/tools/${tool.name}`, { method: 'PUT', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ policy: 'allow' }) })).status, 200)
+  assert.equal(s.ctx.settings.get().toolPolicy[tool.name], 'allow')
+  assert.equal((await s.post(`/api/apps/mcp:${id}/disconnect`)).status, 200)
+  assert.equal(s.ctx.settings.get().toolPolicy[tool.name], undefined) // a later server with the same slug starts at Ask
 })

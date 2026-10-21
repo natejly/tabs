@@ -339,6 +339,29 @@ test('kill switch: sends still held when the owner stops everything are cancelle
   s.cleanup()
 })
 
+test('sweep re-reads each row: a send cancelled while an earlier one is in flight is never sent', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => (r.url.pathname.endsWith('/messages/send') ? { json: { id: 'sent' } } : undefined)
+  await s.run('gmail_send', { to: 'a@x.com', subject: 'first', body: 'B' })
+  await s.run('gmail_send', { to: 'b@x.com', subject: 'second', body: 'B' })
+  const rows = outbox(s.ctx).list()
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const inner = net.fetch
+  let first = true
+  net.fetch = async (input, init) => { if (String(input).endsWith('/messages/send') && first) { first = false; await gate } return inner(input, init) }
+  const sweeping = sweep(s.ctx, Date.now() + HOLD_MS + 1000)
+  await new Promise((r) => setTimeout(r, 20))
+  const second = rows[1]!
+  assert.equal((await s.post(`/api/apps/google/outbox/${second.id}/cancel`)).status, 200)
+  release()
+  await sweeping
+  assert.equal(sendReq().length, 1)
+  assert.equal(outbox(s.ctx).get(second.id)!.status, 'cancelled')
+  s.cleanup()
+})
+
 test('disconnect cancels held sends', async () => {
   const s = mk()
   await signIn(s)

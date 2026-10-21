@@ -1,6 +1,6 @@
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { checkUrl, diffTools, hashTools, manifestFor, peek, sealToken, servers, session, slug, closeAll, type McpServer } from './servers.js'
+import { checkUrl, diffTools, hashTools, manifestFor, peek, sealToken, servers, shown, session, slug, closeAll, type McpServer } from './servers.js'
 
 const name = (v: unknown): string => {
   const s = typeof v === 'string' ? v.trim() : ''
@@ -31,7 +31,7 @@ const mcp: PluginManifest = {
     app.get('/api/apps/mcp/servers/:id', (c) => {
       const r = servers(ctx).get(c.req.param('id'))
       if (!r) throw new HttpError(404, 'No such MCP server')
-      return c.json({ url: r.url, ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools) } : {}) })
+      return c.json({ url: shown(r.url), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools) } : {}) })
     })
   },
   async connect(ctx, input) {
@@ -51,7 +51,7 @@ const mcp: PluginManifest = {
     const rec: McpServer = { id, name: n, url, ...(tok ? { token: sealToken(ctx, tok) } : {}), hash, tools, lastConnectedAt: Date.now() }
     servers(ctx).put(rec)
     ctx.plugins.register(manifestFor(ctx, rec))
-    ctx.audit.log('mcp_added', undefined, { id, url, tools: tools.map((t) => t.name), hash })
+    ctx.audit.log('mcp_added', undefined, { id, url: shown(url), tools: tools.map((t) => t.name), hash })
     return { step: 'done', id }
   },
   // Rebuild one runtime manifest per stored server (recover() runs this before HTTP serves).
