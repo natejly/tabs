@@ -32,7 +32,7 @@ export function Viewer({ item, onClose, actions }: { item: PanelItem; onClose?: 
   const load = useCallback(() => {
     setErr(null)
     setGone(false)
-    return (isCanvas ? api.canvas(item.id).then(setCanvas) : isFile ? api.file(item.id).then(setFile) : api.document(item.id).then(setDoc)).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
+    return (isCanvas ? api.canvas(item.id).then(setCanvas) : isFile ? api.file(item.id).then(setFile) : (item.id === 'guide' ? api.guide() : api.document(item.id)).then(setDoc)).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
   }, [isCanvas, isFile, item.id])
   useEffect(() => { void load() }, [load, item.version])
   useEffect(() => { setMode('view'); setCanvas(null); setDoc(null); setFile(null); setDraft(null); setConflict(false) }, [item.id])
