@@ -229,7 +229,7 @@ Bots send short headlines only ("Mom emailed"): ntfy topics are not private chan
 
 On a brand-new install (no shared owner memory, only the Boathouse Bot, no conversation yet) Boathouse opens a five-step welcome tour. Every step can be skipped with the close button or Esc, and skipping marks the tour done for good.
 
-1. Welcome: a rowing Pebble and a Get started button.
+1. Welcome: the Boathouse mark gliding on water and a Get started button.
 2. About you: your name, where you are based and what you do (all optional). These are saved as lines in the shared owner memory, so every Bot knows them. Change or delete them any time in Memory.
 3. Another Bot: name, one of eight colors and a one-line job (becomes the Bot's instructions as "Your job: ..."). Leave the name blank to skip.
 4. Connect apps: optional cards for apps you have not connected yet (Google today; iMessage is coming soon). Connect opens the Apps page on that app, and a "Continue welcome tour" pill brings you back.
@@ -249,3 +249,14 @@ You can attach or upload more than images. Boathouse reads the file for the Bot 
 - **Open it**: click a chip in the chat, or a file in Files, to open it beside the chat. The PDF viewer has page controls, zoom (Fit width, 100%, 150%) and Find. The spreadsheet viewer has sheet tabs, a sticky header and row numbers, and stays smooth on 50,000 rows. Images fit the pane; click for 100%. Every viewer has Download. A composer attachment has "Add to Files" to keep it with the Bot.
 - **Math and diagrams in replies**: LaTeX math between dollar signs, `\( \)` or `\[ \]` is typeset; a price like "$5 and $6" stays plain text. A mermaid code block turns into a diagram once it is complete, with a Source toggle, Copy and Open larger; a broken diagram shows its source and a one-line error.
 - **Privacy**: nothing in a file runs. PDFs are drawn to a canvas, sheets are plain text, diagrams are images. Files go only to the model provider you chose for the turn. The audit log records an upload's name, type, size and a fingerprint, never its contents.
+
+## The mark in motion
+
+The Boathouse mark has a few signature moves, all plain SVG with CSS transform and opacity (no extra libraries):
+
+- **Launch.** While the app connects to its server, the mark rows in (catch, drive, finish, recovery, about 1.2 seconds) and settles. If connecting takes longer it fades and rows in again, gently. When the app is ready the splash cross-fades into it.
+- **Hover.** In the rail the mark is still; hover it and it takes one small oar dip.
+- **On water.** Empty states (no Bots, a new chat with Boathouse, an empty Library) and the welcome tour show the mark gliding on slow water with a lazy ripple.
+- **Status.** Thinking, working and waiting keep their own moves.
+
+With "reduce motion" turned on in your system, every one of these is a still frame.
