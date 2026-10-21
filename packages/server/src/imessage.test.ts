@@ -727,6 +727,7 @@ test('trigger: first poll records the cursor; later polls fire one event with id
     await waitFor(() => (s.ctx.scheduler.list()[0]!.runs ?? 0) === 2)
     await waitFor(() => s.claude.calls.length >= 2)
     assert.match(JSON.stringify(s.claude.calls[1]!.messages), /and 4 more/)
+    await waitFor(() => s.ctx.agents.get(s.main.id)!.status === 'idle') // let the run finish before cleanup closes the db
     // offline: no poll, no error
     host.online = false
     const n = host.calls.length
