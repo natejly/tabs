@@ -9,6 +9,7 @@ import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
 import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { boxName } from './box.js'
 import { bridgeRoutes } from './bridge.js'
+import { contextReport } from './context.js'
 import type { Ctx } from './ctx.js'
 import { errMsg, HttpError } from './util.js'
 
@@ -121,6 +122,11 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (!ctx.agents.get(id)) throw new HttpError(404, 'No such agent')
     const before = c.req.query('before')
     return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100, c.req.query('sessionId') || undefined) })
+  })
+  app.get('/api/agents/:id/context', (c) => {
+    const a = ctx.agents.get(c.req.param('id'))
+    if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+    return c.json(contextReport(ctx, a))
   })
   app.get('/api/agents/:id/box', async (c) => {
     const id = c.req.param('id')

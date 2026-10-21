@@ -25,6 +25,7 @@ export function Chat() {
   const [entries, setEntries] = useState<Entry[]>([])
   const [loaded, setLoaded] = useState(false)
   const [hasMore, setHasMore] = useState(false)
+  const [ctxTick, setCtxTick] = useState(0)
   const [hasPrev, setHasPrev] = useState(false)
   const [paneOpen, setPaneOpen] = useState(false)
   const [paneReq, setPaneReq] = useState<{ tab: PaneTab; n: number } | null>(null)
@@ -82,6 +83,7 @@ export function Chat() {
         if (m.channel !== 'entry' || m.data.agentId !== agentId) return
         add([m.data])
         const b = m.data.body
+        if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
         // Turn boundary: an owner message clears "don't auto-open". Replays of old entries must not reopen anything.
         if (m.data.createdAt < mountedAt.current - 10_000) return
         if (b.kind === 'user_message' && b.initiator === 'user') dispatch({ t: 'ownerMessage' })
@@ -194,7 +196,7 @@ export function Chat() {
           </div>
         </div>
 
-        <Composer agentId={agentId} agentName={agent.name} busy={busy} halted={halted}
+        <Composer agentId={agentId} ctxTick={ctxTick} agentName={agent.name} busy={busy} halted={halted}
           onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
           onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
       </section>

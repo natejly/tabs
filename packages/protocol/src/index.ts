@@ -328,6 +328,16 @@ export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
 export interface ResolveApprovalRequest { resolution: ApprovalResolution }
 export interface TranscriptResponse { entries: Entry[] }
+
+/** GET /api/agents/:id/context: how full the Bot's current session context is (breakdown = estimates). */
+export interface ContextResponse {
+  model: string
+  window: number
+  used: number
+  cachedPct: number
+  breakdown: { label: string; tokens: number }[]
+  lastTurnAt: number | null
+}
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
 export interface BoxResponse { state: BoxState; containerName: string }
 export interface UsageRow {

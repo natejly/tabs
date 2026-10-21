@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, parseCommand, type PaneTab } from '../lib/commands'
 import { Banner, Tip } from '../ui'
+import { ContextBar } from './ContextBar'
 import { Icon } from './icons'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -21,8 +22,9 @@ const toBase64 = (file: File) =>
 
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ agentId, agentName, busy, halted, onNewChat, onPane }: {
+export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat, onPane }: {
   agentId: string
+  ctxTick: number
   agentName: string
   busy: boolean
   halted: boolean
@@ -200,6 +202,7 @@ export function Composer({ agentId, agentName, busy, halted, onNewChat, onPane }
           )}
         </div>
       </form>
+      <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />
     </div>
   )
 }
