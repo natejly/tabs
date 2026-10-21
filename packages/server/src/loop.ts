@@ -7,7 +7,7 @@ import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat
 import { wrapRoutinePayload } from './payload.js'
 import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
-import { OUTBOUND_SURFACE } from './plugins/types.js'
+import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
@@ -552,7 +552,8 @@ export class Loop {
     const def = snap.defs.find((d) => d.name === u.name)
     const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
     const outbound = snap.outbound.has(u.name)
-    const surface = def?.surface ?? (outbound ? OUTBOUND_SURFACE : undefined)
+    const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
+    const surface = def?.surface ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
     const entry = ctx.tx.add(
       t.tAgentId, t.tSessionId,
       { kind: 'tool_call', toolUseId: u.id, name: u.name, ...(surface ? { surface } : {}), input, status: 'running', startedAt: Date.now() },
@@ -570,14 +571,16 @@ export class Loop {
       ctx.audit.log('tool_call', t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, outputSize: output.length, source })
       return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
     }
+    if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     try {
       authorizedBy = 'standing'
       if (surface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
-        const force = outbound && turn.tainted
-        if (force) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
+        const tainted = outbound && turn.tainted
+        const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
+        if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
         const g = await ctx.approvals.gate({
           t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entry.entryId, input,
           summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,

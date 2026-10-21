@@ -1,10 +1,10 @@
-import type { Agent, PluginManifestDto, Surface } from '@grokbot/protocol'
+import type { Agent, ConnectStep, PluginManifestDto, Surface } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { ToolDef } from '../tools/types.js'
 
-export type PluginStatus = { state: 'ready' } | { state: 'needs_connection' } | { state: 'error'; error: string }
+export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hint?: string } | { state: 'needs_review' } | { state: 'error'; error: string }
 
 /**
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
@@ -44,8 +44,18 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   onAgentDelete?(ctx: Ctx, agentId: string): void
   /** Delete what came from `sourcePluginId`; return the count. */
   purgeSource?(ctx: Ctx, sourcePluginId: string): number
+  /** Start or finish a connection flow (`POST /api/apps/:id/connect`; the body is passed through). */
+  connect?(ctx: Ctx, input: Record<string, unknown>): Promise<ConnectStep>
+  /** Revoke and forget credentials only; core then calls `purgeSource(id)` and audits. */
+  disconnect?(ctx: Ctx): Promise<void>
+  /** Shown in Apps (e.g. the signed-in address). */
+  account?(ctx: Ctx): { label: string } | undefined
+  /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
+  start?(ctx: Ctx): () => void
 }
 
 /** Surface for outbound tools that declare none. */
 export const OUTBOUND_SURFACE: Surface = 'outbound'
+/** Surface for `write: true` tools (and any tool the owner set to Ask) that declare none. */
+export const WRITES_SURFACE: Surface = 'writes'
 export const serverToolName = (p: ToolParam): string => (p as { name: string }).name
