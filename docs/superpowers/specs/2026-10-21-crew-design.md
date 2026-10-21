@@ -72,6 +72,29 @@ These are new tools on the `agents` plugin. The existing crew list context block
 - **Creating a crew:** "New crew" from the rail, or drop a Bot on a Bot (from sections). It opens a small name popover. **No Bot editor and no new agent.**
 - **Copy:** "Crew" everywhere. Section and group chat wording is removed.
 
+## Rail sections (owner 2026-10-21)
+
+The rail manages itself, in this order:
+- **Pinned**
+- **Crews** (folder tiles)
+- **Recent:** Bots active in the last 7 days
+- **Bench:** Bots unused for 30 days, collapsed into one row. Opening it shows them, each with Archive, Merge into… and Bring back. A Bot comes back off the Bench automatically as soon as it's used.
+
+Archiving keeps all of the Bot's data, hides it from the rail and ⌘K default results, and stops its routines (after a confirm that lists them). Section order and collapse state are saved per device. There is no Work/Personal spaces feature; the owner declined it.
+
+## Concierge: the main Bot routes (owner 2026-10-21)
+
+The main Boathouse Bot is the front door.
+- On each owner message it answers itself, or routes to the best Bot or crew.
+- It decides from the role lines (Bot identity stream) and each Bot's capabilities.
+- It routes with `message_bot` (hand off, with the reply coming back into the main chat) or `ask_bot` (quick answer).
+
+The main chat shows a small "→ Asked Budget" card, and Budget's reply appears in the main chat as Budget's bubble. The owner can say "talk to Budget directly" to jump to that Bot's chat.
+
+Routing is visible and can be overridden. The owner can say "you do it" or "ask Mail instead". There's also a Tweaker setting: Concierge routing Off / Suggest only / Auto, default Auto.
+
+Pending items from routed work land in the Agent inbox.
+
 ## Tests
 
 - floor: forced mentions, router nobody ends the thread, passes, each brake, Stop

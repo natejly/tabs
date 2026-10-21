@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Agent } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
-import { boxTools } from '../../tools/box.js'
-import { hostTools } from '../../tools/host.js'
+import type { ToolDef } from '../../tools/types.js'
+import { hostTools } from '../mac/tools.js'
+import { boxTools } from './tools.js'
 import { describeCommand } from './present.js'
 
 const o = { agent: {} as Agent }
@@ -20,8 +21,8 @@ test('describeCommand: small table, omitted when unsure or chained', () => {
 })
 
 test('box_shell and host_shell present the command verbatim plus cwd', async () => {
-  const box = boxTools.find((t) => t.name === 'box_shell')!
-  const host = hostTools.find((t) => t.name === 'host_shell')!
+  const box = boxTools.find((t: ToolDef) => t.name === 'box_shell')!
+  const host = hostTools.find((t: ToolDef) => t.name === 'host_shell')!
   const b = await box.present!(ctx, { command: 'echo a\necho b' }, o)
   assert.equal(b.title, 'Run a command in the box?')
   assert.deepEqual(b.fields, [{ label: 'Command', value: 'echo a\necho b' }])

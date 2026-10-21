@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { EntryBody, Presentation } from '@grokbot/protocol'
-import { createElement } from 'react'
+import { createElement, type FC } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ApprovalCardView } from '../renderer/src/components/entries/ApprovalCard'
+import { ApprovalCardView } from '../renderer/src/components/entries/ApprovalCardView'
 import { asPresentation, presentationLine } from '../renderer/src/lib/presentation'
 
 type A = Extract<EntryBody, { kind: 'approval' }>
 const mk = (p?: Presentation, extra: Partial<A> = {}): A => ({ kind: 'approval', approvalId: 'a', toolUseId: 't', surface: 'writes', title: 'Server title', summary: 'Old summary', detail: '{"raw":"json"}', status: 'pending', ...(p ? { presentation: p } : {}), ...extra })
-const html = (a: A, tweaker = false) => renderToStaticMarkup(createElement(ApprovalCardView, { approval: a, tweaker }))
+const html = (a: A, tweaker = false, extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ApprovalCardView, { approval: a, tweaker, ...extra }))
 
 const P: Presentation = { title: 'Archive 2 emails', summary: 'Moves them out of the inbox.', items: [{ icon: 'mail', primary: 'Hello there', secondary: 'a@b.example', meta: 'Oct 3' }, { icon: 'weird', primary: 'Second' }] }
 
@@ -54,7 +54,26 @@ test('no presentation falls back to the old card', () => {
 
 test('audit helpers: one-liner and shape check', () => {
   assert.equal(presentationLine(P), 'Archive 2 emails: Hello there · a@b.example (+1 more)')
+  assert.equal(presentationLine({ ...P, title: 'Archive 2 emails?' }), 'Archive 2 emails? Hello there · a@b.example (+1 more)')
   assert.equal(presentationLine({ title: 'Only' }), 'Only')
   assert.equal(asPresentation({ nope: 1 }), undefined)
   assert.equal(asPresentation(P), P)
+})
+
+test('a Bot item shows that Bot (avatar, name, role); an unknown Bot id falls back to the icon', () => {
+  const bot = { id: 'b1', name: 'Budget', color: '#34b36b', kind: 'bot' } as never
+  const p: Presentation = { title: 'Ask Budget?', items: [{ icon: 'bot', primary: 'Budget', secondary: 'Spending tracker', bot: 'b1' }, { icon: 'bot', primary: 'Ghost', bot: 'nope' }] }
+  const h = html(mk(p), false, { agents: [bot] })
+  assert.ok(h.includes('Budget') && h.includes('Spending tracker') && h.includes('Ghost'))
+  assert.equal((h.match(/class="pres-icon"><svg/g) ?? []).length, 1, 'only the unknown Bot gets the icon')
+})
+
+test('one card: the plugin review wins, the presentation gives the title and summary, Tweaker still gets Technical details', () => {
+  const Rev: FC<{ data: unknown }> = () => createElement('div', { className: 'the-review' }, 'REVIEW UI')
+  const a = mk({ title: 'Add event Standup?', summary: 'On your Work calendar.', items: [{ icon: 'mail', primary: 'should not render' }] }, { review: { type: 'x.rev', data: {} } })
+  const h = html(a, true, { reviews: { 'x.rev': Rev } })
+  assert.ok(h.includes('REVIEW UI') && h.includes('Add event Standup?') && h.includes('On your Work calendar.') && h.includes('Technical details'))
+  assert.ok(!h.includes('should not render'))
+  const none = html(a, false, { reviews: {} }) // an unknown review type falls back to the presentation
+  assert.ok(none.includes('should not render') && !none.includes('REVIEW UI'))
 })

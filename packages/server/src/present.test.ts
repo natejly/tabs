@@ -61,7 +61,7 @@ test('buildPresentation: plugin result, throw, timeout, taint warning', async ()
   assert.equal(tn.warning, TAINT_WARNING)
   assert.equal((await buildPresentation({} as never, def(async () => ({ title: 'x', warning: 'W' })), {}, { ...o, tainted: true })).warning, 'W') // not outbound
   const bad = await buildPresentation({} as never, def(async () => { throw new Error('nope') }), { eventId: 'e1' }, o)
-  assert.equal(bad.title, 'Do the thing')
+  assert.equal(bad.title, 'Do the thing?')
   assert.equal(bad.fields![0].label, 'Event')
   assert.ok(bad.summary)
   const slow = await buildPresentation({} as never, def(() => new Promise(() => {})), { q: 1 }, { ...o, timeoutMs: 20 })

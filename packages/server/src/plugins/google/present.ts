@@ -1,11 +1,12 @@
-import type { Presentation } from '@grokbot/protocol'
+import type { Agent, Presentation } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { lookupTimeout } from '../../present.js'
 import type { ToolDef } from '../../tools/types.js'
-import { g } from './client.js'
+import { g, type Account } from './client.js'
 import { fmtRange, fmtWhen } from './fmt.js'
 
-type P = NonNullable<ToolDef['present']>
+/** `a`: the Google account the call will use (the same one `pick` gives the tool). */
+type P = (ctx: Ctx, input: Record<string, unknown>, o: { agent: Agent }, a: Account) => Promise<Presentation>
 type Input = Record<string, unknown>
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const CAL = 'https://www.googleapis.com/calendar/v3'
@@ -25,8 +26,9 @@ const look = <T>(p: Promise<T>) => lookupTimeout(p, lookup.ms)
 
 /** Nothing could be resolved: say how many things, and keep every requested id visible under "Details". */
 const unloaded = (noun: string, ids: string[], action: string, why?: string): Presentation => ({
-  title: `${plural(ids.length, noun)} (couldn't load details)`,
+  title: `Details unavailable for ${plural(ids.length, noun)}?`,
   summary: `Requested: ${action}`,
+  warning: "Couldn't confirm what this will change. Check the ids below before approving.",
   fields: [{ label: 'Details', value: ids.join(', ') + (why ? ` (${why})` : '') }],
 })
 
@@ -34,13 +36,13 @@ const unloaded = (noun: string, ids: string[], action: string, why?: string): Pr
 type Msg = { id?: string; payload?: { headers?: { name: string; value: string }[] } }
 const hdr = (m: Msg, n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
 
-const gmailModify: P = async (ctx, i) => {
+const gmailModify: P = async (ctx, i, _o, a) => {
   const ids = strs(i.ids).slice(0, 50)
   const add = strs(i.add), remove = strs(i.remove)
   const custom = [...add, ...remove].some((l) => !/^[A-Z_]+$/.test(l))
   const names = new Map<string, string>()
   if (custom) {
-    try { for (const l of (await look(g(ctx, `${GMAIL}/labels`))).labels ?? []) names.set(l.id, l.name) } catch { /* ids are shown instead */ }
+    try { for (const l of (await look(g(ctx, `${GMAIL}/labels`, {}, a.id))).labels ?? []) names.set(l.id, l.name) } catch { /* ids are shown instead */ }
   }
   const lab = (l: string[]) => l.map((x) => names.get(x) ?? x).join(', ')
   const acts: string[] = []
@@ -53,7 +55,7 @@ const gmailModify: P = async (ctx, i) => {
     : i.archive ? `Archive ${n}?`
     : i.markRead ? `Mark ${n} as read?`
     : add.length ? `Add label ${lab(add)} to ${n}?` : `Remove label ${lab(remove)} from ${n}?`
-  const got = await Promise.allSettled(ids.map((id) => look(g(ctx, `${GMAIL}/messages/${enc(id)}`, { query: { format: 'metadata' } })) as Promise<Msg>))
+  const got = await Promise.allSettled(ids.map((id) => look(g(ctx, `${GMAIL}/messages/${enc(id)}`, { query: { format: 'metadata' } }, a.id)) as Promise<Msg>))
   const items: NonNullable<Presentation['items']> = []
   const bad: string[] = []
   got.forEach((r, k) => {
@@ -75,10 +77,10 @@ const evUrl = (i: Input) => `${CAL}/calendars/${enc(opt(i.calendarId) ?? 'primar
 const evRange = (ctx: Ctx, e: Ev) => fmtRange(e.start?.dateTime ?? e.start?.date, e.end?.dateTime ?? e.end?.date, tz(ctx))
 const evItem = (ctx: Ctx, e: Ev) => ({ icon: 'calendar', primary: e.summary || '(no title)', secondary: evRange(ctx, e), ...(e.location ? { meta: e.location } : {}) })
 
-async function event(ctx: Ctx, i: Input, action: string): Promise<{ e: Ev } | { p: Presentation }> {
+async function event(ctx: Ctx, a: Account, i: Input, action: string): Promise<{ e: Ev } | { p: Presentation }> {
   const id = String(i.id ?? '')
   try {
-    const e = (await look(g(ctx, evUrl(i)))) as Ev
+    const e = (await look(g(ctx, evUrl(i), {}, a.id))) as Ev
     return e.id === id ? { e } : { p: unloaded('event', [id], action, `Google returned ${e.id ?? 'another event'}`) }
   } catch { return { p: unloaded('event', [id], action) } }
 }
@@ -92,8 +94,8 @@ const calendarCreate: P = async (ctx, i) => {
     fields: field('Attendees', at.join(', ')),
   }
 }
-const calendarUpdate: P = async (ctx, i) => {
-  const r = await event(ctx, i, 'update event')
+const calendarUpdate: P = async (ctx, i, _o, a) => {
+  const r = await event(ctx, a, i, 'update event')
   if ('p' in r) return r.p
   const range = opt(i.start) || opt(i.end) ? fmtRange(opt(i.start) ?? r.e.start?.dateTime ?? r.e.start?.date, opt(i.end) ?? r.e.end?.dateTime ?? r.e.end?.date, tz(ctx)) : undefined
   return {
@@ -102,13 +104,13 @@ const calendarUpdate: P = async (ctx, i) => {
     fields: [...field('New title', opt(i.title)), ...field('New time', range), ...field('Attendees', Array.isArray(i.attendees) ? strs(i.attendees).join(', ') || '(none)' : undefined), ...field('New location', opt(i.location))],
   }
 }
-const calendarDelete: P = async (ctx, i) => {
-  const r = await event(ctx, i, 'delete event')
+const calendarDelete: P = async (ctx, i, _o, a) => {
+  const r = await event(ctx, a, i, 'delete event')
   if ('p' in r) return r.p
-  return { title: 'Delete event?', items: [evItem(ctx, r.e)], fields: field('Attendees', r.e.attendees?.map((a) => a.email).join(', ')) }
+  return { title: 'Delete event?', items: [evItem(ctx, r.e)], fields: field('Attendees', r.e.attendees?.map((x) => x.email).join(', ')) }
 }
-const calendarRsvp: P = async (ctx, i) => {
-  const r = await event(ctx, i, `answer ${i.response}`)
+const calendarRsvp: P = async (ctx, i, _o, a) => {
+  const r = await event(ctx, a, i, `answer ${i.response}`)
   if ('p' in r) return r.p
   return { title: `Answer ${String(i.response)} to this invitation?`, summary: 'This emails the organizer.', items: [evItem(ctx, r.e)] }
 }
@@ -119,20 +121,20 @@ const taskItem = (ctx: Ctx, t: Task) => ({ icon: 'task', primary: t.title || '(n
 const taskChanges = (i: Input) => [...field('New title', opt(i.title)), ...field('New notes', firstLine(i.notes)), ...field('New due date', opt(i.due)), ...field('Status', opt(i.status))]
 
 const tasksCreate: P = async (ctx, i) => ({ title: 'Add task?', items: [taskItem(ctx, { title: opt(i.title), notes: opt(i.notes), due: opt(i.due) })] })
-const taskById = (title: string, action: string, changes: boolean): P => async (ctx, i) => {
+const taskById = (title: string, action: string, changes: boolean): P => async (ctx, i, _o, a) => {
   const id = String(i.id ?? '')
   try {
-    const t = (await look(g(ctx, `${TASKS}/lists/${enc(opt(i.list) ?? '@default')}/tasks/${enc(id)}`))) as Task
+    const t = (await look(g(ctx, `${TASKS}/lists/${enc(opt(i.list) ?? '@default')}/tasks/${enc(id)}`, {}, a.id))) as Task
     if (t.id !== id) return unloaded('task', [id], action, `Google returned ${t.id ?? 'another task'}`)
     return { title, items: [taskItem(ctx, t)], ...(changes ? { fields: taskChanges(i) } : {}) }
   } catch { return unloaded('task', [id], action) }
 }
 
 // ---- Drive / Docs / Sheets: the file's name comes from Drive metadata ----
-const fileById = (title: string, action: string, extra: (i: Input) => { label: string; value: string }[] = () => []): P => async (_ctx, i) => {
+const fileById = (title: string, action: string, extra: (i: Input) => { label: string; value: string }[] = () => []): P => async (_ctx, i, _o, a) => {
   const id = String(i.id ?? '')
   try {
-    const m = await look(g(_ctx, `${DRIVE}/files/${enc(id)}`, { query: { fields: 'id,name' } }))
+    const m = await look(g(_ctx, `${DRIVE}/files/${enc(id)}`, { query: { fields: 'id,name' } }, a.id))
     if (m.id !== id) return unloaded('file', [id], action, `Google returned ${m.id ?? 'another file'}`)
     return { title, items: [{ icon: 'file', primary: m.name || '(untitled)' }], fields: extra(i) }
   } catch { return unloaded('file', [id], action) }

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { DEFAULT_CONTEXT } from '@grokbot/protocol'
 import { kvSet } from './db.js'
 import { createApp } from './http.js'
-import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
+import { addMac, FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 import { loadedTools, markLoaded, rank } from './toolsearch.js'
 import type { TurnRequest } from './claude.js'
 
@@ -47,6 +47,7 @@ test('tool_search: empty or missing query is an error result, not a crash; no ma
 test('local search: loading survives a blocked-after-load policy and a disabled plugin; sessions are isolated', async () => {
   const claude = new FakeClaude([[toolUse('s', 'tool_search', { query: 'shell command' })], [text('a')], [text('b')], [text('c')]])
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   const id = ctx.agents.ensureMain().id
   ctx.settings.put({ model: 'openai:gpt-5' })
   await go(ctx, id, 'm1')

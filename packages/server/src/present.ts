@@ -31,6 +31,7 @@ export function sanitizePresentation(p: Presentation): Presentation {
       if (sec) r.secondary = sec
       if (meta) r.meta = meta
       if (href) r.href = href
+      if (i.bot) r.bot = sanitizeText(i.bot, 80)
       return r
     })
   }
@@ -98,6 +99,7 @@ export async function buildPresentation(
     if (def.present) p.summary = 'Details could not be looked up; showing the raw request.'
   }
   const s = sanitizePresentation(p)
+  if (!s.title.endsWith('?')) s.title = `${s.title.replace(/[.:!\s]+$/, '')}?` // every card title is a question
   if (o.tainted && o.outbound) s.warning = s.warning ? `${s.warning} ${TAINT_WARNING}` : TAINT_WARNING
   return s
 }

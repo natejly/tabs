@@ -1,6 +1,9 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { useEffect, useId, useRef, useState } from 'react'
-import { bladeFor, COLORS, CALLS, inkFor } from '../lib/bean'
+import { bladeFor, COLORS, CALLS, inkFor, patternInk } from '../lib/bean'
+import { BladePattern } from './BladePattern'
+
+type Who = { id?: string; name?: string; color?: string; blade?: string }
 
 // Ported from docs/branding/boathouse-icon-abstract.html, option A "Pebble".
 const SHAPE = 'M50,6 C84,6 94,16 94,50 C94,84 84,94 50,94 C16,94 6,84 6,50 C6,16 16,6 50,6 Z'
@@ -18,7 +21,7 @@ function eyes(st: AgentStatus, ink: string, ring: string, happy = false) {
 }
 
 /** The pebble's 100-unit drawing, for nesting in any SVG: blade-painted body, edge, status eyes. */
-export function PebbleShape({ agent, status, edge, edgeWidth = 1, motion = false, happy = false, onDone }: { agent: { id?: string; name?: string; color?: string }; status: AgentStatus; edge?: string; edgeWidth?: number; motion?: boolean; happy?: boolean; onDone?: () => void }) {
+export function PebbleShape({ agent, status, edge, edgeWidth = 1, motion = false, happy = false, onDone }: { agent: Who; status: AgentStatus; edge?: string; edgeWidth?: number; motion?: boolean; happy?: boolean; onDone?: () => void }) {
   const k = `pb${useId()}`
   const b = bladeFor(agent)
   const base = COLORS[b.base], ink = inkFor(base)
@@ -26,6 +29,17 @@ export function PebbleShape({ agent, status, edge, edgeWidth = 1, motion = false
     <>
       <linearGradient id={`${k}g`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".14" /><stop offset=".5" stopColor="#fff" stopOpacity="0" /></linearGradient>
       <path d={SHAPE} fill={base} />
+      {b.pattern !== 'solid' && (
+        <>
+          <clipPath id={`${k}c`}><path d={SHAPE} /></clipPath>
+          <mask id={`${k}m`} maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+            <rect width="100" height="100" fill="#fff" />
+            <rect x="25" y="31" width="50" height="30" rx="15" fill="#000" filter={`url(#${k}f)`} />
+          </mask>
+          <filter id={`${k}f`} x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="2.5" /></filter>
+          <g clipPath={`url(#${k}c)`}><g mask={`url(#${k}m)`}><BladePattern pattern={b.pattern} ink={patternInk(base)} /></g></g>
+        </>
+      )}
       <path d={SHAPE} fill={`url(#${k}g)`} />
       <path d={SHAPE} fill="none" stroke={edge ?? `color-mix(in srgb, ${base} 80%, #000)`} strokeWidth={edgeWidth} />
       {eyes(status, ink, base, happy)}
@@ -35,7 +49,7 @@ export function PebbleShape({ agent, status, edge, edgeWidth = 1, motion = false
 }
 
 /** Agent icon: a rounded square painted like the agent's blade, with eyes showing its status. Animated per status; busy -> idle plays a happy squish. */
-export function Pebble({ agent, status, size }: { agent: { id?: string; name?: string; color?: string }; status: AgentStatus; size: number }) {
+export function Pebble({ agent, status, size }: { agent: Who; status: AgentStatus; size: number }) {
   const prev = useRef(status)
   const delay = useRef(`${-Math.random() * 4.6}s`)
   const [happy, setHappy] = useState(false)

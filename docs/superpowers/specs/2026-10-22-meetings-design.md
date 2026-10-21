@@ -1,6 +1,6 @@
 # Meetings: Record, Take Notes, Get Enhanced Notes (Granola-style)
 
-Status: design, 2026-10-22. Reference: Granola's flow (rough notes in, transcript behind the scenes, enhanced notes out). Builds on the plugin hooks, the `files` plugin (`swarm/files`), the widgets spec, the voice spec (shared OpenAI key seam and transcription code) and Google from `swarm/apps`.
+Status: design, 2026-10-22. Reference: Granola's flow (rough notes in, transcript behind the scenes, enhanced notes out). Builds on the plugin hooks, the `files` plugin (`swarm/files`), the widgets spec, the voice spec (the `transcriber:openai` provision), the capability-slots spec (`2026-10-22-capability-slots-design.md`, implemented: `transcriber` and `audio-capture` slots) and Google from `swarm/apps`.
 
 Size: medium-large, about 22 files and 2.2-3k lines including tests (server ~700, desktop main ~250, renderer ~800, tests ~600). Three sonnet-sized tasks: server plugin, desktop main + preload (+ protocol types), renderer (recorder, meeting page, rail button, card). Hard part: system audio on macOS, see "Capture".
 
@@ -13,7 +13,7 @@ The owner sits in calls all day and wants the notes without the typing, and want
 - **A `meetings` plugin.** Start from a button in the rail's quick menu, or from a suggestion banner when Calendar shows a meeting about to start.
 - **Capture on the Mac:** the microphone ("Me") and, where the platform allows, the system audio ("Them"). Each is its own track, so labels need no voice analysis.
 - **Rough notes** in a plain editor during the meeting, autosaved.
-- **Live transcription in chunks** through a pluggable `Transcriber`; the OpenAI one is the only implementation.
+- **Live transcription in chunks** through the `transcriber` slot; `transcriber:openai` (voice plugin) is the only provider today.
 - **Enhanced notes after the meeting:** the owner's lines kept verbatim, detail filled in from the transcript, plus Decisions and Action items. Saved as a Bot file (Library, opens beside chat) owned by a chosen Bot, default `main`.
 - **The Bot can use it later:** list meetings, read notes, read the transcript, and follow up with the tools it already has (Google email drafts, tasks).
 - **Consent and privacy:** a visible recording indicator everywhere in the app, a one-time "tell participants" reminder, audio goes to the transcription API and nowhere else, raw audio is not kept by default.
@@ -24,7 +24,7 @@ The owner sits in calls all day and wants the notes without the typing, and want
 - Joining calls as a bot, recording video or screen, or reading other people's calendars.
 - Real speaker diarization. Everyone on the system track is "Them".
 - On-device transcription, translation, or non-English tuning (the language is auto-detected by the API).
-- A native ScreenCaptureKit helper in this version (see "Capture", option C, and the owner decision).
+- Building more than the `sck` provider's declaration and the Swift helper it needs is an owner-gated step (see "Capture" and the owner decision); the other providers are renderer code only.
 - Pause/resume, scheduled auto-record, transcript search across meetings, sharing or exporting to other apps.
 - Editing the transcript. The owner edits the notes and can re-run the summary.
 
@@ -43,13 +43,15 @@ The owner sits in calls all day and wants the notes without the typing, and want
 
 **Verified in this repo (Electron 33.4.11, `node_modules/electron/electron.d.ts`):** `setDisplayMediaRequestHandler` accepts `audio: 'loopback' | 'loopbackWithMute'`, but the doc says system-audio loopback is "currently only supported on Windows". So on macOS with Electron 33, the loopback route that the task assumed (ScreenCaptureKit via `getDisplayMedia`) is **not available**. I could not check newer Electron releases offline; the design therefore probes at runtime instead of sniffing versions, and the Electron upgrade is an owner decision.
 
-`SystemAudioSource` is picked in this order, first that yields an audio track wins, probed when the owner opens the start dialog and again at start:
+Capture is the **`audio-capture` slot** (client side: it runs in the renderer, so it resolves against the request's `X-Boathouse-Client`; `AudioCapture` in `@grokbot/protocol` is `probe()`, `start({micDeviceId?}) -> {me, them?}`, `stop()`). The `meetings` manifest carries the provider declarations with `impl: undefined` (the server only knows ids, labels and platforms); the implementations live in the renderer under the same ids. The start dialog reads `resolved` from `GET /api/capabilities` (the most specific provider whose `probe()` the client can pass), shows what it resolved to, and lets the owner override through `PUT /api/capabilities/audio-capture`. The providers, most specific first:
 
-- **A. `loopback`.** Main registers `session.setDisplayMediaRequestHandler((req, cb) => cb({ video: <first screen source from desktopCapturer>, audio: 'loopback' }))` only while a meeting is starting; renderer calls `getDisplayMedia({video: true, audio: true})`, stops and discards the video track, keeps the audio track. If the stream has no audio track, A is unavailable. Works on Windows today and on macOS if a later Electron supports it. Needs Screen Recording permission on macOS.
-- **B. Virtual input device.** The owner has installed a loopback driver (BlackHole, Loopback) and routed output through it. The start dialog lists `enumerateDevices()` audio inputs; the owner picks one as "System audio" (remembered). Works on macOS 13+ today. Settings shows a 3-line how-to with the driver name; Boathouse installs nothing.
-- **C. Mic only.** Track "Them" is absent. The meeting page shows a standing note: "Recording your microphone only. Others are heard only if your speakers are audible to the mic; use headphones and you will miss them. Set up system audio in Settings > Meetings." Everything is labeled "Me" and the summary prompt is told it is a one-sided capture.
+- **`sck`** (macOS): a small Swift ScreenCaptureKit helper (SCStream audio only, piped to the renderer). It needs a signed native binary and packaging that does not exist yet, so it is the build step the owner decision below gates; until it exists the provider is declared but `probe()` is `unavailable`.
+- **`loopback`** (Windows today, macOS if a later Electron supports it). Main registers `session.setDisplayMediaRequestHandler((req, cb) => cb({ video: <first screen source from desktopCapturer>, audio: 'loopback' }))` only while a meeting is starting; renderer calls `getDisplayMedia({video: true, audio: true})`, stops and discards the video track, keeps the audio track. If the stream has no audio track, `probe()` is `unavailable`. Needs Screen Recording permission on macOS.
+- **`pipewire`** (Linux): the PipeWire monitor source, same renderer code path as `device` with the monitor picked automatically.
+- **`device`** (virtual input device). The owner has installed a loopback driver (BlackHole, Loopback) and routed output through it. The start dialog lists `enumerateDevices()` audio inputs; the owner picks one as "System audio" (remembered). Works on macOS 13+ today. Settings shows a 3-line how-to with the driver name; Boathouse installs nothing.
+- **`mic`** (mic only; also what a phone gets). Track "Them" is absent. The meeting page shows a standing note: "Recording your microphone only. Others are heard only if your speakers are audible to the mic; use headphones and you will miss them. Set up system audio in Settings > Meetings." Everything is labeled "Me" and the summary prompt is told it is a one-sided capture.
 
-Option D, a small Swift ScreenCaptureKit helper (SCStream audio only, piped to the renderer), is the proper macOS fix. It needs a signed native binary and packaging that does not exist yet, so it is out of this version; the `SystemAudioSource` interface is the seam for it.
+The Swift ScreenCaptureKit helper (`sck`) is the proper macOS fix; the slot is the seam for it, so adding it later changes no other code.
 
 Mic: `getUserMedia({audio: {deviceId?, echoCancellation: true, noiseSuppression: true}})`.
 
@@ -61,29 +63,22 @@ Mic: `getUserMedia({audio: {deviceId?, echoCancellation: true, noiseSuppression:
 
 **Indicator.** A red "Recording 12:03 · Me + Them" pill is pinned in the rail on every page; the card in chat shows the same. Window close while recording asks "Keep recording?"; quit stops and finalizes. Stop-all releases every track (`track.stop()` in a single `finally`).
 
-**Permissions.** Reuses the microphone permission path from the voice spec. Main's `lockDownSession` already has to allow audio capture (voice work); Screen Recording is only touched by option A.
+**Permissions.** Reuses the microphone permission path from the voice spec. Main's `lockDownSession` already has to allow audio capture (voice work); Screen Recording is only touched by the `loopback` provider.
 
 ### Server: `meetings` plugin (`plugins/meetings/`)
 
 - Manifest: `id: 'meetings'`, `icon: 'mic'`, `defaultEnabled: true`, `suggestable: false`, `collections: ['meetings', 'meeting_segments']`.
-- `status(ctx)`: `ready` when a transcriber is available (`getOpenAiKey(ctx)` from the voice plugin's seam; later `resolveKey(ctx,'openai')`), else `needs_connection` ("Add an OpenAI key to record meetings"). Start is disabled with that hint.
-- `Meeting = {id, agentId, title, calendarEventId?, attendees?: string[], state: 'recording'|'processing'|'ended'|'failed', startedAt, endedAt?, notes, tracks: {me: true, them: 'loopback'|'device'|'none'}, fileId?, error?}`. `MeetingSegment = {id: '<meetingId>:<track>:<seq>', meetingId, track: 'me'|'them', seq, t0, text}`. `agentId` is the owning Bot; `onAgentDelete` deletes its meetings and segments.
-- **Transcriber seam** (`transcriber.ts`):
-  ```ts
-  interface Transcriber {
-    id: string
-    transcribe(audio: { bytes: Buffer; mime: string }, opts: { prompt?: string; language?: string }): Promise<{ text: string }>
-  }
-  ```
-  `openAiTranscriber(key, fetch)` wraps the code in `plugins/voice/transcribe.ts` (model `gpt-4o-transcribe`, fallback `whisper-1`). `opts.prompt` is the meeting title plus the last ~200 chars of that track, for continuity and names. `ctx.meetings.transcriber` is replaceable in tests.
+- `consumes: ['transcriber']`. `status(ctx)` comes from `ctx.slots.status('transcriber')`: `ready` when the chosen transcriber is ready, else `needs_connection` with the provider's hint (for `openai`: "Add an OpenAI key to record meetings"). Start is disabled with that hint.
+- `Meeting = {id, agentId, title, calendarEventId?, attendees?: string[], state: 'recording'|'processing'|'ended'|'failed', startedAt, endedAt?, notes, tracks: {me: true, them: <audio-capture provider id>|'none'}, fileId?, error?}`. `MeetingSegment = {id: '<meetingId>:<track>:<seq>', meetingId, track: 'me'|'them', seq, t0, text}`. `agentId` is the owning Bot; `onAgentDelete` deletes its meetings and segments.
+- **Transcriber** is the slot's `Transcriber` interface (`slots.ts`). Each chunk resolves it with `ctx.slots.get('transcriber', { agent })` (per chunk, so a swap applies from the next chunk), calling `transcribe({bytes, mime}, { prompt })`. `prompt` is the meeting title plus the last ~200 chars of that track, for continuity and names. There is no `openAiTranscriber` and no `ctx.meetings.transcriber`: the OpenAI code stays in the voice plugin's provision (model `gpt-4o-transcribe`, fallback `whisper-1`).
 - **Routes** (owner auth):
-  - `POST /api/meetings {agentId?, title?, calendarEventId?, system: 'loopback'|'device'|'none'}` creates the meeting, adds the card to the owning Bot's chat, returns it. One live meeting at a time (409 otherwise).
+  - `POST /api/meetings {agentId?, title?, calendarEventId?, system: <audio-capture provider id>|'none'}` creates the meeting, adds the card to the owning Bot's chat, returns it. One live meeting at a time (409 otherwise).
   - `PUT /api/meetings/:id/notes {text}` (cap 200 KB).
-  - `POST /api/meetings/:id/chunks?track&seq&t0`: raw body, 5 MB cap (Hono `bodyLimit`), 60 requests/min per meeting. Transcribes, upserts the segment (same id replaces, so retries are idempotent), returns `{text}`. Empty or whitespace results store nothing. `502 {error:'provider'}` with a plain sentence; never echoes the key or upstream bodies.
+  - `POST /api/meetings/:id/chunks?track&seq&t0`: raw body, 5 MB cap (Hono `bodyLimit`), 60 requests/min per meeting. Transcribes, upserts the segment (same id replaces, so retries are idempotent), returns `{text}`. Empty or whitespace results store nothing. `502 {error:'provider'}` with a plain sentence; never echoes the key or upstream bodies. A `SlotError` from the transcriber maps to `503 {error:'provider_unavailable'}`.
   - `GET /api/meetings/:id/segments?after=<n>`: the renderer polls every 5 s for the live view (no new SSE channel).
   - `POST /api/meetings/:id/end`: state `processing`, waits up to 90 s for in-flight chunks, then runs the summary job. Returns immediately.
   - `POST /api/meetings/:id/summarize`: re-run after the owner edits notes; writes a new version of the same file.
-  - `GET /api/meetings`, `GET /api/meetings/:id`, `DELETE /api/meetings/:id` (removes notes and transcript; the Library file is a separate delete).
+  - `GET /api/meetings`, `GET /api/meetings/:id`, `DELETE /api/meetings/:id` (removes notes, transcript and the enhanced-notes Library file with its versions; 409 while recording).
   - `GET /api/meetings/upcoming`: next calendar events within 10 minutes that have another attendee or a video link. Empty when Google is not connected. Uses the calendar helper from the Google plugin; nothing is cached.
 - **Summary job** (`summarize.ts`): one `ctx.claude.review` call (structured `{markdown}`), no tools, never inside a turn. Input: title, date, attendees, the owner's notes, the merged transcript as `Me:` / `Them:` lines with `[mm:ss]`. The system prompt: keep every owner line verbatim and in order; add detail under each as nested italic bullets drawn only from the transcript; then `## Decisions` and `## Action items` (`- [ ] Owner: what, by when`); say "Not discussed" rather than guess; if the capture was mic-only, say the other side is missing. Output file `Meeting - <title> - <YYYY-MM-DD>.md`. **Guard (code, not prompt):** after the call, every non-empty owner line must appear verbatim in the markdown; any missing lines are appended under "Your original notes". Long transcripts (over ~100k characters) are summarized in slices first and merged. Created through the `files` plugin's `createFile(ctx, agentId, name, text, 'agent', 'plugin:meetings')`, so it opens beside chat like any Bot file and is versioned. Because its source is a plugin, `file_read` of it taints (it paraphrases other people's speech).
 - **Merge and echo.** Segments sort by `t0`, then `them` before `me`. A `me` segment that overlaps a `them` segment within 5 s and shares more than 80% of its words is dropped (speaker bleed into the mic). # ponytail: word overlap, not acoustic echo cancellation.
@@ -100,9 +95,9 @@ Mic: `getUserMedia({audio: {deviceId?, echoCancellation: true, noiseSuppression:
   - **Bots can't trigger it:** it's an owner UI command, not a tool.
   - **Tests:** cover the parser cases.
 - **Rail quick menu:** "Start meeting" (choose Bot, default `main`; title prefilled from the calendar event). **Banner** when `/upcoming` returns an event: "Standup starts in 2 min. Take notes?" Polled every 60 s only while the app is open and meetings is enabled; setting `meetings.suggest` (default on).
-- **Start dialog:** Bot, title, system-audio source (A/B/C with what is detected), the first-time **consent reminder**: "Tell the people on the call you are recording and transcribing. The law in many places requires everyone's consent." with a "Copy a line to say" button and "Got it" (stored once in local settings; the persistent pill is the ongoing reminder).
+- **Start dialog:** Bot, title, system-audio source (`resolved` from `GET /api/capabilities`, shown as "Auto (<label>)", with an override select that calls `PUT /api/capabilities/audio-capture`), the first-time **consent reminder**: "Tell the people on the call you are recording and transcribing. The law in many places requires everyone's consent." with a "Copy a line to say" button and "Got it" (stored once in local settings; the persistent pill is the ongoing reminder).
 - **Meeting page** (opens in the right pane like a Bot file): title, a monospace `<textarea>` for notes, a collapsed "Live transcript" drawer, the pill, Stop. After Stop: "Writing your notes..." then the file opens in the same pane.
-- **Settings > Meetings** (local, per device): keep raw audio (default off), default Bot, mic device, system-audio device, suggestions on/off, how-to for option B.
+- **Settings > Meetings** (local, per device): keep raw audio (default off), default Bot, mic device, system-audio device, suggestions on/off, how-to for the `device` provider.
 
 ## Constraints
 
@@ -114,17 +109,17 @@ Mic: `getUserMedia({audio: {deviceId?, echoCancellation: true, noiseSuppression:
 
 Server (`node:test` via `tsx --test`, `assert/strict`, flat `src/meetings.test.ts`; no network, no real model):
 
-- Fakes: `FakeTranscriber` (returns `"<track>#<seq>"`, or a scripted text/err per call, records the `prompt` it got), a fake `claude.review` that echoes owner lines or deliberately drops one, a fake clock, fake audio chunks (`Buffer.from('x')`).
+- Fakes: `FakeTranscriber` registered as a provider plugin and chosen with `slotDefaults` (returns `"<track>#<seq>"`, or a scripted text/err per call, records the `prompt` it got; it also runs through `transcriberContract`), a fake `claude.review` that echoes owner lines or deliberately drops one, a fake clock, fake audio chunks (`Buffer.from('x')`).
 - Chunk route: upsert is idempotent (same seq twice leaves one segment), empty text stores nothing, 413 over the cap, 415 on a bad type, 429 over the rate, a provider error returns 502 with no key in the body, `prompt` carries the title and previous tail.
 - Merge: ordering by `t0`; echo dedupe drops the mic copy of a `them` line but keeps a genuine overlapping `me` line with different words.
 - Summary: the guard re-adds a dropped owner line under "Your original notes"; a mic-only meeting tells the model the other side is missing; a transcript over the cap goes through slices; the file is created through `createFile` with source `plugin:meetings`; running `summarize` twice makes version 2 of the same file.
-- Lifecycle: one live meeting only (409); `end` waits for in-flight chunks then times out at 90 s on the fake clock; `migrate` finalizes a stale `recording` meeting; `status()` is `needs_connection` without a key.
+- Lifecycle: one live meeting only (409); `end` waits for in-flight chunks then times out at 90 s on the fake clock; `migrate` finalizes a stale `recording` meeting; `status()` is `needs_connection` when the chosen transcriber is not ready (fake provider with `status` toggled).
 - Tools: a Bot sees only its own meetings; `meeting_transcript` result taints the turn; no tool can start recording; `onAgentDelete` removes meetings and segments.
 
 Desktop renderer (pure logic, no component harness, as in the voice work):
 
 - `chunker` with a fake `MediaRecorder` factory and fake clock: rotates every 30 s, flushes the final partial chunk on stop, drops silent windows, numbers `seq` per track, never leaves a recorder running after `stop()` (even if `start` of the next throws).
-- `pickSystemSource` with a fake `mediaDevices`/`getDisplayMedia`: loopback returning no audio track falls to a chosen device, then to mic-only with the note.
+- Each renderer provider (`loopback`, `device`, `pipewire`, `mic`, and `sck` once built) runs `audioCaptureContract` with a fake `mediaDevices`/`getDisplayMedia` (`probe`, `start` yields `me`, `stop` ends every track, a second `start` is refused); `probe()` of `loopback` is `unavailable` when the stream has no audio track, and the `mic`-only note shows when `them` is absent.
 - `uploadQueue`: retries with backoff, caps at 20, drops oldest.
 - `upcoming` picker: ignores solo events and past events, picks the soonest within 10 min.
 
@@ -143,7 +138,7 @@ Manual checklist (macOS, with the app packaged-like dev run):
 
 ## Decided by Claude (owner may override)
 
-- Ship with options A (probe), B (virtual device) and C (mic-only) now; no native helper. macOS system audio via Electron 33 is not possible, so the honest default on a stock Mac is mic-only with a clear note, and BlackHole is the supported way to get "Them".
+- Ship with the `loopback` (probe), `device` and `mic` providers now, with `sck` declared but gated on the owner decision below. macOS system audio via Electron 33 is not possible, so until `sck` exists the honest default on a stock Mac is mic-only with a clear note, and BlackHole (`device`) is the supported way to get "Them".
 - Transcription goes through the server (same path and key handling as dictation), not directly from the renderer.
 - Audio is memory-only by default, never written to disk; keep-audio is a per-device setting.
 - Owner lines are verbatim and enforced in code; AI additions are nested italics. Markdown file, not a canvas.
@@ -155,7 +150,7 @@ Manual checklist (macOS, with the app packaged-like dev run):
 
 ## Depends on
 
-- **Soft:** `swarm/files` (`createFile`; without it, fall back to a `doc` artifact entry and say so in the PR), `swarm/apps` (Google calendar helper for `/upcoming`, Apps row), widgets spec (`meetings.card`), voice spec (`plugins/voice/transcribe.ts`, `getOpenAiKey`, permission handler), `swarm/providers` (`resolveKey`). Each missing piece degrades as noted above.
+- **Soft:** `swarm/files` (`createFile`; without it, fall back to a `doc` artifact entry and say so in the PR), `swarm/apps` (Google calendar helper for `/upcoming`, Apps row), widgets spec (`meetings.card`), voice spec (the `transcriber:openai` provision, permission handler), `swarm/providers` (`resolveKey`). The capability-slots spec is implemented and is not soft. Each missing piece degrades as noted above.
 - In `build` today: plugin hooks, `claude.review`, `ctx.tx`, local settings, owner-auth routes.
 
 ## Left to the builder
@@ -168,6 +163,15 @@ Manual checklist (macOS, with the app packaged-like dev run):
 
 ## Decisions the owner should confirm
 
-1. Accept mic-only plus BlackHole on macOS for now, or upgrade Electron / build the Swift ScreenCaptureKit helper (option D) before shipping.
+1. Build `sck` (the Swift ScreenCaptureKit helper, now a provider of the `audio-capture` slot) before shipping, or accept mic-only plus BlackHole (`device`) on macOS for now. Electron upgrade is the other route (`loopback` on macOS).
 2. Audio passing through a remote server host in remote mode (versus transcribing from the Mac directly).
 3. Default Bot `main` for the notes file.
+
+## Packaging requirements (for branch `pkg` / the electron-builder config)
+
+The repo has no electron-builder config on this branch (`b3/voice` adds `packages/desktop/electron-builder.yml` and `build/entitlements.mac.plist`). Whichever lands, the packaged app needs:
+
+- `mac.extendInfo`: `NSMicrophoneUsageDescription` ("Boathouse records your microphone only while a meeting is being recorded or you dictate."), `NSScreenCaptureUsageDescription` ("Boathouse captures system audio, never the screen contents, only while a meeting is being recorded."). The sck helper is a child process, so macOS attributes its Screen Recording permission to Boathouse.app and shows these strings.
+- Entitlements (hardened runtime): `com.apple.security.device.audio-input`. The helper needs no extra entitlement but must be signed with the same identity and notarized.
+- `extraResources`: `resources/native/boathouse-sck` -> `native/boathouse-sck` (produced by `pnpm --filter @grokbot/desktop build:sck`; `binaryPath` looks there when `app.isPackaged`). Do not rely on the first-use `swiftc` compile in a packaged app.
+- Dev runs under Electron's identity, so the TCC prompts name "Electron".

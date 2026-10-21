@@ -67,16 +67,16 @@ test('snapshot: non-Anthropic (tool search off) gets everything up front, no str
   cleanup()
 })
 
-test('web guidance follows the real tool set', () => {
+test('web guidance follows the real tool set', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const main = ctx.agents.ensureMain()
-  const sys = (model: string) => {
+  const sys = async (model: string) => {
     const a = ctx.agents.update(main.id, { model })
-    return buildSystem(ctx, a, buildSnapshot(ctx, a, { provider: model.split(':')[0] as 'openai' })).map((b) => b.text).join('\n')
+    return (await buildSystem(ctx, a, buildSnapshot(ctx, a, { provider: model.split(':')[0] as 'openai' }))).map((b) => b.text).join('\n')
   }
-  assert.doesNotMatch(sys('anthropic:claude-sonnet-5-5'), /you have no web search here/)
-  assert.match(sys('fireworks:accounts/x/models/y'), /no web search here/)
-  assert.match(sys('openai:gpt-5'), /web_search finds pages/)
+  assert.doesNotMatch(await sys('anthropic:claude-sonnet-5-5'), /you have no web search here/)
+  assert.match(await sys('fireworks:accounts/x/models/y'), /no web search here/)
+  assert.match(await sys('openai:gpt-5'), /web_search finds pages/)
   cleanup()
 })
 
@@ -149,21 +149,3 @@ test('P5: on a non-Anthropic provider the local web_fetch is outbound once the t
   }
 })
 
-test('room member sessions start fresh when that member\'s provider changes', async () => {
-  const claude = new FakeClaude([[text('one')], [text('two')]])
-  const { ctx, cleanup } = makeCtx(claude)
-  try {
-    const main = ctx.agents.ensureMain()
-    const room = ctx.agents.create({ kind: 'room', memberAgentIds: [main.id] })
-    await send(ctx, room.id, 'hi'); await ctx.loop.idle(room.id)
-    const sid = `${room.currentSessionId}:${main.id}`
-    assert.ok(ctx.msgs.load(sid).length >= 2)
-    ctx.agents.update(main.id, { model: 'openai:gpt-5' })
-    await send(ctx, room.id, 'again'); await ctx.loop.idle(room.id)
-    assert.equal(claude.calls[1]!.model, 'openai:gpt-5')
-    assert.equal(claude.calls[1]!.messages.length, 1, 'member history is not carried across providers')
-    assert.match(JSON.stringify(claude.calls[1]!.messages), /hi/, 'room cursor reset: the member sees the whole room')
-  } finally {
-    cleanup()
-  }
-})

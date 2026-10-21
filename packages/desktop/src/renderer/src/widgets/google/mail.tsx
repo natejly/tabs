@@ -1,7 +1,11 @@
-import { useState, type FC } from 'react'
+import { useEffect, useMemo, useRef, useState, type FC } from 'react'
 import { formatRelative } from '../../lib/format'
 import { ActionButton, Actions, Avatar, Card, Meta, OpenButton, Row, type WidgetProps } from '../kit'
 import { useBlocked } from '../useBlocked'
+import { rememberContacts } from '../../components/composer/contacts'
+import { EmailComposer } from '../../components/composer/EmailComposer'
+import { fromDraft, toSaveInput, type ComposerState } from '../../lib/composer'
+import { CardAccount as Acct } from './accounts'
 
 const who = (p: { name?: string; email?: string } | undefined) => String(p?.name || p?.email || 'Unknown')
 
@@ -21,7 +25,9 @@ function Reply({ act }: Pick<WidgetProps, 'act'>) {
   )
 }
 
-const Email: FC<WidgetProps> = ({ data: d, state, act }) => (
+const Email: FC<WidgetProps> = ({ data: d, state, act }) => {
+  useEffect(() => rememberContacts([d]), [d])
+  return (
   <Card>
     <Row>
       <Avatar name={who(d?.from)} />
@@ -30,6 +36,7 @@ const Email: FC<WidgetProps> = ({ data: d, state, act }) => (
     </Row>
     <Row><span className={d?.unread ? 'wg-subject unread truncate' : 'wg-subject truncate'}>{String(d?.subject ?? '')}</span></Row>
     {d?.snippet ? <p className="wg-snippet">{String(d.snippet)}</p> : null}
+    <Acct d={d} />
     {state === 'active' && (
       <Actions>
         <Reply act={act} />
@@ -38,7 +45,8 @@ const Email: FC<WidgetProps> = ({ data: d, state, act }) => (
       </Actions>
     )}
   </Card>
-)
+  )
+}
 
 const Thread: FC<WidgetProps> = ({ data: d, state, act }) => (
   <Card>
@@ -49,6 +57,7 @@ const Thread: FC<WidgetProps> = ({ data: d, state, act }) => (
         <Row key={String(m.id)}><Avatar name={who(m.from)} /><span className="wg-snippet one">{who(m.from)}: {String(m.snippet ?? '')}</span></Row>
       ))}
     </details>
+    <Acct d={d} />
     {state === 'active' && (
       <Actions>
         <Reply act={act} />
@@ -60,25 +69,34 @@ const Thread: FC<WidgetProps> = ({ data: d, state, act }) => (
 )
 
 const Draft: FC<WidgetProps> = ({ data: d, state, act }) => {
-  const [body, setBody] = useState(String(d?.body ?? ''))
   const blocked = useBlocked('gmail_send')
-  const dirty = body !== String(d?.body ?? '')
-  const save = () => act('save', { body })
+  const initial = useMemo(() => fromDraft(d), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const base = useRef(initial) // what the server has (so a From change is only sent when it changed)
+  if (state !== 'active') {
+    return (
+      <Card>
+        <Row><Meta>To</Meta><strong className="wg-title truncate">{(Array.isArray(d?.to) ? d.to : []).join(', ')}</strong></Row>
+        <Row><span className="wg-subject truncate">{String(d?.subject ?? '')}</span></Row>
+        <Acct d={d} />
+        <p className="wg-snippet">{String(d?.body ?? '').slice(0, 300)}</p>
+      </Card>
+    )
+  }
+  const save = async (s: ComposerState): Promise<boolean> => {
+    let msg = ''
+    const ok = await act('save', toSaveInput(s, base.current), { quiet: true, onError: (m) => { msg = m } })
+    if (!ok && msg) throw new Error(msg)
+    if (ok) base.current = s
+    return ok
+  }
   return (
     <Card>
-      <Row><Meta>To</Meta><strong className="wg-title truncate">{(Array.isArray(d?.to) ? d.to : []).join(', ')}</strong></Row>
-      <Row><span className="wg-subject truncate">{String(d?.subject ?? '')}</span></Row>
-      <textarea className="textarea" rows={4} maxLength={20000} aria-label="Draft body" value={body} readOnly={state !== 'active'} onChange={(e) => setBody(e.target.value)} />
-      {state === 'active' && (
-        blocked ? <Row><Meta>Sending is turned off in Apps</Meta></Row> : null
-      )}
-      {state === 'active' && (
-        <Actions>
-          <ActionButton label="Save" disabled={!dirty} onClick={() => void save()} />
-          {!blocked && <ActionButton primary confirm label="Send" onClick={() => void (dirty ? save().then((ok) => ok && act('send')) : act('send'))} />}
-          <ActionButton confirm label="Discard" onClick={() => void act('discard')} />
-        </Actions>
-      )}
+      {blocked && <Row><Meta>Sending is turned off in Apps</Meta></Row>}
+      <EmailComposer
+        initial={initial} quoted={typeof d?.quoted === 'string' ? d.quoted : undefined} attachments={Array.isArray(d?.attachments) ? d.attachments : undefined}
+        autosave={save} onDiscard={() => void act('discard')} autoFocusTo={!initial.to.length}
+        primary={{ label: 'Send', confirm: true, onClick: (_s, ctx) => (blocked ? undefined : ctx.flush().then((ok) => ok && act('send'))) }}
+      />
     </Card>
   )
 }

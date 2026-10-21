@@ -83,7 +83,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
     assert.equal((await fetch(base + '/uc/poll', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'x-machine-id': 'm-test' } })).status, 401)
     assert.equal((await fetch(base + '/health')).status, 200)
 
-    // No machine yet -> the tool reports it
+    // No machine yet -> `mac` is unavailable: its tools are not offered, so the call is refused
     const main = ctx.agents.ensureMain()
     ctx.settings.put({ approvalModes: { host_shell: 'always-allow' } })
     const noMachine = new FakeClaude([[toolUse('h0', 'host_shell', { command: 'x' })], [text('ok')]])
@@ -92,7 +92,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
     await ctx.loop.idle(main.id)
     const failed = ctx.tx.page(main.id).find((e) => e.body.kind === 'tool_call')!.body
     assert.equal(failed.kind === 'tool_call' && failed.status, 'error')
-    assert.equal(failed.kind === 'tool_call' && failed.output, 'No computer is connected. Open the desktop app.')
+    assert.match(failed.kind === 'tool_call' ? (failed.output ?? '') : '', /Unknown tool "host_shell"/)
 
     // With a daemon connected
     ctx.claude = claude
@@ -105,6 +105,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
     const frame = daemon.executed[0]
     assert.equal(frame.type === 'exec' && frame.command, 'echo hello')
     assert.equal(frame.type === 'exec' && frame.authorizedBy, 'standing')
+    assert.equal(frame.type === 'exec' && frame.shell, 'zsh')
     assert.ok(daemon.events.includes('notify'))
 
     const tool = ctx.tx.page(main.id).filter((e) => e.body.kind === 'tool_call').at(-1)!.body

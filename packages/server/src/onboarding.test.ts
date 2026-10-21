@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createApp } from './http.js'
-import { mem, OWNER } from './plugins/memory/optmem.js'
+import { mem, OWNER } from './plugins/optmem/optmem.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 const mk = () => {
@@ -44,7 +44,7 @@ test('each condition alone hides it; a room does not count as a Bot', async () =
   assert.equal((await c.get()).show, false)
   c.cleanup()
   const d = mk()
-  d.ctx.agents.create({ name: 'Room', kind: 'room', memberAgentIds: [d.ctx.agents.ensureMain().id] })
+  d.ctx.store('crews').put({ id: 'c1', name: 'Crew', color: 'blue', collapsed: false, memberIds: [d.ctx.agents.ensureMain().id], instructions: '', threadSessionId: 's', createdAt: 1 })
   assert.equal((await d.get()).show, true)
   d.cleanup()
   const e = mk()
@@ -114,7 +114,7 @@ test('done survives a restart on the same data dir', async () => {
   a.ctx.db.close()
   const { createCtx } = await import('./ctx.js')
   const { loadConfig } = await import('./config.js')
-  const ctx2 = createCtx({ claude: new FakeClaude([]), box: undefined as never, cfg: loadConfig({}, a.root) })
+  const ctx2 = createCtx({ claude: new FakeClaude([]), cfg: loadConfig({}, a.root) })
   assert.equal((await (await createApp(ctx2, 'tok').request('/api/onboarding', { headers: { authorization: 'Bearer tok' } })).json() as { done: boolean }).done, true)
   ctx2.plugins.stop(); ctx2.scheduler.stop(); ctx2.db.close()
   const fs = await import('node:fs'); fs.rmSync(a.root, { recursive: true, force: true })

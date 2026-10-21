@@ -1,7 +1,8 @@
-import type { Presentation } from '@grokbot/protocol'
+import type { Agent, Presentation } from '@grokbot/protocol'
 import { useState } from 'react'
 import { diffKind, iconFor, isBlockField, isDetailsField } from '../../lib/presentation'
 import { Icon } from '../icons'
+import { Avatar } from '../../ui'
 
 const ITEM_LIMIT = 5
 const LINE_LIMIT = 8
@@ -40,7 +41,7 @@ function Value({ label, value }: { label: string; value: string }) {
 }
 
 /** Plain-text rendering of a Presentation (React text only: never HTML or markdown). The title lives in the card head. */
-export function PresentationView({ p }: { p: Presentation }) {
+export function PresentationView({ p, agents = [] }: { p: Presentation; agents?: Agent[] }) {
   const [allItems, setAllItems] = useState(false)
   const items = p.items ?? []
   const shown = allItems ? items : items.slice(0, ITEM_LIMIT)
@@ -54,7 +55,7 @@ export function PresentationView({ p }: { p: Presentation }) {
         <ul className="pres-items">
           {shown.map((it, i) => (
             <li key={i} className="pres-item">
-              <span className="pres-icon"><Icon name={iconFor(it.icon)} size={14} /></span>
+              <span className="pres-icon">{(() => { const bot = it.bot ? agents.find((a) => a.id === it.bot) : undefined; return bot ? <Avatar agent={bot} size={22} badge={false} /> : <Icon name={iconFor(it.icon)} size={14} /> })()}</span>
               <span className="pres-text">
                 <span className="pres-primary"><Link href={it.href}>{it.primary}</Link></span>
                 {it.secondary && <span className="pres-secondary">{it.secondary}</span>}

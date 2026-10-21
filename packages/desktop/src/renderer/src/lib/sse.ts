@@ -3,10 +3,11 @@ import { SSE_CHANNELS, type SseChannel, type SseChannelMap } from '@grokbot/prot
 export type SseMessage = { [C in SseChannel]: { channel: C; data: SseChannelMap[C] } }[SseChannel]
 
 /** Build the /events URL. The token goes in the query string (EventSource cannot set headers). */
-export function buildEventsUrl(conn: { url: string; token: string }, opts: { agentId?: string; since?: number } = {}): string {
+export function buildEventsUrl(conn: { url: string; token: string }, opts: { agentId?: string; since?: number; activity?: boolean } = {}): string {
   const q = new URLSearchParams({ token: conn.token })
   if (opts.agentId) q.set('agentId', opts.agentId)
   if (opts.since) q.set('since', String(opts.since))
+  if (opts.activity) q.set('activity', '1')
   return `${conn.url}/events?${q}`
 }
 

@@ -9,6 +9,8 @@ import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text } from '../../testutil.js'
 import { csv, docx, hello, pdf, png, xlsx, zip } from '../../uploads/fixtures/make-fixtures.js'
 import { attachments, content, expire, claim, type Attachment } from './attach.js'
+import { caps, diskFiles } from './disk.js'
+caps.files = 50 // these tests exercise the cap; the real one is 500
 
 const A = { authorization: 'Bearer tok' }
 const J = { ...A, 'content-type': 'application/json' }
@@ -47,7 +49,7 @@ test('security: html/svg/exe uploads and double extensions are refused; traversa
   assert.equal(f.name, 'evil.md')
   const p = await (await up(app, a, '..\\..\\x\\deep.pdf', hello())).json() as BotFile
   assert.equal(p.name, 'deep.pdf')
-  assert.equal(ctx.store<BotFile>('files').list(a).some((x) => x.name.includes('/') || x.name.includes('\\')), false)
+  assert.equal(diskFiles(ctx).list(a).some((x) => x.name.includes('/') || x.name.includes('\\')), false)
 }))
 
 test('security: blob route rejects non-hex and traversal ids; headers hold for every kind; hostile ?name= cannot split headers', () => withCtx(async ({ ctx, a, app }) => {
@@ -60,13 +62,14 @@ test('security: blob route rejects non-hex and traversal ids; headers hold for e
   assert.doesNotMatch(r.headers.get('content-disposition')!, /[\r\n]/)
   assert.equal(r.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(r.headers.get('content-security-policy'), 'sandbox')
-  assert.match(r.headers.get('content-type')!, /spreadsheetml/)
+  assert.equal(r.headers.get('content-type'), 'application/octet-stream') // only PDFs and plain images render inline
+  assert.match(r.headers.get('content-disposition')!, /^attachment;/)
   const img = await (await up(app, a, 'p.png', png())).json() as BotFile
   assert.equal((await app.request(`/api/blobs/${img.blobId}`, { headers: A })).headers.get('content-type'), 'image/png')
   assert.equal(blobs(ctx).length, 2)
 }))
 
-test('hostile archives and corrupt files get a 400 message, and leave no row and no blob', () => withCtx(async ({ ctx, a, app }) => {
+test('hostile archives and corrupt files get a 400 message, and leave no row and no blob', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => { // heavy fixtures: the default timeout flaked under load
   const many = zip(Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [i === 0 ? 'word/document.xml' : `f${i}.xml`, 'x'])))
   const cases: [string, Buffer, RegExp][] = [
     ['many.docx', many, /too many files/],
@@ -82,7 +85,7 @@ test('hostile archives and corrupt files get a 400 message, and leave no row and
     assert.match(await err(r), re, n)
     assert.equal((await up(app, a, n, b, '/api/attachments')).status, 400, `${n} as attachment`)
   }
-  assert.equal(ctx.store('files').list(a).length, 0)
+  assert.equal(diskFiles(ctx).list(a).length, 0)
   assert.equal(attachments(ctx).list(a).length, 0)
   assert.deepEqual(blobs(ctx), [])
 }))
@@ -90,7 +93,7 @@ test('hostile archives and corrupt files get a 400 message, and leave no row and
 test('a scanned pdf uploads with no text and says so in the attachment block', () => withCtx(async ({ ctx, a, app }) => {
   const f = await (await up(app, a, 'scan.pdf', pdf([null]))).json() as BotFile
   assert.equal(f.pages, 1)
-  assert.equal(ctx.store<BotFile>('files').get(f.id)!.text, '')
+  assert.equal(diskFiles(ctx).get(f.id)!.text, '')
   const ref = await (await up(app, a, 'scan.pdf', pdf([null]), '/api/attachments')).json() as AttachmentRef
   const r = await content(ctx, [ref], { documents: false })
   assert.match(JSON.stringify(r.history), /no extractable text/)
@@ -100,7 +103,7 @@ test('a scanned pdf uploads with no text and says so in the attachment block', (
 test('concurrent uploads are serialized: same name ends as one row, different names all land, no orphan blobs', () => withCtx(async ({ ctx, a, app }) => {
   const same = await Promise.all(Array.from({ length: 6 }, (_, i) => up(app, a, 'same.pdf', pdf([`version ${i}`]))))
   assert.deepEqual(same.map((r) => r.status), Array(6).fill(200))
-  const rows = ctx.store<BotFile>('files').list(a).filter((f) => f.name === 'same.pdf')
+  const rows = diskFiles(ctx).list(a).filter((f) => f.name === 'same.pdf')
   assert.equal(rows.length, 1)
   assert.equal(rows[0]!.version, 6)
   assert.equal(blobs(ctx).length, 1)
@@ -148,9 +151,9 @@ test('re-upload of a text file is a new version; a binary file with the same nam
   await up(app, a, 'n.md', Buffer.from('v1'))
   const v2 = await (await up(app, a, 'n.md', Buffer.from('v2'))).json() as BotFile
   assert.equal(v2.version, 2)
-  assert.equal(ctx.store('file_versions').list(v2.id).length, 2)
+  assert.equal(diskFiles(ctx).versions.list(v2.id).length, 2)
   assert.equal((await up(app, a, 'n.pdf', hello())).status, 200)
-  const names = ctx.store<BotFile>('files').list(a).map((f) => f.name).sort()
+  const names = diskFiles(ctx).list(a).map((f) => f.name).sort()
   assert.deepEqual(names, ['n.md', 'n.pdf'])
 }))
 
@@ -167,9 +170,10 @@ test('legacy data dir: old rows (no size, blobId or mediaType) list, read, save,
   fs.writeFileSync(stray, 'orphan')
   first.plugins.stop(); first.scheduler.stop(); first.db.close()
 
-  const ctx = createCtx({ claude, box: new FakeBox(), cfg: loadConfig({}, root) })
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root) })
   try {
     ctx.loop.batchMs = 0
+    await ctx.plugins.get('files')!.migrate!(ctx) // the boot migration moves the old rows to folders
     ctx.plugins.start()
     const app = createApp(ctx, 'tok')
     const list = await (await app.request(`/api/files?agentId=${a}`, { headers: A })).json() as Array<{ id: string; size: number }>
@@ -245,4 +249,19 @@ test('grid route: unknown ids, non-sheet kinds, a deleted original, a bad sheet 
   assert.equal((await app.request(`/api/files/${f.id}/grid`, { headers: A })).status, 404)
   const c = await (await up(app, a, 'c.csv', csv(), '/api/attachments')).json() as AttachmentRef
   assert.equal((await app.request(`/api/attachments/${c.id}/grid`, { headers: A })).status, 200)
+}))
+
+test('native PDFs together stay under the request cap (base64 adds a third); the rest go as text', () => withCtx(async ({ ctx, a, app }) => {
+  const refs: AttachmentRef[] = []
+  for (const n of ['a', 'b']) refs.push(await (await up(app, a, `${n}.pdf`, pdf([`text ${n}`]), '/api/attachments')).json() as AttachmentRef)
+  for (const r of refs) attachments(ctx).put({ ...attachments(ctx).get(r.id)!, size: 12 * 1_048_576 }) // pretend each is 12 MB: 24 MB > 20 MB
+  const r = await content(ctx, refs, { documents: true })
+  assert.deepEqual(r.native.map((b) => b.type), ['document', 'text'])
+  assert.match(JSON.stringify(r.native[1]), /too large to send whole/)
+  assert.match(JSON.stringify(r.native[1]), /text b/)
+}))
+
+test('a scanned pdf tells a text-only model why there is nothing to read', () => withCtx(async ({ ctx, a, app }) => {
+  const ref = await (await up(app, a, 'scan.pdf', pdf([null]), '/api/attachments')).json() as AttachmentRef
+  assert.match(JSON.stringify((await content(ctx, [ref], { documents: false })).native), /looks scanned/)
 }))

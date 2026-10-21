@@ -1,11 +1,12 @@
-import type { AppRow, CatalogEntry, PackageInfo, PackagePreview, StageResponse, ToolPolicy } from '@grokbot/protocol'
+import type { AppRow, CapabilitySlot, CatalogEntry, PackageInfo, PackagePreview, StageResponse, ToolPolicy } from '@grokbot/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { AppIcon } from '../components/apps/AppIcon'
 import { InstallDialog, stagePicked } from '../components/plugins/InstallDialog'
 import { Hash, ReviewDialog } from '../components/plugins/ReviewDialog'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
+import { autoLabel, confirmText, optionDisabled, optionLabel, providerPill, visibleSlots } from '../lib/capabilities'
 import { groupPlugins, kindLabel, originLabel } from '../lib/plugins'
 import { Banner, EmptyState, Field, SkeletonList, Switch } from '../ui'
 import { ErrorBanner } from './common'
@@ -126,6 +127,49 @@ function Detail({ r, onBack, reload, onStage }: { r: AppRow; onBack(): void; rel
   )
 }
 
+/** Tweaker mode: which implementation runs each capability. A change that moves data asks first (two clicks, like Remove). */
+function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; reload(): void; onError(e: unknown): void }) {
+  const [ask, setAsk] = useState<{ slot: CapabilitySlot; to: string } | null>(null)
+  const set = async (slot: CapabilitySlot, to: string) => {
+    setAsk(null)
+    try { await api.setCapability(slot.id, to); reload() } catch (e) { onError(e) }
+  }
+  const change = (slot: CapabilitySlot, to: string) => {
+    const from = slot.providers.find((p) => p.id === slot.global)?.label ?? slot.global
+    const next = slot.providers.find((p) => p.id === to)?.label ?? to
+    return confirmText(slot.id, from, next) ? setAsk({ slot, to }) : set(slot, to)
+  }
+  return (
+    <section className="stack gap" aria-label="Engines">
+      <h3 className="sec-title">Engines</h3>
+      <p className="hint">Which implementation runs each capability. Changing one takes effect at the next turn.</p>
+      <ul className="list">{visibleSlots(slots).map((s) => {
+        const value = s.global
+        const shown = s.providers.find((p) => p.id === (value === 'auto' ? s.resolved : value))
+        const pending = ask?.slot.id === s.id ? ask : null
+        return (
+          <li key={s.id}>
+            <div className="grow stack">
+              <span className="row gap wrap"><strong>{s.label}</strong>
+                <select aria-label={`${s.label} engine`} value={value} onChange={(e) => change(s, e.target.value)}>
+                  {s.side !== 'server' && <option value="auto">{autoLabel(s)}</option>}
+                  {s.providers.map((p) => <option key={p.id} value={p.id} disabled={optionDisabled(p) && p.id !== value}>{optionLabel(p)}</option>)}
+                </select>
+                {shown && <span className={`badge ${providerPill(shown).tone}`}>{providerPill(shown).label}</span>}</span>
+              {shown?.description && <span className="hint">{shown.description}</span>}
+              {pending && (
+                <span className="row gap wrap" role="status"><span className="hint">{confirmText(s.id, s.providers.find((p) => p.id === s.global)?.label ?? s.global, s.providers.find((p) => p.id === pending.to)?.label ?? pending.to)}</span>
+                  <button type="button" className="btn primary sm" onClick={() => set(s, pending.to)}>Switch</button>
+                  <button type="button" className="btn sm" onClick={() => setAsk(null)}>Cancel</button></span>
+              )}
+            </div>
+          </li>
+        )
+      })}</ul>
+    </section>
+  )
+}
+
 function Catalog({ installed, onStage, onError }: { installed: AppRow[]; onStage(s: StageResponse): void; onError(e: unknown): void }) {
   const [repo, setRepo] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -178,6 +222,7 @@ function Catalog({ installed, onStage, onError }: { installed: AppRow[]; onStage
 export function SettingsPluginsPage() {
   const { advancedMode } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
+  const [slots, setSlots] = useState<CapabilitySlot[]>([])
   const [q, setQ] = useState('')
   const [err, setErr] = useState<unknown>(null)
   const [open, setOpen] = useState<string | null>(null)
@@ -186,6 +231,8 @@ export function SettingsPluginsPage() {
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => { api.managePlugins().then(setRows).catch((e) => { setErr(e); setRows((r) => r ?? []) }) }, [])
   useEffect(load, [load])
+  const loadSlots = useCallback(() => { api.capabilities().then(setSlots).catch((e) => { setSlots([]); if (!(e instanceof ApiError && e.notImplemented)) setErr(e) }) }, [])
+  useEffect(loadSlots, [loadSlots])
   const onError = useCallback((e: unknown) => setErr(e), [])
 
   const toggle = async (r: AppRow, on: boolean) => {
@@ -212,6 +259,7 @@ export function SettingsPluginsPage() {
           <input className="input" type="search" aria-label="Search plugins" placeholder="Search plugins" value={q} onChange={(e) => setQ(e.target.value)} />
           {rows === null ? <SkeletonList rows={4} /> : (
             <>
+              {advancedMode && visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
               {group('Built in', g.builtin)}
               {group('Packages', g.packages, q ? undefined : 'No packages installed yet.')}
               {group('MCP servers', g.mcp)}
