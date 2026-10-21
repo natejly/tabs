@@ -2,14 +2,16 @@ import type { ImageInput } from '@grokbot/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { COMMANDS, findCommand, matchCommands, parseCommand, type PaneTab } from '../lib/commands'
+import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { prepareImage } from '../lib/image'
 import { Banner, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
+import { useProviders } from './ModelSelect'
 import { Icon } from './icons'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 
+type Item = { key: string; left: string; right: string; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
 export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat, onPane }: {
@@ -45,7 +47,15 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
   const parsed = parseCommand(text)
   const cmd = parsed ? findCommand(parsed.name, advancedMode) : undefined
   const unknown = !!parsed && !cmd && matches.length === 0
-  const popup = typing && !closed && matches.length > 0
+  // "/model <typed>": autocomplete from the server's real model list (connected providers only).
+  const { list: providers } = useProviders()
+  const allModels = (providers ?? []).filter((p) => p.connected).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` })))
+  const modelArg = advancedMode ? /^\/model\s+(\S*)$/i.exec(text) : null
+  const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
+  const items: Item[] = modelArg
+    ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
+    : matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run) => pickCommand(c, run) }))
+  const popup = (typing || !!modelArg) && !closed && items.length > 0
   const listId = 'slash-list'
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')
@@ -55,6 +65,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
         remember: (t) => api.remember(agentId, t), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
+        models: async () => (await api.providers()).filter((p) => p.connected).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` }))),
       })
     } catch (e) { setError(errText(e)); setText(text) }
   }
@@ -127,11 +138,11 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
       {popup && (
         <ul id={listId} className="slash-pop" role="listbox" aria-label="Commands">
-          {matches.map((c, i) => (
-            <li key={c.name} id={`slash-${c.name}`} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
-              onMouseMove={() => setIdx(i)} onMouseDown={(e) => { e.preventDefault(); pickCommand(c, true) }}>
-              <span className="mono">/{c.name}{c.args ? ` ${c.args}` : ''}</span>
-              <span className="hint truncate">{c.description}</span>
+          {items.map((it, i) => (
+            <li key={it.key} id={`slash-${i}`} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
+              onMouseMove={() => setIdx(i)} onMouseDown={(e) => { e.preventDefault(); it.pick(true) }}>
+              <span className="mono">{it.left}</span>
+              <span className="hint truncate">{it.right}</span>
             </li>
           ))}
         </ul>
@@ -163,7 +174,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
           <input ref={fileInput} type="file" accept={IMAGE_TYPES.join(',')} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <textarea
-            ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && matches[idx] ? `slash-${matches[idx]!.name}` : undefined} rows={1} value={text} disabled={halted}
+            ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
             placeholder={halted ? 'Stopped' : `Message ${agentName}…`}
             onChange={(e) => { setText(e.target.value); if (e.target.value) api.prewarm(agentId) }}
             onFocus={() => api.prewarm(agentId)}
@@ -173,9 +184,9 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
             }}
             onKeyDown={(e) => {
               if (popup) {
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length); return }
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
-                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); pickCommand(matches[idx]!, e.key === 'Enter'); return }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
               }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
             }}

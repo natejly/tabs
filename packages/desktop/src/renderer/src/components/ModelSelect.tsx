@@ -30,7 +30,7 @@ export function ModelSelect({ id, list, value, onChange, none, label }: {
   return (
     <select id={id} aria-label={label} value={cur} onChange={(e) => onChange(e.target.value)}>
       {none && <option value="">{none}</option>}
-      {cur && !known.has(cur) && <option value={cur}>{cur.slice(cur.indexOf(':') + 1)}</option>}
+      {cur && !known.has(cur) && <option value={cur}>Unknown ({cur})</option>}
       {groups.map((p) => (
         <optgroup key={p.id} label={p.name}>
           {p.models.map((m) => <option key={m.id} value={m.id}>{m.label}{m.hint ? ` · ${m.hint}` : ''}</option>)}
@@ -40,9 +40,9 @@ export function ModelSelect({ id, list, value, onChange, none, label }: {
   )
 }
 
-/** Model picker that falls back to a plain text field when the provider list isn't available (older server). */
+/** Model picker; while the provider list is unavailable it shows the stored value in a disabled select (never a free-text field). */
 export function ModelField({ id, value, onChange, none, label }: { id?: string; value: string; onChange(v: string): void; none?: string; label?: string }) {
   const { list } = useProviders()
-  if (!list) return <input id={id} aria-label={label} value={value} placeholder={none} onChange={(e) => onChange(e.target.value)} />
+  if (!list) return <select id={id} aria-label={label} value={value} disabled><option value={value}>{value || none || 'Models unavailable'}</option></select>
   return <ModelSelect id={id} list={list} value={value} onChange={onChange} none={none} label={label} />
 }

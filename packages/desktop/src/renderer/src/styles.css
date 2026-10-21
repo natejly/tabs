@@ -860,3 +860,10 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .suggestion-text { max-height: 320px; overflow: auto; padding: var(--s-2) var(--s-3); background: var(--bg); border-radius: var(--radius-md); }
 .outbox.held { border-left: 3px solid var(--warn); }
 .outbox.failed, .outbox.stale { border-left: 3px solid var(--bad); }
+
+/* searchable pick-one */
+.combo { position: relative; }
+.combo-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: var(--s-1); list-style: none; max-height: 240px; overflow-y: auto; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
+.combo-list li { padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); font-size: var(--fs-1); cursor: pointer; }
+.combo-list li.sel { background: var(--surface-hover); }
+.combo-list li[aria-selected='true'] { font-weight: 600; }

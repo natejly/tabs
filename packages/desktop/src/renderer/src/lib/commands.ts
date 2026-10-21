@@ -1,5 +1,3 @@
-import { DEFAULT_MODEL, REVIEWER_MODEL } from '@grokbot/protocol'
-
 export type PaneTab = 'Details' | 'Context' | 'Library' | 'Computer'
 /** What a command may do; Composer/Chat supply the real implementations. */
 export interface CommandEnv {
@@ -9,6 +7,8 @@ export interface CommandEnv {
   openPane(tab: PaneTab): void
   edit(): void
   setModel(model: string): Promise<unknown>
+  /** Selectable models (full '<provider>:<id>'), from the server's provider list. */
+  models(): Promise<{ id: string; label: string }[]>
   showHelp(): void
   notify(msg: string): void
 }
@@ -21,7 +21,6 @@ export interface Command {
   run(args: string, env: CommandEnv): Promise<void> | void
 }
 
-export const MODELS = [DEFAULT_MODEL, 'claude-opus-5-5', REVIEWER_MODEL]
 const pane = (name: string, tab: PaneTab, description: string): Command => ({ name, description, run: (_, e) => e.openPane(tab) })
 
 export const COMMANDS: Command[] = [
@@ -40,12 +39,14 @@ export const COMMANDS: Command[] = [
   pane('computer', 'Computer', "Show the Bot's computer"),
   { name: 'edit', description: "Edit this Bot", run: (_, e) => e.edit() },
   {
-    name: 'model', args: '<name|default>', description: "Set this Bot's model", advancedOnly: true,
+    name: 'model', args: '<model|default>', description: "Set this Bot's model (Tweaker mode only)", advancedOnly: true,
     async run(a, e) {
-      const m = a.trim() === 'default' ? '' : a.trim()
-      if (a.trim() && m && !MODELS.includes(m)) throw new Error(`Unknown model. Try: ${MODELS.join(', ')}, default`)
-      if (!a.trim()) throw new Error('Usage: /model <name|default>')
-      await e.setModel(m); e.notify(m ? `Model: ${m}` : 'Model: default')
+      const v = a.trim()
+      if (!v) throw new Error('Usage: /model <model|default>')
+      if (v === 'default') { await e.setModel(''); return e.notify('Model: default') }
+      const m = pickModel(await e.models(), v)
+      if (!m) throw new Error('Unknown model. Type /model and pick one from the list.')
+      await e.setModel(m.id); e.notify(`Model: ${m.label}`)
     },
   },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
@@ -64,4 +65,18 @@ export const findCommand = (name: string, advanced: boolean): Command | undefine
 export const matchCommands = (prefix: string, advanced: boolean): Command[] => {
   const p = prefix.toLowerCase()
   return COMMANDS.filter((c) => (advanced || !c.advancedOnly) && (c.name.startsWith(p) || c.aliases?.some((a) => a.startsWith(p))))
+}
+
+/** Models matching what was typed after "/model " (id or label substring); 'default' is always offered. */
+export const modelChoices = (models: { id: string; label: string }[], typed: string): { id: string; label: string }[] => {
+  const t = typed.trim().toLowerCase()
+  return [{ id: 'default', label: 'Use the default model' }, ...models].filter((m) => !t || m.id.toLowerCase().includes(t) || m.label.toLowerCase().includes(t))
+}
+/** Exact pick: the full id, or a label / bare id that matches exactly one model. */
+export const pickModel = (models: { id: string; label: string }[], v: string): { id: string; label: string } | undefined => {
+  const t = v.toLowerCase()
+  const exact = models.filter((m) => m.id.toLowerCase() === t)
+  if (exact.length) return exact[0]
+  const hits = models.filter((m) => m.label.toLowerCase() === t || m.id.slice(m.id.indexOf(':') + 1).toLowerCase() === t)
+  return hits.length === 1 ? hits[0] : undefined
 }
