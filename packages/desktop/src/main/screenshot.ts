@@ -12,6 +12,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await ready
   await sleep(2500)
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
+    await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
+    console.log('screenshots done')
+    return
+  }
   for (const theme of ['light', 'dark'] as const) {
     // Drive the real Theme <select> in Settings (saves the setting, applies data-theme, sets nativeTheme).
     wc.send('desktop:navigate', 'settings')
@@ -117,17 +122,19 @@ async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promi
   await sleep(3000)
   wc.send('desktop:navigate', 'chat')
   await sleep(1000)
-  await open('mock-pdf', 'contract.pdf', 'pdf'); await shot('viewer-pdf', 3000)
-  await open('mock-xlsx', 'sales.xlsx', 'xlsx'); await shot('viewer-sheet')
-  await open('mock-image', 'diagram.png', 'image'); await shot('viewer-image')
-  await open('mock-md', 'reply.md', 'md'); await shot('viewer-markdown', 3500)
   for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'chat')
+    await sleep(800)
     await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`) // mermaid re-renders on theme change
-    await shot(`viewer-markdown-${theme}`, 2500)
+    await sleep(500)
+    await open('mock-pdf', 'contract.pdf', 'pdf'); await shot(`viewer-pdf-${theme}`, 3000)
+    await open('mock-xlsx', 'sales.xlsx', 'xlsx'); await shot(`viewer-sheet-${theme}`)
+    await open('mock-image', 'diagram.png', 'image'); await shot(`viewer-image-${theme}`)
+    await open('mock-md', 'reply.md', 'md'); await shot(`viewer-markdown-${theme}`, 3500)
+    // composer chips: drop files on the real file input; the mock upload fakes progress
+    await wc.executeJavaScript(`(() => { const dt = new DataTransfer(); dt.items.add(new File(['x'.repeat(2048)], 'contract.pdf')); dt.items.add(new File(['x'.repeat(900)], 'notes.docx')); dt.items.add(new File(['x'], 'tool.exe')); const i = document.querySelector('.composer input[type=file]'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+    await shot(`composer-chips-${theme}`, 600)
   }
-  // composer chips: drop two files on the real file input; the mock upload fakes progress
-  await wc.executeJavaScript(`(() => { const dt = new DataTransfer(); dt.items.add(new File(['x'.repeat(2048)], 'contract.pdf')); dt.items.add(new File(['x'.repeat(900)], 'notes.docx')); dt.items.add(new File(['x'], 'tool.exe')); const i = document.querySelector('.composer input[type=file]'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })) })()`)
-  await shot('composer-chips', 600)
   wc.off('console-message', onMsg)
   await wc.executeJavaScript("location.hash = ''")
   if (bad.length) {
