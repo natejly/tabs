@@ -50,7 +50,7 @@ const mk = () => {
   const main = m.ctx.agents.ensureMain()
   const toolCtx = (): ToolCtx => ({
     ctx: m.ctx, t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId },
-    signal: new AbortController().signal, toolUseId: 't', authorizedBy: 'standing', tail() {}, source: 'user', isChild: false,
+    signal: new AbortController().signal, toolUseId: 't', toolEntryId: '', authorizedBy: 'standing', widget: () => '', tail() {}, source: 'user', isChild: false,
     turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' },
   })
   const post = (p: string, body?: unknown) => app.request(p, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
@@ -184,13 +184,13 @@ test('tokens never reach tool results, the transcript or the audit log', async (
 test('manifest: outbound, untrusted, hot, writes and default policies', async () => {
   const s = mk()
   const g = s.ctx.plugins.get('google')!
-  assert.deepEqual(g.outbound.sort(), ['calendar_create', 'gmail_send'])
+  assert.deepEqual(g.outbound.sort(), ['calendar_create', 'calendar_rsvp', 'gmail_send'])
   assert.deepEqual(g.hot.sort(), ['calendar_events', 'gmail_search', 'tasks_list'])
   for (const t of ['gmail_read', 'drive_read', 'docs_read', 'sheets_read']) assert.ok(g.untrusted!.includes(t), t)
   for (const t of ['docs_append', 'sheets_write', 'tasks_create', 'tasks_update', 'tasks_complete', 'calendar_update', 'calendar_delete', 'gmail_modify', 'gmail_draft'])
     assert.equal(g.tools.find((x) => x.name === t)!.write, true, t)
   assert.deepEqual(g.tools.map((t) => t.name).sort(), [
-    'calendar_create', 'calendar_delete', 'calendar_events', 'calendar_freebusy', 'calendar_update', 'docs_append', 'docs_create', 'docs_read', 'drive_read', 'drive_search',
+    'calendar_create', 'calendar_delete', 'calendar_events', 'calendar_freebusy', 'calendar_rsvp', 'calendar_update', 'docs_append', 'docs_create', 'docs_read', 'drive_read', 'drive_search',
     'gmail_draft', 'gmail_modify', 'gmail_read', 'gmail_search', 'gmail_send', 'sheets_create', 'sheets_read', 'sheets_write', 'tasks_complete', 'tasks_create', 'tasks_list', 'tasks_update',
   ])
   const pol = (await s.rows()).find((r) => r.id === 'google')!.tools

@@ -43,7 +43,7 @@ test('stale base: unique str_replace rebases, replace_all rejects', () => withCt
 }))
 
 test('validation: extension, caps, 50 per Bot, unknown id, other Bot', () => withCtx(async ({ ctx, a }) => {
-  await assert.rejects(call(ctx, a, 'file_create', { name: 'x.pdf', text: 'x' }), /Only text files \(md, txt, csv, json\) for now\./)
+  await assert.rejects(call(ctx, a, 'file_create', { name: 'x.pdf', text: 'x' }), /Only text files \(md, txt, csv, json\) can be written here\./)
   await assert.rejects(call(ctx, a, 'file_create', { name: 'x'.repeat(200) + '.md', text: 'x' }), /too long/)
   await assert.rejects(call(ctx, a, 'file_create', { name: 'x.md', text: 'x'.repeat(1_048_577) }), /too large/)
   const id = await mk(ctx, a)
@@ -105,7 +105,7 @@ test('routes: upload, list, get, save with optimistic concurrency, versions, res
   const j = (r: Response) => r.json() as Promise<Record<string, unknown>>
   const bad = await app.request('/api/files', { method: 'POST', headers: H, body: JSON.stringify({ agentId: a, name: 'x.pdf', text: 'x' }) })
   assert.equal(bad.status, 400)
-  assert.match(String((await j(bad)).error), /Only text files \(md, txt, csv, json\) for now\./)
+  assert.match(String((await j(bad)).error), /Only text files \(md, txt, csv, json\) can be written here\./)
   const created = await j(await app.request('/api/files', { method: 'POST', headers: H, body: JSON.stringify({ agentId: a, name: 'n.md', text: 'hello' }) })) as unknown as BotFile
   assert.equal(created.version, 1)
   const list = await (await app.request(`/api/files?agentId=${a}`, { headers: H })).json() as Array<Record<string, unknown>>

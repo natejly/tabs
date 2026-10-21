@@ -1,24 +1,24 @@
-import type { BotFile } from '@grokbot/protocol'
+import type { Agent, BotFile } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { S, str, optNum, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { textKindOf } from '../../uploads/detect.js'
 import { uid } from '../../util.js'
+import { sweep, type Prepared } from './attach.js'
 import { MAX_OPS, versioned, type Op } from '../versioned.js'
 
-export const MAX_TEXT = 1_048_576, MAX_FILES = 50, INLINE_TOKENS = 20_000
-const V = versioned<BotFile>({ noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read' })
+export const MAX_TEXT = 1_048_576, MAX_FILES = 50
+const V = versioned<BotFile>({ noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read', onRemove: (ctx) => void sweep(ctx) })
 export const files = V.items, versions = V.versions, deleteFile = V.remove, writeFile = V.write, fileRoutes = V.routes
-export const BAD_TYPE = 'Only text files (md, txt, csv, json) for now.'
+export const BAD_TYPE = 'Only text files (md, txt, csv, json) can be written here. Upload PDF, DOCX, XLSX or images from the Files panel.'
+export const READ_ONLY = 'Binary files are read-only; create a text file instead.'
 
 export const FILES_GUIDE = `Files: versioned text files (md, txt, csv, json) attached to this Bot, always yours to use.
 - The "Files of this Bot" block lists them and inlines the small ones. Read others with file_read {id, from?, to?} (line numbers).
-- Change a file with file_edit and str_replace, not by recreating it. Make new ones with file_create.`
+- Change a file with file_edit and str_replace, not by recreating it. Make new ones with file_create.
+- PDF, DOCX, XLSX and image files the owner uploaded are read-only: file_read gives their extracted text (a spreadsheet as a markdown table of its first rows per sheet). For exact cell values or formulas, use code on the file in your box.`
 
-const kindOf = (name: string): BotFile['kind'] => {
-  const k = /\.(md|txt|csv|json)$/i.exec(name)?.[1]?.toLowerCase()
-  if (!k) throw new Error(BAD_TYPE)
-  return k as BotFile['kind']
-}
+const kindOf = (name: string): BotFile['kind'] => textKindOf(name) ?? (() => { throw new Error(BAD_TYPE) })()
 const textOk = (t: string) => {
   if (t.includes('\0')) throw new Error(BAD_TYPE)
   return t
@@ -32,22 +32,41 @@ export function createFile(ctx: Ctx, agentId: string, name: string, text: string
   return writeFile(ctx, { id: uid(), agentId, name, kind, version: 0, text: textOk(text), createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, author)
 }
 
+/** An upload landing on a Bot's Files. Text kinds go through versioned (a same-name upload is a new version); binary kinds bypass it: one row, no history. */
+export function uploadFile(ctx: Ctx, agentId: string, p: Prepared): BotFile {
+  const old = files(ctx).list(agentId).find((f) => f.name === p.name)
+  if (p.d.kind === 'text' || p.d.kind === 'csv') return old ? writeFile(ctx, { ...old, text: textOk(p.text) }, 'owner') : createFile(ctx, agentId, p.name, p.text, 'owner')
+  if (!old && files(ctx).list(agentId).length >= MAX_FILES) throw new Error(`At most ${MAX_FILES} files per Bot`)
+  const now = Date.now()
+  const row = files(ctx).put({
+    id: old?.id ?? uid(), agentId, name: p.name, kind: p.d.fileKind, version: (old?.version ?? 0) + 1, text: p.text, mediaType: p.d.mediaType,
+    ...(p.blobId ? { blobId: p.blobId } : {}), size: p.size, ...(p.pages ? { pages: p.pages } : {}), ...(p.sheets ? { sheets: p.sheets } : {}),
+    createdAt: old?.createdAt ?? now, updatedAt: now,
+  })
+  ctx.hub.publish('canvas', { type: 'updated', id: row.id, version: row.version })
+  if (old) sweep(ctx)
+  return row
+}
+
 /** Owner save from the Viewer. Returns undefined when the base is stale. */
 export function saveFile(ctx: Ctx, f: BotFile, baseVersion: number, text: string): BotFile | undefined {
+  if (f.blobId) throw new Error(READ_ONLY)
   if (baseVersion !== f.version) return undefined
   return writeFile(ctx, { ...f, text: textOk(text) }, 'owner')
 }
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
-export const bytes = (f: BotFile) => Buffer.byteLength(f.text)
-const line = (f: BotFile) => `${f.id} · ${f.name} · ${size(bytes(f))} · v${f.version}`
+export const bytes = (f: BotFile) => (f.blobId ? f.size ?? 0 : Buffer.byteLength(f.text))
+export const fileMeta = ({ text, ...m }: BotFile) => ({ ...m, size: bytes({ ...m, text }) })
+const what = (f: BotFile) => (f.blobId ? ` · ${f.kind}${f.pages ? `, ${f.pages} pages` : ''}${f.sheets?.length ? `, sheets: ${f.sheets.join(', ')}` : ''}` : '')
+const line = (f: BotFile) => `${f.id} · ${f.name} · ${size(bytes(f))} · v${f.version}${what(f)}`
 
 /** One block: the list, then small clean files in full (smallest first, 4 chars/token). Sourced files are listed but never inlined (reading them must taint). */
-export function filesContext(ctx: Ctx, agentId: string): string | undefined {
-  const fs = files(ctx).list(agentId)
+export function filesContext(ctx: Ctx, agent: Agent): string | undefined {
+  const fs = files(ctx).list(agent.id)
   if (!fs.length) return undefined
-  let budget = INLINE_TOKENS * 4
-  const inline = fs.filter((f) => !f.source).sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0 && (budget += 0, true))
+  let budget = ctx.settings.contextFor(agent).filesInlineTokens * 4
+  const inline = fs.filter((f) => !f.source && f.kind !== 'image').sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0 && (budget += 0, true))
   const shown = new Set(inline.map((f) => f.id))
   return [
     'Files of this Bot (id · name · size · version). Read with file_read, change with file_edit:',
@@ -84,6 +103,7 @@ export const fileTools: ToolDef[] = [
       const f = find(c, i.id)
       if (f.source) (c.turn.tainted = true, c.turn.sources.add(f.source))
       const from = optNum(i.from), to = optNum(i.to)
+      if (f.kind === 'image') return `version ${f.version}\n(image: no text to read)`
       if (from === undefined && to === undefined) return `version ${f.version}\n${f.text}`
       const ls = f.text.split('\n')
       const a = Math.max(1, Math.floor(from ?? 1)), b = Math.min(ls.length, Math.floor(to ?? ls.length))
@@ -114,6 +134,7 @@ export const fileTools: ToolDef[] = [
     summary: (i) => `Edit file ${i.id}`,
     async run(i, c) {
       const f = find(c, i.id)
+      if (f.blobId) throw new Error(READ_ONLY)
       const out = V.edit(f, i.baseVersion, i.ops as Op[])
       const kind = kindOf(out.title)
       textOk(out.body)

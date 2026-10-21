@@ -1,5 +1,5 @@
 import { CORE_PLUGIN } from '@grokbot/protocol'
-import type { Agent, AppKind, PluginInfo, PluginState, ToolPolicy } from '@grokbot/protocol'
+import type { Agent, AppKind, PluginInfo, PluginState, Skill, ToolPolicy } from '@grokbot/protocol'
 import { serverToolName, type PluginManifest, type PluginStatus } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, SCHEMA } from '../db.js'
@@ -36,6 +36,7 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
   id: m.id, name: m.name, icon: m.icon, version: m.version, description: m.description,
   tools: [...m.tools.map((t) => t.name), ...(m.serverTools ?? []).map(serverToolName)],
   hot: m.hot, outbound: m.outbound,
+  ...(m.triggers?.length ? { triggers: m.triggers } : {}),
   ...(m.skills ? { skills: m.skills } : {}),
   ...(m.connection ? { connection: m.connection } : {}),
   kind: kindOf(m),
@@ -43,6 +44,7 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
   defaultEnabled: m.defaultEnabled,
   ...(m.requires ? { requires: m.requires } : {}),
   ...(m.id === CORE_PLUGIN ? { alwaysOn: true } : {}),
+  ...(m.source ? { source: m.source } : {}),
 })
 
 /**
@@ -81,8 +83,20 @@ export class Plugins {
     return [...this.map.values()]
   }
 
+  /** Settings > Plugins: the owner turned this plugin off for the whole app. */
+  isOff(id: string): boolean {
+    return id !== CORE_PLUGIN && this.ctx.settings.get().disabledPlugins.includes(id)
+  }
+
+  /** A skill that a plugin manages (source `pkg:<id>`) is usable only while that plugin is ready. */
+  skillOk(s: Pick<Skill, 'source'>): boolean {
+    const owner = s.source.includes(':') ? this.get(s.source) : undefined
+    return !s.source.includes(':') || (!!owner && this.status(owner).state === 'ready')
+  }
+
   /** Readiness of the plugin itself, independent of any Bot. */
   status(m: PluginManifest): PluginStatus {
+    if (this.isOff(m.id)) return { state: 'needs_connection', hint: 'Off in Settings' }
     try {
       return m.status?.(this.ctx) ?? { state: 'ready' }
     } catch (e) {
@@ -145,7 +159,7 @@ export class Plugins {
   /** P3: names for the prompt's one-line "not connected" index: plugins with tools that this Bot has not enabled. */
   notEnabled(agent: Agent): string[] {
     const on = new Set(this.idsFor(agent))
-    return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && (m.tools.length || m.serverTools?.length)).map((m) => `${m.name} (${m.id})`)
+    return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && !this.isOff(m.id) && (m.tools.length || m.serverTools?.length || m.suggestable === true)).map((m) => `${m.name} (${m.id})`)
   }
 
   /**

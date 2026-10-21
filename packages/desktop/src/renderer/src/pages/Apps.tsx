@@ -9,6 +9,7 @@ import { SkillDetail } from '../components/apps/SkillDetail'
 import { Icon } from '../components/icons'
 import { useApp } from '../context'
 import { groupApps, pillOf } from '../lib/apps'
+import { takeOpenApp } from '../lib/tour'
 import { Avatar, EmptyState, SkeletonList } from '../ui'
 import { ErrorBanner } from './common'
 
@@ -48,7 +49,7 @@ export function Apps() {
   const [rows, setRows] = useState<AppRow[] | null>(null)
   const [skills, setSkills] = useState<Skill[] | null>(null)
   const [err, setErr] = useState<unknown>(null)
-  const [open, setOpen] = useState<Open>(null)
+  const [open, setOpen] = useState<Open>(() => { const id = takeOpenApp(); return id ? { type: 'app', id } : null })
   const [dialog, setDialog] = useState<'mcp' | 'skill' | null>(null)
 
   const load = useCallback(() => {

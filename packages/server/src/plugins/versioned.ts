@@ -14,6 +14,8 @@ export interface VSpec {
   idKey: string // version row's back-reference
   maxBody: number
   readTool: string
+  /** After an item is deleted (e.g. sweep what it referenced). */
+  onRemove?(ctx: Ctx, id: string): void
 }
 
 /** Shared by canvas and files: versions, restore, atomic str_replace ops, stale-base handling, title cap. Both publish on the 'canvas' SSE channel (panel tabs match by id). */
@@ -78,6 +80,7 @@ export function versioned<T extends VItem>(s: VSpec) {
   function remove(ctx: Ctx, id: string): boolean {
     if (!items(ctx).del(id)) return false
     versions(ctx).delByAgent(id)
+    s.onRemove?.(ctx, id)
     ctx.hub.publish('canvas', { type: 'deleted', id })
     return true
   }

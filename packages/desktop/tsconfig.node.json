@@ -1,4 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "jsx": "react-jsx", "lib": ["ES2023", "DOM"] },
   "include": ["electron.vite.config.ts", "src/main", "src/preload", "src/**/*.test.ts"]
 }
