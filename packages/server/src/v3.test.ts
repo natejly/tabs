@@ -311,6 +311,54 @@ test('P5: after web_fetch in a turn, an outbound tool needs approval even in alw
   })
 })
 
+// Parent and child turns interleave in background mode, so route each request by who is asking (children never get `task`).
+const split = (parent: Block[][], child: Block[][]): Script => {
+  const out: Script = []
+  for (let i = 0; i < parent.length + child.length; i++) out.push((req) => (names(req).includes('task') ? parent.shift() : child.shift()) ?? [text('end')])
+  return out
+}
+const taskCall = (extra: Record<string, unknown> = {}) => toolUse('t1', 'task', { description: 'send', prompt: 'send it', ...extra })
+
+for (const mode of ['foreground', 'background', 'other Bot'] as const) {
+  test(`P5: subagent (${mode}) of a tainted turn starts tainted: its outbound tool needs approval`, async () => {
+    const script = split([[...webFetch('w1'), taskCall(mode === 'background' ? { background: true } : {})], [text('ok')], [text('ok2')]], [[toolUse('s1', 'send_thing', {})], [text('child done')]])
+    await withCtx(script, async ({ ctx, main }) => {
+      const ran: string[] = []
+      outboundPlugin(ctx, ran)
+      const plugins = [...LEGACY_PLUGINS, 'mcp:mailer']
+      ctx.agents.update(main.id, { plugins, approvalModes: { outbound: 'always-allow' } })
+      let agent: string | undefined
+      if (mode === 'other Bot') {
+        const other = ctx.agents.create({ name: 'Mailer', instructions: 'You mail.', plugins })
+        ctx.agents.update(other.id, { approvalModes: { outbound: 'always-allow' } })
+        agent = other.id
+        script[0] = (req) => (names(req).includes('task') ? [...webFetch('w1'), taskCall({ agent })] : [toolUse('s1', 'send_thing', {})])
+      }
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+      await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
+      const ap = entries(ctx, main.id, 'approval')[0].body
+      assert.ok(ap.kind === 'approval' && ap.status === 'pending' && ap.surface === 'outbound')
+      assert.deepEqual(ran, [])
+      assert.ok(ctx.approvals.resolve(ap.approvalId, 'deny'))
+      await waitFor(() => ctx.tasks.list(main.id).every((t) => t.status !== 'running'))
+      await ctx.loop.idle(main.id)
+      assert.deepEqual(ran, [])
+    })
+  })
+}
+
+test('P5: subagent of a clean turn is unchanged: always-allow outbound runs without approval', async () => {
+  const script = split([[taskCall()], [text('ok')]], [[toolUse('s1', 'send_thing', {})], [text('child done')]])
+  await withCtx(script, async ({ ctx, main }) => {
+    const ran: string[] = []
+    outboundPlugin(ctx, ran)
+    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:mailer'], approvalModes: { outbound: 'always-allow' } })
+    await run(ctx, main.id, 'm1', 'go')
+    assert.deepEqual(ran, ['sent'])
+    assert.equal(entries(ctx, main.id, 'approval').length, 0)
+  })
+})
+
 test('P6: purgeSource removes memories, documents and spilled outputs tagged with the plugin, and calls its purge hook', async () => {
   await withCtx([[text('x')]], async ({ ctx, main }) => {
     let purged = 0
