@@ -31,6 +31,10 @@ export function checkDeclarations(ms: PluginManifest[]): { colls: string[]; sche
 
 type Factory = (id: string) => PluginManifest | undefined
 
+/** Provider-only plugins (engines with nothing to show) never appear as apps or suggestions. */
+export const providerOnly = (m: PluginManifest): boolean => !!m.provides?.length && !m.tools.length && !m.consumes?.length
+export const isHidden = (m: PluginManifest): boolean => !!m.hidden || m.suggestable === false || providerOnly(m)
+
 export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connection.provider === 'mcp' ? 'mcp' : 'account') : 'builtin')
 
 export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> => ({
@@ -179,7 +183,7 @@ export class Plugins {
   /** P3: names for the prompt's one-line "not connected" index: plugins with tools that this Bot has not enabled. */
   notEnabled(agent: Agent): string[] {
     const on = new Set(this.idsFor(agent))
-    return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && !this.isOff(m.id) && (m.tools.length || m.serverTools?.length || m.suggestable === true)).map((m) => `${m.name} (${m.id})`)
+    return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && !providerOnly(m) && !this.isOff(m.id) && (m.tools.length || m.serverTools?.length || m.suggestable === true)).map((m) => `${m.name} (${m.id})`)
   }
 
   /**
