@@ -1,0 +1,3 @@
+root = Stack([title, body])
+title = Heading("Hello", 1)
+body = Text("A plain paragraph.")
