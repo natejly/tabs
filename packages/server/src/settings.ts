@@ -70,7 +70,7 @@ export class SettingsStore {
       loop: { ...cur.loop, ...p.loop },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
-    return next
+    return this.get()
   }
 
   /** The Bot's override, else the global model ('' = use default). */

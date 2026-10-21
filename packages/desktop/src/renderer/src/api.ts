@@ -1,7 +1,7 @@
 import { DEFAULT_BUDGET, type AuditEvent, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, ApprovalResolution, BoxResponse, Canvas, CanvasVersion, ImageInput, InterruptResponse, LibraryDocument, Machine,
-  MemoryLine, Routine, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
+  MemoryLine, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
 
@@ -123,6 +123,9 @@ export const api = {
   // settings / machines / box
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),
+  providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
+  setProviderKey: (id: ProviderId, key: string) => req<ProviderInfo>('PUT', `/api/providers/${id}`, { key }),
+  removeProvider: (id: ProviderId) => req<ProviderInfo>('DELETE', `/api/providers/${id}`),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${agentId}/box`),
   resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${agentId}/box/reset`),
