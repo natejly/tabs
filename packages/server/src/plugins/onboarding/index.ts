@@ -1,4 +1,4 @@
-import { mem, OWNER } from '../memory/optmem.js'
+import { mem, OWNER } from '../optmem/optmem.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
 

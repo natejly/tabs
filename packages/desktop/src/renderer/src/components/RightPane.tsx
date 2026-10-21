@@ -7,7 +7,9 @@ import { EmptyState, Skeleton, Tip, useNow } from '../ui'
 import { libraryRows } from '../lib/library'
 import { formatRelative, formatTokens, formatUsd } from '../lib/format'
 import { formatMs, recentTurns } from '../lib/visibility'
+import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
+import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
 import { RoutineList, TaskList } from './Lists'
 
@@ -18,18 +20,25 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export const TABS = ['Details', 'Context', 'Library', 'Computer'] as const
-export type Tab = (typeof TABS)[number]
+export const ALL_TABS = ['Details', 'Knowledge', 'Library', 'Computer', 'Context'] as const
+export type Tab = (typeof ALL_TABS)[number]
+/** The Context tab (what is in the prompt) is Tweaker mode only. */
+export const tabsFor = (tweaker: boolean): readonly Tab[] => (tweaker ? ALL_TABS : ALL_TABS.filter((t) => t !== 'Context'))
 const tabKey = (id: string) => `pane-tab:${id}`
-const loadTab = (id: string): Tab => {
-  try { const t = localStorage.getItem(tabKey(id)); return TABS.find((x) => x === t) ?? 'Details' } catch { return 'Details' }
+const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
+  try { const t = localStorage.getItem(tabKey(id)); return tabs.find((x) => x === t) ?? 'Details' } catch { return 'Details' }
 }
 
+const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
+
 export function RightPane({ agent, request }: { agent: Agent; request?: { tab: Tab; n: number } | null }) {
-  const [tab, setTab] = useState<Tab>(() => loadTab(agent.id))
-  useEffect(() => setTab(loadTab(agent.id)), [agent.id])
+  const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
+  const { advancedMode } = useApp()
+  const TABS = tabsFor(advancedMode)
+  const [tab, setTab] = useState<Tab>(() => loadTab(agent.id, TABS))
+  useEffect(() => setTab(loadTab(agent.id, TABS)), [agent.id, advancedMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => { setTab(t); try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ } }, [agent.id])
-  useEffect(() => { if (request) pick(request.tab) }, [request, pick])
+  useEffect(() => { if (request && TABS.includes(request.tab)) pick(request.tab) }, [request, pick]) // eslint-disable-line react-hooks/exhaustive-deps
   const onKey = (e: React.KeyboardEvent) => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (!d && e.key !== 'Home' && e.key !== 'End') return
@@ -39,7 +48,9 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
     document.getElementById(`pane-tab-${TABS[i]}`)?.focus()
   }
   return (
-    <aside className="right-pane" aria-label="Bot panel">
+    <aside className="right-pane" aria-label="Bot panel" style={{ width: pane.size }}>
+      <Splitter pane={pane} edge="left" label="Resize Bot panel" />
+      <div className="right-pane-in">
       <div className="pane-tabs" role="tablist" aria-label="Bot panel" onKeyDown={onKey}>
         {TABS.map((t) => (
           <button key={t} id={`pane-tab-${t}`} role="tab" aria-selected={t === tab} aria-controls="pane-body" tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>{t}</button>
@@ -47,9 +58,11 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && <Details agent={agent} />}
-        {tab === 'Context' && <Context agent={agent} />}
+        {tab === 'Knowledge' && <Knowledge agent={agent} />}
         {tab === 'Library' && <BotLibrary agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
+        {tab === 'Context' && advancedMode && <ContextPanel agent={agent} onTab={pick} />}
+      </div>
       </div>
     </aside>
   )
@@ -141,14 +154,14 @@ function Details({ agent }: { agent: Agent }) {
   )
 }
 
-function Context({ agent }: { agent: Agent }) {
+function Knowledge({ agent }: { agent: Agent }) {
   const { setEditor } = useApp()
   return (
     <>
       <section className="pane-section">
         <div className="row gap">
           <h3 className="pane-title grow">Instructions</h3>
-          <button className="btn sm" onClick={() => setEditor({ mode: agent.kind === 'room' ? 'room' : 'bot', agent })}>Edit</button>
+          <button className="btn sm" onClick={() => setEditor({ agent })}>Edit</button>
         </div>
         {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
       </section>
@@ -208,7 +221,7 @@ function Computer({ agent }: { agent: Agent }) {
         {!box ? <Skeleton lines={2} /> : (
           <div className="row gap">
             <span className={`badge ${label?.badge}`}>{label?.text}</span>
-            <span className="hint mono truncate grow">{box.containerName}</span>
+            <span className="hint mono truncate grow">{box.label || box.provider}</span>
           </div>
         )}
         <div className="row gap">

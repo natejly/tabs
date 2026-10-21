@@ -60,7 +60,7 @@ export function makeHooks(ctx: Ctx): VaultHooks {
       const none = { input, used: [] as string[], allows: () => true }
       // Not enabled for this Bot: placeholders stay literal text.
       if (!want.length || !ctx.plugins.idsFor(t.agent).includes('vault')) return none
-      if (ctx.agents.get(t.tAgentId)?.kind === 'room') throw new Error("Saved secrets can't be used in group chats")
+      if (t.tAgentId !== t.agent.id && ctx.plugins.threadDriver(t.tAgentId)) throw new Error("Saved secrets can't be used in crew threads")
       let host: string | undefined
       const site = def.vault?.site
       if (site) { try { host = site(input).toLowerCase() } catch { throw new Error('Could not tell which site this call goes to') } }

@@ -64,7 +64,7 @@ function routes(app: Hono, ctx: Ctx): void {
   app.post('/api/vault/requests/:id', async (c) => {
     const id = c.req.param('id')
     const req = requests.get(id)
-    if (!req) throw new HttpError(404, 'No such request')
+    if (!req || !ctx.approvals.isPending(id)) throw new HttpError(404, 'No such request')
     const b = body.parse(await c.req.json())
     if (byName(ctx, req.name)) throw new HttpError(409, `A secret named "${req.name}" already exists`)
     const s = upsert(ctx, { kind: req.kind, note: req.note, tools: req.tools, sites: req.sites, ...b, name: req.name, agents: [req.agentId] })
