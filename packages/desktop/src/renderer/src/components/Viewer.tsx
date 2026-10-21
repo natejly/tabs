@@ -10,7 +10,7 @@ import { Markdown } from './Markdown'
 type Versions = Pick<CanvasVersion, 'version' | 'createdAt' | 'author' | 'title'>[]
 
 /** Canvas frame or doc, with header actions. Used by the side panel and (full width) the Library. */
-export function Viewer({ item, onClose, onLibrary, actions }: { item: PanelItem; onClose?: () => void; onLibrary?: () => void; actions?: ReactNode }) {
+export function Viewer({ item, onClose, actions }: { item: PanelItem; onClose?: () => void; actions?: ReactNode }) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -68,7 +68,6 @@ export function Viewer({ item, onClose, onLibrary, actions }: { item: PanelItem;
           ? <button className="btn sm ghost" disabled={html === undefined} onClick={save}>Save .html</button>
           : <button className="btn sm ghost" disabled={text === undefined} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>}
         {actions}
-        {onLibrary && <button className="btn sm ghost" onClick={onLibrary}>Open in Library</button>}
         {onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}
       </header>
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}

@@ -11,7 +11,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await ready
   await sleep(2500)
-  for (const view of ['chat', 'settings']) {
+  for (const view of ['chat', 'library', 'settings']) {
     wc.send('desktop:navigate', view)
     await sleep(1500)
     if (view === 'chat') { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1200) }

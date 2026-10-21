@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
-import { panelsReducer, type PanelAction, type PanelItem, type PanelState } from './lib/panel'
+import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { settingsAnchor } from './lib/nav'
 import { useEvents } from './useEvents'
 
@@ -48,15 +48,14 @@ interface AppState {
   select(id: string): void
   view: View
   setView(v: View): void
-  libraryItem: PanelItem | null
   /** Side-panel tab state per Bot; survives leaving the chat view. */
   panels: Record<string, PanelState>
   panelDispatch(agentId: string, a: PanelAction): void
   /** Select that Bot's chat and open the item in its side panel. */
-  openBeside(item: PanelItem, agentId: string): void
+  /** Open a doc/canvas in the side panel beside its Bot's chat (agentId omitted: selected Bot, else main). */
+  openBeside(item: PanelItem, agentId?: string): void
   /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
   subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
-  openInLibrary(item: PanelItem | null): void
   editor: BotEditorState
   setEditor(e: BotEditorState): void
   refreshAgents(): Promise<void>
@@ -65,6 +64,11 @@ interface AppState {
 }
 
 const Ctx = createContext<AppState | null>(null)
+/** The doc/canvas currently shown in this Bot's side panel (seam: the composer will send it as "owner is viewing X vN"). */
+export const useActivePanelItem = (agentId: string): PanelItem | null => {
+  const s = useApp().panels[agentId]
+  return s?.tabs.find((t) => tabKey(t) === s.active) ?? null
+}
 export const useApp = (): AppState => {
   const v = useContext(Ctx)
   if (!v) throw new Error('useApp outside provider')
@@ -81,7 +85,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<View>('chat')
-  const [libraryItem, setLibraryItem] = useState<PanelItem | null>(null)
   const [panels, dispatchPanels] = useReducer(panelsReducer, {})
   const panelDispatch = useCallback((agentId: string, a: PanelAction) => dispatchPanels({ agentId, a }), [])
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
@@ -233,16 +236,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     selected: agents.find((a) => a.id === selectedId) ?? null,
     select,
     view, setView,
-    libraryItem,
     panels, panelDispatch,
-    openBeside: (item, agentId) => { dispatchPanels({ agentId, a: { t: 'open', item } }); select(agentId) },
+    openBeside: (item, agentId) => {
+      const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
+      if (!id) return
+      dispatchPanels({ agentId: id, a: { t: 'open', item } }); select(id)
+    },
     subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
-    openInLibrary: (item) => { setLibraryItem(item); setView('library') },
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryItem, panels, panelDispatch, editor, unread, botEvents, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, anchor, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, anchor, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (
