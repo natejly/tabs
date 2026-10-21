@@ -11,7 +11,7 @@ import { errMsg, HttpError } from '../../util.js'
 import { controlFor } from './control.js'
 import { SCREEN } from './docker-display.js'
 import { RfbClientFilter } from './rfb-filter.js'
-import { sandboxFor, type DisplayStream } from './sandbox.js'
+import { overridden, sandboxFor, type DisplayStream } from './sandbox.js'
 
 export const MAX_VIEWERS = 2
 export const WS_IDLE_MS = 10 * 60_000
@@ -40,6 +40,9 @@ const botOr404 = (ctx: Ctx, id: string) => {
 }
 
 async function describe(ctx: Ctx, id: string): Promise<DisplayResponse> {
+  // A provider that needs setup (no Docker) has no box to ask: answer with the hint instead of a 503 from the slot.
+  const agent = ctx.agents.get(id)
+  if (!overridden(ctx) && ctx.slots.status('sandbox', agent ? { agent } : {}).state !== 'ready') return { state: 'unavailable', display: 'unavailable', width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id), imageHint: 'Docker is not available. Start Docker and refresh.' }
   const sb = sandboxFor(ctx, id)
   const [state, display] = await Promise.all([sb.state(id), sb.display ? sb.display.status(id) : Promise.resolve('unavailable' as const)])
   return {

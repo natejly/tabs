@@ -11,6 +11,7 @@ export type { DisplayAction, DisplayStream, DisplayView, ExecOpts, ExecResult, S
 const overrides = new WeakMap<Ctx, Sandbox>()
 /** Tests: run the plugin against a fake sandbox (with or without a screen). */
 export const useSandbox = (ctx: Ctx, s: Sandbox): void => void overrides.set(ctx, s)
+export const overridden = (ctx: Ctx): boolean => overrides.has(ctx)
 
 /** The Bot's sandbox. `agent` is the Bot (or its id) so a per-Bot provider choice applies; the control and viewer paths pass an id. */
 export function sandboxFor(ctx: Ctx, agent?: Agent | string): Sandbox {
