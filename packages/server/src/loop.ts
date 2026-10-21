@@ -12,6 +12,7 @@ import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { describeModel, providerOf, splitModel } from './providers/models.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
+import { LOCAL_SEARCH_NAME } from './toolsearch.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
@@ -304,7 +305,7 @@ export class Loop {
 
   /** L1: the session's tool snapshot. Called once per turn: identical params reuse the stored object, so requests stay byte-identical. */
   private snapshotFor(agent: Agent, mSessionId: string, o: { child?: boolean; only?: string[] } = {}): Snapshot {
-    const snap = buildSnapshot(this.ctx, agent, { ...o, provider: providerOf(this.ctx.settings.modelFor(agent)) })
+    const snap = buildSnapshot(this.ctx, agent, { ...o, provider: providerOf(this.ctx.settings.modelFor(agent)), session: mSessionId })
     const key = JSON.stringify(snap.params)
     const prev = this.snapshots.get(mSessionId)
     if (prev?.key === key) return prev.snap
@@ -473,7 +474,7 @@ export class Loop {
     const quiet = o.quiet ?? false
     const source = o.source ?? 'user'
     // L1: one tool snapshot for the whole turn (rebuilt next turn if the Bot's plugins changed).
-    const snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools })
+    let snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools })
     if (o.child) this.snapshots.delete(t.mSessionId) // one-shot sessions need no memory of their snapshot
     const system = buildSystem(ctx, t.agent, snap)
     const pro = !quiet && source !== 'user' && source !== 'heartbeat' ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
@@ -497,6 +498,7 @@ export class Loop {
       if (signal.aborted) return finalText
       status('thinking')
       const settings = ctx.settings.get()
+      const cx = ctx.settings.contextFor(t.agent)
       const lastRound = round === maxRounds - 1 // L6: no tools on the last allowed round, so the turn ends with a summary
       const streams = new BlockStreams(ctx, t, quiet, pro)
       let msg: BetaMessage
@@ -507,7 +509,7 @@ export class Loop {
             {
               model: ctx.settings.modelFor(t.agent), system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
               effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
-              thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: settings.loop.compaction,
+              thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: cx.compaction, clear: { trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast },
               ...(lastRound ? { toolChoice: 'none' as const } : {}),
             },
             streams,
@@ -583,6 +585,7 @@ export class Loop {
       for (const u of uses) this.taint(snap, turn, u.name)
       const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
       ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
+      if (snap.local && uses.some((u) => u.name === LOCAL_SEARCH_NAME)) snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools }) // matches join the tool list from the next call
 
       // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
       if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 1)) && !signal.aborted)
@@ -625,6 +628,7 @@ export class Loop {
       return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
     }
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
+    if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     try {
@@ -654,7 +658,7 @@ export class Loop {
       })
       this.taint(snap, turn, u.name)
       // L3: long results are stored server-side; the model gets head + tail and reads the rest with output_read.
-      const spill = ctx.settings.get().loop.spillChars
+      const spill = ctx.settings.contextFor(t.agent).spillChars
       if (u.name !== 'output_read' && out.length > spill) {
         const { id } = ctx.outputs.put(t.agent.id, out, snap.owner.get(u.name))
         return finish('done', out, false, spillView(out, id, spill))

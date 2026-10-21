@@ -1,11 +1,11 @@
-import type { BotFile } from '@grokbot/protocol'
+import type { Agent, BotFile } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { S, str, optNum, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import { MAX_OPS, versioned, type Op } from '../versioned.js'
 
-export const MAX_TEXT = 1_048_576, MAX_FILES = 50, INLINE_TOKENS = 20_000
+export const MAX_TEXT = 1_048_576, MAX_FILES = 50
 const V = versioned<BotFile>({ noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read' })
 export const files = V.items, versions = V.versions, deleteFile = V.remove, writeFile = V.write, fileRoutes = V.routes
 export const BAD_TYPE = 'Only text files (md, txt, csv, json) for now.'
@@ -43,10 +43,10 @@ export const bytes = (f: BotFile) => Buffer.byteLength(f.text)
 const line = (f: BotFile) => `${f.id} · ${f.name} · ${size(bytes(f))} · v${f.version}`
 
 /** One block: the list, then small clean files in full (smallest first, 4 chars/token). Sourced files are listed but never inlined (reading them must taint). */
-export function filesContext(ctx: Ctx, agentId: string): string | undefined {
-  const fs = files(ctx).list(agentId)
+export function filesContext(ctx: Ctx, agent: Agent): string | undefined {
+  const fs = files(ctx).list(agent.id)
   if (!fs.length) return undefined
-  let budget = INLINE_TOKENS * 4
+  let budget = ctx.settings.contextFor(agent).filesInlineTokens * 4
   const inline = fs.filter((f) => !f.source).sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0 && (budget += 0, true))
   const shown = new Set(inline.map((f) => f.id))
   return [

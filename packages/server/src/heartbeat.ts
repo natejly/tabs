@@ -8,7 +8,6 @@ import { errMsg } from './util.js'
 
 /** P3: idle-time proactivity is read-only. */
 export const HEARTBEAT_TOOLS = ['memory_recall', 'routine_list', 'box_read_file', 'box_list_directory', 'web_search', 'web_fetch']
-const KEEP_EXCHANGES = 4
 
 // ---- time windows (pure) ----
 
@@ -100,7 +99,7 @@ function heartbeatPrompt(ctx: Ctx, agent: Agent): string {
 export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: AbortSignal, why: string): Promise<void> {
   const sid = `hb:${agent.id}`
   ctx.msgs.repair(sid)
-  ctx.msgs.trim(sid, KEEP_EXCHANGES)
+  ctx.msgs.trim(sid, ctx.settings.contextFor(agent).heartbeatExchanges)
   ctx.msgs.append(sid, {
     role: 'user',
     content: [
