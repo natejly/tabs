@@ -55,11 +55,10 @@ Type `/` in the composer to see them. Use `/help` to list them.
 
 ## Voice
 
-Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for transcription: add one in Settings > Providers (or Settings > Voice). The microphone is used only when you ask for it, and macOS asks for permission the first time.
+Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for Talk mode: add one in Settings > Providers (or Settings > Voice). The microphone is used only when you ask for it, and macOS asks for permission the first time.
 
-- **Dictation**: the mic button in the composer. Tap it to start and tap again to stop, or hold it and release to stop. The words are put into the box for you to read and edit; nothing is sent until you press Enter.
-- **Quick entry**: a global shortcut (default Option+Space, change it in Settings > Voice) opens a small floating box from any app. Speak or type, and the message goes to your Bot.
-- **Read replies aloud**: Settings > Voice has a switch to have the Bot's replies spoken. Pick the engine (your Mac's built-in voices, or OpenAI voices when a key is set) and the voice from the dropdowns.
+- **Quick entry**: a global shortcut (default Option+Space, change it in Settings > Voice) opens a small floating box from any app. Type your message and it goes to your Bot.
+- **Voice**: Settings > Voice has dropdowns for the engine and voice used in Talk mode (your Mac's built-in voices, or OpenAI voices when a key is set), with a Play sample button.
 - **Privacy**: audio goes only to your Boathouse server, which sends it to OpenAI to be turned into text (and, for OpenAI voices, sends the reply text to OpenAI to be spoken). The server keeps nothing: no audio and no recordings are stored. The key stays on the server and is never shown to the app or a Bot.
 
 ### Talk mode

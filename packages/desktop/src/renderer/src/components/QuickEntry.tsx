@@ -1,10 +1,8 @@
 import type { Agent } from '@grokbot/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
-import { insertAtCaret } from '../lib/micHint'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
 import { vd } from '../lib/voiceApi'
-import { MicButton } from './MicButton'
 
 const LAST = 'quick-last-bot'
 const draft = createDraftStore()
@@ -53,12 +51,6 @@ export function QuickEntry() {
       await vd().quickEntry.hide()
     } catch (e) { setNote(errText(e)) }
   }
-  const insert = (t: string) => {
-    const el = area.current
-    const r = insertAtCaret(textRef.current, el?.selectionStart ?? textRef.current.length, el?.selectionEnd ?? textRef.current.length, t)
-    setText(r.value)
-    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(r.caret, r.caret) })
-  }
   const key = (e: React.KeyboardEvent) => {
     const k = quickKey({ key: e.key, shiftKey: e.shiftKey, metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing })
     if (k === 'none' || k === 'newline') return
@@ -75,7 +67,6 @@ export function QuickEntry() {
       </select>
       <textarea ref={area} rows={1} aria-label="Message" autoFocus value={text} placeholder={bot ? `Ask ${bot.name} anything` : 'Ask anything'}
         disabled={down} onChange={(e) => setText(e.target.value)} onKeyDown={key} />
-      <MicButton onText={insert} onNotice={setNote} disabled={down} />
       {(down || note) && <div className="hint quick-note error-text" role="status">{down ? "Can't reach the Boathouse server. Is the app running?" : note}</div>}
     </div>
   )

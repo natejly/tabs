@@ -5,7 +5,6 @@ import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
 import { thinkingLine } from '../lib/crew'
-import { useSpeakReplies } from '../lib/useSpeakReplies'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
 import { panelInit, type PanelAction } from '../lib/panel'
@@ -164,7 +163,6 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
 
-  useSpeakReplies(agentId, entries, loaded, !!agent && agent.status !== 'idle')
   // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
   useEffect(() => {
     if (!loaded || focusEntry?.agentId !== agentId) return

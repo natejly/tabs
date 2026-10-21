@@ -52,7 +52,7 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
   const fail = (e: unknown) => setToast(errText(e))
   const upload = async (list: FileList | File[], folder = '') => {
     for (const f of Array.from(list)) {
-      const v = checkUpload(f, { count: 0, total: 0 })
+      const v = checkUpload(f)
       if (!v.ok) { setToast(`${displayName(f.name)}: ${v.error}`); continue }
       try { await api.uploadFile(owner.id, f, ownerKind, folder || undefined) } catch (e) { setToast(`${displayName(f.name)}: ${errText(e)}`) }
     }

@@ -5,7 +5,6 @@ import { visibleRows } from '../renderer/src/lib/sheet'
 import { containsMath, mermaidClosed, prepMath } from '../renderer/src/lib/md'
 
 const MB = 1048576
-const none = { count: 0, total: 0 }
 
 test('kindOfName: case, dots, no extension, lookalikes', () => {
   assert.equal(kindOfName('Report.FINAL.Pdf'), 'pdf')
@@ -20,19 +19,10 @@ test('kindOfName: case, dots, no extension, lookalikes', () => {
   assert.ok(!ACCEPT.includes('.svg') && !ACCEPT.includes('.html'))
 })
 
-test('checkUpload: exact boundaries pass, one byte over fails, empty files are left to the server', () => {
-  for (const [n, max] of [['a.pdf', 32 * MB], ['a.docx', 10 * MB], ['a.xlsx', 10 * MB], ['a.xls', 10 * MB], ['a.csv', MB], ['a.png', 5 * MB], ['a.md', MB]] as const) {
-    assert.equal(checkUpload({ name: n, size: max }, none).ok, true, n)
-    assert.equal(checkUpload({ name: n, size: max + 1 }, none).ok, false, n)
-  }
-  assert.equal(checkUpload({ name: 'a.md', size: 0 }, none).ok, true)
-  assert.equal(checkUpload({ name: 'a.pdf', size: 20 * MB }, { count: 9, total: 20 * MB }).ok, true)
-  assert.equal(checkUpload({ name: 'a.pdf', size: 20 * MB + 1 }, { count: 9, total: 20 * MB }).ok, false)
-  assert.equal(checkUpload({ name: 'a.pdf', size: 1 }, { count: 10, total: 0 }).ok, false)
-})
-
-test('checkUpload: unsupported beats count and size; the message names the type list', () => {
-  const v = checkUpload({ name: 'a.exe', size: 99 * MB }, { count: 10, total: 99 * MB })
+test('checkUpload: no size or count cap, only the type is checked', () => {
+  for (const n of ['a.pdf', 'a.docx', 'a.xlsx', 'a.xls', 'a.csv', 'a.png', 'a.md']) assert.equal(checkUpload({ name: n }).ok, true, n)
+  assert.equal(checkUpload({ name: 'huge.pdf', size: 5000 * MB } as { name: string }).ok, true)
+  const v = checkUpload({ name: 'a.exe' })
   assert.equal(v.ok, false)
   assert.match(!v.ok ? v.error : '', /isn't supported/)
 })
