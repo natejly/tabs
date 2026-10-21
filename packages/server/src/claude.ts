@@ -232,6 +232,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     if (g.settings().halted) throw new Error('Boathouse is stopped. Resume in Settings.')
     const over = g.usage.check(agentId)
     if (!over) return
+    if (source === 'activity') throw new Error(over.message) // a cosmetic line never pauses a Bot or raises a budget alert
     g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope })
     g.usage.pause(over.scope === 'total' ? '' : agentId!)
     g.onBudgetRefusal(over.scope, agentId, over.message)
