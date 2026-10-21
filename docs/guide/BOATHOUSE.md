@@ -35,7 +35,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 
 ## The Bot pane tabs
 
-The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Context** (its instructions and files), **Library** (its canvases) and **Computer** (the state of its own computer). Switch with the mouse or the arrow keys, Home and End.
+The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Context** (its instructions and files), **Library** (its canvases) and **Computer** (the state of its own computer, and a live view of its screen). Switch with the mouse or the arrow keys, Home and End.
 
 ## Memory
 
@@ -229,3 +229,18 @@ You can attach or upload more than images. Boathouse reads the file for the Bot 
 - **Open it**: click a chip in the chat, or a file in Files, to open it beside the chat. The PDF viewer has page controls, zoom (Fit width, 100%, 150%) and Find. The spreadsheet viewer has sheet tabs, a sticky header and row numbers, and stays smooth on 50,000 rows. Images fit the pane; click for 100%. Every viewer has Download. A composer attachment has "Add to Files" to keep it with the Bot.
 - **Math and diagrams in replies**: LaTeX math between dollar signs, `\( \)` or `\[ \]` is typeset; a price like "$5 and $6" stays plain text. A mermaid code block turns into a diagram once it is complete, with a Source toggle, Copy and Open larger; a broken diagram shows its source and a one-line error.
 - **Privacy**: nothing in a file runs. PDFs are drawn to a canvas, sheets are plain text, diagrams are images. Files go only to the model provider you chose for the turn. The audit log records an upload's name, type, size and a fingerprint, never its contents.
+
+## Live view (the Bot's screen)
+
+The Bot's computer can have a screen. The Computer tab shows it live, and the Bot can look at it and click, type and scroll with the `computer` tool.
+
+- **One-time setup**: the screen needs a display image. Run `pnpm box:build` in the repo (a few minutes, once; nothing downloads by itself). Until then the Screen card says "No display image" with a Copy button for the command. A Bot whose computer already exists keeps the old image: use Reset in the Computer tab once after building (its files are erased).
+- **Watching**: the Screen card is live and view-only. Opening the tab never wakes a sleeping computer: it says "Asleep. Click to wake". A viewer left open does not keep the computer awake; it stops after 15 idle minutes like before.
+- **Take control**: the switch asks once per session, then your mouse and keyboard drive the screen and the Bot is told to stop and wait. View-only is enforced by the server, not just the app. Control ends when you switch it off, change Bots, close the tab, or after 10 minutes without input; the Bot waits 10 more seconds, then must take a fresh screenshot before acting.
+- **Approvals**: anything the Bot does to the screen (click, type, key, scroll, drag) is under "Operate the Bot's screen", which asks first. Looking (screenshot, wait, cursor, pointer move) never asks. The card shows a current screenshot with a red marker where a click will land. After the Bot has looked at a web page, its next screen actions always ask, even under Always allow (a page could be trying to steer it).
+- **Privacy**: no port is published; the screen reaches the app only through the server and your owner token (carried in the websocket subprotocol, never in a URL). Typed text and key presses are not written to the audit log, only their length. The chat keeps a small thumbnail of what the Bot saw; the model keeps only its latest two screenshots. In Tweaker mode, the audit log shows `computer_action`, `display_control` and `display_view` rows.
+- **Limits**: 1280x800 only, Claude models only (other models keep the shell tools), at most 60 screen actions per turn, 2 viewers per Bot, no audio or clipboard.
+
+### The box browser (for plugin authors)
+
+Chromium runs inside the Bot's computer (`box-browser`, profile on the Bot's volume in `/home/box/.chrome-profile`). Other plugins reach it only through `plugins/computer/browser.ts`: `browserFor(ctx, agentId)` returns `{ ensure, cdp, onStart, view }`. `ensure(agentId)` starts the screen and Chromium and returns `'ready'` or `'unavailable'` (no display image); `cdp(agentId)` returns a client with `send(method, params)` and `close()`, or null when Chromium is not running; `onStart(agentId, cb)` fires when `ensure` newly starts it and returns an unsubscribe. The sandbox is reached through `plugins/computer/sandbox.ts` the same way; those two files are the only places to change when the capability slots land.
