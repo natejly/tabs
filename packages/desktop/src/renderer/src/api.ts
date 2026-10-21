@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type AuditEvent, type ContextResponse, type Proactivity, type UsageResponse } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type AuditEvent, type ContextResponse, type Proactivity, type UsageResponse, type WidgetActionResponse } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
   MemoryLine, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, Suggestion, Task, ToolPolicy, TranscriptResponse,
@@ -131,6 +131,7 @@ export const api = {
   connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),
   disconnectApp: (id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(id)}/disconnect`),
   mcpServer: (id: string) => req<McpServerInfo>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}`),
+  widgetAction: (entryId: string, action: string, input?: Record<string, unknown>) => req<WidgetActionResponse>('POST', `/api/widgets/${encodeURIComponent(entryId)}/action`, { action, input }),
   cancelOutbox: (pluginId: string, id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/cancel`),
   // skills / suggestions
   skills: async () => list<Skill>(await req('GET', '/api/skills'), 'skills'),

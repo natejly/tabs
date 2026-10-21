@@ -4,6 +4,7 @@ import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMo
 import { startLoopback } from './loopback'
 import { normalizeServerUrl } from './remote'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
+import { isWidgetUrl } from '@grokbot/protocol'
 import { openExternalSafe } from './window'
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
@@ -63,6 +64,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     pending = null
     if (typeof url !== 'string' || !url.startsWith('https://') || !openExternalSafe(url)) throw new Error('Unsupported URL')
     return l.result
+  })
+  handle('desktop:openWidgetUrl', (url) => {
+    if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
