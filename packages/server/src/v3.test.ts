@@ -47,10 +47,10 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS, 'profile']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS, 'files', 'profile']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'code', 'google', 'voice', 'profile'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'code', 'google', 'mcp', 'voice', 'providers', 'profile'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
@@ -84,7 +84,8 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     await run(ctx, main.id, 'm1', 'hello')
     const persona = (claude.calls[0].system[1] as { text: string }).text
     assert.match(persona, /Not connected: .*Web.*Routines.*Subagents.*Docs/)
-    assert.doesNotMatch(persona, /Google Workspace|Voice|Code mode/) // nothing to suggest yet (no tools)
+    assert.match(persona, /Google Workspace \(google\)/) // has tools now, so the Bot may suggest it
+    assert.doesNotMatch(persona, /Voice|Code mode/) // nothing to suggest yet (no tools)
   })
 })
 
@@ -312,6 +313,54 @@ test('P5: after web_fetch in a turn, an outbound tool needs approval even in alw
   })
 })
 
+// Parent and child turns interleave in background mode, so route each request by who is asking (children never get `task`).
+const split = (parent: Block[][], child: Block[][]): Script => {
+  const out: Script = []
+  for (let i = 0; i < parent.length + child.length; i++) out.push((req) => (names(req).includes('task') ? parent.shift() : child.shift()) ?? [text('end')])
+  return out
+}
+const taskCall = (extra: Record<string, unknown> = {}) => toolUse('t1', 'task', { description: 'send', prompt: 'send it', ...extra })
+
+for (const mode of ['foreground', 'background', 'other Bot'] as const) {
+  test(`P5: subagent (${mode}) of a tainted turn starts tainted: its outbound tool needs approval`, async () => {
+    const script = split([[...webFetch('w1'), taskCall(mode === 'background' ? { background: true } : {})], [text('ok')], [text('ok2')]], [[toolUse('s1', 'send_thing', {})], [text('child done')]])
+    await withCtx(script, async ({ ctx, main }) => {
+      const ran: string[] = []
+      outboundPlugin(ctx, ran)
+      const plugins = [...LEGACY_PLUGINS, 'mcp:mailer']
+      ctx.agents.update(main.id, { plugins, approvalModes: { outbound: 'always-allow' } })
+      let agent: string | undefined
+      if (mode === 'other Bot') {
+        const other = ctx.agents.create({ name: 'Mailer', instructions: 'You mail.', plugins })
+        ctx.agents.update(other.id, { approvalModes: { outbound: 'always-allow' } })
+        agent = other.id
+        script[0] = (req) => (names(req).includes('task') ? [...webFetch('w1'), taskCall({ agent })] : [toolUse('s1', 'send_thing', {})])
+      }
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+      await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
+      const ap = entries(ctx, main.id, 'approval')[0].body
+      assert.ok(ap.kind === 'approval' && ap.status === 'pending' && ap.surface === 'outbound')
+      assert.deepEqual(ran, [])
+      assert.ok(ctx.approvals.resolve(ap.approvalId, 'deny'))
+      await waitFor(() => ctx.tasks.list(main.id).every((t) => t.status !== 'running'))
+      await ctx.loop.idle(main.id)
+      assert.deepEqual(ran, [])
+    })
+  })
+}
+
+test('P5: subagent of a clean turn is unchanged: always-allow outbound runs without approval', async () => {
+  const script = split([[taskCall()], [text('ok')]], [[toolUse('s1', 'send_thing', {})], [text('child done')]])
+  await withCtx(script, async ({ ctx, main }) => {
+    const ran: string[] = []
+    outboundPlugin(ctx, ran)
+    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:mailer'], approvalModes: { outbound: 'always-allow' } })
+    await run(ctx, main.id, 'm1', 'go')
+    assert.deepEqual(ran, ['sent'])
+    assert.equal(entries(ctx, main.id, 'approval').length, 0)
+  })
+})
+
 test('P6: purgeSource removes memories, documents and spilled outputs tagged with the plugin, and calls its purge hook', async () => {
   await withCtx([[text('x')]], async ({ ctx, main }) => {
     let purged = 0
@@ -321,7 +370,7 @@ test('P6: purgeSource removes memories, documents and spilled outputs tagged wit
     ctx.store<LibraryDocument>('documents').put({ id: 'd1', title: 't', format: 'markdown', content: 'c', createdAt: 1, updatedAt: 1, source: 'mcp:acme' })
     ctx.outputs.put(main.id, 'big', 'mcp:acme')
     ctx.outputs.put(main.id, 'other', 'web')
-    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, docs: 1, canvas: 0 } })
+    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, docs: 1, canvas: 0, files: 0 } })
     assert.deepEqual(legacy(ctx).list().map((m) => m.id), ['m2'])
     assert.equal(ctx.store<LibraryDocument>('documents').list().length, 0)
     assert.equal(purged, 1)
@@ -574,8 +623,31 @@ test('L9: task background returns immediately and notifies on completion; unknow
     await waitFor(() => ctx.tasks.list(main.id).some((t) => t.status === 'done'))
     await ctx.loop.idle(main.id)
     assert.match(toolOut(ctx, main.id, 'k1')!.output ?? '', /Started subagent task/)
-    assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /no Bot with id "nope"/)
+    assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /no Bot with id or name "nope"/)
     assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Background subagent task \\"bg\\" finished/)
+  })
+})
+
+test('crew: context lists other Bots (not self/rooms, capped); task.agent takes a name; bad names list valid ones', async () => {
+  const script: Script = [
+    [toolUse('k1', 'task', { description: 'a', prompt: 'p', agent: 'scribe' })],
+    [text('done')],
+    [toolUse('k2', 'task', { description: 'b', prompt: 'p', agent: 'Twin' })],
+    [text('ok')],
+    [text('final')],
+  ]
+  await withCtx(script, async ({ ctx, claude, main }) => {
+    ctx.agents.create({ name: 'Scribe', instructions: 'You write docs.\nSecond line.', plugins: ['core', 'docs'] })
+    ctx.agents.create({ name: 'Twin', instructions: 'a', plugins: ['core'] })
+    ctx.agents.create({ name: 'twin', instructions: 'b', plugins: ['core'] })
+    await run(ctx, main.id, 'm1', 'delegate')
+    const sys = JSON.stringify(claude.calls[0].system)
+    assert.match(sys, /- Scribe: You write docs\./)
+    assert.doesNotMatch(sys, /Second line/)
+    assert.match(JSON.stringify(claude.calls[1].system), /Your name is Scribe/)
+    const bad = toolOut(ctx, main.id, 'k2')!.output ?? ''
+    assert.match(bad, /ambiguous/)
+    assert.match(bad, /Twin/)
   })
 })
 

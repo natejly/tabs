@@ -12,7 +12,7 @@ const est = (s: string): number => Math.ceil(s.length / 4)
 /** Context bar data: real size of the session's last request, plus chars/4 estimates of what the prompt is made of. */
 export function contextReport(ctx: Ctx, agent: Agent): ContextResponse {
   const last = ctx.usage.last(agent.currentSessionId)
-  const model = last?.model || agent.model || ctx.settings.get().model
+  const model = last?.model || ctx.settings.modelFor(agent)
   const used = last?.used ?? 0
   const snap = buildSnapshot(ctx, agent)
   const sys = buildSystem(ctx, agent, snap)

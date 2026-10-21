@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { open, seal } from './secrets.js'
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'secrets-'))
+
+test('seal/open round-trips; ciphertext is not the plaintext and differs per call', () => {
+  const root = tmp()
+  const a = seal(root, 'refresh-token-123')
+  assert.ok(!a.includes('refresh-token-123'))
+  assert.notEqual(a, seal(root, 'refresh-token-123'))
+  assert.equal(open(root, a), 'refresh-token-123')
+  fs.rmSync(root, { recursive: true })
+})
+
+test('secrets.key is 32 bytes at mode 0600, created once and reused', () => {
+  const root = tmp()
+  const sealed = seal(root, 'x')
+  const f = path.join(root, 'secrets.key')
+  assert.equal(fs.statSync(f).mode & 0o777, 0o600)
+  assert.equal(fs.readFileSync(f).length, 32)
+  const before = fs.readFileSync(f)
+  assert.equal(open(root, sealed), 'x')
+  assert.deepEqual(fs.readFileSync(f), before)
+  fs.rmSync(root, { recursive: true })
+})
+
+test('a tampered or foreign-key ciphertext does not open', () => {
+  const root = tmp(), other = tmp()
+  const s = seal(root, 'secret')
+  const bytes = Buffer.from(s.slice(3), 'base64')
+  bytes[bytes.length - 1]! ^= 1
+  assert.throws(() => open(root, `v1:${bytes.toString('base64')}`))
+  assert.throws(() => open(other, s))
+  assert.throws(() => open(root, 'garbage'))
+  fs.rmSync(root, { recursive: true }); fs.rmSync(other, { recursive: true })
+})
+
+test('a damaged key file is refused, not replaced', () => {
+  const root = tmp()
+  fs.writeFileSync(path.join(root, 'secrets.key'), Buffer.alloc(5), { mode: 0o600 })
+  assert.throws(() => seal(root, 'x'), /secrets\.key/)
+  fs.rmSync(root, { recursive: true })
+})

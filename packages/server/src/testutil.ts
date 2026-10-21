@@ -56,7 +56,7 @@ export function makeCtx(claude: ClaudeClient, box: Box = new FakeBox(), plugins?
   const ctx = createCtx({ claude, box, cfg: loadConfig({}, root), plugins })
   ctx.agents.ensureMain()
   ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
-  return { ctx, root, cleanup: () => (ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }
+  return { ctx, root, cleanup: () => (ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }
 }
 
 export async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {

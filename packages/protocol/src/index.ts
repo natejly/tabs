@@ -1,9 +1,9 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 
 // ---- 1.6 Settings / Surface / Mode ----
-export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound'
+export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes'
 export type Mode = 'auto-review' | 'always-allow' | 'needs-approval' | 'blocked'
-export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound']
+export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound', 'writes']
 export const MODES: Mode[] = ['auto-review', 'always-allow', 'needs-approval', 'blocked']
 
 export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
@@ -14,6 +14,7 @@ export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
   automation_write: 'auto-review',
   subagent: 'always-allow',
   outbound: 'needs-approval',
+  writes: 'auto-review',
 }
 
 // host_read/host_write titles are not in the original spec; chosen to match the pattern.
@@ -25,26 +26,46 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   automation_write: 'Create or change a routine',
   subagent: 'Start a subagent',
   outbound: 'Send or share something outside Boathouse',
+  writes: 'Use a connected app',
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
-export const DEFAULT_MODEL = 'claude-sonnet-5-5'
-export const REVIEWER_MODEL = 'claude-haiku-5-5'
+/** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
+export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
+export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks']
+export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string }
+/** `id` of a model here is the full '<provider>:<id>'. */
+export interface ProviderInfo {
+  id: ProviderId
+  name: string
+  connected: boolean
+  source: 'env' | 'settings' | null
+  last4?: string
+  error?: string
+  models: ModelInfo[]
+}
 
 export interface AutoReviewSettings {
   isEnabled: boolean
   allowInstructions: string[]
   blockInstructions: string[]
 }
+export type ToolPolicy = 'allow' | 'ask' | 'block'
 export type Effort = 'low' | 'medium' | 'high'
 export interface Settings {
   model: string
+  /** Model for the approval reviewer; if its provider has no key, approvals need the owner. */
+  reviewerModel: string
   effort: Effort
   timezone: string
   theme: 'dark' | 'light'
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
+  /** Global per-tool override keyed by full tool name; missing = the plugin's default. */
+  toolPolicy: Record<string, ToolPolicy>
   budget: Budget
   halted: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
@@ -81,11 +102,13 @@ export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
 export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
+  reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
   timezone: 'UTC',
   theme: 'dark',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
+  toolPolicy: {},
   budget: DEFAULT_BUDGET,
   halted: false,
   loop: DEFAULT_LOOP,
@@ -196,6 +219,29 @@ export interface CanvasVersion {
   createdAt: number
   author: 'agent' | 'owner'
 }
+/** A versioned text file attached to one Bot (files plugin). */
+export interface BotFile {
+  id: string
+  agentId: string
+  name: string
+  kind: 'md' | 'txt' | 'csv' | 'json'
+  version: number
+  text: string
+  createdAt: number
+  updatedAt: number
+  /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
+  source?: string
+}
+export interface BotFileVersion {
+  id: string // `${fileId}:${version}`
+  agentId: string // = fileId (the Coll agent_id column is reused so list/delByAgent work per file)
+  fileId: string
+  version: number
+  text: string
+  name: string
+  createdAt: number
+  author: 'agent' | 'owner'
+}
 export interface LibraryDocument {
   id: string
   title: string
@@ -288,7 +334,8 @@ export type EntryBody =
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
-  | { kind: 'artifact'; type: 'canvas' | 'doc'; id: string; title: string; version?: number }
+  | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
+  | { kind: 'outbox'; id: string; pluginId: string; summary: string; dueAt: number; status: 'held' | 'sent' | 'cancelled' | 'failed' | 'stale'; error?: string }
   | { kind: 'error'; message: string; code?: string }
   | { kind: 'notice'; text: string }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
@@ -351,6 +398,8 @@ export interface UsageRow {
   cacheReadTokens: number
   cacheWriteTokens: number
   usd: number
+  /** false = no price known for this model: usd is 0 and the UI shows "—". */
+  priced?: boolean
 }
 export interface UsageResponse {
   rows: UsageRow[]
@@ -448,6 +497,12 @@ export interface DesktopApi {
   setRemoteServer(s: ServerConnection | null): Promise<void>
   testRemoteServer(s: ServerConnection): Promise<{ ok: boolean; error?: string; warning?: string }>
   openExternal(url: string): Promise<void>
+  /** Native folder picker; the absolute path, or null when cancelled. */
+  pickFolder(): Promise<string | null>
+  /** Start a one-shot loopback listener on this machine; returns the redirect URI to give the server. */
+  oauthListen(): Promise<{ redirectUri: string }>
+  /** Open `url` in the system browser and resolve with the callback's code and state (rejects on error or after 5 minutes). */
+  oauthResult(url: string): Promise<{ code: string; state: string }>
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
@@ -455,7 +510,8 @@ export interface DesktopApi {
 
 
 // ---- v3: plugins (P1-P3) ----
-export type PluginState = 'enabled' | 'available' | 'needs_connection' | 'error'
+export type PluginState = 'enabled' | 'available' | 'needs_connection' | 'error' | 'needs_review'
+export type AppKind = 'builtin' | 'account' | 'mcp'
 export interface SkillRef { name: string }
 /** The serializable part of a plugin manifest (tools are names here). */
 export interface PluginManifestDto {
@@ -470,6 +526,10 @@ export interface PluginManifestDto {
   outbound: string[]
   skills?: SkillRef[]
   connection?: { provider: 'google' | 'mcp'; scopes?: string[] }
+  /** Derived from `connection` by the registry. */
+  kind?: AppKind
+  /** Not an app card (a host for routes and storage, or not Bot-facing). */
+  hidden?: boolean
   defaultEnabled: boolean
   requires?: 'box' | 'mac'
   /** `core`: cannot be turned off. */
@@ -481,6 +541,27 @@ export interface PluginInfo extends PluginManifestDto {
   error?: string
 }
 export const CORE_PLUGIN = 'core'
+
+/** `GET /api/apps`: one row per plugin, for the Apps page. */
+export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy }
+export interface AppRow {
+  id: string
+  name: string
+  icon: string
+  description: string
+  kind: AppKind
+  state: 'ready' | 'needs_connection' | 'error' | 'needs_review'
+  error?: string
+  /** Setup the owner must do first (shown instead of Connect). */
+  hint?: string
+  account?: { label: string }
+  /** Agent ids that have this plugin enabled. */
+  usedBy: string[]
+  tools: AppTool[]
+  alwaysOn?: boolean
+}
+/** Body and reply of `POST /api/apps/:id/connect` are plugin-defined (`{step, ...}`). */
+export type ConnectStep = { step?: string; [k: string]: unknown }
 
 // ---- v3: plan (L5) ----
 export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled'

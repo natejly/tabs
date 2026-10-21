@@ -1,0 +1,48 @@
+import type { ProviderInfo } from '@grokbot/protocol'
+import { useCallback, useEffect, useState } from 'react'
+import { api } from '../api'
+
+/** Providers + their models from the server; `list` is null until loaded and stays null if the server can't say. */
+export function useProviders() {
+  const [list, setList] = useState<ProviderInfo[] | null>(null)
+  const reload = useCallback(() => api.providers().then(setList).catch(() => setList(null)), [])
+  useEffect(() => { void reload() }, [reload])
+  return { list, reload }
+}
+
+/** "Claude Sonnet 5.5 · Anthropic" for a stored '<provider>:<id>' (raw id if unknown). */
+export function modelLine(list: ProviderInfo[] | null, value: string): string {
+  const full = value.includes(':') ? value : `anthropic:${value}`
+  for (const p of list ?? []) {
+    const m = p.models.find((x) => x.id === full)
+    if (m) return `${m.label} · ${p.name}`
+  }
+  return full.slice(full.indexOf(':') + 1)
+}
+
+/** One dropdown grouped by connected provider. `none` adds a first "Use default" option (value ''). */
+export function ModelSelect({ id, list, value, onChange, none, label }: {
+  id?: string; list: ProviderInfo[]; value: string; onChange(v: string): void; none?: string; label?: string
+}) {
+  const groups = list.filter((p) => p.connected && p.models.length)
+  const known = new Set(groups.flatMap((p) => p.models.map((m) => m.id)))
+  const cur = value && !value.includes(':') ? `anthropic:${value}` : value
+  return (
+    <select id={id} aria-label={label} value={cur} onChange={(e) => onChange(e.target.value)}>
+      {none && <option value="">{none}</option>}
+      {cur && !known.has(cur) && <option value={cur}>{cur.slice(cur.indexOf(':') + 1)}</option>}
+      {groups.map((p) => (
+        <optgroup key={p.id} label={p.name}>
+          {p.models.map((m) => <option key={m.id} value={m.id}>{m.label}{m.hint ? ` · ${m.hint}` : ''}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  )
+}
+
+/** Model picker that falls back to a plain text field when the provider list isn't available (older server). */
+export function ModelField({ id, value, onChange, none, label }: { id?: string; value: string; onChange(v: string): void; none?: string; label?: string }) {
+  const { list } = useProviders()
+  if (!list) return <input id={id} aria-label={label} value={value} placeholder={none} onChange={(e) => onChange(e.target.value)} />
+  return <ModelSelect id={id} list={list} value={value} onChange={onChange} none={none} label={label} />
+}

@@ -1,0 +1,114 @@
+import type { Msg, SystemBlock, ToolParam } from '../claude.js'
+import type { Tokens } from '../usage.js'
+
+/** Non-Anthropic HTTP failure; `describeApiError` turns it into the transcript message. */
+export class ProviderError extends Error {
+  constructor(public provider: string, public status: number | undefined, message: string) { super(message) }
+}
+
+export interface Caps {
+  promptCache: boolean; toolSearch: boolean; contextEditing: boolean
+  serverWebSearch: boolean; thinkingSummary: boolean; strictTools: boolean; images: boolean
+}
+
+export const IMAGE_NOTE = "(image omitted: this model can't read images)"
+export const sysText = (s: SystemBlock[]): string => s.map((b) => b.text).join('\n\n')
+
+/**
+ * Anthropic-shaped history, flattened to neutral parts. Explicit drop list: thinking, server_tool_use, *_tool_result of server tools,
+ * tool_search, compaction (and cache_control / citations, which are never copied). Anything not whitelisted is dropped.
+ */
+export type Part =
+  | { k: 'text'; text: string }
+  | { k: 'image'; mediaType: string; data: string }
+  | { k: 'call'; id: string; name: string; args: string }
+  | { k: 'result'; id: string; text: string; images: { mediaType: string; data: string }[] }
+
+const img = (b: any, images: boolean): Part => (images ? { k: 'image', mediaType: b.source?.media_type ?? 'image/png', data: b.source?.data ?? '' } : { k: 'text', text: IMAGE_NOTE })
+
+export function parts(m: Msg, images: boolean): Part[] {
+  if (typeof m.content === 'string') return [{ k: 'text', text: m.content }]
+  const out: Part[] = []
+  for (const b of m.content as any[]) {
+    if (b.type === 'text') out.push({ k: 'text', text: b.text })
+    else if (b.type === 'image' && b.source?.type === 'base64') out.push(img(b, images))
+    else if (b.type === 'tool_use') out.push({ k: 'call', id: b.id, name: b.name, args: JSON.stringify(b.input ?? {}) })
+    else if (b.type === 'tool_result') {
+      const c = typeof b.content === 'string' || b.content == null ? [{ type: 'text', text: b.content ?? '' }] : (b.content as any[])
+      const text = c.flatMap((x) => (x.type === 'text' ? [x.text] : x.type === 'image' && !images ? [IMAGE_NOTE] : [])).join('\n')
+      out.push({
+        k: 'result', id: b.tool_use_id, text: b.is_error ? `Error: ${text}` : text,
+        images: images ? c.filter((x) => x.type === 'image' && x.source?.type === 'base64').map((x) => ({ mediaType: x.source.media_type, data: x.source.data })) : [],
+      })
+    }
+  }
+  return out
+}
+
+/** Client function tools only (no `strict`, `defer_loading` or `cache_control`); server tools and tool search are returned by name in `server`. */
+export function fnTools(tools: ToolParam[]): { fns: { name: string; description: string; parameters: unknown }[]; server: { type: string; name: string }[] } {
+  const fns: { name: string; description: string; parameters: unknown }[] = []
+  const server: { type: string; name: string }[] = []
+  for (const t of tools as any[]) {
+    if (t.input_schema) fns.push({ name: t.name, description: t.description ?? '', parameters: t.input_schema })
+    else server.push({ type: String(t.type ?? ''), name: String(t.name ?? '') })
+  }
+  return { fns, server }
+}
+
+export const safeJson = (s: string): Record<string, unknown> => {
+  try {
+    const v = JSON.parse(s || '{}')
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+  } catch {
+    return {}
+  }
+}
+
+export const zeroTokens = (): Tokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
+
+/** The BetaMessage usage block `tokensOf` reads. `input` must already exclude cached tokens. */
+export const usageOf = (input: number, output: number, cached: number, webSearches = 0) => ({
+  input_tokens: input, output_tokens: output, cache_read_input_tokens: cached, cache_creation_input_tokens: 0,
+  server_tool_use: { web_search_requests: webSearches, web_fetch_requests: 0 },
+})
+
+/** SSE events as {event, data} (data joined, no `[DONE]` filtering). */
+export async function* sse(res: Response): AsyncGenerator<{ event: string; data: string }> {
+  const dec = new TextDecoder()
+  let buf = ''
+  const take = function* (final: boolean) {
+    for (;;) {
+      const i = buf.search(/\r?\n\r?\n/)
+      if (i < 0 && !(final && buf.trim())) return
+      const raw = i < 0 ? buf : buf.slice(0, i)
+      buf = i < 0 ? '' : buf.slice(i).replace(/^\r?\n\r?\n/, '')
+      let event = ''
+      const data: string[] = []
+      for (const line of raw.split(/\r?\n/)) {
+        if (line.startsWith('event:')) event = line.slice(6).trim()
+        else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+      }
+      if (data.length) yield { event, data: data.join('\n') }
+    }
+  }
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    buf += dec.decode(chunk, { stream: true })
+    yield* take(false)
+  }
+  buf += dec.decode()
+  yield* take(true)
+}
+
+/** POST JSON; a non-2xx answer becomes a ProviderError with the provider's own message. */
+export async function postJson(provider: string, f: typeof fetch, url: string, key: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+  const res = await f(url, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
+  if (!res.ok) throw await failure(provider, res)
+  return res
+}
+export async function failure(provider: string, res: Response): Promise<ProviderError> {
+  const t = await res.text().catch(() => '')
+  let msg = t.slice(0, 300)
+  try { const j = JSON.parse(t); msg = j.error?.message ?? j.error ?? j.message ?? msg } catch { /* plain text */ }
+  return new ProviderError(provider, res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
+}

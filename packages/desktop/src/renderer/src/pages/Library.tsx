@@ -1,4 +1,4 @@
-import type { Canvas, LibraryDocument } from '@grokbot/protocol'
+import type { BotFile, Canvas, LibraryDocument } from '@grokbot/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/icons'
@@ -9,13 +9,14 @@ import { tabKey } from '../lib/panel'
 import { Avatar, EmptyState, SkeletonList, useNow } from '../ui'
 import { ErrorBanner } from './common'
 
-const KINDS = [['all', 'All'], ['canvas', 'Canvases'], ['doc', 'Docs']] as const
+const KINDS = [['all', 'All'], ['canvas', 'Canvases'], ['file', 'Files'], ['doc', 'Docs']] as const
 
 export function Library() {
   const { openBeside, agents, subscribeCanvas } = useApp()
   const [docs, setDocs] = useState<LibraryDocument[] | null>(null)
   const [canvases, setCanvases] = useState<Omit<Canvas, 'html'>[] | null>(null)
-  const [kind, setKind] = useState<'all' | 'canvas' | 'doc'>('all')
+  const [files, setFiles] = useState<Omit<BotFile, 'text'>[] | null>(null)
+  const [kind, setKind] = useState<'all' | 'canvas' | 'doc' | 'file'>('all')
   const [agentId, setAgentId] = useState('')
   const [q, setQ] = useState('')
   const [confirming, setConfirming] = useState<string | null>(null)
@@ -27,16 +28,17 @@ export function Library() {
     setErr(null)
     api.documents().then(setDocs).catch((e) => { setErr(e); setDocs((d) => d ?? []) })
     api.canvases().then(setCanvases).catch((e) => { setErr(e); setCanvases((c) => c ?? []) })
+    api.files().then(setFiles).catch((e) => { setErr(e); setFiles((c) => c ?? []) })
   }, [])
   useEffect(load, [load])
   useEffect(() => subscribeCanvas(load), [subscribeCanvas, load])
   useEffect(() => () => clearTimeout(timer.current), [])
 
   const rows = useMemo(
-    () => libraryRows(docs ?? [], canvases ?? [], { kind, agentId: kind === 'doc' ? undefined : agentId || undefined, q }),
-    [docs, canvases, kind, agentId, q],
+    () => libraryRows(docs ?? [], canvases ?? [], { kind, agentId: kind === 'doc' ? undefined : agentId || undefined, q }, files ?? []),
+    [docs, canvases, files, kind, agentId, q],
   )
-  const bots = useMemo(() => agents.filter((a) => canvases?.some((c) => c.agentId === a.id)), [agents, canvases])
+  const bots = useMemo(() => agents.filter((a) => canvases?.some((c) => c.agentId === a.id) || files?.some((f) => f.agentId === a.id)), [agents, canvases, files])
   // Two-step delete per row: first click arms (4s), second deletes.
   const remove = async (r: LibraryRow) => {
     const k = tabKey(r)
@@ -49,7 +51,7 @@ export function Library() {
     clearTimeout(timer.current)
     setConfirming(null)
     try {
-      await (r.type === 'canvas' ? api.deleteCanvas(r.id) : api.deleteDocument(r.id))
+      await (r.type === 'canvas' ? api.deleteCanvas(r.id) : r.type === 'file' ? api.deleteFile(r.id) : api.deleteDocument(r.id))
       load()
     } catch (e) {
       setErr(e)
@@ -63,7 +65,7 @@ export function Library() {
         <button className="doc-item" onClick={() => openBeside({ type: r.type, id: r.id, title: r.title, version: r.version }, r.agentId)}>
           <span className="row gap"><Icon name={r.type === 'canvas' ? 'panel' : 'file'} size={13} />
             <span className="truncate item-title grow">{r.title}</span>{a && <Avatar agent={a} size="sm" />}</span>
-          <span className="hint">{r.type === 'canvas' ? 'Canvas' : 'Doc'} · {formatRelative(r.updatedAt, now)}</span>
+          <span className="hint">{r.type === 'canvas' ? 'Canvas' : r.type === 'file' ? 'File' : 'Doc'} · {formatRelative(r.updatedAt, now)}</span>
         </button>
         <button className="btn sm danger" onClick={() => void remove(r)}>{confirming === tabKey(r) ? 'Confirm' : 'Delete'}</button>
       </li>
@@ -85,7 +87,7 @@ export function Library() {
           </select>
         </div>
         <input className="input" type="search" placeholder="Search titles" aria-label="Search titles" value={q} onChange={(e) => setQ(e.target.value)} />
-        {docs === null || canvases === null ? <SkeletonList rows={4} /> : rows.length === 0 ? (
+        {docs === null || canvases === null || files === null ? <SkeletonList rows={4} /> : rows.length === 0 ? (
           !err && <EmptyState title="Nothing here" />
         ) : <ul className="list doc-list">{rows.map(row)}</ul>}
       </div>

@@ -117,12 +117,12 @@ export class Agents {
   }
 
   /** New session; the old transcript stays visible. */
-  fresh(id: string): Agent {
+  fresh(id: string, notice = 'Started a fresh conversation'): Agent {
     const a = this.get(id)
     if (!a) throw new HttpError(404, 'No such agent')
     a.currentSessionId = uid()
     this.coll.put(a)
-    this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: 'New conversation' })
+    this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: notice })
     this.hub.publish('agent', a)
     return a
   }

@@ -8,8 +8,9 @@ import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat
 import { wrapRoutinePayload } from './payload.js'
 import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
-import { OUTBOUND_SURFACE } from './plugins/types.js'
 import { tokensOf } from './usage.js'
+import { describeModel, providerOf, splitModel } from './providers/models.js'
+import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
@@ -83,6 +84,8 @@ export interface ConversationOpts {
   tools?: string[]
   /** The turn starts with untrusted content already read (routine payloads): P5 taint from round one. */
   untrusted?: boolean
+  /** Sources inherited from a tainted parent turn (subagents): taint flows parent to child only. */
+  inheritSources?: string[]
 }
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
@@ -277,12 +280,12 @@ export class Loop {
     const agent = ctx.agents.get(agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     const now = Date.now()
-    if (agent.kind !== 'bot' || !ctx.claude.prewarm || this.runs.has(agentId) || now - (this.warmed.get(agentId) ?? 0) < PREWARM_MS) return { warmed: false }
+    if (agent.kind !== 'bot' || !ctx.claude.prewarm || providerOf(ctx.settings.modelFor(agent)) !== 'anthropic' || this.runs.has(agentId) || now - (this.warmed.get(agentId) ?? 0) < PREWARM_MS) return { warmed: false }
     this.warmed.set(agentId, now)
     const settings = ctx.settings.get()
     try {
       await ctx.claude.prewarm({
-        model: agent.model || settings.model,
+        model: ctx.settings.modelFor(agent),
         system: buildSystem(ctx, agent, this.snapshotFor(agent, agent.currentSessionId)),
         messages: [{ role: 'user', content: 'warmup' }],
         tools: this.snapshotFor(agent, agent.currentSessionId).params,
@@ -299,7 +302,7 @@ export class Loop {
 
   /** L1: the session's tool snapshot. Called once per turn: identical params reuse the stored object, so requests stay byte-identical. */
   private snapshotFor(agent: Agent, mSessionId: string, o: { child?: boolean; only?: string[] } = {}): Snapshot {
-    const snap = buildSnapshot(this.ctx, agent, o)
+    const snap = buildSnapshot(this.ctx, agent, { ...o, provider: providerOf(this.ctx.settings.modelFor(agent)) })
     const key = JSON.stringify(snap.params)
     const prev = this.snapshots.get(mSessionId)
     if (prev?.key === key) return prev.snap
@@ -347,9 +350,10 @@ export class Loop {
         await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - run.lastUserAt))))
       }
       for (let m = run.abort.signal.aborted ? undefined : this.next(agentId, run); m; m = run.abort.signal.aborted ? undefined : this.next(agentId, run)) {
-        const agent = ctx.agents.get(agentId)
+        let agent = ctx.agents.get(agentId)
         if (!agent) break
         run.current = m.initiator
+        agent = this.sameProvider(agent)
         try {
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, run.abort.signal, m.why ?? 'Heartbeat check')
           else if (agent.kind === 'room') await this.roomTurn(agent, m, run)
@@ -365,6 +369,25 @@ export class Loop {
     }
   }
 
+  /** True when `agent`'s effective provider differs from the one session `sid` began with (sessions that predate the record were Anthropic's). */
+  private switched(agent: Agent, sid: string): boolean {
+    const { ctx } = this
+    const now = providerOf(ctx.settings.modelFor(agent))
+    const k = `sessionProvider:${sid}`
+    const prev = kvGet(ctx.db, k) || (ctx.msgs.last(sid) ? 'anthropic' : undefined)
+    kvSet(ctx.db, k, now)
+    return !!prev && prev !== now
+  }
+
+  /** A Bot's effective provider changed since its session began: start a fresh session (Anthropic-only history blocks are never translated). */
+  private sameProvider(agent: Agent): Agent {
+    if (agent.kind !== 'bot' || !this.switched(agent, agent.currentSessionId)) return agent
+    const model = this.ctx.settings.modelFor(agent)
+    const fresh = this.ctx.agents.fresh(agent.id, `Switched to ${describeModel(providerOf(model), splitModel(model).id)?.label ?? splitModel(model).id}; started a fresh conversation.`)
+    this.switched(fresh, fresh.currentSessionId)
+    return fresh
+  }
+
   /** Each member of a room takes one turn in order, seeing what others said since its last turn. */
   private async roomTurn(room: Agent, m: Queued, run: Run): Promise<void> {
     const { ctx } = this
@@ -374,6 +397,7 @@ export class Loop {
       if (!member || member.kind !== 'bot') continue
       const t: Target = { agent: member, tAgentId: room.id, tSessionId: room.currentSessionId, mSessionId: `${room.currentSessionId}:${member.id}`, author: member.id }
       const key = `room-cursor:${t.mSessionId}`
+      if (this.switched(member, t.mSessionId)) { ctx.msgs.clear(t.mSessionId); kvSet(ctx.db, key, '0') } // provider changed: this member starts fresh
       const fresh = ctx.tx.after(room.id, Number(kvGet(ctx.db, key) ?? 0))
       kvSet(ctx.db, key, String(fresh.at(-1)?.seq ?? 0))
       const lines = fresh.flatMap((e) => {
@@ -453,7 +477,7 @@ export class Loop {
     const pro = !quiet && source !== 'user' && source !== 'heartbeat' ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
       quiet, source, why: pro?.why ?? o.why,
-      tainted: !!o.untrusted, sources: new Set(o.untrusted ? [source] : []),
+      tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
     const guard = new Guard()
     const loopCfg = ctx.settings.get().loop
@@ -477,7 +501,7 @@ export class Loop {
           const history = ctx.msgs.load(t.mSessionId)
           return ctx.claude.stream(
             {
-              model: t.agent.model || settings.model, system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
+              model: ctx.settings.modelFor(t.agent), system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
               effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
               thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: settings.loop.compaction,
               ...(lastRound ? { toolChoice: 'none' as const } : {}),
@@ -498,7 +522,7 @@ export class Loop {
         if (signal.aborted) return finalText
         throw e
       }
-      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) ctx.usage.setLast(t.mSessionId, t.agent.model || settings.model, tk) }
+      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent), tk) }
       streams.finish(msg.content)
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
@@ -541,8 +565,11 @@ export class Loop {
       }
 
       // P5: calls in one round run concurrently, so a round that reads untrusted content taints the outbound calls beside it too.
+      // A local web tool is outbound only when something else tainted the turn: it must not gate itself for reading.
+      const prior = turn.tainted
+      const soft = new Map(uses.map((u) => [u, prior || uses.some((x) => x !== u && snap.untrusted.has(x.name))]))
       for (const u of uses) this.taint(snap, turn, u.name)
-      const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard)))
+      const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
       ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
 
       // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
@@ -559,14 +586,15 @@ export class Loop {
     turn.sources.add(snap.owner.get(tool) ?? tool)
   }
 
-  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard): Promise<ToolResult> {
+  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false): Promise<ToolResult> {
     const { ctx } = this
     const { t, signal } = o
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
     const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
-    const outbound = snap.outbound.has(u.name)
-    const surface = def?.surface ?? (outbound ? OUTBOUND_SURFACE : undefined)
+    const outbound = snap.outbound.has(u.name) || (!!def?.outboundWhenTainted && softTaint)
+    const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
+    const surface = def?.surface ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
     const entry = ctx.tx.add(
       t.tAgentId, t.tSessionId,
       { kind: 'tool_call', toolUseId: u.id, name: u.name, ...(surface ? { surface } : {}), input, status: 'running', startedAt: Date.now() },
@@ -584,14 +612,16 @@ export class Loop {
       ctx.audit.log('tool_call', t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, outputSize: output.length, source })
       return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
     }
+    if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     try {
       authorizedBy = 'standing'
       if (surface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
-        const force = outbound && turn.tainted
-        if (force) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
+        const tainted = outbound && turn.tainted
+        const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
+        if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
         const g = await ctx.approvals.gate({
           t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entry.entryId, input,
           summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,

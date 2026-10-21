@@ -1,0 +1,78 @@
+import type { ModelInfo, ProviderId, ProviderInfo } from '@grokbot/protocol'
+import { PROVIDER_IDS } from '@grokbot/protocol'
+import { apiKey } from '../config.js'
+import type { Ctx } from '../ctx.js'
+import { open, seal } from '../secrets.js'
+import { HttpError } from '../util.js'
+import { listFireworks } from './fireworks.js'
+import { describeModel } from './models.js'
+import { listOpenAI } from './openai.js'
+import { failure, ProviderError } from './wire.js'
+
+export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks' }
+const ENV: Record<ProviderId, () => string | undefined> = {
+  anthropic: () => apiKey(),
+  openai: () => process.env.OPENAI_API_KEY || undefined,
+  fireworks: () => process.env.FIREWORKS_API_KEY || undefined,
+}
+interface Rec { id: ProviderId; enc: string; last4: string }
+const recs = (ctx: Ctx) => ctx.store<Rec>('provider_keys')
+
+/** Stored key (decrypted) first, then the server's .env. A key that cannot be decrypted is treated as absent. */
+export function resolveKey(ctx: Ctx, p: ProviderId): { key: string; source: 'env' | 'settings'; last4: string } | undefined {
+  const r = recs(ctx).get(p)
+  if (r) {
+    try { const key = open(ctx.cfg.dataRoot, r.enc); return { key, source: 'settings', last4: r.last4 } } catch { /* fall through to env */ }
+  }
+  const key = ENV[p]()
+  return key ? { key, source: 'env', last4: key.slice(-4) } : undefined
+}
+export const storeKey = (ctx: Ctx, p: ProviderId, key: string): void => void recs(ctx).put({ id: p, enc: seal(ctx.cfg.dataRoot, key), last4: key.slice(-4) })
+export const removeKey = (ctx: Ctx, p: ProviderId): void => void recs(ctx).del(p)
+
+export async function listAnthropic(key: string, f: typeof fetch = fetch): Promise<ModelInfo[]> {
+  const res = await f('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } })
+  if (!res.ok) throw await failure('Anthropic', res)
+  const j = (await res.json()) as { data?: { id: string }[] }
+  return (j.data ?? []).flatMap((m) => describeModel('anthropic', m.id) ?? [])
+}
+const LIST: Record<ProviderId, (key: string, f?: typeof fetch) => Promise<ModelInfo[]>> = { anthropic: listAnthropic, openai: listOpenAI, fireworks: listFireworks }
+
+/** Plain-language reason a key check failed. */
+export function keyProblem(p: ProviderId, e: unknown): string {
+  const n = NAMES[p]
+  const s = e instanceof ProviderError ? e.status : undefined
+  if (s === 401 || s === 403) return `${n} didn't accept that key. Check that it's copied in full and still active.`
+  if (s === 429) return `${n} is rate limiting this key. Try again in a minute.`
+  if (s) return `${n} had a problem (error ${s}). Try again shortly.`
+  return `Couldn't reach ${n}. Check the internet connection and try again.`
+}
+
+const OK_MS = 10 * 60_000
+const ERR_MS = 30_000
+const cache = new Map<string, { at: number; key: string; models?: ModelInfo[]; error?: string }>()
+const cacheKey = (ctx: Ctx, p: ProviderId) => `${ctx.cfg.dataRoot}:${p}`
+
+/** Validate + list; models cached per provider for 10 minutes (failures for 30 seconds) and dropped when the key changes. */
+export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): Promise<ProviderInfo> {
+  const k = resolveKey(ctx, p)
+  const base = { id: p, name: NAMES[p] }
+  if (!k) return { ...base, connected: false, source: null, models: [] }
+  const ck = cacheKey(ctx, p)
+  let c = cache.get(ck)
+  if (!c || c.key !== k.key || Date.now() - c.at > (c.error ? ERR_MS : OK_MS)) {
+    try { c = { at: Date.now(), key: k.key, models: await LIST[p](k.key, f) } } catch (e) { c = { at: Date.now(), key: k.key, error: keyProblem(p, e) } }
+    cache.set(ck, c)
+  }
+  return { ...base, connected: !c.error, source: k.source, last4: k.last4, ...(c.error ? { error: c.error } : {}), models: c.models ?? [] }
+}
+export const allProviders = (ctx: Ctx, f?: typeof fetch): Promise<ProviderInfo[]> => Promise.all(PROVIDER_IDS.map((p) => providerInfo(ctx, p, f)))
+export const forgetModels = (ctx: Ctx, p: ProviderId): boolean => cache.delete(cacheKey(ctx, p))
+
+/** PUT: check the key against the provider first; only a working key is stored. */
+export async function connect(ctx: Ctx, p: ProviderId, key: string, f?: typeof fetch): Promise<ProviderInfo> {
+  try { await LIST[p](key, f) } catch (e) { throw new HttpError(400, keyProblem(p, e)) }
+  storeKey(ctx, p, key)
+  forgetModels(ctx, p)
+  return providerInfo(ctx, p, f)
+}
