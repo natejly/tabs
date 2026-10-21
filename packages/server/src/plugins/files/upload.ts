@@ -90,10 +90,12 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     if (!bytes) throw new HttpError(404, 'No such file')
     const row = files(ctx).list().find((f) => f.blobId === id) ?? attachments(ctx).list().find((a) => a.blobId === id)
     const name = cleanName(c.req.query('name') ?? row?.name ?? 'file')
+    // Only PDFs and the four image types may render in the frame; html, svg and everything else is a download with no active type.
+    const mediaType = row?.mediaType && /^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(row.mediaType) ? row.mediaType : undefined
     return new Response(new Uint8Array(bytes), {
       headers: {
-        'content-type': row?.mediaType ?? 'application/octet-stream',
-        'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(name)}`,
+        'content-type': mediaType ?? 'application/octet-stream',
+        'content-disposition': `${mediaType ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
         'x-content-type-options': 'nosniff',
         'content-security-policy': 'sandbox',
         'cache-control': 'private, max-age=3600',

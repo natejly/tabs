@@ -5,11 +5,13 @@ import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
 import { thinkingLine } from '../lib/crew'
+import { useSpeakReplies } from '../lib/useSpeakReplies'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
-import { visibleEntry } from '../lib/visibility'
+import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
 import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, EmptyState, SkeletonList, Tip } from '../ui'
+import { BotLabel } from './BotId'
+import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
 import { ToolGroup } from './entries/ToolGroup'
@@ -159,8 +161,12 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   const items = useMemo(() => groupEntries(entries.filter((e) => visibleEntry(e, advancedMode))), [entries, advancedMode])
 
+  const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
+
+  useSpeakReplies(agentId, entries, loaded, !!agent && agent.status !== 'idle')
   if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : agent!.status !== 'idle'
+  const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
@@ -169,8 +175,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     <header className="chat-head">
       <Avatar agent={agent!} size="md" />
       <div className="chat-title">
-        <h1 className="truncate">{agent!.name}</h1>
-        <span className="status"><span className={`dot ${agent!.status}`} aria-hidden="true" /> {agentStatusLabel(agent!.status)}</span>
+        <BotLabel agent={agent!} heading meta={<span className="status"><span className={`dot ${agent!.status}`} aria-hidden="true" /> {agentStatusLabel(agent!.status)}</span>} />
       </div>
       <span className="spacer" />
       <Tip label={`${paneOpen ? 'Hide' : 'Show'} details (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}I)`}>
@@ -190,7 +195,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
           {loaded && !error && entries.length === 0 && (
-            <EmptyState icon={<Avatar agent={(crew ?? agent)!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
+            <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : <Avatar agent={(crew ?? agent)!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
           )}
           {items.map((it) => it.type === 'tools'
             ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
@@ -204,6 +209,13 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         </div>
       </div>
 
+      {totals && totals.turns > 0 && (
+        <div className="usage-total hint tnum" aria-label="Conversation token usage" title="This Bot's own turns. Helpers (subagents) and the live activity line are billed separately; see Usage.">
+          <span>Conversation · {totals.turns} turn{totals.turns === 1 ? '' : 's'}</span>
+          <span>{tokenParts(totals).join(' · ')}</span>
+          <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>
+        </div>
+      )}
       {confirming && (
         <div className="new-chat-confirm" role="group" aria-label="Confirm new chat">
           Start new chat?
@@ -211,7 +223,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
         </div>
       )}
-      <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy} halted={halted}
+      <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy} waiting={waiting} halted={halted}
         onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
         onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
     </>

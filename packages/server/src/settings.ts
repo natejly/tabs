@@ -30,6 +30,7 @@ const patchSchema = z
     allowWebhooks: z.boolean(),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
+    activity: z.object({ enabled: z.boolean(), model: z.string().max(200) }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']) }).partial().strict(),
     loop: z
@@ -72,6 +73,7 @@ export class SettingsStore {
       loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '', toolSearch: ((l.toolSearch as string) === 'on' ? 'native' : l.toolSearch) ?? DEFAULT_SETTINGS.loop.toolSearch }, // 'on' was renamed 'native'
       context: { ...DEFAULT_SETTINGS.context, ...s.context },
       crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
+      activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
     }
   }
 
@@ -95,6 +97,7 @@ export class SettingsStore {
       loop: { ...cur.loop, ...p.loop },
       context: { ...cur.context, ...p.context },
       crew: { ...cur.crew, ...p.crew },
+      activity: { ...cur.activity, ...p.activity },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return this.get()

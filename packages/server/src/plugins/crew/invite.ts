@@ -2,6 +2,7 @@ import type { Agent, Entry } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { errMsg } from '../../util.js'
+import { isMuted } from '../agents/exchange.js'
 import type { TurnDone } from '../types.js'
 import { mentionedIds } from './mentions.js'
 
@@ -13,14 +14,15 @@ export function inviteFromTurn(ctx: Ctx, e: TurnDone): void {
   if (e.source !== 'user') return
   const host = ctx.agents.get(e.agentId)
   if (!host) return
-  const others = ctx.agents.list().filter((a) => a.id !== host.id).map((a) => ({ id: a.id, name: a.name }))
+  const others = ctx.agents.list().filter((a) => a.id !== host.id && !a.archived).map((a) => ({ id: a.id, name: a.name })) // a benched Bot is not woken by a tag
   const key = `invite:${host.id}`
   let st: { msg: string; invited: string[]; byBot: number } = { msg: '', invited: [], byBot: 0 }
   try { st = JSON.parse(kvGet(ctx.db, key) ?? '') } catch { /* first one */ }
   if (st.msg !== e.messageId) st = { msg: e.messageId, invited: [], byBot: 0 }
   const owner = mentionedIds(e.messageText, others, e.mentions).ids.slice(0, INVITE.owner)
   // A Bot may tag a colleague too, but only one invite per owner message, so two Bots cannot keep inviting each other.
-  const bot = mentionedIds(e.text, others).ids.filter((id) => !owner.includes(id)).slice(0, INVITE.bot - st.byBot)
+  // The owner can pause a Bot's outgoing Bot messages or mute a pair: a tag written by the Bot counts as one.
+  const bot = host.pauseBotMessages || ctx.settings.get().halted ? [] : mentionedIds(e.text, others).ids.filter((id) => !owner.includes(id) && !isMuted(ctx, host.id, id)).slice(0, INVITE.bot - st.byBot)
   const guests = [...owner, ...bot].filter((id) => !st.invited.includes(id))
   st = { ...st, invited: [...st.invited, ...guests], byBot: st.byBot + guests.filter((id) => bot.includes(id)).length }
   kvSet(ctx.db, key, JSON.stringify(st))
@@ -29,7 +31,7 @@ export function inviteFromTurn(ctx: Ctx, e: TurnDone): void {
     for (const id of guests) {
       const guest = ctx.agents.get(id)
       if (!guest) continue
-      try { await invite(ctx, host, guest, bot.includes(id) ? host.name : 'the owner') } catch (err) { ctx.audit.log('invite_failed', id, { host: host.id, error: errMsg(err) }) }
+      try { await invite(ctx, host, guest, bot.includes(id) ? host.name : 'the owner', e.sources ?? []) } catch (err) { ctx.audit.log('invite_failed', id, { host: host.id, error: errMsg(err) }) }
     }
   })()
 }
@@ -41,7 +43,7 @@ const lineOf = (ctx: Ctx, host: Agent, e: Entry): string | undefined => {
   return undefined
 }
 
-async function invite(ctx: Ctx, host: Agent, guest: Agent, by: string): Promise<void> {
+async function invite(ctx: Ctx, host: Agent, guest: Agent, by: string, sources: string[]): Promise<void> {
   ctx.agents.touch(guest.id)
   const aux = ctx.loop.trackAux(host.id)
   try {
@@ -54,12 +56,14 @@ async function invite(ctx: Ctx, host: Agent, guest: Agent, by: string): Promise<
     const parts: string[] = []
     const t = { agent: guest, tAgentId: host.id, tSessionId: host.currentSessionId, mSessionId: `${host.currentSessionId}:${guest.id}`, author: guest.id }
     if (ctx.loop.providerSwitched(guest, t.mSessionId)) ctx.msgs.clear(t.mSessionId)
-    await ctx.loop.runTurn(t, { text }, aux.signal, 'user', { hold: (x) => parts.push(x) })
+    // The owner's own tag is the owner's call; a Bot's tag is a colleague's request. Either way the guest reads the chat, so it starts tainted if the host's turn was.
+    await ctx.loop.runTurn(t, { text, ...(sources.length ? { inheritSources: sources } : {}) }, aux.signal, by === 'the owner' ? 'user' : 'agent', { hold: (x) => parts.push(x) })
     const reply = parts.join('\n\n').trim()
     if (aux.signal.aborted || !reply || reply === 'NO_REPLY') return
     ctx.tx.add(host.id, host.currentSessionId, { kind: 'assistant_text', text: reply, streaming: false }, guest.id)
     // The host sees it on its next turn.
-    ctx.suggestions.addNotice(host.id, `${guest.name} joined the chat and said: ${reply.slice(0, 1500)}`)
+    const tainted = ctx.loop.takeSources(t.mSessionId).length > 0 || sources.length > 0
+    ctx.suggestions.addNotice(host.id, tainted ? `${guest.name} joined the chat (the owner can read what they said above).` : `${guest.name} joined the chat and said: ${reply.slice(0, 1500)}`)
   } finally {
     aux.end()
   }

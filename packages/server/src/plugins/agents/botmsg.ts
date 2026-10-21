@@ -2,12 +2,12 @@ import type { BotExchange, Crew } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
-import { confirmRoute, refusal, saveExchange } from './exchange.js'
+import { conciergeRefusal, confirmRoute, refusal, saveExchange } from './exchange.js'
 
 /** A Bot or crew by id or exact name (case-insensitive). Errors list the valid names. */
 export function resolveRecipient(ctx: Ctx, selfId: string, name: string): { id: string; name: string; crew?: Crew } {
   const lc = name.trim().toLowerCase()
-  const bots = ctx.agents.list().filter((a) => a.kind === 'bot' && a.id !== selfId)
+  const bots = ctx.agents.list().filter((a) => a.kind === 'bot' && a.id !== selfId && !a.archived) // a benched Bot is not woken by a colleague
   const crews = ctx.store<Crew>('crews').list()
   const hits = [
     ...bots.filter((a) => a.id === name || a.name.toLowerCase() === lc).map((a) => ({ id: a.id, name: a.name })),
@@ -23,6 +23,7 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   const to = resolveRecipient(ctx, t.agent.id, str(i.to, 'to'))
   const text = str(i.text, 'text').trim()
   if (!text) throw new Error('message_bot failed because the text is empty.')
+  if (text.length > 8000) throw new Error('message_bot failed because the text is longer than 8000 characters. Send the gist and put the rest in a file.')
   const hop = (c.turn.chain ?? 0) + 1
   const replyMode = i.replyTo === 'me' || i.replyTo === 'chat' ? i.replyTo : undefined
   const replyTo = !!replyMode
@@ -31,13 +32,19 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
     id: uid(), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, ...(replyMode ? { replyMode } : {}), hop,
     status: 'delivered', at: Date.now(), fromChat: chat, fromEntryId: c.toolEntryId, ...(c.turn.tainted ? { taint: true } : {}),
   }
-  const no = refusal(ctx, t.agent.id, to.id, hop)
+  const no = refusal(ctx, t.agent.id, to.id, hop) ?? conciergeRefusal(c)
   if (no) {
     saveExchange(ctx, { ...ex, status: /muted/.test(no) ? 'muted' : 'blocked', note: no })
     ctx.audit.log('bot_message_refused', t.agent.id, { to: to.id, reason: no })
     throw new Error(`message_bot failed because ${no}`)
   }
   await confirmRoute(c, 'message_bot', to.name, text)
+  // Parallel calls in one round all passed the check above before any was saved, and the Suggest card waited: look again, then save with no await between.
+  const late = refusal(ctx, t.agent.id, to.id, hop)
+  if (late) {
+    saveExchange(ctx, { ...ex, status: /muted/.test(late) ? 'muted' : 'blocked', note: late })
+    throw new Error(`message_bot failed because ${late}`)
+  }
   saveExchange(ctx, ex)
   ctx.audit.log('bot_message', t.agent.id, { exchangeId: ex.id, to: to.id, toCrew: !!to.crew, hop, replyTo, tainted: !!c.turn.tainted, chars: text.length })
   // A colleague's request, not an owner instruction: initiator 'agent', and a tainted sender taints the receiving turn.

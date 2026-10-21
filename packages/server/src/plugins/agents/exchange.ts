@@ -46,6 +46,11 @@ export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = D
   return undefined
 }
 
+/** The main Bot routes the owner's requests; it does not pass on work other Bots sent it (a chain through the front door would restart the hop count). */
+export function conciergeRefusal(c: ToolCtx): string | undefined {
+  return c.t.agent.isMain && c.turn.source === 'agent' ? 'the main Bot does not route work that another Bot sent it. Answer it yourself or tell the owner.' : undefined
+}
+
 /**
  * Concierge "Suggest only": the main Bot may not route on its own. Each route becomes an approval card the owner answers
  * (it always asks, whatever the surface mode). Throws when declined. Other settings, and every other Bot, pass straight through.
@@ -72,18 +77,19 @@ const sessionOf = (ctx: Ctx, chat: string): string | undefined => ctx.agents.get
  * The replier's final text is in: close the exchange, and hand the reply back to the sender's chat when asked. 'me' arrives as a message
  * that wakes the sender; 'chat' is shown as the replier's own bubble(s) (`parts`, one per Bot that spoke) and only noted for the sender's next turn.
  */
-export function completeExchange(ctx: Ctx, from: BotFrom, replier: { id: string; name: string }, text: string, parts?: { id: string; name: string; text: string }[]): void {
+export function completeExchange(ctx: Ctx, from: BotFrom, replier: { id: string; name: string }, text: string, parts?: { id: string; name: string; text: string }[], sources: string[] = []): void {
   const x = exchanges(ctx).get(from.exchangeId)
   if (!x || x.status === 'replied' || x.status === 'passed') return
   const clean = text.trim()
   saveExchange(ctx, { ...x, status: clean ? 'replied' : 'passed', repliedAt: Date.now(), ...(clean ? { replyText: clean.slice(0, 4000) } : {}) })
   ctx.audit.log('bot_message_replied', replier.id, { exchangeId: x.id, to: x.from, chars: clean.length })
-  if (!from.replyTo || !clean) return
+  if (!from.replyTo || !clean || ctx.settings.get().halted) return // the kill switch also stops replies in flight
   const chat = x.fromChat
   if (from.replyTo === 'chat') {
     const sid = sessionOf(ctx, chat)
     if (sid) for (const p of parts ?? [{ id: replier.id, name: replier.name, text: clean }]) ctx.tx.add(chat, sid, { kind: 'assistant_text', text: p.text, streaming: false }, p.id)
-    ctx.suggestions.addNotice(x.from, `${replier.name} answered your message in this chat: ${clean.slice(0, 1500)}`)
+    // A reply written after reading untrusted content is shown to the owner but not fed to the sender as a notice (notices carry no taint).
+    ctx.suggestions.addNotice(x.from, sources.length ? `${replier.name} answered your message in this chat (the owner can read it above).` : `${replier.name} answered your message in this chat: ${clean.slice(0, 1500)}`)
     return
   }
   const crew = ctx.store<Crew>('crews').get(chat)
@@ -93,6 +99,6 @@ export function completeExchange(ctx: Ctx, from: BotFrom, replier: { id: string;
   void ctx.loop.sendPrompt({
     agentId: chat, messageId: uid(), text: body, initiator: 'agent',
     from: { agentId: replier.id, name: replier.name, hop: from.hop + 1, exchangeId: x.id },
-    ...(x.taint ? { inheritSources: ['bot-message'] } : {}),
+    ...(x.taint || sources.length ? { inheritSources: [...new Set([...(x.taint ? ['bot-message'] : []), ...sources])] } : {}), // the replier's taint reaches the sender
   }).catch((e) => ctx.audit.log('bot_message_reply_failed', replier.id, { exchangeId: x.id, error: String(e) }))
 }

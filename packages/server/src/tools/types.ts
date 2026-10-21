@@ -1,4 +1,5 @@
 import type { Agent, AuthorizedBy, Initiator, Surface } from '@grokbot/protocol'
+import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
 
 /** Where a turn's output goes, and whose persona/box/memory it uses. For a thread a plugin drives, entries land in that thread's transcript. */
@@ -93,6 +94,24 @@ export interface ToolDef {
   callsTools?: boolean
   /** Builds the description per Bot/session at snapshot time (replaces `description`); must be deterministic for a given tool set. */
   describe?(ctx: Ctx, agent: Agent, o: { session?: string }): string
+  /**
+   * Runs before the approval gate. Returns the resolved input (what the approval card, audit and `run` see), or throws a tool error to refuse.
+   * Generic seam: a plugin resolves names to ids here so the owner approves what will really happen.
+   */
+  prepare?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; signal: AbortSignal }): Promise<Record<string, unknown>>
+  /**
+   * Consulted where the loop decides whether to ask. True skips the gate (authorizedBy stays 'standing'). The LOOP, not this hook,
+   * enforces the limits: it is never consulted on Ask, a blocked surface, a tainted turn, an unattended (non-user) turn, a
+   * subagent, or a tool that uses vault secrets. Only built-in plugin code can define it (packages and MCP tools cannot).
+   */
+  skipApproval?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; tainted: boolean; turn: TurnState }): boolean
+  /**
+   * Input fields the audit log (tool_call, approval_requested) and the approval rule record only as a character count (`<key>Chars`),
+   * e.g. a message body. Redaction only: every other field (who, what) is kept as is, so a call can never be hidden from the log.
+   */
+  auditRedact?: readonly string[]
+  /** Editable approval preview built from server data (see `Review` in approvals.ts). Called only when the owner is asked. */
+  review?(ctx: Ctx, t: Target, input: Record<string, unknown>): Promise<Review | undefined>
   /** One line for the approval card. */
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */

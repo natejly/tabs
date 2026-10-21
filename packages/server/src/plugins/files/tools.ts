@@ -27,23 +27,25 @@ const textOk = (t: string) => {
 }
 
 /** Owner uploads and agent creates both land here. Throws Error with an owner-readable message. */
-export function createFile(ctx: Ctx, agentId: string, name: string, text: string, author: 'agent' | 'owner', source?: string, ownerKind?: 'crew'): BotFile {
-  const kind = kindOf(name)
+export function createFile(ctx: Ctx, agentId: string, name: string, text: string, author: 'agent' | 'owner', source?: string, ownerKind?: 'crew', extra: Partial<BotFile> = {}): BotFile {
+  const kind = extra.kind ?? kindOf(name)
   if (files(ctx).list(agentId).length >= MAX_FILES) throw new Error(`At most ${MAX_FILES} files per ${ownerKind ? 'crew' : 'Bot'}`)
   const now = Date.now()
-  return writeFile(ctx, { id: uid(), agentId, name, kind, ...(ownerKind ? { ownerKind } : {}), version: 0, text: textOk(text), createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, author)
+  return writeFile(ctx, { id: uid(), agentId, name, kind, ...(ownerKind ? { ownerKind } : {}), version: 0, text: textOk(text), createdAt: now, updatedAt: now, ...(source ? { source } : {}), author: author === 'agent' ? 'bot' : 'owner', ...extra }, author)
 }
 
 /** An upload landing on a Bot's Files. Text kinds go through versioned (a same-name upload is a new version); binary kinds bypass it: one row, no history. */
-export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: 'crew'): BotFile {
+export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: 'crew', by: { author?: 'agent' | 'owner'; source?: string; delivered?: number } = {}): BotFile {
   const old = files(ctx).list(agentId).find((f) => f.name === p.name)
-  if (p.d.kind === 'text' || p.d.kind === 'csv') return old ? writeFile(ctx, { ...old, text: textOk(p.text) }, 'owner') : createFile(ctx, agentId, p.name, p.text, 'owner', undefined, ownerKind)
+  const author = by.author ?? 'owner'
+  const extra = { ...(by.source ? { source: by.source } : {}), ...(by.delivered ? { delivered: by.delivered } : {}) }
+  if (p.d.kind === 'text' || p.d.kind === 'csv') return old ? writeFile(ctx, { ...old, text: textOk(p.text), ...extra }, author) : createFile(ctx, agentId, p.name, p.text, author, by.source, ownerKind, by.delivered ? { delivered: by.delivered } : {})
   if (!old && files(ctx).list(agentId).length >= MAX_FILES) throw new Error(`At most ${MAX_FILES} files per Bot`)
   const now = Date.now()
   const row = files(ctx).put({
     id: old?.id ?? uid(), agentId, name: p.name, kind: p.d.fileKind, ...(ownerKind ? { ownerKind } : {}), version: (old?.version ?? 0) + 1, text: p.text, mediaType: p.d.mediaType,
     ...(p.blobId ? { blobId: p.blobId } : {}), size: p.size, ...(p.pages ? { pages: p.pages } : {}), ...(p.sheets ? { sheets: p.sheets } : {}),
-    createdAt: old?.createdAt ?? now, updatedAt: now,
+    createdAt: old?.createdAt ?? now, updatedAt: now, author: old?.author ?? (author === 'agent' ? 'bot' : 'owner'), ...extra,
   })
   ctx.hub.publish('canvas', { type: 'updated', id: row.id, version: row.version })
   if (old) sweep(ctx)
@@ -63,17 +65,20 @@ export const fileMeta = ({ text, ...m }: BotFile) => ({ ...m, size: bytes({ ...m
 const what = (f: BotFile) => (f.blobId ? ` · ${f.kind}${f.pages ? `, ${f.pages} pages` : ''}${f.sheets?.length ? `, sheets: ${f.sheets.join(', ')}` : ''}` : '')
 const line = (f: BotFile) => `${f.id} · ${dataTitle(f.name, 120)} · ${size(bytes(f))} · v${f.version}${what(f)}`
 
-/**
- * One block: the list, then small clean files in full (4 chars/token, one shared budget: the Bot's files first, then its
- * crews', each smallest first). Sourced files are listed but never inlined (reading them must taint).
- */
+/** The files filesContext pastes in full: one shared budget (4 chars/token), the Bot's files first, then its crews', each smallest first. */
+export function inlinedFiles(ctx: Ctx, agent: Agent, crewIds: string[] = []): BotFile[] {
+  if (ctx.settings.contextFor(agent).contextIndex) return []
+  let budget = ctx.settings.contextFor(agent).filesInlineTokens * 4
+  return [files(ctx).list(agent.id), crewIds.flatMap((id) => files(ctx).list(id))].flatMap((fs) => fs.filter((f) => !f.source && f.kind !== 'image' && f.kind !== 'other').sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0))
+}
+
+/** One block: the list, then small clean files in full. Sourced files are listed but never inlined (reading them must taint). */
 export function filesContext(ctx: Ctx, agent: Agent, crewIds: string[] = []): string | undefined {
   if (ctx.settings.contextFor(agent).contextIndex) return undefined // listed in the context index instead
   const own = files(ctx).list(agent.id)
   const shared = crewIds.flatMap((id) => files(ctx).list(id))
   if (!own.length && !shared.length) return undefined
-  let budget = ctx.settings.contextFor(agent).filesInlineTokens * 4
-  const inline = [own, shared].flatMap((fs) => fs.filter((f) => !f.source && f.kind !== 'image').sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0))
+  const inline = inlinedFiles(ctx, agent, crewIds)
   const shown = new Set(inline.map((f) => f.id))
   const all = [...own, ...shared]
   return [
@@ -116,7 +121,7 @@ export const fileTools: ToolDef[] = [
     async run(i, c) {
       const f = find(c, i.id)
       if (f.source) (c.turn.tainted = true, c.turn.sources.add(f.source))
-      if (f.kind === 'image') return `version ${f.version}\n(image: no text to read)`
+      if (f.kind === 'image' || f.kind === 'other') return `version ${f.version}\n(${f.kind === 'image' ? 'image' : 'binary file'}: no text to read)`
       const r = readRange(f.text, i)
       return `version ${f.version}${r.note ? ` (${r.note})` : ''}\n${r.body}`
     },

@@ -53,8 +53,10 @@ export function toChatRequest(req: TurnRequest, model: string): Record<string, u
 }
 
 /** Accumulated chat completion (streamed deltas or a full response) -> BetaMessage. */
-export function fromChat(c: { id?: string; model?: string; text: string; calls: { id: string; name: string; args: string }[]; finish?: string; usage?: any }): BetaMessage {
+export function fromChat(c: { id?: string; model?: string; text: string; reasoning?: string; calls: { id: string; name: string; args: string }[]; finish?: string; usage?: any }): BetaMessage {
   const content: any[] = []
+  // Reasoning text is display-only: history replay drops thinking blocks (wire.ts), so the empty signature never reaches the API.
+  if (c.reasoning) content.push({ type: 'thinking', thinking: c.reasoning, signature: '' })
   if (c.text) content.push({ type: 'text', text: c.text, citations: null })
   for (const t of c.calls) content.push({ type: 'tool_use', id: t.id, name: t.name, input: safeJson(t.args) })
   const cached = c.usage?.prompt_tokens_details?.cached_tokens ?? 0
@@ -73,8 +75,8 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
     async stream(req, h) {
       const body = { ...toChatRequest(req, splitModel(req.model).id), stream: true, stream_options: { include_usage: true } }
       const res = await postJson('Fireworks', f, `${base}/chat/completions`, key(), body, req.signal)
-      const acc = { text: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }
-      let started = false
+      const acc = { text: '', reasoning: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }
+      let started = false, thinkStarted = false
       for await (const e of sse(res)) {
         if (e.data === '[DONE]') break
         const d = JSON.parse(e.data)
@@ -85,6 +87,12 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
         const ch = d.choices?.[0]
         if (!ch) continue
         if (ch.finish_reason) acc.finish = ch.finish_reason
+        const r = ch.delta?.reasoning_content ?? ch.delta?.reasoning
+        if (typeof r === 'string' && r) {
+          if (!thinkStarted) (thinkStarted = true, h.start('thinking'))
+          acc.reasoning += r
+          h.delta('thinking', r)
+        }
         const t = ch.delta?.content
         if (t) {
           if (!started) (started = true, h.start('text'))

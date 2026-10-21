@@ -3,6 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
 import { kvGet, kvSet } from '../../db.js'
 import { uid } from '../../util.js'
+import { files } from '../files/tools.js'
 import { crews } from './store.js'
 
 /** Pre-crew shapes, read raw (the protocol types no longer carry them). */
@@ -34,18 +35,19 @@ export function migrateCrews(ctx: Ctx): void {
 
   for (const a of all) {
     if (a.kind === 'room') {
+      // Members keep their per-Bot model history and read cursor under the crew's key names. Copied first, and on every run until the room row is gone,
+      // so a crash between the steps cannot lose a cursor (a lost one would make every member re-read the whole thread).
+      for (const m of a.memberAgentIds ?? []) {
+        const k = `${a.currentSessionId}:${m}`
+        const cur = kvGet(ctx.db, `room-cursor:${k}`)
+        if (cur !== undefined && kvGet(ctx.db, `crew-cursor:${k}`) === undefined) kvSet(ctx.db, `crew-cursor:${k}`, cur)
+      }
       if (!crews(ctx).get(a.id)) {
         crews(ctx).put({
           id: a.id, name: a.name, color: 'blue', collapsed: false,
           memberIds: (a.memberAgentIds ?? []).filter((m) => botIds.has(m)),
           instructions: a.instructions ?? '', threadSessionId: a.currentSessionId, createdAt: a.createdAt,
         })
-        // Members keep their per-Bot model history and read cursor under the crew's key names.
-        for (const m of a.memberAgentIds ?? []) {
-          const k = `${a.currentSessionId}:${m}`
-          const cur = kvGet(ctx.db, `room-cursor:${k}`)
-          if (cur !== undefined && kvGet(ctx.db, `crew-cursor:${k}`) === undefined) kvSet(ctx.db, `crew-cursor:${k}`, cur)
-        }
       }
       raw.del(a.id)
     } else if (a.sectionId !== undefined) {
@@ -53,6 +55,9 @@ export function migrateCrews(ctx: Ctx): void {
       raw.put({ ...rest, ...(a.homeCrewId ? {} : { homeCrewId: sectionId }) } as RawAgent)
     }
   }
+
+  // Section files keep their id and owner (the crew has the section's id); only the spelling of the owner kind changes.
+  for (const f of files(ctx).list()) if (f.ownerKind === 'section') files(ctx).put({ ...f, ownerKind: 'crew' })
 }
 
 /** Bots from before the Bench: last active = their newest message, else when they were made (so nothing starts out fresh by accident). */

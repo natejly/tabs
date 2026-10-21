@@ -1,8 +1,8 @@
-import type { Agent, AttachmentRef, BotFrom, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
+import type { Agent, AttachmentRef, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
 import type { Hono } from 'hono'
-import type { Msg, ToolParam } from '../claude.js'
+import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
-import type { ToolDef } from '../tools/types.js'
+import type { Target, ToolDef, TurnState } from '../tools/types.js'
 
 /** One openable thing in the context index. */
 export interface IndexItem {
@@ -22,6 +22,7 @@ export interface IndexItem {
   fallback?: string
 }
 
+export type ContextGroup = 'plugin' | 'memory' | 'files' | 'index'
 export type ContentBlock = Exclude<Msg['content'], string>[number]
 export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hint?: string } | { state: 'needs_review' } | { state: 'error'; error: string }
 
@@ -66,6 +67,16 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): string | string[] | undefined
   /** `context` applies to every Bot whether or not the plugin has tools or is enabled for it (pair with `hidden`). */
   ambient?: boolean
+  /** Names one of this plugin's `context` blocks for the context panel (default: the plugin's name, group 'plugin'). Metadata only. */
+  contextInfo?(block: string): { label: string; group: ContextGroup } | undefined
+  /** What this plugin's context blocks put into the prompt, for the turn manifest. Metadata only; must be cheap. */
+  injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[]
+  /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */
+  opened?(ctx: Ctx, agent: Agent, tool: string, input: Record<string, unknown>, output: string): ManifestItem[]
+  /** Adjusts the Bot for one chat before a turn (per-chat overrides). Return the same object for no change. */
+  turnAgent?(ctx: Ctx, agent: Agent, sessionId: string): Agent
+  /** Called with every model request a chat turn sends (the exact request view). Must not throw or mutate. */
+  onRequest?(ctx: Ctx, info: { agentId: string; sessionId: string; request: TurnRequest }): void
   /** Order of this plugin's `context` blocks (default 0, lower first; ties keep registration order). A late value keeps volatile blocks at the end of the cached prefix. */
   contextOrder?: number
   /**
@@ -82,6 +93,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   turnDone?(ctx: Ctx, e: TurnDone): void
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
+  /** What this plugin holds that belongs in the Library. `text` (never sent to the client) is searched along with the title. */
+  library?(ctx: Ctx, q: { agentId?: string }): (LibraryItem & { text?: string })[]
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
   viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
@@ -93,6 +106,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
    * PDF `document`, that only some models read); `history` is what is stored and replayed. `caps.documents`: the model reads PDFs natively.
    */
   attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
+  /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
+  onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void
   /** Delete what came from `sourcePluginId`; return the count. */
   purgeSource?(ctx: Ctx, sourcePluginId: string): number
@@ -102,6 +117,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   disconnect?(ctx: Ctx): Promise<void>
   /** Shown in Apps (e.g. the signed-in address). */
   account?(ctx: Ctx): { label: string } | undefined
+  /**
+   * After a (non-quiet) conversation turn ends, with the turn's closing text and start time: look at what the turn left behind
+   * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.
+   */
+  turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal }): Promise<void>
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => void
 }
@@ -115,6 +135,8 @@ export interface TurnDone {
   messageText: string
   mentions?: MentionChip[]
   from?: BotFrom
+  /** Untrusted sources the turn had read: whatever it hands on (a reply, an invite) starts tainted. */
+  sources?: string[]
 }
 export interface ThreadDriver {
   /** Does this id name a thread this plugin runs? */

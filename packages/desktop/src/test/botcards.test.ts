@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BotExchange, Entry, EntryBody } from '@grokbot/protocol'
-import { exchangeStatus, filterExchanges, findExchange, involvesCrew, mergeExchanges, resolveTarget, toolTarget } from '../renderer/src/lib/exchanges'
+import { CARD_TEXT_MAX, exchangeStatus, filterExchanges, findExchange, involvesCrew, mergeExchanges, plain, resolveTarget, toolTarget } from '../renderer/src/lib/exchanges'
 import { groupEntries } from '../renderer/src/lib/groupEntries'
 import { visibleEntry } from '../renderer/src/lib/visibility'
 
@@ -80,4 +80,11 @@ test('mergeExchanges keeps the newest N; filterExchanges scopes to a crew and a 
   assert.deepEqual(filterExchanges(all, { crew }).map((x) => x.id), ['4', '2', '1'])
   assert.deepEqual(filterExchanges(all, { crew, botId: 'm1' }).map((x) => x.id), ['1'])
   assert.deepEqual(filterExchanges(all, {}).map((x) => x.id), ['4', '3', '2', '1'])
+})
+
+test('card text: Bot-written text is capped and never altered into markup', () => {
+  assert.equal(plain('<img src=x onerror=alert(1)> **hi**'), '<img src=x onerror=alert(1)> **hi**') // shown as plain text by React, not parsed
+  const long = plain('x'.repeat(CARD_TEXT_MAX + 500))
+  assert.equal(long.length, CARD_TEXT_MAX + 1)
+  assert.ok(long.endsWith('…'))
 })

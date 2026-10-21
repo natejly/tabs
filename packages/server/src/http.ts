@@ -5,7 +5,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
+import { BADGE_CHOICES, BLADE_PATTERNS, MODES, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
 import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { boxName } from './box.js'
 import { appRoutes } from './apps.js'
@@ -38,6 +38,11 @@ const agentPatch = z.object({
   archived: z.boolean(),
   pauseBotMessages: z.boolean(),
   context: contextOverride,
+  blade: z.enum(BLADE_PATTERNS),
+  role: z.string().max(ROLE_MAX),
+  roleBy: z.enum(['auto', 'owner']),
+  roleFrom: z.string().max(2000),
+  badge: z.enum(BADGE_CHOICES),
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
@@ -55,6 +60,7 @@ const sendPrompt = z.object({
   viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional() }).optional(),
   attachments: z.array(z.string().min(1)).max(10).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
+  queue: z.boolean().optional(),
 })
 
 export function createApp(ctx: Ctx, token: string): Hono {
@@ -94,11 +100,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/events', (c) => {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
+    const wantsActivity = c.req.query('activity') === '1' // simple chat only; Tweaker mode shows the real thinking instead
     return streamSSE(c, async (stream) => {
+      if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = (event: string, data: unknown) => void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
       // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
       const off = ctx.hub.subscribe((ch, p) => {
         if (ch === 'entry' && agentId && (p as Entry).agentId !== agentId) return
+        if (ch === 'activity' && !wantsActivity) return
         send(ch, p)
       })
       stream.onAbort(off)
@@ -200,8 +209,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
-    const { resolution, proof } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']), proof: z.string().max(200).optional() }).parse(await c.req.json())
-    if (!ctx.approvals.resolve(c.req.param('id'), resolution, proof)) throw new HttpError(404, 'No pending approval with that id')
+    const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
+    if (!ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits)) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
   })
 

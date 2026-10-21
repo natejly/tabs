@@ -6,9 +6,15 @@ import { agentStatusLabel } from '../lib/groupEntries'
 import { dropOn, moveToCrew, nudge, pin, railModel, removeFromCrew, unpin, type DropTarget, type Zone } from '../lib/rail'
 import { Avatar, BoathouseMark, ContextMenu, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
+import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
+import { MeetingPill } from './meetings/MeetingPill'
+import { useRecorder } from './meetings/hooks'
+import { recorder } from '../lib/meetings/recorder'
 import { Icon, type IconName } from './icons'
+import { Splitter, usePane } from './Splitter'
 
+const RAIL_MAX = () => Math.min(200, Math.round(window.innerWidth * 0.25))
 const NAV: { view: View; label: string; icon: IconName }[] = [
   { view: 'library', label: 'Library', icon: 'library' },
   { view: 'apps', label: 'Apps', icon: 'apps' },
@@ -16,7 +22,7 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
 ]
 
 type TileProps = {
-  label: string; tip?: string; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'
+  label: string; tip?: ReactNode; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; children: ReactNode
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
@@ -112,6 +118,7 @@ export function Sidebar() {
   const layout = normalizeLayout(st.layout, railAgents, crewIds)
   const now = Date.now()
   const model = railModel(railAgents, st, { keep: view === 'chat' ? selectedId : null, now, unread })
+  const meeting = useRecorder()
   const runningTasks = tasks.filter((t) => t.status === 'running').length
   const badge: Partial<Record<View, number>> = { tasks: runningTasks }
   const isOpen = (g: Group) => !collapsed.includes(g)
@@ -181,7 +188,7 @@ export function Sidebar() {
   }
 
   // ---- tiles ----
-  const state = (a: Agent) => `${a.name} · ${a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)}`
+  const state = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)} />
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
     if (!a) return null
@@ -302,17 +309,19 @@ export function Sidebar() {
     ]
   }
 
+  const rail = usePane('boathouse.railWidth', 72, 72, RAIL_MAX)
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
   const shownPins = model.pinned.length > 0 || !!dragId
   return (
-    <nav className="rail" aria-label="Main">
+    <nav className="rail" aria-label="Main" style={{ width: rail.size }}>
+      <Splitter pane={rail} edge="right" label="Resize sidebar" />
       <div className="rail-drag" />
       <Tile
         label={home?.name ?? 'Boathouse'} tip={home ? state(home) : 'Boathouse'} className="rail-mark"
         active={!!home && view === 'chat' && selectedId === home.id} onClick={() => home ? select(home.id) : navigate('chat')} onContextMenu={ctx(home)}
       >
-        <BoathouseMark />
+        <BoathouseMark status={home?.status} />
         {home && (unread.has(home.id) || home.markedUnread) && !(view === 'chat' && selectedId === home.id) && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {home?.status === 'waiting' && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
       </Tile>
@@ -341,6 +350,9 @@ export function Sidebar() {
         <Tile id="new-crew" label="New crew" className="rail-add" onClick={() => setNaming({ anchor: 'new-crew', memberIds: [] })}><Icon name="folder" size={18} /></Tile>
       </div>
       <div className="rail-nav">
+        {meeting.phase === 'idle' || meeting.phase === 'starting'
+          ? <Tile label="Start meeting" onClick={() => recorder.openDialog({ title: '' })}><Icon name="mic" size={20} /></Tile>
+          : <MeetingPill />}
         {NAV.map((n) => {
           const count = badge[n.view] ?? 0
           return (

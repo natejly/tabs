@@ -7,6 +7,7 @@ import { mergeExchanges, type Muted } from './lib/exchanges'
 import { isMock } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { SETTINGS_PAGES, settingsPage, type SettingsPage } from './lib/nav'
+import { BoathouseMark } from './ui'
 import { useEvents } from './useEvents'
 
 export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'apps' | 'settings'
@@ -50,6 +51,8 @@ interface AppState {
   unread: Set<string>
   /** Last settled-turn outcome per Bot (drives the avatar's finished / failed reaction). */
   botEvents: Record<string, BotEvent>
+  /** Transient live line per working Bot (server `activity` events); absent = none yet. */
+  activity: Record<string, string>
   markRead(id: string): void
   switcherOpen: boolean
   setSwitcherOpen(open: boolean): void
@@ -93,6 +96,8 @@ export const useApp = (): AppState => {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
+  const [splash, setSplash] = useState(true) // overlay outlives `ready` just long enough to cross-fade into the app
+  useEffect(() => { if (ready) { const t = setTimeout(() => setSplash(false), 360); return () => clearTimeout(t) } }, [ready])
   const [agents, setAgents] = useState<Agent[]>([])
   const [crews, setCrews] = useState<CrewsState>({ crews: [], layout: EMPTY_LAYOUT })
   const [crewFloors, setCrewFloors] = useState<Record<string, CrewFloor>>({})
@@ -111,6 +116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
+  const [activity, setActivity] = useState<Record<string, string>>({})
   const [advancedMode, setAdvancedModeState] = useState(false)
   const [page, setPageState] = useState<SettingsPage>(() => {
     try { return SETTINGS_PAGES.find((p) => p === localStorage.getItem('settings-page')) ?? 'general' } catch { return 'general' }
@@ -244,6 +250,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
   useEvents({
+    activity: !advancedMode, // Tweaker mode shows real thinking; telling the server saves the summary calls
     onOpen: () => { if (ready) void load().catch(() => {}) },
     onMessage: (m) => {
       if (m.channel === 'entry') {
@@ -257,6 +264,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
       } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
+      else if (m.channel === 'activity') setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } })
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
@@ -265,7 +273,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
-  }, [ready])
+  }, [ready, advancedMode])
 
   const value = useMemo<AppState>(() => ({
     agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
@@ -275,7 +283,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSettings(next)
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
-    advancedMode, setAdvancedMode, page, setPage,
+    activity, advancedMode, setAdvancedMode, page, setPage,
     halted: settings.halted === true,
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
@@ -296,7 +304,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, crewFloors, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, activity, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 
@@ -309,13 +317,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       </div>
     )
   }
-  if (!ready) {
-    return (
-      <div className="splash" role="status" aria-busy="true">
-        <span className="spinner" aria-hidden="true" />
-        <p>Starting Boathouse…</p>
-      </div>
-    )
-  }
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+  return (
+    <>
+      {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
+      {splash && (
+        <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
+          <BoathouseMark size={72} motion="launch" />
+          <p>Starting Boathouse…</p>
+        </div>
+      )}
+    </>
+  )
 }

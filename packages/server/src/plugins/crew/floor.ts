@@ -11,9 +11,9 @@ export const LIMITS = { botMsgs: 8, perBot: 3, ms: 300_000, parallel: 2, routerU
 export const PAUSED_NOTICE = 'Crew paused. Say continue to keep going.'
 
 /** What the floor knows about one message in the thread. */
-export interface FloorMsg { id: string; by: 'owner' | string; text: string; chips?: MentionChip[]; /** A Bot wrote into the crew (message_bot): if it asked for a reply, the thread's answer goes back when the floor ends. */ from?: BotFrom }
+export interface FloorMsg { id: string; by: 'owner' | string; text: string; chips?: MentionChip[]; /** A Bot wrote into the crew (message_bot): if it asked for a reply, the thread's answer goes back when the floor ends. */ from?: BotFrom; /** Untrusted sources the sending Bot's turn had read: every turn in this floor starts tainted. */ taint?: string[] }
 
-export const roleOf = (a: { instructions: string }): string => ((a as { role?: string }).role ?? a.instructions.split('\n').find((l) => l.trim()) ?? '').trim().slice(0, 100)
+export const roleOf = (a: { role?: string; instructions: string }): string => (a.role || a.instructions.split('\n').find((l) => l.trim()) || '').trim().slice(0, 100)
 
 const passTool = (flag: { passed: boolean }): ToolDef => ({
   name: 'pass',
@@ -47,6 +47,12 @@ export class Floor {
   private said: { id: string; name: string; text: string }[] = []
   /** Bot messages that opened or joined this floor and want an answer. */
   private froms: BotFrom[] = []
+  /** The longest Bot-to-Bot chain that reached this floor: a message_bot from a member turn here continues it, never restarts at 1. */
+  private hop = 0
+  /** Untrusted sources any turn here (or a message that opened it) had read: later turns start tainted, and so does the reply. */
+  private taint = new Set<string>()
+  /** Whose request a queued Bot answers: the owner's own message ('user'), or a crewmate / another Bot's ('agent': unattended, never owner authority). */
+  private cause = new Map<string, 'user' | 'agent'>()
 
   constructor(private ctx: Ctx, readonly crew: Crew, first: FloorMsg) {
     this.done = this.run(first).finally(() => {
@@ -57,9 +63,13 @@ export class Floor {
 
   /** Another message arrived while the floor is open (a Bot wrote into the crew): evaluate it like any other. */
   inject(m: FloorMsg): void {
-    if (m.from) this.froms.push(m.from)
+    this.absorb(m)
     this.events.push(() => this.evaluate(m))
     this.wake?.()
+  }
+  private absorb(m: FloorMsg): void {
+    if (m.from) { this.froms.push(m.from); this.hop = Math.max(this.hop, m.from.hop) }
+    for (const s of m.taint ?? []) this.taint.add(s)
   }
   stop(): void {
     this.ac.abort()
@@ -78,7 +88,7 @@ export class Floor {
     const crew = this.ctx.store<Crew>('crews').get(this.crew.id) ?? this.crew
     return crew.memberIds.flatMap((id) => {
       const a = this.ctx.agents.get(id)
-      return a ? [{ id, name: a.name, role: roleOf(a) }] : []
+      return a && !a.archived ? [{ id, name: a.name, role: roleOf(a) }] : []
     })
   }
   private eligible(id: string): boolean {
@@ -99,7 +109,7 @@ export class Floor {
 
   private async run(first: FloorMsg): Promise<void> {
     const { ctx, crew } = this
-    if (first.from) this.froms.push(first.from)
+    this.absorb(first)
     const timer = setTimeout(() => { this.trip('time'); this.wake?.() }, LIMITS.ms)
     timer.unref?.()
     try {
@@ -117,7 +127,7 @@ export class Floor {
       clearTimeout(timer)
       // A brake (not the owner's Stop) leaves a quiet note; the thread keeps its place for "continue".
       if (this.brake) ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'notice', text: PAUSED_NOTICE })
-      for (const f of this.froms) completeExchange(ctx, f, { id: crew.id, name: crew.name }, this.said.map((p) => `${p.name}: ${p.text}`).join('\n\n'), this.said)
+      for (const f of this.froms) completeExchange(ctx, f, { id: crew.id, name: crew.name }, this.said.map((p) => `${p.name}: ${p.text}`).join('\n\n'), this.said, [...this.taint])
     }
   }
 
@@ -127,7 +137,7 @@ export class Floor {
     const { ids, everyone } = mentionedIds(m.text, mem, m.chips)
     this.owed = this.owed.filter((id) => id !== m.by)
     const tagged = ids.filter((id) => id !== m.by)
-    if (everyone) for (const x of mem) if (x.id !== m.by && !this.everyoneDone.has(x.id)) (this.everyoneDone.add(x.id), tagged.push(x.id))
+    if (everyone && m.by === 'owner') for (const x of mem) if (x.id !== m.by && !this.everyoneDone.has(x.id)) (this.everyoneDone.add(x.id), tagged.push(x.id))
     this.owed = [...new Set([...tagged, ...this.owed])]
     let want = this.owed
     if (!want.length) {
@@ -140,6 +150,7 @@ export class Floor {
     const full = this.posted + this.running.size >= LIMITS.botMsgs
     const refused = want.filter((id) => !this.running.has(id) && (full || (this.perBot.get(id) ?? 0) >= LIMITS.perBot))
     this.queue = want.filter((id) => this.eligible(id) && !full)
+    for (const id of [...this.queue, ...this.owed]) this.cause.set(id, m.by === 'owner' && this.cause.get(id) !== 'agent' ? 'user' : 'agent')
     this.owed = this.owed.filter((id) => !refused.includes(id))
     if (refused.length) this.trip(full ? 'messages' : 'per-bot')
   }
@@ -160,10 +171,12 @@ export class Floor {
       const id = this.queue.shift()!
       if (!this.eligible(id)) continue
       const forced = this.owed.includes(id)
+      const cause = this.cause.get(id) ?? 'agent'
+      this.cause.delete(id)
       this.owed = this.owed.filter((x) => x !== id)
       this.thinking.add(id)
       this.publish()
-      const p = this.turn(id, forced).then(
+      const p = this.turn(id, forced, cause).then(
         (text) => {
           this.running.delete(id)
           this.thinking.delete(id)
@@ -187,7 +200,7 @@ export class Floor {
   }
 
   /** One member's turn. Returns the text to post ('' = passed or nothing to say). */
-  private async turn(botId: string, tagged: boolean): Promise<string> {
+  private async turn(botId: string, tagged: boolean, cause: 'user' | 'agent'): Promise<string> {
     const { ctx, crew } = this
     const member = ctx.agents.get(botId)
     if (!member) return ''
@@ -210,12 +223,15 @@ export class Floor {
     ].join('\n\n')
     const flag = { passed: false }
     const parts: string[] = []
-    await ctx.loop.runTurn(t, { text }, this.ac.signal, 'user', {
+    // Authority: only a Bot answering the owner's own message acts as the owner's turn. A crewmate's tag or a Bot's message is a colleague's request.
+    await ctx.loop.runTurn(t, { text, ...(this.taint.size ? { inheritSources: [...this.taint] } : {}) }, this.ac.signal, cause, {
       hold: (x) => parts.push(x),
       onUsage: (usd) => { this.cost += usd; this.tripped() },
       extraTools: [passTool(flag)],
       thread: crew.id,
+      ...(this.hop ? { chain: this.hop } : {}),
     })
+    for (const s of ctx.loop.takeSources(t.mSessionId)) this.taint.add(s) // what this Bot read taints the next speaker and the reply
     return flag.passed ? '' : parts.join('\n\n').trim()
   }
 }

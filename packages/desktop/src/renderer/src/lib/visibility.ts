@@ -1,5 +1,6 @@
 import type { Entry, EntryBody, TurnStats } from '@grokbot/protocol'
 import { botToolKind } from './exchanges'
+import { formatTokens, formatUsd } from './format'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
@@ -29,6 +30,10 @@ export const formatMs = (ms: number): string => (ms < 1000 ? `${Math.round(ms)} 
 
 /** Newest-first turns that have stats: each turn is the last stamped reply before the next owner message (stats are cumulative per turn). */
 export function recentTurns(entries: Entry[], max = 8): { entryId: string; at: number; preview: string; turn: TurnStats }[] {
+  return allTurns(entries).reverse().slice(0, max)
+}
+
+function allTurns(entries: Entry[]): { entryId: string; at: number; preview: string; turn: TurnStats }[] {
   const out: { entryId: string; at: number; preview: string; turn: TurnStats }[] = []
   let cur: (typeof out)[number] | undefined
   for (const e of entries) {
@@ -37,5 +42,40 @@ export function recentTurns(entries: Entry[], max = 8): { entryId: string; at: n
     else if (b.kind === 'assistant_text' && b.turn && !b.streaming) cur = { entryId: e.entryId, at: e.createdAt, preview: b.text.replace(/\s+/g, ' ').trim().slice(0, 80), turn: b.turn }
   }
   if (cur) out.push(cur)
-  return out.reverse().slice(0, max)
+  return out
+}
+
+export interface ConversationTotals { turns: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; usd: number; pricedTurns: number; unpricedTurns: number }
+
+/** Running total over the loaded conversation: the last stamped reply of every owner turn (stats are cumulative within a turn). */
+export function conversationTotals(entries: Entry[]): ConversationTotals {
+  const t: ConversationTotals = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, usd: 0, pricedTurns: 0, unpricedTurns: 0 }
+  for (const { turn: s } of allTurns(entries)) {
+    t.turns++
+    t.inputTokens += s.inputTokens; t.outputTokens += s.outputTokens; t.cacheReadTokens += s.cacheReadTokens; t.cacheWriteTokens += s.cacheWriteTokens
+    if (s.priced) { t.usd += s.usd; t.pricedTurns++ } else t.unpricedTurns++
+  }
+  return t
+}
+
+type Tok = Pick<TurnStats, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'>
+/** "12k in · 3k out · 40k cache read · 2k cache write" (cache parts only when non-zero). */
+export function tokenParts(t: Tok): string[] {
+  return [`${formatTokens(t.inputTokens)} in`, `${formatTokens(t.outputTokens)} out`,
+    ...(t.cacheReadTokens > 0 ? [`${formatTokens(t.cacheReadTokens)} cache read`] : []),
+    ...(t.cacheWriteTokens > 0 ? [`${formatTokens(t.cacheWriteTokens)} cache write`] : [])]
+}
+
+/** Cost text for one turn or a total: dollars when priced, "unpriced" when nothing is, "$x + N unpriced" when mixed. */
+export function costLabel(usd: number, priced: number, unpriced: number): string {
+  if (unpriced === 0) return formatUsd(usd)
+  return priced === 0 ? 'unpriced' : `${formatUsd(usd)} + ${unpriced} unpriced`
+}
+
+export interface ThinkingView { label: string; preview: string; expandable: boolean }
+/** Collapsed thinking row: the first non-empty line as the preview; no readable text (redacted/omitted) keeps a bare "Thinking…". */
+export function thinkingView(summary: string, streaming: boolean): ThinkingView {
+  const text = summary.trim()
+  if (!text) return { label: 'Thinking…', preview: '', expandable: false }
+  return { label: streaming ? 'Thinking…' : 'Thinking', preview: text.split('\n').find((l) => l.trim())!.trim(), expandable: true }
 }
