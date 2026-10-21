@@ -1,4 +1,4 @@
-import type { Agent } from '@grokbot/protocol'
+import type { Agent, ProviderId } from '@grokbot/protocol'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { serverToolName } from './plugins/types.js'
@@ -31,6 +31,8 @@ export interface SnapshotOpts {
   child?: boolean
   /** Restrict to these tool names (heartbeat). */
   only?: string[]
+  /** The turn's model provider. Anything but Anthropic: no tool search, no strict, plugins swap in `forProvider` tools. */
+  provider?: ProviderId
 }
 
 /** Constraint keywords strict mode rejects; a tool using any stays non-strict. */
@@ -61,11 +63,12 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && CHILD_EXCLUDED.has(m.id)) continue
     const take = (name: string) => !o.only || o.only.includes(name)
-    for (const def of m.tools) {
+    const v = o.provider && o.provider !== 'anthropic' ? m.forProvider?.(o.provider, ctx) : undefined
+    for (const def of v?.tools ?? m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name)) continue
       entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name), def })
     }
-    for (const param of m.serverTools ?? []) {
+    for (const param of v?.serverTools ?? m.serverTools ?? []) {
       const name = serverToolName(param)
       if (take(name)) entries.push({ plugin: m.id, name, hot: true, param }) // server tools are never deferred
     }
@@ -76,14 +79,15 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   entries.sort((a, b) => (a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
   const mode = ctx.settings.get().loop.toolSearch
-  const search = mode === 'on' || (mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD)
+  const anth = !o.provider || o.provider === 'anthropic'
+  const search = anth && (mode === 'on' || (mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD))
   const isDeferred = (e: Entry) => search && !e.hot && !!e.def
   const eager = entries.filter((e) => !isDeferred(e))
   const lazy = entries.filter(isDeferred)
 
   // Strict only on the first MAX_STRICT_TOOLS eager client tools (snapshot order); deferred tools never.
   const closed = new Map(entries.filter((e) => e.def).map((e) => [e, closeObjects({ type: 'object', properties: e.def!.properties, required: e.def!.required })]))
-  const strictSet = new Set(eager.filter((e) => e.def && !closed.get(e)!.bad).slice(0, MAX_STRICT_TOOLS))
+  const strictSet = new Set(anth ? eager.filter((e) => e.def && !closed.get(e)!.bad).slice(0, MAX_STRICT_TOOLS) : [])
   const toParam = (e: Entry): ToolParam =>
     e.param ??
     ({
@@ -101,7 +105,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   ]
   // L1: cache breakpoint on the last always-loaded tool (deferred definitions are not part of the cached prefix).
   const last = params.length - lazy.length - 1
-  if (last >= 0) params[last] = { ...params[last], cache_control: { type: 'ephemeral' } } as ToolParam
+  if (anth && last >= 0) params[last] = { ...params[last], cache_control: { type: 'ephemeral' } } as ToolParam
 
   return {
     defs: [...eager, ...lazy].flatMap((e) => (e.def ? [e.def] : [])),

@@ -1,4 +1,4 @@
-import type { Agent, PluginManifestDto, Surface } from '@grokbot/protocol'
+import type { Agent, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -14,6 +14,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   tools: ToolDef[]
   /** Anthropic server-side tools (e.g. web_search). Never deferred. */
   serverTools?: ToolParam[]
+  /** Tools to use instead of `tools`/`serverTools` when the turn's model is not Anthropic's (Anthropic server tools do not exist there). */
+  forProvider?(provider: ProviderId, ctx: Ctx): { tools?: ToolDef[]; serverTools?: ToolParam[] }
   /** Tool names whose results are untrusted content: reading one taints the turn (P5). Server tool names allowed. */
   untrusted?: string[]
   /**

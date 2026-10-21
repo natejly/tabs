@@ -23,7 +23,7 @@ const agentPatch = z.object({
   emoji: z.string().max(16),
   color: z.string().max(32),
   instructions: z.string().max(20_000),
-  model: z.string().max(100),
+  model: z.string().max(200),
   kind: z.enum(['bot', 'room']),
   memberAgentIds: z.array(z.string()).max(50),
   approvalModes: modes,
