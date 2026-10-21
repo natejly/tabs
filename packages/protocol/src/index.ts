@@ -386,7 +386,9 @@ export interface Entry {
 }
 
 // ---- 1.3 HTTP API shapes ----
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[] }
+/** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
+export interface ViewingRef { kind: string; id: string }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; viewing?: ViewingRef }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' }
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }

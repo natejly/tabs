@@ -1,4 +1,4 @@
-import type { Agent, ConnectStep, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
+import type { Agent, ConnectStep, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -43,6 +43,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | string[] | undefined
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
+  /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
+  viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
   onAgentDelete?(ctx: Ctx, agentId: string): void
   /** Delete what came from `sourcePluginId`; return the count. */
   purgeSource?(ctx: Ctx, sourcePluginId: string): number

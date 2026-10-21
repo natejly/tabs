@@ -1,7 +1,7 @@
 import type { ImageInput } from '@grokbot/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
-import { useApp } from '../context'
+import { useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { prepareImage } from '../lib/image'
 import { Banner, Tip } from '../ui'
@@ -24,6 +24,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
   onPane(tab: PaneTab): void
 }) {
   const { agents, advancedMode, setEditor } = useApp()
+  const viewing = useActivePanelItem(agentId)
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
   const [sending, setSending] = useState(false)
@@ -90,7 +91,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     setError(null)
     last.current = payload
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images)
+      await api.sendPrompt(agentId, payload.text, payload.images, viewing ? { kind: viewing.type, id: viewing.id } : undefined)
       last.current = null
     } catch (e) {
       setError(errText(e))

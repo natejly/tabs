@@ -19,6 +19,10 @@ const plugin: PluginManifest = {
   guide: FILES_GUIDE,
   context: (ctx, agent, has) => (has('file_read') ? filesContext(ctx, agent.id) : undefined),
   migrate: migrateFiles,
+  viewing: (ctx, agent, r) => {
+    const f = r.kind === 'file' ? files(ctx).get(r.id) : undefined
+    return f && f.agentId === agent.id ? `owner is viewing file ${JSON.stringify(f.name)} (${f.id}) v${f.version}` : undefined
+  },
   onAgentDelete: (ctx, id) => { for (const f of files(ctx).list(id)) deleteFile(ctx, f.id) },
   purgeSource: (ctx, src) => {
     let n = 0

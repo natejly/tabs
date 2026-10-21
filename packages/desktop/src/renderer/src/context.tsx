@@ -63,7 +63,7 @@ interface AppState {
 }
 
 const Ctx = createContext<AppState | null>(null)
-/** The doc/canvas currently shown in this Bot's side panel (seam: the composer will send it as "owner is viewing X vN"). */
+/** The doc/canvas/file currently shown in this Bot's side panel; the composer sends it with each message as "owner is viewing X vN". */
 export const useActivePanelItem = (agentId: string): PanelItem | null => {
   const s = useApp().panels[agentId]
   return s?.tabs.find((t) => tabKey(t) === s.active) ?? null
