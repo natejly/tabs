@@ -5,7 +5,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { BLADE_PATTERNS, MODES, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
+import { BADGE_CHOICES, BLADE_PATTERNS, MODES, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
 import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { boxName } from './box.js'
 import { appRoutes } from './apps.js'
@@ -42,7 +42,7 @@ const agentPatch = z.object({
   role: z.string().max(ROLE_MAX),
   roleBy: z.enum(['auto', 'owner']),
   roleFrom: z.string().max(2000),
-  badge: z.enum(['mail', 'calendar', 'money', 'research', 'computer', 'code', 'files', 'imessage', 'meetings', 'none', 'auto']),
+  badge: z.enum(BADGE_CHOICES),
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
