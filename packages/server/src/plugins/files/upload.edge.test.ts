@@ -37,7 +37,7 @@ test('multipart: missing file, file as a string, no agentId, JSON body, two file
   const str = new FormData(); str.set('agentId', a); str.set('file', 'not a file')
   assert.equal((await app.request('/api/files/upload', { method: 'POST', headers: A, body: str })).status, 400)
   assert.equal((await app.request('/api/files/upload', form(undefined, 'x.md', Buffer.from('x')))).status, 404)
-  assert.equal((await app.request('/api/files/upload', { method: 'POST', headers: J, body: JSON.stringify({ agentId: a }) })).status, 404)
+  assert.equal((await app.request('/api/files/upload', { method: 'POST', headers: J, body: JSON.stringify({ agentId: a }) })).status, 400)
   const two = new FormData(); two.set('agentId', a); two.append('file', new File(['a'], 'a.md')); two.append('file', new File(['b'], 'b.md'))
   assert.equal((await app.request('/api/attachments', { method: 'POST', headers: A, body: two })).status, 200) // last one wins; never a crash
   assert.equal((await app.request('/api/attachments', form(a, 'x.md', Buffer.from('x'), 'upload'))).status, 400)

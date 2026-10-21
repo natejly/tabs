@@ -123,7 +123,7 @@ const textBlock = (a: Attachment, room: number, note = ''): { block: ContentBloc
   const t = a.text.trim()
   const body = t
     ? t.length > cap
-      ? `${t.slice(0, cap)}\n[${t.length - cap} more characters not shown; the full file is attached (${kb(a.size)}). Save it to Files to read the rest with file_read]`
+      ? `${t.slice(0, cap)}\n[${t.length - cap} more characters; save it to Files to read the rest with file_read (the full ${kb(a.size)} file is attached)]`
       : t
     : a.kind === 'pdf' ? '(no extractable text: this PDF looks scanned or is made of images, so its content cannot be read as text with this model)' : '(no extractable text)'
   return { block: { type: 'text', text: `Attached file "${a.name}" (${where(a)}):${note}\n${body}` }, used: Math.min(t.length, cap) }

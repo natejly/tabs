@@ -13,13 +13,13 @@ export class ExtractError extends Error {
   constructor(public code: ErrCode, message: string) { super(message) }
 }
 
-const cap = (t: string) => (t.length > MAX_EXTRACT_CHARS ? `${t.slice(0, MAX_EXTRACT_CHARS)}\n${partialNote(`the first ${MAX_EXTRACT_CHARS.toLocaleString('en-US')} characters`)}` : t)
+const cap = (t: string, max = MAX_EXTRACT_CHARS) => (t.length > max ? `${t.slice(0, max)}\n${partialNote(`the first ${max.toLocaleString('en-US')} characters`)}` : t)
 
 let pdfjs: Promise<void> | undefined
 // The serverless pdf.js bundle needs Node 22 iterator helpers; the legacy build runs on Node 20.
 const pdfReady = () => (pdfjs ??= definePDFJSModule(() => import('pdfjs-dist/legacy/build/pdf.mjs')))
 
-async function pdf(b: Buffer): Promise<Extracted> {
+async function pdf(b: Buffer, max = MAX_EXTRACT_CHARS): Promise<Extracted> {
   await pdfReady()
   try {
     const doc = await getDocumentProxy(new Uint8Array(b))
@@ -29,7 +29,7 @@ async function pdf(b: Buffer): Promise<Extracted> {
     const shown: string[] = []
     let chars = 0
     for (const [i, t] of text.entries()) {
-      if (chars + t.length > MAX_EXTRACT_CHARS && shown.length) break
+      if (chars + t.length > max && shown.length) break
       shown.push(`--- page ${i + 1} ---\n\n${t}`)
       chars += t.length
     }
@@ -91,7 +91,7 @@ export function grid(kind: UploadKind, b: Buffer, sheet?: string): Grid {
 }
 
 /** No I/O beyond the buffer in. Images have no text; csv/text are decoded as is. */
-export async function extractNow(kind: UploadKind, b: Buffer): Promise<Extracted> {
-  const r = kind === 'pdf' ? await pdf(b) : kind === 'docx' ? await docx(b) : kind === 'xlsx' ? xlsx(b) : { text: kind === 'image' ? '' : b.toString('utf8'), warnings: [] }
-  return { ...r, text: cap(r.text) }
+export async function extractNow(kind: UploadKind, b: Buffer, max = MAX_EXTRACT_CHARS): Promise<Extracted> {
+  const r = kind === 'pdf' ? await pdf(b, max) : kind === 'docx' ? await docx(b) : kind === 'xlsx' ? xlsx(b) : { text: kind === 'image' ? '' : b.toString('utf8'), warnings: [] }
+  return kind === 'pdf' ? r : { ...r, text: cap(r.text, max) } // pdf is already cut at a page boundary, with its note
 }

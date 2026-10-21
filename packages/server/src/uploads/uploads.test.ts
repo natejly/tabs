@@ -74,7 +74,7 @@ test('extract xlsx: sheets, 200-row markdown table, more-rows line, cached formu
   assert.match(r.text, /## Data\n\n\| id \| name \|/)
   assert.match(r.text, /\| 200 \| row200 \|/)
   assert.doesNotMatch(r.text, /row201/)
-  assert.match(r.text, /…100 more rows/)
+  assert.match(r.text, /\[Showing the first 200 rows of this sheet; the full file is attached\]/)
   assert.match(r.text, /## Calc[\s\S]*\| 3 \|/)
 })
 
@@ -92,8 +92,8 @@ test('grid: capped rows, sheet list, sheet choice, csv', async () => {
 
 test('extract truncates text at 1 MB', async () => {
   const r = await extract('csv', Buffer.from('x'.repeat(MB + 10)))
-  assert.ok(r.text.endsWith('\n[truncated at 1 MB]'))
-  assert.ok(r.text.length < MB + 40)
+  assert.ok(r.text.endsWith('\n[Showing the first 1,048,576 characters; the full file is attached]'))
+  assert.ok(r.text.length < MB + 80)
 })
 
 test('worker: runs under tsx and a slow job times out', async () => {

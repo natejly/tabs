@@ -240,7 +240,7 @@ test('parts() never emits a document block', () => {
   assert.deepEqual(out.map((p) => p.k), ['text'])
 })
 
-test('queued messages with attachments coalesce, but never past 10', () => withCtx(async ({ ctx, a, app, claude }) => {
+test('queued messages with attachments coalesce with no count limit', () => withCtx(async ({ ctx, a, app, claude }) => {
   ctx.loop.batchMs = 300
   const ids = async (n: number) => Promise.all(Array.from({ length: n }, async (_, i) => ((await (await up(app, a, `n${i}-${Math.random()}.md`, Buffer.from(`note ${i}`), '/api/attachments')).json()) as AttachmentRef).id))
   const [x, y] = [await ids(2), await ids(1)]
@@ -253,5 +253,6 @@ test('queued messages with attachments coalesce, but never past 10', () => withC
   await ctx.loop.sendPrompt({ agentId: a, messageId: 'c3', text: 'three', attachments: big })
   await ctx.loop.sendPrompt({ agentId: a, messageId: 'c4', text: 'four', attachments: more })
   await ctx.loop.idle(a)
-  assert.equal(claude.calls.length, 3)
+  assert.equal(claude.calls.length, 2)
+  assert.equal((JSON.stringify(claude.calls[1]!.messages).match(/Attached file/g) ?? []).length, 14) // 3 from the first turn + 11 batched
 }, [[text('a')], [text('b')], [text('c')]]))
