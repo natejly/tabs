@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL, DEFAULT_PROACTIVITY, type Proactivity } from '@grokbot/protocol'
+import { DEFAULT_PROACTIVITY, type Proactivity } from '@grokbot/protocol'
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -9,14 +9,14 @@ const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
 const MIN_INTERVAL = 30
 
 export function BotEditor() {
-  const { editor, setEditor, agents, settings, refreshAgents, select, removeAgent } = useApp()
+  const { editor, setEditor, agents, advancedMode, refreshAgents, select, removeAgent } = useApp()
   const existing = editor?.agent
   const isRoom = editor?.mode === 'room'
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
   const [tab, setTab] = useState<'general' | 'proactivity'>('general')
   const [name, setName] = useState(existing?.name ?? '')
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
-  const [model, setModel] = useState(existing?.model ?? settings.model ?? DEFAULT_MODEL)
+  const [model, setModel] = useState(existing?.model ?? '')
   const [members, setMembers] = useState<string[]>(existing?.memberAgentIds ?? [])
   const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
   const [hbMin, setHbMin] = useState(initialPro.heartbeat.everyMinutes)
@@ -138,7 +138,7 @@ export function BotEditor() {
                 <Field label="Instructions">
                   {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
                 </Field>
-                <Field label="Model">{(id) => <input id={id} value={model} onChange={(e) => setModel(e.target.value)} />}</Field>
+                {advancedMode && <Field label="Model">{(id) => <input id={id} value={model} placeholder="Use default" onChange={(e) => setModel(e.target.value)} />}</Field>}
               </>
             )}
           </>

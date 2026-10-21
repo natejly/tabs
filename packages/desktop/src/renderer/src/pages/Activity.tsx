@@ -81,9 +81,9 @@ export function Activity() {
   }
 
   return (
-    <div className="page">
+    <section id="activity" className="sec">
       <div className="page-head">
-        <div><h1 className="page-title">Activity</h1></div>
+        <h2 className="sec-title">Activity</h2>
         <div className="page-actions">
           <label className="check" title="Refresh every 10 seconds">
             <Switch checked={auto} onChange={setAuto} label="Auto-refresh" /> Auto-refresh
@@ -166,6 +166,6 @@ export function Activity() {
           </div>
         </>
       )}
-    </div>
+    </section>
   )
 }

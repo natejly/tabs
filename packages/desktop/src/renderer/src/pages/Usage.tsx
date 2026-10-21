@@ -44,9 +44,9 @@ export function Usage() {
   const maxDay = Math.max(0.0001, ...summary.byDay.map((d) => d.usd))
 
   return (
-    <div className="page">
+    <section id="usage" className="sec">
       <div className="page-head">
-        <div><h1 className="page-title">Usage</h1></div>
+        <h2 className="sec-title">Usage</h2>
         <div className="page-actions">
           <Segmented label="Range" value={days} options={DAY_OPTIONS} onChange={setDays} />
           <button className="btn" onClick={() => { setData(null); void load() }}>Refresh</button>
@@ -111,7 +111,7 @@ export function Usage() {
       </>)}
 
       <BudgetEditor />
-    </div>
+    </section>
   )
 }
 

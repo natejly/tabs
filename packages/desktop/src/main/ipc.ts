@@ -1,6 +1,6 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, setRemoteServer, getShowAvatars, isPermission, setLocalToolPermission, setShowAvatars } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, setRemoteServer, getShowAvatars, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission, setShowAvatars } from './local-settings'
 import { normalizeServerUrl } from './remote'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { openExternalSafe } from './window'
@@ -29,6 +29,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:setShowAvatars', (v) => {
     if (typeof v !== 'boolean') throw new Error('Invalid value')
     setShowAvatars(v)
+  })
+  handle('desktop:getAdvancedMode', () => getAdvancedMode())
+  handle('desktop:setAdvancedMode', (v) => {
+    if (typeof v !== 'boolean') throw new Error('Invalid value')
+    setAdvancedMode(v)
   })
   handle('desktop:getRemoteServer', () => getRemoteServer())
   handle('desktop:setRemoteServer', (s) => {
