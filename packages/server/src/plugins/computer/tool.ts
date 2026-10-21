@@ -1,0 +1,156 @@
+import type { Thumb } from '@grokbot/protocol'
+import { cap } from '../../util.js'
+import { optNum, S, str, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
+import { controlFor } from './control.js'
+import { SCREEN } from './docker-display.js'
+import { sandboxFor, type DisplayAction, type SandboxDisplay } from './sandbox.js'
+
+/** Acting actions per turn before the tool stops. */
+export const MAX_ACTIONS_PER_TURN = 60
+export const MAX_WAIT_S = 10
+const THUMB_WIDTH = 320
+const THUMB_MAX_BYTES = 40_000
+
+export const ACTIONS = ['screenshot', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'mouse_move', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'cursor_position'] as const
+type Action = (typeof ACTIONS)[number]
+const SILENT = new Set<string>(['screenshot', 'wait', 'cursor_position', 'mouse_move'])
+const DIRS = ['up', 'down', 'left', 'right'] as const
+
+/** Timing seams for tests. */
+export const timing = { settleMs: 400, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) }
+const counts = new WeakMap<TurnState, number>()
+
+const coord = (v: unknown, name: string): [number, number] => {
+  if (!Array.isArray(v) || v.length !== 2 || !v.every((n) => typeof n === 'number' && Number.isInteger(n))) throw new Error(`"${name}" must be [x, y] in screen pixels`)
+  return [v[0], v[1]]
+}
+const rawCoord = (i: Record<string, unknown>): [number, number] | undefined => (Array.isArray(i.coordinate) && i.coordinate.length === 2 ? (i.coordinate as [number, number]) : undefined)
+
+/** The model's action as the sandbox's DisplayAction (or undefined for the read-only ones). Coordinates are mapped back by `scale`. */
+export function toDisplayAction(i: Record<string, unknown>, scale = 1): DisplayAction | undefined {
+  const a = i.action as Action
+  const at = (name = 'coordinate'): { x: number; y: number } => {
+    const [x, y] = coord(i[name], name)
+    return { x: Math.round(x * scale), y: Math.round(y * scale) }
+  }
+  switch (a) {
+    case 'left_click': return { type: 'click', ...at() }
+    case 'right_click': return { type: 'click', ...at(), button: 'right' }
+    case 'middle_click': return { type: 'click', ...at(), button: 'middle' }
+    case 'double_click': return { type: 'click', ...at(), count: 2 }
+    case 'triple_click': return { type: 'click', ...at(), count: 3 }
+    case 'mouse_move': return { type: 'move', ...at() }
+    case 'left_click_drag': {
+      const from = at('start_coordinate'), to = at()
+      return { type: 'drag', ...from, toX: to.x, toY: to.y }
+    }
+    case 'type': return { type: 'type', text: str(i.text, 'text') }
+    case 'key': return { type: 'key', keys: str(i.text, 'text') }
+    case 'scroll': {
+      const dir = i.scroll_direction
+      if (!DIRS.includes(dir as never)) throw new Error('"scroll_direction" must be up, down, left or right')
+      return { type: 'scroll', ...at(), dir: dir as (typeof DIRS)[number], amount: optNum(i.scroll_amount) ?? 3 }
+    }
+    default: return undefined
+  }
+}
+
+const label = (i: Record<string, unknown>): string => {
+  const c = rawCoord(i)
+  const at = c ? ` (${c[0]}, ${c[1]})` : ''
+  switch (i.action) {
+    case 'left_click': return `Click${at}`
+    case 'right_click': return `Right-click${at}`
+    case 'middle_click': return `Middle-click${at}`
+    case 'double_click': return `Double-click${at}`
+    case 'triple_click': return `Triple-click${at}`
+    case 'left_click_drag': return `Drag ${Array.isArray(i.start_coordinate) ? `(${i.start_coordinate.join(', ')}) to` : 'to'}${at}`
+    case 'type': { const t = String(i.text ?? ''); return `Type "${t.length > 24 ? `${t.slice(0, 24)}…` : t}"` }
+    case 'key': return `Press ${String(i.text ?? '')}`
+    case 'scroll': return `Scroll ${String(i.scroll_direction ?? '')}${at}`
+    default: return String(i.action)
+  }
+}
+
+async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; height: number }> {
+  const id = c.t.agent.id
+  const full = await d.screenshot(id, { maxWidth: SCREEN.width })
+  let thumb: Thumb | undefined
+  try {
+    const t = await d.screenshot(id, { maxWidth: THUMB_WIDTH })
+    if (t.jpegBase64.length * 0.75 <= THUMB_MAX_BYTES) thumb = { dataBase64: t.jpegBase64, width: t.width, height: t.height }
+  } catch { /* the thumbnail is a nicety */ }
+  c.attach([{ mediaType: 'image/jpeg', dataBase64: full.jpegBase64 }], thumb)
+  return full
+}
+
+export const computerTool: ToolDef = {
+  name: 'computer',
+  description:
+    `See and operate your computer's screen (${SCREEN.width}x${SCREEN.height} pixels, origin top left). Start with action "screenshot". Every action that changes something returns a fresh screenshot. ` +
+    'Start programs from box_shell with DISPLAY=:1 (e.g. `DISPLAY=:1 box-browser <url>` opens Chromium). Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. The owner may be watching, and may take control: if you are told they did, stop and wait.',
+  properties: {
+    action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },
+    coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] for clicks, mouse_move, scroll and the end of a drag' },
+    start_coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] where a left_click_drag starts' },
+    text: S('Text to type (action "type"), or key names such as "Return" or "ctrl+l" (action "key")'),
+    scroll_direction: { type: 'string', enum: [...DIRS], description: 'For action "scroll"' },
+    scroll_amount: { type: 'number', description: 'Wheel clicks for "scroll" (default 3)' },
+    duration: { type: 'number', description: `Seconds for "wait" (max ${MAX_WAIT_S})` },
+  },
+  required: ['action'],
+  // Looking is free; changing the screen goes through the `computer` approval surface.
+  surface: (i) => (typeof i.action === 'string' && SILENT.has(i.action) ? undefined : 'computer'),
+  gateWhenTainted: true,
+  // Typed text and keys can be passwords: the audit log keeps the length only.
+  auditInput: (i) => ({ action: i.action, ...(rawCoord(i) ? { coordinate: rawCoord(i) } : {}), ...(typeof i.text === 'string' ? { textLen: i.text.length } : {}) }),
+  summary: (i) => label(i),
+  detail: (i) => label(i),
+  async run(i, c) {
+    const action = i.action as Action
+    if (!ACTIONS.includes(action)) throw new Error(`Unknown action "${String(i.action)}"`)
+    const { ctx } = c
+    const id = c.t.agent.id
+    const sb = sandboxFor(ctx, c.t.agent)
+    const d = sb.display
+    if (!d) throw new Error('This computer has no screen.')
+    const control = controlFor(ctx)
+    if (control.blocksBot(id)) return 'The owner is controlling the screen right now. Stop and wait; take a fresh screenshot before you act again.'
+    if ((await d.ensure(id)) === 'unavailable') throw new Error('This computer has no screen yet: the display image is not built. Ask the owner to run "pnpm box:build" and reset your computer in Settings.')
+
+    const acting = !SILENT.has(action)
+    if (acting) {
+      const n = (counts.get(c.turn) ?? 0) + 1
+      if (n > MAX_ACTIONS_PER_TURN) return 'Action limit reached for this turn; tell the owner what you did and what is left.'
+      counts.set(c.turn, n)
+    }
+    const raw = rawCoord(i)
+    ctx.audit.log('computer_action', id, { agentId: id, action, ...(raw ? { coordinate: raw } : {}), ...(typeof i.text === 'string' ? { textLen: i.text.length } : {}) })
+    control.botActed(id)
+
+    if (action === 'wait') {
+      const s = Math.min(Math.max(optNum(i.duration) ?? 1, 0), MAX_WAIT_S)
+      await timing.sleep(s * 1000)
+      return `Waited ${s}s.`
+    }
+    if (action === 'cursor_position') {
+      const r = await sb.exec(id, 'DISPLAY=:1 xdotool getmouselocation --shell', { timeoutSec: 10 })
+      const m = /X=(\d+)\s+Y=(\d+)/.exec(r.output)
+      if (!m) throw new Error('Could not read the cursor position')
+      return `Cursor at [${m[1]}, ${m[2]}]`
+    }
+    if (action === 'screenshot') {
+      const s = await shot(c, d)
+      return `Screenshot attached (${s.width}x${s.height}).`
+    }
+    const da = toDisplayAction(i)!
+    if (action === 'mouse_move') {
+      await d.input(id, da)
+      return `Moved the pointer to [${raw![0]}, ${raw![1]}].`
+    }
+    await d.input(id, da)
+    await timing.sleep(timing.settleMs)
+    await shot(c, d)
+    return cap(`Done: ${label(i)}. A fresh screenshot is attached.`)
+  },
+}

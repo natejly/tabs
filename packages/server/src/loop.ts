@@ -682,7 +682,7 @@ export class Loop {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
-      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, output, source, thumb })
+      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, output, source, thumb, auditInput: def?.auditInput?.(input) })
       const text = forModel ?? (output || '(empty)')
       return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
     }
@@ -694,7 +694,8 @@ export class Loop {
       authorizedBy = 'standing'
       if (surface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
-        const tainted = (outbound || !!def.gateWhenTainted) && turn.tainted
+        // A tool that gates once content was read must not gate itself for being the thing that read it: only earlier (or sibling) reads count.
+        const tainted = (outbound && turn.tainted) || (!!def.gateWhenTainted && softTaint)
         const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
         if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
         const g = await ctx.approvals.gate({
