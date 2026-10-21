@@ -1,7 +1,7 @@
 import type { AttachmentRef, ImageInput, UploadKind } from '@grokbot/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
-import { useApp } from '../context'
+import { useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { emit } from '../lib/bus'
 import { prepareImage } from '../lib/image'
@@ -34,6 +34,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
   onPane(tab: PaneTab): void
 }) {
   const { agents, advancedMode, setEditor, openBeside } = useApp()
+  const viewing = useActivePanelItem(agentId)
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
@@ -134,7 +135,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     try {
       stopSpeaking()
       recordOwnSend(agentId)
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id))
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined)
       last.current = null
     } catch (e) {
       setError(errText(e))

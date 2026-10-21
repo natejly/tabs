@@ -1,6 +1,7 @@
 import type { Canvas } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { readRange, RANGE_PROPS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import { MAX_OPS, versioned, type Op } from '../versioned.js'
@@ -67,14 +68,15 @@ export const canvasTools: ToolDef[] = [
   },
   {
     name: 'canvas_read',
-    description: 'Read the current version and html of a canvas.',
-    properties: { id: S('Canvas id') },
+    description: 'Read the current version and html of a canvas. Optional from/to (1-based inclusive lines) or heading read just that part.',
+    properties: { id: S('Canvas id'), ...RANGE_PROPS },
     required: ['id'],
     summary: (i) => `Read canvas ${i.id}`,
     async run(i, c) {
       const cv = find(c, i.id)
       if (cv.source) (c.turn.tainted = true, c.turn.sources.add(cv.source))
-      return `version ${cv.version}\n${cv.html}`
+      const r = readRange(cv.html, i)
+      return `version ${cv.version}${r.note ? ` (${r.note})` : ''}\n${r.body}`
     },
   },
   {

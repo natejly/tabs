@@ -90,6 +90,11 @@ export function makeHooks(ctx: Ctx): VaultHooks {
       }
       return out
     },
+    scrubAll(text) {
+      let out = text
+      for (const s of secrets(ctx).list()) { try { out = scrubValue(out, s.name, valueOf(ctx, s)) } catch { /* unreadable secret: nothing to match */ } }
+      return out
+    },
   }
 }
 

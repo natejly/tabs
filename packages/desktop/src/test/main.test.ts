@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
 import { scrubEnv } from '../main/env'
-import { daemonBackoffMs, notificationFor, parseSse, statusLabel } from '../main/logic'
+import { daemonBackoffMs, notificationFor, parseSse, redactToken, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
   const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', GROKBOT_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
@@ -81,4 +81,9 @@ test('pageCsp allows only blob: media (spoken replies)', () => {
 test('pageCsp allows only canvas: frames', () => {
   assert.match(pageCsp(), /frame-src canvas:$/)
   assert.match(pageCsp('https://h.ts.net', 'http://localhost:5173'), /frame-src canvas:$/)
+})
+
+test('redactToken masks every occurrence and tolerates an empty token', () => {
+  assert.equal(redactToken('a ghp_x b ghp_x', 'ghp_x'), 'a *** b ***')
+  assert.equal(redactToken('plain', ''), 'plain')
 })
