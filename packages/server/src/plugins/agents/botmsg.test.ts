@@ -181,3 +181,20 @@ test('message_bot to a crew: lands in the thread, the crew floor answers, and th
   assert.match(back?.kind === 'user_message' ? back.text : '', /Ben: Try the harbour hotel\./)
   assert.equal(ex(s)[0]!.toCrew, true)
 }))
+
+test('ask_bot counts toward the same per-Bot and global rate limits as message_bot', run(async (s) => {
+  const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
+  const at = Date.now()
+  const rec = (from: string, kind: 'ask' | 'message', n: number) => { for (let i = 0; i < n; i++) saveExchange(s.ctx, { id: `${kind}${from}${i}${Math.random()}`, kind, from, to: b.id, text: 'q', replyTo: false, hop: 1, status: 'replied', at, fromChat: from }) }
+  rec(a.id, 'ask', 6); rec(a.id, 'message', 4)
+  assert.match(refusal(s.ctx, a.id, b.id, 1) ?? '', /10 Bot messages in the last 10 minutes/)
+  assert.equal(refusal(s.ctx, b.id, a.id, 1), undefined)
+  rec(b.id, 'ask', 9); rec((s.bots[2] as { id: string }).id, 'ask', 9); rec((s.bots[2] as { id: string }).id, 'message', 3)
+  assert.match(refusal(s.ctx, b.id, a.id, 1, at) ?? '', /10 Bot messages|already carried 30/)
+  // through the tool itself
+  s.cast.say(b.id, { tool: { name: 'ask_bot', input: { bot: 'Ann', question: 'hi?' } } }, { text: 'ok' })
+  await s.owner(b.id, 'ask Ann')
+  await s.idleAll()
+  const refused = s.log(b.id).find((e) => e.body.kind === 'tool_call' && e.body.name === 'ask_bot')!.body
+  assert.match(refused.kind === 'tool_call' && refused.output || '', /ask_bot failed because/)
+}))
