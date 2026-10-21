@@ -6,6 +6,7 @@ import { readRange, RANGE_PROPS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
 import { uid } from '../../util.js'
+import { changeField, unavailable } from './change.js'
 import { sweep, type Prepared } from './attach.js'
 import { caps, diskFiles, MAX_TEXT, type FileStore } from './disk.js'
 import { baseName, cleanRel, SHARED_PREFIX, type OwnerRef } from './paths.js'
@@ -159,6 +160,18 @@ const find = (c: ToolCtx, i: Record<string, unknown>): BotFile => {
 const card = (c: ToolCtx, f: BotFile) => c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'artifact', type: 'file', id: f.id, title: f.name, version: f.version }, c.t.author)
 const taint = (c: ToolCtx, source?: string) => { if (source) (c.turn.tainted = true, c.turn.sources.add(source)) }
 
+/** Present-time lookup (no ToolCtx): a file by id or path among this Bot's and its crews' files. */
+function peek(ctx: Ctx, agent: Agent, i: Record<string, unknown>, pathKey = 'path'): BotFile | undefined {
+  const crews = crewsOf(ctx, agent.id).map((x) => x.id)
+  if (typeof i.id === 'string') { const f = files(ctx).get(i.id); return f && canTouch(f, { own: agent.id, crews }) ? f : undefined }
+  const p = String(i[pathKey] ?? '')
+  try {
+    if (p.startsWith(SHARED_PREFIX)) return crews.map((id) => files(ctx).byPath({ id, shared: true }, cleanRel(p.slice(SHARED_PREFIX.length)))).find(Boolean)
+    return files(ctx).byPath({ id: agent.id, shared: false }, cleanRel(p))
+  } catch { return undefined }
+}
+const nameOf = (i: Record<string, unknown>) => String(i.path ?? i.name ?? i.id ?? '')
+
 export const fileTools: ToolDef[] = [
   {
     name: 'file_list',
@@ -194,6 +207,9 @@ export const fileTools: ToolDef[] = [
     properties: { path: S('File path with extension, e.g. notes/plan.md'), name: S('File name with extension (same as path)'), text: S('Full text'), scope: { type: 'string', enum: ['bot', 'crew'], description: 'bot (default), or crew: every member of this crew sees it' } },
     required: ['text'],
     summary: (i) => `Create file "${i.path ?? i.name}"`,
+    async present(_ctx, i) {
+      return { title: `Create ${nameOf(i)}?`, fields: [...(i.scope === 'crew' ? [{ label: 'Shared with', value: 'Your crew' }] : []), changeField('', String(i.text ?? ''))] }
+    },
     async run(i, c) {
       const wanted = str(i.path ?? i.name, 'path')
       const crewPath = wanted.startsWith(SHARED_PREFIX)
@@ -201,7 +217,8 @@ export const fileTools: ToolDef[] = [
       const sec = shared ? scopeIds(c).active : undefined
       if (shared && !sec) throw new Error('This chat is not in a crew')
       const f = createFile(c.ctx, sec ?? c.t.agent.id, crewPath ? wanted.slice(SHARED_PREFIX.length) : wanted, str(i.text, 'text'), 'agent', [...c.turn.sources][0], sec ? 'crew' : undefined)
-      card(c, f)
+      const e = card(c, f)
+      c.ctx.inbox.publish({ id: `file:${f.id}`, pluginId: 'files', agentId: c.t.agent.id, kind: 'file', title: f.name, summary: 'New file', actionable: false, href: `chat/${c.t.tAgentId}?entry=${e.entryId}` })
       return `Created file ${f.id} (version 1)`
     },
   },
@@ -216,6 +233,14 @@ export const fileTools: ToolDef[] = [
     },
     required: ['baseVersion', 'ops'],
     summary: (i) => `Edit file ${i.path ?? i.id}`,
+    async present(ctx, i, o) {
+      const f = peek(ctx, o.agent, i)
+      if (!f) return unavailable('file', nameOf(i), 'no such file')
+      try {
+        const out = V.edit(f, i.baseVersion, i.ops as Op[])
+        return { title: `Edit ${shown(f)}?`, fields: [...(out.title !== f.name ? [{ label: 'New name', value: out.title }] : []), changeField(f.text, out.body)] }
+      } catch (e) { return unavailable('file', nameOf(i), e instanceof Error ? e.message : 'invalid edit') }
+    },
     async run(i, c) {
       const f = find(c, i)
       if (f.blobId || f.kind === 'other') throw new Error(READ_ONLY)
@@ -234,6 +259,9 @@ export const fileTools: ToolDef[] = [
     properties: { from: S('Current path'), to: S('New path') },
     required: ['from', 'to'],
     summary: (i) => `Move ${i.from} to ${i.to}`,
+    async present(_ctx, i) {
+      return { title: `Move ${String(i.from)}?`, fields: [{ label: 'From', value: String(i.from) }, { label: 'To', value: String(i.to) }] }
+    },
     async run(i, c) {
       const f = find(c, { path: str(i.from, 'from') })
       const dest = str(i.to, 'to')
@@ -249,6 +277,10 @@ export const fileTools: ToolDef[] = [
     properties: { path: S('File path'), id: S('File id (instead of path)') },
     required: [],
     summary: (i) => `Delete file ${i.path ?? i.id}`,
+    async present(ctx, i, o) {
+      const f = peek(ctx, o.agent, i)
+      return { title: `Delete ${f ? shown(f) : nameOf(i)}?`, summary: 'It goes to the Trash for 30 days.', ...(f ? { fields: [{ label: 'Size', value: size(bytes(f)) }] } : { warning: 'No file found with that name.' }) }
+    },
     async run(i, c) {
       const f = find(c, i)
       deleteFile(c.ctx, f.id)
@@ -261,6 +293,9 @@ export const fileTools: ToolDef[] = [
     properties: { q: S('Text to find'), folder: S('Only search inside this folder') },
     required: ['q'],
     summary: (i) => `Search files for "${String(i.q ?? '').slice(0, 40)}"`,
+    async present(_ctx, i) {
+      return { title: `Search your files for "${String(i.q ?? '').slice(0, 60)}"?`, ...(i.folder ? { fields: [{ label: 'Folder', value: String(i.folder) }] } : {}) }
+    },
     async run(i, c) {
       const s = scopeIds(c)
       const hits = await searchFiles(c.ctx, [{ id: s.own, shared: false }, ...s.crews.map((id) => ({ id, shared: true }))], str(i.q, 'q'), typeof i.folder === 'string' && i.folder.trim() ? i.folder : undefined)

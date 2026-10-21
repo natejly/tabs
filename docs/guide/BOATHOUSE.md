@@ -128,6 +128,17 @@ Apps > Messages lets a Bot read your texts ("what did Sam say?") and send one ("
 
 Each tool can be set to **Allow**, **Ask** or **Block** (Apps > the app). Beyond that, actions are grouped by surface (your Mac shell, reading and writing your Mac's files, the Bot's computer shell, automations, subagents, outbound messages, writes) and each surface has a mode in Settings > Approvals & review (Tweaker mode): Auto-review, Always allow, Needs approval or Blocked. Auto-review has a reviewer model that judges each action against your allow and block rules. Local execution on your Mac is Ask every time, Always allow or Never. If something is denied, a Bot explains and asks instead of working around it. Content a Bot reads from the web or files is treated as data, never as orders.
 
+### What an approval card shows
+
+Cards say what will actually happen, in plain words: a title ("Archive 3 emails"), an optional one-line summary, a list of the things affected (sender, subject and date for emails; title, time and attendees for events; file names), and rows such as the command to run or a small +/- diff of a file change. A "Details" fold holds extra detail. A warning line appears when something deserves care, for example when the request was shaped by content the Bot read from the web or a file. Then come Approve, Deny and Always allow, as before.
+
+- Tools that do not describe themselves still get a readable card: a humanized title and field names, with long values shortened and secrets hidden. If a lookup fails or is slow, the card shows the raw id ("Not found: ...") rather than hiding it.
+- With Tweaker mode on, the card also has a collapsed "Technical details" section with the raw request. Without Tweaker mode the raw request is never shown. Older cards without a description look as they did before.
+- Settings > Activity shows approvals in one line: the title and the first item.
+- Security: everything on a card is plain text. Nothing a Bot, email or web page supplies is run as HTML or markdown, links open only through the safe external-link path (http/https), and a card must never hide what the tool does.
+
+Plugin authors: give a tool an optional `present(ctx, input, { agent })` that returns `{ title, summary?, items?: [{ icon, primary, secondary?, meta?, href? }], fields?: [{ label, value }], warning? }`. Icons: mail, calendar, file, terminal, globe, key, user, bot, clock, task, plug (anything else shows a generic icon). Field labels "Command" and "Change" render as a monospace block (Change lines starting with + or - are colored); a field labelled "Details" is folded. Look names up with `lookupTimeout`, and if an id does not resolve, show it ("Not found: <id>") instead of dropping it. If `present` throws or times out, the generic card is used.
+
 ## Routines and heartbeat
 
 - **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in the Details tab, or open the Routines page from the switcher (Cmd+K).
@@ -330,6 +341,18 @@ What a webhook sends is treated as untrusted data, never as instructions. A webh
 Bots send short headlines only ("Mom emailed"): ntfy topics are not private channels and messages are not end-to-end encrypted. At most 20 pushes an hour per Bot. If the push fails, the report still lands in your chat.
 
 **Limits worth knowing**: one run at a time per routine (events that arrive meanwhile are dropped, not queued); at most 30 runs an hour per routine; webhooks accept up to 64 KB; the Bot sees at most 8 KB of an incoming payload.
+
+## Agent inbox
+
+The bell at the top of the left rail opens the Agent inbox: everything any Bot left for you, in one place, with an unread count.
+
+- **Needs you:** approvals, questions (ask_owner cards, suggestions) and held sends. **Results:** routine reports. **Files:** files a Bot made for you.
+- Filter by Bot, and by crew once you have crews. Archive a row, or "Mark all read".
+- **Inline buttons only where safe.** Low-risk approvals (the Bot's own box, writes, subagents, automations) get Approve / Deny; questions get their answer buttons; a held email gets Cancel send; a suggestion gets Dismiss. Approving through the inbox goes through the same approval path as the chat card (same checks and audit).
+- **Everything else opens the card in its chat:** anything on your Mac, outbound sends, vault use, strict approvals and Touch ID approvals. The server refuses an inline approve for those even if asked.
+- Resolve a card anywhere (chat, inbox, phone) and the row disappears everywhere. Rows also vanish when the request expires, is cancelled or the Bot is steered away.
+- Phone notifications from routine reports link to the inbox item (`grokbot-clone://inbox/<id>`).
+- For plugin authors (Tweaker mode, Plugins): publish with `ctx.inbox.publish({...})`, retract with `ctx.inbox.retract(id)`, and handle inline buttons with the manifest hook `inbox.act`. Bot-to-Bot messages that cc you and the main Bot's "waiting on you" items post the same way.
 
 ## Welcome tour
 

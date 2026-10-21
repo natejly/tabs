@@ -100,6 +100,11 @@ const execute: ToolDef = {
     description: S('One line: what this code does'),
   },
   required: ['code', 'description'],
+  present: async (_ctx, i) => ({
+    title: 'Run a script?',
+    summary: String(i.description ?? ''),
+    fields: [{ label: 'Code', value: String(i.code ?? '') }], // a block field: the card shows the first lines and expands
+  }),
   summary: (i) => `Run code: ${String(i.description ?? '').slice(0, 160)}`,
   detail: (i) => String(i.code ?? ''),
   async run(i, c) {

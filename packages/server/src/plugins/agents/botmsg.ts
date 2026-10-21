@@ -2,6 +2,7 @@ import type { BotExchange, Crew } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
+import { presentMessage } from './present.js'
 import { conciergeRefusal, confirmRoute, refusal, saveExchange } from './exchange.js'
 
 /** A Bot or crew by id or exact name (case-insensitive). Errors list the valid names. */
@@ -69,6 +70,7 @@ export const botMessageTools: ToolDef[] = [
     },
     required: ['to', 'text'],
     parentOnly: true,
+    present: presentMessage,
     summary: (i) => `Message ${i.to}: ${String(i.text).slice(0, 80)}`,
     detail: (i) => String(i.text),
     run: messageBot,

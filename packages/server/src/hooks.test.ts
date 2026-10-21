@@ -182,7 +182,7 @@ test('core files carry no canvas, memory or document references', () => {
 
 test('core files carry no box or Docker references', () => {
   for (const f of ['ctx', 'http', 'snapshot', 'plugins/registry'])
-    assert.doesNotMatch(fs.readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8'), /box|Docker|docker/, f)
+    assert.doesNotMatch(fs.readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8'), /(?<![a-z])box|Docker|docker/, f) // 'inbox' is not a box reference
 })
 
 test('core files other than the loop seam carry no vault references', () => {

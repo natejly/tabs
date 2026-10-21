@@ -45,6 +45,22 @@ export function uniqueNames(names: string[]): string[] {
 
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
 
+/** Approval card: each path with its size (du in the box); sizes are skipped, never the paths, when the box does not answer. */
+const presentDeliver: NonNullable<ToolDef['present']> = async (ctx, i, o) => {
+  const paths = (Array.isArray(i.paths) ? i.paths : []).map(String).slice(0, 20)
+  const sizes = new Map<string, number>()
+  try {
+    const r = await ctx.slots.get('sandbox', { agent: o.agent }).exec(o.agent.id, `for p in ${paths.map((p) => sq(boxPath(p))).join(' ')}; do du -sb "$p" 2>/dev/null; done`, { timeoutSec: 2 })
+    for (const l of r.output.split('\n')) { const m = /^(\d+)\t(.+)$/.exec(l); if (m) sizes.set(m[2], Number(m[1])) }
+  } catch { /* names only */ }
+  return {
+    title: `Send you ${paths.length === 1 ? path.posix.basename(paths[0]) : `${paths.length} files`}?`,
+    ...(i.note ? { summary: String(i.note) } : {}),
+    items: paths.map((p) => { let n: number | undefined; try { n = sizes.get(boxPath(p)) } catch { /* invalid path: shown as typed */ } return { icon: 'file', primary: p, ...(n !== undefined ? { meta: kb(n) } : {}) } }),
+    ...(i.zip === true ? { fields: [{ label: 'Packed as', value: `${String(i.name || 'one zip')}` }] } : {}),
+  }
+}
+
 export const deliverTool: ToolDef = {
   name: 'deliver',
   description:
@@ -57,6 +73,7 @@ export const deliverTool: ToolDef = {
   },
   required: ['paths'],
   parentOnly: true,
+  present: presentDeliver,
   summary: (i) => `Deliver ${(Array.isArray(i.paths) ? i.paths : []).slice(0, 3).join(', ')}`,
   async run(i, c) {
     const { ctx, t } = c
@@ -128,7 +145,8 @@ export const deliverTool: ToolDef = {
     if (!stored.length) throw new Error(`Could not deliver: ${problems.join('; ')}`)
     ctx.audit.log('deliver', t.agent.id, { files: stored.map((f) => ({ name: f.name, size: f.size })), ...(source ? { source } : {}) })
     const note = typeof i.note === 'string' ? i.note.slice(0, 500) : undefined
-    c.widget('computer.delivered', { files: stored, ...(zip ? { zipped: true } : {}), ...(note ? { note } : {}) }, `Delivered: ${stored.map((f) => f.name).join(', ')}`)
+    const entryId = c.widget('computer.delivered', { files: stored, ...(zip ? { zipped: true } : {}), ...(note ? { note } : {}) }, `Delivered: ${stored.map((f) => f.name).join(', ')}`)
+    if (entryId) ctx.inbox.publish({ id: `file:delivered:${entryId}`, pluginId: 'computer', agentId: t.agent.id, kind: 'file', title: stored.length === 1 ? stored[0]!.name : `${stored.length} files`, summary: 'Delivered to your Library', actionable: false, href: `chat/${t.tAgentId}?entry=${entryId}` })
     return [`Delivered to the owner: ${stored.map((f) => `${f.name} (${kb(f.size)})`).join(', ')}. They are in your Bot files.`, ...problems.map((p) => `Not delivered: ${p}`)].join('\n')
   },
 }

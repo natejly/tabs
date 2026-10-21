@@ -35,7 +35,7 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…'
 export function notificationFor(entry: Entry, agentName: string): { title: string; body: string; key: string } | null {
   const b = entry.body
   if (b.kind === 'approval' && b.status === 'pending')
-    return { title: `${agentName} needs approval`, body: clip(`${b.title}: ${b.summary}`, 120), key: `${entry.entryId}:pending` }
+    return { title: `${agentName} needs approval`, body: clip(b.presentation ? [b.presentation.title, b.presentation.summary ?? b.presentation.items?.[0]?.primary].filter(Boolean).join(': ') : `${b.title}: ${b.summary}`, 120), key: `${entry.entryId}:pending` }
   if (b.kind === 'assistant_text' && b.proactive && !b.held && !b.streaming)
     return { title: agentName, body: clip(b.text, 140), key: `${entry.entryId}:text` }
   if (b.kind === 'error' && b.message.startsWith('Daily spend limit'))

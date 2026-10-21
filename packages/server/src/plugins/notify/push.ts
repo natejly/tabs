@@ -49,7 +49,7 @@ const sent = new Map<string, number[]>()
 const header = (s: string): string => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`)
 
 /** POST to <server>/<topic>. 5 s timeout, no retries, 20 pushes per hour per Bot. */
-export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean }): Promise<PushResult> {
+export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string }): Promise<PushResult> {
   const c = config(ctx)
   if (!c) return 'unconfigured'
   const now = clock.now()
@@ -63,7 +63,7 @@ export async function push(ctx: Ctx, agentId: string, m: { title?: string; messa
   try {
     const res = await net.fetch(`${c.server}/${open(ctx.cfg.dataRoot, c.topicSealed)}`, {
       method: 'POST',
-      headers: { ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}) },
+      headers: { ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}), ...(m.click?.startsWith('grokbot-clone://') ? { Click: m.click } : {}) },
       body: m.message.slice(0, 500),
       signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
     })
