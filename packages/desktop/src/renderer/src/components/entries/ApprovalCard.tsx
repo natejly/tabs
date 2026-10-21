@@ -4,7 +4,9 @@ import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { approvalOf, parseSites } from '../../lib/vault'
 import { Banner, Field, Kbd, useNow } from '../../ui'
+import { useApp } from '../../context'
 import { Icon } from '../icons'
+import { PresentationView, TechnicalDetails } from './PresentationView'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
@@ -58,8 +60,15 @@ function RequestForm({ approval, request, busy, setBusy, setErr }: { approval: A
   )
 }
 
+/** Reads Tweaker mode from the app; the view itself takes it as a prop so it renders (and tests) without the provider. */
 export function ApprovalCard({ approval }: { approval: Approval }) {
+  return <ApprovalCardView approval={approval} tweaker={useApp().advancedMode} />
+}
+
+export function ApprovalCardView({ approval, tweaker }: { approval: Approval; tweaker: boolean }) {
   const { touchid, canAlways, request } = approvalOf(approval)
+  const pres = approval.presentation
+  const title = pres?.title || approval.title
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [rule, setRule] = useState<{ rule?: string } | null>(null)
@@ -118,18 +127,23 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
 
   return (
     <div
-      ref={ref} className={`approval ${tone}`} tabIndex={0} role="group" aria-label={`Approval: ${approval.title}`}
+      ref={ref} className={`approval ${tone}`} tabIndex={0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
       <div className="approval-head">
-        <span className="approval-title">{approval.title}</span>
+        <span className="approval-title">{title}</span>
         <span className="row gap">
           {touchid && <span className="badge warn"><Icon name="fingerprint" size={12} /> Touch ID</span>}
           <span className={`badge ${status}`}>{badgeText(approval, status)}</span>
         </span>
       </div>
-      {!approval.detail && approval.summary && <div className="approval-sub">{approval.summary}</div>}
-      {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
+      {pres ? <PresentationView p={pres} /> : (
+        <>
+          {!approval.detail && approval.summary && <div className="approval-sub">{approval.summary}</div>}
+          {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
+        </>
+      )}
+      {pres && tweaker && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {pending && expiring && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}

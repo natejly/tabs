@@ -29,6 +29,9 @@ const P = {
   fingerprint: 'M4.5 6.5a3.5 3.5 0 0 1 7 0v1.5M8 7v2.5c0 1.5.5 2.5 1.5 3.5M6 8.5c0 2 .5 3.5 1.5 4.5M10.5 9.5c0 1 .2 2 .8 3M3 10c0-1 .5-2 .5-3.5',
   image: 'M2.5 3h11v10h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5M10.5 6.5h.01',
   sheet: 'M2.5 3h11v10h-11zM2.5 6.5h11M2.5 10h11M6.5 3v10',
+  mail: 'M2 3.5h12v9H2zM2 4l6 5 6-5',
+  calendar: 'M2.5 3.5h11v10h-11zM2.5 7h11M5.5 2v3M10.5 2v3',
+  user: 'M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4',
   info: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 7.2V11M8 5h.01',
 } as const
 export type IconName = keyof typeof P
