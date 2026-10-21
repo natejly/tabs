@@ -5,6 +5,7 @@ import { formatCountdown } from '../../lib/format'
 import { approvalOf, parseSites } from '../../lib/vault'
 import { Banner, Field, Kbd, useNow } from '../../ui'
 import { Icon } from '../icons'
+import { approveWithEdits, editorFor } from './approvalEditors'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
@@ -79,7 +80,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
     if (approval.status === 'pending') ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [approval.status])
 
-  const resolve = async (r: ApprovalResolution) => {
+  const resolve = async (r: ApprovalResolution, editedInput?: Record<string, unknown>) => {
     if (busy) return
     setBusy(true)
     setErr(null)
@@ -89,7 +90,8 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
         const t = window.desktop.touchid
         if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Boathouse on your Mac')
         await t.approve(approval.approvalId, approval.nonce ?? '', `Boathouse: ${approval.summary}`)
-      } else await api.resolveApproval(approval.approvalId, r)
+      } else if (editedInput && r === 'allow-once') await approveWithEdits(approval.approvalId, editedInput)
+      else await api.resolveApproval(approval.approvalId, r)
     } catch (e) {
       setErr(errText(e))
       setBusy(false)
@@ -108,8 +110,11 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
     } finally { setRuleBusy(false) }
   }
 
+  // An app's own editor (email composer) owns the card body and its keys; Touch ID approvals stay generic (the proof cannot carry edits).
+  const Editor = pending && !touchid && !request ? editorFor(approval) : undefined
+
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!pending || request || (e.target as HTMLElement).tagName === 'INPUT') return
+    if (!pending || request || Editor || (e.target as HTMLElement).tagName === 'INPUT') return
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void resolve('allow-once') }
     else if (e.key === 'Escape') { e.preventDefault(); void resolve('deny') }
   }
@@ -128,15 +133,16 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
           <span className={`badge ${status}`}>{badgeText(approval, status)}</span>
         </span>
       </div>
-      {!approval.detail && approval.summary && <div className="approval-sub">{approval.summary}</div>}
-      {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
+      {!Editor && !approval.detail && approval.summary && <div className="approval-sub">{approval.summary}</div>}
+      {!Editor && approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
+      {Editor && <Editor approval={approval} busy={busy} canAlways={canAlways} resolve={(r, edited) => void resolve(r, edited)} error={err} />}
       {pending && expiring && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}
       {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} />}
-      {(pending || canRule) && !(pending && request) && (
+      {(pending || canRule) && !(pending && request) && !(Editor && !canRule) && (
         <div className="approval-actions">
-          {pending && (
+          {pending && !Editor && (
             <>
               <button className="btn primary" disabled={busy} onClick={() => resolve('allow-once')} title="Approve (⌘↵)">
                 Approve <Kbd>⌘↵</Kbd>
@@ -160,7 +166,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
         <Banner kind="info">{rule.rule ? <>Rule added: <strong>{rule.rule}</strong></> : 'Rule added.'}</Banner>
       )}
       {ruleErr && <Banner kind={ruleErr.info ? 'info' : 'error'}>{ruleErr.text}</Banner>}
-      {err && <div className="error-text" role="alert">{err}</div>}
+      {err && !Editor && <div className="error-text" role="alert">{err}</div>}
     </div>
   )
 }
