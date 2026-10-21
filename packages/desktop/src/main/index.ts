@@ -83,7 +83,7 @@ if (!app.requestSingleInstanceLock()) {
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
     const shots = process.env.GROKBOT_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
-    if (!shots) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
+    if (!shots && !process.env.GROKBOT_NO_DAEMON) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
     void ready
       .then(() => {
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate))

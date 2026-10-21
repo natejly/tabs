@@ -7,6 +7,7 @@ import { EmptyState, Skeleton, Tip, useNow } from '../ui'
 import { libraryRows } from '../lib/library'
 import { formatRelative, formatTokens, formatUsd } from '../lib/format'
 import { formatMs, recentTurns } from '../lib/visibility'
+import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
 import { AddRoutine } from './AddRoutine'
 import { RoutineList, TaskList } from './Lists'
@@ -25,7 +26,10 @@ const loadTab = (id: string): Tab => {
   try { const t = localStorage.getItem(tabKey(id)); return TABS.find((x) => x === t) ?? 'Details' } catch { return 'Details' }
 }
 
+const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
+
 export function RightPane({ agent, request }: { agent: Agent; request?: { tab: Tab; n: number } | null }) {
+  const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
   const [tab, setTab] = useState<Tab>(() => loadTab(agent.id))
   useEffect(() => setTab(loadTab(agent.id)), [agent.id])
   const pick = useCallback((t: Tab) => { setTab(t); try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ } }, [agent.id])
@@ -39,7 +43,9 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
     document.getElementById(`pane-tab-${TABS[i]}`)?.focus()
   }
   return (
-    <aside className="right-pane" aria-label="Bot panel">
+    <aside className="right-pane" aria-label="Bot panel" style={{ width: pane.size }}>
+      <Splitter pane={pane} edge="left" label="Resize Bot panel" />
+      <div className="right-pane-in">
       <div className="pane-tabs" role="tablist" aria-label="Bot panel" onKeyDown={onKey}>
         {TABS.map((t) => (
           <button key={t} id={`pane-tab-${t}`} role="tab" aria-selected={t === tab} aria-controls="pane-body" tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>{t}</button>
@@ -50,6 +56,7 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
         {tab === 'Context' && <Context agent={agent} />}
         {tab === 'Library' && <BotLibrary agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
+      </div>
       </div>
     </aside>
   )
