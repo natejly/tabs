@@ -24,3 +24,9 @@ export function mermaidClosed(text: string, endOffset: number): boolean {
   const line = text.slice(0, endOffset).trimEnd().split('\n').pop() ?? ''
   return /^\s{0,3}(`{3,}|~{3,})\s*$/.test(line)
 }
+
+/** Make mermaid's HTML-in-foreignObject SVG strictly XML-well-formed (it is loaded as image/svg+xml). */
+export const xmlSafeSvg = (svg: string): string =>
+  svg
+    .replace(/<(br|hr|wbr|img|input)\b([^>]*?)\s*\/?>/gi, (_m, t: string, a: string) => `<${t}${a}/>`)
+    .replace(/&nbsp;/g, '&#160;')

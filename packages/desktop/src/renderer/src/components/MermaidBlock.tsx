@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Modal } from '../ui'
 import { Icon } from './icons'
+import { xmlSafeSvg } from '../lib/md'
 
 /** Light/dark as the app has applied it (documentElement data-theme); re-renders the diagram on change. */
 function useTheme(): string {
@@ -36,7 +37,7 @@ function draw(code: string): Promise<Drawn> {
     await mermaid.parse(code) // throws a readable error on bad syntax
     const { svg } = await mermaid.render(`mmd-${seq++}`, code)
     const vb = /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"/.exec(svg)
-    return { url: URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })), w: vb ? Number(vb[1]) : 600, h: vb ? Number(vb[2]) : 400 }
+    return { url: URL.createObjectURL(new Blob([xmlSafeSvg(svg)], { type: 'image/svg+xml' })), w: vb ? Number(vb[1]) : 600, h: vb ? Number(vb[2]) : 400 }
   })
   queue = job.catch(() => {})
   return job
