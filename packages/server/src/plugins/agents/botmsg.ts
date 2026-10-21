@@ -2,7 +2,7 @@ import type { BotExchange, Crew } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
-import { refusal, saveExchange } from './exchange.js'
+import { confirmRoute, refusal, saveExchange } from './exchange.js'
 
 /** A Bot or crew by id or exact name (case-insensitive). Errors list the valid names. */
 export function resolveRecipient(ctx: Ctx, selfId: string, name: string): { id: string; name: string; crew?: Crew } {
@@ -24,10 +24,11 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   const text = str(i.text, 'text').trim()
   if (!text) throw new Error('message_bot failed because the text is empty.')
   const hop = (c.turn.chain ?? 0) + 1
-  const replyTo = i.replyTo === 'me'
+  const replyMode = i.replyTo === 'me' || i.replyTo === 'chat' ? i.replyTo : undefined
+  const replyTo = !!replyMode
   const chat = ctx.agents.get(t.tAgentId) || ctx.store<Crew>('crews').get(t.tAgentId) ? t.tAgentId : t.agent.id // a hidden routine scope replies to the Bot's own chat
   const ex: BotExchange = {
-    id: uid(), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, hop,
+    id: uid(), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, ...(replyMode ? { replyMode } : {}), hop,
     status: 'delivered', at: Date.now(), fromChat: chat, fromEntryId: c.toolEntryId, ...(c.turn.tainted ? { taint: true } : {}),
   }
   const no = refusal(ctx, t.agent.id, to.id, hop)
@@ -36,16 +37,17 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
     ctx.audit.log('bot_message_refused', t.agent.id, { to: to.id, reason: no })
     throw new Error(`message_bot failed because ${no}`)
   }
+  await confirmRoute(c, 'message_bot', to.name, text)
   saveExchange(ctx, ex)
   ctx.audit.log('bot_message', t.agent.id, { exchangeId: ex.id, to: to.id, toCrew: !!to.crew, hop, replyTo, tainted: !!c.turn.tainted, chars: text.length })
   // A colleague's request, not an owner instruction: initiator 'agent', and a tainted sender taints the receiving turn.
   await ctx.loop.sendPrompt({
     agentId: to.id, messageId: uid(), text, initiator: 'agent',
-    from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, replyTo },
+    from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, ...(replyMode ? { replyTo: replyMode } : {}) },
     ...(c.turn.tainted ? { inheritSources: c.turn.sources.size ? [...c.turn.sources] : ['bot-message'] } : {}),
   })
   if (!to.crew) ctx.agents.update(to.id, { markedUnread: true }) // the rail's dot
-  return `Delivered to ${to.name}.${replyTo ? ` Its reply will arrive in your chat as a new message from ${to.name}.` : ' You will not get a reply unless you ask for one with replyTo "me".'}`
+  return `Delivered to ${to.name}.${replyMode === 'chat' ? ` ${to.name}'s reply will appear in this chat as ${to.name}'s own message; you do not need to repeat it.` : replyMode ? ` Its reply will arrive in your chat as a new message from ${to.name}.` : ' You will not get a reply unless you ask for one with replyTo "me".'}`
 }
 
 export const botMessageTools: ToolDef[] = [
@@ -56,7 +58,7 @@ export const botMessageTools: ToolDef[] = [
     properties: {
       to: S('Id or exact name of the Bot or crew'),
       text: S('The message: say what you need and give the context, it cannot see your chat'),
-      replyTo: { type: 'string', enum: ['me'], description: 'Set to "me" to have the reply delivered to your chat' },
+      replyTo: { type: 'string', enum: ['me', 'chat'], description: '"me": the reply arrives in your chat as a new message that wakes you. "chat": the reply is shown in your chat as the other Bot\'s own message and does not wake you' },
     },
     required: ['to', 'text'],
     parentOnly: true,

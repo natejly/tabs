@@ -199,6 +199,7 @@ export class Loop {
     req.images?.forEach(checkImage)
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
     const initiator = req.initiator ?? 'user'
+    if (initiator === 'user' || initiator === 'agent') ctx.agents.touch(agent.id)
 
     // P1: an owner message preempts a running lower-priority turn (routine/heartbeat/task); its queued followers survive.
     let carry: Queued[] = []
