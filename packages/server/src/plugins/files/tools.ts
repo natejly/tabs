@@ -6,7 +6,7 @@ import { S, str, optNum, type ToolCtx, type ToolDef } from '../../tools/types.js
 import { textKindOf } from '../../uploads/detect.js'
 import { uid } from '../../util.js'
 import { sweep, type Prepared } from './attach.js'
-import { MAX_OPS, versioned, type Op } from '../versioned.js'
+import { dataTitle, MAX_OPS, versioned, type Op } from '../versioned.js'
 
 export const MAX_TEXT = 1_048_576, MAX_FILES = 50
 const V = versioned<BotFile>({ noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read', onRemove: (ctx) => void sweep(ctx) })
@@ -60,7 +60,7 @@ const size = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024)
 export const bytes = (f: BotFile) => (f.blobId ? f.size ?? 0 : Buffer.byteLength(f.text))
 export const fileMeta = ({ text, ...m }: BotFile) => ({ ...m, size: bytes({ ...m, text }) })
 const what = (f: BotFile) => (f.blobId ? ` · ${f.kind}${f.pages ? `, ${f.pages} pages` : ''}${f.sheets?.length ? `, sheets: ${f.sheets.join(', ')}` : ''}` : '')
-const line = (f: BotFile) => `${f.id} · ${f.name} · ${size(bytes(f))} · v${f.version}${what(f)}`
+const line = (f: BotFile) => `${f.id} · ${dataTitle(f.name, 120)} · ${size(bytes(f))} · v${f.version}${what(f)}`
 
 /**
  * One block: the list, then small clean files in full (4 chars/token, one shared budget: the Bot's files first, then its
@@ -77,13 +77,14 @@ export function filesContext(ctx: Ctx, agent: Agent, sectionId?: string): string
   return [
     'Files of this Bot (id · name · size · version). Read with file_read, change with file_edit:',
     ...all.map((f) => `- ${line(f)}${f.ownerKind ? ' (section)' : ''}${shown.has(f.id) ? '' : ' (not inlined)'}`),
-    ...inline.map((f) => `\n=== ${f.name} (${f.id}, v${f.version}${f.ownerKind ? ', section' : ''}) ===\n${f.text}`),
+    ...inline.map((f) => `\n=== ${dataTitle(f.name, 120)} (${f.id}, v${f.version}${f.ownerKind ? ', section' : ''}) ===\n${f.text}`),
   ].join('\n')
 }
 
 /** Files this turn may touch: the Bot's own plus the section of the conversation (a group chat's, else the Bot's). */
 const scopeIds = (c: ToolCtx): { own: string; section?: string } => ({ own: c.t.agent.id, section: sectionFor(c.ctx, c.t.agent, c.ctx.agents.get(c.t.tAgentId))?.id })
-export const canTouch = (f: BotFile, s: { own: string; section?: string }) => f.agentId === s.own || (f.ownerKind === 'section' && f.agentId === s.section)
+/** `agentId` holds a Bot id for Bot files and a section id for section files: match each only against its own kind of id. */
+export const canTouch = (f: BotFile, s: { own: string; section?: string }) => (f.ownerKind === 'section' ? !!s.section && f.agentId === s.section : f.agentId === s.own)
 
 const find = (c: ToolCtx, id: unknown): BotFile => {
   const f = files(c.ctx).get(str(id, 'id'))

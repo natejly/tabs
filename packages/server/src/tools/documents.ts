@@ -33,7 +33,8 @@ export const documentTools: ToolDef[] = [
         card('canvas', cv.id, cv.title, cv.version)
         return `${prev ? 'Updated' : 'Saved'} document ${cv.id} (canvas, version ${cv.version})`
       }
-      const prev = prevId ? files(c.ctx).get(prevId) : undefined
+      const found = prevId ? files(c.ctx).get(prevId) : undefined
+      const prev = found && !found.ownerKind && !found.blobId && found.kind === 'md' ? found : undefined // never overwrite a section file, an upload or a non-markdown file
       const f = prev?.agentId === agentId
         ? writeFile(c.ctx, { ...prev, name: fileName(title), text: content, ...((source ?? prev.source) ? { source: source ?? prev.source } : {}) }, 'agent')
         : createFile(c.ctx, agentId, fileName(title), content, 'agent', source)

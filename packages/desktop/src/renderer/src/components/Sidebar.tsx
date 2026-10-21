@@ -39,7 +39,7 @@ function Tile({ label, tip = label, active, className = '', id, list, onClick, o
 
 type Menu =
   | { kind: 'agent'; agent: Agent; x: number; y: number; confirm: boolean }
-  | { kind: 'section'; section: Section; x: number; y: number; confirm: 'delete' | 'ungroup' | null; files?: number }
+  | { kind: 'section'; section: Section; x: number; y: number; confirm: 'delete' | null; files?: number }
 
 /** Small inline popover to name a section, anchored to its tile. */
 function RenamePop({ section, onDone }: { section: Section; onDone(): void }) {
@@ -68,6 +68,8 @@ function RenamePop({ section, onDone }: { section: Section; onDone(): void }) {
 export function Sidebar() {
   const { agents, sections: st, setSections, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, navigate, refreshAgents } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
   const [settingsId, setSettingsId] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
@@ -229,15 +231,19 @@ export function Sidebar() {
   const sectionMenu = (m: Extract<Menu, { kind: 'section' }>): MenuItem[] => {
     const s = m.section
     const n = m.files ?? 0
-    const gone = (what: 'delete' | 'ungroup'): MenuItem => {
-      const label = what === 'delete' ? 'Delete section' : 'Ungroup'
-      const files = n ? ` and ${n} file${n === 1 ? '' : 's'}` : ''
-      const run = () => { api.deleteSection(s.id).then(resync).catch(resync) }
-      if (what === 'ungroup' && n === 0) return { label, icon: 'x', onSelect: run }
-      return m.confirm === what
-        ? { label: `${label}${files}? Click to confirm`, icon: 'check', onSelect: run }
-        : { label, icon: 'x', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: what }) }
+    // Ungroup keeps the files (they move to the main Bot, and a toast says so). Only Delete section deletes them, after a second click that states the count.
+    const ungroup: MenuItem = {
+      label: n ? `Ungroup (${n} file${n === 1 ? '' : 's'} move to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
+      onSelect: () => {
+        api.deleteSection(s.id).then((r) => {
+          if (r.movedFiles) setToast(`Ungrouped ${s.name}. ${r.movedFiles} file${r.movedFiles === 1 ? '' : 's'} moved to ${r.movedTo?.name ?? 'the main Bot'}.`)
+          resync()
+        }).catch(resync)
+      },
     }
+    const remove: MenuItem = m.confirm === 'delete'
+      ? { label: `Delete section${n ? ` and ${n} file${n === 1 ? '' : 's'}` : ''}? Click to confirm`, icon: 'check', onSelect: () => { api.deleteSection(s.id, true).then(resync).catch(resync) } }
+      : { label: 'Delete section', icon: 'x', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: 'delete' }) }
     return [
       { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(s.id) },
       { label: 'Color', icon: 'sparkle', sub: SECTION_COLORS.map((c) => ({ label: COLOR_LABEL[c], checked: c === s.color, onSelect: () => { api.updateSection(s.id, { color: c }).catch(() => {}) } })) },
@@ -246,8 +252,8 @@ export function Sidebar() {
       { label: 'New group chat here', icon: 'plus', onSelect: () => setEditor({ mode: 'room', sectionId: s.id }) },
       { label: 'New Bot here', icon: 'plus', onSelect: () => setEditor({ mode: 'bot', sectionId: s.id }) },
       'sep',
-      gone('ungroup'),
-      gone('delete'),
+      ungroup,
+      remove,
     ]
   }
 
@@ -287,6 +293,7 @@ export function Sidebar() {
           )
         })}
       </div>
+      {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : sectionMenu(menu)} />}
       {renamingSection && <RenamePop section={renamingSection} onDone={() => setRenaming(null)} />}
       {settingsId && <SectionSettings id={settingsId} onClose={() => setSettingsId(null)} />}

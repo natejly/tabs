@@ -16,10 +16,10 @@ const limit = bodyLimit({ maxSize: MAX_REQUEST_BYTES, onError: (c) => c.json({ e
 
 /** Uploads, the blob route, grids and the composer's attachments. Mounted by the files plugin. */
 export function uploadRoutes(app: Hono, ctx: Ctx): void {
-  const form = async (c: Context) => {
+  const form = async (c: Context, sectionOk = false) => {
     const b = await c.req.parseBody()
     const agentId = typeof b.agentId === 'string' ? b.agentId : ''
-    const ownerKind = b.ownerKind === 'section' ? ('section' as const) : undefined
+    const ownerKind = sectionOk && b.ownerKind === 'section' ? ('section' as const) : undefined
     if (ownerKind ? !ctx.store('sections').get(agentId) : !ctx.agents.get(agentId)) throw new HttpError(404, ownerKind ? 'No such section' : 'No such Bot')
     if (!(b.file instanceof File)) throw new HttpError(400, 'No file in the upload')
     return { agentId, ownerKind, name: b.file.name, bytes: Buffer.from(await b.file.arrayBuffer()) }
@@ -37,7 +37,7 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   app.use('/api/files/upload', limit)
   app.use('/api/attachments', limit)
   app.post('/api/files/upload', async (c) => {
-    const { agentId, ownerKind, name, bytes } = await form(c)
+    const { agentId, ownerKind, name, bytes } = await form(c, true)
     return c.json(fileMeta(await serial(async () => { const p = await prepare(ctx, agentId, name, bytes); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind)) })))
   })
   app.get('/api/files/:id/blob', (c) => {

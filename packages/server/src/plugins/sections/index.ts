@@ -85,14 +85,29 @@ const plugin: PluginManifest = {
       const s = section(c.req.param('id'))
       const lay = state(ctx).layout
       const mine = lay.members[s.id] ?? []
-      let deletedFiles = 0
-      for (const f of files(ctx).list(s.id)) deletedFiles += deleteFile(ctx, f.id) ? 1 : 0
+      // Ungroup (default) keeps the section's files: they move to the main Bot, else the first member Bot. Only ?files=delete deletes them.
+      let deletedFiles = 0, movedFiles = 0
+      let movedTo: { id: string; name: string } | undefined
+      if (c.req.query('files') === 'delete') {
+        for (const f of files(ctx).list(s.id)) deletedFiles += deleteFile(ctx, f.id) ? 1 : 0
+      } else {
+        const mine0 = files(ctx).list(s.id)
+        if (mine0.length) {
+          const bot = ctx.agents.list().find((a) => a.isMain) ?? mine.map((m) => ctx.agents.get(m)).find((a) => a?.kind === 'bot') ?? ctx.agents.ensureMain()
+          for (const { ownerKind: _o, ...f } of mine0) {
+            files(ctx).put({ ...f, agentId: bot.id })
+            ctx.hub.publish('canvas', { type: 'updated', id: f.id, version: f.version })
+            movedFiles++
+          }
+          movedTo = { id: bot.id, name: bot.name }
+        }
+      }
       for (const m of mine) ctx.agents.update(m, { sectionId: null })
       sections(ctx).del(s.id)
       // Members take the section's place in the rail.
       writeLayout(ctx, { ...lay, order: lay.order.flatMap((id) => (id === s.id ? mine : [id])) })
       announce(ctx)
-      return c.json({ ok: true, deletedFiles })
+      return c.json({ ok: true, deletedFiles, movedFiles, ...(movedTo ? { movedTo } : {}) })
     })
   },
 }
