@@ -1,0 +1,15 @@
+import type { ManifestItem } from '@grokbot/protocol'
+
+/** Turn-manifest item helpers. A manifest holds ids and short labels, never content. */
+export const MANIFEST_MAX = 60
+const short = (s: string, n = 80): string => s.replace(/\s+/g, ' ').trim().slice(0, n)
+export const injected = (plugin: string, kind: string, id: string, label: string): ManifestItem => ({ kind, id, label: short(label), how: 'injected', plugin })
+export const opened = (plugin: string, kind: string, id: string, label: string): ManifestItem => ({ kind, id, label: short(label), how: 'opened', plugin })
+
+/** Add items to a manifest without duplicates (same how+kind+id) or growth past MANIFEST_MAX. */
+export function addItems(into: ManifestItem[], items: ManifestItem[]): void {
+  for (const it of items) {
+    if (into.length >= MANIFEST_MAX) return
+    if (!into.some((x) => x.how === it.how && x.kind === it.kind && x.id === it.id)) into.push(it)
+  }
+}

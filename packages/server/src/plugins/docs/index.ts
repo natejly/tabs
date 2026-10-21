@@ -2,6 +2,7 @@ import type { LibraryDocument } from '@grokbot/protocol'
 import { documentTools } from '../../tools/documents.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { opened } from '../manifest.js'
 
 /** Phase 2 (V3 section D) replaces the Library tool here with doc_create / doc_read / doc_edit / ...; the id and folder stay. */
 const docs: PluginManifest = {
@@ -16,6 +17,7 @@ const docs: PluginManifest = {
   defaultEnabled: true,
   collections: ['documents'],
   guide: `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library.`,
+  opened: (ctx, _a, tool, i) => (tool === 'document_read' ? [opened('docs', 'doc', String(i.id), ctx.store<LibraryDocument>('documents').get(String(i.id))?.title ?? String(i.id))] : []),
   index: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({ kind: 'doc', id: d.id, title: d.title, text: d.content, updatedAt: d.updatedAt, ...(d.source ? { untrusted: { source: d.source } } : {}) })),
   purgeSource: (ctx, src) => {
     const docs = ctx.store<LibraryDocument>('documents')

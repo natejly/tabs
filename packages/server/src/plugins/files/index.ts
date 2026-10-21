@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { injected, opened } from '../manifest.js'
 import { attachments, claim, content, expire, sweep } from './attach.js'
-import { createFile, deleteFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, migrateFiles, saveFile } from './tools.js'
+import { createFile, deleteFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, saveFile } from './tools.js'
 import { uploadRoutes } from './upload.js'
 
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new HttpError(400, (e as Error).message) } }
@@ -20,6 +21,9 @@ const plugin: PluginManifest = {
   collections: ['files', 'file_versions', 'attachments'],
   guide: FILES_GUIDE,
   context: (ctx, agent, has) => (has('file_read') ? filesContext(ctx, agent) : undefined),
+  contextInfo: () => ({ label: 'Files inlined', group: 'files' }),
+  injected: (ctx, agent, has) => (has('file_read') ? inlinedFiles(ctx, agent).map((f) => injected('files', 'file', f.id, f.name)) : []),
+  opened: (ctx, _agent, tool, i) => (tool === 'file_read' || tool === 'file_edit' ? [opened('files', 'file', String(i.id), files(ctx).get(String(i.id))?.name ?? String(i.id))] : []),
   index: (ctx, agent) => files(ctx).list(agent.id).map((f) => ({ kind: 'file', id: f.id, title: f.name, text: f.kind === 'image' ? '' : f.text, updatedAt: f.updatedAt, ...(f.source ? { untrusted: { source: f.source } } : {}) })),
   migrate: migrateFiles,
   claimAttachments: claim,
