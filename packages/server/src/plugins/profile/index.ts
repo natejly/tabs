@@ -1,3 +1,4 @@
+import { kvGet, kvSet } from '../../db.js'
 import { S, str } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 
@@ -21,6 +22,12 @@ const profile: PluginManifest = {
       },
     },
   ],
+  /** Boot, once: existing Bots (not rooms) get the plugin; it is only default-on for new ones. */
+  migrate(ctx) {
+    if (kvGet(ctx.db, 'profile.migrated')) return
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('profile')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'profile'] })
+    kvSet(ctx.db, 'profile.migrated', '1')
+  },
   hot: ['profile_suggest'],
   outbound: [],
   defaultEnabled: true,
