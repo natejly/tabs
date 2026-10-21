@@ -7,6 +7,8 @@ import type { Deps } from './transcriber.js'
 export interface Speech {
   synthesize(text: string, o: { voice: string; signal?: AbortSignal }): Promise<{ stream: ReadableStream<Uint8Array>; mime: string }>
 }
+/** One fixed brief so every chunk of a reply keeps the same delivery. */
+export const TTS_INSTRUCTIONS = 'Speak in a calm, natural, conversational tone at a brisk pace. Keep the same voice and energy throughout.'
 export const OPENAI_VOICES = ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer']
 
 export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch }): Speech {
@@ -19,13 +21,13 @@ export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch
         res = await o.fetch('https://api.openai.com/v1/audio/speech', {
           method: 'POST',
           headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ model: 'gpt-4o-mini-tts', input: text, voice: opt.voice, response_format: 'mp3' }),
+          body: JSON.stringify({ model: 'gpt-4o-mini-tts', input: text, voice: opt.voice, response_format: 'wav', instructions: TTS_INSTRUCTIONS }),
           signal: opt.signal,
         })
       } catch { throw unreachable() }
       if (!res.ok) throw upstreamError(res.status, res.status === 429 && (await isQuota(res)))
       if (!res.body) throw upstreamError(502)
-      return { stream: res.body, mime: 'audio/mpeg' }
+      return { stream: res.body, mime: 'audio/wav' }
     },
   }
 }

@@ -29,6 +29,7 @@ export function makeVoice(deps: Deps & { now?: () => number } = {}): PluginManif
     status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Dictation needs an OpenAI key' }),
     routes: (app, ctx) => {
       const allow = slidingLimiter(30, 60_000, deps.now) // shared by transcribe and speak
+      const allowPartial = slidingLimiter(120, 60_000, deps.now) // rolling partials: separate so they never starve the main budget
       const fail = (e: unknown) => {
         if (e instanceof SlotError) return { status: 503 as const, body: { error: 'no_key', message: e.message } } // the chosen engine is not ready; its message says why
         const v = e instanceof VoiceError ? e : new VoiceError(502, 'provider', 'Voice failed. Try again.')
@@ -45,16 +46,20 @@ export function makeVoice(deps: Deps & { now?: () => number } = {}): PluginManif
       app.post('/api/voice/transcribe', async (c) => {
         const mime = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
         if (!TYPES.includes(mime)) return c.json({ error: 'unsupported', message: 'Unsupported audio type.' }, 415)
-        if (!allow()) return c.json({ error: 'rate_limited', message: 'Too many voice requests. Try again in a minute.' }, 429)
+        const partial = c.req.query('partial') === '1'
+        if (!(partial ? allowPartial() : allow())) return c.json({ error: 'rate_limited', message: 'Too many voice requests. Try again in a minute.' }, 429)
         const bytes = Buffer.from(await c.req.arrayBuffer())
         if (!bytes.length) return c.json({ error: 'empty', message: 'No audio received.' }, 400)
         const t0 = Date.now()
         try {
-          const { text } = await ctx.slots.get('transcriber').transcribe({ bytes, mime: c.req.header('content-type')! }, { fast: c.req.query('fast') === '1', language: /^[a-z]{2,3}$/i.test(c.req.query('language') ?? '') ? c.req.query('language') : undefined })
-          ctx.audit.log('voice.transcribe', undefined, { bytes: bytes.length, ms: Date.now() - t0, ok: true })
+          const audio = { bytes, mime: c.req.header('content-type')! }
+          const language = /^[a-z]{2,3}$/i.test(c.req.query('language') ?? '') ? c.req.query('language') : undefined
+          const slot = ctx.slots.get('transcriber')
+          const { text } = partial && slot.partial ? await slot.partial(audio, { language }) : await slot.transcribe(audio, { fast: partial || c.req.query('fast') === '1', language })
+          ctx.audit.log(partial ? 'voice.transcribe_partial' : 'voice.transcribe', undefined, { bytes: bytes.length, ms: Date.now() - t0, ok: true })
           return c.json({ text })
         } catch (e) {
-          ctx.audit.log('voice.transcribe', undefined, { bytes: bytes.length, ms: Date.now() - t0, ok: false })
+          ctx.audit.log(partial ? 'voice.transcribe_partial' : 'voice.transcribe', undefined, { bytes: bytes.length, ms: Date.now() - t0, ok: false })
           const f = fail(e)
           return c.json(f.body, f.status)
         }
