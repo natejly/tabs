@@ -165,6 +165,50 @@ export function heldView(o: { status: string; dueAt: number; url?: string }, now
   return { sendNow: running, undo: running, edit: running, countdown: running, sentLink: o.status === 'sent' && !!o.url, pulledBack: o.status === 'cancelled', failed: o.status === 'failed', stale: o.status === 'stale' }
 }
 
+export interface SentView { label: string; tone: 'ok' | 'warning' | 'plain'; diffs: string[] }
+/** The status line for a sent email: Gmail's Sent copy is read back by the server (`verify`); old rows have none. */
+export function sentView(verify?: { state: string; diffs?: string[] }): SentView {
+  if (verify?.state === 'ok') return { label: 'Sent ✓', tone: 'ok', diffs: [] }
+  if (verify?.state === 'differs') return { label: 'Sent, but Gmail shows a difference', tone: 'warning', diffs: (verify.diffs ?? []).filter((d) => typeof d === 'string') }
+  if (verify?.state === 'unread') return { label: 'Sent (could not be verified)', tone: 'plain', diffs: [] }
+  return { label: 'Sent', tone: 'plain', diffs: [] }
+}
+
+// ---- markdown-light preview (our own subset: **bold**, *italic*, [text](url), "- " lists; never HTML) ----
+export type Inline = { t: 'text'; v: string } | { t: 'b'; c: Inline[] } | { t: 'i'; c: Inline[] } | { t: 'a'; href: string; v: string }
+export type Block = { t: 'p'; c: Inline[] } | { t: 'ul'; items: Inline[][] }
+/** Only http(s) destinations count as links; javascript:, data: and the rest stay plain text. */
+export const isSafeLink = (u: string): boolean => { try { return /^https?:$/.test(new URL(u).protocol) } catch { return false } }
+const INLINE = /\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]*)\]\(([^)\s]*)\)/g
+export function parseInline(s: string): Inline[] {
+  const out: Inline[] = []
+  let last = 0
+  for (const m of s.matchAll(INLINE)) {
+    if (m.index! > last) out.push({ t: 'text', v: s.slice(last, m.index) })
+    if (m[1] !== undefined) out.push({ t: 'b', c: parseInline(m[1]) })
+    else if (m[2] !== undefined) out.push({ t: 'i', c: parseInline(m[2]) })
+    else out.push(isSafeLink(m[4]!) ? { t: 'a', href: m[4]!, v: m[3] || m[4]! } : { t: 'text', v: m[0] })
+    last = m.index! + m[0].length
+  }
+  if (last < s.length) out.push({ t: 'text', v: s.slice(last) })
+  return out
+}
+export function parseBody(src: string): Block[] {
+  const out: Block[] = []
+  let para: string[] = []
+  const flush = () => { if (para.length) out.push({ t: 'p', c: parseInline(para.join('\n')) }); para = [] }
+  for (const line of src.split('\n')) {
+    if (line.startsWith('- ')) {
+      flush()
+      const last = out[out.length - 1]
+      if (last?.t === 'ul') last.items.push(parseInline(line.slice(2))); else out.push({ t: 'ul', items: [parseInline(line.slice(2))] })
+    } else if (!line.trim()) flush()
+    else para.push(line)
+  }
+  flush()
+  return out
+}
+
 // ---- misc ----
 export const formatSize = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 

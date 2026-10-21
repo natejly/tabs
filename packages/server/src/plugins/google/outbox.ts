@@ -5,6 +5,7 @@ import { errMsg, HttpError, uid } from '../../util.js'
 import { type Account, accounts, g, refOf } from './client.js'
 import { mdToText, rfc822 } from './mail.js'
 import { threadContext } from './tools.js'
+import { type Verify, verifySent } from './verify.js'
 import { drafts, draftCard, googleWidgets } from './widgets.js'
 
 export const HOLD_MS = 90_000
@@ -31,13 +32,25 @@ export interface Held {
   /** The hold this message got (the From account's setting when it was queued; rows from before have none: 90 s). */
   holdMs?: number
   status: 'held' | 'sending' | 'sent' | 'cancelled' | 'failed' | 'stale'
+  /** Read-back of the sent message from that account's Sent mail (set after sending). */
+  verify?: Verify
 }
 export const outbox = (ctx: Ctx) => ctx.store<Held>('google_outbox')
 
 const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string, url?: string): void => {
-  outbox(ctx).put({ ...h, status })
+  const cur = outbox(ctx).get(h.id)
+  if (cur) outbox(ctx).put({ ...cur, status }) // never re-create a row that was removed meanwhile (account removed during a send)
   ctx.tx.update(h.entryId, { status: status === 'sending' ? 'held' : status, ...(error ? { error: error.slice(0, 300) } : {}), ...(url ? { url } : {}) } as never)
 }
+/** Record and audit the read-back; the mail is sent whatever it says. */
+function setVerify(ctx: Ctx, h: Held, v: Verify): void {
+  const cur = outbox(ctx).get(h.id)
+  if (cur) outbox(ctx).put({ ...cur, verify: v })
+  ctx.tx.update(h.entryId, { verify: v } as never)
+  logVerify(ctx, h, v)
+}
+const logVerify = (ctx: Ctx, h: Held, v: Verify): void =>
+  void (v.state === 'ok' ? ctx.audit.log('google_send_verified', h.agentId, { id: h.id }) : ctx.audit.log(v.state === 'differs' ? 'google_send_verify_diff' : 'google_send_verify_unread', h.agentId, { id: h.id, diffs: v.diffs }))
 
 /** Ids being sent right now. A message goes out only after `claim` succeeded for it: sweep, "send now" and a double click cannot overlap. */
 const inflight = new Set<string>()
@@ -51,19 +64,21 @@ function claim(ctx: Ctx, id: string): Held | undefined {
   return h
 }
 
-/** Send through Gmail; returns a permalink to the sent message. Throws on failure. */
-async function transmit(ctx: Ctx, h: Held): Promise<string | undefined> {
+/** Send through Gmail; returns a permalink and the sent message's id. Throws on failure. */
+async function transmit(ctx: Ctx, h: Held): Promise<{ url?: string; id?: string }> {
   const r = (await g(ctx, `${GMAIL}/messages/send`, { body: { raw: rfc822(h.to, h.subject, h.body, { cc: h.cc, bcc: h.bcc }), ...(h.threadId ? { threadId: h.threadId } : {}) } }, h.accountId ?? 'main')) as { id?: string; threadId?: string } | undefined
   const email = accounts(ctx).get(h.accountId ?? 'main')?.email
   const ref = r?.id ?? r?.threadId
-  return email && ref ? `https://mail.google.com/mail/u/${email}/#sent/${encodeURIComponent(ref)}` : undefined
+  return { id: r?.id, ...(email && ref ? { url: `https://mail.google.com/mail/u/${email}/#sent/${encodeURIComponent(ref)}` } : {}) }
 }
+const verifyOf = (ctx: Ctx, h: Held, id?: string): Promise<Verify> => verifySent(ctx, h.accountId ?? 'main', id, h)
 /** A claimed message goes out; the card and audit show the result. */
 async function deliver(ctx: Ctx, h: Held): Promise<{ status: 'sent' | 'failed'; url?: string; error?: string }> {
   try {
-    const url = await transmit(ctx, h)
-    setStatus(ctx, h, 'sent', undefined, url)
+    const { url, id } = await transmit(ctx, h)
+    setStatus(ctx, h, 'sent', undefined, url) // sent is recorded before the read-back: a slow or failing read never makes it look unsent
     ctx.audit.log('google_sent', h.agentId, { id: h.id, to: h.to, subject: h.subject })
+    setVerify(ctx, h, await verifyOf(ctx, h, id))
     return { status: 'sent', ...(url ? { url } : {}) }
   } catch (e) {
     setStatus(ctx, h, 'failed', errMsg(e))
@@ -97,21 +112,23 @@ export async function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, a: Account, m: { t
     return `Queued; sends in ${holdMs / 1000} s unless cancelled`
   }
   inflight.add(id) // not stored yet, so the sweep cannot see it; the guard is for symmetry
-  let result: { status: 'sent' | 'failed'; url?: string; error?: string }
+  let result: { status: 'sent' | 'failed'; url?: string; error?: string; verify?: Verify }
   try {
-    result = { status: 'sent', url: await transmit(ctx, row) }
+    const { url, id: sentId } = await transmit(ctx, row)
+    result = { status: 'sent', url, verify: await verifyOf(ctx, row, sentId) }
   } catch (e) {
     result = { status: 'failed', error: errMsg(e) }
   } finally {
     inflight.delete(id)
   }
-  row.entryId = ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { ...shown, status: result.status, ...(result.url ? { url: result.url } : {}), ...(result.error ? { error: result.error.slice(0, 300) } : {}) }, c.t.author).entryId
-  outbox(ctx).put({ ...row, status: result.status })
+  row.entryId = ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { ...shown, status: result.status, ...(result.url ? { url: result.url } : {}), ...(result.verify ? { verify: result.verify } : {}), ...(result.error ? { error: result.error.slice(0, 300) } : {}) }, c.t.author).entryId
+  outbox(ctx).put({ ...row, status: result.status, ...(result.verify ? { verify: result.verify } : {}) })
   if (result.status === 'failed') {
     ctx.audit.log('google_send_failed', row.agentId, { id, error: result.error })
     throw new Error(`The email was not sent: ${result.error}`)
   }
   ctx.audit.log('google_sent', row.agentId, { id, to: m.to, subject: m.subject, immediate: true })
+  if (result.verify) logVerify(ctx, row, result.verify)
   return 'Sent'
 }
 

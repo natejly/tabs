@@ -4,7 +4,7 @@ import { HttpError } from '../../util.js'
 import type { WidgetType } from '../types.js'
 import { calendars, hex, pick, rangeEvents, visible, type GEv } from './calendar.js'
 import { type Account, accounts, type AcctRef, g, refOf, relogin } from './client.js'
-import { pickConnected } from './accounts.js'
+import { allowedFor, pickConnected } from './accounts.js'
 import { optRecipients, recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
 import { withZone } from './time.js'
@@ -148,26 +148,36 @@ export function acctFor(ctx: Ctx, id: string | undefined, email?: string): Accou
   if (a.invalid) throw new HttpError(409, relogin(a))
   return a
 }
-/** runTool pinned to the card's own account: the tool input says it, and the trusted value (not model input) is what the tool obeys. */
-const asCard = (ctx: Ctx, d: { account?: AcctRef }, runTool: RunTool) => {
+type CardEntry = Parameters<typeof targetOf>[1]
+/**
+ * The card's own account, if its Bot may still use it: stored card data must never reach an account the owner has since taken away from that Bot
+ * (409). Cards from before multiple accounts name none and resolve to the legacy account.
+ */
+function cardAccount(ctx: Ctx, w: CardEntry, d: { account?: AcctRef }): Account {
   const a = acctFor(ctx, d.account?.id, d.account?.email)
+  if (!allowedFor(ctx, targetOf(ctx, w).agent.id).some((x) => x.id === a.id)) throw new HttpError(409, `This Bot is no longer allowed to use ${a.email}`)
+  return a
+}
+/** runTool pinned to the card's own account: the tool input says it, and the trusted value (not model input) is what the tool obeys. */
+const asCard = (ctx: Ctx, w: CardEntry, d: { account?: AcctRef }, runTool: RunTool) => {
+  const a = cardAccount(ctx, w, d)
   return (tool: string, input: Record<string, unknown>) => runTool(tool, { ...input, account: a.email }, { account: a.id })
 }
 
 const replyAction = (toOf: (d: any) => string, subjectOf: (d: any) => string, threadOf: (d: any) => string) =>
   ({
     input: BODY,
-    async run(ctx: Ctx, w: { body: { data: any } }, input: Record<string, unknown>, runTool: RunTool) {
+    async run(ctx: Ctx, w: CardEntry & { body: { data: any } }, input: Record<string, unknown>, runTool: RunTool) {
       if (typeof input.body !== 'string' || !input.body.trim()) throw new HttpError(400, 'Write a reply first')
       const d = w.body.data
-      await asCard(ctx, d, runTool)('gmail_draft', { to: toOf(d), subject: re(subjectOf(d)), body: input.body, threadId: threadOf(d) }).catch(gone)
+      await asCard(ctx, w, d, runTool)('gmail_draft', { to: toOf(d), subject: re(subjectOf(d)), body: input.body, threadId: threadOf(d) }).catch(gone)
       return {}
     },
   })
 const archiveAction = (idsOf: (d: any) => string[]) =>
   ({
-    async run(ctx: Ctx, w: { body: { data: any } }, _i: Record<string, unknown>, runTool: RunTool) {
-      await asCard(ctx, w.body.data, runTool)('gmail_modify', { ids: idsOf(w.body.data), archive: true }).catch(gone)
+    async run(ctx: Ctx, w: CardEntry & { body: { data: any } }, _i: Record<string, unknown>, runTool: RunTool) {
+      await asCard(ctx, w, w.body.data, runTool)('gmail_modify', { ids: idsOf(w.body.data), archive: true }).catch(gone)
       return { state: 'done' as const, note: 'Archived' }
     },
   })
@@ -230,6 +240,7 @@ export const googleWidgets: Record<string, WidgetType> = {
             const made = (await g(ctx, `${GMAIL}/drafts`, { body: { message } }, from.id)) as { id?: string }
             await dropDraft(ctx, row)
             drafts(ctx).put({ ...next, id: String(made.id), accountId: from.id })
+            ctx.audit.log('google_from_override', row.agentId, { from: from.email, previous: oldAcct.email, via: 'draft' }) // the owner's own choice, not limited by the Bot's list
             return { data: { ...shown, draftId: String(made.id), account: refOf(from) }, note: 'Saved' }
           }
           await g(ctx, `${GMAIL}/drafts/${enc(row.id)}`, { method: 'PUT', body: { message } }, oldAcct.id)
@@ -270,7 +281,7 @@ export const googleWidgets: Record<string, WidgetType> = {
           if (d.organizerIsMe || !d.myResponse) throw new HttpError(400, "You can't respond to this event")
           const response = input.response as string | undefined
           if (!response) throw new HttpError(400, 'Choose Yes, Maybe or No')
-          await asCard(ctx, d, runTool)('calendar_rsvp', { id: d.id, calendarId: d.calendarId, response })
+          await asCard(ctx, w, d, runTool)('calendar_rsvp', { id: d.id, calendarId: d.calendarId, response })
           return { data: { ...d, myResponse: RSVP[response] }, note: `You said ${response}` }
         },
       },
@@ -290,7 +301,7 @@ export const googleWidgets: Record<string, WidgetType> = {
           const dow = new Date(Date.UTC(y!, m! - 1, dd!)).getUTCDay()
           const days = Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(y!, m! - 1, dd! - ((dow + 6) % 7) + i)).toISOString().slice(0, 10))
           const next = new Date(Date.UTC(y!, m! - 1, dd! - ((dow + 6) % 7) + 7)).toISOString().slice(0, 10)
-          const acct = acctFor(ctx, d.account?.id, d.account?.email).id // the account the card was made for (cards from before multiple accounts: the legacy one)
+          const acct = cardAccount(ctx, w, d).id // the account the card was made for (cards from before multiple accounts: the legacy one)
           const cals = await calendars(ctx, acct)
           const items = await rangeEvents(ctx, acct, withZone(days[0]!, z), withZone(next, z), z, d.calendarId ? pick(cals, d.calendarId) : visible(cals), 50)
           return { data: { ...agendaCard(items.slice(0, 50), d.date.slice(0, 10), z, { days, ...(d.calendarId ? { calendarId: d.calendarId } : {}) }).data, ...(d.account ? { account: d.account } : {}) } }
@@ -306,7 +317,7 @@ export const googleWidgets: Record<string, WidgetType> = {
         async run(ctx, w, input, runTool) {
           const d = w.body.data as TasksData
           if (!d.tasks.some((k) => k.id === input.taskId) || typeof input.done !== 'boolean') throw new HttpError(400, 'That task is not on this card')
-          await asCard(ctx, d, runTool)(input.done ? 'tasks_complete' : 'tasks_update', { id: input.taskId, list: d.listId, ...(input.done ? {} : { status: 'needsAction' }) })
+          await asCard(ctx, w, d, runTool)(input.done ? 'tasks_complete' : 'tasks_update', { id: input.taskId, list: d.listId, ...(input.done ? {} : { status: 'needsAction' }) })
           return { data: { ...d, tasks: d.tasks.map((k) => (k.id === input.taskId ? { ...k, done: input.done } : k)) } }
         },
       },

@@ -12,7 +12,7 @@ import { signIn } from './signIn'
 type Save = (fn: () => Promise<unknown>) => Promise<void>
 
 function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy }: {
-  a: GoogleAccount; hold: number; onHold(v: number): void; save: Save; onReconnect(): void; onRemove(): Promise<void>; busy: boolean
+  a: GoogleAccount; hold: number; onHold(v: number): void; save: Save; onReconnect(email: string): void; onRemove(): Promise<void>; busy: boolean
 }) {
   const [label, setLabel] = useState(a.label ?? '')
   const [confirming, setConfirming] = useState(false)
@@ -37,7 +37,7 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy }: {
           <span className="hint">Connected {formatRelative(a.connectedAt, Date.now())}</span>
         </div>
         {a.invalid && <span className="badge warn">Needs sign-in</span>}
-        {a.invalid && <button type="button" className="btn sm primary" disabled={busy} onClick={onReconnect}>Reconnect</button>}
+        {a.invalid && <button type="button" className="btn sm primary" disabled={busy} title={`Sign in as ${a.email} again to replace its saved sign-in`} aria-label={`Reconnect ${a.email}`} onClick={() => onReconnect(a.email)}>Reconnect</button>}
         {confirming
           ? <><button type="button" className="btn sm danger primary" disabled={busy} onClick={remove}>Confirm remove</button><button type="button" className="btn sm" onClick={() => setConfirming(false)}>Cancel</button></>
           : <button type="button" className="btn sm danger" disabled={busy} onClick={remove}>Remove</button>}
@@ -59,7 +59,8 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy }: {
           {(id) => <><select id={id} value={hold} onChange={(e) => onHold(Number(e.target.value))}>{HOLD_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select><span className="hint">How long a sent email waits so you can undo it. Off sends right after you approve.</span></>}
         </Field>
       </div>
-      {confirming && <p className="hint gacct-fields" role="status">Revokes Boathouse's access to this account and deletes its queued emails, drafts and Gmail watch position.</p>}
+      {a.invalid && <p className="hint gacct-fields">Reconnect opens Google's sign-in for {a.email} and replaces its saved sign-in. Signing in as a different account adds that one instead.</p>}
+      {confirming && <p className="hint gacct-fields" role="status">Removing {a.email} revokes Boathouse's access (the token) and deletes its drafts, held and queued emails and Gmail watch position. Press Confirm remove to go ahead.</p>}
     </li>
   )
 }
@@ -74,6 +75,7 @@ function BotRow({ agent, accounts, prefs, onSave }: { agent: { id: string; name:
       <strong style={{ minWidth: 100 }}>{agent.name}</strong>
       <div className="gbot-body" role="group" aria-label={`${agent.name} Google accounts`}>
         <label className="check"><input type="checkbox" checked={prefs.allowed === null} onChange={(e) => set(e.target.checked ? null : ids, prefs.default)} /> All accounts</label>
+        <span className="hint">{prefs.allowed === null ? 'Every account, including ones you add later.' : prefs.allowed.length === 0 ? 'No accounts: this Bot cannot use Google.' : 'Only the checked accounts.'}</span>
         {prefs.allowed !== null && accounts.map((a) => (
           <label key={a.id} className="check"><input type="checkbox" checked={prefs.allowed!.includes(a.id)} onChange={(e) => set(toggleAllowed(ids, prefs.allowed, a.id, e.target.checked), prefs.default)} /> <AccountChip account={a} /></label>
         ))}
@@ -127,7 +129,7 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
             {accounts.map((a) => (
               <AccountRow key={a.id} a={a} busy={busy} hold={holds[a.id] ?? a.holdSeconds ?? DEFAULT_HOLD}
                 save={save} onHold={(v) => { setHolds((h) => ({ ...h, [a.id]: v })); void save(() => api.patchGoogleAccount(a.id, { holdSeconds: v })) }}
-                onReconnect={() => void act(() => signIn('google'))}
+                onReconnect={(email) => void act(() => signIn('google', email))}
                 onRemove={() => act(() => api.removeGoogleAccount(a.id))} />
             ))}
           </ul>
