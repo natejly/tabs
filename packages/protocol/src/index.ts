@@ -542,6 +542,32 @@ export interface AuditEvent { id: string; ts: number; kind: string; agentId?: st
 export interface CredentialRequest { machineId: string; label: string }
 export interface CredentialResponse { credential: string }
 
+// ---- Agent inbox: everything waiting on the owner, across Bots and crews ----
+export type InboxKind = 'approval' | 'question' | 'held' | 'result' | 'file' | 'info'
+/** An inline button on a row. `input` is passed back to the publishing plugin's `inbox.act`. */
+export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; input?: Record<string, string> }
+export interface InboxItem {
+  /** Stable per source thing, e.g. `approval:<approvalId>`, `widget:<entryId>`: publishing it again updates it. */
+  id: string
+  pluginId: string
+  agentId: string
+  crewId?: string
+  kind: InboxKind
+  title: string
+  summary: string
+  createdAt: number
+  /** Still waiting on the owner. Retracted (removed) once it is not. */
+  actionable: boolean
+  /** Deep link to the card in its chat: `chat/<agentId>?entry=<entryId>`. */
+  href: string
+  /** Inline actions that are safe without the full card. Absent: the row opens the card. */
+  actions?: InboxAction[]
+  read: boolean
+  archived: boolean
+}
+export type InboxPublish = Omit<InboxItem, 'read' | 'archived' | 'createdAt'> & { createdAt?: number }
+export interface InboxList { items: InboxItem[]; unread: number }
+
 // ---- SSE channels (1.3) ----
 export interface SseChannelMap {
   entry: Entry
@@ -550,9 +576,10 @@ export interface SseChannelMap {
   routine: Routine
   machine: Machine
   canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
+  inbox: { type: 'upsert'; item: InboxItem } | { type: 'remove'; id: string }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'inbox']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
