@@ -374,7 +374,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rail-tile:hover { background: var(--surface-2); color: var(--text); }
 .rail-tile.active { background: var(--surface-hover); color: var(--text); }
 .rail-tile:focus-visible { outline-offset: 0; border-radius: var(--radius-lg); }
-.rail-mark { color: var(--accent); height: 40px; }
+.rail-mark, .rail-mark.active { color: var(--accent); }
 .rail-add { height: 40px; width: 40px; border: 1px dashed var(--border-strong); color: var(--text-3); opacity: .7; }
 .rail-add:hover { opacity: 1; background: none; border-color: var(--text-3); }
 .rail-unread { position: absolute; left: 3px; top: 50%; width: 6px; height: 6px; margin-top: -3px; }

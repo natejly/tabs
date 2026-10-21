@@ -25,17 +25,20 @@ function Tile({ label, tip = label, active, className = '', onClick, children }:
 
 export function Sidebar() {
   const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, showAvatars, navigate } = useApp()
-  const bots = agents.filter((a) => a.kind === 'bot')
+  const allBots = agents.filter((a) => a.kind === 'bot')
+  // The mark is the default chat: the main Bot, else the first Bot.
+  const home = allBots.find((a) => a.isMain) ?? allBots[0]
+  const bots = allBots.filter((a) => a !== home)
   const rooms = agents.filter((a) => a.kind === 'room')
   const runningTasks = tasks.filter((t) => t.status === 'running').length
   const badge: Partial<Record<View, number>> = { tasks: runningTasks }
 
+  const state = (a: Agent) => `${a.name} · ${a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)}`
   const item = (a: Agent) => {
     const active = view === 'chat' && selectedId === a.id
     const isUnread = unread.has(a.id) && !active
-    const state = a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)
     return (
-      <Tile key={a.id} label={a.name} tip={`${a.name} · ${state}`} active={active} className="rail-bot" onClick={() => select(a.id)}>
+      <Tile key={a.id} label={a.name} tip={state(a)} active={active} className="rail-bot" onClick={() => select(a.id)}>
         {showAvatars ? <Avatar agent={a} size={38} /> : <span className={`dot ${a.status}`} />}
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
       </Tile>
@@ -54,11 +57,16 @@ export function Sidebar() {
   return (
     <nav className="rail" aria-label="Main">
       <div className="rail-drag" />
-      <Tile label="Boathouse" className="rail-mark" onClick={() => navigate('chat')}>
+      <Tile
+        label={home?.name ?? 'Boathouse'} tip={home ? state(home) : 'Boathouse'} className="rail-mark"
+        active={!!home && view === 'chat' && selectedId === home.id} onClick={() => home ? select(home.id) : navigate('chat')}
+      >
         <svg viewBox="0 0 100 100" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
           <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
           <path d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
         </svg>
+        {home && unread.has(home.id) && !(view === 'chat' && selectedId === home.id) && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+        {home?.status === 'waiting' && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
       </Tile>
       <hr className="rail-div" />
       <div className="rail-scroll" onKeyDown={arrows}>
