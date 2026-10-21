@@ -3,6 +3,7 @@ import { Pebble } from './components/Pebble'
 import { useApp } from './context'
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { Icon, type IconName } from './components/icons'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -219,4 +220,39 @@ export function Tip({ label, side = 'bottom', children }: { label: ReactNode; si
       {pos && createPortal(<div className={`tip ${side}`} role="presentation" style={{ left: pos.x, top: pos.y }}>{label}</div>, document.body)}
     </>
   )
+}
+
+export type MenuItem = 'sep' | { label: string; icon?: IconName; keepOpen?: boolean; onSelect(): void }
+
+/** Right-click menu at (x,y): arrows/Enter/Esc, closes on outside click or focus loss. Reusable for any item list. */
+export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose(): void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState({ x, y })
+  useEffect(() => {
+    const r = ref.current!.getBoundingClientRect()
+    setPos({ x: Math.min(x, window.innerWidth - r.width - 8), y: Math.min(y, window.innerHeight - r.height - 8) })
+    ref.current!.querySelector<HTMLElement>('button')?.focus()
+  }, [x, y])
+  useEffect(() => {
+    const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
+    window.addEventListener('mousedown', down)
+    return () => window.removeEventListener('mousedown', down)
+  }, [onClose])
+  const key = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') { e.preventDefault(); return onClose() }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const b = [...ref.current!.querySelectorAll<HTMLElement>('button')]
+    const i = b.indexOf(document.activeElement as HTMLElement)
+    b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length]?.focus()
+  }
+  return createPortal(
+    <div ref={ref} className="ctx-menu" role="menu" style={{ left: pos.x, top: pos.y }} onKeyDown={key}
+      onBlur={(e) => { if (!ref.current?.contains(e.relatedTarget as Node)) onClose() }} onContextMenu={(e) => e.preventDefault()}>
+      {items.map((it, i) => it === 'sep' ? <div key={i} className="ctx-sep" role="separator" /> : (
+        <button key={it.label} role="menuitem" className="ctx-item" onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
+          {it.icon && <Icon name={it.icon} size={16} />}{it.label}
+        </button>
+      ))}
+    </div>, document.body)
 }

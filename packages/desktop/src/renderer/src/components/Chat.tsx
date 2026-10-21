@@ -20,7 +20,7 @@ import { SidePanel } from './SidePanel'
 const PAGE = 100
 
 export function Chat() {
-  const { selected: agent, setEditor, halted, panels, panelDispatch } = useApp()
+  const { selected: agent, halted, panels, panelDispatch } = useApp()
   const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -49,6 +49,15 @@ export function Chat() {
     api.transcript(agentId, seq, 1).then((r) => setHasPrev(r.entries.length > 0)).catch(() => {})
   }, [agentId])
 
+  // ⌘I / Ctrl+I toggles the details pane.
+  useEffect(() => {
+    const mac = /Mac/.test(navigator.platform)
+    const onKey = (e: KeyboardEvent) => {
+      if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { e.preventDefault(); setPaneOpen((v) => !v) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const [confirming, setConfirming] = useState(false)
   useEffect(() => { if (!confirming) return; const t = setTimeout(() => setConfirming(false), 4000); return () => clearTimeout(t) }, [confirming])
   useEffect(() => setConfirming(false), [agentId])
@@ -154,25 +163,7 @@ export function Chat() {
             <span className="status"><span className={`dot ${agent.status}`} aria-hidden="true" /> {agentStatusLabel(agent.status)}</span>
           </div>
           <span className="spacer" />
-          {confirming ? (
-            <span className="new-chat-confirm" role="group" aria-label="Confirm new chat">
-              Start new chat?
-              <button className="btn sm primary" autoFocus onClick={startFresh}>Confirm</button>
-              <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
-            </span>
-          ) : (
-            <Tip label={`Start a fresh conversation. ${agent.name} keeps its memory and files. (⌘N)`}>
-              <button className="btn ghost" onClick={() => (hasMessages ? setConfirming(true) : startFresh())}>
-                <Icon name="newchat" /> New chat
-              </button>
-            </Tip>
-          )}
-          <Tip label={`Edit ${agent.name}`}>
-            <button className="btn ghost icon" aria-label={`Edit ${agent.name}`} onClick={() => setEditor({ mode: agent.kind, agent })}>
-              <Icon name="edit" />
-            </button>
-          </Tip>
-          <Tip label={paneOpen ? 'Hide details' : 'Show details'}>
+          <Tip label={`${paneOpen ? 'Hide' : 'Show'} details (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}I)`}>
             <button className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide details' : 'Show details'}
               aria-pressed={paneOpen} onClick={() => setPaneOpen((v) => !v)}>
               <Icon name="panel" />
@@ -196,6 +187,13 @@ export function Chat() {
           </div>
         </div>
 
+        {confirming && (
+          <div className="new-chat-confirm" role="group" aria-label="Confirm new chat">
+            Start new chat?
+            <button className="btn sm primary" autoFocus onClick={startFresh}>Confirm</button>
+            <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
+          </div>
+        )}
         <Composer agentId={agentId} ctxTick={ctxTick} agentName={agent.name} busy={busy} halted={halted}
           onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
           onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />

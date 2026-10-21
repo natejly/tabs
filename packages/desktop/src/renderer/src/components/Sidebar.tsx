@@ -2,7 +2,9 @@ import type { Agent } from '@grokbot/protocol'
 import type { ReactNode } from 'react'
 import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
-import { Avatar, Tip } from '../ui'
+import { useState } from 'react'
+import { api } from '../api'
+import { Avatar, ContextMenu, Tip } from '../ui'
 import { Icon, type IconName } from './icons'
 
 const NAV: { view: View; label: string; icon: IconName }[] = [
@@ -11,12 +13,12 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
 ]
 
 /** Icon tile with a shared tooltip. */
-function Tile({ label, tip = label, active, className = '', onClick, children }: {
-  label: string; tip?: string; active?: boolean; className?: string; onClick(): void; children: ReactNode
+function Tile({ label, tip = label, active, className = '', onClick, onContextMenu, children }: {
+  label: string; tip?: string; active?: boolean; className?: string; onClick(): void; onContextMenu?(e: React.MouseEvent): void; children: ReactNode
 }) {
   return (
     <Tip label={tip} side="right">
-      <button className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined} onClick={onClick}>
+      <button className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined} onClick={onClick} onContextMenu={onContextMenu}>
         {children}
       </button>
     </Tip>
@@ -25,6 +27,8 @@ function Tile({ label, tip = label, active, className = '', onClick, children }:
 
 export function Sidebar() {
   const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, showAvatars, navigate } = useApp()
+  const [menu, setMenu] = useState<{ agent: Agent; x: number; y: number; confirm: boolean } | null>(null)
+  const ctx = (a?: Agent) => a ? (e: React.MouseEvent) => { e.preventDefault(); setMenu({ agent: a, x: e.clientX, y: e.clientY, confirm: false }) } : undefined
   const allBots = agents.filter((a) => a.kind === 'bot')
   // The mark is the default chat: the main Bot, else the first Bot.
   const home = allBots.find((a) => a.isMain) ?? allBots[0]
@@ -38,7 +42,7 @@ export function Sidebar() {
     const active = view === 'chat' && selectedId === a.id
     const isUnread = unread.has(a.id) && !active
     return (
-      <Tile key={a.id} label={a.name} tip={state(a)} active={active} className="rail-bot" onClick={() => select(a.id)}>
+      <Tile key={a.id} label={a.name} tip={state(a)} active={active} className="rail-bot" onClick={() => select(a.id)} onContextMenu={ctx(a)}>
         {showAvatars ? <Avatar agent={a} size={38} /> : <span className={`dot ${a.status}`} />}
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
       </Tile>
@@ -59,7 +63,7 @@ export function Sidebar() {
       <div className="rail-drag" />
       <Tile
         label={home?.name ?? 'Boathouse'} tip={home ? state(home) : 'Boathouse'} className="rail-mark"
-        active={!!home && view === 'chat' && selectedId === home.id} onClick={() => home ? select(home.id) : navigate('chat')}
+        active={!!home && view === 'chat' && selectedId === home.id} onClick={() => home ? select(home.id) : navigate('chat')} onContextMenu={ctx(home)}
       >
         <svg viewBox="0 0 100 100" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
           <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
@@ -88,6 +92,15 @@ export function Sidebar() {
           )
         })}
       </div>
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
+          menu.confirm
+            ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(menu.agent.id).catch(() => {}) } }
+            : { label: 'New chat', icon: 'newchat', keepOpen: true, onSelect: () => setMenu({ ...menu, confirm: true }) },
+          { label: `Edit ${menu.agent.name}`, icon: 'edit', onSelect: () => setEditor({ mode: menu.agent.kind, agent: menu.agent }) },
+          { label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(menu.agent.id) } },
+        ]} />
+      )}
     </nav>
   )
 }
