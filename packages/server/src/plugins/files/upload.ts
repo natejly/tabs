@@ -10,7 +10,8 @@ import { HttpError } from '../../util.js'
 import { addAttachment, attachments, prepare, serial, sweep } from './attach.js'
 import { createFile, fileMeta, files, uploadFile } from './tools.js'
 
-const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message) } }
+/** `prepare` already stored the blob; when the row is then refused (file cap, image attachment) the blob must not linger. */
+const guard = <T>(ctx: Ctx, fn: () => T): T => { try { return fn() } catch (e) { sweep(ctx); throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message) } }
 const limit = bodyLimit({ maxSize: MAX_REQUEST_BYTES, onError: (c) => c.json({ error: 'Upload is too large; max 40 MB' }, 413) })
 
 /** Uploads, the blob route, grids and the composer's attachments. Mounted by the files plugin. */
@@ -36,7 +37,7 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   app.use('/api/attachments', limit)
   app.post('/api/files/upload', async (c) => {
     const { agentId, name, bytes } = await form(c)
-    return c.json(fileMeta(await serial(async () => { const p = await prepare(ctx, agentId, name, bytes); return guard(() => uploadFile(ctx, agentId, p)) })))
+    return c.json(fileMeta(await serial(async () => { const p = await prepare(ctx, agentId, name, bytes); return guard(ctx, () => uploadFile(ctx, agentId, p)) })))
   })
   app.get('/api/files/:id/blob', (c) => {
     const f = file(c.req.param('id'))
@@ -51,7 +52,7 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
 
   app.post('/api/attachments', async (c) => {
     const { agentId, name, bytes } = await form(c)
-    return c.json(await serial(async () => addAttachment(ctx, agentId, await prepare(ctx, agentId, name, bytes))))
+    return c.json(await serial(async () => { const p = await prepare(ctx, agentId, name, bytes); return guard(ctx, () => addAttachment(ctx, agentId, p)) }))
   })
   app.get('/api/attachments/:id', (c) => c.json(att(c.req.param('id'))))
   app.delete('/api/attachments/:id', (c) => {
@@ -76,7 +77,7 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const a = att(c.req.param('id'))
     const d = byExt(a.name)
     if (!d) throw new HttpError(400, 'Unsupported file type')
-    return c.json(fileMeta(guard(() =>
+    return c.json(fileMeta(guard(ctx, () =>
       a.blobId ? uploadFile(ctx, a.agentId, { name: a.name, d, size: a.size, blobId: a.blobId, text: a.text, pages: a.pages, sheets: a.sheets })
       : createFile(ctx, a.agentId, a.name, a.text, 'owner'))))
   })

@@ -21,7 +21,7 @@ test('checkUpload: type, size, count, total, with the server messages', () => {
   assert.deepEqual(checkUpload(f('a.pdf', 32 * MB), { count: 0, total: 0 }), { ok: true, kind: 'pdf' })
   assert.deepEqual(checkUpload(f('a.pdf', 32 * MB + 1), { count: 0, total: 0 }), { ok: false, error: 'PDF is too large; max 32 MB' })
   assert.deepEqual(checkUpload(f('a.docx', 10 * MB + 1), { count: 0, total: 0 }), { ok: false, error: 'DOCX is too large; max 10 MB' })
-  assert.deepEqual(checkUpload(f('a.csv', 5 * MB + 1), { count: 0, total: 0 }), { ok: false, error: 'CSV is too large; max 5 MB' })
+  assert.deepEqual(checkUpload(f('a.csv', MB + 1), { count: 0, total: 0 }), { ok: false, error: 'CSV is too large; max 1 MB' })
   assert.deepEqual(checkUpload(f('a.md', MB + 1), { count: 0, total: 0 }), { ok: false, error: 'Text file is too large; max 1 MB' })
   const bad = checkUpload(f('a.exe'), { count: 0, total: 0 })
   assert.equal(bad.ok, false)

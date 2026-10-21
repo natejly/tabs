@@ -2,7 +2,7 @@ import type { UploadKind } from '@grokbot/protocol'
 
 export const MB = 1_048_576
 /** Max original bytes per kind. */
-export const LIMITS: Record<UploadKind, number> = { pdf: 32 * MB, docx: 10 * MB, xlsx: 10 * MB, csv: 5 * MB, image: 5 * MB, text: MB }
+export const LIMITS: Record<UploadKind, number> = { pdf: 32 * MB, docx: 10 * MB, xlsx: 10 * MB, csv: MB, image: 5 * MB, text: MB }
 export const MAX_ATTACHMENTS = 10, MAX_REQUEST_BYTES = 40 * MB, BOT_BLOB_BUDGET = 200 * MB
 export const NATIVE_PDF_PAGES = 100, MAX_EXTRACT_CHARS = MB, NATIVE_TEXT_CHARS = 60_000
 export const ZIP_MAX_BYTES = 100 * MB, ZIP_MAX_ENTRIES = 2000
