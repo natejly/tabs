@@ -645,6 +645,7 @@ export interface DesktopApi {
     /** Prompt, then return the value (show it for 10 s at most). */
     reveal(secretId: string, reason: string): Promise<string>
   }
+  meetings?: MeetingsDesktopApi
 }
 
 
@@ -818,4 +819,51 @@ export function isWidgetUrl(raw: unknown): raw is string {
     const u = new URL(raw)
     return u.protocol === 'https:' && WIDGET_HOSTS.has(u.hostname) && !u.username && !u.password
   } catch { return false }
+}
+
+// ---- meetings (plugins/meetings) ----
+export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'
+/** `audio-capture` slot provider ids (capability-slots spec). `none` = mic only. */
+export type CaptureProviderId = 'sck' | 'loopback' | 'pipewire' | 'device' | 'mic'
+export type ThemTrack = Exclude<CaptureProviderId, 'mic'> | 'none'
+export interface Meeting {
+  id: string
+  agentId: string
+  title: string
+  calendarEventId?: string
+  attendees?: string[]
+  state: MeetingState
+  startedAt: number
+  endedAt?: number
+  notes: string
+  tracks: { me: true; them: ThemTrack }
+  fileId?: string
+  error?: string
+}
+export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string }
+/** `data` of the `meetings.card` widget. */
+export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
+export interface UpcomingMeeting { id: string; title: string; startsAt: number; attendees: string[]; link?: string }
+/** One `audio-capture` provider as the server declares it (platforms absent = any client). */
+export interface CaptureProviderInfo { id: CaptureProviderId; label: string; platforms?: string[]; available: boolean; reason?: string }
+/** `GET /api/meetings/setup?client=<platform>`: what the Start dialog needs. `resolved` is what `auto` picks for that client. */
+export interface MeetingSetup {
+  transcriber: { ready: boolean; hint?: string }
+  providers: CaptureProviderInfo[]
+  resolved: CaptureProviderId
+}
+/** One PCM frame from the macOS ScreenCaptureKit helper: signed 16-bit little-endian, mono. */
+export interface SckFrame { sampleRate: number; pcm: ArrayBuffer }
+export interface MeetingsDesktopApi {
+  /** macOS system-audio helper (provider `sck`). `available` is false off macOS or when it cannot be built. */
+  sck: {
+    available(): Promise<boolean>
+    /** Spawns the helper; rejects with a plain sentence if permission is missing or the build failed. */
+    start(): Promise<void>
+    stop(): Promise<void>
+    onFrame(cb: (f: SckFrame) => void): () => void
+    onError(cb: (message: string) => void): () => void
+  }
+  /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. */
+  setRecording(on: boolean): Promise<void>
 }
