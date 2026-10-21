@@ -667,7 +667,7 @@ export type EntryBody =
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
-  | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
+  | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file' | 'ui'; id: string; title: string; version?: number }
   | {
       kind: 'outbox'
       id: string
