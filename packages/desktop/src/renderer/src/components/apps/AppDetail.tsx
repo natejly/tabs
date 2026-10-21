@@ -63,8 +63,8 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
         <div className="page-actions">
           {row.kind === 'account' && !connected && (row.hint
             ? <span className="hint">{row.hint}</span>
-            : <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => act(() => signIn(row.id))}>{row.state === 'needs_connection' ? 'Connect' : 'Sign in again'}</button>)}
-          {row.kind === 'account' && connected && (confirming
+            : <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => act(() => signIn(row.id))}>{row.account ? 'Sign in again' : 'Connect'}</button>)}
+          {row.kind === 'account' && (connected || !!row.account) && (confirming
             ? <><button className="btn danger primary" disabled={busy} onClick={disconnect}>Confirm disconnect</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
             : <button className="btn danger" disabled={busy} onClick={disconnect}>Disconnect</button>)}
           {row.kind === 'mcp' && (confirming
@@ -73,7 +73,7 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
         </div>
       </div>
       {confirming && <p className="hint" role="status">{what}</p>}
-      {row.state === 'needs_connection' && row.kind === 'account' && !row.hint && <p className="hint">Sign in again to keep using it.</p>}
+      {row.state === 'needs_connection' && row.account && <p className="hint">Google sign-in expired. Sign in again to keep using it.</p>}
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />
 
       {row.kind === 'mcp' && mcp && (

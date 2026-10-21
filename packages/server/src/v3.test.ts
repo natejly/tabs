@@ -82,7 +82,8 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     await run(ctx, main.id, 'm1', 'hello')
     const persona = (claude.calls[0].system[1] as { text: string }).text
     assert.match(persona, /Not connected: .*Web.*Routines.*Subagents.*Docs/)
-    assert.doesNotMatch(persona, /Google Workspace|Voice|Code mode/) // nothing to suggest yet (no tools)
+    assert.match(persona, /Google Workspace \(google\)/) // has tools now, so the Bot may suggest it
+    assert.doesNotMatch(persona, /Voice|Code mode/) // nothing to suggest yet (no tools)
   })
 })
 
