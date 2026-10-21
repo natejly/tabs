@@ -55,7 +55,6 @@ async function invite(ctx: Ctx, host: Agent, guest: Agent, by: string, sources: 
     ].join('\n\n')
     const parts: string[] = []
     const t = { agent: guest, tAgentId: host.id, tSessionId: host.currentSessionId, mSessionId: `${host.currentSessionId}:${guest.id}`, author: guest.id }
-    if (ctx.loop.providerSwitched(guest, t.mSessionId)) ctx.msgs.clear(t.mSessionId)
     // The owner's own tag is the owner's call; a Bot's tag is a colleague's request. Either way the guest reads the chat, so it starts tainted if the host's turn was.
     await ctx.loop.runTurn(t, { text, ...(sources.length ? { inheritSources: sources } : {}) }, aux.signal, by === 'the owner' ? 'user' : 'agent', { hold: (x) => parts.push(x) })
     const reply = parts.join('\n\n').trim()
