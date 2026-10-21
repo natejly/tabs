@@ -75,6 +75,18 @@ export interface ToolDef {
   inputSchema?: Record<string, unknown>
   /** Opt in to `{{vault:name}}` substitution in this tool's input. `site` returns the host the call talks to (omit when it has none). */
   vault?: { site?(input: Record<string, unknown>): string }
+  /**
+   * Runs before the approval gate. Returns the resolved input (what the approval card, audit and `run` see), or throws a tool error to refuse.
+   * Generic seam: a plugin resolves names to ids here so the owner approves what will really happen.
+   */
+  prepare?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; signal: AbortSignal }): Promise<Record<string, unknown>>
+  /**
+   * Consulted where the loop decides whether to ask. True skips the gate (authorizedBy stays 'standing'), but only when the owner's
+   * policy is not Ask, the surface is not blocked and the turn is not tainted: the loop enforces those, the hook cannot override them.
+   */
+  skipApproval?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; tainted: boolean; turn: TurnState }): boolean
+  /** What the audit log records for this call (tool_call and approval_requested) instead of the raw input, e.g. sizes instead of message bodies. */
+  auditInput?(input: Record<string, unknown>): Record<string, unknown>
   /** One line for the approval card. */
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */

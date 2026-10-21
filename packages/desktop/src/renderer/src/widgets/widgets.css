@@ -34,3 +34,22 @@
 /* Adjacent cards from one tool call stack with 4px gaps. The transcript column has a --s-4 gap. */
 .entry-widget + .entry-widget { margin-top: calc(var(--s-1) - var(--s-4)); }
 @media (max-width: 480px) { .wg { max-width: 100%; } }
+/* iMessage widgets */
+.wg-stack { display: flex; flex-direction: column; min-width: 0; }
+.wg-bubbles { display: flex; flex-direction: column; gap: 2px; }
+.wg-day { text-align: center; color: var(--text-3); font-size: var(--fs-1); padding: var(--s-1) 0; }
+.wg-bubble-row { display: flex; flex-direction: column; min-width: 0; }
+.wg-bubble-row.me { align-items: flex-end; }
+.wg-bubble-row.them { align-items: flex-start; }
+.wg-sender { color: var(--text-3); font-size: var(--fs-1); padding: 0 var(--s-2); max-width: 80%; }
+.wg-bubble { display: flex; flex-direction: column; gap: var(--s-1); max-width: 80%; padding: var(--s-1) var(--s-3); border-radius: var(--radius-lg); overflow-wrap: anywhere; white-space: pre-wrap; }
+.wg-bubble.me { background: var(--accent); color: var(--accent-fg); }
+.wg-bubble.them { background: var(--surface-hover); color: var(--text); }
+.wg-attach { font-size: var(--fs-1); opacity: 0.8; }
+.wg-link-btn { align-self: flex-start; background: none; border: 0; padding: 0; color: inherit; font: inherit; font-size: var(--fs-1); text-decoration: underline; cursor: pointer; }
+.wg-link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Apps > Messages */
+.imsg-perm { flex-direction: column; align-items: stretch; }
+.imsg-fix { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
+.imsg-greyed { opacity: 0.55; }
+.imsg-free { align-items: flex-end; }

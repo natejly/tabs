@@ -18,9 +18,9 @@ export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | '
   ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: call.input, status: 'running', startedAt: Date.now() }, t.author).entryId
 
 /** Close the card and write the audit row (the one place both the model loop and widget clicks finish a tool call). */
-export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string }): void {
+export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; auditInput?: ToolDef['auditInput']; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string }): void {
   ctx.tx.update(entryId, { status: a.status, output: cap(a.output, ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now() })
-  ctx.audit.log('tool_call', agentId, { tool: a.tool, input: a.input, surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
+  ctx.audit.log('tool_call', agentId, { tool: a.tool, input: a.auditInput && a.input && typeof a.input === 'object' ? a.auditInput(a.input as Record<string, unknown>) : a.input, surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
 }
 
 /** `ToolCtx.widget` for one tool call: declared type, parsed data, 16 KB, 5 per call, nothing on quiet turns. */
@@ -63,7 +63,7 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   const surface = surfaceOf(def, m.outbound.includes(o.tool), policy)
   const entryId = openCall(ctx, t, { toolUseId, name: o.tool, surface, input: o.input })
   const authorizedBy: AuthorizedBy = 'owner'
-  const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, surface, authorizedBy, source, status, output })
+  const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, auditInput: def.auditInput, surface, authorizedBy, source, status, output })
   try {
     const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source }
     const out = await def.run(o.input, {

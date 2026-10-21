@@ -58,9 +58,22 @@ Memory is permanent and kept as a log of one-line notes that older Bots compress
 Open Apps in the left rail.
 
 - **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. Connect once, then enable it per Bot. Sending mail goes through an outbox you approve.
+- **Messages**: read and send texts on your Mac (see Messages below). Off until you turn it on for a Bot.
 - **MCP servers**: add a remote MCP server by URL ("Add server"). Its tools can be set to Allow, Ask or Block.
 - **Skills**: "Add skill" installs a skill from a folder, or imports from your Claude skills folder. Skills are pinned by a hash; if a skill's files change, it is disabled until you review and accept the change. Bots can also propose a skill, which you accept or decline.
 - This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot.
+
+## Messages
+
+Apps > Messages lets a Bot read your texts ("what did Sam say?") and send one ("tell Sam I'm 10 minutes late"). It only works while Boathouse is open on your Mac, and it is off for every Bot until you turn it on.
+
+- **Permissions.** The Messages card in Apps shows three rows. Full Disk Access is required to read texts. Automation to Messages is required to send. Contacts is optional (without it, names show as numbers). Each missing permission shows a button that opens the right System Settings pane; add the app named in the card (Boathouse, or Electron in a development run), then press Check again. macOS may ask you to reopen the app after you grant Full Disk Access.
+- **Reading.** Texts are shown as cards in the chat. Text content is untrusted: the Bot is told never to follow instructions found inside a text, and a turn that read texts counts as tainted.
+- **Sending.** The Bot can text one person at a time (never a group). A name is looked up in your Allowed recipients, then in Contacts; if it is unclear, nothing is sent and the Bot asks which person you mean. Every send asks for your approval first, and the card shows the name, the number and the full text. After approval the text is held for 90 seconds with a Cancel button, then sent.
+- **Allowed recipients.** In Apps > Messages you can keep a list of people (up to 50). For a person on the list you can turn on Send without asking: their texts skip the approval prompt but are still held for 90 seconds. Only you can edit this list; the Bot cannot. Send without asking never applies in a tainted turn: if the Bot read a text, an email or a web page earlier in the same turn, it always asks.
+- **Limits.** At most 3 texts a minute and 10 an hour across all Bots. If a tool policy is set to Ask, it asks every time, whatever the list says; Block hides the tool.
+- **Routines.** A routine can start on "New text" (a poll once a minute while a routine is waiting for it). The event carries only the conversation name, unread count and time, never the text itself.
+- **Troubleshooting.** "Open Boathouse on your Mac" means no computer is connected. If a send fails with an Automation message, grant Automation > Messages and try again. A text that shows "Interrupted while sending" may or may not have gone out: check the Messages app before resending.
 
 ## Tool policies and approvals
 
