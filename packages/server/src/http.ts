@@ -17,7 +17,7 @@ import { hookRoutes } from './hooks.js'
 import { pub } from './plugins/routines/triggers.js'
 import { errMsg, HttpError } from './util.js'
 
-const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
+export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
 const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
 const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
 

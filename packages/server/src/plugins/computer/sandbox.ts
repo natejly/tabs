@@ -25,8 +25,8 @@ export interface SandboxDisplay {
   size: { width: number; height: number }
   /** `unavailable` when this sandbox has no display image. Starts the box and the screen on first use. */
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
-  /** Is the screen up right now? Never starts anything. */
-  isUp(agentId: string): Promise<boolean>
+  /** `ready`: the screen is up. `asleep`: it would start on `ensure`. `unavailable`: no display image (or no Docker). Never starts anything. */
+  status(agentId: string): Promise<'ready' | 'asleep' | 'unavailable'>
   screenshot(agentId: string, o?: { maxWidth?: number }): Promise<{ jpegBase64: string; width: number; height: number }>
   input(agentId: string, a: DisplayAction): Promise<void>
   view(agentId: string): Promise<DisplayView>
@@ -59,7 +59,7 @@ export function sandboxFor(ctx: Ctx, _agent?: Agent | string): Sandbox {
   let s = cache.get(ctx.box)
   if (!s) {
     const box = ctx.box
-    const display = createDockerDisplay({ box, run: dockerCli, name: boxName })
+    const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: ctx.cfg.boxImage })
     s = {
       state: (a) => box.state(a), exec: (a, c, o) => box.exec(a, c, o), readFile: (a, p) => box.readFile(a, p), writeFile: (a, p, c) => box.writeFile(a, p, c),
       list: (a, p) => box.list(a, p), reset: (a) => box.reset(a), label: boxName,

@@ -1,0 +1,179 @@
+import type { IncomingMessage } from 'node:http'
+import type { Duplex } from 'node:stream'
+import type { Hono } from 'hono'
+import { WebSocketServer, type WebSocket } from 'ws'
+import { z } from 'zod'
+import type { DisplayResponse } from '@grokbot/protocol'
+import { ensureToken } from '../../config.js'
+import type { Ctx } from '../../ctx.js'
+import { ALLOWED_ORIGINS, makeAuthed } from '../../http.js'
+import { errMsg, HttpError } from '../../util.js'
+import { controlFor } from './control.js'
+import { SCREEN } from './docker-display.js'
+import { RfbClientFilter } from './rfb-filter.js'
+import { sandboxFor, type DisplayStream } from './sandbox.js'
+
+export const MAX_VIEWERS = 2
+export const WS_IDLE_MS = 10 * 60_000
+export const WS_MAX_BYTES = 8 * 1024 * 1024
+export const WAKE_GAP_MS = 5_000
+export const SHOT_GAP_MS = 1_000
+export const BUILD_HINT = 'pnpm box:build'
+const WS_PATH = /^\/api\/agents\/([^/]+)\/display\/ws$/
+const SERVER_HELLO = 'RFB 003.008\n'
+
+/** Timing seam for tests. */
+export const limits = { idleMs: WS_IDLE_MS, touchGapMs: 30_000 }
+
+const viewers = new Map<string, Set<WebSocket>>()
+const lastWake = new Map<string, number>()
+const lastShot = new Map<string, number>()
+
+export const closeViewers = (agentId: string, why = 'closed'): void => {
+  for (const w of [...(viewers.get(agentId) ?? [])]) w.close(1001, why)
+}
+
+const botOr404 = (ctx: Ctx, id: string) => {
+  const a = ctx.agents.get(id)
+  if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+  return a
+}
+
+async function describe(ctx: Ctx, id: string): Promise<DisplayResponse> {
+  const sb = sandboxFor(ctx, id)
+  const [state, display] = await Promise.all([sb.state(id), sb.display ? sb.display.status(id) : Promise.resolve('unavailable' as const)])
+  return {
+    state, display, width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id),
+    ...(display === 'unavailable' ? { imageHint: state === 'unavailable' ? 'Docker is not available. Start Docker and refresh.' : `Build the display image: ${BUILD_HINT}, then reset this Bot's computer.` } : {}),
+  }
+}
+
+export function displayRoutes(app: Hono, ctx: Ctx): void {
+  app.get('/api/agents/:id/display', async (c) => {
+    const id = botOr404(ctx, c.req.param('id')).id
+    return c.json(await describe(ctx, id))
+  })
+  app.post('/api/agents/:id/display/wake', async (c) => {
+    const id = botOr404(ctx, c.req.param('id')).id
+    const now = Date.now()
+    if (now - (lastWake.get(id) ?? 0) < WAKE_GAP_MS) throw new HttpError(429, 'Wait a few seconds before waking it again')
+    lastWake.set(id, now)
+    const d = sandboxFor(ctx, id).display
+    if (!d) throw new HttpError(409, 'This computer has no screen')
+    await d.ensure(id)
+    return c.json(await describe(ctx, id))
+  })
+  const body = z.object({ on: z.boolean() })
+  app.post('/api/agents/:id/display/control', async (c) => {
+    const id = botOr404(ctx, c.req.param('id')).id
+    const { on } = body.parse(await c.req.json())
+    const ctl = controlFor(ctx)
+    if (on) {
+      if ((await describe(ctx, id)).display !== 'ready') throw new HttpError(409, 'The screen is not on')
+      ctl.start(id)
+    } else ctl.stop(id)
+    ctx.audit.log('display_control', id, { agentId: id, on })
+    return c.json({ control: ctl.active(id) })
+  })
+  app.get('/api/agents/:id/display/screenshot', async (c) => {
+    const id = botOr404(ctx, c.req.param('id')).id
+    const now = Date.now()
+    if (now - (lastShot.get(id) ?? 0) < SHOT_GAP_MS) throw new HttpError(429, 'One screenshot per second')
+    lastShot.set(id, now)
+    const d = sandboxFor(ctx, id).display
+    if (!d || (await d.status(id)) !== 'ready') throw new HttpError(409, 'The screen is not on')
+    const s = await d.screenshot(id, { maxWidth: 640 })
+    return new Response(Buffer.from(s.jpegBase64, 'base64'), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } })
+  })
+}
+
+/** `GET /api/agents/:id/display/ws`: the owner's window onto the screen. The only way to the box's VNC port. */
+export function displayUpgrades(ctx: Ctx) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_BYTES, perMessageDeflate: false, handleProtocols: (p) => [...p].find((x) => x.startsWith('bearer.')) ?? false })
+  return [{
+    pattern: WS_PATH,
+    handle(req: IncomingMessage, socket: Duplex, head: Buffer, m: RegExpMatchArray) {
+      const refuse = (code: number, text: string) => (socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`), socket.destroy())
+      const path = (req.url ?? '').split('?')[0]
+      // Tokens in a URL land in logs: refuse them on this path outright, even next to a valid header.
+      if ((req.url ?? '').includes('?') && new URL(req.url!, 'http://x').searchParams.has('token')) return refuse(400, 'Bad Request')
+      const given = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((s) => s.trim()).find((s) => s.startsWith('bearer.'))?.slice(7)
+      if (!makeAuthed(ensureToken(ctx.cfg.dataRoot))(given)) {
+        ctx.audit.log('auth_failure', undefined, { scope: 'owner', path })
+        return refuse(401, 'Unauthorized')
+      }
+      const origin = req.headers.origin
+      if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
+      let id: string
+      try { id = botOr404(ctx, decodeURIComponent(m[1]!)).id } catch { return refuse(404, 'Not Found') }
+      if (ctx.settings.get().halted) return refuse(403, 'Forbidden')
+      const set = viewers.get(id) ?? viewers.set(id, new Set()).get(id)!
+      if (set.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
+      wss.handleUpgrade(req, socket, head, (ws) => void proxy(ctx, id, ws))
+    },
+  }]
+}
+
+async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
+  const set = viewers.get(id) ?? viewers.set(id, new Set()).get(id)!
+  set.add(ws)
+  ctx.audit.log('display_view', id, { agentId: id, open: true })
+  const control = controlFor(ctx)
+  const filter = new RfbClientFilter(() => control.active(id))
+  const sb = sandboxFor(ctx, id)
+  let stream: DisplayStream | undefined
+  let idle: NodeJS.Timeout
+  let lastTouch = 0
+  const queue: Buffer[] = []
+  const bump = () => { clearTimeout(idle); idle = setTimeout(() => ws.close(1000, 'idle'), limits.idleMs); idle.unref() }
+  bump()
+  ws.once('close', () => {
+    clearTimeout(idle)
+    stream?.close()
+    set.delete(ws)
+    ctx.audit.log('display_view', id, { agentId: id, open: false })
+    // The last window going away hands the screen back.
+    if (!set.size && control.stop(id)) ctx.audit.log('display_control', id, { agentId: id, on: false, reason: 'viewer closed' })
+  })
+  ws.on('error', () => {})
+  const fromClient = (data: Buffer) => {
+    bump()
+    const r = filter.push(data)
+    if (r.close) return ws.close(1008, 'protocol')
+    for (const b of r.forward) stream!.send(b)
+    // Only the owner's input in control mode counts as activity for the box's idle stop; a viewer left open must not keep it awake.
+    if (control.active(id) && Date.now() - lastTouch > limits.touchGapMs) { lastTouch = Date.now(); void sb.exec(id, ':').catch(() => {}) }
+  }
+  ws.on('message', (data, isBinary) => {
+    if (!isBinary) return ws.close(1003, 'binary only')
+    const b = Buffer.isBuffer(data) ? data : Buffer.concat(data as Buffer[])
+    stream ? fromClient(b) : queue.push(b)
+  })
+  try {
+    if (!sb.display) throw new Error('This computer has no screen')
+    if ((await sb.display.ensure(id)) === 'unavailable') return void ws.close(1011, 'no display image')
+    if (ws.readyState !== ws.OPEN) return
+    const view = await sb.display.view(id)
+    if (view.kind !== 'rfb') return void ws.close(1011, 'unsupported view')
+    stream = await view.open()
+    if (ws.readyState !== ws.OPEN) return void stream.close()
+    let hello = Buffer.alloc(0)
+    let greeted = false
+    stream.onData((b) => {
+      bump()
+      if (!greeted) {
+        hello = Buffer.concat([hello, b])
+        if (hello.length < 12) return
+        if (hello.subarray(0, 12).toString('latin1') !== SERVER_HELLO) return ws.close(1011, 'unexpected server')
+        greeted = true
+        b = hello
+      }
+      ws.send(b, { binary: true })
+    })
+    stream.onClose(() => ws.close(1001, 'screen closed'))
+    for (const b of queue.splice(0)) fromClient(b)
+  } catch (e) {
+    console.error(`[display] ${id}: ${errMsg(e)}`)
+    ws.close(1011, 'screen error')
+  }
+}

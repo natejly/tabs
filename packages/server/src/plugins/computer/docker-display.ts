@@ -1,6 +1,6 @@
 /** The screen of a Docker box: the commands baked into the display image (`box-display`, `scrot`, `xdotool`, `socat`). The Docker half of the sandbox adapter. */
 import { spawn as nodeSpawn } from 'node:child_process'
-import type { Box, DockerFn } from '../../box.js'
+import { DEFAULT_BOX_IMAGE, resolveImage, type Box, type DockerFn } from '../../box.js'
 import type { DisplayAction, DisplayStream, SandboxDisplay } from './sandbox.js'
 
 export const SCREEN = { width: 1280, height: 800 }
@@ -42,19 +42,20 @@ export function xdotoolArgs(a: DisplayAction): string[] {
   }
 }
 
-export function createDockerDisplay(o: { box: Box; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, port: number): Promise<DisplayStream> } {
+export function createDockerDisplay(o: { box: Box; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, port: number): Promise<DisplayStream> } {
   const { box, run, name } = o
   const spawn: Spawn = o.spawn ?? ((c, a) => nodeSpawn(c, a, { stdio: ['pipe', 'pipe', 'ignore'] }))
   const ensuring = new Map<string, Promise<'ready' | 'unavailable'>>()
   const streams = new Map<string, Set<DisplayStream>>()
+  const noDisplay = new Set<string>()
   /** Starts the box if needed and re-arms its idle stop (the box's own exec counts as activity). */
   const awake = (id: string) => box.exec(id, ':')
 
   async function start(id: string): Promise<'ready' | 'unavailable'> {
     await awake(id)
     const r = await run(['exec', name(id), 'box-display'])
-    if (r.code === 0) return 'ready'
-    if (r.code === 127 || /not found|executable file/i.test(r.stderr)) return 'unavailable'
+    if (r.code === 0) return (noDisplay.delete(id), 'ready')
+    if (r.code === 127 || /not found|executable file/i.test(r.stderr)) return (noDisplay.add(id), 'unavailable')
     throw new Error(`The screen did not start: ${r.stderr.trim() || `exit code ${r.code}`}`)
   }
 
@@ -85,10 +86,19 @@ export function createDockerDisplay(o: { box: Box; run: DockerFn; name: (agentId
       if (!p) ensuring.set(id, (p = start(id).finally(() => ensuring.delete(id))))
       return p
     },
-    async isUp(id) {
-      if ((await box.state(id)) !== 'running') return false
-      const r = await run(['exec', name(id), ...ENV, 'xdotool', 'getdisplaygeometry']).catch(() => undefined)
-      return r?.code === 0
+    async status(id) {
+      const s = await box.state(id)
+      if (s === 'unavailable') return 'unavailable'
+      if (s === 'absent') {
+        noDisplay.delete(id)
+        // A new box would start from the resolved image: the plain node image has no screen.
+        return (await resolveImage(o.image ?? DEFAULT_BOX_IMAGE, run)) === DEFAULT_BOX_IMAGE ? 'unavailable' : 'asleep'
+      }
+      if (s === 'stopped') return noDisplay.has(id) ? 'unavailable' : 'asleep'
+      const up = await run(['exec', name(id), ...ENV, 'xdotool', 'getdisplaygeometry']).catch(() => undefined)
+      if (up?.code === 0) return 'ready'
+      const has = await run(['exec', name(id), 'sh', '-c', 'command -v box-display']).catch(() => undefined)
+      return has?.code === 0 ? 'asleep' : 'unavailable'
     },
     async screenshot(id, opt = {}) {
       const w = Number(int(opt.maxWidth ?? SCREEN.width, 16, SCREEN.width, 'maxWidth'))
