@@ -9,7 +9,8 @@ import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
 import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, EmptyState, SkeletonList, Tip } from '../ui'
+import { BotLabel } from './BotId'
+import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
 import { ToolGroup } from './entries/ToolGroup'
@@ -165,8 +166,7 @@ export function Chat() {
         <header className="chat-head">
           <Avatar agent={agent} size="md" />
           <div className="chat-title">
-            <h1 className="truncate">{agent.name}</h1>
-            <span className="status"><span className={`dot ${agent.status}`} aria-hidden="true" /> {agentStatusLabel(agent.status)}</span>
+            <BotLabel agent={agent} heading meta={<span className="status"><span className={`dot ${agent.status}`} aria-hidden="true" /> {agentStatusLabel(agent.status)}</span>} />
           </div>
           <span className="spacer" />
           <Tip label={`${paneOpen ? 'Hide' : 'Show'} details (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}I)`}>
@@ -184,7 +184,7 @@ export function Chat() {
             {!loaded && <SkeletonList rows={4} />}
             {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
             {loaded && !error && entries.length === 0 && (
-              <EmptyState icon={<Avatar agent={agent} size="xl" />} title={`Say hello to ${agent.name}`} />
+              <EmptyState icon={agent.isMain ? <MarkOnWater size={72} /> : <Avatar agent={agent} size="xl" />} title={`Say hello to ${agent.name}`} />
             )}
             {items.map((it) => it.type === 'tools'
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>

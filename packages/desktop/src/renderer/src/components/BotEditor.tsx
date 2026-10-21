@@ -1,8 +1,13 @@
-import { DEFAULT_PROACTIVITY, type Proactivity, type ResolvedContext } from '@grokbot/protocol'
+import { BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, fallbackRole, pickLook, ROLE_MAX, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@grokbot/protocol'
 import type { CapabilitySlot } from '@grokbot/protocol'
 import { useState, type FormEvent } from 'react'
-import { api, errText } from '../api'
+import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
+import { roleFields } from '../lib/botIdForm'
+import { BladeSwatch } from './BotId'
+import { Icon } from './icons'
+import { OverlapDialog } from './OverlapDialog'
+import { BADGE_ICON } from './RoleBadge'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Avatar, Field, Modal, Switch } from '../ui'
@@ -66,6 +71,18 @@ export function BotEditor() {
   const [ctxVal, setCtxVal] = useState<ResolvedContext>({ ...global, ...existing?.context })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // Identity: look, role line, badge. New Bots start from the least-used look.
+  const [step, setStep] = useState<'describe' | 'form'>(!existing && !isRoom && editor ? 'describe' : 'form')
+  const [desc, setDesc] = useState('')
+  const [overlap, setOverlap] = useState<BotIdSuggestion['overlap'] | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [startLook] = useState(() => pickLook(agents.filter((a) => a.kind === 'bot')))
+  const [color, setColor] = useState(existing?.color ?? startLook.color)
+  const [blade, setBlade] = useState<BladePattern>(existing?.blade ?? (existing ? 'solid' : startLook.blade))
+  const [role, setRole] = useState(existing?.roleBy === 'owner' ? existing.role ?? '' : '')
+  const [roleOwner, setRoleOwner] = useState(existing?.roleBy === 'owner')
+  const [regen, setRegen] = useState(false)
+  const [badge, setBadge] = useState<BadgeId | 'none' | ''>(existing?.badge ?? '')
 
   if (!editor) return null
   const close = () => setEditor(null)
@@ -97,6 +114,13 @@ export function BotEditor() {
     try {
       const input = {
         name: name.trim(), instructions, model,
+        ...(isRoom ? {} : {
+          ...(existing ? {} : { color, blade }),
+          ...(existing && color !== existing.color ? { color } : {}),
+          ...(existing && blade !== (existing.blade ?? 'solid') ? { blade } : {}),
+          ...(badge !== (existing?.badge ?? '') ? { badge: badge || ('auto' as const) } : {}),
+          ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
+        }),
         ...(isRoom ? { kind: 'room' as const, memberAgentIds: members } : {}),
       }
       let saved
@@ -129,6 +153,77 @@ export function BotEditor() {
   }
 
   const title = `${existing ? 'Edit' : 'New'} ${isRoom ? 'group chat' : 'Bot'}`
+
+  // New-Bot step 1: describe the job, get a suggested name, role and look, and a duplicate check.
+  const describe = async (e: FormEvent) => {
+    e.preventDefault()
+    const d = desc.trim()
+    if (!d) return
+    setBusy(true)
+    setErr(null)
+    let sug: BotIdSuggestion | null = null
+    try { sug = await api.botidSuggest(d) } catch { /* no suggestion: the plain form still works */ }
+    setBusy(false)
+    setInstructions(d)
+    if (sug) { setName(sug.name); setRole(sug.role); setRoleOwner(false); setColor(sug.color); setBlade(sug.blade) }
+    if (sug?.overlap) setOverlap(sug.overlap)
+    else setStep('form')
+  }
+  const addJob = async () => {
+    if (!overlap) return
+    setBusy(true)
+    setErr(null)
+    try {
+      await api.botidAppend(overlap.agentId, desc.trim())
+      await refreshAgents()
+      select(overlap.agentId)
+      close()
+    } catch (e2) {
+      setErr(errText(e2))
+      setBusy(false)
+    }
+  }
+  if (overlap) {
+    const o = overlap
+    return adding ? (
+      <Modal title={`Add this job to ${o.name}`} onClose={() => setAdding(false)} footer={
+        <>
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={() => setAdding(false)}>Back</button>
+          <button type="button" className="btn primary" disabled={busy} aria-busy={busy} onClick={() => void addJob()}>Add to {o.name}</button>
+        </>
+      }>
+        <div className="stack gap-3">
+          <p>This will be added to {o.name}&apos;s instructions:</p>
+          <pre className="append-preview">{desc.trim()}</pre>
+          {err && <div className="error-text" role="alert">{err}</div>}
+        </div>
+      </Modal>
+    ) : (
+      <OverlapDialog name={o.name} role={o.role} onClose={() => setOverlap(null)} onUse={() => { select(o.agentId); close() }} onAdd={() => setAdding(true)} onCreate={() => { setOverlap(null); setStep('form') }} />
+    )
+  }
+  if (step === 'describe') {
+    return (
+      <Modal title={title} onClose={close} footer={
+        <>
+          <button type="button" className="btn" onClick={() => setStep('form')}>Skip, I&apos;ll fill it in</button>
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={close}>Cancel</button>
+          <button type="submit" form="bot-describe" className="btn primary" disabled={busy || !desc.trim()} aria-busy={busy}>Continue</button>
+        </>
+      }>
+        <form id="bot-describe" className="stack gap-3" onSubmit={(e) => void describe(e)}>
+          <Field label="What is this Bot for?">
+            {(id) => <textarea id={id} rows={4} autoFocus value={desc} placeholder="Keep my inbox tidy and draft replies" onChange={(e) => setDesc(e.target.value)} />}
+          </Field>
+          <span className="hint">Boathouse suggests a name, role and look, and checks whether a Bot already does this.</span>
+        </form>
+      </Modal>
+    )
+  }
+  const autoRole = existing?.roleBy === 'auto' && existing.role ? existing.role : fallbackRole(name, instructions, existing?.plugins ?? [])
+  const preview = { id: existing?.id ?? 'new-bot', name: name || 'New Bot', color, blade, role: roleOwner ? role : role || autoRole, badge: badge || undefined, plugins: existing?.plugins, instructions, kind: 'bot' as const }
   return (
     <Modal
       title={title}
@@ -156,7 +251,8 @@ export function BotEditor() {
         {(tab === 'general' || isRoom) && (
           <>
             <div className="editor-id">
-              {existing && <Avatar agent={existing} size="xl" />}
+              {!isRoom && <Avatar agent={preview} size="xl" />}
+              {isRoom && existing && <Avatar agent={existing} size="xl" />}
               <Field label="Name">{(id) => <input id={id} required value={name} onChange={(e) => setName(e.target.value)} />}</Field>
             </div>
             {isRoom ? (
@@ -176,9 +272,40 @@ export function BotEditor() {
               </fieldset>
             ) : (
               <>
+                <Field label="Role">
+                  {(id) => (
+                    <div className="role-row">
+                      <input id={id} maxLength={ROLE_MAX} value={role} placeholder={autoRole} onChange={(e) => { setRole(e.target.value); setRoleOwner(true); setRegen(false) }} />
+                      {(roleOwner || role) && <button type="button" className="btn" onClick={() => { setRole(''); setRoleOwner(false); setRegen(true) }}>Regenerate</button>}
+                    </div>
+                  )}
+                </Field>
                 <Field label="Instructions">
                   {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
                 </Field>
+                <fieldset>
+                  <legend>Color</legend>
+                  <div className="ob-swatches" role="radiogroup" aria-label="Color">
+                    {Object.entries(BLADE_COLORS).map(([n, hex]) => <button key={n} type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} title={n} className={color.toLowerCase() === hex.toLowerCase() ? 'on' : ''} style={{ background: hex }} onClick={() => setColor(hex)} />)}
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Pattern</legend>
+                  <div className="pat-grid" role="radiogroup" aria-label="Pattern">
+                    {BLADE_PATTERNS.map((p) => (
+                      <button key={p} type="button" role="radio" aria-checked={blade === p} className={blade === p ? 'on' : ''} onClick={() => setBlade(p)}>
+                        <BladeSwatch color={color} pattern={p} width={28} />{BLADE_PATTERN_LABELS[p]}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Badge</legend>
+                  <div className="badge-pick" role="radiogroup" aria-label="Badge">
+                    {([['', 'Auto'], ['none', 'None']] as const).map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={badge === v} className={badge === v ? 'on' : ''} onClick={() => setBadge(v)}>{l}</button>)}
+                    {BADGES.map((b) => <button key={b.id} type="button" role="radio" aria-checked={badge === b.id} className={badge === b.id ? 'on' : ''} onClick={() => setBadge(b.id)}><Icon name={BADGE_ICON[b.id]} size={14} />{b.label}</button>)}
+                  </div>
+                </fieldset>
                 {advancedMode && <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>}
                 {advancedMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
               </>

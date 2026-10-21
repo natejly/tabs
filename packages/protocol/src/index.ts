@@ -1,4 +1,5 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
+import type { BadgeId, BladePattern } from './botid.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
 export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes'
@@ -206,6 +207,15 @@ export interface Agent {
   context?: ContextOverride
   /** Per-Bot capability provider overrides; missing slot = the global setting. */
   capabilities?: Partial<Record<SlotId, string>>
+  /** Look: blade pattern (the color is `color`). */
+  blade?: BladePattern
+  /** One-line role, <= 32 chars. */
+  role?: string
+  roleBy?: 'auto' | 'owner'
+  /** Fingerprint of the inputs an auto role was made from (see roleFingerprint). */
+  roleFrom?: string
+  /** Corner glyph: undefined = auto-pick from capabilities, 'none' = off. */
+  badge?: BadgeId | 'none'
   createdAt: number
 }
 export interface Proactivity {
@@ -221,8 +231,8 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread'>
-> & { /** null removes the Bot from its section. */ sectionId?: string | null }
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'blade' | 'role' | 'roleBy' | 'roleFrom'>
+> & { /** null removes the Bot from its section. */ sectionId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Sections (rail folders with shared context) ----
 export const SECTION_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
@@ -1073,6 +1083,8 @@ export function isWidgetUrl(raw: unknown): raw is string {
     return u.protocol === 'https:' && WIDGET_HOSTS.has(u.hostname) && !u.username && !u.password
   } catch { return false }
 }
+
+export * from './botid.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'

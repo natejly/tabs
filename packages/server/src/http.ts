@@ -5,7 +5,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
+import { BADGE_CHOICES, BLADE_PATTERNS, MODES, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
 import type { CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -39,6 +39,11 @@ const agentPatch = z.object({
   markedUnread: z.boolean(),
   context: contextOverride,
   // `capabilities` is deliberately not patchable here: PUT /api/capabilities/:slot checks the provider exists, is ready and runs for this client.
+  blade: z.enum(BLADE_PATTERNS),
+  role: z.string().max(ROLE_MAX),
+  roleBy: z.enum(['auto', 'owner']),
+  roleFrom: z.string().max(2000),
+  badge: z.enum(BADGE_CHOICES),
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
