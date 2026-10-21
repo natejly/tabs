@@ -1,4 +1,4 @@
-import { app, utilityProcess, type UtilityProcess } from 'electron'
+import electron, { type UtilityProcess } from 'electron' // default import: named `app` doesn't exist outside Electron, which would break unit tests
 import { createWriteStream, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -19,7 +19,7 @@ export function logsDir(): string {
 }
 
 /** app path is packages/desktop in dev and in the built (unpackaged) app. */
-export const repoRoot = () => resolve(app.getAppPath(), '../..')
+export const repoRoot = () => resolve(electron.app.getAppPath(), '../..')
 export const packageDir = (name: 'server' | 'daemon') => join(repoRoot(), 'packages', name)
 
 /** Dev/unpackaged only: node + tsx from source. The packaged app uses forkPackaged() instead (no RunAsNode fuse needed). */
@@ -32,7 +32,7 @@ export function launchSpec(name: 'server' | 'daemon'): { cmd: string; args: stri
  * BOATHOUSE_RESOURCES tells the server where docs/ and bin/ live. Output goes to logs/<name>.log.
  */
 export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Record<string, string>): UtilityProcess {
-  const child = utilityProcess.fork(join(process.resourcesPath, name, `${name}.mjs`), args, {
+  const child = electron.utilityProcess.fork(join(process.resourcesPath, name, `${name}.mjs`), args, {
     cwd: process.resourcesPath,
     env: { ...env, BOATHOUSE_RESOURCES: process.resourcesPath },
     stdio: 'pipe',

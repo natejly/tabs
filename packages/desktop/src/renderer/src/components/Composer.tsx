@@ -1,14 +1,22 @@
 import type { AttachmentRef, ImageInput, UploadKind } from '@grokbot/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
-import { useApp } from '../context'
+import { useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
+import { emit } from '../lib/bus'
+import { chipState, dropFiles, retrying } from '../lib/drop'
 import { prepareImage } from '../lib/image'
+import { insertAtCaret } from '../lib/micHint'
+import { recordOwnSend } from '../lib/ownSend'
+import { stopSpeaking } from '../lib/speaker'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName, MAX_ATTACHMENTS } from '../lib/uploads'
 import { Banner, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
 import { useProviders } from './ModelSelect'
 import { Icon } from './icons'
+import { runMeetingCommand } from './meetings/command'
+import { MicButton } from './MicButton'
+import { SpeakerToggle } from './SpeakerToggle'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -28,6 +36,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
   onPane(tab: PaneTab): void
 }) {
   const { agents, advancedMode, setEditor, openBeside } = useApp()
+  const viewing = useActivePanelItem(agentId)
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
@@ -69,6 +78,8 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     try {
       await c.run(args, {
         newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
+        meeting: (a) => runMeetingCommand(a, agentId, setToast, openBeside),
+        toggleTalk: () => emit('talk:toggle', agentId),
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
@@ -122,10 +133,10 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
   const add = useRef(addFiles)
   add.current = addFiles
   useEffect(() => {
-    const has = (e: DragEvent) => !e.defaultPrevented && !!e.dataTransfer?.types.includes('Files')
+    const has = (e: DragEvent) => !!dropFiles(e)
     const over = (e: DragEvent) => { if (has(e)) { e.preventDefault(); setDragging(true) } }
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
-    const drop = (e: DragEvent) => { if (has(e)) { e.preventDefault(); setDragging(false); void add.current([...e.dataTransfer!.files]) } }
+    const drop = (e: DragEvent) => { const fs = dropFiles(e); setDragging(false); if (fs) { e.preventDefault(); void add.current(fs) } }
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop) }
   }, [])
@@ -140,7 +151,9 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     setError(null)
     last.current = payload
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id))
+      stopSpeaking()
+      recordOwnSend(agentId)
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined)
       last.current = null
     } catch (e) {
       setError(errText(e))
@@ -151,9 +164,17 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     } finally { setSending(false) }
   }
 
+  /** Dictation result: inserted at the caret for the owner to read; never sent. */
+  const insertDictation = (t: string) => {
+    const el = area.current
+    const cur = el?.value ?? text
+    const r = insertAtCaret(cur, el?.selectionStart ?? cur.length, el?.selectionEnd ?? cur.length, t)
+    setText(r.value)
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(r.caret, r.caret) })
+  }
+
   const ready = docs.filter((d) => d.ref)
-  const uploading = docs.some((d) => !d.ref && !d.error)
-  const failed = docs.some((d) => d.error)
+  const { uploading, failed } = chipState(docs)
   const send = () => {
     if (cmd && parsed) return void runCommand(cmd, parsed.args)
     if (unknown && armed !== text) return setArmed(text)
@@ -219,7 +240,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
                   {d.error ? <span className="error-text" role="alert">{d.error}</span> : <span className="hint tnum">{d.ref ? fmtSize(d.size) : `Uploading ${Math.round(d.progress * 100)}%`}</span>}
                   {!d.ref && !d.error && <progress className="doc-progress" max={1} value={d.progress} aria-label={`Uploading ${displayName(d.name)}`} />}
                 </span>
-                {d.error && <button type="button" className="retry" aria-label={`Retry ${displayName(d.name)}`} onClick={() => startUpload(d)}>Retry</button>}
+                {d.error && <button type="button" className="retry" aria-label={`Retry ${displayName(d.name)}`} onClick={() => { setDocs((cur) => retrying(cur, d.key)); startUpload(d) }}>Retry</button>}
                 <Tip label="Remove" side="top"><button type="button" aria-label={`Remove ${displayName(d.name)}`} onClick={() => removeDoc(d)}><Icon name="x" size={10} /></button></Tip>
               </span>
             ))}
@@ -238,6 +259,8 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
           <Tip label={`Attach files (up to ${MAX_ATTACHMENTS})`} side="top"><button type="button" className="btn ghost icon" aria-label="Attach files" disabled={halted} onClick={() => fileInput.current?.click()}>
             <Icon name="attach" />
           </button></Tip>
+          <MicButton onText={insertDictation} onNotice={setToast} resetKey={agentId} disabled={halted} />
+          <SpeakerToggle />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <textarea

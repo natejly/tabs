@@ -6,3 +6,4 @@ out
 .claude/
 .stage
 release
+packages/desktop/resources/native/

@@ -6,7 +6,8 @@
   "main": "./out/main/index.cjs",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build:sck": "node scripts/build-sck.mjs",
+    "build": "node scripts/build-sck.mjs && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx --tsconfig tsconfig.web.json --test src/test/*.test.ts"
   },
@@ -17,6 +18,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@electron/fuses": "^1.8.0",
+    "@lezer/highlight": "^1.2.5",
     "@grokbot/protocol": "workspace:*",
     "@types/node": "^20",
     "@types/react": "^18",
