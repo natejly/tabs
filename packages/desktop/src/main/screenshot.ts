@@ -18,6 +18,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'crew') {
+    await crewStep(wc, dir, setTheme) // fast path: crews, @mentions, Bot-to-Bot cards, concierge, Bench (needs packages/server/scripts/crew-demo.ts)
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'context') {
     await contextStep(wc, dir, setTheme) // fast path: Tweaker > Context with the Context index switch off and on, both themes
     console.log('screenshots done')
@@ -242,5 +247,67 @@ async function sectionsStep(wc: BrowserWindow['webContents'], dir: string, setTh
     await clickText('Take theirs')
     await clickText('Done')
     await call('PUT', `/api/files/${f.id}`, { baseVersion: (await call('GET', `/api/files/${f.id}`)).version, text: '# Weekend plan\n\nDraft for the trip.\n\n- Friday: pack\n- Saturday: hike\n' })
+  }
+}
+
+/** Crews story from packages/server/scripts/crew-demo.ts: rail, crew thread (mid-conversation and live), Bot-to-Bot cards, the concierge card and the Bench, in both themes. */
+async function crewStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  const js = (code: string) => wc.executeJavaScript(code)
+  const shot = async (name: string, ms = 700) => {
+    await sleep(ms)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const ids = JSON.parse(readFileSync(dataFile('demo-ids.json'), 'utf8')) as Record<string, string>
+  const token = (JSON.parse(readFileSync(dataFile('server.json'), 'utf8')) as { token: string }).token
+  const remote = JSON.parse(readFileSync(dataFile('settings.json'), 'utf8')).remoteServer.url as string
+  const call = async (method: string, path: string, body?: unknown) => (await fetch(remote + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })).json() as Promise<any>
+  const tile = (name: string) => `.rail-tile[aria-label="${name}"]`
+  const click = (sel: string) => js(`document.querySelector(${JSON.stringify(sel)})?.click()`)
+  const clickText = (label: string) => js(`[...document.querySelectorAll('button,[role=menuitem],[role=tab]')].find((b) => b.textContent?.trim().startsWith(${JSON.stringify(label)}))?.click()`)
+  /** Bots inside a crew folder are reached from the crew view's member avatars. */
+  const openBot = async (crew: string, bot: string) => { await click(tile(crew)); await sleep(500); await click(`button[aria-label="Chat with ${bot}"]`) }
+  await js(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`) // the welcome tour
+  await sleep(500)
+  let live = true
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1200)
+    await click('.rail-mark')
+    await shot(`crew-concierge-${theme}`, 1200) // the main chat: "-> Asked Budget" and Budget's own bubble; the rail shows the unread dot on Budget
+    await shot(`crew-rail-${theme}`, 200)
+    await openBot('Trip', 'Planner'); await shot(`crew-ask-card-${theme}`, 1000)
+    await clickText('Asked Budget'); await shot(`crew-ask-card-open-${theme}`, 600)
+    await openBot('Work', 'Mail'); await shot(`crew-sender-card-${theme}`, 1000)
+    await openBot('Trip', 'Budget'); await shot(`crew-receiver-bubble-${theme}`, 1000)
+    if (live) {
+      // live scripts: the crew floor, and Mail messaging Budget while Budget thinks
+      await call('POST', '/api/sendPrompt', { agentId: ids.trip, messageId: `live-trip-${theme}`, text: 'Great. @Planner draft the itinerary and @Atlas book the cheaper flight.', mentions: [{ type: 'mention', id: ids.planner, name: 'Planner' }, { type: 'mention', id: ids.atlas, name: 'Atlas' }] })
+      await call('POST', '/api/sendPrompt', { agentId: ids.mail, messageId: `live-mail-${theme}`, text: 'A taxi receipt for 18 EUR came in. Pass it to Budget too.' })
+      await click(tile('Trip'))
+      await shot(`crew-thread-thinking-${theme}`, 3500)
+      await openBot('Work', 'Mail')
+      await shot(`crew-sender-live-${theme}`, 3000)
+      live = false
+    }
+    await click(tile('Trip'))
+    await shot(`crew-thread-${theme}`, 1500)
+    await clickText('Activity'); await shot(`crew-activity-${theme}`, 800)
+    await clickText('Thread')
+    await click('button[aria-label="Crew settings"]'); await shot(`crew-settings-${theme}`, 900)
+    await clickText('Cancel')
+    await click(tile('Bench, 2')); await shot(`crew-bench-${theme}`, 800)
+    await click(tile('Bench, 2')) // toggles the panel closed
+    await click(tile('Pip')); await js(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'ask @'); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); t.setSelectionRange(5, 5) })()`)
+    await shot(`crew-mention-picker-${theme}`, 700)
+    wc.send('desktop:navigate', 'settings:crew')
+    await shot(`crew-tweaker-settings-${theme}`, 1200)
   }
 }
