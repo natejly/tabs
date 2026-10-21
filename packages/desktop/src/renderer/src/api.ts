@@ -63,8 +63,8 @@ export const api = {
   updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${id}`, input),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
-  transcript: (id: string, before?: number, limit = 100) =>
-    req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit })}`),
+  transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
+    req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
   sendPrompt: (agentId: string, text: string, images?: ImageInput[]) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
