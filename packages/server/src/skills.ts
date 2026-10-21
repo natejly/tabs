@@ -184,6 +184,23 @@ export class Skills {
     return this.place(real, folderName ?? path.basename(abs), source, replace)
   }
 
+  /** Built-in skill pinned from a repo file: (re)installed when missing or different. Returns true when it wrote. */
+  ensureBuiltin(name: string, description: string, body: string): boolean {
+    const md = skillMd(name, description, body)
+    const f = path.join(this.dir(name), 'SKILL.md')
+    if (this.get(name)?.source === 'builtin' && this.verified(name) && fs.readFileSync(f, 'utf8') === md) return false
+    const tmp = fs.mkdtempSync(path.join(this.root, '.new-'))
+    try {
+      const folder = path.join(tmp, name)
+      fs.mkdirSync(folder, { mode: 0o700 })
+      fs.writeFileSync(path.join(folder, 'SKILL.md'), md, { mode: 0o600 })
+      this.place(folder, name, 'builtin', true)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+    return true
+  }
+
   /** K5: an agent-authored skill the owner accepted. */
   installText(name: string, description: string, body: string, replace = false): Skill {
     const tmp = fs.mkdtempSync(path.join(this.root, '.new-'))

@@ -592,7 +592,7 @@ export interface Skill {
   /** SHA-256 over the folder, pinned at install. `changed` = the folder no longer matches: disabled until reviewed. */
   hash: string
   status: SkillStatus
-  source: 'folder' | 'claude' | 'agent'
+  source: 'folder' | 'claude' | 'agent' | 'builtin'
   installedAt: number
 }
 /** `GET /api/skills/:name`: full text for review. */
