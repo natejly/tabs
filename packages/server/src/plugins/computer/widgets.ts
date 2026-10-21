@@ -17,13 +17,16 @@ const list = (v: unknown, max: number, name: string): unknown[] => {
   return v.slice(0, max)
 }
 
+/** A file name the model or a hostile Bot picked, as display text: no control or bidi characters, at most 120 chars. */
+export const plainName = (v: string): string => v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'file'
+
 export interface DeliveredData { files: { id: string; name: string; size: number; kind: string; version: number }[]; zipped?: boolean; note?: string }
 export interface NewFilesData { bot: string; files: { path: string; name: string; size: number }[]; source?: string }
 
 const parseDelivered = (v: unknown): DeliveredData => {
   const d = rec(v)
   return {
-    files: list(d.files, 50, 'files').map((x) => ({ id: s(rec(x).id, 100, 'id'), name: s(rec(x).name, 200, 'name'), size: n(rec(x).size, 'size'), kind: s(rec(x).kind, 20, 'kind'), version: n(rec(x).version, 'version') })),
+    files: list(d.files, 50, 'files').map((x) => ({ id: s(rec(x).id, 100, 'id'), name: plainName(s(rec(x).name, 400, 'name')), size: n(rec(x).size, 'size'), kind: s(rec(x).kind, 20, 'kind'), version: n(rec(x).version, 'version') })),
     ...(d.zipped ? { zipped: true } : {}),
     ...(typeof d.note === 'string' && d.note ? { note: d.note.slice(0, 500) } : {}),
   }
@@ -32,7 +35,7 @@ const parseNewFiles = (v: unknown): NewFilesData => {
   const d = rec(v)
   return {
     bot: s(d.bot, 100, 'bot'),
-    files: list(d.files, 50, 'files').map((x) => ({ path: s(rec(x).path, 600, 'path'), name: s(rec(x).name, 200, 'name'), size: n(rec(x).size, 'size') })),
+    files: list(d.files, 50, 'files').map((x) => ({ path: s(rec(x).path, 600, 'path'), name: plainName(s(rec(x).name, 400, 'name')), size: n(rec(x).size, 'size') })),
     ...(typeof d.source === 'string' && d.source ? { source: d.source.slice(0, 100) } : {}),
   }
 }

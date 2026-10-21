@@ -12,7 +12,7 @@ export interface Found { path: string; size: number }
 /** True for a file the owner might want: under a scan root, no dotfile or cache directory on the way, not empty, within the copy cap. */
 export function keep(f: Found): boolean {
   const root = SCAN_ROOTS.find((r) => f.path.startsWith(`${r}/`))
-  if (!root || f.size <= 0 || f.size > COPY_FILE_MAX) return false
+  if (!root || f.size <= 0 || f.size > COPY_FILE_MAX || f.path.length > 600) return false
   return !f.path.slice(root.length + 1).split('/').some((s) => s.startsWith('.') || SKIP_DIRS.has(s))
 }
 export const isMedia = (p: string): boolean => MEDIA_EXT.has(path.posix.extname(p).slice(1).toLowerCase())

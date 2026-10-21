@@ -4,7 +4,7 @@ export const MAX_DELIVERED_BYTES = 110 * 1_048_576
 
 /** A file name that is safe to offer in a dialog or create on disk: no path parts, no control characters. */
 export const safeName = (name: unknown): string =>
-  (String(name ?? '').split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/^\.+/, '').trim().slice(0, 200) || 'file'
+  (String(name ?? '').split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/^\.+/, '').trim().slice(0, 200) || 'file'
 const safeKey = (key: unknown): string => String(key ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'x'
 
 export interface DeliveredIo {
