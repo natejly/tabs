@@ -35,6 +35,8 @@ const agentPatch = z.object({
   homeCrewId: z.string().min(1).max(64).nullable(),
   hidden: z.boolean(),
   markedUnread: z.boolean(),
+  archived: z.boolean(),
+  pauseBotMessages: z.boolean(),
   context: contextOverride,
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),

@@ -14,8 +14,8 @@ export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: s
   def?.surface ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
 
 /** The running card every tool call starts with. */
-export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string =>
-  ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: call.input, status: 'running', startedAt: Date.now() }, t.author).entryId
+export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author' | 'via'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string =>
+  ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: call.input, status: 'running', startedAt: Date.now(), ...(t.via ? { via: t.via } : {}) }, t.author).entryId
 
 /** Close the card and write the audit row (the one place both the model loop and widget clicks finish a tool call). */
 export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string }): void {

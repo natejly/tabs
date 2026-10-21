@@ -201,8 +201,8 @@ export interface Agent {
   lastActiveAt?: number
   /** The Bot is archived: off the rail and out of the default switcher results; its routines are paused. */
   archived?: boolean
-  /** The Bot has unread messages from another Bot (the rail's dot). */
-  unreadFrom?: string[]
+  /** Owner paused this Bot's outbound Bot-to-Bot messages (message_bot). */
+  pauseBotMessages?: boolean
   /** "Hide from sidebar": still reachable through the switcher. */
   hidden?: boolean
   /** Owner chose "Mark as unread"; cleared when the chat is opened. */
@@ -224,7 +224,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread' | 'archived'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -539,6 +539,8 @@ export type EntryBody =
       endedAt?: number
       /** Finished while the turn had read untrusted content. */
       tainted?: boolean
+      /** Ran inside another call (the tool_use id of the ask_bot card this Bot's side session belongs to). */
+      via?: string
     }
   | {
       kind: 'approval'

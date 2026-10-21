@@ -1,7 +1,8 @@
-import type { Crew, CrewFloor, Entry, MentionChip } from '@grokbot/protocol'
+import type { BotFrom, Crew, CrewFloor, Entry, MentionChip } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { Target, ToolDef } from '../../tools/types.js'
+import { completeExchange } from '../agents/exchange.js'
 import { mentionedIds } from './mentions.js'
 import { pickSpeakers, type Candidate } from './router.js'
 
@@ -10,7 +11,7 @@ export const LIMITS = { botMsgs: 8, perBot: 3, ms: 300_000, parallel: 2, routerU
 export const PAUSED_NOTICE = 'Crew paused. Say continue to keep going.'
 
 /** What the floor knows about one message in the thread. */
-export interface FloorMsg { id: string; by: 'owner' | string; text: string; chips?: MentionChip[] }
+export interface FloorMsg { id: string; by: 'owner' | string; text: string; chips?: MentionChip[]; /** A Bot wrote into the crew (message_bot): if it asked for a reply, the thread's answer goes back when the floor ends. */ from?: BotFrom }
 
 export const roleOf = (a: { instructions: string }): string => ((a as { role?: string }).role ?? a.instructions.split('\n').find((l) => l.trim()) ?? '').trim().slice(0, 100)
 
@@ -43,6 +44,9 @@ export class Floor {
   private cost = 0
   private brake?: string
   private thinking = new Set<string>()
+  private said: string[] = []
+  /** Bot messages that opened or joined this floor and want an answer. */
+  private froms: BotFrom[] = []
 
   constructor(private ctx: Ctx, readonly crew: Crew, first: FloorMsg) {
     this.done = this.run(first).finally(() => {
@@ -53,6 +57,7 @@ export class Floor {
 
   /** Another message arrived while the floor is open (a Bot wrote into the crew): evaluate it like any other. */
   inject(m: FloorMsg): void {
+    if (m.from) this.froms.push(m.from)
     this.events.push(() => this.evaluate(m))
     this.wake?.()
   }
@@ -94,6 +99,7 @@ export class Floor {
 
   private async run(first: FloorMsg): Promise<void> {
     const { ctx, crew } = this
+    if (first.from) this.froms.push(first.from)
     const timer = setTimeout(() => { this.trip('time'); this.wake?.() }, LIMITS.ms)
     timer.unref?.()
     try {
@@ -111,6 +117,7 @@ export class Floor {
       clearTimeout(timer)
       // A brake (not the owner's Stop) leaves a quiet note; the thread keeps its place for "continue".
       if (this.brake) ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'notice', text: PAUSED_NOTICE })
+      for (const f of this.froms) completeExchange(ctx, f, { id: crew.id, name: crew.name }, this.said.join('\n\n'))
     }
   }
 
@@ -165,6 +172,7 @@ export class Floor {
           if (text && !this.ac.signal.aborted) {
             const e = this.ctx.tx.add(this.crew.id, this.crew.threadSessionId, { kind: 'assistant_text', text, streaming: false }, id)
             this.posted++
+            this.said.push(`${this.ctx.agents.get(id)?.name ?? 'Bot'}: ${text}`)
             this.perBot.set(id, (this.perBot.get(id) ?? 0) + 1)
             this.passes = 0
             this.events.push(() => this.evaluate({ id: e.entryId, by: id, text }))

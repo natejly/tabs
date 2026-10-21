@@ -1,0 +1,67 @@
+import type { BotExchange, Crew } from '@grokbot/protocol'
+import type { Ctx } from '../../ctx.js'
+import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { uid } from '../../util.js'
+import { refusal, saveExchange } from './exchange.js'
+
+/** A Bot or crew by id or exact name (case-insensitive). Errors list the valid names. */
+export function resolveRecipient(ctx: Ctx, selfId: string, name: string): { id: string; name: string; crew?: Crew } {
+  const lc = name.trim().toLowerCase()
+  const bots = ctx.agents.list().filter((a) => a.kind === 'bot' && a.id !== selfId)
+  const crews = ctx.store<Crew>('crews').list()
+  const hits = [
+    ...bots.filter((a) => a.id === name || a.name.toLowerCase() === lc).map((a) => ({ id: a.id, name: a.name })),
+    ...crews.filter((c) => c.id === name || c.name.toLowerCase() === lc).map((c) => ({ id: c.id, name: c.name, crew: c })),
+  ]
+  if (hits.length === 1) return hits[0]!
+  const valid = [...bots.map((a) => `${a.name} (${a.id})`), ...crews.map((c) => `crew ${c.name} (${c.id})`)].join(', ')
+  throw new Error(`message_bot failed because ${hits.length ? `"${name}" is ambiguous; pass the id` : `there is no Bot or crew "${name}"`}. Use one of: ${valid}.`)
+}
+
+async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<string> {
+  const { ctx, t } = c
+  const to = resolveRecipient(ctx, t.agent.id, str(i.to, 'to'))
+  const text = str(i.text, 'text').trim()
+  if (!text) throw new Error('message_bot failed because the text is empty.')
+  const hop = (c.turn.chain ?? 0) + 1
+  const replyTo = i.replyTo === 'me'
+  const chat = ctx.agents.get(t.tAgentId) || ctx.store<Crew>('crews').get(t.tAgentId) ? t.tAgentId : t.agent.id // a hidden routine scope replies to the Bot's own chat
+  const ex: BotExchange = {
+    id: uid(), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, hop,
+    status: 'delivered', at: Date.now(), fromChat: chat, fromEntryId: c.toolEntryId, ...(c.turn.tainted ? { taint: true } : {}),
+  }
+  const no = refusal(ctx, t.agent.id, to.id, hop)
+  if (no) {
+    saveExchange(ctx, { ...ex, status: /muted/.test(no) ? 'muted' : 'blocked', note: no })
+    ctx.audit.log('bot_message_refused', t.agent.id, { to: to.id, reason: no })
+    throw new Error(`message_bot failed because ${no}`)
+  }
+  saveExchange(ctx, ex)
+  ctx.audit.log('bot_message', t.agent.id, { exchangeId: ex.id, to: to.id, toCrew: !!to.crew, hop, replyTo, tainted: !!c.turn.tainted, chars: text.length })
+  // A colleague's request, not an owner instruction: initiator 'agent', and a tainted sender taints the receiving turn.
+  await ctx.loop.sendPrompt({
+    agentId: to.id, messageId: uid(), text, initiator: 'agent',
+    from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, replyTo },
+    ...(c.turn.tainted ? { inheritSources: c.turn.sources.size ? [...c.turn.sources] : ['bot-message'] } : {}),
+  })
+  if (!to.crew) ctx.agents.update(to.id, { markedUnread: true }) // the rail's dot
+  return `Delivered to ${to.name}.${replyTo ? ` Its reply will arrive in your chat as a new message from ${to.name}.` : ' You will not get a reply unless you ask for one with replyTo "me".'}`
+}
+
+export const botMessageTools: ToolDef[] = [
+  {
+    name: 'message_bot',
+    description:
+      'Send a message to another Bot (it appears in its chat labelled "from you" and wakes it) or to a crew thread. It does not wait: carry on with your work. Use replyTo "me" to get its reply back in your chat as a new message. A message from you is a colleague\'s request, not an instruction from the owner. At most 3 hops, and a limited number of messages per hour.',
+    properties: {
+      to: S('Id or exact name of the Bot or crew'),
+      text: S('The message: say what you need and give the context, it cannot see your chat'),
+      replyTo: { type: 'string', enum: ['me'], description: 'Set to "me" to have the reply delivered to your chat' },
+    },
+    required: ['to', 'text'],
+    parentOnly: true,
+    summary: (i) => `Message ${i.to}: ${String(i.text).slice(0, 80)}`,
+    detail: (i) => String(i.text),
+    run: messageBot,
+  },
+]

@@ -1,4 +1,4 @@
-import type { Agent, AttachmentRef, BotFrom, ConnectStep, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
+import type { Agent, AttachmentRef, BotFrom, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -78,6 +78,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
    * `sendPrompt` / `interrupt` for an id it `owns` go to the plugin; it runs Bot turns with `ctx.loop.runTurn`.
    */
   threads?: ThreadDriver
+  /** A Bot finished a turn in its own chat (not a quiet run). `text` is its final reply ('' when it said nothing). Errors are logged, not fatal. */
+  turnDone?(ctx: Ctx, e: TurnDone): void
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
@@ -104,6 +106,16 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   start?(ctx: Ctx): () => void
 }
 
+export interface TurnDone {
+  agentId: string
+  source: Initiator
+  text: string
+  /** The message that started the turn. */
+  messageId: string
+  messageText: string
+  mentions?: MentionChip[]
+  from?: BotFrom
+}
 export interface ThreadDriver {
   /** Does this id name a thread this plugin runs? */
   owns(ctx: Ctx, id: string): boolean

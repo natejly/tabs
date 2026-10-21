@@ -8,6 +8,7 @@ export interface Target {
   tSessionId: string
   mSessionId: string // Claude message history session
   author?: string // authorAgentId on entries (the Bot speaking in a shared thread)
+  via?: string // tool_use id of the call this turn runs inside (an ask_bot side session): its tool cards group under that call
 }
 
 /** Mutable per-turn state shared by every tool call of one runConversation. */
@@ -18,6 +19,8 @@ export interface TurnState {
   tainted: boolean
   /** Plugin ids whose untrusted content was read this turn (tags memories/docs for revocation, P6). */
   sources: Set<string>
+  /** Length of the Bot-to-Bot chain that started this turn (0 = not started by another Bot). */
+  chain?: number
   /** L5: the one plan card of this turn. */
   planEntryId?: string
   /** Source of the run (suggestions are held for proactive turns, S3). */

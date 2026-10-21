@@ -1,7 +1,7 @@
 import type { ClaudeClient, ReviewRequest, TurnRequest, BetaMessage } from '../../claude.js'
 import { text, toolUse } from '../../testutil.js'
 
-export interface Step { text?: string; pass?: boolean; /** ms before the answer */ delay?: number; hang?: boolean; usage?: { input_tokens: number; output_tokens: number } }
+export interface Step { text?: string; pass?: boolean; /** call a tool, then the Bot's next step answers the result */ tool?: { name: string; input: Record<string, unknown> }; /** ms before the answer */ delay?: number; hang?: boolean; usage?: { input_tokens: number; output_tokens: number } }
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res) => {
   const t = setTimeout(res, ms)
   signal?.addEventListener('abort', () => { clearTimeout(t); res() }, { once: true })
@@ -27,8 +27,8 @@ export class Cast implements ClaudeClient {
     this.maxActive = Math.max(this.maxActive, this.active)
     try { await sleep(step.hang ? 60_000 : step.delay ?? 0, req.signal) } finally { this.active-- }
     if (req.signal?.aborted) throw new Error('aborted')
-    const content = step.pass ? [toolUse(`p${this.calls.length}`, 'pass', {})] : [text(step.text ?? '')]
-    return { id: 'm', type: 'message', role: 'assistant', model: req.model, content, stop_reason: step.pass ? 'tool_use' : 'end_turn', usage: step.usage ?? { input_tokens: 1, output_tokens: 1 } } as unknown as BetaMessage
+    const content = step.pass ? [toolUse(`p${this.calls.length}`, 'pass', {})] : step.tool ? [...(step.text ? [text(step.text)] : []), toolUse(`t${this.calls.length}`, step.tool.name, step.tool.input)] : [text(step.text ?? '')]
+    return { id: 'm', type: 'message', role: 'assistant', model: req.model, content, stop_reason: step.pass || step.tool ? 'tool_use' : 'end_turn', usage: step.usage ?? { input_tokens: 1, output_tokens: 1 } } as unknown as BetaMessage
   }
   async review(r: ReviewRequest): Promise<unknown> {
     this.reviews.push(r)
