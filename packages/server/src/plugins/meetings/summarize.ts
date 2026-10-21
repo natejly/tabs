@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
-import { createFile, files, saveFile } from '../files/tools.js'
+import { createFile, files, freePath, saveFile } from '../files/tools.js'
 import { lineOf, mergeSegments } from './merge.js'
 import { env, meetings, segsOf, syncCard, type Rec } from './store.js'
 
@@ -73,7 +73,7 @@ export async function summarize(ctx: Ctx, id: string): Promise<void> {
     if (missing.length) md += `\n\n## Your original notes\n${missing.join('\n')}`
     const name = fileName(ctx, m)
     const old = m.fileId ? files(ctx).get(m.fileId) : undefined
-    const f = (old && saveFile(ctx, { ...old, name }, old.version, md)) || createFile(ctx, m.agentId, name, md, 'agent', 'plugin:meetings')
+    const f = (old && saveFile(ctx, { ...old, name }, old.version, md)) || createFile(ctx, m.agentId, freePath(ctx, m.agentId, name), md, 'agent', 'plugin:meetings')
     const fresh = meetings(ctx).get(id) ?? m
     m = { ...fresh, state: 'ended', fileId: f.id, endedAt: fresh.endedAt ?? env.now() }
     delete m.error

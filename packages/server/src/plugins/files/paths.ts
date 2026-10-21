@@ -1,0 +1,133 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+/**
+ * Where Bot and crew files live on disk, and the one place that decides whether a relative path may be touched.
+ * The folder name for shared (crew/section) files is SHARED_DIR and nothing else spells it.
+ */
+export const SHARED_DIR = 'crews'
+export const BOT_DIR = 'bots'
+/** Where a Bot's files folder appears in its box. */
+export const BOX_FILES = '/home/box/files'
+/** A tool path starting with this addresses the files shared with the chat's crew rather than the Bot's own. */
+export const SHARED_PREFIX = '@crew/'
+export const MAX_DEPTH = 8, MAX_NAME = 200, MAX_PATH = 600
+/** File systems cap a name at 255 bytes (APFS, ext4); 240 leaves room for " (restored 2)" and the like. CJK names hit this long before MAX_NAME chars. */
+export const MAX_NAME_BYTES = 240
+const bytesOf = (s: string) => Buffer.byteLength(s)
+
+const ID = /^[A-Za-z0-9_-]{1,80}$/
+export interface OwnerRef { id: string; shared: boolean }
+/** `<dataRoot>/bots/<id>` or `<dataRoot>/crews/<id>`; throws for an id that is not a plain token. */
+export function ownerDir(dataRoot: string, o: OwnerRef): string {
+  if (!ID.test(o.id)) throw new Error('Bad owner id')
+  return path.join(dataRoot, o.shared ? SHARED_DIR : BOT_DIR, o.id)
+}
+export const filesDir = (dataRoot: string, o: OwnerRef) => path.join(ownerDir(dataRoot, o), 'files')
+/** Outside the folder on purpose: the Bot's box can write the folder, and the index holds the taint markers. */
+export const indexFile = (dataRoot: string, o: OwnerRef) => path.join(ownerDir(dataRoot, o), 'files.index.json')
+
+const BIDI = /[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩﻿]/g
+/** Case and Unicode-normalisation insensitive identity of a relative path (APFS treats these as the same file). */
+export const foldKey = (rel: string): string => rel.normalize('NFC').toLowerCase()
+
+/** One name: control chars out, at most MAX_NAME chars with the extension kept. */
+export function cleanSegment(s: string): string {
+  const base = s.normalize('NFC').replace(BIDI, '').replace(/[ .]+$/, '').trim()
+  if (base.length <= MAX_NAME && bytesOf(base) <= MAX_NAME_BYTES) return base
+  const ext = /\.[a-z0-9]{1,8}$/i.exec(base)?.[0] ?? ''
+  let head = Array.from(base.slice(0, base.length - ext.length)).slice(0, MAX_NAME - ext.length)
+  while (head.length && bytesOf(head.join('')) + bytesOf(ext) > MAX_NAME_BYTES) head.pop()
+  return head.join('') + ext
+}
+
+/**
+ * A relative path the owner or a Bot typed, made safe or refused with an owner-readable Error. Rejects absolute paths, `..`,
+ * backslashes, NUL, and any name starting with a dot (that also keeps `.history` and `.trash` unreachable, in any casing).
+ */
+export function cleanRel(input: unknown, refuseLong = true): string {
+  if (typeof input !== 'string' || !input.trim()) throw new Error('Give a file path')
+  if (input.includes('\0')) throw new Error('A path cannot contain a NUL character')
+  if (input.includes('\\')) throw new Error('Use / between folders, not \\')
+  if (/^(\/|~|[A-Za-z]:)/.test(input.trim())) throw new Error('Use a path inside the Bot\'s files folder, not an absolute path')
+  const out: string[] = []
+  for (const raw of input.split('/')) {
+    const seg = raw.trim()
+    if (!seg || seg === '.') continue
+    if (seg === '..') throw new Error('A path cannot contain ".."')
+    if (refuseLong && (seg.length > MAX_NAME || bytesOf(seg) > MAX_NAME_BYTES)) throw new Error(`name is too long (max ${MAX_NAME} characters)`)
+    const c = cleanSegment(seg)
+    if (!c) throw new Error('Empty file name')
+    if (c.startsWith('.')) throw new Error('Names cannot start with a dot')
+    out.push(c)
+  }
+  if (!out.length) throw new Error('Give a file path')
+  if (out.length > MAX_DEPTH) throw new Error(`At most ${MAX_DEPTH} folders deep`)
+  const rel = out.join('/')
+  if (rel.length > MAX_PATH) throw new Error('That path is too long')
+  return rel
+}
+
+export const baseName = (rel: string) => rel.slice(rel.lastIndexOf('/') + 1)
+export const dirName = (rel: string) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '')
+
+/**
+ * Absolute path of `rel` under `root` after lstat-ing every existing component: a symlink anywhere (or a file where a folder is
+ * needed) is refused, and an existing component that differs only in case or normalisation is spelled the way it exists, so
+ * `Notes.md` and `notes.md` are one file on every filesystem. With `make`, missing parent folders are created (world-readable folders).
+ * Returns the canonical relative path too.
+ */
+export function resolveIn(root: string, rel: string, make = false): { abs: string; rel: string } {
+  const segs = cleanRel(rel, false).split('/')
+  let rootSt = fs.lstatSync(root, { throwIfNoEntry: false })
+  if (!rootSt && make) { fs.mkdirSync(root, { recursive: true, mode: 0o755 }); rootSt = fs.lstatSync(root) }
+  if (rootSt?.isSymbolicLink() || (rootSt && !rootSt.isDirectory())) throw new Error('The files folder is not a plain folder')
+  let cur = root
+  const real: string[] = []
+  for (const [i, seg] of segs.entries()) {
+    const last = i === segs.length - 1
+    let name = seg
+    let names: string[] = []
+    try { names = fs.readdirSync(cur) } catch { /* missing: nothing exists below */ }
+    const key = foldKey(seg)
+    const hit = names.find((n) => n === seg) ?? names.find((n) => foldKey(n) === key)
+    if (hit) name = hit
+    const next = path.join(cur, name)
+    const st = fs.lstatSync(next, { throwIfNoEntry: false })
+    if (st) {
+      if (st.isSymbolicLink()) throw new Error(`"${segs.slice(0, i + 1).join('/')}" is a symbolic link; links are not followed`)
+      if (!last && !st.isDirectory()) throw new Error(`"${segs.slice(0, i + 1).join('/')}" is a file, not a folder`)
+    } else if (!last && make) {
+      fs.mkdirSync(next, { mode: 0o755 })
+    }
+    real.push(name)
+    cur = next
+  }
+  return { abs: cur, rel: real.join('/') }
+}
+
+/** Does `abs` sit inside `root` (no escaping through `..`)? A belt-and-braces check next to resolveIn. */
+export const inside = (root: string, abs: string): boolean => {
+  const r = path.relative(root, abs)
+  return !!r && !r.startsWith('..') && !path.isAbsolute(r)
+}
+
+/** Throws unless the real location of `dir` is the files folder or below it: a last look before a write or move, in case a parent was swapped for a link meanwhile. */
+export function assertUnder(root: string, dir: string): void {
+  const r = fs.realpathSync.native(root), d = fs.realpathSync.native(dir)
+  if (d !== r && !d.startsWith(r + path.sep)) throw new Error('Refusing to touch anything outside the files folder')
+}
+
+/**
+ * Read a regular file the Bot's box could have swapped: never follows a link at the end (O_NOFOLLOW), never blocks on a fifo
+ * (O_NONBLOCK), and refuses anything that is not a regular file or is over `max` bytes. Returns undefined for those.
+ */
+export function readFileSafe(abs: string, max = Infinity): Buffer | undefined {
+  let fd: number | undefined
+  try {
+    fd = fs.openSync(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0))
+    const st = fs.fstatSync(fd)
+    if (!st.isFile() || st.size > max) return undefined
+    return fs.readFileSync(fd)
+  } catch { return undefined } finally { if (fd !== undefined) fs.closeSync(fd) }
+}

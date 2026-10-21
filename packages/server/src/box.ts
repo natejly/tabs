@@ -142,17 +142,20 @@ function docker(args: string[], o: RunOpts = {}): Promise<RunResult> {
   })
 }
 
-/** H9: container hardening flags. No host mounts (only the named volume) and no env passthrough (no -e). */
+/** H9: container hardening flags. The only host mounts are the folders plugins ask for (`boxMounts`: the Bot's files folder), and no env passthrough (no -e). */
 export const HARDENING_FLAGS = [
   '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'grokbot.clone=1',
 ]
 export const BOX_IDLE_MS = 15 * 60_000
 
-export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn } = {}): Box {
+export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[] } = {}): Box {
   const run: DockerFn = o.docker ?? docker
   const bin: DockerBinFn = o.dockerBin ?? dockerBin
   const idleMs = o.idleMs ?? BOX_IDLE_MS
   const ensuring = new Map<string, Promise<void>>()
+  const mounted = new Set<string>()
+  /** Bots whose running box has no files mount yet: it is replaced as soon as nothing is running in it. */
+  const stale = new Set<string>()
   const idle = new Map<string, NodeJS.Timeout>()
   const inflight = new Map<string, number>()
 
@@ -188,15 +191,34 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     }
   }
 
+  /** Is anything but the idle `sleep infinity` running in the box? When that cannot be told, yes (do not kill what may be working). */
+  async function running(name: string): Promise<boolean> {
+    const r = await run(['top', name, '-eo', 'args']).catch(() => undefined)
+    if (!r || r.code !== 0) return true
+    return r.stdout.split('\n').slice(1).some((l) => l.trim() && l.trim() !== 'sleep infinity')
+  }
+
   async function start(agentId: string): Promise<void> {
     const name = boxName(agentId)
-    const s = await state(agentId)
-    if (s === 'running') return
+    let s = await state(agentId)
     if (s === 'unavailable') throw new Error('Docker is not available (is Docker running?). The box cannot start.')
+    const mounts = o.mounts?.(agentId) ?? []
+    // A box made before files lived in a folder has no mount: replace it (its home volume, and so its data, stays), but never under a
+    // running command or background process (anything besides the idle `sleep`): then it waits for a later start, and the output says so.
+    if (mounts.length && s !== 'absent' && !mounted.has(agentId)) {
+      const m = await run(['inspect', '-f', '{{range .Mounts}}{{.Destination}} {{end}}', name])
+      if (m.code === 0 && !mounts.every((x) => m.stdout.split(' ').includes(x.dest))) {
+        if (s === 'running' && (await running(name))) { stale.add(agentId); return }
+        await run(['rm', '-f', name]); s = 'absent'
+      }
+    }
+    stale.delete(agentId)
+    mounted.add(agentId)
+    if (s === 'running') return
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, '-w', '/home/box', '--memory', '2g', '--cpus', '2', ...HARDENING_FLAGS, image, 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', ...HARDENING_FLAGS, image, 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 
@@ -221,8 +243,9 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       killAfterMs: (sec + 15) * 1000,
       onChunk: o.onChunk,
     })
-    if (r.code === 124 || r.code === 137) return { output: `${r.combined}\n[timed out after ${sec}s]`, exitCode: r.code }
-    return { output: r.combined, exitCode: r.code }
+    const notice = stale.has(agentId) ? `\n[notice: this computer will be rebuilt with a ~/files folder the next time nothing is running in it; your files in ${BOX_HOME} are kept]` : ''
+    if (r.code === 124 || r.code === 137) return { output: `${r.combined}\n[timed out after ${sec}s]${notice}`, exitCode: r.code }
+    return { output: r.combined + notice, exitCode: r.code }
   }
 
   const mustRun = (agentId: string, args: string[], input?: string): Promise<string> =>

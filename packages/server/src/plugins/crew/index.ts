@@ -1,7 +1,8 @@
 import { CREW_COLORS, MAX_CREW_INSTRUCTIONS, type Crew } from '@grokbot/protocol'
 import { z } from 'zod'
 import { HttpError, uid } from '../../util.js'
-import { deleteFile, files } from '../files/tools.js'
+import { diskFiles } from '../files/disk.js'
+import { files, purgeFile } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 import { benchRoutes } from './bench.js'
 import { conciergeBlock } from './concierge.js'
@@ -123,7 +124,7 @@ const plugin: PluginManifest = {
       let deletedFiles = 0, movedFiles = 0
       let movedTo: { id: string; name: string } | undefined
       if (c.req.query('files') === 'delete') {
-        for (const f of files(ctx).list(s.id)) deletedFiles += deleteFile(ctx, f.id) ? 1 : 0
+        for (const f of files(ctx).list(s.id)) deletedFiles += purgeFile(ctx, f.id) ? 1 : 0
       } else {
         const mine0 = files(ctx).list(s.id)
         if (mine0.length) {
@@ -138,6 +139,7 @@ const plugin: PluginManifest = {
       }
       for (const m of mine) ctx.agents.update(m, { homeCrewId: null })
       crews(ctx).del(s.id)
+      diskFiles(ctx).purgeOwner({ id: s.id, shared: true }) // the shared folder goes with the crew (its files were moved or deleted above)
       ctx.loop.interrupt(s.id)
       ctx.tx.removeAgent(s.id)
       // Members take the crew's place in the rail.

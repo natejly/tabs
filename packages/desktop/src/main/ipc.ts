@@ -118,6 +118,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),
   })
   handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
+  handle('desktop:revealPath', (file) => {
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
+    shell.showItemInFolder(file)
+    return true
+  })
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')

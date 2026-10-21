@@ -4,6 +4,8 @@ import type { BotFile, Crew } from '@grokbot/protocol'
 import { Coll, kvGet, kvSet } from './db.js'
 import { createApp } from './http.js'
 import { migrateCrews } from './plugins/crew/migrate.js'
+import { diskFiles } from './plugins/files/disk.js'
+import type { Ctx } from './ctx.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 /** A pre-crew database: two sections (one with files), a group chat with a transcript, and a Bot filed in a section. */
@@ -100,3 +102,35 @@ test('migration: section files become crew files (same id, same owner) and stay 
     assert.equal(ctx.store<BotFile>('files').get('f1')!.ownerKind, 'crew')
   } finally { cleanup() }
 })
+
+/** The boot path: every plugin's migrate hook, in the given order (the registry's order is crew after files; either must give the same result). */
+async function boot(ctx: Ctx, order: 'registry' | 'reversed') {
+  const ps = ctx.plugins.list()
+  for (const p of order === 'registry' ? ps : [...ps].reverse()) await p.migrate?.(ctx)
+}
+const tool = (ctx: Ctx, agentId: string, name: string, input: Record<string, unknown>) =>
+  ctx.plugins.get('files')!.tools.find((x) => x.name === name)!.run(input, { ctx, t: { agent: ctx.agents.get(agentId)!, tAgentId: agentId, tSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' } } as never) as Promise<string>
+
+for (const order of ['registry', 'reversed'] as const) {
+  test(`boot (${order} migrate order): a legacy section with files and a room become a crew whose files are on disk and readable by members only`, async () => {
+    const { ctx, cleanup, a, b, c } = seed()
+    try {
+      // 'section' rows from before crews, plus one already spelled 'crew' (a half-migrated database)
+      ctx.store<BotFile>('files').put({ id: 'f2', agentId: 'sec1', name: 'notes.md', kind: 'md', ownerKind: 'crew', version: 1, text: 'N', createdAt: 1, updatedAt: 1 } as BotFile)
+      await boot(ctx, order)
+      await boot(ctx, order) // a second boot changes nothing
+      assert.ok(ctx.store<Crew>('crews').get('sec1'))
+      for (const [id, text] of [['f1', 'P'], ['f2', 'N']] as const) {
+        const f = diskFiles(ctx).get(id)!
+        assert.deepEqual([f.agentId, f.ownerKind, f.text], ['sec1', 'crew', text])
+      }
+      assert.deepEqual(diskFiles(ctx).list('sec1').map((f) => f.id).sort(), ['f1', 'f2'])
+      // members read them by path (@crew/) and by id, listed as crew files; a non-member (C is only in the room crew) cannot
+      assert.match(await tool(ctx, a.id, 'file_read', { path: '@crew/plan.md' }), /P/)
+      assert.match(await tool(ctx, b.id, 'file_read', { id: 'f2' }), /N/)
+      assert.match(await tool(ctx, a.id, 'file_list', {}), /plan\.md .*\(crew\)/)
+      await assert.rejects(tool(ctx, c.id, 'file_read', { id: 'f1' }), /No such file/)
+      await assert.rejects(tool(ctx, c.id, 'file_read', { path: '@crew/plan.md' }), /No such file|not in a crew|crew/)
+    } finally { cleanup() }
+  })
+}

@@ -9,6 +9,8 @@ import { parts } from '../../providers/wire.js'
 import { csv, docx, hello, pdf, png, xlsx } from '../../uploads/fixtures/make-fixtures.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import { attachments, expire, usedBytes, type Attachment } from './attach.js'
+import { caps, diskFiles } from './disk.js'
+caps.files = 50 // these tests exercise the cap; the real one is 500
 
 const A = { authorization: 'Bearer tok' }
 function withCtx(fn: (x: { ctx: Ctx; a: string; app: ReturnType<typeof createApp>; claude: FakeClaude }) => Promise<void>, script: ConstructorParameters<typeof FakeClaude>[0] = []): Promise<void> {
@@ -35,7 +37,7 @@ test('multipart: auth, normal upload, bad types, fakes and size cap', { timeout:
   assert.equal(f.kind, 'pdf')
   assert.equal(f.pages, 2)
   assert.equal('text' in f, false)
-  assert.match(((await ctx.store<BotFile>('files').get(f.id))!).text, /Hello page one/)
+  assert.match(((await diskFiles(ctx).get(f.id))!).text, /Hello page one/)
   const bad = await up(app, a, 'deck.pptx', Buffer.from('x'))
   assert.equal(bad.status, 400)
   assert.match(((await bad.json()) as { error: string }).error, /PDF, DOCX, XLSX/)
@@ -56,7 +58,7 @@ test('binary files: listed with kind, read by line, read-only, no versions, coun
   assert.match(await call(ctx, a, 'file_read', { id: f.id, from: 1, to: 1 }), /^version 1 \(lines 1-1 of \d+\)\n## Data$/)
   await assert.rejects(call(ctx, a, 'file_edit', { id: f.id, baseVersion: 1, ops: [{ op: 'rename', name: 'x.md' }] }), /Binary files are read-only; create a text file instead\./)
   assert.equal((await app.request(`/api/files/${f.id}`, { method: 'PUT', headers: { ...A, 'content-type': 'application/json' }, body: JSON.stringify({ baseVersion: 1, text: 'x' }) })).status, 400)
-  assert.equal(ctx.store('file_versions').list(f.id).length, 0)
+  assert.equal(diskFiles(ctx).versions.list(f.id).length, 0)
   for (let i = 0; i < 49; i++) assert.equal((await up(app, a, `f${i}.md`, Buffer.from('t'))).status, 200)
   const over = await up(app, a, 'one-more.pdf', hello())
   assert.equal(over.status, 400)
@@ -88,8 +90,10 @@ test('re-upload replaces the row and sweeps the old blob; delete sweeps; text re
   const t2 = await (await up(app, a, 't.md', Buffer.from('v2'))).json() as BotFile
   assert.equal(t1.id, t2.id)
   assert.equal(t2.version, 2)
-  assert.equal(ctx.store('file_versions').list(t2.id).length, 2)
+  assert.equal(diskFiles(ctx).versions.list(t2.id).length, 2)
   assert.equal((await app.request(`/api/files/${two.id}`, { method: 'DELETE', headers: A })).status, 200)
+  assert.deepEqual(blobs(ctx), [two.blobId], 'in the Trash the blob is kept so Restore works')
+  assert.equal((await app.request(`/api/files/trash?agentId=${a}`, { method: 'DELETE', headers: A })).status, 200)
   assert.deepEqual(blobs(ctx), [])
 }))
 
@@ -187,7 +191,7 @@ test('taint: an owner upload does not taint file_read; a sourced binary file doe
   const clean = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
   await call(ctx, a, 'file_read', { id: f.id }, clean)
   assert.equal(clean.tainted, false)
-  const files = ctx.store<BotFile>('files')
+  const files = diskFiles(ctx)
   files.put({ ...files.get(f.id)!, source: 'web' })
   const dirty = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
   await call(ctx, a, 'file_read', { id: f.id }, dirty)
