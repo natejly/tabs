@@ -636,16 +636,13 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 
 /* ===== bean rowers (ported from docs/branding/boathouse-bean-rowers.html) ===== */
-.rower, .av { --sky: var(--surface); --water: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); --water-line: color-mix(in srgb, var(--accent) 32%, var(--surface-2));
+.rower { --sky: var(--surface); --water: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); --water-line: color-mix(in srgb, var(--accent) 32%, var(--surface-2));
   --edge: color-mix(in srgb, var(--text) 40%, transparent); --grip: var(--text-2); --hold: var(--st-waiting); --muted: var(--text-3); }
 .rower-scene { border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border); }
 .rower { display: block; width: 100%; height: auto; user-select: none; }
-.av { position: relative; flex: none; width: var(--s, 48px); height: var(--s, 48px); }
-.av > svg { width: 100%; height: 100%; display: block; border-radius: 50%; background: var(--surface-2); }
-.av::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid transparent; pointer-events: none; }
-.av[data-status="thinking"]::after { border-color: var(--st-thinking); border-style: dotted; }
-.av[data-status="working"]::after { border-color: var(--st-working); border-right-color: transparent; border-bottom-color: transparent; }
-.av[data-status="waiting"]::after { border-color: var(--hold); }
+.pb { position: relative; flex: none; --pb-edge: color-mix(in srgb, var(--text) 30%, transparent); }
+.pb > svg { display: block; width: 100%; height: 100%; }
+.pb[data-status="waiting"]::after { content: ""; position: absolute; right: -1px; top: -1px; width: 28%; height: 28%; max-width: 12px; max-height: 12px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--surface); }
 .rower .sky { fill: var(--sky); } .rower .water { fill: var(--water); } .rower .wl { stroke: var(--water-line); fill: none; stroke-width: 1.2; stroke-linecap: round; }
 .rower .edge { fill: none; stroke: var(--edge); } .rower .grip { stroke: var(--grip); }
 .rower .ov-bub { fill: var(--surface); stroke: var(--edge); } .rower .ov-z { fill: var(--muted); } .rower .ov-hold { fill: var(--hold); } .rower .rip { fill: none; stroke: var(--hold); }

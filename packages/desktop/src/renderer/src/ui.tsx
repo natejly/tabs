@@ -1,23 +1,21 @@
 import type { AgentStatus } from '@grokbot/protocol'
-import { BeanRower } from './components/BeanRower'
+import { Pebble } from './components/Pebble'
 import { useApp } from './context'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
-const AVATAR_PX = { sm: 28, md: 40, xl: 160 }
+const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 
-/** Bean-rower avatar; 'xl' is the full scene. Renders nothing when avatars are turned off in Settings. */
-export function Avatar({ agent, size = 'sm', ring }: {
+/** Pebble agent icon. Renders nothing when avatars are turned off in Settings. */
+export function Avatar({ agent, size = 'sm' }: {
   agent: { id?: string; name?: string; status?: AgentStatus }
   size?: keyof typeof AVATAR_PX | number
-  /** `false` hides the status ring. */
-  ring?: boolean
 }) {
   const { showAvatars } = useApp()
   if (!showAvatars) return null
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  return <BeanRower agent={agent} status={agent.status ?? 'idle'} size={px} mode={size === 'xl' ? 'scene' : 'avatar'} ring={ring !== false} />
+  return <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {

@@ -21,7 +21,7 @@ export function Presence({ agent }: { agent: { id: string; name: string; status:
   return (
     <div className={`presence${out && !busy ? ' out' : ''}`}>
       {showAvatars
-        ? <BeanRower agent={agent} status={agent.status} size={64} mode="scene" fx={false} live />
+        ? <BeanRower agent={agent} status={agent.status} size={64} fx={false} live />
         : <div className="presence-dots" role="img" aria-label={`${agent.name} is working`}><i /><i /><i /></div>}
     </div>
   )
