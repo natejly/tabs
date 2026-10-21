@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import { deleteFile, files } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
-import { crewThreads } from './driver.js'
+import { crewThreads, floorOf } from './driver.js'
 import { migrateCrews } from './migrate.js'
 import { announce, createCrew, crews, crewsOf, state, writeLayout } from './store.js'
 
@@ -81,6 +81,9 @@ const plugin: PluginManifest = {
       writeLayout(ctx, { order: b.order, pins: b.pins, members: b.members })
       return c.json(announce(ctx))
     })
+
+    app.get('/api/crews/:id/floor', (c) => c.json(floorOf(ctx, crew(c.req.param('id')).id)?.state() ?? { crewId: c.req.param('id'), running: false, thinking: [] }))
+    app.post('/api/crews/:id/stop', (c) => c.json({ hadActiveRun: ctx.loop.interrupt(crew(c.req.param('id')).id) }))
 
     app.patch('/api/crews/:id', async (c) => {
       const s = crew(c.req.param('id'))

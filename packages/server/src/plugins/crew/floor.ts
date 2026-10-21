@@ -1,0 +1,212 @@
+import type { Crew, CrewFloor, Entry, MentionChip } from '@grokbot/protocol'
+import type { Ctx } from '../../ctx.js'
+import { kvGet, kvSet } from '../../db.js'
+import type { Target, ToolDef } from '../../tools/types.js'
+import { mentionedIds } from './mentions.js'
+import { pickSpeakers, type Candidate } from './router.js'
+
+/** The brakes. Enforced here, never by the model. Tests shrink them. */
+export const LIMITS = { botMsgs: 8, perBot: 3, ms: 300_000, parallel: 2, routerUsd: 0.0005 }
+export const PAUSED_NOTICE = 'Crew paused. Say continue to keep going.'
+
+/** What the floor knows about one message in the thread. */
+export interface FloorMsg { id: string; by: 'owner' | string; text: string; chips?: MentionChip[] }
+
+export const roleOf = (a: { instructions: string }): string => ((a as { role?: string }).role ?? a.instructions.split('\n').find((l) => l.trim()) ?? '').trim().slice(0, 100)
+
+const passTool = (flag: { passed: boolean }): ToolDef => ({
+  name: 'pass',
+  description: 'Say nothing this time: you have nothing new to add. Nothing is shown in the thread.',
+  properties: {},
+  required: [],
+  endsTurn: true,
+  summary: () => 'Pass',
+  async run() { flag.passed = true; return 'Passed.' },
+})
+
+const clip = (s: string, n = 2000) => (s.length > n ? `${s.slice(0, n)}…` : s)
+
+/** One owner message's run of the thread: who speaks, in what order, until nobody has anything to add or a brake trips. */
+export class Floor {
+  readonly ac = new AbortController()
+  readonly done: Promise<void>
+  private running = new Map<string, Promise<void>>()
+  private queue: string[] = []
+  /** Forced speakers (tagged) who have not had the floor yet, in mention order. */
+  private owed: string[] = []
+  private everyoneDone = new Set<string>()
+  private events: (() => Promise<void>)[] = []
+  private wake?: () => void
+  private posted = 0
+  private perBot = new Map<string, number>()
+  private passes = 0
+  private cost = 0
+  private brake?: string
+  private thinking = new Set<string>()
+
+  constructor(private ctx: Ctx, readonly crew: Crew, first: FloorMsg) {
+    this.done = this.run(first).finally(() => {
+      this.thinking.clear()
+      this.publish()
+    })
+  }
+
+  /** Another message arrived while the floor is open (a Bot wrote into the crew): evaluate it like any other. */
+  inject(m: FloorMsg): void {
+    this.events.push(() => this.evaluate(m))
+    this.wake?.()
+  }
+  stop(): void {
+    this.ac.abort()
+    this.wake?.()
+  }
+  get active(): boolean { return !this.ac.signal.aborted }
+
+  state(): CrewFloor {
+    return { crewId: this.crew.id, running: this.running.size > 0 || (!this.ac.signal.aborted && this.queue.length > 0), thinking: [...this.thinking], ...(this.brake ? { paused: this.brake } : {}) }
+  }
+  private publish(): void {
+    this.ctx.hub.publish('crewfloor', this.state())
+  }
+
+  private members(): { id: string; name: string; role: string }[] {
+    const crew = this.ctx.store<Crew>('crews').get(this.crew.id) ?? this.crew
+    return crew.memberIds.flatMap((id) => {
+      const a = this.ctx.agents.get(id)
+      return a ? [{ id, name: a.name, role: roleOf(a) }] : []
+    })
+  }
+  private eligible(id: string): boolean {
+    return !this.running.has(id) && (this.perBot.get(id) ?? 0) < LIMITS.perBot && this.members().some((m) => m.id === id)
+  }
+  private tripped(): string | undefined {
+    if (this.brake) return this.brake
+    const cap = this.ctx.settings.get().crew.costCapUsd
+    if (this.cost >= cap) return this.trip('cost')
+    return undefined
+  }
+  private trip(why: string): string {
+    this.brake ??= why
+    this.ctx.audit.log('crew_brake', undefined, { crewId: this.crew.id, why, posted: this.posted, usd: this.cost })
+    this.ac.abort()
+    return this.brake
+  }
+
+  private async run(first: FloorMsg): Promise<void> {
+    const { ctx, crew } = this
+    const timer = setTimeout(() => { this.trip('time'); this.wake?.() }, LIMITS.ms)
+    timer.unref?.()
+    try {
+      await this.evaluate(first)
+      for (;;) {
+        if (this.ac.signal.aborted || this.tripped()) break
+        this.launch()
+        if (!this.running.size && !this.queue.length && !this.events.length) break
+        if (!this.events.length) await new Promise<void>((r) => (this.wake = r))
+        this.wake = undefined
+        while (this.events.length && !this.ac.signal.aborted) await this.events.shift()!()
+      }
+      await Promise.allSettled([...this.running.values()])
+    } finally {
+      clearTimeout(timer)
+      // A brake (not the owner's Stop) leaves a quiet note; the thread keeps its place for "continue".
+      if (this.brake) ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'notice', text: PAUSED_NOTICE })
+    }
+  }
+
+  /** Decide who may speak after message `m`: forced tags first, else the router. A pick the caps refuse trips the brake. */
+  private async evaluate(m: FloorMsg): Promise<void> {
+    const mem = this.members()
+    const { ids, everyone } = mentionedIds(m.text, mem, m.chips)
+    this.owed = this.owed.filter((id) => id !== m.by)
+    const tagged = ids.filter((id) => id !== m.by)
+    if (everyone) for (const x of mem) if (x.id !== m.by && !this.everyoneDone.has(x.id)) (this.everyoneDone.add(x.id), tagged.push(x.id))
+    this.owed = [...new Set([...tagged, ...this.owed])]
+    let want = this.owed
+    if (!want.length) {
+      const candidates: Candidate[] = mem.filter((x) => x.id !== m.by && !this.running.has(x.id))
+      this.cost += LIMITS.routerUsd
+      if (this.tripped()) return
+      want = await pickSpeakers(this.ctx, this.crew, { candidates, history: this.history() })
+      if (this.ac.signal.aborted) return
+    }
+    const full = this.posted + this.running.size >= LIMITS.botMsgs
+    const refused = want.filter((id) => !this.running.has(id) && (full || (this.perBot.get(id) ?? 0) >= LIMITS.perBot))
+    this.queue = want.filter((id) => this.eligible(id) && !full)
+    this.owed = this.owed.filter((id) => !refused.includes(id))
+    if (refused.length) this.trip(full ? 'messages' : 'per-bot')
+  }
+
+  private history(): { who: string; text: string }[] {
+    const { ctx, crew } = this
+    return ctx.tx.page(crew.id, undefined, 20, crew.threadSessionId).flatMap((e) => this.line(e) ?? [])
+  }
+  private line(e: Entry): { who: string; text: string } | undefined {
+    const b = e.body
+    if (b.kind === 'user_message') return { who: b.from ? b.from.name : 'Owner', text: b.text }
+    if (b.kind === 'assistant_text' && !b.streaming) return { who: this.ctx.agents.get(e.authorAgentId ?? '')?.name ?? 'Bot', text: b.text }
+    return undefined
+  }
+
+  private launch(): void {
+    while (this.running.size < LIMITS.parallel && this.queue.length && this.posted + this.running.size < LIMITS.botMsgs && !this.ac.signal.aborted) {
+      const id = this.queue.shift()!
+      if (!this.eligible(id)) continue
+      const forced = this.owed.includes(id)
+      this.owed = this.owed.filter((x) => x !== id)
+      this.thinking.add(id)
+      this.publish()
+      const p = this.turn(id, forced).then(
+        (text) => {
+          this.running.delete(id)
+          this.thinking.delete(id)
+          this.publish()
+          // Posting happens here, as each Bot finishes, so messages appear in finish order and never interleave.
+          if (text && !this.ac.signal.aborted) {
+            const e = this.ctx.tx.add(this.crew.id, this.crew.threadSessionId, { kind: 'assistant_text', text, streaming: false }, id)
+            this.posted++
+            this.perBot.set(id, (this.perBot.get(id) ?? 0) + 1)
+            this.passes = 0
+            this.events.push(() => this.evaluate({ id: e.entryId, by: id, text }))
+          } else if (!this.ac.signal.aborted) {
+            if (++this.passes >= 2) { this.queue = []; this.owed = [] } // two passes in a row end the step
+          }
+          this.wake?.()
+        },
+      )
+      this.running.set(id, p)
+    }
+  }
+
+  /** One member's turn. Returns the text to post ('' = passed or nothing to say). */
+  private async turn(botId: string, tagged: boolean): Promise<string> {
+    const { ctx, crew } = this
+    const member = ctx.agents.get(botId)
+    if (!member) return ''
+    const t: Target = { agent: member, tAgentId: crew.id, tSessionId: crew.threadSessionId, mSessionId: `${crew.threadSessionId}:${botId}`, author: botId }
+    const key = `crew-cursor:${t.mSessionId}`
+    if (ctx.loop.providerSwitched(member, t.mSessionId)) { ctx.msgs.clear(t.mSessionId); kvSet(ctx.db, key, '0') } // provider changed: this member starts fresh
+    const fresh = ctx.tx.after(crew.id, Number(kvGet(ctx.db, key) ?? 0)).filter((e) => e.sessionId === crew.threadSessionId)
+    kvSet(ctx.db, key, String(fresh.at(-1)?.seq ?? Number(kvGet(ctx.db, key) ?? 0)))
+    const lines = fresh.flatMap((e) => {
+      if (e.authorAgentId === botId) return []
+      const l = this.line(e)
+      return l ? [`[${l.who}]: ${clip(l.text)}`] : []
+    })
+    const crewmates = this.members().filter((m) => m.id !== botId).map((m) => `${m.name}${m.role ? ` (${m.role})` : ''}`)
+    const text = [
+      `You are ${member.name}, in the crew thread "${crew.name}" with the owner and your crewmates: ${crewmates.join(', ') || 'nobody else'}.`,
+      lines.length ? `New messages since your last turn:\n\n${lines.join('\n')}` : 'There are no new messages since your last turn.',
+      `${tagged ? 'You were tagged, so answer. ' : ''}Reply only if you add something new; otherwise call pass. Tag a crewmate with @Name when they should answer. Keep it brief.`,
+    ].join('\n\n')
+    const flag = { passed: false }
+    const parts: string[] = []
+    await ctx.loop.runTurn(t, { text }, this.ac.signal, 'user', {
+      hold: (x) => parts.push(x),
+      onUsage: (usd) => { this.cost += usd; this.tripped() },
+      extraTools: [passTool(flag)],
+      thread: crew.id,
+    })
+    return flag.passed ? '' : parts.join('\n\n').trim()
+  }
+}
