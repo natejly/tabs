@@ -11,9 +11,10 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { isWidgetUrl } from '@grokbot/protocol'
 import { privacyPaneUrl } from './privacy'
 import { openExternalSafe } from './window'
+import { registerMeetings } from './meetings'
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
-export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>): void {
+export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>): { onClose: () => Promise<boolean> } {
   const handle = (channel: string, fn: (...args: any[]) => unknown) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()
@@ -105,4 +106,5 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
+  return registerMeetings(handle, getWindow)
 }

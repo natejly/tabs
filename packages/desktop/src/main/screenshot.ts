@@ -66,6 +66,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'meetings') {
+    await meetingsStep(wc, dir) // fast path: the #mock meetings dialog and live page, both themes
+    console.log('screenshots done')
+    return
+  }
   for (const theme of ['light', 'dark'] as const) {
     // Drive the real Theme <select> in Settings (saves the setting, applies data-theme, sets nativeTheme).
     wc.send('desktop:navigate', 'settings')
@@ -218,6 +223,38 @@ async function imessageStep(wc: BrowserWindow['webContents'], dir: string): Prom
     process.exitCode = 1
     throw new Error(`imessage step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
   }
+}
+
+/** Meetings from #mock fixtures (no server data, no devices): the Start dialog (consent reminder + unavailable providers) and the live page with the rail pill, in both themes. */
+async function meetingsStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  const bad: string[] = []
+  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  wc.on('console-message', onMsg)
+  const shot = async (name: string) => {
+    await sleep(900)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const call = (fn: string) => wc.executeJavaScript(`window.__meetings.${fn}()`)
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript("location.hash = '#mock'")
+    wc.reload() // fresh recorder and a fresh consent state per theme
+    await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+    await sleep(3000)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1000)
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    await call('dialog'); await shot(`meetings-dialog-${theme}`)
+    await call('close')
+    await call('recording'); await shot(`meetings-page-${theme}`)
+    await call('micOnly'); await shot(`meetings-page-mic-${theme}`)
+  }
+  wc.off('console-message', onMsg)
+  await wc.executeJavaScript("location.hash = ''")
+  if (bad.length) console.error(`meetings step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
 }
 
 /** Tweaker mode > Settings > Context, the Context index switch off then on, in light and dark. */

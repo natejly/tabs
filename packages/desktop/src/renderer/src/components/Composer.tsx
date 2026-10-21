@@ -9,6 +9,7 @@ import { Banner, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
 import { useProviders } from './ModelSelect'
 import { Icon } from './icons'
+import { runMeetingCommand } from './meetings/command'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -70,6 +71,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     try {
       await c.run(args, {
         newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
+        meeting: (a) => runMeetingCommand(a, agentId, setToast, openBeside),
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),

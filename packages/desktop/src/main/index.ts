@@ -14,6 +14,7 @@ import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 
 let mainWindow: BrowserWindow | null = null
+let recordingGuard: { onClose: () => Promise<boolean> } | null = null
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -41,7 +42,8 @@ function open(): BrowserWindow {
   win.on('close', (e) => {
     if (lifecycle.isQuitting) return
     e.preventDefault()
-    win.hide() // stay alive in the tray
+    // While recording, ask first; "Stop and close" stops capture, then hides as usual.
+    void (recordingGuard?.onClose() ?? Promise.resolve(false)).then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
   })
   win.on('closed', () => { mainWindow = null })
   return win
@@ -77,7 +79,7 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    registerIpc(() => mainWindow, ready)
+    recordingGuard = registerIpc(() => mainWindow, ready)
     const win = open()
     createTray(showMain, quit)
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())

@@ -11,6 +11,8 @@ export interface CommandEnv {
   models(): Promise<{ id: string; label: string }[]>
   showHelp(): void
   openGuide(): void
+  /** `/meeting` arguments; the UI decides (start dialog, stop, show page, hint). */
+  meeting(args: string): Promise<void> | void
   notify(msg: string): void
 }
 export interface Command {
@@ -58,6 +60,7 @@ export const COMMANDS: Command[] = [
     },
   },
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
+  { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
 ]
 
@@ -88,4 +91,14 @@ export const pickModel = (models: { id: string; label: string }[], v: string): {
   if (exact.length) return exact[0]
   const hits = models.filter((m) => m.label.toLowerCase() === t || m.id.slice(m.id.indexOf(':') + 1).toLowerCase() === t)
   return hits.length === 1 ? hits[0] : undefined
+}
+
+export type MeetingAction = { kind: 'start'; title: string } | { kind: 'stop' } | { kind: 'show' } | { kind: 'hint'; text: string }
+/** `/meeting [title|stop]`: what to do given whether a meeting is recording and whether the server can transcribe (null = unknown, try anyway). */
+export function meetingCommand(args: string, s: { recording: boolean; transcriberReady: boolean | null; hint?: string }): MeetingAction {
+  const a = args.trim()
+  if (a.toLowerCase() === 'stop') return s.recording ? { kind: 'stop' } : { kind: 'hint', text: 'No meeting is recording' }
+  if (s.recording) return { kind: 'show' }
+  if (s.transcriberReady === false) return { kind: 'hint', text: s.hint || 'Add an OpenAI key to record meetings' }
+  return { kind: 'start', title: a }
 }
