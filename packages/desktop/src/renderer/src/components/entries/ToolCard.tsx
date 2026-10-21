@@ -1,11 +1,22 @@
 import type { EntryBody } from '@grokbot/protocol'
 import { useState } from 'react'
 import { formatMs } from '../../lib/visibility'
+import { emit } from '../../lib/bus'
 import { Icon, type IconName } from '../icons'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
+
+const describeComputer = (i: Record<string, unknown>): string => {
+  const c = Array.isArray(i.coordinate) ? ` (${i.coordinate.join(', ')})` : ''
+  switch (i.action) {
+    case 'type': return `Type ${typeof i.text === 'string' ? `"${i.text.slice(0, 40)}"` : ''}`
+    case 'key': return `Press ${str(i.text)}`
+    case 'left_click': return `Click${c}`
+    default: return `${str(i.action).replace(/_/g, ' ')}${c}`
+  }
+}
 
 /** One-line label + preview for a tool call, by tool name. */
 export function describeTool(t: Tool): { label: string; preview: string; mono: boolean } {
@@ -19,6 +30,7 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'host_read_file': return { label: 'Read (your computer)', preview: str(i.path), mono: true }
     case 'host_write_file': return { label: 'Write (your computer)', preview: str(i.path), mono: true }
     case 'host_list_directory': return { label: 'List (your computer)', preview: str(i.path), mono: true }
+    case 'computer': return { label: "Bot's screen", preview: describeComputer(i), mono: false }
     case 'web_search': return { label: 'Web search', preview: str(i.query), mono: false }
     case 'web_fetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
     case 'memory_note': return { label: 'Save memory', preview: str(i.text), mono: false }
@@ -49,6 +61,7 @@ const toolIcon = (name: string): IconName =>
   /shell$/.test(name) ? 'terminal'
   : /_(read_file|write_file|list_directory)$/.test(name) || name === 'write_document' ? 'file'
   : name.startsWith('web_') ? 'globe'
+  : name === 'computer' ? 'terminal'
   : name.startsWith('memory_') || name === 'conversation_search' ? 'brain'
   : 'tool'
 
@@ -82,6 +95,7 @@ export function ToolCard({ tool }: { tool: Tool }) {
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
       </button>
       {running && out && !open && <pre className="tool-tail" aria-label="Live output">{out.split('\n').slice(-4).join('\n')}</pre>}
+      {tool.thumb && !open && <img className="tool-thumb" alt="What the Bot saw" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} onClick={() => emit('open-computer')} />}
       {open && (
         <div className="tool-body">
           <div className="tool-sect">Input</div>

@@ -132,7 +132,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
     case 'tool_call':
       return <ToolCard tool={b} />
     case 'approval':
-      return <ApprovalCard approval={b} />
+      return <ApprovalCard approval={b} agentId={entry.agentId} />
     case 'routine_event':
       return (
         <div className="quiet-card">
