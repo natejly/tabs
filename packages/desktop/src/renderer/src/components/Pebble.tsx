@@ -27,24 +27,33 @@ function eyes(st: AgentStatus, ink: string, ring: string) {
   const ln = (cx: number) => <path key={cx} d={`M${cx - 3.6 * s},${y} Q${cx},${y + 3 * s} ${cx + 3.6 * s},${y}`} fill="none" stroke={ink} strokeWidth={2.4 * s} strokeLinecap="round" />
   switch (st) {
     case 'idle': return <>{ln(x - d)}{ln(x + d)}</>
-    case 'thinking': return <>{dot(x - d + 1.6 * s, y - 1.6 * s)}{dot(x + d + 1.6 * s, y - 1.6 * s)}</>
-    case 'working': return <>{dot(x - d, y)}{dot(x + d, y)}<path d={`M${x - d - 4 * s},${y - 7 * s} L${x - d + 3 * s},${y - 5.4 * s} M${x + d + 4 * s},${y - 7 * s} L${x + d - 3 * s},${y - 5.4 * s}`} stroke={ink} strokeWidth={2 * s} strokeLinecap="round" /></>
-    case 'waiting': return <>{dot(x - d, y, 1.25)}{dot(x + d, y, 1.25)}</>
+    case 'thinking': return <g className="look"><g className="eyes">{dot(x - d + 1.6 * s, y - 1.6 * s)}{dot(x + d + 1.6 * s, y - 1.6 * s)}</g></g>
+    case 'working': return <><g className="eyes">{dot(x - d, y)}{dot(x + d, y)}</g><path d={`M${x - d - 4 * s},${y - 7 * s} L${x - d + 3 * s},${y - 5.4 * s} M${x + d + 4 * s},${y - 7 * s} L${x + d - 3 * s},${y - 5.4 * s}`} stroke={ink} strokeWidth={2 * s} strokeLinecap="round" /></>
+    case 'waiting': return <g className="eyes">{dot(x - d, y, 1.25)}{dot(x + d, y, 1.25)}</g>
   }
 }
 
-/** Agent icon: a rounded square painted like the agent's blade, with eyes showing its status. Static. */
-export function Pebble({ agent, status, size }: { agent: { id?: string; name?: string }; status: AgentStatus; size: number }) {
+/** The pebble's 100-unit drawing, for nesting in any SVG: blade-painted body, edge, status eyes. */
+export function PebbleShape({ agent, status, edge = 'var(--pb-edge)', edgeWidth = 1.5 }: { agent: { id?: string; name?: string }; status: AgentStatus; edge?: string; edgeWidth?: number }) {
   const k = `pb${useId()}`
   const b = deriveBlade(agent.id ?? agent.name ?? 'bot')
   const base = COLORS[b.base], ink = lum(base) < .25 ? '#F7F5EE' : '#1B1D22'
   return (
+    <>
+      <clipPath id={k}><path d={SHAPE} /></clipPath>
+      <g clipPath={`url(#${k})`}><rect width="100" height="100" fill={base} />{pattern(b.pattern, COLORS[b.accent])}</g>
+      <path d={SHAPE} fill="none" stroke={edge} strokeWidth={edgeWidth} />
+      {eyes(status, ink, base)}
+    </>
+  )
+}
+
+/** Agent icon: a rounded square painted like the agent's blade, with eyes showing its status. Static. */
+export function Pebble({ agent, status, size }: { agent: { id?: string; name?: string }; status: AgentStatus; size: number }) {
+  return (
     <div className="pb" data-status={status} style={{ width: size, height: size }}>
       <svg viewBox="0 0 100 100" role="img" aria-label={`${agent.name ?? 'Bot'}, ${CALLS[status]}`}>
-        <defs><clipPath id={k}><path d={SHAPE} /></clipPath></defs>
-        <g clipPath={`url(#${k})`}><rect width="100" height="100" fill={base} />{pattern(b.pattern, COLORS[b.accent])}</g>
-        <path d={SHAPE} fill="none" stroke="var(--pb-edge)" strokeWidth="1.5" />
-        {eyes(status, ink, base)}
+        <PebbleShape agent={agent} status={status} />
       </svg>
     </div>
   )
