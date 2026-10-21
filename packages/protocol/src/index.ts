@@ -78,6 +78,13 @@ export interface Settings {
   loop: LoopSettings
   /** How much of the prompt goes to memory, files and tools (Tweaker › Context). Per-Bot overrides: `Agent.context`. */
   context: ContextSettings
+  /** Simple chat's live "what it's doing" line (Tweaker › Models). */
+  activity: ActivitySettings
+}
+export interface ActivitySettings {
+  enabled: boolean
+  /** '' = automatic: the cheap model of the Bot's provider. */
+  model: string
 }
 export interface LoopSettings {
   thinkingDisplay: 'summarized' | 'omitted'
@@ -162,6 +169,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowWebhooks: false,
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
+  activity: { enabled: true, model: '' },
 }
 
 // ---- 1.1 Agents ----
@@ -608,9 +616,11 @@ export interface SseChannelMap {
   machine: Machine
   canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
   sections: SectionsState
+  /** Transient (never stored): one line about what a working Bot is doing now; `line: null` = turn over. */
+  activity: { agentId: string; line: string | null }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'sections']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'activity', 'sections']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
