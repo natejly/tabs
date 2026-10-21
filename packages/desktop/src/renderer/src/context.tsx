@@ -137,7 +137,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try { await window.desktop.setAdvancedMode(on) } catch (e) { setAdvancedModeState(!on); throw e }
   }, [])
 
-  useEffect(() => { document.documentElement.dataset.theme = settings.theme }, [settings.theme])
+  // 'system' resolves via prefers-color-scheme, which main points at the OS (nativeTheme.themeSource).
+  useEffect(() => {
+    window.desktop.setTheme?.(settings.theme).catch(() => {})
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => { document.documentElement.dataset.theme = settings.theme === 'system' ? (mq.matches ? 'dark' : 'light') : settings.theme }
+    apply()
+    if (settings.theme !== 'system') return
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [settings.theme])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()

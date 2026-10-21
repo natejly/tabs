@@ -1,4 +1,4 @@
-import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, nativeTheme, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getShowAvatars, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission, setShowAvatars } from './local-settings'
 import { normalizeServerUrl } from './remote'
@@ -29,6 +29,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:setShowAvatars', (v) => {
     if (typeof v !== 'boolean') throw new Error('Invalid value')
     setShowAvatars(v)
+  })
+  handle('desktop:setTheme', (t) => {
+    if (t !== 'dark' && t !== 'light' && t !== 'system') throw new Error('Invalid theme')
+    nativeTheme.themeSource = t
   })
   handle('desktop:getAdvancedMode', () => getAdvancedMode())
   handle('desktop:setAdvancedMode', (v) => {
