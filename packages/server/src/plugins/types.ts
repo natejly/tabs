@@ -2,7 +2,7 @@ import type { Agent, AttachmentRef, ConnectStep, Entry, EntryBody, WidgetState, 
 import type { Hono } from 'hono'
 import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
-import type { ToolDef } from '../tools/types.js'
+import type { Target, ToolDef, TurnState } from '../tools/types.js'
 
 /** One openable thing in the context index. */
 export interface IndexItem {
@@ -91,6 +91,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   disconnect?(ctx: Ctx): Promise<void>
   /** Shown in Apps (e.g. the signed-in address). */
   account?(ctx: Ctx): { label: string } | undefined
+  /**
+   * After a (non-quiet) conversation turn ends, with the turn's closing text and start time: look at what the turn left behind
+   * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.
+   */
+  turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal }): Promise<void>
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => void
 }

@@ -48,6 +48,7 @@ export class FakeBox implements Box {
   readFile = async () => ''
   writeFile = async () => {}
   list = async () => ''
+  copyOut: Box['copyOut'] = async () => Buffer.alloc(0)
   reset = async () => {}
 }
 

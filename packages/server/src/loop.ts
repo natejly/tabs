@@ -526,6 +526,21 @@ export class Loop {
    * Returns the final assistant text. Throws on API errors (callers turn that into an error entry).
    */
   async runConversation(o: ConversationOpts): Promise<string> {
+    const seen: { turn?: TurnState } = {}
+    const startedAt = Date.now()
+    const finalText = await this.converse(o, seen)
+    if (seen.turn && !seen.turn.quiet && !o.child && !o.signal.aborted) await this.turnEnd(o, seen.turn, finalText, startedAt)
+    return finalText
+  }
+
+  /** Plugin `turnEnd` hooks, for the Bot that ran the turn. */
+  private async turnEnd(o: ConversationOpts, turn: TurnState, finalText: string, startedAt: number): Promise<void> {
+    for (const m of this.ctx.plugins.activeFor(o.t.agent)) {
+      try { await m.turnEnd?.(this.ctx, o.t, turn, { finalText, startedAt, signal: o.signal }) } catch (e) { console.error(`[plugin ${m.id}] turnEnd failed: ${errMsg(e)}`) }
+    }
+  }
+
+  private async converse(o: ConversationOpts, seen: { turn?: TurnState }): Promise<string> {
     const { ctx } = this
     const { t, signal } = o
     const quiet = o.quiet ?? false
@@ -539,6 +554,7 @@ export class Loop {
       quiet, source, why: pro?.why ?? o.why,
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
+    seen.turn = turn
     const guard = new Guard()
     const loopCfg = ctx.settings.get().loop
     const maxRounds = o.child ? loopCfg.subagentMaxRounds : loopCfg.maxRounds

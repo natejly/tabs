@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import path from 'node:path'
 import type { BoxState } from '@grokbot/protocol'
 import { Capture, errMsg } from './util.js'
 
@@ -19,7 +20,22 @@ export interface Box {
   readFile(agentId: string, path: string): Promise<string>
   writeFile(agentId: string, path: string, content: string): Promise<void>
   list(agentId: string, path: string): Promise<string>
+  /** Binary-safe copy of one regular file out of the box. Paths: the box home or /tmp only; symlinks and files over `maxBytes` (default 100 MB) are refused. */
+  copyOut(agentId: string, path: string, o?: { maxBytes?: number; signal?: AbortSignal }): Promise<Buffer>
   reset(agentId: string): Promise<void>
+}
+
+export const BOX_HOME = '/home/box'
+export const COPY_FILE_MAX = 100 * 1_048_576, COPY_CALL_MAX = 500 * 1_048_576
+
+/** Absolute, normalized path inside the box home or /tmp; `~/x` and relative paths mean the home. Throws an owner-readable Error otherwise. */
+export function boxPath(p: string): string {
+  if (typeof p !== 'string' || !p.trim() || p.includes('\0')) throw new Error('Give a file path')
+  const raw = p.trim()
+  const abs = path.posix.normalize(raw === '~' || raw.startsWith('~/') ? BOX_HOME + raw.slice(1) : raw.startsWith('/') ? raw : `${BOX_HOME}/${raw}`)
+  const within = (root: string) => abs === root || abs.startsWith(`${root}/`)
+  if (!within(BOX_HOME) && !within('/tmp')) throw new Error(`"${p}" is outside the box home (${BOX_HOME}) and /tmp, so it cannot be copied out`)
+  return abs.length > 1 && abs.endsWith('/') ? abs.slice(0, -1) : abs
 }
 
 export const boxName = (agentId: string): string => `grokbot-box-${agentId}`
@@ -39,6 +55,27 @@ export interface RunResult {
 }
 
 export type DockerFn = (args: string[], o?: RunOpts) => Promise<RunResult>
+/** Like DockerFn but stdout stays raw bytes; stops (and reports `truncated`) once more than `maxBytes` arrive. */
+export type DockerBinFn = (args: string[], o: { maxBytes: number; signal?: AbortSignal }) => Promise<{ stdout: Buffer; stderr: string; code: number | null; truncated: boolean }>
+
+const dockerBin: DockerBinFn = (args, o) =>
+  new Promise((resolve, reject) => {
+    const child = spawn('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const chunks: Buffer[] = []
+    let n = 0, truncated = false, stderr = ''
+    child.stdout.on('data', (b: Buffer) => {
+      n += b.length
+      if (n > o.maxBytes) { truncated = true; child.kill('SIGKILL'); return }
+      chunks.push(b)
+    })
+    child.stderr.on('data', (b: Buffer) => { if (stderr.length < 4000) stderr += b.toString('utf8') })
+    o.signal?.addEventListener('abort', () => child.kill('SIGKILL'), { once: true })
+    child.on('error', reject)
+    child.on('close', (code) => resolve({ stdout: truncated ? Buffer.alloc(0) : Buffer.concat(chunks), stderr, code, truncated }))
+  })
+
+/** Run in the box: one line, `file <bytes>` for a plain regular file, else why not. A path that changes under readlink -f has a symlink somewhere in it. */
+const PROBE = 'p="$1"; [ -e "$p" ] || { echo missing; exit 0; }; [ "$(readlink -f -- "$p")" = "$p" ] || { echo link; exit 0; }; [ -f "$p" ] || { echo notfile; exit 0; }; echo "file $(stat -c %s -- "$p")"'
 
 function docker(args: string[], o: RunOpts = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
@@ -74,8 +111,9 @@ export const HARDENING_FLAGS = [
 ]
 export const BOX_IDLE_MS = 15 * 60_000
 
-export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn } = {}): Box {
+export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn } = {}): Box {
   const run: DockerFn = o.docker ?? docker
+  const bin: DockerBinFn = o.dockerBin ?? dockerBin
   const idleMs = o.idleMs ?? BOX_IDLE_MS
   const ensuring = new Map<string, Promise<void>>()
   const idle = new Map<string, NodeJS.Timeout>()
@@ -166,6 +204,23 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       await mustRun(a, ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', p], c)
     },
     list: (a, p) => mustRun(a, ['ls', '-la', '--', p]),
+    copyOut: (agentId, p, co = {}) =>
+      busy(agentId, async () => {
+        const abs = boxPath(p)
+        const max = co.maxBytes ?? COPY_FILE_MAX
+        await ensure(agentId)
+        const probe = await run(['exec', boxName(agentId), 'sh', '-c', PROBE, 'sh', abs])
+        if (probe.code !== 0) throw new Error(probe.stderr.trim() || `Could not look at ${p}`)
+        const [kind, size] = probe.stdout.trim().split(' ')
+        if (kind === 'missing') throw new Error(`${p} does not exist in the box`)
+        if (kind === 'link') throw new Error(`${p} is a symlink or sits behind one; symlinks are not copied out`)
+        if (kind !== 'file') throw new Error(`${p} is not a regular file`)
+        if (Number(size) > max) throw new Error(`${p} is too large (${Math.ceil(Number(size) / 1_048_576)} MB; max ${Math.floor(max / 1_048_576)} MB per file)`)
+        const r = await bin(['exec', boxName(agentId), 'cat', '--', abs], { maxBytes: max, signal: co.signal })
+        if (r.truncated) throw new Error(`${p} grew past ${Math.floor(max / 1_048_576)} MB while copying`)
+        if (r.code !== 0) throw new Error(r.stderr.trim() || `Could not copy ${p}`)
+        return r.stdout
+      }),
     async reset(agentId) {
       const name = boxName(agentId)
       clearTimeout(idle.get(agentId))
