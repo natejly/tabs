@@ -6,11 +6,12 @@ Boathouse is a personal agent app. You (the owner) chat with Bots; each Bot has 
 
 - **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New bot"). Right-click a Bot tile for New chat, Edit and Copy ID.
 - **The Boathouse agent**: the first tile in the rail. It is your main Bot and the default place to chat.
-- **Group chat**: a room with several Bots ("New group chat" in the rail). Bots in the room can see and answer the shared conversation.
+- **Crew**: a group of Bots shown in the rail like an iPhone folder, with one shared thread, a shared brief and shared files ("New crew" in the rail). A crew is not a Bot: it has no persona or model of its own. See Crews below.
+- **@mentions**: type `@` in any chat to tag a Bot, a crew, or (inside a crew) everyone. See Crews below.
 - **Plugins**: bundles of tools a Bot can use (Core, Memory, Web, Docs, Canvas, Files, Routines, Subagents, Bot's computer, Your Mac, plus optional Google Workspace, MCP servers, Code mode, Voice and Providers). Each Bot has its own set; Settings > Plugins shows them.
 - **Skills**: instruction folders a Bot can load on demand (see Apps).
 - **Tweaker mode**: the power-user switch (Settings > General). Off by default; see below.
-- Coming soon: sections for grouping Bots, and more apps. They are not built yet.
+- Coming soon: more apps. They are not built yet.
 
 ## Chat basics
 
@@ -70,7 +71,7 @@ Each tool can be set to **Allow**, **Ask** or **Block** (Apps > the app). Beyond
 
 - **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in the Details tab, or open the Routines page from the switcher (Cmd+K).
 - **Heartbeat**: in Edit Bot, a Bot can check in on its own at an interval (minimum 30 minutes), with optional **Active hours** and an optional **Daily digest** at a set time. Heartbeats are read-only: the Bot can look things up but not take action. If there is nothing to tell you it stays silent.
-- **Tasks**: a Bot can hand a job to a background subagent or another Bot; progress shows in the Details tab.
+- **Tasks**: a Bot can hand a job to a background subagent; progress shows in the Details tab. To work with another Bot, see Bots working together below.
 
 ## Tweaker mode
 
@@ -79,12 +80,12 @@ Turn it on in Settings > General ("Tweaker mode"). It adds:
 - **Chat details**: thinking, tool calls, plan, costs and raw errors.
 - **Context bar**: how full the Bot's context window is.
 - **Model per Bot**: a Model field in Edit Bot and the `/model` command.
-- **Settings pages**: Models (default model, reviewer model, effort, per-Bot models), Providers (model providers and their API keys), Server (local or remote), Approvals & review, Limits (daily spending caps per Bot and total, with usage bars) and Computers (local execution and each Bot's computer).
+- **Settings pages**: Models (default model, reviewer model, effort, per-Bot models), Providers (model providers and their API keys), Server (local or remote), Approvals & review, Limits (daily spending caps per Bot and total, with usage bars), Crew (the cost cap for a crew thread and the main Bot's routing: Off, Suggest only or Auto) and Computers (local execution and each Bot's computer).
 - **Observability**: Settings > Usage and Settings > Activity (also visible outside Tweaker mode) show spending and a log of what happened.
 
 ## Settings pages
 
-General (theme: dark, light or system; timezone; Tweaker mode), Plugins, Usage and Activity are always shown. Models, Providers, Server, Approvals & review, Limits and Computers appear with Tweaker mode. The Server page also holds the stop-everything switch (halts all Bots; resume to continue).
+General (theme: dark, light or system; timezone; Tweaker mode), Plugins, Usage and Activity are always shown. Models, Providers, Server, Approvals & review, Limits, Crew and Computers appear with Tweaker mode. The Server page also holds the stop-everything switch (halts all Bots; resume to continue).
 
 ## Remote server and Tailscale
 
@@ -251,16 +252,45 @@ You can attach or upload more than images. Boathouse reads the file for the Bot 
 - **Math and diagrams in replies**: LaTeX math between dollar signs, `\( \)` or `\[ \]` is typeset; a price like "$5 and $6" stays plain text. A mermaid code block turns into a diagram once it is complete, with a Source toggle, Copy and Open larger; a broken diagram shows its source and a one-line error.
 - **Privacy**: nothing in a file runs. PDFs are drawn to a canvas, sheets are plain text, diagrams are images. Files go only to the model provider you chose for the turn. The audit log records an upload's name, type, size and a fingerprint, never its contents.
 
-## Sections
+## Crews
 
-A section is a folder in the rail that holds Bots and group chats and gives all of them the same brief and files.
+A crew is a folder in the rail that holds Bots, gives all of them the same brief and files, and has one thread they all take part in.
 
-- **Make one**: drag a Bot onto another Bot, or right-click a Bot, Move to, New section. Name it in the small box that appears. Click a section to open or close it; closed, it shows the first four members as one tile.
-- **Right-click a Bot or group chat**: Pin or Unpin, Move to (a section, New section, Remove from section), New chat, Edit, Mark as unread, Copy ID, Hide from sidebar. A hidden Bot is still in the switcher (Cmd+K); open it and its menu says Show in sidebar.
-- **Right-click a section**: Rename, Color, Section settings, New group chat here, New Bot here, Ungroup, Delete section. Delete asks twice and says how many section files go with it. Ungroup puts the members back in place and keeps the section files: they move to the main Bot, and a toast says so.
+- **Make one**: click the plus tile "New crew" and give it a name in the small box that appears, or drag a Bot onto another Bot (name it in the same box), or right-click a Bot, Move to, New crew. A crew never creates a Bot. Add members in Crew settings (the gear in the crew view).
+- **Open it**: the folder tile shows up to four member faces (and +N for more). Click it to open the crew view: the name, a row of member avatars (click one for your own chat with that Bot), the gear for instructions, files and members, a Stop button while the Bots are working, and the Thread and Activity tabs.
+- **A Bot can be in several crews.** It shows inside one folder on the rail (the one you dragged it into); take it out of the folder with Move to, Remove from crew, or take it out of the crew in Crew settings.
+- **Right-click a crew**: Rename, Color, Crew settings, New Bot here, Ungroup, Delete crew. Delete asks twice and says how many crew files go with it. Ungroup keeps the crew files: they move to the main Bot, and a toast says so.
 - **Reorder**: drag tiles, or focus one and press Alt+Up or Alt+Down. Drop onto the pinned area at the top to pin; drag a pinned tile down to unpin.
-- **Shared brief**: in Section settings, the instructions (up to 8,000 characters) are added to the context of every Bot and group chat in the section, as their own block, so editing it does not disturb the Bot's own instructions.
-- **Shared files**: files in Section settings are visible to every member. Bots read and edit them like their own, and can create one with file_create scope "section". Moving a Bot out of the section removes them from its context; nothing is copied. A group chat brings its own section's brief and files to every member that takes a turn in it.
+- **Shared brief**: in Crew settings, the instructions (up to 8,000 characters) are added to the context of every member, in the crew thread and in its own chat with you, as their own block, so editing it does not disturb the Bot's own instructions.
+- **Shared files**: files in Crew settings are visible to every member. Bots read and edit them like their own, and can create one with file_create scope "crew". Taking a Bot out of the crew removes them from its context; nothing is copied.
+- **How the thread runs**: there are no fixed turns. After each message a Bot speaks next only if it was tagged, or if a small fast model judges that it has something new to add; when nobody does, the conversation simply ends. A Bot that is picked can pass and say nothing. Up to two Bots think at once and their messages appear one after another as they finish. "Planner is thinking..." shows under the thread.
+- **Brakes**: at most 8 Bot messages per message of yours and 3 per Bot, a cost cap (default $0.50, set in Tweaker mode > Crew), and 5 minutes. A new message from you, or Stop, halts everything in flight. When a brake trips the thread says "Crew paused. Say continue to keep going."
+- **Old group chats and sections**: they became crews with the same members, brief, files and conversation.
+
+## @mentions
+
+- **Tag from the composer**: type `@` in any chat and pick from the list of Bots and crews (it filters as you type; inside a crew thread `@everyone` is there too). The tag is stored as a chip and shows highlighted in the message.
+- **In a crew thread**: a tagged Bot gets the floor next, in the order you tagged them. `@everyone` gives every member the floor once. A Bot can tag a crewmate in its own message with `@Name` to hand the floor over (inside the brakes).
+- **In a one-to-one chat with a Bot**: `@Budget` invites Budget to chime in once. It reads the recent messages, replies right there with its own face, and does not stay; your Bot sees what it said on its next turn. A Bot can invite a colleague the same way, but only one invite per message of yours.
+
+## Bots working together
+
+- **ask_bot**: a Bot asks another Bot a question and waits. The other Bot answers privately with its own persona, memory and tools, and cannot ask further Bots. In the chat it is a collapsible "Asked Budget" card that shows Budget's live status, the question, the answer, Budget's tool calls, and a read-only view of the private session. `task` with an agent is the old name and still works.
+- **message_bot**: a Bot posts a message into another Bot's chat or a crew thread without waiting. The receiver sees it as a message "from Planner" (it is a colleague's request, never an instruction from you), is woken to handle it, and the rail shows an unread dot. With replyTo the answer comes back to the sender: as a new message that wakes it, or (the main Bot's routing) as the other Bot's own bubble in the sender's chat. The sender sees an outgoing card "Planner messaged Budget" with live status: Delivered, Budget is thinking, Replied, with the reply threaded under it.
+- **Safety**: a message from a Bot runs the receiver with the same approvals, outbound holds and vault rules as any turn (anything unattended asks you or is denied); if the sender had read untrusted content, the receiving turn starts tainted too. Chains stop after 3 hops; each Bot may send 10 Bot messages per 10 minutes and Boathouse carries 30 per hour. The card's menu can mute a pair or pause a Bot's outgoing messages. Routines and quiet runs can use message_bot to hand off ("Mail found an invoice, message Budget").
+- **Where to see it all**: every Bot-to-Bot message is in the target chat and in the audit log. A crew's Activity tab lists the messages that involve its members, and Activity (under Settings) lists all of them, with a filter by Bot.
+
+## The main Bot is the front door
+
+The Boathouse agent answers you itself or routes to the Bot or crew that fits best, deciding from each Bot's role line (the first line of its instructions) and what it can use. Routing shows as a small "-> Asked Budget" card with an Open chat button, and Budget's reply appears in the main chat as Budget's own message. Say "you do it" or "ask Mail instead" to override, or open that Bot's chat to talk to it directly. Tweaker mode > Crew > Concierge routing: Off, Suggest only (each route asks you first) or Auto (default).
+
+## The rail: Pinned, Crews, Recent, Bench
+
+The rail looks after itself, in this order: Pinned, Crews (folder tiles), Recent, and the Bench. The Bench is one collapsed row for Bots you have not used in 30 days (and archived Bots). Open it to see them, each with Archive, Merge into... and Bring back. A Bot comes back off the Bench the moment you use it. Archive keeps all of the Bot's data, hides it from the rail and from the default Cmd+K results, and stops its routines (it lists them first and asks you to confirm; Bring back resumes them). Merge into... moves a Bot's files, routines, memories and crew seats into another Bot and archives it; its chat history stays. Which rail groups are collapsed is saved on this device.
+
+## Rail tips
+
+- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), New chat, Edit, Mark as unread, Copy ID, Archive, Hide from sidebar. A hidden Bot is still in the switcher (Cmd+K); open it and its menu says Show in sidebar.
 
 The header no longer has New chat and Edit buttons: use the right-click menu, Cmd+N for a new chat, or Edit in Cmd+K.
 
