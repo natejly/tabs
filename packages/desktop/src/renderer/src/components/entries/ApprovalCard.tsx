@@ -4,6 +4,7 @@ import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { approvalOf, parseSites } from '../../lib/vault'
 import { Banner, Field, Kbd, useNow } from '../../ui'
+import { coordFromDetail, markerPercent } from '../../lib/screen'
 import { Icon } from '../icons'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
@@ -58,7 +59,26 @@ function RequestForm({ approval, request, busy, setBusy, setErr }: { approval: A
   )
 }
 
-export function ApprovalCard({ approval }: { approval: Approval }) {
+/** What the Bot is about to click: a current screenshot with a marker at the target. Fetched only while the card waits for the owner. */
+function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    let url: string | undefined
+    let live = true
+    api.displayShot(agentId).then((u) => (live ? setSrc((url = u)) : URL.revokeObjectURL(u))).catch(() => {})
+    return () => { live = false; if (url) URL.revokeObjectURL(url) }
+  }, [agentId])
+  const at = coordFromDetail(detail)
+  if (!src) return null
+  return (
+    <div className="approval-shot">
+      <img src={src} alt="The Bot's screen right now" />
+      {at && <span className="marker" style={markerPercent(at)} aria-hidden />}
+    </div>
+  )
+}
+
+export function ApprovalCard({ approval, agentId }: { approval: Approval; agentId?: string }) {
   const { touchid, canAlways, request } = approvalOf(approval)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -130,6 +150,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
       </div>
       {!approval.detail && approval.summary && <div className="approval-sub">{approval.summary}</div>}
       {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
+      {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && expiring && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}

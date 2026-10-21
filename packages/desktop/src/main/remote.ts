@@ -23,6 +23,8 @@ export function resolveServer(remote: RemoteServer | null, localToken: () => str
 export function pageCsp(remoteUrl?: string, devUrl?: string): string {
   const origins = ['http://127.0.0.1:4000', LOCAL_URL]
   if (remoteUrl) origins.push(new URL(remoteUrl).origin)
+  // The live view websocket: an http(s) origin does not cover ws(s) in connect-src, so list the same server origins as ws(s).
+  origins.push(...origins.map((o) => o.replace(/^http/, 'ws')))
   if (devUrl) origins.push(`ws://${new URL(devUrl).host}`)
   const inline = devUrl ? " 'unsafe-inline'" : ''
   return `default-src 'self'${inline}; script-src 'self'${inline}; connect-src 'self' ${origins.join(' ')}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self'; frame-src canvas:`

@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { DisplayResponse } from '@grokbot/protocol'
+import { bearerProtocol, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, retryDelay, screenView, stepControl, viewOnly, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
+
+const run = (events: ControlEvent[]) => {
+  let s: ControlState = INITIAL_CONTROL
+  const effects: (string | undefined)[] = []
+  for (const e of events) { const r = stepControl(s, e); s = r.state; effects.push(r.effect) }
+  return { s, effects }
+}
+
+test('control: view-only by default; on only after the owner confirms, once per session', () => {
+  assert.equal(viewOnly(INITIAL_CONTROL), true)
+  let r = run(['ask'])
+  assert.deepEqual(r.effects, ['confirm-dialog'])
+  assert.equal(viewOnly(r.s), true) // asking alone changes nothing
+  r = run(['ask', 'cancel'])
+  assert.equal(viewOnly(r.s), true)
+  r = run(['ask', 'confirm'])
+  assert.deepEqual(r.effects, ['confirm-dialog', 'post-on'])
+  assert.equal(viewOnly(r.s), false)
+  r = run(['ask', 'confirm', 'off', 'ask']) // second time: no dialog
+  assert.deepEqual(r.effects, ['confirm-dialog', 'post-on', 'post-off', 'post-on'])
+})
+
+test('control: off, unmount, Bot switch and the 10-minute idle all hand the screen back; handing back twice posts once', () => {
+  for (const e of ['off', 'unmount', 'switch', 'idle'] as const) {
+    const r = run(['ask', 'confirm', e, e])
+    assert.equal(viewOnly(r.s), true, e)
+    assert.deepEqual(r.effects.slice(2), ['post-off', undefined], e)
+  }
+  assert.deepEqual(run(['unmount']).effects, [undefined]) // never took control: nothing to release
+})
+
+test('retry: 1 s doubling to 8 s, max 5 tries, then stop', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(retryDelay), [1000, 2000, 4000, 8000, 8000, null])
+})
+
+test('ws url: scheme follows http/https, token never in the URL', () => {
+  assert.equal(displayWsUrl('http://localhost:4000', 'a b'), 'ws://localhost:4000/api/agents/a%20b/display/ws')
+  assert.equal(displayWsUrl('https://h.ts.net/base', 'x'), 'wss://h.ts.net/api/agents/x/display/ws')
+  assert.ok(!displayWsUrl('http://localhost:4000', 'x').includes('token'))
+  assert.equal(bearerProtocol('t0k'), 'bearer.t0k')
+})
+
+const d = (display: DisplayResponse['display']): DisplayResponse => ({ state: 'running', display, width: 1280, height: 800, control: false })
+test('badge and placeholder per state', () => {
+  assert.equal(screenView(null, 'idle').badge.text, 'Starting')
+  assert.deepEqual(screenView(d('asleep'), 'idle'), { badge: { text: 'Asleep', tone: '' }, placeholder: 'Asleep. Click to wake', canWake: true, live: false })
+  assert.equal(screenView(d('ready'), 'live').badge.text, 'Live')
+  assert.equal(screenView(d('ready'), 'live').live, true)
+  assert.equal(screenView(d('ready'), 'connecting').badge.text, 'Starting')
+  assert.equal(screenView(d('unavailable'), 'idle').badge.text, 'No display image')
+  assert.match(screenView({ ...d('unavailable'), imageHint: 'Build it: pnpm box:build' }, 'idle').placeholder!, /pnpm box:build/)
+  assert.deepEqual([screenView(d('ready'), 'failed').placeholder, screenView(d('ready'), 'failed').canWake], ['Disconnected. Retry', true])
+})
+
+test('marker: coordinates from the approval detail, scaled to percentages of the screen', () => {
+  assert.deepEqual(coordFromDetail('Click (640, 412)'), [640, 412])
+  assert.deepEqual(coordFromDetail('Drag (1, 2) to (30, 40)'), [30, 40])
+  assert.equal(coordFromDetail('Type "hello"'), undefined)
+  assert.deepEqual(markerPercent([640, 400]), { left: '50.00%', top: '50.00%' })
+  assert.deepEqual(markerPercent([5000, -3]), { left: '100.00%', top: '0.00%' })
+})

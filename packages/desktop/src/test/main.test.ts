@@ -62,8 +62,8 @@ test('resolveServer: local vs remote', () => {
 })
 
 test('pageCsp adds only the remote origin', () => {
-  assert.match(pageCsp(), /connect-src 'self' http:\/\/127\.0\.0\.1:4000 http:\/\/localhost:4000;/)
-  assert.match(pageCsp('https://h.ts.net/base'), /localhost:4000 https:\/\/h\.ts\.net;/)
+  assert.match(pageCsp(), /connect-src 'self' http:\/\/127\.0\.0\.1:4000 http:\/\/localhost:4000 ws:\/\/127\.0\.0\.1:4000 ws:\/\/localhost:4000;/)
+  assert.match(pageCsp('https://h.ts.net/base'), /localhost:4000 https:\/\/h\.ts\.net ws:\/\/127\.0\.0\.1:4000 ws:\/\/localhost:4000 wss:\/\/h\.ts\.net;/)
 })
 
 test('pageCsp dev variant allows inline scripts and the HMR websocket', () => {

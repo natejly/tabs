@@ -107,7 +107,8 @@ export function Chat() {
   useEffect(() => {
     const offNew = on('new-conversation', startFresh)
     const offStop = on('stop-run', () => { api.interrupt(agentId).catch((e) => setError(errText(e))) })
-    return () => { offNew(); offStop() }
+    const offComputer = on('open-computer', () => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab: 'Computer', n: (r?.n ?? 0) + 1 })) })
+    return () => { offNew(); offStop(); offComputer() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
