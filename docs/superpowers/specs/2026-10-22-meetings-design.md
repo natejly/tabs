@@ -93,6 +93,12 @@ Mic: `getUserMedia({audio: {deviceId?, echoCancellation: true, noiseSuppression:
 
 ### Desktop UI
 
+- **`/meeting` slash command** (owner request 2026-10-21), added to `lib/commands.ts`:
+  - **`/meeting [title]`:** when nothing is recording, opens the Start dialog with the current chat's Bot preselected and the title prefilled (from the argument, else the current calendar event).
+  - **`/meeting stop`:** when a meeting is recording, stops it. A bare `/meeting` while recording shows the live meeting page.
+  - **`/meeting` with no OpenAI key:** shows the "Add an OpenAI key to record meetings" hint.
+  - **Bots can't trigger it:** it's an owner UI command, not a tool.
+  - **Tests:** cover the parser cases.
 - **Rail quick menu:** "Start meeting" (choose Bot, default `main`; title prefilled from the calendar event). **Banner** when `/upcoming` returns an event: "Standup starts in 2 min. Take notes?" Polled every 60 s only while the app is open and meetings is enabled; setting `meetings.suggest` (default on).
 - **Start dialog:** Bot, title, system-audio source (A/B/C with what is detected), the first-time **consent reminder**: "Tell the people on the call you are recording and transcribing. The law in many places requires everyone's consent." with a "Copy a line to say" button and "Got it" (stored once in local settings; the persistent pill is the ongoing reminder).
 - **Meeting page** (opens in the right pane like a Bot file): title, a monospace `<textarea>` for notes, a collapsed "Live transcript" drawer, the pill, Stop. After Stop: "Writing your notes..." then the file opens in the same pane.
