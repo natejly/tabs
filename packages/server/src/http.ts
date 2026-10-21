@@ -12,6 +12,7 @@ import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import type { Ctx } from './ctx.js'
+import { contextOverride } from './settings.js'
 import { errMsg, HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
@@ -31,6 +32,7 @@ const agentPatch = z.object({
   approvalModes: modes,
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),
+  context: contextOverride,
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
@@ -128,6 +130,12 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
     return c.json(contextReport(ctx, a))
+  })
+  // Tweaker › Context live preview: the prompt's weight under unsaved settings.
+  app.post('/api/agents/:id/context/preview', async (c) => {
+    const a = ctx.agents.get(c.req.param('id'))
+    if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+    return c.json(contextReport(ctx, a, contextOverride.parse(await c.req.json())))
   })
   app.get('/api/agents/:id/box', async (c) => {
     const id = c.req.param('id')

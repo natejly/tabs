@@ -13,6 +13,7 @@ import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import { Activity } from './Activity'
 import { Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
+import { ContextPage } from './SettingsContext'
 import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
 
@@ -30,6 +31,7 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
   { id: 'models', label: 'Models', icon: 'sparkle' },
+  { id: 'context', label: 'Context', icon: 'brain' },
   { id: 'providers', label: 'Providers', icon: 'apps' },
   { id: 'server', label: 'Server', icon: 'globe' },
   { id: 'approvals', label: 'Approvals & review', icon: 'check' },
@@ -103,6 +105,7 @@ export function Settings() {
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
           {cur === 'models' && <ModelsPage save={save} />}
+          {cur === 'context' && <ContextPage save={save} />}
           {cur === 'providers' && <ProvidersPage />}
           {cur === 'server' && <Sec title="Server"><ServerSection /><KillSwitch /></Sec>}
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}

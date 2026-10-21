@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { Agent } from '@grokbot/protocol'
+import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scopeKey, type Scope } from './optmem.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
@@ -108,6 +110,8 @@ const tools: ToolDef[] = [
   },
 ]
 
+const c = (ctx: Ctx, agent: Agent) => ctx.settings.contextFor(agent)
+
 const memory: PluginManifest = {
   id: 'memory',
   name: 'Memory',
@@ -126,7 +130,7 @@ const memory: PluginManifest = {
   guide: GUIDE,
   // OptMem wake: only for turns that can read memory (never sub-agents); the nap request only if they can answer it.
   // Two blocks: shared owner memory first (changes rarely), then this Bot's own. Omitted while the shared log is empty.
-  context: (ctx, agent, has) => (has('memory_recall') ? [mem(ctx).wake(OWNER, has('memory_nap')), mem(ctx).wake(agent.id, has('memory_nap'))].filter(Boolean) : undefined),
+  context: (ctx, agent, has) => (has('memory_recall') ? [mem(ctx).wake(OWNER, has('memory_nap'), c(ctx, agent).sharedWakeLines), mem(ctx).wake(agent.id, has('memory_nap'), c(ctx, agent).ownWakeLines)].filter(Boolean) : undefined),
   migrate: migrateMemory,
   onAgentDelete: (ctx, id) => {
     legacy(ctx).delByAgent(id)
