@@ -572,8 +572,31 @@ test('L9: task background returns immediately and notifies on completion; unknow
     await waitFor(() => ctx.tasks.list(main.id).some((t) => t.status === 'done'))
     await ctx.loop.idle(main.id)
     assert.match(toolOut(ctx, main.id, 'k1')!.output ?? '', /Started subagent task/)
-    assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /no Bot with id "nope"/)
+    assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /no Bot with id or name "nope"/)
     assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Background subagent task \\"bg\\" finished/)
+  })
+})
+
+test('crew: context lists other Bots (not self/rooms, capped); task.agent takes a name; bad names list valid ones', async () => {
+  const script: Script = [
+    [toolUse('k1', 'task', { description: 'a', prompt: 'p', agent: 'scribe' })],
+    [text('done')],
+    [toolUse('k2', 'task', { description: 'b', prompt: 'p', agent: 'Twin' })],
+    [text('ok')],
+    [text('final')],
+  ]
+  await withCtx(script, async ({ ctx, claude, main }) => {
+    ctx.agents.create({ name: 'Scribe', instructions: 'You write docs.\nSecond line.', plugins: ['core', 'docs'] })
+    ctx.agents.create({ name: 'Twin', instructions: 'a', plugins: ['core'] })
+    ctx.agents.create({ name: 'twin', instructions: 'b', plugins: ['core'] })
+    await run(ctx, main.id, 'm1', 'delegate')
+    const sys = JSON.stringify(claude.calls[0].system)
+    assert.match(sys, /- Scribe: You write docs\./)
+    assert.doesNotMatch(sys, /Second line/)
+    assert.match(JSON.stringify(claude.calls[1].system), /Your name is Scribe/)
+    const bad = toolOut(ctx, main.id, 'k2')!.output ?? ''
+    assert.match(bad, /ambiguous/)
+    assert.match(bad, /Twin/)
   })
 })
 
