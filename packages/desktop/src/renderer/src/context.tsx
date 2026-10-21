@@ -25,7 +25,7 @@ interface AppState {
   /** Desktop-local display preference (main/local-settings.ts). */
   showAvatars: boolean
   setShowAvatars(show: boolean): Promise<void>
-  /** Desktop-local: reveals Tasks, Routines and the advanced Settings sections. */
+  /** Desktop-local: reveals the advanced Settings sections. */
   advancedMode: boolean
   setAdvancedMode(on: boolean): Promise<void>
   /** Settings section to scroll to once; Settings clears it. */

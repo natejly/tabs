@@ -2,13 +2,10 @@ import type { Agent } from '@grokbot/protocol'
 import type { ReactNode } from 'react'
 import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
-import { navVisible } from '../lib/nav'
 import { Avatar, Tip } from '../ui'
 import { Icon, type IconName } from './icons'
 
 const NAV: { view: View; label: string; icon: IconName }[] = [
-  { view: 'tasks', label: 'Tasks', icon: 'tasks' },
-  { view: 'routines', label: 'Routines', icon: 'routines' },
   { view: 'library', label: 'Library', icon: 'library' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
@@ -27,7 +24,7 @@ function Tile({ label, tip = label, active, className = '', onClick, children }:
 }
 
 export function Sidebar() {
-  const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, showAvatars, advancedMode, navigate } = useApp()
+  const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, showAvatars, navigate } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const rooms = agents.filter((a) => a.kind === 'room')
   const runningTasks = tasks.filter((t) => t.status === 'running').length
@@ -72,7 +69,7 @@ export function Sidebar() {
         <Tile label="New group chat" className="rail-add" onClick={() => setEditor({ mode: 'room' })}><Icon name="plus" size={18} /></Tile>
       </div>
       <div className="rail-nav">
-        {NAV.filter((n) => navVisible(n.view, advancedMode)).map((n) => {
+        {NAV.map((n) => {
           const count = badge[n.view] ?? 0
           return (
             <Tile key={n.view} label={n.label} active={view === n.view} onClick={() => setView(n.view)}>

@@ -66,7 +66,7 @@ export function Settings() {
         </Field>
         <LocalSwitch label="Show avatars" checked={showAvatars} set={setShowAvatars} />
         <TimezoneSection save={save} />
-        <LocalSwitch label="Advanced mode" hint="Show tasks, routines, models and approval controls" checked={advancedMode} set={setAdvancedMode} />
+        <LocalSwitch label="Advanced mode" hint="Show models and approval controls" checked={advancedMode} set={setAdvancedMode} />
       </Sec>
       <Usage />
       <Activity />
