@@ -1,16 +1,42 @@
-import { app, BrowserWindow, globalShortcut } from 'electron'
+import { join } from 'node:path'
+import { app, BrowserWindow, globalShortcut, protocol } from 'electron'
+import { CANVAS_CSP, parseCanvasUrl } from './canvas'
 import { stopAll } from './control'
-import { startDaemon, stopHeartbeat } from './daemon'
+import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
+import { createQuickEntry } from './quick-entry'
 import { runScreenshots } from './screenshot'
-import { ensureServer, stopSpawnedServer } from './server'
+import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
 import { createTray } from './tray'
+import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 
 let mainWindow: BrowserWindow | null = null
+let recordingGuard: { onClose: () => Promise<boolean> } | null = null
+const quick = createQuickEntry()
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+
+async function serveCanvas(url: string): Promise<Response> {
+  const c = parseCanvasUrl(url)
+  if (!c) return new Response('Not found', { status: 404 })
+  try {
+    const res = await fetch(`${serverUrl()}/api/canvases/${c.id}/versions/${c.version}`, {
+      headers: { authorization: `Bearer ${serverToken()}` },
+    })
+    if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
+    const { html } = (await res.json()) as { html?: unknown }
+    if (typeof html !== 'string') return new Response('Bad canvas', { status: 502 })
+    return new Response(html, {
+      headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' },
+    })
+  } catch {
+    return new Response('Unavailable', { status: 502 })
+  }
+}
 
 function open(): BrowserWindow {
   const win = createWindow()
@@ -18,7 +44,9 @@ function open(): BrowserWindow {
   win.on('close', (e) => {
     if (lifecycle.isQuitting) return
     e.preventDefault()
-    win.hide() // stay alive in the tray
+    if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // a /talk call must release the mic
+    // While recording, ask first; "Stop and close" stops capture, then hides as usual.
+    void (recordingGuard?.onClose() ?? Promise.resolve(false)).then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
   })
   win.on('closed', () => { mainWindow = null })
   return win
@@ -50,15 +78,19 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     lockDownSession()
+    if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
+    protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    registerIpc(() => mainWindow, ready)
+    recordingGuard = registerIpc(() => mainWindow, ready, { quick, openMain: (id) => navigate(`chat:${id}`) })
     const win = open()
     createTray(showMain, quit)
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
+    const q = quick.start()
+    if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
     const shots = process.env.GROKBOT_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
-    if (!shots) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
+    if (!shots && !(process.env.GROKBOT_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
     void ready
       .then(() => {
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate))
@@ -66,18 +98,21 @@ if (!app.requestSingleInstanceLock()) {
       })
       .catch(() => {})
     if (shots) {
-      void runScreenshots(win, ready, shots)
+      void runScreenshots(win, ready, shots, quick)
         .catch((e) => console.error('[desktop] screenshot:', e))
         .finally(() => { if (process.env.GROKBOT_SCREENSHOT_QUIT === '1') quit() })
     }
     app.on('activate', showMain)
+    startUpdater()
   })
 
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
   app.on('before-quit', () => {
     lifecycle.isQuitting = true
+    quick.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
+    stopDaemon()
     stopSpawnedServer()
   })
 }

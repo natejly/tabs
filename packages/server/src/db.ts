@@ -3,7 +3,7 @@ import path from 'node:path'
 
 export type DB = Database.Database
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS messages_session ON messages(session_id, id);
 CREATE TABLE IF NOT EXISTS entries(
@@ -13,24 +13,23 @@ CREATE UNIQUE INDEX IF NOT EXISTS entries_seq ON entries(agent_id, seq);
 CREATE INDEX IF NOT EXISTS entries_upd ON entries(updated_seq);
 CREATE TABLE IF NOT EXISTS credentials(machine_id TEXT PRIMARY KEY, hash TEXT NOT NULL, label TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS mem_log(agent_id TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, source TEXT, dead INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(agent_id, idx));
-CREATE TABLE IF NOT EXISTS mem_tree(agent_id TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(agent_id, lo, hi));
 `
-// agents, routines, tasks, memories, documents, machines, approvals: JSON docs via Coll.
-const COLLS = ['agents', 'routines', 'tasks', 'memories', 'documents', 'machines', 'approvals', 'skills', 'suggestions']
+// agents, routines, tasks, machines, approvals: JSON docs via Coll.
+export const COLLS = ['agents', 'routines', 'tasks', 'machines', 'approvals', 'skills', 'suggestions']
 
-export function openDb(dataRoot: string | ':memory:'): DB {
+export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }): DB {
   const db = new Database(dataRoot === ':memory:' ? dataRoot : path.join(dataRoot, 'server.db'))
   db.pragma('journal_mode = WAL')
   db.exec(SCHEMA)
-  for (const t of COLLS) db.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, agent_id TEXT, data TEXT NOT NULL)`)
+  for (const t of [...COLLS, ...extra.colls]) db.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, agent_id TEXT, data TEXT NOT NULL)`)
+  for (const s of extra.schema) db.exec(s)
   return db
 }
 
 /** Tiny JSON-document table, insertion-ordered (rowid is stable across upserts). */
 export class Coll<T extends object> {
-  constructor(private db: DB, private table: string, private idKey = 'id') {
-    if (!COLLS.includes(table)) throw new Error(`unknown collection ${table}`)
+  constructor(private db: DB, private table: string, private idKey = 'id', allow: readonly string[] = COLLS) {
+    if (!allow.includes(table)) throw new Error(`unknown collection ${table}`)
   }
   private parse = (r: unknown): T => JSON.parse((r as { data: string }).data) as T
   get(id: string): T | undefined {

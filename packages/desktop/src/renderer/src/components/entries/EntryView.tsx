@@ -1,13 +1,23 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry, TurnStats } from '@grokbot/protocol'
 import { useState } from 'react'
 import { useApp } from '../../context'
-import { Avatar } from '../../ui'
+import { formatRelative } from '../../lib/format'
+import { displayName, fmtSize } from '../../lib/uploads'
+import { costLabel, errorView, formatMs, thinkingView, tokenParts } from '../../lib/visibility'
+import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
-import { Markdown } from '../Markdown'
+import { Markdown, SaveButton } from '../Markdown'
 import { ApprovalCard } from './ApprovalCard'
+import { BotToolCard } from './BotCards'
+import { botToolKind, plain } from '../../lib/exchanges'
+import type { WithNested } from '../../lib/groupEntries'
+import { MentionText, useMentionNames } from './MentionText'
 import { DigestCard } from './DigestCard'
+import { OutboxCard } from './OutboxCard'
+import { SuggestionCard } from './SuggestionCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
+import { WidgetCard } from './WidgetCard'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
@@ -28,31 +38,86 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
 
 function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
   const [open, setOpen] = useState(false)
+  const v = thinkingView(summary, streaming)
   return (
     <div className="thinking-row">
-      <button type="button" className="thinking-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!summary}>
+      <button type="button" className="thinking-head" aria-expanded={open} onClick={() => setOpen((x) => !x)} disabled={!v.expandable}>
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={11} /></span>
-        {streaming ? 'Thinking…' : 'Thinking'}
+        <span className="thinking-label">{v.label}</span>
+        {!open && v.preview && <span className="thinking-preview truncate">{v.preview}</span>}
       </button>
-      {open && summary && <div className="thinking-body pre-wrap">{summary}</div>}
+      {open && v.expandable && <div className="thinking-body pre-wrap">{summary}</div>}
+    </div>
+  )
+}
+
+function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }> }) {
+  const { openBeside } = useApp()
+  const now = useNow(60_000)
+  return (
+    <div className="quiet-card">
+      <span className="quiet-label"><Icon name={b.type === 'canvas' ? 'panel' : 'file'} size={13} /> {b.type === 'canvas' ? 'Canvas' : b.type === 'file' ? 'File' : 'Document'}</span>
+      <strong className="truncate">{b.title}</strong>
+      <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
+      <span className="spacer" />
+      <button className="btn sm ghost" onClick={() => openBeside({ type: b.type, id: b.id, title: b.title }, entry.agentId)}>Open</button>
+    </div>
+  )
+}
+
+/** Tweaker-mode footer under a reply: model, tokens, cost, latency, tool calls for the turn so far. */
+function TurnFooter({ t }: { t: TurnStats }) {
+  const model = t.model.slice(t.model.indexOf(':') + 1)
+  return (
+    <div className="turn-foot hint tnum" aria-label="Turn details">
+      <span>{model}</span>
+      <span>{tokenParts(t).join(' · ')}</span>
+      <span>{costLabel(t.usd, t.priced ? 1 : 0, t.priced ? 0 : 1)}</span>
+      <span>{formatMs(t.ms)}</span>
+      {t.toolCalls > 0 && <span>{t.toolCalls} tool call{t.toolCalls === 1 ? '' : 's'}</span>}
+    </div>
+  )
+}
+
+/** An incoming Bot-to-Bot message: from another Bot, not the owner. */
+function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message' }> & { from: NonNullable<Extract<Entry['body'], { kind: 'user_message' }>['from']> } }) {
+  const { agents, select } = useApp()
+  const sender = agents.find((a) => a.id === b.from.agentId)
+  return (
+    <div className="row-incoming">
+      <div className="bubble incoming">
+        <div className="incoming-head">
+          <Icon name="arrowIn" size={12} />
+          <Avatar agent={sender ?? { id: b.from.agentId, name: b.from.name }} size="sm" />
+          <span>from{' '}
+            {sender ? <button type="button" className="link-btn" onClick={() => select(sender.id)}>{b.from.name}</button> : <strong>{b.from.name}</strong>}
+          </span>
+          {b.from.hop > 1 && <span className="badge">hop {b.from.hop}</span>}
+        </div>
+        <div className="pre-wrap"><MentionText text={plain(b.text)} /></div>
+      </div>
     </div>
   )
 }
 
 export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
-  const { agents, openDocument } = useApp()
+  const { agents, openBeside, advancedMode } = useApp()
+  const names = useMentionNames()
   const b = entry.body
-  const author = showAuthor && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
+  // A different Bot wrote this than the chat's owner: a crew thread, an invited @Bot reply, a routed reply in the main chat.
+  const foreign = !!entry.authorAgentId && entry.authorAgentId !== entry.agentId
+  const author = (showAuthor || foreign) && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
   const byline = author ? (
     <div className="byline"><Avatar agent={author} size="sm" /> <span>{author.name}</span></div>
   ) : null
 
   switch (b.kind) {
     case 'user_message':
+      if (b.from) return <IncomingBubble b={{ ...b, from: b.from }} />
       if (b.initiator !== 'user') {
         return (
           <div className="sysline">
-            <span>{SYSTEM_LINE[b.initiator]}</span>
+            <span>{SYSTEM_LINE[b.initiator as keyof typeof SYSTEM_LINE] ?? 'Bot message'}</span>
             {b.text && <details><summary className="sr-only">Show prompt</summary><div className="pre-wrap">{b.text}</div></details>}
           </div>
         )
@@ -67,7 +132,19 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
                 ))}
               </div>
             )}
-            {b.text && <div className="pre-wrap">{b.text}</div>}
+            {b.attachments && b.attachments.length > 0 && (
+              <div className="doc-chips">
+                {b.attachments.map((a) => (
+                  <button key={a.id} type="button" className="doc-chip" title={a.name} onClick={() => openBeside({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}>
+                    <Icon name={a.kind === 'xlsx' || a.kind === 'csv' ? 'sheet' : 'file'} size={14} />
+                    <span className="truncate">{displayName(a.name)}</span>
+                    <span className="hint tnum">{a.pages ? `${a.pages} p` : fmtSize(a.size)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {b.text && <div className="pre-wrap"><MentionText text={b.text} /></div>}
+            {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
           </div>
         </div>
       )
@@ -78,20 +155,34 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           {byline}
           {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
           {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
-          <Markdown text={b.text} streaming={b.streaming} />
+          <Markdown text={b.text} streaming={b.streaming} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />
+          {!b.streaming && b.text.length > 200 && <div className="assistant-actions"><SaveButton agentId={entry.authorAgentId ?? entry.agentId} get={() => b.text} format="md" /></div>}
+          {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
         </div>
       )
     case 'thinking':
       return <Thinking summary={b.summary} streaming={b.streaming} />
     case 'tool_call':
-      return <ToolCard tool={b} />
+      return botToolKind(b.name, b.input) ? <BotToolCard entry={entry as WithNested} /> : <>{byline}<ToolCard tool={b} /></>
     case 'approval':
-      return <ApprovalCard approval={b} />
+      return <>{byline}<ApprovalCard approval={b} /></>
     case 'routine_event':
       return (
         <div className="quiet-card">
           <span className="quiet-label">Routine {b.event}</span>
           <strong className="truncate">{b.name}</strong>
+        </div>
+      )
+    case 'routine_report':
+      return (
+        <div className={`report-card${b.held ? ' held' : ''}`}>
+          {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
+          <div className="report-head">
+            <span className="quiet-label"><Icon name="routines" size={13} /> Routine</span>
+            <strong className="truncate">{b.name}</strong>
+            {b.done && <span className="badge ok">Watch finished</span>}
+          </div>
+          <div className="pre-wrap">{b.text}</div>
         </div>
       )
     case 'task_event':
@@ -109,19 +200,29 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           <span className="quiet-label"><Icon name="file" size={13} /> Document</span>
           <strong className="truncate">{b.title}</strong>
           <span className="spacer" />
-          <button className="btn sm ghost" onClick={() => openDocument(b.documentId)}>Open in Library</button>
+          <button className="btn sm ghost" onClick={() => openBeside({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)}>Open</button>
         </div>
       )
+    case 'artifact':
+      return <ArtifactCard entry={entry} body={b} />
     case 'notice':
-      return <div className="notice"><span>{b.text}</span></div>
-    case 'error':
+      return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
+    case 'error': {
+      const v = errorView(b, advancedMode)
       return (
         <div className="error-entry" role="alert">
           <span className="error-entry-ico"><Icon name="x" size={14} /></span>
-          <span className="grow">{b.message}{b.code && <span className="muted"> ({b.code})</span>}</span>
+          <span className="grow">{v.text}{v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}</span>
         </div>
       )
+    }
+    case 'suggestion':
+      return <SuggestionCard s={b} />
     case 'digest':
       return <DigestCard digest={b} />
+    case 'outbox':
+      return <OutboxCard o={b} />
+    case 'widget':
+      return <WidgetCard entry={{ ...entry, body: b }} />
   }
 }

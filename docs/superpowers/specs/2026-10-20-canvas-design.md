@@ -172,6 +172,7 @@ Desktop: the canvas scheme handler rejects bad ids and sets the CSP header (unit
 - **Residual exfiltration via CDN URL paths** (a script can encode data into a jsdelivr/unpkg/fonts request) is
   accepted as part of "allow CDN libraries". Revisit with a pinned local library cache if canvases ever hold data
   from tainted turns at scale.
+- **WebRTC egress accepted (owner, 2026-10-20):** `connect-src` does not cover `RTCPeerConnection`, so a canvas script can reach an attacker-chosen TURN/STUN server. Accepted for v1 (single owner, canvases come from the owner's own agents). Fix later by forcing WebRTC through a dead proxy (`setWebRTCIPHandlingPolicy('disable_non_proxied_udp')` + session proxy with a bypass list for the CDN hosts, localhost and the configured server).
 
 ## Left to the builder
 

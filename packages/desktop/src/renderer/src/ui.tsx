@@ -1,21 +1,50 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { Pebble } from './components/Pebble'
-import { useApp } from './context'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { badgeOf, RoleBadge } from './components/RoleBadge'
+import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Icon, type IconName } from './components/icons'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
 const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 
-/** Pebble agent icon. Renders nothing when avatars are turned off in Settings. */
-export function Avatar({ agent, size = 'sm' }: {
-  agent: { id?: string; name?: string; status?: AgentStatus }
+/** The Boathouse mark (outline pebble); currentColor. With a status it moves like the Pebble: thinking leans, working drives, waiting holds with a ripple. */
+export const BoathouseMark = ({ size = 30, status = 'idle', motion }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip' }) => (
+  <span className="bhm" data-status={status} data-motion={motion} style={{ width: size, height: size }}>
+    <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
+      <g className="bhm-body">
+        <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
+        <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
+      </g>
+    </svg>
+  </span>
+)
+
+const WAVE = 'M-40 8 q10 -5 20 0' + ' t20 0'.repeat(11)
+
+/** The mark gliding on water: slow bob, drifting wave lines, one lazy ripple. Empty states and the welcome tour. */
+export const MarkOnWater = ({ size = 64 }: { size?: number }) => (
+  <span className="mow" style={{ width: size * 1.7, height: size * 1.25 }} aria-hidden="true">
+    <span className="mow-bob"><BoathouseMark size={size} /></span>
+    <svg className="mow-water" viewBox="0 0 170 20" width={size * 1.7} height={(size * 1.7 * 20) / 170} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <path className="mow-wave" d={WAVE} />
+      <ellipse className="mow-ripple" cx="85" cy="11" rx="46" ry="4" />
+    </svg>
+  </span>
+)
+
+/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. Bots with a role badge (auto or chosen) get it in the corner at 24px and up. */
+export function Avatar({ agent, size = 'sm', badge = true }: {
+  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string } & Parameters<typeof badgeOf>[0]
   size?: keyof typeof AVATAR_PX | number
+  badge?: boolean
 }) {
-  const { showAvatars } = useApp()
-  if (!showAvatars) return null
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  return <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
+  const face = agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
+  const id = badge && px >= 24 && !agent.isMain ? badgeOf(agent) : null
+  if (!id) return face
+  return <span className="av-wrap">{face}<span className="av-badge"><RoleBadge id={id} size={Math.min(22, Math.max(14, Math.round(px * .42)))} /></span></span>
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
@@ -30,7 +59,7 @@ export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
       {(onRetry || onDismiss) && (
         <div className="banner-actions">
           {onRetry && <button className="btn sm" onClick={onRetry}>Retry</button>}
-          {onDismiss && <button className="btn sm ghost icon" onClick={onDismiss} aria-label="Dismiss">✕</button>}
+          {onDismiss && <Tip label="Dismiss"><button className="btn sm ghost icon" onClick={onDismiss} aria-label="Dismiss">✕</button></Tip>}
         </div>
       )}
     </div>
@@ -125,6 +154,63 @@ export function Field({ label, error, children }: {
   )
 }
 
+/** Searchable pick-one from a fixed list; the value can only ever be one of `options` (never free text). A stored value outside the list shows as "Unknown (<value>)". */
+export function Combobox({ id, value, options, onChange, label }: {
+  id?: string; value: string; options: string[]; onChange(v: string): void; label?: string
+}) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const [i, setI] = useState(0)
+  const known = options.includes(value)
+  // The list is fixed-positioned from the input's rect so no scrolling/overflow:hidden ancestor can clip it; it opens upward when there is more room above.
+  const wrap = useRef<HTMLDivElement>(null)
+  const [place, setPlace] = useState<CSSProperties>()
+  useLayoutEffect(() => {
+    if (!open) return
+    const calc = () => {
+      const r = wrap.current!.getBoundingClientRect()
+      const below = window.innerHeight - r.bottom - 12, above = r.top - 12
+      const up = below < 200 && above > below
+      setPlace({ position: 'fixed', left: r.left, width: r.width, right: 'auto', maxHeight: Math.max(96, Math.min(260, up ? above : below)), ...(up ? { top: 'auto', bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) })
+    }
+    calc()
+    window.addEventListener('resize', calc)
+    const onScroll = (e: Event) => { if (!(e.target as Element | null)?.classList?.contains?.('combo-list')) calc() }
+    window.addEventListener('scroll', onScroll, true)
+    return () => { window.removeEventListener('resize', calc); window.removeEventListener('scroll', onScroll, true) }
+  }, [open])
+  const shown = options.filter((o) => o.toLowerCase().includes(q.trim().toLowerCase()))
+  useEffect(() => { if (open) document.getElementById(`${id}-opt-${i}`)?.scrollIntoView?.({ block: 'nearest' }) }, [open, i, id])
+  const pick = (o: string) => { onChange(o); setOpen(false); setQ('') }
+  return (
+    <div className="combo" ref={wrap}>
+      <input
+        id={id} role="combobox" aria-label={label} aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off" spellCheck={false}
+        aria-invalid={!known && !!value}
+        value={open ? q : known ? value : value ? `Unknown (${value})` : ''}
+        placeholder={open ? (known ? value : 'Search…') : 'Pick one…'}
+        onFocus={() => { setOpen(true); setQ(''); setI(0) }}
+        onBlur={() => setOpen(false)}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setI(0) }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); setI((n) => Math.max(0, Math.min(shown.length - 1, n + (e.key === 'ArrowDown' ? 1 : -1)))) }
+          else if (e.key === 'Enter') { e.preventDefault(); if (open && shown[i]) pick(shown[i]!) }
+          else if (e.key === 'Escape') { setOpen(false); setQ('') }
+        }}
+      />
+      {open && (
+        <ul id={`${id}-list`} className="combo-list" role="listbox" style={place}>
+          {shown.length === 0 && <li className="hint">No match</li>}
+          {shown.map((o, n) => (
+            <li key={o} id={`${id}-opt-${n}`} role="option" aria-selected={o === value} className={n === i ? 'sel' : ''}
+              onMouseDown={(e) => { e.preventDefault(); pick(o) }} onMouseMove={() => setI(n)}>{o}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 
 /** Dialog shell: Esc closes, backdrop click closes, focus moves in, Tab is trapped, focus is restored on close. */
@@ -193,3 +279,89 @@ export function useNow(intervalMs = 1000, enabled = true): number {
   return now
 }
 export const useTimer = useNow
+
+/** Shared tooltip for icon-only controls: fixed-position + portaled (never clipped), shows on hover and keyboard focus. Keep aria-label on the child. */
+export function Tip({ label, side = 'bottom', children }: { label: ReactNode; side?: 'right' | 'bottom' | 'top'; children: ReactElement }) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  const ref = useRef<HTMLElement>(null)
+  const p = children.props as Record<string, ((e: never) => void) | undefined>
+  const show = () => {
+    const r = ref.current!.getBoundingClientRect()
+    const cx = Math.min(Math.max(r.left + r.width / 2, 140), window.innerWidth - 140)
+    setPos(side === 'right' ? { x: r.right + 10, y: r.top + r.height / 2 } : { x: cx, y: side === 'top' ? r.top - 8 : r.bottom + 8 })
+  }
+  const hide = () => setPos(null)
+  return (
+    <>
+      {cloneElement(children as ReactElement<Record<string, unknown>>, {
+        ref,
+        onMouseEnter: (e: never) => { p.onMouseEnter?.(e); show() },
+        onMouseLeave: (e: never) => { p.onMouseLeave?.(e); hide() },
+        onFocus: (e: React.FocusEvent<HTMLElement>) => { p.onFocus?.(e as never); if (e.currentTarget.matches(':focus-visible')) show() },
+        onBlur: (e: never) => { p.onBlur?.(e); hide() },
+        onClick: (e: never) => { hide(); p.onClick?.(e) },
+      })}
+      {pos && createPortal(<div className={`tip ${side}`} role="presentation" style={{ left: pos.x, top: pos.y }}>{label}</div>, document.body)}
+    </>
+  )
+}
+
+export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; checked?: boolean; onSelect(): void }
+/** `sub` makes it a group that expands in place (Move to ▸, Color ▸). */
+export type MenuItem = 'sep' | MenuLeaf | { label: string; icon?: IconName; sub: MenuLeaf[] }
+
+/** Right-click menu at (x,y): arrows/Enter/Esc, closes on outside click or focus loss. Reusable for any item list. */
+export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose(): void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState({ x, y })
+  const [openSub, setOpenSub] = useState<string | null>(null)
+  // Keep the whole menu on screen: re-clamp whenever it grows (a submenu opening) or the window resizes; CSS max-height + scroll covers taller-than-window menus.
+  const [vw, setVw] = useState(0)
+  useEffect(() => {
+    const on = () => setVw((n) => n + 1)
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  useLayoutEffect(() => {
+    const r = ref.current!.getBoundingClientRect()
+    setPos({ x: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) })
+  }, [x, y, openSub, vw])
+  useEffect(() => { ref.current!.querySelector<HTMLElement>('button')?.focus() }, [])
+  useEffect(() => {
+    const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
+    window.addEventListener('mousedown', down)
+    return () => window.removeEventListener('mousedown', down)
+  }, [onClose])
+  const key = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') { e.preventDefault(); return onClose() }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const b = [...ref.current!.querySelectorAll<HTMLElement>('button')]
+    const i = b.indexOf(document.activeElement as HTMLElement)
+    b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length]?.focus()
+  }
+  return createPortal(
+    <div ref={ref} className="ctx-menu" role="menu" style={{ left: pos.x, top: pos.y }} onKeyDown={key}
+      onBlur={(e) => { if (!ref.current?.contains(e.relatedTarget as Node)) onClose() }} onContextMenu={(e) => e.preventDefault()}>
+      {items.map((it, i) => it === 'sep' ? <div key={i} className="ctx-sep" role="separator" /> : 'sub' in it ? (
+        <div key={it.label}>
+          <button role="menuitem" className="ctx-item" aria-haspopup="menu" aria-expanded={openSub === it.label} onClick={() => setOpenSub(openSub === it.label ? null : it.label)}>
+            {it.icon && <Icon name={it.icon} size={16} />}{it.label}<span className="spacer" /><span className={`ctx-chev${openSub === it.label ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
+          </button>
+          {openSub === it.label && (
+            <div className="ctx-sub" role="menu" aria-label={it.label}>
+              {it.sub.map((c) => (
+                <button key={c.label} role="menuitemcheckbox" aria-checked={!!c.checked} className="ctx-item" onClick={() => { c.onSelect(); if (!c.keepOpen) onClose() }}>
+                  <span className="ctx-check">{c.checked && <Icon name="check" size={13} />}</span>{c.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <button key={it.label} role="menuitem" className="ctx-item" onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
+          {it.icon && <Icon name={it.icon} size={16} />}{it.label}
+        </button>
+      ))}
+    </div>, document.body)
+}

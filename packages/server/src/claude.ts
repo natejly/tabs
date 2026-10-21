@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { Effort, Initiator, Settings } from '@grokbot/protocol'
+import { ProviderError } from './providers/wire.js'
 import { tokensOf, type Tokens, type Usage } from './usage.js'
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage
@@ -25,6 +26,8 @@ export interface TurnRequest {
   /** L4: beta context editing / compaction, each default on; the client also drops one if the API rejects it. */
   contextEditing?: boolean
   compaction?: boolean
+  /** Context-editing thresholds (default `CLEAR_TOOL_USES`). */
+  clear?: { trigger: number; keep: number; atLeast: number }
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -37,6 +40,8 @@ export interface ReviewRequest {
   user: string
   schema: Record<string, unknown>
   agentId?: string
+  /** Usage ledger source (default 'reviewer'). */
+  source?: string
   /** Set by the budget wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
 }
@@ -62,6 +67,9 @@ export const CLEAR_TOOL_USES = {
   exclude_tools: ['todo_write'],
 }
 
+const clearEdit = (c?: TurnRequest['clear']) =>
+  c ? { ...CLEAR_TOOL_USES, trigger: { type: 'input_tokens' as const, value: c.trigger }, keep: { type: 'tool_uses' as const, value: c.keep }, clear_at_least: { type: 'input_tokens' as const, value: c.atLeast } } : CLEAR_TOOL_USES
+
 /** The API refused `strict` (e.g. a strict-tool limit): send plain tools, our own input validation still runs. */
 export function withoutStrict(tools: ToolParam[]): ToolParam[] {
   return tools.map((t) => {
@@ -82,7 +90,7 @@ export function withoutToolSearch(tools: ToolParam[]): ToolParam[] {
     })
 }
 
-export const NO_KEY_MESSAGE = 'No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY in .env'
+export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Tweaker mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
 
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {
@@ -106,7 +114,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       const useEdit = contextEditOn && req.contextEditing !== false
       const useCompact = compactOn && req.compaction !== false
       const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(useEdit ? [CONTEXT_EDIT_BETA] : []), ...(useCompact ? [COMPACT_BETA] : [])]
-      const edits = [...(useEdit ? [CLEAR_TOOL_USES] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
+      const edits = [...(useEdit ? [clearEdit(req.clear)] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
       try {
         const s = client.beta.messages.stream(
           {
@@ -129,6 +137,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           if (ev.type === 'content_block_start') {
             const t = ev.content_block.type
             if (t === 'text' || t === 'thinking') h.start(t)
+            else if (t === 'redacted_thinking') h.start('thinking') // no readable text: the UI keeps a bare "Thinking…"
           } else if (ev.type === 'content_block_delta') {
             if (ev.delta.type === 'text_delta') h.delta('text', ev.delta.text)
             else if (ev.delta.type === 'thinking_delta') h.delta('thinking', ev.delta.thinking)
@@ -145,7 +154,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             console.warn('[claude] server-side fallback beta rejected (400); continuing without it')
             continue
           }
-          if (strictOn && /strict/.test(m)) {
+          if (strictOn && /strict|additionalproperties|tools\.\d+/.test(m)) {
             strictOn = false
             console.warn(`[claude] strict tools rejected (400: ${e.message}); continuing without strict`)
             continue
@@ -223,6 +232,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     if (g.settings().halted) throw new Error('Boathouse is stopped. Resume in Settings.')
     const over = g.usage.check(agentId)
     if (!over) return
+    if (source === 'activity' || source === 'botid' || source === 'crew-router') throw new Error(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
     g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope })
     g.usage.pause(over.scope === 'total' ? '' : agentId!)
     g.onBudgetRefusal(over.scope, agentId, over.message)
@@ -239,8 +249,9 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       return m
     },
     async review(req) {
-      before(req.agentId, 'reviewer')
-      return inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source: 'reviewer', model: req.model, tokens }) })
+      const source = req.source ?? 'reviewer'
+      before(req.agentId, source)
+      return inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source, model: req.model, tokens }) })
     },
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
@@ -262,5 +273,17 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     if (e.status === 401) return { message: 'The Claude API key was rejected', code: 'auth' }
     return { message: `Model error (${e.status ?? 'network'}): ${e.message}`, code: 'api_error' }
   }
+  if (e instanceof ProviderError) {
+    if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
+    if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
+    if (e.status === 503 || e.status === 529 || (e.status ?? 0) >= 500) return { message: 'Model provider is overloaded', code: 'overloaded' }
+    return { message: `Model error (${e.status ?? 'network'}): ${e.message}`, code: 'api_error' }
+  }
   return { message: e instanceof Error ? e.message : String(e) }
+}
+
+/** A 400 that blames an image block in the history (too large, bad dimensions, undecodable). */
+export function isImageError(e: unknown): boolean {
+  const x = e as { status?: number; message?: string }
+  return x?.status === 400 && /image\.source|image dimensions|image exceeds|could not process image/i.test(x.message ?? '')
 }

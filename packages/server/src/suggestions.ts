@@ -5,19 +5,22 @@ import { Coll, kvGet, kvSet } from './db.js'
 import { proactiveExtras, type ProactiveSource } from './heartbeat.js'
 import { checkProposal } from './skills.js'
 import type { Target, TurnState } from './tools/types.js'
+import { createCrew } from './plugins/crew/store.js'
+import { mem, OWNER } from './plugins/optmem/optmem.js'
 import { errMsg, HttpError, uid } from './util.js'
 
 const MAX_NOTICES = 10
 const lc = (s: string) => s.trim().toLowerCase()
 
 export const keyOf = (p: SuggestionPayload): string =>
-  p.kind === 'integration' ? p.pluginId : p.kind === 'routine' ? `${lc(p.name)}|${p.cron.trim()}` : lc(p.name)
+  p.kind === 'integration' ? p.pluginId : p.kind === 'routine' ? `${lc(p.name)}|${p.cron.trim()}` : p.kind === 'profile' ? lc(p.text) : lc(p.name)
 
 const titleOf = (ctx: Ctx, p: SuggestionPayload): string =>
   p.kind === 'integration' ? `Add ${ctx.plugins.get(p.pluginId)?.name ?? p.pluginId}`
   : p.kind === 'agent' ? `New Bot: ${p.name}`
-  : p.kind === 'group_chat' ? `New group chat: ${p.name}`
+  : p.kind === 'group_chat' || p.kind === 'crew' ? `New crew: ${p.name}`
   : p.kind === 'skill' ? `New skill: ${p.name}`
+  : p.kind === 'profile' ? 'Add to About you'
   : `New routine: ${p.name} (${p.cron})`
 
 /** S: agent -> owner proposal cards. Accepting performs the creation as an owner action. */
@@ -57,9 +60,9 @@ export class Suggestions {
     const key = keyOf(payload)
     const dup = this.list(bot.id).find((s) => s.kind === payload.kind && s.key === key)
     if (dup) throw new Error(`suggest ignored because you already suggested this (${dup.status}). Don't repeat it; carry on with the task.`)
-    // Agent cards that an open group chat refers to travel with it and do not count against the limit.
+    // Agent cards that an open crew refers to travel with it and do not count against the limit.
     const refs = new Set(
-      [...this.list(bot.id, 'open').map((s) => s.payload), payload].flatMap((p) => (p.kind === 'group_chat' ? p.memberIds.filter((m) => m.startsWith('new:')).map((m) => lc(m.slice(4))) : [])),
+      [...this.list(bot.id, 'open').map((s) => s.payload), payload].flatMap((p) => (p.kind === 'group_chat' || p.kind === 'crew' ? p.memberIds.filter((m) => m.startsWith('new:')).map((m) => lc(m.slice(4))) : [])),
     )
     const open = this.list(bot.id, 'open').filter((s) => !(s.payload.kind === 'agent' && refs.has(lc(s.payload.name))))
     if (open.length >= MAX_OPEN_SUGGESTIONS) throw new Error(`suggest failed because you already have ${MAX_OPEN_SUGGESTIONS} open suggestions. Wait for the owner to respond; don't retry.`)
@@ -95,13 +98,13 @@ export class Suggestions {
       if (!p.name.trim() || p.name.length > 100) throw new Error('suggest failed because "name" must be 1-100 characters.')
       if (!p.instructions.trim() || p.instructions.length > 20_000) throw new Error('suggest failed because "instructions" must be 1-20000 characters.')
       for (const id of p.plugins ?? []) if (!ctx.plugins.get(id)) throw new Error(`suggest failed because plugin "${id}" does not exist.`)
-    } else if (p.kind === 'group_chat') {
+    } else if (p.kind === 'group_chat' || p.kind === 'crew') {
       if (!p.name.trim() || p.name.length > 100) throw new Error('suggest failed because "name" must be 1-100 characters.')
-      if (p.memberIds.length < 2 || p.memberIds.length > 50) throw new Error('suggest failed because a group chat needs 2-50 members.')
+      if (p.memberIds.length < 2 || p.memberIds.length > 50) throw new Error('suggest failed because a crew needs 2-50 members.')
       for (const m of p.memberIds) {
         if (m.startsWith('new:')) {
           const hasCard = this.list(botId).some((s) => s.kind === 'agent' && s.status !== 'dismissed' && lc((s.payload as { name: string }).name) === lc(m.slice(4)))
-          if (!hasCard) throw new Error(`suggest failed because "${m}" has no agent suggestion with that name. Suggest the agent first (same turn), then the group chat.`)
+          if (!hasCard) throw new Error(`suggest failed because "${m}" has no agent suggestion with that name. Suggest the agent first (same turn), then the crew.`)
         } else if (ctx.agents.get(m)?.kind !== 'bot') throw new Error(`suggest failed because "${m}" is not a Bot id. Use an existing Bot id or "new:<name>".`)
       }
     } else if (p.kind === 'skill') {
@@ -110,6 +113,8 @@ export class Suggestions {
       } catch (e) {
         throw new Error(`suggest failed because ${errMsg(e)}.`)
       }
+    } else if (p.kind === 'profile') {
+      if (!p.text.trim() || p.text.length > 300 || p.text.includes('\n')) throw new Error('profile_suggest failed because "text" must be one line of 1-300 characters.')
     } else {
       if (!p.name.trim() || !p.prompt.trim()) throw new Error('suggest failed because a routine needs a name and a prompt.')
       try {
@@ -176,16 +181,21 @@ export class Suggestions {
         const a = ctx.agents.create({ name: p.name, instructions: p.instructions, ...(p.color ? { color: p.color } : {}), ...(p.plugins ? { plugins: p.plugins } : {}) })
         return { result: { agentId: a.id }, detail: `Created Bot "${a.name}" (id ${a.id}).` }
       }
-      case 'group_chat': {
+      case 'group_chat':
+      case 'crew': {
         const ids: string[] = []
         for (const m of p.memberIds) ids.push(m.startsWith('new:') ? await this.newMember(s.agentId, m.slice(4)) : m)
-        const room = ctx.agents.create({ kind: 'room', name: p.name, memberAgentIds: ids })
-        return { result: { agentId: room.id, memberIds: ids }, detail: `Created group chat "${room.name}" (id ${room.id}).` }
+        const crew = createCrew(ctx, { name: p.name, memberIds: ids })
+        return { result: { crewId: crew.id, memberIds: ids }, detail: `Created crew "${crew.name}" (id ${crew.id}).` }
       }
       case 'skill': {
         const sk = ctx.skills.installText(p.name, p.description, p.body, true)
         ctx.agents.update(bot.id, { skills: [...new Set([...(bot.skills ?? []), sk.name])] })
         return { result: { skill: sk.name }, detail: `Skill "${sk.name}" is installed and enabled for you.` }
+      }
+      case 'profile': { // retired kind: an old open card now lands in the shared owner memory
+        mem(ctx).append(OWNER, p.text.trim(), 'owner', undefined, bot.id)
+        return { result: {}, detail: 'Added to what every Bot knows about the owner.' }
       }
       case 'routine':
         void this.createRoutine(s, p)

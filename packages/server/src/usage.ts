@@ -2,8 +2,8 @@ import type { Settings, UsageResponse, UsageRow } from '@grokbot/protocol'
 import type { BetaMessage } from './claude.js'
 import { kvGet, kvSet, type DB } from './db.js'
 
-/** USD per million tokens (H1). Cache read = 10% of input, cache write = 125% of input. */
-const PRICES = { sonnet: { in: 2, out: 10 }, opus: { in: 4, out: 20 }, haiku: { in: 0.1, out: 0.5 } }
+import { priceOf } from './providers/models.js'
+
 const WEB_REQUEST_USD = 0.01 // server tool uses (web search/fetch), per request
 
 export interface Tokens {
@@ -14,12 +14,12 @@ export interface Tokens {
   serverTools: number
 }
 
+/** Unknown models cost $0 (tokens are still recorded); `isPriced` tells the UI to show "—". */
 export function estimateUsd(model: string, t: Tokens): number {
-  const p = /opus/i.test(model) ? PRICES.opus : /haiku/i.test(model) ? PRICES.haiku : PRICES.sonnet
-  return (
-    ((t.input + t.cacheRead * 0.1 + t.cacheWrite * 1.25) * p.in + t.output * p.out) / 1e6 + t.serverTools * WEB_REQUEST_USD
-  )
+  const p = priceOf(model)
+  return p ? ((t.input + t.cacheRead * p.cr + t.cacheWrite * p.cw) * p.in + t.output * p.out) / 1e6 + t.serverTools * WEB_REQUEST_USD : 0
 }
+export const isPriced = (model: string): boolean => !!priceOf(model)
 
 /** Read the SDK's `message.usage` (absent on test fakes -> zeros). */
 export function tokensOf(m: Pick<BetaMessage, 'usage'> | undefined): Tokens {
@@ -98,12 +98,21 @@ export class Usage {
       rows: rows.map(
         (r): UsageRow => ({
           day: r.day, agentId: r.agent_id, source: r.source, model: r.model, inputTokens: r.input, outputTokens: r.output,
-          cacheReadTokens: r.cache_read, cacheWriteTokens: r.cache_write, usd: r.usd,
+          cacheReadTokens: r.cache_read, cacheWriteTokens: r.cache_write, usd: r.usd, priced: isPriced(r.model),
         }),
       ),
       today: this.spentToday(),
       budget: this.settings().budget,
     }
+  }
+
+  /** Context bar: the session's latest model request (real input size). */
+  setLast(sessionId: string, model: string, t: Tokens): void {
+    kvSet(this.db, `lastReq:${sessionId}`, JSON.stringify({ model, used: t.input + t.cacheRead + t.cacheWrite, input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite, at: this.now() }))
+  }
+  last(sessionId: string): { model: string; used: number; input?: number; output?: number; cacheRead: number; cacheWrite?: number; at: number } | undefined {
+    const v = kvGet(this.db, `lastReq:${sessionId}`)
+    return v ? JSON.parse(v) : undefined
   }
 
   // ---- budget pause flag: "this Bot hit its cap on <day>"; heartbeat/routine code reads isPaused ----

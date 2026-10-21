@@ -1,32 +1,52 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, DEFAULT_SETTINGS, MODES, SURFACES } from '@grokbot/protocol'
-import type { Agent, Mode, Settings, Surface } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
+import type { Agent, Mode, ResolvedContext, Settings, Surface, ToolSearchMode } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
+import { normModel } from './providers/models.js'
 import { HttpError } from './util.js'
 
+const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
+/** Every Tweaker › Context field, bounded; also validates a Bot's overrides. */
+export const contextFields = z.object({
+  ownWakeLines: lim('ownWakeLines'), sharedWakeLines: lim('sharedWakeLines'), filesInlineTokens: lim('filesInlineTokens'),
+  clearTrigger: lim('clearTrigger'), clearKeep: lim('clearKeep'), clearAtLeast: lim('clearAtLeast'), heartbeatExchanges: lim('heartbeatExchanges'),
+  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(), contextIndex: z.boolean(),
+})
+export const contextOverride = contextFields.partial().strict()
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
 const patchSchema = z
   .object({
-    model: z.string().min(1),
+    model: z.string().min(1).max(200),
+    reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().min(1),
-    theme: z.enum(['dark', 'light']),
+    theme: z.enum(['dark', 'light', 'system']),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
+    disabledPlugins: z.array(z.string().max(200)).max(500),
+    pluginCatalog: z.string().max(300),
+    allowWebhooks: z.boolean(),
+    toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
+    capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
     budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
+    activity: z.object({ enabled: z.boolean(), model: z.string().max(200) }).partial().strict(),
+    context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
+    crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
       .object({
         thinkingDisplay: z.enum(['summarized', 'omitted']),
         maxRounds: z.number().int().min(1).max(200),
-        toolSearch: z.enum(['auto', 'on', 'off']),
-        spillChars: z.number().int().min(100).max(1_000_000),
+        toolSearch: z.preprocess((v) => (v === 'on' ? 'native' : v), contextFields.shape.toolSearch), // old clients PUT 'on'
+        spillChars: contextFields.shape.spillChars,
         contextEditing: z.boolean(),
         compaction: z.boolean(),
         codeMode: z.boolean(),
         subagentMaxConcurrent: z.number().int().min(1).max(10),
         subagentMaxRounds: z.number().int().min(1).max(100),
+        profile: z.string().max(20_000), // cap enforced in put() so an oversized pre-migration value can still round-trip
+        /** Old name of `profile`, still accepted from old clients. */
         globalInstructions: z.string().max(20_000),
       })
       .partial()
@@ -41,13 +61,20 @@ export class SettingsStore {
   get(): Settings {
     const raw = kvGet(this.db, 'settings')
     const s = raw ? (JSON.parse(raw) as Partial<Settings>) : {}
+    const { globalInstructions: old, ...l } = (s.loop ?? {}) as Partial<Settings['loop']> & { globalInstructions?: string }
     return {
       ...DEFAULT_SETTINGS,
       ...s,
+      model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
+      reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
-      loop: { ...DEFAULT_SETTINGS.loop, ...s.loop },
+      // Pre-profile installs stored the text as loop.globalInstructions; it is read as the profile (never rewritten away).
+      loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '', toolSearch: ((l.toolSearch as string) === 'on' ? 'native' : l.toolSearch) ?? DEFAULT_SETTINGS.loop.toolSearch }, // 'on' was renamed 'native'
+      context: { ...DEFAULT_SETTINGS.context, ...s.context },
+      crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
+      activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
     }
   }
 
@@ -58,7 +85,10 @@ export class SettingsStore {
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
-    const p = r.data
+    const { globalInstructions: old, ...loop } = r.data.loop ?? {}
+    const np = loop.profile ?? old
+    if (np !== undefined && np.length > PROFILE_MAX && np !== cur.loop.profile) throw new HttpError(400, `loop.profile: at most ${PROFILE_MAX} characters`)
+    const p = { ...r.data, loop: { ...loop, ...(old !== undefined && loop.profile === undefined ? { profile: old } : {}) } }
     const next: Settings = {
       ...cur,
       ...p,
@@ -66,9 +96,23 @@ export class SettingsStore {
       approvalModes: { ...cur.approvalModes, ...p.approvalModes },
       budget: { ...cur.budget, ...p.budget },
       loop: { ...cur.loop, ...p.loop },
+      context: { ...cur.context, ...p.context },
+      crew: { ...cur.crew, ...p.crew },
+      activity: { ...cur.activity, ...p.activity },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
-    return next
+    return this.get()
+  }
+
+  /** The Bot's override, else the global model ('' = use default). */
+  modelFor(agent: Agent): string {
+    return agent.model ? normModel(agent.model) : this.get().model
+  }
+
+  /** What a turn uses: the global settings with the Bot's overrides on top. */
+  contextFor(agent?: Agent): ResolvedContext {
+    const { context, loop } = this.get()
+    return { ...context, toolSearch: loop.toolSearch, spillChars: loop.spillChars, compaction: loop.compaction, ...agent?.context }
   }
 
   /** H7 kill switch flag; deliberately not settable through put(). */

@@ -1,5 +1,18 @@
 import { ApiError, errText } from '../api'
+import type { Settings } from '@grokbot/protocol'
+import type { ReactNode } from 'react'
 import { Banner } from '../ui'
+
+export type Save = (patch: Partial<Settings>) => Promise<void>
+
+export function Sec({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="sec" aria-label={title}>
+      <h2 className="sec-title">{title}</h2>
+      {children}
+    </section>
+  )
+}
 
 /** Inline error: short info banner for old servers, otherwise an error banner with Retry. */
 export function ErrorBanner({ error, onRetry, onDismiss }: { error: unknown; onRetry?: () => void; onDismiss?: () => void }) {

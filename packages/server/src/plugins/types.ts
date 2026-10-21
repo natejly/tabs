@@ -1,18 +1,47 @@
-import type { PluginManifestDto, Surface } from '@grokbot/protocol'
-import type { ToolParam } from '../claude.js'
+import type { Agent, AttachmentRef, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
+import type { Hono } from 'hono'
+import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
-import type { ToolDef } from '../tools/types.js'
+import type { Provision } from '../slots.js'
+import type { SlotId } from '@grokbot/protocol'
+import type { Target, ToolDef, TurnState } from '../tools/types.js'
 
-export type PluginStatus = { state: 'ready' } | { state: 'needs_connection' } | { state: 'error'; error: string }
+/** One openable thing in the context index. */
+export interface IndexItem {
+  /** 'file' | 'canvas' | 'doc' | 'skill' | 'chat' | 'output'. */
+  kind: string
+  /** The id its open tool takes. */
+  id: string
+  title: string
+  /** Searchable content, also what the one-line summary is generated from and hashed on. */
+  text: string
+  updatedAt: number
+  /** Token estimate of the whole item when `text` is only a part of it. */
+  tokens?: number
+  /** Untrusted content: never summarized by a model, never quoted in the prompt, searching it taints the turn. */
+  untrusted?: { source?: string }
+  /** Summary shown until a model one exists (default: first line of text). */
+  fallback?: string
+}
+
+export type ContextGroup = 'plugin' | 'memory' | 'files' | 'index'
+export type ContentBlock = Exclude<Msg['content'], string>[number]
+export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hint?: string } | { state: 'needs_review' } | { state: 'error'; error: string }
 
 /**
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
  * with `ctx.plugins.register(manifest)` (or lazily through `ctx.plugins.addFactory('mcp', ...)`).
  */
-export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
+export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
+  /** Slot implementations this plugin offers (built-in plugins only). */
+  provides?: Provision[]
+  /** Slots this plugin's tools and routes use; it is unavailable while one has no ready provider. */
+  consumes?: SlotId[]
   /** Anthropic server-side tools (e.g. web_search). Never deferred. */
   serverTools?: ToolParam[]
+  /** Tools to use instead of `tools`/`serverTools` for this turn's model provider (Anthropic included). */
+  forProvider?(provider: ProviderId, ctx: Ctx, agent: Agent): { tools?: ToolDef[]; serverTools?: ToolParam[] }
   /** Tool names whose results are untrusted content: reading one taints the turn (P5). Server tool names allowed. */
   untrusted?: string[]
   /**
@@ -20,12 +49,137 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
    * Set false for plugins that are not Bot-facing (voice).
    */
   suggestable?: boolean
+  /** A runtime plugin that still needs its first connection (an MCP server a package declared): shown on Apps with a Connect button. */
+  connectFirst?(ctx: Ctx): { auth: 'none' | 'bearer' } | undefined
   /** Runtime readiness. Default ready. `needs_connection` / `error` plugins contribute no tools. */
   status?(ctx: Ctx): PluginStatus
-  /** P6: drop anything this plugin stored when it is disconnected (its own stores; generic purge handles memories/docs/outputs). */
+  /** P6: drop anything this plugin stored when it is disconnected (its own stores; generic purge handles outputs; `purgeSource` handles the rest). */
   purge?(ctx: Ctx): void | Promise<void>
+  /**
+   * `collections`, `schema`, `routes` are boot-time only: read once at startup from built-in manifests.
+   * Runtime-registered plugins (mcp:*) can't use them.
+   * Coll tables this plugin owns (`ctx.store(name)`). Duplicates across plugins fail at startup.
+   */
+  collections?: string[]
+  /** Raw CREATE TABLE IF NOT EXISTS statements this plugin owns. */
+  schema?: string[]
+  /** Mounted after the core routes, always behind owner auth (even outside /api). */
+  routes?(app: Hono, ctx: Ctx): void
+  /** Interactive cards this plugin can post (`ctx.widget`), by namespaced type ('google.email'). */
+  widgets?: Record<string, WidgetType>
+  /** Persona text, only when the turn has one of this plugin's tools. */
+  guide?: string
+  /** Own system block(s) after the persona (omit to add none). `thread` is the id of the conversation when it is not the Bot's own (a thread a plugin drives). */
+  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): string | string[] | undefined | Promise<string | string[] | undefined>
+  /** `context` applies to every Bot whether or not the plugin has tools or is enabled for it (pair with `hidden`). */
+  ambient?: boolean
+  /** Names one of this plugin's `context` blocks for the context panel (default: the plugin's name, group 'plugin'). Metadata only. */
+  contextInfo?(block: string): { label: string; group: ContextGroup } | undefined
+  /** What this plugin's context blocks put into the prompt, for the turn manifest. Metadata only; must be cheap. */
+  injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[] | Promise<ManifestItem[]>
+  /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */
+  opened?(ctx: Ctx, agent: Agent, tool: string, input: Record<string, unknown>, output: string): ManifestItem[]
+  /** Adjusts the Bot for one chat before a turn (per-chat overrides). Return the same object for no change. */
+  turnAgent?(ctx: Ctx, agent: Agent, sessionId: string): Agent
+  /** Called with every model request a chat turn sends (the exact request view). Must not throw or mutate. */
+  onRequest?(ctx: Ctx, info: { agentId: string; sessionId: string; request: TurnRequest }): void
+  /** Order of this plugin's `context` blocks (default 0, lower first; ties keep registration order). A late value keeps volatile blocks at the end of the cached prefix. */
+  contextOrder?: number
+  /**
+   * Things a Bot can open on demand (files, canvases, docs...). Listed in the context index when the Bot has Context index on.
+   * Return everything the plugin holds for this Bot; the index decides what fits. Must not throw for an empty store.
+   */
+  index?(ctx: Ctx, agent: Agent): IndexItem[]
+  /**
+   * Conversation driver: this plugin owns how a thread that is not one Bot's chat runs its turns.
+   * `sendPrompt` / `interrupt` for an id it `owns` go to the plugin; it runs Bot turns with `ctx.loop.runTurn`.
+   */
+  threads?: ThreadDriver
+  /** A Bot finished a turn in its own chat (not a quiet run). `text` is its final reply ('' when it said nothing). Errors are logged, not fatal. */
+  turnDone?(ctx: Ctx, e: TurnDone): void
+  /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
+  migrate?(ctx: Ctx): void | Promise<void>
+  /** What this plugin holds that belongs in the Library. `text` (never sent to the client) is searched along with the title. */
+  library?(ctx: Ctx, q: { agentId?: string }): (LibraryItem & { text?: string })[]
+  /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
+  viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
+  /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
+  bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
+  /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
+  claimAttachments?(ctx: Ctx, agentId: string, ids: string[], sessionId: string): AttachmentRef[]
+  /**
+   * Model-ready content for a turn's attachments. `native` goes to the model request for this turn only (it may hold blocks, like a
+   * PDF `document`, that only some models read); `history` is what is stored and replayed. `caps.documents`: the model reads PDFs natively.
+   */
+  attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
+  /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
+  onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number }): void
+  onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
+  /** Host folders to mount read-write into this Bot's box (created if missing). Read when the box is made; a box made without one is replaced when idle. */
+  boxMounts?(ctx: Ctx, agentId: string): { host: string; dest: string }[]
+  /** Delete what came from `sourcePluginId`; return the count. */
+  purgeSource?(ctx: Ctx, sourcePluginId: string): number | Promise<number>
+  /** Start or finish a connection flow (`POST /api/apps/:id/connect`; the body is passed through). */
+  connect?(ctx: Ctx, input: Record<string, unknown>): Promise<ConnectStep>
+  /** Revoke and forget credentials only; core then calls `purgeSource(id)` and audits. */
+  disconnect?(ctx: Ctx): Promise<void>
+  /** Shown in Apps (e.g. the signed-in address). */
+  account?(ctx: Ctx): { label: string } | undefined
+  /**
+   * After a (non-quiet) conversation turn ends, with the turn's closing text and start time: look at what the turn left behind
+   * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.
+   */
+  turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal }): Promise<void>
+  /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
+  start?(ctx: Ctx): () => void
+}
+
+export interface TurnDone {
+  agentId: string
+  source: Initiator
+  text: string
+  /** The message that started the turn. */
+  messageId: string
+  messageText: string
+  mentions?: MentionChip[]
+  from?: BotFrom
+  /** Untrusted sources the turn had read: whatever it hands on (a reply, an invite) starts tainted. */
+  sources?: string[]
+}
+export interface ThreadDriver {
+  /** Does this id name a thread this plugin runs? */
+  owns(ctx: Ctx, id: string): boolean
+  /** The owner (or another Bot) posts to the thread. */
+  send(ctx: Ctx, req: SendPromptRequest & { initiator?: Initiator; from?: BotFrom; inheritSources?: string[] }): Promise<SendPromptResponse>
+  /** Stop everything in flight in the thread; true when something was. */
+  interrupt(ctx: Ctx, id: string): boolean
+  /** Kill switch. */
+  interruptAll?(ctx: Ctx): void
+}
+
+export type WidgetEntry = Entry & { body: Extract<EntryBody, { kind: 'widget' }> }
+export interface WidgetAction {
+  /** The declared owner input; anything else the client sends is dropped. */
+  input?: Record<string, { type: 'string' | 'boolean'; max?: number; enum?: string[] }>
+  /** One of this plugin's tools. Policy, audit and the tool_call card apply (runOwnerTool). */
+  tool?: string
+  /** Builds the tool input from the STORED data plus validated owner input. Never from raw client input. */
+  toInput?(data: any, input: Record<string, unknown>): Record<string, unknown>
+  /** Custom handler when no single tool fits. `runTool` is runOwnerTool for this plugin, so it never bypasses policy. Returns a patch for the entry. */
+  run?(ctx: Ctx, w: WidgetEntry, input: Record<string, unknown>, runTool: (tool: string, input: Record<string, unknown>, trusted?: Record<string, unknown>) => Promise<string>): Promise<{ data?: unknown; state?: WidgetState; note?: string }>
+  /** After a successful `tool`: the new state and note. */
+  done?: { state: WidgetState; note: string }
+  /** Destructive or external: the card asks for a second click. The server does not require it; the UI does. */
+  confirm?: boolean
+}
+export interface WidgetType {
+  /** Throws on bad data. Called on post and again on every action. */
+  parse(data: unknown): unknown
+  actions: Record<string, WidgetAction>
 }
 
 /** Surface for outbound tools that declare none. */
 export const OUTBOUND_SURFACE: Surface = 'outbound'
+/** Surface for `write: true` tools (and any tool the owner set to Ask) that declare none. */
+export const WRITES_SURFACE: Surface = 'writes'
 export const serverToolName = (p: ToolParam): string => (p as { name: string }).name

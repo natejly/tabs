@@ -1,0 +1,69 @@
+import type { UploadKind } from '@grokbot/protocol'
+import { Worker } from 'node:worker_threads'
+import { EXTRACT_TIMEOUT_MS } from './limits.js'
+import { ExtractError, type Extracted, type Grid } from './parse.js'
+
+export { ExtractError, type Extracted, type Grid }
+
+// Bundled (packaged app): extract.worker.mjs sits next to the server bundle and needs no tsx. Source: boot.mjs registers tsx first.
+const bundled = !import.meta.url.endsWith('.ts')
+const BOOT = new URL(bundled ? './extract.worker.mjs' : './boot.mjs', import.meta.url)
+const ENTRY = bundled ? undefined : new URL('./extract.worker.ts', import.meta.url).href
+
+/**
+ * Run a worker file with `data`; resolves with its `{ok}` message. A hostile file can't block the event loop (own thread),
+ * eat the heap (512 MB cap) or run forever (`ms`). The server only runs under tsx, and a worker doesn't inherit its loader, so
+ * boot.mjs registers tsx before importing the .ts entry (`--import tsx` in execArgv does not reach the entry file on Node 20).
+ * ponytail: spawn per call; a size-1 pool if startup cost ever shows.
+ */
+export async function runWorker<T>(file: string | URL, data: unknown, ms = EXTRACT_TIMEOUT_MS): Promise<T> {
+  // Each worker boots tsx + a parser (seconds under load): a burst of uploads must queue, not all start at once and
+  // burn their timeout on startup. The timeout clock starts only when the slot is ours.
+  // The wait is bounded too: a slot frees within BOOT_MS + ms, so past QUEUE_MS something is wedged and the caller gets a clean error, not a hung request.
+  const until = Date.now() + QUEUE_MS
+  while (running >= MAX_WORKERS) {
+    const left = until - Date.now()
+    if (left <= 0) throw new ExtractError('timeout', 'Too many files are being read right now; try again in a moment')
+    let wake!: () => void
+    const p = new Promise<void>((r) => (wake = r))
+    waiting.push(wake)
+    let t: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([p, new Promise<void>((r) => (t = setTimeout(r, left)))])
+    clearTimeout(t)
+    const i = waiting.indexOf(wake)
+    if (i >= 0) waiting.splice(i, 1)
+  }
+  running++
+  try { return await spawnWorker<T>(file, data, ms) } finally { running--; waiting.shift()?.() }
+}
+const MAX_WORKERS = 2
+let running = 0
+const waiting: (() => void)[] = []
+
+function spawnWorker<T>(file: string | URL, data: unknown, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(file, { workerData: data, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 512 } })
+    const fail = () => (w.terminate(), reject(new ExtractError('timeout', 'Reading that file took too long')))
+    // Booting tsx and the parsers is not the file's fault: a boot.mjs worker gets BOOT_MS to say `booted`, then `ms` for the work itself.
+    let timer = setTimeout(fail, file === BOOT ? BOOT_MS : ms)
+    const done = (f: () => void) => (clearTimeout(timer), f())
+    w.on('message', (m: { booted?: boolean; ok?: T; err?: { code: ExtractError['code']; message: string } }) => {
+      if (m.booted) return void (clearTimeout(timer), (timer = setTimeout(fail, ms)))
+      done(() => (m.err ? reject(new ExtractError(m.err.code, m.err.message)) : resolve(m.ok as T)))
+    })
+    w.once('error', (e) => done(() => (console.error(`[extract] worker failed: ${e.message}`), reject(new ExtractError('corrupt', "Couldn't read that file")))))
+    w.once('exit', (c) => done(() => reject(new ExtractError('corrupt', c ? "Couldn't read that file" : 'Worker exited without a result'))))
+  })
+}
+const BOOT_MS = 60_000
+const QUEUE_MS = 150_000
+
+/** Text out of the original bytes. csv/text/image never need the worker. */
+export async function extract(kind: UploadKind, bytes: Buffer): Promise<Extracted> {
+  if (kind === 'csv' || kind === 'text' || kind === 'image') return (await import('./parse.js')).extractNow(kind, bytes)
+  return runWorker<Extracted>(BOOT, { entry: ENTRY, op: 'extract', kind, bytes: new Uint8Array(bytes) })
+}
+
+/** Values-only grid of one sheet (first sheet when `sheet` is missing or unknown). */
+export const grid = (kind: UploadKind, bytes: Buffer, sheet?: string): Promise<Grid> =>
+  runWorker<Grid>(BOOT, { entry: ENTRY, op: 'grid', kind, bytes: new Uint8Array(bytes), sheet })

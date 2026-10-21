@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { EntryBody } from '@grokbot/protocol'
+import { approvalOf, askBadge, parseSites, showFor } from '../renderer/src/lib/vault'
+
+type Ap = Extract<EntryBody, { kind: 'approval' }>
+const ap = (o: Partial<Ap>): Ap => ({ kind: 'approval', approvalId: 'a', toolUseId: 't', surface: 'outbound', title: 'x', summary: '', detail: '', status: 'pending', ...o })
+
+test('parseSites: hostnames only, deduped', () => {
+  assert.deepEqual(parseSites('https://API.github.com/v3, *.example.com  api.github.com'), ['api.github.com', '*.example.com'])
+  assert.deepEqual(parseSites(''), [])
+})
+
+test('touchid and vault cards hide Always; plain cards keep it', () => {
+  assert.equal(approvalOf(ap({ strength: 'touchid' })).canAlways, false)
+  assert.equal(approvalOf(ap({ vault: { secret: 'gh' } })).canAlways, false)
+  assert.equal(approvalOf(ap({})).canAlways, true)
+  assert.equal(approvalOf(ap({ strength: 'touchid' })).touchid, true)
+})
+
+test('askBadge', () => {
+  assert.equal(askBadge({ kind: 'card', touchid: true, useWithoutAsking: false }), 'touchid')
+  assert.equal(askBadge({ kind: 'api_key', touchid: false, useWithoutAsking: true }), 'free')
+  assert.equal(askBadge({ kind: 'api_key', touchid: false, useWithoutAsking: false }), 'ask')
+})
+
+test('showFor re-masks after the delay and can be cancelled', () => {
+  const seen: (string | null)[] = []
+  let fire!: () => void
+  const timer = ((f: () => void) => { fire = f; return 0 }) as unknown as typeof setTimeout
+  showFor((v) => seen.push(v), 'secret', 10_000, timer)
+  assert.deepEqual(seen, ['secret'])
+  fire()
+  assert.deepEqual(seen, ['secret', null])
+})

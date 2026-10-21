@@ -1,16 +1,98 @@
-import { boxTools } from '../../tools/box.js'
+import type { BoxResponse } from '@grokbot/protocol'
+import { accessSync, constants } from 'node:fs'
+import { delimiter, join } from 'node:path'
+import type { Ctx } from '../../ctx.js'
+import { HttpError } from '../../util.js'
+import type { Browser } from '../../slots.js'
+import type { ToolDef, TurnState } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
+import { deliveredIn, deliverTool } from './deliver.js'
+import { offer, parseScan, scanScript } from './detect.js'
+import { createDockerBox } from './docker.js'
+import { boxTools } from './tools.js'
+import { computerWidgets, plainName } from './widgets.js'
+
+// One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
+const docker = (ctx: Ctx) => createDockerBox(ctx.cfg.boxImage, { mounts: (id) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } }) })
+
+/** Is the docker CLI on PATH? Status is read on every render and turn, so the answer is cached for 30 s. */
+let dockerSeen: { at: number; path: string; ok: boolean } | null = null
+export const dockerInstalled = (): boolean => {
+  const path = process.env.PATH ?? ''
+  if (dockerSeen && dockerSeen.path === path && Date.now() - dockerSeen.at < 30_000) return dockerSeen.ok
+  const exe = process.platform === 'win32' ? 'docker.exe' : 'docker'
+  const ok = path.split(delimiter).some((d) => { try { accessSync(join(d, exe), constants.X_OK); return true } catch { return false } })
+  dockerSeen = { at: Date.now(), path, ok }
+  return ok
+}
+
+/** Stub until the box browser lands. */
+const boxBrowser: Browser = { ensure: async () => 'unavailable', cdp: async () => null, onStart: () => () => {} }
+
+/** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
+const usedBox = new WeakSet<TurnState>()
+const marked = (t: ToolDef): ToolDef => ({ ...t, run: (i, c) => (usedBox.add(c.turn), t.run(i, c)) })
+
+const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '))
 
 const computer: PluginManifest = {
   id: 'computer',
   name: "Bot's computer",
   icon: 'terminal',
-  version: '1.0.0',
-  description: "Shell and files on the Bot's own Linux computer",
-  tools: boxTools,
-  hot: ['box_shell', 'box_read_file', 'box_write_file', 'box_list_directory'],
+  version: '1.1.0',
+  description: "Shell and files on the Bot's own Linux computer, and delivering what it makes to you",
+  tools: [...boxTools, deliverTool].map(marked),
+  hot: ['box_shell', 'box_read_file', 'box_write_file', 'box_list_directory', 'deliver'],
   outbound: [],
   defaultEnabled: true,
   requires: 'box',
+  consumes: ['sandbox'],
+  provides: [
+    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: docker,
+      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: 'Install Docker to give Bots their own computer' }) },
+    { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: boxBrowser,
+      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: "Runs in the Bot's computer, which needs Docker" }) },
+  ],
+  // ponytail: resets the Bot's chosen sandbox only; a box left on another provider after a switch is not reaped.
+  onAgentDelete: (ctx, id) => {
+    const agent = ctx.agents.get(id)
+    if (agent?.kind === 'bot') void Promise.resolve().then(() => ctx.slots.get('sandbox', { agent }).reset(id)).catch(() => {})
+  },
+  routes(app, ctx) {
+    const answer = async (id: string, reset: boolean): Promise<BoxResponse> => {
+      const agent = ctx.agents.get(id)
+      const provider = ctx.slots.chosen('sandbox', agent)
+      if (reset) {
+        if (agent?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+        const box = ctx.slots.get('sandbox', { agent })
+        await box.reset(id)
+        return { state: await box.state(id), provider, label: box.label(id) }
+      }
+      if (agent?.kind !== 'bot') return { state: 'absent', provider, label: '' }
+      if (ctx.slots.status('sandbox', { agent }).state !== 'ready') return { state: 'unavailable', provider, label: '' }
+      const box = ctx.slots.get('sandbox', { agent })
+      return { state: await box.state(id), provider, label: box.label(id) }
+    }
+    app.get('/api/agents/:id/box', async (c) => c.json(await answer(c.req.param('id'), false)))
+    app.post('/api/agents/:id/box/reset', async (c) => c.json(await answer(c.req.param('id'), true)))
+  },
+  widgets: computerWidgets,
+  guide: "Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",
+  /** Quiet card for files the Bot made but did not deliver. One find, no daemon; skipped when the box is not running. */
+  async turnEnd(ctx, t, turn, { finalText, startedAt, signal }) {
+    const id = t.agent.id
+    if (!usedBox.has(turn)) return
+    const box = ctx.slots.get('sandbox', { agent: t.agent })
+    if ((await box.state(id)) !== 'running' || !ctx.plugins.idsFor(t.agent).includes('files')) return
+    const r = await box.exec(id, scanScript((Date.now() - startedAt) / 1000), { timeoutSec: 15, signal })
+    const found = offer(parseScan(r.output), finalText, deliveredIn(turn))
+    if (!found.length) return
+    const files = found.map((f) => ({ path: f.path, name: plainName(f.path.split('/').pop()!), size: f.size }))
+    const source = [...turn.sources][0]
+    const data = { bot: t.agent.name, files, ...(source ? { source } : {}) }
+    const n = files.length
+    const fallback = `${n} new file${n === 1 ? '' : 's'} in ${t.agent.name}'s computer: ${SHORT(files.map((f) => f.name))}`
+    ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'computer', type: 'computer.newfiles', data: computerWidgets['computer.newfiles']!.parse(data), fallback, state: 'active' }, t.author)
+  },
 }
 export default computer

@@ -44,7 +44,7 @@ test('auto-review rule limits', () => {
 
 import {
   budgetBar, formatActiveHours, formatCountdown, formatRelative, formatTime12, formatTokens, formatUsd, intervalLabel,
-  isValidHHMM, summarizeUsage,
+  isValidHHMM, spendLabel, summarizeUsage,
 } from '../renderer/src/lib/format'
 import {
   agentStatusLabel, fuzzyMatch, groupEntries, isExpiring, rankAgents, summarizeTools,
@@ -154,9 +154,10 @@ test('fuzzy matching and agent ranking', () => {
   assert.equal(fuzzyMatch('xyz', 'Research Bot'), -1)
   assert.ok(fuzzyMatch('res', 'Research Bot') > fuzzyMatch('res', 'The Resident'))
   assert.ok(fuzzyMatch('bo', 'Research Bot') > fuzzyMatch('bo', 'Rubicon'))
-  const mk = (name: string, kind: 'bot' | 'room' = 'bot') => ({ name, kind }) as Agent
-  const list = [mk('Team', 'room'), mk('Zed'), mk('Alpha')]
-  assert.deepEqual(rankAgents('', list).map((a) => a.name), ['Zed', 'Alpha', 'Team'])
+  const mk = (name: string, role?: string) => ({ name, kind: 'bot', role }) as Agent
+  const list = [mk('Team'), mk('Zed'), mk('Alpha', 'Mail & calendar')]
+  assert.deepEqual(rankAgents('', list).map((a) => a.name), ['Team', 'Zed', 'Alpha'])
+  assert.deepEqual(rankAgents('mail cal', list).map((a) => a.name), ['Alpha'])
   assert.deepEqual(rankAgents('al', list).map((a) => a.name), ['Alpha'])
   assert.deepEqual(rankAgents('ZE', list).map((a) => a.name), ['Zed'])
   assert.equal(agentStatusLabel('waiting'), 'Waiting for you')
@@ -177,6 +178,13 @@ test('summarizeUsage', () => {
   assert.equal(s.byBot[0].inputTokens, 200)
   assert.equal(s.byBot[0].cacheTokens, 20)
   assert.equal(summarizeUsage([]).totalUsd, 0)
+})
+
+test('unpriced usage shows a dash, mixed groups show the known cost', () => {
+  const row = (priced: boolean | undefined, usd: number): UsageRow => ({ day: 'd', agentId: 'a', source: 'user', model: 'm', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, usd, ...(priced === undefined ? {} : { priced }) })
+  assert.equal(spendLabel(summarizeUsage([row(false, 0)]).byBot[0]), '—')
+  assert.equal(spendLabel(summarizeUsage([row(false, 0), row(true, 1.5)]).byBot[0]), '$1.50')
+  assert.equal(spendLabel(summarizeUsage([row(undefined, 2)]).byBot[0]), '$2.00') // older server: no flag
 })
 
 test('audit helpers', () => {

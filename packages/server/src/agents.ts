@@ -25,6 +25,12 @@ function cleanProactivity(p: Proactivity): Proactivity {
   }
 }
 
+/** Identity fields (look, role, badge) are stored as given; the logic lives in plugins/agents/botid.ts. Badge 'auto' clears the override. */
+function applyIdentity(to: Agent, patch: AgentInput): void {
+  for (const k of ['blade', 'role', 'roleBy', 'roleFrom', 'badge'] as const) if (patch[k] !== undefined) (to as unknown as Record<string, unknown>)[k] = patch[k]
+  if (patch.badge === 'auto') delete to.badge
+}
+
 export class Agents {
   private coll: Coll<Agent>
   /** Wired by createCtx: does this plugin id / skill name exist? Without it ids are not checked. */
@@ -40,32 +46,32 @@ export class Agents {
 
   ensureMain(): Agent {
     const main = this.list().find((a) => a.isMain)
-    if (main?.name === 'Grok') return this.update(main.id, { name: 'Stroke' }) // rebrand migration; owner-chosen names untouched
-    return main ?? this.create({ name: 'Stroke', emoji: '🤖' }, true)
+    if (main && (main.name === 'Grok' || main.name === 'Stroke')) return this.update(main.id, { name: 'Boathouse' }) // rebrand migration; owner-chosen names untouched
+    return main ?? this.create({ name: 'Boathouse', emoji: '🤖' }, true)
   }
 
   create(input: AgentInput, isMain = false): Agent {
-    const kind = input.kind ?? 'bot'
-    const members = input.memberAgentIds ?? []
-    if (kind === 'room') this.checkMembers(members)
     const agent: Agent = {
       id: uid(),
-      name: input.name?.trim() || (kind === 'room' ? 'Group chat' : 'New Bot'),
-      emoji: input.emoji ?? (kind === 'room' ? '💬' : '🤖'),
+      name: input.name?.trim() || 'New Bot',
+      emoji: input.emoji ?? '🤖',
       color: input.color ?? '#8b8b8b',
       instructions: input.instructions ?? '',
       model: input.model || '', // '' = follow Settings.model
-      kind,
-      memberAgentIds: kind === 'room' ? members : [],
+      kind: 'bot',
       isMain,
       status: 'idle',
       currentSessionId: uid(),
       createdAt: Date.now(),
+      lastActiveAt: Date.now(),
     }
-    if (kind === 'bot') agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
-    if (kind === 'bot' && input.skills) agent.skills = this.cleanSkills(input.skills)
-    if (kind === 'bot') agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
+    agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
+    if (input.skills) agent.skills = this.cleanSkills(input.skills)
+    agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
+    applyIdentity(agent, input)
+    if (input.homeCrewId) agent.homeCrewId = input.homeCrewId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
+    if (input.capabilities) agent.capabilities = input.capabilities
     this.coll.put(agent)
     this.hub.publish('agent', agent)
     return agent
@@ -80,14 +86,18 @@ export class Agents {
     if (patch.color !== undefined) next.color = patch.color
     if (patch.instructions !== undefined) next.instructions = patch.instructions
     if (patch.model !== undefined) next.model = patch.model
+    if (patch.homeCrewId !== undefined) patch.homeCrewId === null ? delete next.homeCrewId : (next.homeCrewId = patch.homeCrewId)
+    if (patch.hidden !== undefined) patch.hidden ? (next.hidden = true) : delete next.hidden
+    if (patch.archived !== undefined) patch.archived ? (next.archived = true) : delete next.archived
+    if (patch.pauseBotMessages !== undefined) patch.pauseBotMessages ? (next.pauseBotMessages = true) : delete next.pauseBotMessages
+    if (patch.markedUnread !== undefined) patch.markedUnread ? (next.markedUnread = true) : delete next.markedUnread
+    if (patch.context !== undefined) next.context = patch.context
+    if (patch.capabilities !== undefined) next.capabilities = patch.capabilities
+    if (a.kind === 'bot') applyIdentity(next, patch)
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)
-    if (patch.proactivity !== undefined && a.kind === 'bot') next.proactivity = cleanProactivity(patch.proactivity)
-    if (patch.plugins !== undefined && a.kind === 'bot') next.plugins = this.cleanPlugins(patch.plugins)
-    if (patch.skills !== undefined && a.kind === 'bot') next.skills = this.cleanSkills(patch.skills)
-    if (patch.memberAgentIds !== undefined && a.kind === 'room') {
-      this.checkMembers(patch.memberAgentIds)
-      next.memberAgentIds = patch.memberAgentIds
-    }
+    if (patch.proactivity !== undefined) next.proactivity = cleanProactivity(patch.proactivity)
+    if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
+    if (patch.skills !== undefined) next.skills = this.cleanSkills(patch.skills)
     this.coll.put(next)
     this.hub.publish('agent', next)
     return next
@@ -97,6 +107,16 @@ export class Agents {
   setMode(id: string, surface: (typeof SURFACES)[number], mode: (typeof MODES)[number]): void {
     const a = this.get(id)
     if (a) this.update(id, { approvalModes: { ...a.approvalModes, [surface]: mode } })
+  }
+
+  /** The owner (or another Bot) used this Bot just now: feeds the rail's Recent / Bench split. Used again = off the Bench. */
+  touch(id: string, now = Date.now()): void {
+    const a = this.get(id)
+    if (!a || (a.lastActiveAt && now - a.lastActiveAt < 60_000 && !a.archived)) return
+    a.lastActiveAt = now
+    delete a.archived
+    this.coll.put(a)
+    this.hub.publish('agent', a)
   }
 
   setStatus(id: string, status: AgentStatus): void {
@@ -117,12 +137,12 @@ export class Agents {
   }
 
   /** New session; the old transcript stays visible. */
-  fresh(id: string): Agent {
+  fresh(id: string, notice = 'Started a fresh conversation'): Agent {
     const a = this.get(id)
     if (!a) throw new HttpError(404, 'No such agent')
     a.currentSessionId = uid()
     this.coll.put(a)
-    this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: 'Started a fresh conversation' })
+    this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: notice })
     this.hub.publish('agent', a)
     return a
   }
@@ -138,7 +158,7 @@ export class Agents {
   /** P2: Bots from before plugins existed get exactly what they had (core + the built-ins). */
   migratePlugins(): void {
     for (const a of this.list()) {
-      if (a.kind !== 'bot' || a.plugins) continue
+      if (a.plugins) continue
       a.plugins = [...LEGACY_PLUGINS]
       this.coll.put(a)
     }
@@ -157,12 +177,6 @@ export class Agents {
     for (const a of this.list()) this.setStatus(a.id, 'idle')
   }
 
-  private checkMembers(ids: string[]): void {
-    for (const m of ids) {
-      const a = this.get(m)
-      if (!a || a.kind !== 'bot') throw new HttpError(400, `Room member ${m} is not a Bot`)
-    }
-  }
 
   private cleanModes(m: NonNullable<AgentInput['approvalModes']>): Agent['approvalModes'] {
     const out: NonNullable<Agent['approvalModes']> = {}

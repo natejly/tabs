@@ -8,7 +8,6 @@ import { errMsg } from './util.js'
 
 /** P3: idle-time proactivity is read-only. */
 export const HEARTBEAT_TOOLS = ['memory_recall', 'routine_list', 'box_read_file', 'box_list_directory', 'web_search', 'web_fetch']
-const KEEP_EXCHANGES = 4
 
 // ---- time windows (pure) ----
 
@@ -50,7 +49,7 @@ export function deliverDigest(ctx: Ctx, agent: Agent, now = new Date()): boolean
   const tz = ctx.settings.get().timezone
   const key = `digest-cursor:${agent.id}`
   const all = ctx.tx.after(agent.id, Number(kvGet(ctx.db, key) ?? 0))
-  const held = all.filter((e) => e.body.kind === 'assistant_text' && e.body.held)
+  const held = all.filter((e) => (e.body.kind === 'assistant_text' || e.body.kind === 'routine_report') && e.body.held)
   if (!held.length) {
     if (all.length) kvSet(ctx.db, key, String(all[all.length - 1].seq)) // nothing held up to here; don't rescan it
     return false
@@ -60,7 +59,7 @@ export function deliverDigest(ctx: Ctx, agent: Agent, now = new Date()): boolean
   const due = p.digestTime ? m >= toMinutes(p.digestTime) && m < toMinutes(p.digestTime) + 60 : inActiveHours(now, tz, p.activeHours)
   if (!due) return false
   const items = held.flatMap((e) =>
-    e.body.kind === 'assistant_text'
+    e.body.kind === 'assistant_text' || e.body.kind === 'routine_report'
       ? [{ entryId: e.entryId, source: e.body.proactive?.source ?? 'task', why: e.body.proactive?.why ?? '', preview: e.body.text.replace(/\s+/g, ' ').slice(0, 200) }]
       : [],
   )
@@ -100,7 +99,7 @@ function heartbeatPrompt(ctx: Ctx, agent: Agent): string {
 export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: AbortSignal, why: string): Promise<void> {
   const sid = `hb:${agent.id}`
   ctx.msgs.repair(sid)
-  ctx.msgs.trim(sid, KEEP_EXCHANGES)
+  ctx.msgs.trim(sid, ctx.settings.contextFor(agent).heartbeatExchanges)
   ctx.msgs.append(sid, {
     role: 'user',
     content: [

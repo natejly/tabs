@@ -1,17 +1,35 @@
-import { DEFAULT_SETTINGS, type Agent, type Machine, type Routine, type Settings, type Task } from '@grokbot/protocol'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@grokbot/protocol'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
+import { mergeExchanges, type Muted } from './lib/exchanges'
+import { isMock } from './lib/mock'
+import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
+import { SETTINGS_PAGES, settingsPage, type SettingsPage } from './lib/nav'
+import { BoathouseMark } from './ui'
 import { useEvents } from './useEvents'
 
-export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings'
-const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'activity', 'usage', 'settings']
+export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'apps' | 'settings'
+const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'apps', 'settings']
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
-export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent }
+export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
+export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** New Bot created inside this crew. */ homeCrewId?: string }
 
 interface AppState {
   agents: Agent[]
+  /** Rail folders and order (crews plugin). `setCrews` is the optimistic update. */
+  crews: CrewsState
+  setCrews(s: CrewsState): void
+  /** Live floor per crew (who is thinking, whether it is running). */
+  crewFloors: Record<string, CrewFloor>
+  /** Bot-to-Bot exchanges by id: live over SSE, loaded when a chat opens (newest ~300 kept). */
+  exchanges: Record<string, BotExchange>
+  /** Pairs the owner muted (from -> to). */
+  mutedPairs: Muted[]
+  /** Fetch exchanges (one Bot's, one crew's, or all) into `exchanges`. */
+  loadExchanges(opts?: { agentId?: string; crewId?: string; limit?: number }): Promise<void>
+  setMutedPairs(m: Muted[]): void
   tasks: Task[]
   routines: Routine[]
   machines: Machine[]
@@ -20,8 +38,12 @@ interface AppState {
   /** Shallow-merges onto the latest settings and saves (PUT whole object). */
   patchSettings(patch: Partial<Settings>): Promise<void>
   /** Desktop-local display preference (main/local-settings.ts). */
-  showAvatars: boolean
-  setShowAvatars(show: boolean): Promise<void>
+  /** Desktop-local: reveals the advanced Settings crews. */
+  advancedMode: boolean
+  setAdvancedMode(on: boolean): Promise<void>
+  /** Selected Settings page (remembered across launches). */
+  page: SettingsPage
+  setPage(p: SettingsPage): void
   halted: boolean
   stopAll(): Promise<void>
   resume(): Promise<void>
@@ -29,18 +51,29 @@ interface AppState {
   unread: Set<string>
   /** Last settled-turn outcome per Bot (drives the avatar's finished / failed reaction). */
   botEvents: Record<string, BotEvent>
+  /** Transient live line per working Bot (server `activity` events); absent = none yet. */
+  activity: Record<string, string>
   markRead(id: string): void
   switcherOpen: boolean
   setSwitcherOpen(open: boolean): void
-  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings' */
+  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'apps' | 'settings' | 'settings:<page>' | 'usage' | 'activity' (the last three open Settings at that page) */
   navigate(view: string): void
   selectedId: string | null
+  /** The selected Bot; null while a crew is open. */
   selected: Agent | null
+  /** The open crew, when `selectedId` is a crew id. */
+  selectedCrew: Crew | undefined
   select(id: string): void
   view: View
   setView(v: View): void
-  libraryDocId: string | null
-  openDocument(id: string): void
+  /** Side-panel tab state per Bot; survives leaving the chat view. */
+  panels: Record<string, PanelState>
+  panelDispatch(agentId: string, a: PanelAction): void
+  /** Select that Bot's chat and open the item in its side panel. */
+  /** Open a doc/canvas in the side panel beside its Bot's chat (agentId omitted: selected Bot, else main). */
+  openBeside(item: PanelItem, agentId?: string): void
+  /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
+  subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
   editor: BotEditorState
   setEditor(e: BotEditorState): void
   refreshAgents(): Promise<void>
@@ -49,6 +82,11 @@ interface AppState {
 }
 
 const Ctx = createContext<AppState | null>(null)
+/** The doc/canvas/file currently shown in this Bot's side panel; the composer sends it with each message as "owner is viewing X vN". */
+export const useActivePanelItem = (agentId: string): PanelItem | null => {
+  const s = useApp().panels[agentId]
+  return s?.tabs.find((t) => tabKey(t) === s.active) ?? null
+}
 export const useApp = (): AppState => {
   const v = useContext(Ctx)
   if (!v) throw new Error('useApp outside provider')
@@ -58,19 +96,32 @@ export const useApp = (): AppState => {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
+  const [splash, setSplash] = useState(true) // overlay outlives `ready` just long enough to cross-fade into the app
+  useEffect(() => { if (ready) { const t = setTimeout(() => setSplash(false), 360); return () => clearTimeout(t) } }, [ready])
   const [agents, setAgents] = useState<Agent[]>([])
+  const [crews, setCrews] = useState<CrewsState>({ crews: [], layout: EMPTY_LAYOUT })
+  const [crewFloors, setCrewFloors] = useState<Record<string, CrewFloor>>({})
+  const [exchanges, setExchanges] = useState<Record<string, BotExchange>>({})
+  const [mutedPairs, setMutedPairs] = useState<Muted[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [routines, setRoutines] = useState<Routine[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<View>('chat')
-  const [libraryDocId, setLibraryDocId] = useState<string | null>(null)
+  const [panels, dispatchPanels] = useReducer(panelsReducer, {})
+  const panelDispatch = useCallback((agentId: string, a: PanelAction) => dispatchPanels({ agentId, a }), [])
+  const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const [editor, setEditor] = useState<BotEditorState>(null)
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
-  const [showAvatars, setShowAvatarsState] = useState(true)
+  const [activity, setActivity] = useState<Record<string, string>>({})
+  const [advancedMode, setAdvancedModeState] = useState(false)
+  const [page, setPageState] = useState<SettingsPage>(() => {
+    try { return SETTINGS_PAGES.find((p) => p === localStorage.getItem('settings-page')) ?? 'general' } catch { return 'general' }
+  })
+  const setPage = useCallback((p: SettingsPage) => { setPageState(p); try { localStorage.setItem('settings-page', p) } catch { /* private mode */ } }, [])
   const startedAt = useRef(Date.now())
   const settingsRef = useRef(settings)
   settingsRef.current = settings
@@ -80,9 +131,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   viewRef.current = { view, selectedId }
 
   const load = useCallback(async () => {
-    const [a, t, r, m, s] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings()])
+    const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null)])
+    if (sec) setCrews(sec)
     setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
-    setSelectedId((cur) => cur && a.some((x) => x.id === cur) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
+    setSelectedId((cur) => cur && (a.some((x) => x.id === cur) || sec?.crews.some((c) => c.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
   }, [])
 
   const boot = useCallback(() => {
@@ -90,14 +142,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     getConnection().then(load).then(() => setReady(true)).catch((e) => setError(errText(e)))
   }, [load])
   useEffect(boot, [boot])
+  // Keep the error splash up while retrying quietly (remote server down at startup).
+  useEffect(() => {
+    if (!error) return
+    const t = setTimeout(() => { getConnection().then(load).then(() => { setReady(true); setError(null) }).catch((e) => setError(errText(e))) }, 3000)
+    return () => clearTimeout(t)
+  }, [error, load])
 
-  useEffect(() => { window.desktop.getShowAvatars?.().then(setShowAvatarsState).catch(() => {}) }, [])
-  const setShowAvatars = useCallback(async (show: boolean) => {
-    setShowAvatarsState(show)
-    try { await window.desktop.setShowAvatars(show) } catch (e) { setShowAvatarsState(!show); throw e }
+  useEffect(() => { window.desktop.getAdvancedMode?.().then(setAdvancedModeState).catch(() => {}) }, [])
+  const setAdvancedMode = useCallback(async (on: boolean) => {
+    setAdvancedModeState(on)
+    try { await window.desktop.setAdvancedMode(on) } catch (e) { setAdvancedModeState(!on); throw e }
   }, [])
 
-  useEffect(() => { document.documentElement.dataset.theme = settings.theme }, [settings.theme])
+  // 'system' resolves via prefers-color-scheme, which main points at the OS (nativeTheme.themeSource).
+  useEffect(() => {
+    window.desktop.setTheme?.(settings.theme).catch(() => {})
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => { document.documentElement.dataset.theme = settings.theme === 'system' ? (mq.matches ? 'dark' : 'light') : settings.theme }
+    apply()
+    if (settings.theme !== 'system') return
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [settings.theme])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()
@@ -112,9 +179,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const markRead = useCallback((id: string) => {
     setUnread((u) => { if (!u.has(id)) return u; const n = new Set(u); n.delete(id); return n })
+    if (agentsRef.current.find((a) => a.id === id)?.markedUnread) api.updateAgent(id, { markedUnread: false }).catch(() => {})
   }, [])
   const select = useCallback((id: string) => { setSelectedId(id); setView('chat'); markRead(id) }, [markRead])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
+
+  // Opening a crew: fetch its floor once; the 'crewfloor' channel keeps it current after that.
+  const openCrewId = crews.crews.some((c) => c.id === selectedId) ? selectedId : null
+  useEffect(() => {
+    if (!openCrewId) return
+    api.crewFloor(openCrewId).then((f) => setCrewFloors((cur) => ({ ...cur, [f.crewId]: f }))).catch(() => {})
+  }, [openCrewId])
+
+  const loadExchanges = useCallback(async (opts: { agentId?: string; crewId?: string; limit?: number } = {}) => {
+    const r = await api.exchanges({ limit: 100, ...opts })
+    setExchanges((c) => mergeExchanges(c, r.exchanges))
+    // a scoped fetch only knows its own muted pairs: union; an unscoped one is the full list
+    setMutedPairs((cur) => (opts.agentId || opts.crewId ? [...cur, ...r.muted.filter((m) => !cur.some((c) => c.from === m.from && c.to === m.to))] : r.muted))
+  }, [])
+  // Opening a chat: load its Bot-to-Bot exchanges once (cards find theirs by entry id); 'exchange' events keep them current.
+  useEffect(() => {
+    if (!ready || !selectedId) return
+    void loadExchanges(openCrewId ? { crewId: openCrewId } : { agentId: selectedId }).catch(() => {})
+  }, [ready, selectedId, openCrewId, loadExchanges])
 
   const navigate = useCallback((target: string) => {
     if (target.startsWith('chat:')) return select(target.slice(5))
@@ -123,8 +210,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const main = a.find((x) => x.isMain) ?? a[0]
       return main ? select(main.id) : setView('chat')
     }
+    const p = settingsPage(target)
+    if (p) { setPage(p); return setView('settings') }
     if ((VIEWS as string[]).includes(target)) setView(target as View)
-  }, [select])
+  }, [select, setPage])
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
@@ -161,49 +250,63 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
   useEvents({
+    activity: !advancedMode, // Tweaker mode shows real thinking; telling the server saves the summary calls
     onOpen: () => { if (ready) void load().catch(() => {}) },
     onMessage: (m) => {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
-        const ev = b.kind === 'error' ? 'failed' : b.kind === 'assistant_text' && !b.streaming && !b.held ? 'finished' : null
+        const ev = b.kind === 'error' ? 'failed' : (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) ? 'finished' : null
         if (ev && e.createdAt >= startedAt.current - 10_000) setBotEvents((m) => ({ ...m, [e.agentId]: { event: ev, at: e.createdAt } }))
-        const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
+        const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
         const { view: v, selectedId: sel } = viewRef.current
         if (notable && e.createdAt >= startedAt.current && !(v === 'chat' && sel === e.agentId)) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
       } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
+      else if (m.channel === 'activity') setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } })
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
+      else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
+      else if (m.channel === 'crews') setCrews(m.data)
+      else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
+      else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
-  }, [ready])
+  }, [ready, advancedMode])
 
   const value = useMemo<AppState>(() => ({
-    agents, tasks, routines, machines, settings,
+    agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
     saveSettings: async (s) => { setSettings(s); setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(s)) }) },
     patchSettings: async (patch) => {
       const next = { ...settingsRef.current, ...patch }
       setSettings(next)
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
-    showAvatars, setShowAvatars,
+    activity, advancedMode, setAdvancedMode, page, setPage,
     halted: settings.halted === true,
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
     unread, botEvents, markRead, switcherOpen, setSwitcherOpen, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
+    selectedCrew: crews.crews.find((c) => c.id === selectedId),
     select,
     view, setView,
-    libraryDocId,
-    openDocument: (id) => { setLibraryDocId(id); setView('library') },
+    panels, panelDispatch,
+    openBeside: (item, agentId) => {
+      const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
+      if (!id) return
+      dispatchPanels({ agentId: id, a: { t: 'open', item } }); select(id)
+    },
+    subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, crewFloors, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, activity, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  // #mock only: lets the screenshot hook open each viewer fixture in the side panel
+  useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 
   if (error) {
     return (
@@ -214,13 +317,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       </div>
     )
   }
-  if (!ready) {
-    return (
-      <div className="splash" role="status" aria-busy="true">
-        <span className="spinner" aria-hidden="true" />
-        <p>Starting Boathouse…</p>
-      </div>
-    )
-  }
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+  return (
+    <>
+      {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
+      {splash && (
+        <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
+          <BoathouseMark size={72} motion="launch" />
+          <p>Starting Boathouse…</p>
+        </div>
+      )}
+    </>
+  )
 }

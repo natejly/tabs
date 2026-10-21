@@ -1,9 +1,10 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
+import type { BadgeId, BladePattern } from './botid.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
-export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound'
+export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes'
 export type Mode = 'auto-review' | 'always-allow' | 'needs-approval' | 'blocked'
-export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound']
+export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound', 'writes']
 export const MODES: Mode[] = ['auto-review', 'always-allow', 'needs-approval', 'blocked']
 
 export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
@@ -14,6 +15,7 @@ export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
   automation_write: 'auto-review',
   subagent: 'always-allow',
   outbound: 'needs-approval',
+  writes: 'auto-review',
 }
 
 // host_read/host_write titles are not in the original spec; chosen to match the pattern.
@@ -25,35 +27,86 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   automation_write: 'Create or change a routine',
   subagent: 'Start a subagent',
   outbound: 'Send or share something outside Boathouse',
+  writes: 'Use a connected app',
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
-export const DEFAULT_MODEL = 'claude-sonnet-5-5'
-export const REVIEWER_MODEL = 'claude-haiku-5-5'
+/** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
+export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
+export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks']
+export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string }
+/** `id` of a model here is the full '<provider>:<id>'. */
+export interface ProviderInfo {
+  id: ProviderId
+  name: string
+  connected: boolean
+  source: 'env' | 'settings' | null
+  last4?: string
+  error?: string
+  models: ModelInfo[]
+}
 
 export interface AutoReviewSettings {
   isEnabled: boolean
   allowInstructions: string[]
   blockInstructions: string[]
 }
+export type ToolPolicy = 'allow' | 'ask' | 'block'
 export type Effort = 'low' | 'medium' | 'high'
 export interface Settings {
   model: string
+  /** Model for the approval reviewer; if its provider has no key, approvals need the owner. */
+  reviewerModel: string
   effort: Effort
   timezone: string
-  theme: 'dark' | 'light'
+  theme: 'dark' | 'light' | 'system'
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
+  /** Global per-tool override keyed by full tool name; missing = the plugin's default. */
+  toolPolicy: Record<string, ToolPolicy>
+  /** Capability slot -> provider id; a missing slot uses its default. */
+  capabilities: Partial<Record<SlotId, string>>
   budget: Budget
   halted: boolean
+  /** Plugin ids the owner turned off for the whole app (`core` and `packages` cannot be). */
+  disabledPlugins: string[]
+  /** Plugin catalog source: `owner/repo[@ref][/path]` on GitHub; '' = none. */
+  pluginCatalog: string
+  /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). Off by default. */
+  allowWebhooks: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
+  /** How much of the prompt goes to memory, files and tools (Tweaker › Context). Per-Bot overrides: `Agent.context`. */
+  context: ContextSettings
+  /** Tweaker › Crew and the main Bot's routing. */
+  crew: CrewSettings
+  /** Simple chat's live "what it's doing" line (Tweaker › Models). */
+  activity: ActivitySettings
 }
+export interface ActivitySettings {
+  enabled: boolean
+  /** '' = automatic: the cheap model of the Bot's provider. */
+  model: string
+}
+export type ConciergeMode = 'off' | 'suggest' | 'auto'
+export interface CrewSettings {
+  /** Most a crew thread may spend on one owner message, in USD. */
+  costCapUsd: number
+  /** Whether the main Bot routes to other Bots and crews: Off, Suggest only, Auto. */
+  concierge: ConciergeMode
+  /** Most Bot-started floors (a Bot wrote into an idle crew) may spend in one crew per rolling hour, in USD. */
+  botHourlyUsd: number
+  /** Most Bot-started floors may spend across all crews per rolling hour, in USD. */
+  botGlobalHourlyUsd: number
+}
+export const DEFAULT_CREW_SETTINGS: CrewSettings = { costCapUsd: 0.5, concierge: 'auto', botHourlyUsd: 1, botGlobalHourlyUsd: 3 }
 export interface LoopSettings {
   thinkingDisplay: 'summarized' | 'omitted'
   maxRounds: number
-  toolSearch: 'auto' | 'on' | 'off'
+  toolSearch: ToolSearchMode
   /** Tool results longer than this are spilled to a file and replaced by head + tail (L3). */
   spillChars: number
   contextEditing: boolean
@@ -61,8 +114,47 @@ export interface LoopSettings {
   codeMode: boolean
   subagentMaxConcurrent: number
   subagentMaxRounds: number
-  /** Appended to every Bot's persona. */
-  globalInstructions: string
+  /** "About you": owner facts shown to every Bot (<= PROFILE_MAX chars). Migrated from the old globalInstructions. */
+  profile: string
+}
+export const PROFILE_MAX = 2000
+export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
+export const TOOL_SEARCH_MODES: ToolSearchMode[] = ['auto', 'native', 'local', 'off']
+/** The knobs of Tweaker › Context. The first seven live in `Settings.context`; the last three stay in `Settings.loop`. */
+export interface ContextSettings {
+  /** Lines of a Bot's own memory shown at wake. */
+  ownWakeLines: number
+  /** Lines of the shared owner memory shown at wake. */
+  sharedWakeLines: number
+  /** Token budget for Bot files inlined into the prompt. */
+  filesInlineTokens: number
+  /** Anthropic context editing: clear old tool results once the prompt passes this many tokens. */
+  clearTrigger: number
+  /** ...keeping this many of the latest tool uses. */
+  clearKeep: number
+  /** ...clearing at least this many tokens each time. */
+  clearAtLeast: number
+  /** Past exchanges a heartbeat run remembers. */
+  heartbeatExchanges: number
+  /** Context table of contents: files, canvases, docs, skills, past chats and stored tool outputs become a one-line-each index the Bot opens on demand. */
+  contextIndex: boolean
+}
+/** What a turn actually uses: global settings with the Bot's overrides on top. */
+export type ResolvedContext = ContextSettings & Pick<LoopSettings, 'toolSearch' | 'spillChars' | 'compaction'>
+export type ContextOverride = Partial<ResolvedContext>
+export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4, contextIndex: false }
+/** Server-enforced [min, max] per field. */
+export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex'>, [number, number]> = {
+  ownWakeLines: [8, 400], sharedWakeLines: [4, 200], filesInlineTokens: [0, 100_000],
+  clearTrigger: [10_000, 1_000_000], clearKeep: [1, 50], clearAtLeast: [1_000, 200_000],
+  spillChars: [100, 1_000_000], heartbeatExchanges: [0, 20],
+}
+export type ContextPresetId = 'lean' | 'balanced' | 'generous'
+/** Balanced is exactly the built-in behaviour. */
+export const CONTEXT_PRESETS: Record<ContextPresetId, ResolvedContext> = {
+  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2, contextIndex: false },
+  balanced: { ...DEFAULT_CONTEXT, toolSearch: 'auto', compaction: true, spillChars: 25_000 },
+  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8, contextIndex: false },
 }
 export const DEFAULT_LOOP: LoopSettings = {
   thinkingDisplay: 'summarized',
@@ -74,20 +166,29 @@ export const DEFAULT_LOOP: LoopSettings = {
   codeMode: true,
   subagentMaxConcurrent: 3,
   subagentMaxRounds: 15,
-  globalInstructions: '',
+  profile: '',
 }
 export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
 export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
+  reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
   timezone: 'UTC',
   theme: 'dark',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
+  toolPolicy: {},
+  capabilities: {},
   budget: DEFAULT_BUDGET,
   halted: false,
+  disabledPlugins: [],
+  pluginCatalog: '',
+  allowWebhooks: false,
   loop: DEFAULT_LOOP,
+  context: DEFAULT_CONTEXT,
+  crew: DEFAULT_CREW_SETTINGS,
+  activity: { enabled: true, model: '' },
 }
 
 // ---- 1.1 Agents ----
@@ -99,8 +200,7 @@ export interface Agent {
   color: string
   instructions: string
   model: string
-  kind: 'bot' | 'room'
-  memberAgentIds: string[]
+  kind: 'bot'
   isMain: boolean
   status: AgentStatus
   currentSessionId: string
@@ -111,6 +211,31 @@ export interface Agent {
   plugins?: string[]
   /** Enabled skill names (v3 K1). */
   skills?: string[]
+  /** Rail folder (crew plugin): the one crew this Bot shows inside. It can be a member of several crews. */
+  homeCrewId?: string
+  /** Last time the Bot did anything for the owner (a turn, a message): the rail's Recent / Bench split. */
+  lastActiveAt?: number
+  /** The Bot is archived: off the rail and out of the default switcher results; its routines are paused. */
+  archived?: boolean
+  /** Owner paused this Bot's outbound Bot-to-Bot messages (message_bot). */
+  pauseBotMessages?: boolean
+  /** "Hide from sidebar": still reachable through the switcher. */
+  hidden?: boolean
+  /** Owner chose "Mark as unread"; cleared when the chat is opened. */
+  markedUnread?: boolean
+  /** Tweaker › Context overrides for this Bot; missing field = the global setting. */
+  context?: ContextOverride
+  /** Per-Bot capability provider overrides; missing slot = the global setting. */
+  capabilities?: Partial<Record<SlotId, string>>
+  /** Look: blade pattern (the color is `color`). */
+  blade?: BladePattern
+  /** One-line role, <= 32 chars. */
+  role?: string
+  roleBy?: 'auto' | 'owner'
+  /** Fingerprint of the inputs an auto role was made from (see roleFingerprint). */
+  roleFrom?: string
+  /** Corner glyph: undefined = auto-pick from capabilities, 'none' = off. */
+  badge?: BadgeId | 'none'
   createdAt: number
 }
 export interface Proactivity {
@@ -126,8 +251,90 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills'>
->
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom'>
+> & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
+
+// ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
+export const CREW_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
+export type CrewColor = (typeof CREW_COLORS)[number]
+export const MAX_CREW_INSTRUCTIONS = 8000
+export interface Crew {
+  id: string
+  name: string
+  color: CrewColor
+  /** Rail folder open/closed (legacy: kept so the folder remembers it). */
+  collapsed: boolean
+  /** Every member Bot. A Bot can be in several crews; `Agent.homeCrewId` is only where it shows in the rail. */
+  memberIds: string[]
+  /** Shared brief: added to the context of every member, in the crew thread and in 1:1 chats. */
+  instructions: string
+  /** The crew thread's current session (transcript scope = the crew id). */
+  threadSessionId: string
+  createdAt: number
+}
+/** Rail order. `order` mixes ungrouped Bot ids and crew ids; `members` is each crew folder's own order (Bots whose home is that crew). */
+export interface CrewLayout {
+  order: string[]
+  pins: string[]
+  members: Record<string, string[]>
+}
+/** Live state of a crew thread. */
+export interface CrewFloor { crewId: string; running: boolean; /** Bot ids holding the floor right now. */ thinking: string[]; paused?: string }
+export type ExchangeStatus = 'delivered' | 'thinking' | 'replied' | 'passed' | 'failed' | 'muted' | 'blocked'
+/** One Bot-to-Bot message (message_bot) or question (ask_bot), kept so both sides, the crew Activity tab and the audit trail can show it. */
+export interface BotExchange {
+  id: string
+  kind: 'message' | 'ask'
+  from: string
+  /** A Bot id, or a crew id when `toCrew`. */
+  to: string
+  toCrew?: boolean
+  text: string
+  /** The sender asked for the reply to come back to its chat. */
+  replyTo: boolean
+  replyMode?: 'me' | 'chat'
+  /** Chain length: 1 for a first message. */
+  hop: number
+  status: ExchangeStatus
+  at: number
+  repliedAt?: number
+  /** The reply, once it came back (ask_bot: the answer). */
+  replyText?: string
+  /** Transcript entry ids of the cards on each side, so a card can find its exchange. */
+  fromEntryId?: string
+  toEntryId?: string
+  /** The sender's chat (agent id or crew id). */
+  fromChat: string
+  taint?: boolean
+  note?: string
+}
+export interface CrewsState { crews: Crew[]; layout: CrewLayout }
+export const EMPTY_LAYOUT: CrewLayout = { order: [], pins: [], members: {} }
+const uniq = <T,>(l: T[]): T[] => [...new Set(l)]
+/**
+ * Make a stored layout consistent with what exists: drops unknown ids, derives membership from each Bot's `homeCrewId`
+ * (the source of truth), appends anything new in creation order. The main Bot is the rail mark, never in the layout.
+ * Pure and shared so the server and the rail agree.
+ */
+export function normalizeLayout(layout: CrewLayout, agents: Pick<Agent, 'id' | 'homeCrewId' | 'isMain'>[], crewIds: string[]): CrewLayout {
+  const secs = new Set(crewIds)
+  const list = agents.filter((a) => !a.isMain)
+  const known = new Set(list.map((a) => a.id))
+  const grouped = (a: Pick<Agent, 'homeCrewId'>) => !!a.homeCrewId && secs.has(a.homeCrewId)
+  const members: Record<string, string[]> = {}
+  for (const sid of crewIds) {
+    const mine = list.filter((a) => a.homeCrewId === sid).map((a) => a.id)
+    const want = new Set(mine)
+    members[sid] = uniq([...(layout.members[sid] ?? []).filter((id) => want.has(id)), ...mine])
+  }
+  const ungrouped = list.filter((a) => !grouped(a)).map((a) => a.id)
+  const okOrder = new Set([...ungrouped, ...crewIds])
+  return {
+    pins: uniq(layout.pins.filter((id) => known.has(id))),
+    members,
+    order: uniq([...layout.order.filter((id) => okOrder.has(id)), ...ungrouped, ...crewIds]),
+  }
+}
 
 // ---- 1.7 Routines / Tasks / Memory / Library / Machines ----
 export type TaskKind = 'subagent' | 'shell'
@@ -142,16 +349,42 @@ export interface Task {
   startedAt: number
   endedAt?: number
 }
+export type RoutineTrigger =
+  | { kind: 'cron'; cron: string }
+  | { kind: 'once'; at: number } // epoch ms, in the future at creation
+  | { kind: 'webhook' } // the secret lives server-side
+  | { kind: 'plugin'; pluginId: string; event: string; key?: string } // key narrows (e.g. a Gmail label)
+export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string }
 export interface Routine {
   id: string
   agentId: string
   name: string
   prompt: string
+  /** Mirror of `trigger.cron` for cron routines, '' otherwise (old clients). */
   cron: string
   timezone: string
+  /** `state !== 'active'` (old clients). */
   paused: boolean
   lastRunAt: number | null
   nextRunAt: number | null
+  trigger: RoutineTrigger
+  /** Watch: keep firing until the Bot reports done. */
+  until: boolean
+  state: 'active' | 'paused' | 'done'
+  lastResult: RoutineResult | null
+  /** "/hooks/<id>", never the secret. */
+  webhookUrlHint?: string
+  /** Why it cannot fire right now ("Needs Google", "Webhooks are off"). */
+  needs?: string
+}
+/** What a plugin can emit (manifest `triggers`). */
+export interface TriggerDef {
+  event: string
+  label: string
+  description: string
+  keyLabel?: string
+  /** A fixed set the owner picks the key from (never free text). */
+  keyOptions?: { value: string; label: string }[]
 }
 export interface Memory {
   id: string
@@ -164,6 +397,7 @@ export interface Memory {
   /** Plugin whose untrusted content shaped this memory; purged on revocation (v3 P6). */
   source?: string
 }
+export type MemoryScope = 'bot' | 'owner'
 /** One line of a Bot's OptMem log (plugin `memory`). `id` is `<agentId>:<index>`. */
 export interface MemoryLine {
   id: string
@@ -172,6 +406,105 @@ export interface MemoryLine {
   text: string
   createdAt: number
   source?: string
+  /** 'owner' = the shared layer (about the owner, every Bot reads it); agentId is then 'owner'. */
+  scope: MemoryScope
+  /** Shared lines: the Bot that wrote it, or 'owner'. */
+  by?: string
+}
+/** A live html page the agent builds and edits in small steps (canvas plugin). */
+export interface Canvas {
+  id: string
+  agentId: string
+  title: string
+  version: number
+  html: string
+  createdAt: number
+  updatedAt: number
+  /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
+  source?: string
+}
+export interface CanvasVersion {
+  id: string // `${canvasId}:${version}`
+  agentId: string // = canvasId (the Coll agent_id column is reused so list/delByAgent work per canvas)
+  canvasId: string
+  version: number
+  html: string
+  title: string
+  createdAt: number
+  author: 'agent' | 'owner'
+}
+/** One row of the Library: whatever a plugin says it holds that the owner might want to open. */
+export type LibraryKind = 'doc' | 'canvas' | 'file' | 'upload' | 'code' | 'google'
+export interface LibraryItem {
+  id: string
+  pluginId: string
+  agentId?: string
+  kind: LibraryKind
+  title: string
+  mime?: string
+  size?: number
+  createdAt: number
+  updatedAt: number
+  author: 'bot' | 'owner'
+  autoSaved?: boolean
+  delivered?: boolean
+  /** Search only: the line of the text that matched, when the title did not. */
+  match?: string
+  /** Opens in the side-panel viewer. */
+  open?: { type: 'canvas' | 'doc' | 'file'; id: string; version?: number; fileKind?: string }
+  /** Opens outside the app (https on the Google web apps only). */
+  external?: { url: string; provider: 'google'; account?: string }
+}
+export interface LibraryPage { items: LibraryItem[]; total: number }
+export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'image' | 'text'
+/** A composer attachment (id = attachments row id); never carries bytes. */
+export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
+/** A versioned text file attached to one Bot (files plugin). */
+export interface BotFile {
+  id: string
+  agentId: string
+  /** The file's own name (the last part of `path`). */
+  name: string
+  /** Where it sits in the Bot's files folder, e.g. `notes/plan.md`. Absent on rows written before folders (then = `name`). */
+  path?: string
+  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image' | 'other'
+  /** `agentId` is a crew id (crew plugin) when 'crew'; absent = a Bot's file. 'section' is the pre-crew spelling, still read. */
+  ownerKind?: 'crew' | 'section'
+  version: number
+  /** Text kinds: the file. Binary kinds (pdf, docx, xlsx, image): text extracted from the original. */
+  text: string
+  /** Binary kinds only: the original lives in the blob store. 'other' (zip, pptx, html, svg...) has no viewer and no extracted text. */
+  mediaType?: string
+  blobId?: string
+  size?: number
+  pages?: number
+  sheets?: string[]
+  createdAt: number
+  updatedAt: number
+  /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
+  source?: string
+  /** Who made it. Rows from before this field are inferred (delivered = Bot, first version by the agent = Bot). */
+  author?: 'bot' | 'owner'
+  /** Saved by the Bot's end-of-turn heuristic rather than asked for. */
+  autoSaved?: boolean
+  /** Set when the Bot handed this file over with `deliver` (ms epoch of the last delivery). */
+  delivered?: number
+}
+/** GET /api/files/tree: every file and every folder (empty ones too) of a Bot or section. */
+export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number }> }
+/** A deleted file waiting in the Trash (30 days). */
+export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
+/** One search hit; `n` is the [n] citation. */
+export interface FileHit { n: number; id: string; path: string; line: number; text: string; shared: boolean }
+export interface BotFileVersion {
+  id: string // `${fileId}:${version}`
+  agentId: string // = fileId (the Coll agent_id column is reused so list/delByAgent work per file)
+  fileId: string
+  version: number
+  text: string
+  name: string
+  createdAt: number
+  author: 'agent' | 'owner'
 }
 export interface LibraryDocument {
   id: string
@@ -196,6 +529,7 @@ export interface Machine {
   lastSeen: number
   online?: boolean
   localToolPermission: PermissionLevel
+  platform: Platform
 }
 
 // ---- 1.5 Tool names ----
@@ -204,7 +538,7 @@ export const TOOL_NAMES = [
   'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
   'web_search', 'web_fetch',
   'memory_note', 'memory_nap', 'memory_recall', 'memory_zoom', 'memory_forget', 'conversation_search',
-  'routine_create', 'routine_update', 'routine_delete', 'routine_list',
+  'routine_create', 'routine_update', 'routine_delete', 'routine_list', 'routine_report',
   'spawn_subagent', 'write_document',
   'task', 'todo_write', 'output_read', 'suggest', 'skill', 'skill_file', 'skill_propose',
 ] as const
@@ -225,16 +559,54 @@ export const TOOL_SURFACES: Partial<Record<ToolName, Surface>> = {
 }
 
 // ---- 1.2 Transcript entries ----
-export type Initiator = 'user' | 'routine' | 'task' | 'heartbeat'
+/** `agent`: another Bot sent the message (message_bot): a colleague's request, never an owner instruction. */
+export type Initiator = 'user' | 'routine' | 'task' | 'heartbeat' | 'agent'
+/** An @mention the owner picked in the composer (a Bot or a crew). The text carries the `@name`; this is the stored chip. */
+export interface MentionChip { type: 'mention'; id: string; name: string }
+/** Where a Bot-to-Bot message came from. */
+export interface BotFrom { agentId: string; name: string; /** Chain length so far (the first message is 1). */ hop: number; /** Ties the message, its reply and the sender's card together. */ exchangeId: string; /** The sender wants the reply back: 'me' as a message that wakes it, 'chat' as the replier's own bubble in the sender's chat. */ replyTo?: 'me' | 'chat' }
 export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
-export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired'
+/** 'skipped': the owner replied in chat while it was pending (steering); nothing ran. */
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired' | 'skipped'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
+/** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
+export type ApprovalStrength = 'normal' | 'touchid'
+/** What the turn has used so far, stamped on its assistant text when that text is final (Tweaker-mode footer). usd is 0 when the model has no known price. */
+export interface TurnStats {
+  model: string
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  usd: number
+  priced: boolean
+  /** Wall time since the turn started. */
+  ms: number
+  toolCalls: number
+  /** What went into this turn (injected or opened). Metadata only; never prompt text. */
+  manifest?: ManifestItem[]
+}
+
+/** One thing that went into a turn: injected into the prompt, or opened by the Bot. */
+export interface ManifestItem {
+  /** 'memory' | 'file' | 'canvas' | 'doc' | 'skill' | 'chat' | 'output' | 'index' | 'tool' | 'search' | ... (the plugin picks). */
+  kind: string
+  id: string
+  label: string
+  how: 'injected' | 'opened'
+  /** Owning plugin id. */
+  plugin?: string
+}
+
+export type WidgetState = 'active' | 'done' | 'failed'
+export interface WidgetActionRequest { action: string; input?: Record<string, unknown> }
+export interface WidgetActionResponse { entry: Entry }
 
 /** Discriminated on `kind`. */
 export type EntryBody =
-  | { kind: 'user_message'; text: string; images?: ImageInput[]; initiator: Initiator }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
+  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'
@@ -247,6 +619,10 @@ export type EntryBody =
       outputTail?: string
       startedAt: number
       endedAt?: number
+      /** Finished while the turn had read untrusted content. */
+      tainted?: boolean
+      /** Ran inside another call (the tool_use id of the ask_bot card this Bot's side session belongs to). */
+      via?: string
     }
   | {
       kind: 'approval'
@@ -261,10 +637,57 @@ export type EntryBody =
       reason?: string
       expiresAt?: number
       unattended?: boolean
+      strength?: ApprovalStrength
+      /** Challenge for a touchid approval (the proof is an HMAC of it with the Mac's enrolled key). */
+      nonce?: string
+      /** Vault: a use of secret `secret`, or (with `request`) the Bot asking the owner to save one. */
+      vault?: { secret: string; request?: { kind: string; note: string; tools: string[]; sites: string[] } }
+      /** A plugin-built, editable preview (renderer looks `type` up in the widget registry). Built from server data, never from model text. */
+      review?: { type: string; data: unknown }
+      /** Input fields the owner changed before approving. */
+      edited?: string[]
     }
-  | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' }
+  | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
+  | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
+  | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
+  | {
+      kind: 'outbox'
+      id: string
+      pluginId: string
+      summary: string
+      dueAt: number
+      status: 'held' | 'sent' | 'cancelled' | 'failed' | 'stale'
+      error?: string
+      /** The account it goes out from (email and its color name). */
+      from?: { email: string; color: string; label?: string }
+      to?: string[]
+      cc?: string[]
+      bcc?: string[]
+      subject?: string
+      /** First ~200 characters of the body as plain text. */
+      preview?: string
+      /** How long the hold was for this message (ms; 0 = sent at once, no hold). */
+      holdMs?: number
+      /** Link to the sent message (set once sent). */
+      url?: string
+      /** Read-back after sending: the sent message was fetched from that account's Sent mail and compared with what was approved. 'unread' = it could not be fetched. */
+      verify?: { state: 'ok' | 'differs' | 'unread'; diffs?: string[] }
+    }
+  | {
+      kind: 'widget'
+      pluginId: string
+      /** Namespaced: 'google.email', 'core.confirm'. */
+      type: string
+      /** JSON, <= 16 KB, validated by the owning plugin. */
+      data: unknown
+      /** Plain text for non-desktop surfaces (<= 600 chars). */
+      fallback: string
+      state: WidgetState
+      note?: string
+      toolUseId?: string
+    }
   | { kind: 'error'; message: string; code?: string }
   | { kind: 'notice'; text: string }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
@@ -298,15 +721,67 @@ export interface Entry {
 }
 
 // ---- 1.3 HTTP API shapes ----
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[] }
-export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' }
+/** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
+export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (max 10) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean }
+export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (max 10) */ attachments?: string[]; viewing?: ViewingRef; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean }
+export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
-export interface ResolveApprovalRequest { resolution: ApprovalResolution }
+export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
+
+/** GET /api/agents/:id/context: how full the Bot's current session context is (breakdown = estimates). */
+export interface ContextResponse {
+  model: string
+  window: number
+  used: number
+  cachedPct: number
+  breakdown: { label: string; tokens: number }[]
+  lastTurnAt: number | null
+  /** Per-source estimates in request order (tools, system, messages), with how much of each the last request read from cache. */
+  sources?: ContextSource[]
+  /** Ids of sources that end an explicit cache breakpoint. */
+  breakpoints?: string[]
+  /** Estimated tokens of the whole next request, and what is left of the window. */
+  estimated?: number
+  free?: number
+  /** The last request's real usage. */
+  lastTurn?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  /** Tools announced but not loaded (deferred), not counted above. */
+  deferredTools?: number
+}
+export interface ContextSource {
+  id: string
+  label: string
+  group: 'system' | 'plugin' | 'memory' | 'files' | 'index' | 'tools' | 'conversation' | 'attachments' | 'message'
+  tokens: number
+  /** Tokens of this source inside the prefix the last request read from cache. */
+  cachedTokens: number
+  plugin?: string
+}
+/** GET /api/agents/:id/ctxpanel: the panel's other data. */
+export interface CtxPanelResponse {
+  manifest: ManifestItem[]
+  /** Latest assistant entry that carries a manifest. */
+  hasRequest: boolean
+  /** This chat's overrides of the Bot's context settings, and the values in effect. */
+  scope: ContextOverride
+  effective: ResolvedContext
+}
+export interface ExactRequest {
+  model: string
+  system: unknown[]
+  tools: unknown[]
+  messages: unknown[]
+  /** Tool results cut for display. */
+  truncated: number
+  at: number
+}
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
-export interface BoxResponse { state: BoxState; containerName: string }
+export interface BoxResponse { state: BoxState; provider: string; label: string }
 export interface UsageRow {
   day: string
   agentId: string
@@ -317,6 +792,8 @@ export interface UsageRow {
   cacheReadTokens: number
   cacheWriteTokens: number
   usd: number
+  /** false = no price known for this model: usd is 0 and the UI shows "—". */
+  priced?: boolean
 }
 export interface UsageResponse {
   rows: UsageRow[]
@@ -334,19 +811,29 @@ export interface SseChannelMap {
   task: Task
   routine: Routine
   machine: Machine
+  canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
+  crews: CrewsState
+  /** A crew thread's floor: who is thinking, whether it is running, and why it paused. */
+  crewfloor: CrewFloor
+  /** A Bot-to-Bot message changed (created, delivered, thinking, replied). */
+  exchange: BotExchange
+  /** Transient (never stored): one line about what a working Bot is doing now; `line: null` = turn over. */
+  activity: { agentId: string; line: string | null }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
-export type AuthorizedBy = 'approval' | 'standing' | 'auto-review'
+/** 'owner': a direct click on a widget. */
+export type AuthorizedBy = 'approval' | 'standing' | 'auto-review' | 'owner'
 
 export type RequestFrame =
-  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy }
+  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy; /** Which shell to run it with; absent = the daemon's own. */ shell?: 'zsh' | 'bash' | 'powershell' }
   | { type: 'read'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'ls'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'upload'; requestId: string; path: string; contentBase64: string; authorizedBy: AuthorizedBy }
+  | { type: 'imsg'; requestId: string; op: ImsgOp; args: Record<string, unknown>; authorizedBy: AuthorizedBy }
   | { type: 'cancel'; requestId: string }
 
 export interface DirEntry { name: string; type: string; size: number }
@@ -357,6 +844,21 @@ export type ResponseFrame =
   | { type: 'file'; requestId: string; path: string; contentBase64?: string; entries?: DirEntry[] }
   | { type: 'file_error'; requestId: string; message: string }
   | { type: 'refused'; requestId: string; reason: string }
+  | { type: 'imsg'; requestId: string; ok: true; data: unknown }
+  | { type: 'imsg'; requestId: string; ok: false; code: ImsgError; message: string }
+
+// ---- iMessage (plugin `imessage`; daemon `imsg.ts` is the only code that touches chat.db or osascript) ----
+export type ImsgOp = 'status' | 'threads' | 'messages' | 'search' | 'contacts' | 'send'
+export type ImsgError = 'not_macos' | 'no_full_disk_access' | 'no_automation' | 'no_contacts_access' | 'not_found' | 'send_failed' | 'bad_args'
+/** `status` op result. `hostApp` is the app the owner grants the permissions to (the daemon's responsible parent). */
+export interface ImsgStatus { fullDiskAccess: boolean; automation: boolean | 'unknown'; contacts: boolean; hostApp: string }
+export interface ImsgThread { id: string; title: string; handles: string[]; isGroup: boolean; lastAt: number; unread: number; last: string }
+export interface ImsgMsg { id: number; thread: string; fromMe: boolean; sender: string; at: number; text: string; attachments: number }
+export interface ImsgPerson { name: string; handles: string[] }
+/** Owner-managed list of people the Bot may text. `withoutAsking` removes the approval prompt, never the 90 s hold. */
+export interface ImsgRecipient { id: string; handle: string; label: string; withoutAsking: boolean; addedAt: number }
+export const IMSG_PANES = ['files', 'automation', 'contacts'] as const
+export type ImsgPane = (typeof IMSG_PANES)[number]
 
 export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true }
 export interface UcHelloRequest {
@@ -365,6 +867,8 @@ export interface UcHelloRequest {
   supervised: boolean
   localToolPermission: PermissionLevel
   capabilities: UcCapabilities
+  /** The daemon's `process.platform`; an old daemon without it is a Mac. */
+  platform?: Platform
 }
 export interface UcPollRequest { ackIds: string[]; limit: number }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
@@ -384,11 +888,29 @@ export interface LocalSettings {
   localToolPermissionCeiling?: PermissionLevel
   localRoot?: string
   halted?: boolean
-  /** Display preference (desktop only); absent = on. */
-  showAvatars?: boolean
+  /** Desktop only: show Tasks, Routines, models and approval controls; absent = off. */
+  advancedMode?: boolean
+  /** Desktop only: use this Boathouse server instead of the local one. Holds a secret; settings.json is 0600. */
+  remoteServer?: ServerConnection | null
+  /** Desktop only: per-device voice settings (absent = defaults). */
+  voice?: VoiceSettings
 }
+export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
+export interface VoiceSettings {
+  /** Electron accelerator for the global quick-entry window. */
+  shortcut: string
+  /** Talk mode: read the Bot's replies aloud. */
+  talk: boolean
+  engine: 'local' | 'openai'
+  /** macOS `say` voice; absent = system default. */
+  sayVoice?: string
+  openaiVoice: string
+  /** Silence that ends a spoken turn, 300..2000 ms. */
+  vadSilenceMs: number
+}
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700 }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
-export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file'
+export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
 export interface LocalExecSupervisorState { pid: number; at: number }
 export interface CredentialIpcMessage { type: 'grokbot-local-exec-credential'; credential: string; machineId: string }
@@ -400,17 +922,97 @@ export interface DesktopApi {
   getServerConnection(): Promise<ServerConnection>
   getLocalToolPermission(): Promise<PermissionLevel>
   setLocalToolPermission(p: PermissionLevel): Promise<void>
-  getShowAvatars(): Promise<boolean>
-  setShowAvatars(show: boolean): Promise<void>
+  /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS. */
+  setTheme(t: 'dark' | 'light' | 'system'): Promise<void>
+  getAdvancedMode(): Promise<boolean>
+  setAdvancedMode(on: boolean): Promise<void>
+  getRemoteServer(): Promise<ServerConnection | null>
+  /** Takes effect after a restart. Rejects on an invalid URL. */
+  setRemoteServer(s: ServerConnection | null): Promise<void>
+  testRemoteServer(s: ServerConnection): Promise<{ ok: boolean; error?: string; warning?: string }>
   openExternal(url: string): Promise<void>
+  /** Open a link from a widget card: https on the Google web apps only (checked in main). */
+  openWidgetUrl(url: string): Promise<void>
+  /** Delivered files: native Save dialog (the owner picks the path); true once written. `key` only labels the file for a later reveal. */
+  saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
+  revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
+  /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
+  revealPath(file: string): Promise<boolean>
+  /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
+  openPrivacyPane(pane: ImsgPane): Promise<void>
+  /** Native folder picker; the absolute path, or null when cancelled. */
+  pickFolder(): Promise<string | null>
+  /** Native picker for a plugin package (folder or .zip); contents are read here so a remote server can stage them. */
+  pickPackage(): Promise<PickedPackage | null>
+  /** Start a one-shot loopback listener on this machine; returns the redirect URI to give the server. */
+  oauthListen(): Promise<{ redirectUri: string }>
+  /** Open `url` in the system browser and resolve with the callback's code and state (rejects on error or after 5 minutes). */
+  oauthResult(url: string): Promise<{ code: string; state: string }>
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
+  /** Fires when the main window is closed to the tray: anything holding the microphone (a /talk call) must let go. Returns an unsubscribe. */
+  onWindowHidden?(cb: () => void): () => void
+  /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
+  touchid?: {
+    available(): Promise<boolean>
+    /** Prompt, then approve with a proof; the server verifies it. */
+    approve(approvalId: string, nonce: string, reason: string): Promise<void>
+    /** Prompt, then return the value (show it for 10 s at most). */
+    reveal(secretId: string, reason: string): Promise<string>
+  }
+  meetings?: MeetingsDesktopApi
+  /** Dictation, quick entry and spoken replies (macOS). Mic capture itself happens in the renderer. */
+  voice: {
+    getSettings(): Promise<VoiceSettings>
+    /** Validates the patch; a shortcut change is registered globally and rejected when in use. */
+    setSettings(patch: Partial<VoiceSettings>): Promise<{ ok: boolean; error?: string; settings: VoiceSettings }>
+    micStatus(): Promise<MicStatus>
+    askMic(): Promise<boolean>
+    openMicSettings(): Promise<void>
+    /** Speaks with local `say`; resolves when the utterance finished OR was stopped (never rejects). */
+    say(text: string): Promise<void>
+    stopSaying(): Promise<void>
+    listVoices(): Promise<{ name: string; lang: string }[]>
+    quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void> }
+  }
 }
 
 
 // ---- v3: plugins (P1-P3) ----
-export type PluginState = 'enabled' | 'available' | 'needs_connection' | 'error'
+// ---- capability slots ----
+export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'local-exec', 'secure-approval', 'audio-capture'] as const
+export type SlotId = (typeof SLOT_IDS)[number]
+/** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
+export type Side = 'server' | 'agent' | 'client'
+export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram'
+export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram']
+export interface CapabilitySlot {
+  id: SlotId; label: string; side: Side; default: string | 'auto'
+  /** One choice for the whole app: no per-Bot override. */
+  appWide?: boolean
+  /** The setting. */
+  global: string | 'auto'
+  /** What `auto` (or the setting) resolves to for this request's client and the online daemons; absent = not available. */
+  resolved?: string
+  /** "Not available on this platform", "Choose one in Settings › Plugins". */
+  reason?: string
+  /** agentId -> provider id */
+  overrides: Record<string, string>
+  providers: { id: string; label: string; description?: string; pluginId: string; platforms?: Platform[]; available: boolean; state: PluginState; error?: string; hint?: string }[]
+}
+/** The track surface the capture contract needs; a browser MediaStreamTrack satisfies it. */
+export interface CaptureTrack { readonly readyState: 'live' | 'ended'; stop(): void }
+/** Client-side audio capture (the `audio-capture` slot runs in the renderer). */
+export interface AudioCapture {
+  probe(): Promise<'available' | 'unavailable'>
+  start(o: { micDeviceId?: string }): Promise<{ me: CaptureTrack; them?: CaptureTrack }>
+  stop(): Promise<void>
+}
+
+export type PluginState = 'enabled' | 'available' | 'needs_connection' | 'error' | 'needs_review'
+export type AppKind = 'builtin' | 'account' | 'mcp'
 export interface SkillRef { name: string }
 /** The serializable part of a plugin manifest (tools are names here). */
 export interface PluginManifestDto {
@@ -423,12 +1025,23 @@ export interface PluginManifestDto {
   tools: string[]
   hot: string[]
   outbound: string[]
+  /** Events this plugin can wake routines with. */
+  triggers?: TriggerDef[]
   skills?: SkillRef[]
   connection?: { provider: 'google' | 'mcp'; scopes?: string[] }
+  /** Derived from `connection` by the registry. */
+  kind?: AppKind
+  /** Not an app card (a host for routes and storage, or not Bot-facing). */
+  hidden?: boolean
   defaultEnabled: boolean
+  /** Slots this plugin implements / uses (no implementations here). */
+  provides?: { slot: SlotId; id: string; label: string }[]
+  consumes?: SlotId[]
   requires?: 'box' | 'mac'
   /** `core`: cannot be turned off. */
   alwaysOn?: boolean
+  /** The plugin that owns this one (e.g. `pkg:acme` for an MCP server a package declared). */
+  source?: string
 }
 /** One row of `GET /api/plugins?agentId=` (state is relative to that Bot; default the main Bot). */
 export interface PluginInfo extends PluginManifestDto {
@@ -436,6 +1049,74 @@ export interface PluginInfo extends PluginManifestDto {
   error?: string
 }
 export const CORE_PLUGIN = 'core'
+
+/** `GET /api/apps`: one row per plugin, for the Apps page. */
+export interface AppTool { name: string; description: string; outbound: boolean; policy: ToolPolicy; /** Label of the provider this extra tool comes from (a consumer's active engine). */ engine?: string }
+export interface AppRow {
+  id: string
+  name: string
+  icon: string
+  description: string
+  kind: AppKind
+  state: 'ready' | 'needs_connection' | 'error' | 'needs_review'
+  error?: string
+  /** Setup the owner must do first (shown instead of Connect). */
+  hint?: string
+  account?: { label: string }
+  /** Agent ids that have this plugin enabled. */
+  usedBy: string[]
+  tools: AppTool[]
+  /** Consumer rows: which provider runs each slot this app uses. provider '' + label 'Not available' = nothing resolves. */
+  engines?: { slot: SlotId; provider: string; label: string }[]
+  alwaysOn?: boolean
+  version: string
+  /** False = the owner turned it off in Settings > Plugins: no Bot gets it. */
+  enabledGlobally: boolean
+  /** Owning plugin (`pkg:<id>`) for package-declared MCP servers. */
+  source?: string
+  /** MCP server that still needs its first connection (and maybe a bearer token). */
+  connectFirst?: { auth: 'none' | 'bearer' }
+  /** Present on `GET /api/plugins/manage` rows of installed packages. */
+  package?: PackageInfo
+}
+export interface PackageInfo { origin: PackageOrigin; sha256: string; installedAt: number; needsReview?: boolean }
+export interface PackageOrigin { kind: 'url' | 'catalog' | 'local'; value: string }
+/** What the review dialog shows for a staged package (all text; nothing installed yet). */
+export interface PackagePreview {
+  id: string
+  name: string
+  version: string
+  description: string
+  icon: string
+  author?: string
+  homepage?: string
+  sha256: string
+  guide?: string
+  skills: { name: string; description: string; body: string; files: string[] }[]
+  mcp: { id: string; name: string; url: string; auth: 'none' | 'bearer' }[]
+  files: { path: string; size: number }[]
+}
+export interface PackageDiff {
+  added: string[]
+  removed: string[]
+  changed: { path: string; patch: string }[]
+  version?: { from: string; to: string }
+  guideChanged: boolean
+  skills: { added: string[]; removed: string[] }
+  mcp: { added: { id: string; url: string }[]; removed: { id: string; url: string }[]; changed: { id: string; from: string; to: string }[] }
+}
+/** `POST /api/pkgs/stage` and `/api/pkgs/:id/check`. `token` is absent when `upToDate`. */
+export interface StageResponse {
+  token?: string
+  preview: PackagePreview
+  update?: { upToDate: boolean; installedVersion: string; diff?: PackageDiff }
+}
+export interface CatalogEntry { id: string; name: string; version: string; description: string; icon?: string; url: string; sha256: string; homepage?: string }
+export interface CatalogResponse { repo: string; entries: CatalogEntry[]; fetchedAt: number }
+/** What the desktop's package picker returns (the server may not see this disk). */
+export type PickedPackage = { kind: 'folder'; name: string; files: Record<string, string> } | { kind: 'zip'; name: string; data: Uint8Array }
+/** Body and reply of `POST /api/apps/:id/connect` are plugin-defined (`{step, ...}`). */
+export type ConnectStep = { step?: string; [k: string]: unknown }
 
 // ---- v3: plan (L5) ----
 export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled'
@@ -451,7 +1132,8 @@ export interface Skill {
   /** SHA-256 over the folder, pinned at install. `changed` = the folder no longer matches: disabled until reviewed. */
   hash: string
   status: SkillStatus
-  source: 'folder' | 'claude' | 'agent'
+  /** `pkg:<id>` = installed by a plugin package (managed there). */
+  source: 'folder' | 'claude' | 'agent' | 'builtin' | `pkg:${string}`
   installedAt: number
 }
 /** `GET /api/skills/:name`: full text for review. */
@@ -461,20 +1143,22 @@ export interface InstallSkillRequest { path: string; replace?: boolean }
 export interface ImportClaudeSkillsRequest { names?: string[]; replace?: boolean }
 
 // ---- v3: suggestions (S) ----
-export type SuggestionKind = 'integration' | 'agent' | 'group_chat' | 'skill' | 'routine'
+export type SuggestionKind = 'integration' | 'agent' | 'group_chat' | 'crew' | 'skill' | 'routine' | 'profile'
 export type SuggestionStatus = 'open' | 'accepted' | 'dismissed'
 export type SuggestionPayload =
   | { kind: 'integration'; pluginId: string }
   | { kind: 'agent'; name: string; instructions: string; color?: string; plugins?: string[] }
   /** memberIds: existing Bot ids, or "new:<name>" naming an agent suggestion from the same Bot. */
-  | { kind: 'group_chat'; name: string; memberIds: string[] }
+  | { kind: 'group_chat'; name: string; memberIds: string[] } // the pre-crew name of 'crew', still read
+  | { kind: 'crew'; name: string; memberIds: string[] }
   | { kind: 'skill'; name: string; description: string; body: string }
   | { kind: 'routine'; name: string; prompt: string; cron: string }
+  | { kind: 'profile'; text: string }
 export interface Suggestion {
   id: string
   /** The Bot that made the suggestion. */
   agentId: string
-  /** Transcript the card lives in (the Bot, or a group chat). */
+  /** Transcript the card lives in (the Bot, or a crew thread). */
   transcriptAgentId: string
   entryId: string
   kind: SuggestionKind
@@ -490,3 +1174,65 @@ export interface Suggestion {
   result?: Record<string, unknown>
 }
 export const MAX_OPEN_SUGGESTIONS = 2
+
+/** The one thing text surfaces (iMessage, Telegram, voice, notifications) call: a widget reads as its fallback. */
+export const entryText = (e: Entry): string | undefined => (e.body.kind === 'widget' ? e.body.fallback : 'text' in e.body && typeof e.body.text === 'string' ? e.body.text : undefined)
+
+const WIDGET_HOSTS = new Set(['mail.google.com', 'calendar.google.com', 'docs.google.com', 'drive.google.com'])
+/** The only links a widget may open: https on the Google web apps. */
+export function isWidgetUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'https:' && WIDGET_HOSTS.has(u.hostname) && !u.username && !u.password
+  } catch { return false }
+}
+
+export * from './botid.js'
+
+// ---- meetings (plugins/meetings) ----
+export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'
+/** `audio-capture` slot provider ids (capability-slots spec). `none` = mic only. */
+export type CaptureProviderId = 'sck' | 'loopback' | 'pipewire' | 'device' | 'mic'
+export type ThemTrack = Exclude<CaptureProviderId, 'mic'> | 'none'
+export interface Meeting {
+  id: string
+  agentId: string
+  title: string
+  calendarEventId?: string
+  attendees?: string[]
+  state: MeetingState
+  startedAt: number
+  endedAt?: number
+  notes: string
+  tracks: { me: true; them: ThemTrack }
+  fileId?: string
+  error?: string
+}
+export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string }
+/** `data` of the `meetings.card` widget. */
+export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
+export interface UpcomingMeeting { id: string; title: string; startsAt: number; attendees: string[]; link?: string }
+/** One `audio-capture` provider as the server declares it (platforms absent = any client). */
+export interface CaptureProviderInfo { id: CaptureProviderId; label: string; platforms?: string[]; available: boolean; reason?: string }
+/** `GET /api/meetings/setup?client=<platform>`: what the Start dialog needs. `resolved` is what `auto` picks for that client. */
+export interface MeetingSetup {
+  transcriber: { ready: boolean; hint?: string }
+  providers: CaptureProviderInfo[]
+  resolved: CaptureProviderId
+}
+/** One PCM frame from the macOS ScreenCaptureKit helper: signed 16-bit little-endian, mono. */
+export interface SckFrame { sampleRate: number; pcm: ArrayBuffer }
+export interface MeetingsDesktopApi {
+  /** macOS system-audio helper (provider `sck`). `available` is false off macOS or when it cannot be built. */
+  sck: {
+    available(): Promise<boolean>
+    /** Spawns the helper; rejects with a plain sentence if permission is missing or the build failed. */
+    start(): Promise<void>
+    stop(): Promise<void>
+    onFrame(cb: (f: SckFrame) => void): () => void
+    onError(cb: (message: string) => void): () => void
+  }
+  /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. */
+  setRecording(on: boolean): Promise<void>
+}

@@ -1,0 +1,114 @@
+import type { ModelInfo } from '@grokbot/protocol'
+import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
+import type { Tokens } from '../usage.js'
+import { describeModel, splitModel } from './models.js'
+import { failure, fnTools, parts, postJson, ProviderError, safeJson, sse, sysText, usageOf, type Caps } from './wire.js'
+
+export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Providers'
+const BASE = 'https://api.openai.com/v1'
+const REASONING = /^(o\d|gpt-5)/
+
+export const openaiCaps = (): Caps => ({
+  promptCache: false, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true, documents: false,
+})
+
+/** Responses API request. Everything Anthropic-only is dropped (see wire.parts / fnTools); web_search maps to the built-in tool. */
+export function toResponsesRequest(req: TurnRequest, model: string): Record<string, unknown> {
+  const input: unknown[] = []
+  for (const m of req.messages) {
+    let pend: unknown[] = []
+    const flush = () => { if (pend.length) input.push({ role: 'user', content: pend }); pend = [] }
+    const asImage = (i: { mediaType: string; data: string }) => ({ type: 'input_image', image_url: `data:${i.mediaType};base64,${i.data}` })
+    for (const p of parts(m, true)) {
+      if (m.role === 'user') {
+        if (p.k === 'text') pend.push({ type: 'input_text', text: p.text })
+        else if (p.k === 'image') pend.push(asImage(p))
+        else if (p.k === 'result') { flush(); input.push({ type: 'function_call_output', call_id: p.id, output: p.text }); pend.push(...p.images.map(asImage)) }
+      } else if (p.k === 'text') input.push({ role: 'assistant', content: [{ type: 'output_text', text: p.text }] })
+      else if (p.k === 'call') input.push({ type: 'function_call', call_id: p.id, name: p.name, arguments: p.args })
+    }
+    flush()
+  }
+  const { fns, server } = fnTools(req.tools)
+  const tools = [
+    ...fns.map((f) => ({ type: 'function', name: f.name, description: f.description, parameters: f.parameters, strict: false })),
+    ...(server.some((s) => s.name === 'web_search' && s.type.startsWith('web_search')) ? [{ type: 'web_search' }] : []),
+  ]
+  return {
+    model, instructions: sysText(req.system), input, store: false,
+    ...(tools.length ? { tools } : {}),
+    ...(req.toolChoice === 'none' && tools.length ? { tool_choice: 'none' } : {}),
+    ...(REASONING.test(model) ? { reasoning: { effort: req.effort } } : {}),
+  }
+}
+
+/** Responses `response` object -> the BetaMessage the loop expects. One text block per message item (matches streaming `start`). */
+export function fromResponse(r: any): BetaMessage {
+  const content: any[] = []
+  let refusal = false
+  let searches = 0
+  for (const it of r.output ?? []) {
+    if (it.type === 'message') {
+      const text = (it.content ?? []).map((c: any) => (c.type === 'refusal' ? ((refusal = true), c.refusal) : c.text ?? '')).join('')
+      content.push({ type: 'text', text, citations: null })
+    } else if (it.type === 'function_call') content.push({ type: 'tool_use', id: it.call_id, name: it.name, input: safeJson(it.arguments) })
+    else if (it.type === 'web_search_call') {
+      searches++
+      content.push({ type: 'server_tool_use', id: it.id, name: 'web_search', input: { query: it.action?.query ?? '' } })
+    }
+  }
+  const cached = r.usage?.input_tokens_details?.cached_tokens ?? 0
+  const stop_reason = refusal ? 'refusal' : r.incomplete_details?.reason === 'max_output_tokens' ? 'max_tokens' : content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn'
+  return {
+    id: r.id ?? 'resp', type: 'message', role: 'assistant', model: r.model ?? '', content, stop_reason, stop_sequence: null,
+    usage: usageOf((r.usage?.input_tokens ?? 0) - cached, r.usage?.output_tokens ?? 0, cached, searches),
+  } as unknown as BetaMessage
+}
+
+export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetch; base?: string }): ClaudeClient {
+  const f = o.fetch ?? fetch
+  const base = o.base ?? BASE
+  const key = () => o.key() ?? (() => { throw new Error(NO_OPENAI_KEY) })()
+  return {
+    async stream(req, h) {
+      const body = { ...toResponsesRequest(req, splitModel(req.model).id), stream: true }
+      const res = await postJson('OpenAI', f, `${base}/responses`, key(), body, req.signal)
+      let final: any
+      for await (const e of sse(res)) {
+        if (e.data === '[DONE]') break
+        const d = JSON.parse(e.data)
+        if (d.type === 'response.output_item.added' && d.item?.type === 'message') h.start('text')
+        else if (d.type === 'response.output_text.delta' || d.type === 'response.refusal.delta') h.delta('text', d.delta)
+        else if (d.type === 'response.completed' || d.type === 'response.incomplete') final = d.response
+        else if (d.type === 'response.failed') throw new ProviderError('OpenAI', undefined, d.response?.error?.message ?? 'The response failed')
+        else if (d.type === 'error') throw new ProviderError('OpenAI', undefined, d.message ?? 'Stream error')
+      }
+      if (!final) throw new ProviderError('OpenAI', undefined, 'The stream ended before the response finished')
+      return fromResponse(final)
+    },
+    async review(req: ReviewRequest) {
+      const res = await postJson('OpenAI', f, `${base}/responses`, key(), {
+        model: splitModel(req.model).id, instructions: req.system, input: req.user, store: false,
+        text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } },
+      })
+      const m = fromResponse(await res.json())
+      req.onUsage?.(tokensFrom(m))
+      const text = m.content.find((b) => b.type === 'text')
+      if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
+      return JSON.parse(text.text)
+    },
+    // prewarm: no-op on non-Anthropic providers (left undefined)
+  }
+}
+
+const tokensFrom = (m: BetaMessage): Tokens => {
+  const u = m.usage as any
+  return { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: 0, serverTools: 0 }
+}
+
+export async function listOpenAI(key: string, f: typeof fetch = fetch, base = BASE): Promise<ModelInfo[]> {
+  const res = await f(`${base}/models`, { headers: { authorization: `Bearer ${key}` } })
+  if (!res.ok) throw await failure('OpenAI', res)
+  const j = (await res.json()) as { data?: { id: string }[] }
+  return (j.data ?? []).flatMap((m) => describeModel('openai', m.id) ?? []).sort((a, b) => a.label.localeCompare(b.label))
+}

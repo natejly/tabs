@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
 import { scrubEnv } from '../main/env'
-import { daemonBackoffMs, notificationFor, parseSse, statusLabel } from '../main/logic'
+import { daemonBackoffMs, notificationFor, parseSse, redactToken, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
   const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', GROKBOT_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
@@ -42,4 +42,64 @@ test('notificationFor', () => {
 
 test('daemonBackoffMs 2s -> 60s', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 10].map(daemonBackoffMs), [2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000])
+})
+
+import { normalizeServerUrl, pageCsp, resolveServer } from '../main/remote'
+
+test('normalizeServerUrl', () => {
+  assert.deepEqual(normalizeServerUrl(' https://h.t.ts.net/ '), { url: 'https://h.t.ts.net' })
+  assert.deepEqual(normalizeServerUrl('http://localhost:4000//?x=1#y'), { url: 'http://localhost:4000' })
+  assert.deepEqual(normalizeServerUrl('https://h/base/'), { url: 'https://h/base' })
+  assert.ok('warning' in normalizeServerUrl('http://100.64.0.1:4000'))
+  assert.ok(!('warning' in normalizeServerUrl('http://127.0.0.1:4000')))
+  for (const bad of ['', 'nope', 'ftp://h', 'file:///x']) assert.ok('error' in normalizeServerUrl(bad), bad)
+})
+
+test('resolveServer: local vs remote', () => {
+  assert.deepEqual(resolveServer(null, () => 'tok'), { url: 'http://localhost:4000', token: 'tok' })
+  const r = { url: 'https://h.ts.net', token: 'rt' }
+  assert.deepEqual(resolveServer(r, () => { throw new Error('must not read server.json') }), r)
+})
+
+test('pageCsp adds only the remote origin', () => {
+  assert.match(pageCsp(), /connect-src 'self' http:\/\/127\.0\.0\.1:4000 http:\/\/localhost:4000;/)
+  assert.match(pageCsp('https://h.ts.net/base'), /localhost:4000 https:\/\/h\.ts\.net;/)
+})
+
+test('pageCsp dev variant allows inline scripts and the HMR websocket', () => {
+  const dev = pageCsp(undefined, 'http://localhost:5173')
+  assert.match(dev, /default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';/)
+  assert.match(dev, /localhost:4000 ws:\/\/localhost:5173;/)
+  assert.doesNotMatch(pageCsp(), /(default|script)-src[^;]*unsafe-inline/)
+})
+
+test('pageCsp allows only blob: media (spoken replies)', () => {
+  assert.match(pageCsp(), /img-src 'self' data: blob:; media-src blob:; style-src/)
+  assert.doesNotMatch(pageCsp(), /media-src[^;]*(\*|https?:|data:)/)
+})
+
+test('pageCsp allows only canvas: frames', () => {
+  assert.match(pageCsp(), /frame-src canvas:$/)
+  assert.match(pageCsp('https://h.ts.net', 'http://localhost:5173'), /frame-src canvas:$/)
+})
+
+test('redactToken masks every occurrence and tolerates an empty token', () => {
+  assert.equal(redactToken('a ghp_x b ghp_x', 'ghp_x'), 'a *** b ***')
+  assert.equal(redactToken('plain', ''), 'plain')
+})
+
+test('privacyPaneUrl maps only IMSG_PANES to fixed Settings URLs', async () => {
+  const { privacyPaneUrl } = await import('../main/privacy')
+  assert.equal(privacyPaneUrl('files'), 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
+  assert.equal(privacyPaneUrl('automation'), 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation')
+  assert.equal(privacyPaneUrl('contacts'), 'x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts')
+  for (const bad of ['', 'Files', 'camera', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera', 'https://evil.example', '__proto__', 'constructor', null, undefined, 5, {}])
+    assert.equal(privacyPaneUrl(bad), null, String(bad))
+})
+
+test('the external-open allowlist still rejects x-apple.systempreferences: and other schemes', async () => {
+  const { isOpenableExternally } = await import('../main/external')
+  for (const u of ['x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles', 'file:///etc/passwd', 'javascript:alert(1)', 'not a url'])
+    assert.equal(isOpenableExternally(u), false, u)
+  assert.equal(isOpenableExternally('https://example.com'), true)
 })
