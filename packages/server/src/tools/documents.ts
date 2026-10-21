@@ -1,5 +1,7 @@
 import { canvases, writeVersion } from '../plugins/canvas/tools.js'
 import { createFile, files, writeFile } from '../plugins/files/tools.js'
+import { readRange, RANGE_PROPS } from './range.js'
+import type { LibraryDocument } from '@grokbot/protocol'
 import { uid } from '../util.js'
 import { S, str, type ToolDef } from './types.js'
 
@@ -40,6 +42,21 @@ export const documentTools: ToolDef[] = [
         : createFile(c.ctx, agentId, fileName(title), content, 'agent', source)
       card('file', f.id, f.name, f.version)
       return `${prev?.agentId === agentId ? 'Updated' : 'Saved'} document ${f.id} (file, version ${f.version})`
+    },
+  },
+  {
+    name: 'document_read',
+    description: "Read a document from the owner's Library (its id is in the context index or the document card). Optional from/to (1-based inclusive lines) or heading read just that part.",
+    properties: { id: S('Document id'), ...RANGE_PROPS },
+    required: ['id'],
+    when: (ctx, agent) => ctx.settings.contextFor(agent).contextIndex, // flag off: the tool list is unchanged
+    summary: (i) => `Read document ${i.id}`,
+    async run(i, c) {
+      const d = c.ctx.store<LibraryDocument>('documents').get(str(i.id, 'id'))
+      if (!d) throw new Error('No such document')
+      if (d.source) (c.turn.tainted = true, c.turn.sources.add(d.source))
+      const r = readRange(d.content, i)
+      return `${d.title} (${d.format})${r.note ? ` (${r.note})` : ''}\n${r.body}`
     },
   },
 ]

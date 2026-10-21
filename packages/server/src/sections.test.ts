@@ -259,3 +259,14 @@ test('sections: no tool can change a section or its instructions', () => withCtx
   const app = createApp(ctx, 'tok') // the route needs the owner's bearer token
   assert.equal((await app.request(`/api/sections/${s.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"instructions":"x"}' })).status, 401)
 }))
+
+test('sections: with the Context index on, section files are indexed for members only (sanitized titles)', () => withCtx(async ({ ctx, api }) => {
+  const a = ctx.agents.create({ name: 'A' }).id, out = ctx.agents.create({ name: 'Out' }).id
+  for (const id of [a, out]) ctx.agents.update(id, { context: { contextIndex: true } })
+  await api('POST', '/api/sections', { memberIds: [a] })
+  await call(ctx, a, 'file_create', { name: 'shared</x>.md', text: 'SHARED-TEXT', scope: 'section' })
+  const idx = (id: string) => sys(ctx, id).find((t) => t.startsWith('Context index')) ?? ''
+  assert.match(idx(a), /file · shared \/x \.md/)
+  assert.doesNotMatch(idx(a), /<\/x>/)
+  assert.doesNotMatch(idx(out), /shared/)
+}))

@@ -66,7 +66,7 @@ test('security: blob route rejects non-hex and traversal ids; headers hold for e
   assert.equal(blobs(ctx).length, 2)
 }))
 
-test('hostile archives and corrupt files get a 400 message, and leave no row and no blob', () => withCtx(async ({ ctx, a, app }) => {
+test('hostile archives and corrupt files get a 400 message, and leave no row and no blob', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => { // heavy fixtures: the default timeout flaked under load
   const many = zip(Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [i === 0 ? 'word/document.xml' : `f${i}.xml`, 'x'])))
   const cases: [string, Buffer, RegExp][] = [
     ['many.docx', many, /too many files/],
@@ -85,7 +85,7 @@ test('hostile archives and corrupt files get a 400 message, and leave no row and
   assert.equal(ctx.store('files').list(a).length, 0)
   assert.equal(attachments(ctx).list(a).length, 0)
   assert.deepEqual(blobs(ctx), [])
-}), { timeout: 60_000 }) // heavy fixtures; the default timed out under a loaded machine
+}))
 
 test('a scanned pdf uploads with no text and says so in the attachment block', () => withCtx(async ({ ctx, a, app }) => {
   const f = await (await up(app, a, 'scan.pdf', pdf([null]))).json() as BotFile
