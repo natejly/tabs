@@ -25,7 +25,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/remember <text>`: save a memory for this Bot without a model turn.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
 - `/memory`: open the Details tab (memory, tasks, routines).
-- `/context`: open the Context tab (instructions and files).
+- `/knowledge`: open the Knowledge tab (instructions and files).
 - `/library`: open the Library tab (this Bot's canvases).
 - `/computer`: open the Computer tab (the Bot's computer).
 - `/edit`: edit this Bot.
@@ -35,7 +35,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 
 ## The Bot pane tabs
 
-The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Context** (its instructions and files), **Library** (its canvases) and **Computer** (the state of its own computer). Switch with the mouse or the arrow keys, Home and End.
+The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Knowledge** (its instructions and files, what it always knows), **Library** (its canvases) and **Computer** (the state of its own computer). Switch with the mouse or the arrow keys, Home and End.
 
 ## Memory
 
@@ -48,7 +48,7 @@ Memory is permanent and kept as a log of one-line notes that older Bots compress
 
 ## Files, canvases and the Library
 
-- **Files**: text files attached to a Bot; it always knows about them and edits them with you. List them in the Context tab. Files have versions, history and restore.
+- **Files**: text files attached to a Bot; it always knows about them and edits them with you. List them in the Knowledge tab. Files have versions, history and restore.
 - **Canvases**: live HTML pages a Bot makes. They open beside the chat in the side panel, with versions, history, View source and Save .html.
 - **Docs**: documents and reports a Bot writes (Markdown or HTML).
 - **Library** (left rail): everything in one place, filterable by All, Canvases, Files and Docs, by Bot, and with search. Open any item beside the chat.

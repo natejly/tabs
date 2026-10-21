@@ -18,7 +18,7 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export const TABS = ['Details', 'Context', 'Library', 'Computer'] as const
+export const TABS = ['Details', 'Knowledge', 'Library', 'Computer'] as const
 export type Tab = (typeof TABS)[number]
 const tabKey = (id: string) => `pane-tab:${id}`
 const loadTab = (id: string): Tab => {
@@ -47,7 +47,7 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && <Details agent={agent} />}
-        {tab === 'Context' && <Context agent={agent} />}
+        {tab === 'Knowledge' && <Knowledge agent={agent} />}
         {tab === 'Library' && <BotLibrary agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
       </div>
@@ -141,7 +141,7 @@ function Details({ agent }: { agent: Agent }) {
   )
 }
 
-function Context({ agent }: { agent: Agent }) {
+function Knowledge({ agent }: { agent: Agent }) {
   const { setEditor } = useApp()
   return (
     <>

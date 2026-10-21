@@ -52,7 +52,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     wc.send('desktop:navigate', 'chat')
     await sleep(1000)
     if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab],.tabs')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
-    for (const tab of ['Context', 'Library', 'Computer']) { await click(tab); await sleep(700); await shot(`chat-${tab.toLowerCase()}`) }
+    for (const tab of ['Knowledge', 'Library', 'Computer']) { await click(tab); await sleep(700); await shot(`chat-${tab.toLowerCase()}`) }
     await wc.executeJavaScript(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '/'); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus() })()`)
     await shot('chat-slash')
     wc.send('desktop:navigate', 'settings')
