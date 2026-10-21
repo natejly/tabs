@@ -121,8 +121,10 @@ function setup() {
   const cards: { type: string; data: any }[] = []
   const run = (input: Record<string, unknown>, tu = turn(), authorizedBy = 'standing') =>
     deliverTool.run(input, { ctx: m.ctx, t, turn: tu, authorizedBy, signal: new AbortController().signal, widget: (type: string, data: unknown) => (cards.push({ type, data: data as any }), 'e1') } as unknown as ToolCtx)
+  /** The turn ran a box tool (only such turns are scanned at the end). */
+  const usedBox = (tu: TurnState) => computer.tools.find((x) => x.name === 'box_list_directory')!.run({ path: '/home/box' }, { ctx: m.ctx, t, turn: tu } as unknown as ToolCtx)
   const rows = () => m.ctx.store<BotFile>('files').list(main.id)
-  return { ...m, box, main, t, turn, run, cards, rows }
+  return { ...m, box, main, t, turn, run, cards, rows, usedBox }
 }
 test('deliver: text becomes a versioned Bot file; pdf and png keep their original with the right kind; zip is an other blob; a Delivered card lists them', async () => {
   const s = setup()
@@ -205,6 +207,7 @@ test('turnEnd posts a quiet card for undelivered media; delivered ones are left 
     assert.equal(first, computer)
     const entries = () => s.ctx.tx.page(s.main.id, undefined, 100, s.main.currentSessionId).filter((e: Entry) => e.body.kind === 'widget' && e.body.type === 'computer.newfiles')
     const turn = s.turn()
+    await s.usedBox(turn)
     await computer.turnEnd!(s.ctx, s.t, turn, { finalText: 'Done.', startedAt: Date.now() - 5000, signal: new AbortController().signal })
     const card = entries()[0]!
     assert.equal(card.body.kind === 'widget' && card.body.fallback, `3 new files in ${s.main.name}'s computer: report.pdf, chart.png, data.csv`)
@@ -218,12 +221,16 @@ test('turnEnd posts a quiet card for undelivered media; delivered ones are left 
     await computer.turnEnd!(s.ctx, s.t, turn, { finalText: 'Done.', startedAt: Date.now() - 5000, signal: new AbortController().signal })
     assert.equal(entries().length, 1)
     // dismiss
-    await computer.turnEnd!(s.ctx, s.t, s.turn(), { finalText: 'Done.', startedAt: Date.now() - 5000, signal: new AbortController().signal })
+    const t2 = s.turn()
+    await s.usedBox(t2)
+    await computer.turnEnd!(s.ctx, s.t, t2, { finalText: 'Done.', startedAt: Date.now() - 5000, signal: new AbortController().signal })
     const c2 = entries().at(-1)!
     assert.equal((await post(c2.entryId, 'dismiss')).status, 200)
     assert.equal((c2 && s.ctx.tx.get(c2.entryId)!.body as any).note, 'Dismissed')
     // Deliver all
-    await computer.turnEnd!(s.ctx, s.t, s.turn(['web']), { finalText: 'Done.', startedAt: Date.now() - 5000, signal: new AbortController().signal })
+    const t3 = s.turn(['web'])
+    await s.usedBox(t3)
+    await computer.turnEnd!(s.ctx, s.t, t3, { finalText: 'Done.', startedAt: Date.now() - 5000, signal: new AbortController().signal })
     const c3 = entries().at(-1)!
     assert.equal((await post(c3.entryId, 'deliverAll')).status, 200)
     assert.equal(s.rows().find((f) => f.name === 'chart.png')!.source, 'web') // the card remembered the taint
@@ -234,10 +241,16 @@ test('turnEnd stays quiet when nothing is new or the box is not running', async 
   try {
     const sig = new AbortController().signal
     s.box.exec = async () => ({ output: '', exitCode: 0 })
-    await computer.turnEnd!(s.ctx, s.t, s.turn(), { finalText: 'Done.', startedAt: Date.now(), signal: sig })
+    const t2 = s.turn()
+    await s.usedBox(t2)
+    await computer.turnEnd!(s.ctx, s.t, t2, { finalText: 'Done.', startedAt: Date.now(), signal: sig })
     s.box.state = async () => 'absent' as never
     s.box.exec = async () => { throw new Error('must not run') }
-    await computer.turnEnd!(s.ctx, s.t, s.turn(), { finalText: 'Done.', startedAt: Date.now(), signal: sig })
+    const t3 = s.turn()
+    await s.usedBox(t3)
+    await computer.turnEnd!(s.ctx, s.t, t3, { finalText: 'Done.', startedAt: Date.now(), signal: sig })
+    s.box.state = async () => 'running' as never
+    await computer.turnEnd!(s.ctx, s.t, s.turn(), { finalText: 'Done.', startedAt: Date.now(), signal: sig }) // never touched the box: no scan
     assert.equal(s.ctx.tx.page(s.main.id, undefined, 100, s.main.currentSessionId).filter((e: Entry) => e.body.kind === 'widget').length, 0)
   } finally { s.cleanup() }
 })

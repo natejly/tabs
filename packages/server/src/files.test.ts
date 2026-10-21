@@ -73,7 +73,7 @@ test('taint: a file created in a tainted turn records source and reading it tain
 }))
 
 test('context: listed by name · size · version, small files inlined smallest first, sourced files never inlined', () => withCtx(async ({ ctx, a }) => {
-  assert.doesNotMatch(sys(ctx, a), /Bot files/)
+  assert.doesNotMatch(sys(ctx, a), /Files of this Bot \(id/)
   await mk(ctx, a, 'SMALL-BODY', 's.md')
   await mk(ctx, a, 'x'.repeat(100_000), 'big.txt') // 25k tokens: over the 20k budget alone
   const d = turn(); d.sources.add('web')
@@ -89,7 +89,7 @@ test('context: listed by name · size · version, small files inlined smallest f
   assert.match(all[all.length - 1]!.text, /^Files of this Bot/)
   // off when the plugin is off
   ctx.agents.update(a, { plugins: ['core'] })
-  assert.doesNotMatch(sys(ctx, a), /Files of this Bot/)
+  assert.doesNotMatch(sys(ctx, a), /Files of this Bot \(id/)
 }))
 
 test('context inlining respects the total budget', () => withCtx(async ({ ctx, a }) => {
