@@ -50,7 +50,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
     }>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <Field label="Name" error={name && !SLUG.test(name) ? 'Use a-z, 0-9, - or _ (up to 40)' : undefined}>
-        {(id) => <input id={id} className="input" value={name} placeholder="github" autoComplete="off" onChange={(e) => setName(e.target.value.toLowerCase())} />}
+        {(id) => <input id={id} className="input" value={name} placeholder="github" autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value.toLowerCase())} />}
       </Field>
       <p className="hint">The Bot writes <span className="mono">{`{{vault:${name || 'name'}}}`}</span> where the secret goes.</p>
       <Field label="Kind">
