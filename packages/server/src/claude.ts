@@ -28,11 +28,15 @@ export interface TurnRequest {
   compaction?: boolean
   /** Context-editing thresholds (default `CLEAR_TOOL_USES`). */
   clear?: { trigger: number; keep: number; atLeast: number }
+  /** Tool names whose partial input JSON is forwarded to `StreamHandlers.toolInput`. */
+  streamTools?: string[]
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
   start(kind: 'text' | 'thinking'): void
   delta(kind: 'text' | 'thinking', text: string): void
+  /** A piece of a streamed tool's input JSON (only for `TurnRequest.streamTools`). */
+  toolInput?(id: string, name: string, delta: string): void
 }
 export interface ReviewRequest {
   model: string
@@ -133,14 +137,17 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           },
           { signal: req.signal },
         )
+        const uses = new Map<number, { id: string; name: string }>()
         for await (const ev of s) {
           if (ev.type === 'content_block_start') {
             const t = ev.content_block.type
+            if (ev.content_block.type === 'tool_use' && req.streamTools?.includes(ev.content_block.name)) uses.set(ev.index, { id: ev.content_block.id, name: ev.content_block.name })
             if (t === 'text' || t === 'thinking') h.start(t)
             else if (t === 'redacted_thinking') h.start('thinking') // no readable text: the UI keeps a bare "Thinking…"
           } else if (ev.type === 'content_block_delta') {
             if (ev.delta.type === 'text_delta') h.delta('text', ev.delta.text)
             else if (ev.delta.type === 'thinking_delta') h.delta('thinking', ev.delta.thinking)
+            else if (ev.delta.type === 'input_json_delta') { const u = uses.get(ev.index); if (u) h.toolInput?.(u.id, u.name, ev.delta.partial_json) }
           }
         }
         const fin = await s.finalMessage()

@@ -114,7 +114,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const send = (event: string, data: unknown) => void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
       // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
       const off = ctx.hub.subscribe((ch, p) => {
-        if (ch === 'entry' && agentId && (p as Entry).agentId !== agentId) return
+        if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
         if (ch === 'activity' && !wantsActivity) return
         send(ch, p)
       })

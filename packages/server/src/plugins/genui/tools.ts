@@ -49,6 +49,7 @@ const taint = (c: ToolCtx, prev?: GenUi) => {
 export const genuiTools: ToolDef[] = [
   {
     name: 'ui_render',
+    streamInput: true,
     description: 'Show the owner an interactive UI in the chat: a form, calculator, dashboard, table, chart, tabs or inputs that update live. Pass the spec text (see ui_components) and optional JSON data. Returns its id; change it later with ui_edit.',
     properties: { title: S('UI title'), spec: S('Spec text, one statement per line, with a root'), data: { type: 'object', description: 'Optional JSON object the spec reads as data' } },
     required: ['title', 'spec'],
