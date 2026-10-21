@@ -20,8 +20,8 @@ export function agentForTurn(ctx: Ctx, agent: Agent, sessionId: string): Agent {
   }, agent)
 }
 
-export function injectedItems(ctx: Ctx, agent: Agent, snap: Snapshot): ManifestItem[] {
-  return each(ctx, agent, (m) => m.injected?.(ctx, agent, (t) => snap.owner.has(t))).flat()
+export function injectedItems(ctx: Ctx, agent: Agent, snap: Snapshot, chat?: Agent): ManifestItem[] {
+  return each(ctx, agent, (m) => m.injected?.(ctx, agent, (t) => snap.owner.has(t), chat)).flat()
 }
 
 /** What a finished tool call opened, asked of the plugin that owns the tool. */
