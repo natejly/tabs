@@ -49,10 +49,17 @@ test('input is judged when the message completes, so a mid-stream toggle takes e
   assert.deepEqual(Buffer.concat(f.push(key).forward), key)
 })
 
+test('extended clipboard (negative length) is framed correctly and dropped in view-only', () => {
+  const ext = Buffer.concat([Buffer.from([6, 0, 0, 0, 0xff, 0xff, 0xff, 0xfc]), Buffer.from([1, 2, 3, 4])]) // length -4
+  const r = run(false, [...hello, ext, upd])
+  assert.equal(r.closed, undefined)
+  assert.deepEqual(r.out, Buffer.concat([...hello, upd]))
+})
+
 test('fails closed: unknown message type, bad client version, non-None security, absurd lengths', () => {
   assert.match(run(false, [...hello, Buffer.from([99])]).closed ?? '', /unknown/)
   assert.match(run(false, [Buffer.from('HTTP/1.1 200 \n')]).closed ?? '', /version/)
   assert.match(run(false, [Buffer.from('RFB 003.008\n'), Buffer.from([2])]).closed ?? '', /security/)
   assert.match(run(false, [...hello, Buffer.from([2, 0, 0xff, 0xff])]).closed ?? '', /encodings/)
-  assert.match(run(true, [...hello, Buffer.from([6, 0, 0, 0, 0xff, 0xff, 0xff, 0xff])]).closed ?? '', /cut text/)
+  assert.match(run(true, [...hello, Buffer.from([6, 0, 0, 0, 0x7f, 0xff, 0xff, 0xff])]).closed ?? '', /cut text/)
 })

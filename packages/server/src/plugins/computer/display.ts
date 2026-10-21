@@ -139,13 +139,13 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
   const fromClient = (data: Buffer) => {
     bump()
     const r = filter.push(data)
-    if (r.close) return ws.close(1008, 'protocol')
+    if (r.close) return (console.warn(`[display] ${id}: closing viewer: ${r.close}`), ws.close(1008, 'protocol'))
     for (const b of r.forward) stream!.send(b)
     // Only the owner's input in control mode counts as activity for the box's idle stop; a viewer left open must not keep it awake.
     if (control.active(id) && Date.now() - lastTouch > limits.touchGapMs) { lastTouch = Date.now(); void sb.exec(id, ':').catch(() => {}) }
   }
   ws.on('message', (data, isBinary) => {
-    if (!isBinary) return ws.close(1003, 'binary only')
+    if (!isBinary) return (console.warn(`[display] ${id}: text frame refused`), ws.close(1003, 'binary only'))
     const b = Buffer.isBuffer(data) ? data : Buffer.concat(data as Buffer[])
     stream ? fromClient(b) : queue.push(b)
   })
@@ -164,7 +164,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
       if (!greeted) {
         hello = Buffer.concat([hello, b])
         if (hello.length < 12) return
-        if (hello.subarray(0, 12).toString('latin1') !== SERVER_HELLO) return ws.close(1011, 'unexpected server')
+        if (hello.subarray(0, 12).toString('latin1') !== SERVER_HELLO) return (console.warn(`[display] ${id}: unexpected server greeting`), ws.close(1011, 'unexpected server'))
         greeted = true
         b = hello
       }
