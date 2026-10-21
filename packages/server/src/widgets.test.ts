@@ -18,6 +18,7 @@ const fake = (): PluginManifest => ({
   tools: [
     { name: 'fake_do', description: 'd', properties: {}, required: [], summary: () => 's', run: async (i) => (ran.push(i), 'did') },
     { name: 'fake_boom', description: 'd', properties: {}, required: [], summary: () => 's', run: async () => { throw new Error('That message is gone') } },
+    { name: 'fake_secret', description: 'd', properties: {}, required: [], vault: {}, summary: () => 's', run: async (i) => (ran.push(i), 'did') },
     {
       name: 'fake_post', description: 'd', properties: {}, required: [], summary: () => 's',
       run: async (i, c) => (Array.from({ length: Number(i.n) }, (_, k) => c.widget('fake.card', { id: String(k), pad: i.pad }, 'fb')).filter(Boolean).length + ' posted'),
@@ -324,5 +325,12 @@ test('answer: if sending the prompt throws, the card stays active with a note', 
   assert.ok((await s.post(w.entryId, 'confirm')).status >= 400)
   const b = s.ctx.tx.get(w.entryId)!.body
   assert.ok(b.kind === 'widget' && b.state === 'active' && /halted/.test(b.note ?? ''))
+  s.cleanup()
+})
+
+test('runOwnerTool refuses a tool that opted in to vault secrets (cards never resolve placeholders)', async () => {
+  const s = mk()
+  await assert.rejects(runOwnerTool(s.ctx, { t: s.t, plugin: 'fake', tool: 'fake_secret', input: { k: '{{vault:x}}' } }), /saved secrets/)
+  assert.deepEqual(ran, [])
   s.cleanup()
 })
