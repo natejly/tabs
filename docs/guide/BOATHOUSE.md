@@ -57,7 +57,7 @@ Memory is permanent and kept as a log of one-line notes that older Bots compress
 
 Open Apps in the left rail.
 
-- **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. Connect once, then enable it per Bot. Sending mail goes through an outbox you approve.
+- **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. You can connect more than one Google account (for example work and personal): use "Add account" on the Google page, and sign in again with the same account to refresh it. Each account has a color and an optional label ("Work") so you can tell them apart; an account that needs signing in again shows "Needs sign-in" with a Reconnect button. Under "Per Bot" you choose which accounts each Bot may use and which one is its default. When a Bot has several accounts and no default, its send and invite tools need the account named, and searches, agendas and task lists can cover "all" of its accounts at once. Sending mail goes through an outbox you approve: approvals and the outgoing queue show which account the email is From, and each account has its own hold length (Off, 10, 30 or 90 seconds) for how long a sent email waits so you can undo it. Remove takes one account out (it revokes Boathouse's access and deletes that account's queued emails, drafts and Gmail watch position); "Remove all accounts" signs out of every account.
 - **MCP servers**: add a remote MCP server by URL ("Add server"). Its tools can be set to Allow, Ask or Block.
 - **Skills**: "Add skill" installs a skill from a folder, or imports from your Claude skills folder. Skills are pinned by a hash; if a skill's files change, it is disabled until you review and accept the change. Bots can also propose a skill, which you accept or decline.
 - This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot.
@@ -169,9 +169,10 @@ Vault keeps secrets (API keys, passwords, cards) that a Bot can use without ever
 
 When your Bot shows you something you can act on, such as an email, an event, a task list or a question, it appears as a small card in the chat instead of plain text. Tap a button on the card and it happens, with no typing.
 
-- **Email cards** (Google Workspace): Reply, Archive and Open. Reply asks what to say, then makes a draft card. On the draft card you can edit the text, Save, Send or Discard. Send needs a second tap ("Send?") and then waits 90 seconds in the outgoing queue, where you can Cancel it.
+- **Email cards** (Google Workspace): Reply, Archive and Open. Reply asks what to say, then makes a draft card. On the draft card you can edit the text, Save, Send or Discard. Send needs a second tap ("Send?") and then waits in the outgoing queue (90 seconds unless you changed that account's hold length), where you can Cancel it.
 - **Event cards**: the time, place and who is coming. If you were invited, Yes, Maybe and No answer the invitation (each needs a second tap, because it emails the organizer). Open shows it in Google Calendar.
 - **Agenda and task cards**: your day at a glance. Tick a task to complete it; tick it again to re-open it.
+- **Which account**: every Google card shows a small chip with the account's color and its label or email, so you can see whose mail or calendar it is. Buttons on a card always act in that account.
 - **Questions from the Bot**: the Bot can ask you to pick an option or confirm. Your tap is sent back to it as your next message ("Answered ..."), and the Bot carries on.
 
 Good to know:
@@ -190,7 +191,7 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 - Schedule: a repeating time, such as weekdays at 9:00. At most every 15 minutes.
 - Once: a single time ("remind me at 3pm to call the bank"). After it runs, the routine shows Done.
 - Webhook: a secret web address. Anything that can send a web request (Zapier, a Shortcut, a script) can wake the Bot by calling it.
-- App event: something an app reports, such as a new email in Gmail (needs Google Workspace connected and enabled for the Bot). Gmail is checked about once a minute, and only while a routine is waiting for it.
+- App event: something an app reports, such as a new email in Gmail (needs Google Workspace connected and enabled for the Bot). You can limit it to one label and, with several Google accounts, to one account ("Account": All accounts by default). Gmail is checked about once a minute, and only while a routine is waiting for it.
 
 **Watch**: turn on "Keep watching until done" (or ask the Bot: "tell me when my package arrives"). The routine keeps running on its trigger until the Bot says the thing has happened, then it stops itself. A watch also stops after 30 days or 200 runs, so a forgotten one cannot run forever.
 

@@ -2,30 +2,22 @@ import type { AppRow, ToolPolicy } from '@grokbot/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, type McpServerInfo } from '../../api'
 import { useApp } from '../../context'
-import { runOAuth, pillOf } from '../../lib/apps'
+import { pillOf } from '../../lib/apps'
+import { connectLabels } from '../../lib/googleAccounts'
 import { formatRelative } from '../../lib/format'
 import { ErrorBanner } from '../../pages/common'
 import { Avatar, Segmented, Switch } from '../../ui'
 import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
 import { ConnectMcpDialog } from './ConnectMcpDialog'
-import { appViews } from './views'
+import { appViews, viewsWhenNotReady } from './views'
+import { signIn } from './signIn'
 import { NotifySetup } from './NotifySetup'
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
 
 export function Back({ onBack }: { onBack(): void }) {
   return <button type="button" className="btn ghost sm back" onClick={onBack}><span className="chev open" style={{ transform: 'rotate(180deg)' }}><Icon name="chevron" size={11} /></span> Apps</button>
-}
-
-/** Connect (sign in) for accounts; the OAuth browser and loopback live in the desktop main process. */
-async function signIn(id: string) {
-  await runOAuth({
-    listen: () => window.desktop.oauthListen(),
-    start: async (redirectUri) => (await api.connectApp(id, { step: 'start', redirectUri })) as { url: string },
-    open: (url) => window.desktop.oauthResult(url),
-    finish: (code, state) => api.connectApp(id, { step: 'finish', code, state }),
-  })
 }
 
 export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): void; onChanged(): void }) {
@@ -51,7 +43,8 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
     clearTimeout(timer.current)
     void act(() => api.disconnectApp(row.id), row.kind === 'mcp' ? onBack : () => setConfirming(false))
   }
-  const what = row.kind === 'mcp' ? `Removes ${row.name} and everything Boathouse saved from it.` : `Signs out of ${row.name} and deletes what Boathouse saved from it (memories, documents).`
+  const lbl = connectLabels[row.id]
+  const what = row.kind === 'mcp' ? `Removes ${row.name} and everything Boathouse saved from it.` : lbl?.disconnectWhat ?? `Signs out of ${row.name} and deletes what Boathouse saved from it (memories, documents).`
   const connected = row.state === 'ready' || row.state === 'needs_review'
   const managed = row.source ?? (row.id.startsWith('pkg:') ? row.id : undefined) // owned by a plugin package
 
@@ -68,10 +61,10 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
         <div className="page-actions">
           {row.kind === 'account' && !connected && (row.hint
             ? <span className="hint">{row.hint}</span>
-            : <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => act(() => signIn(row.id))}>{row.account ? 'Sign in again' : 'Connect'}</button>)}
+            : <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => act(() => signIn(row.id))}>{lbl?.connect ?? (row.account ? 'Sign in again' : 'Connect')}</button>)}
           {row.kind === 'account' && (connected || !!row.account) && (confirming
-            ? <><button className="btn danger primary" disabled={busy} onClick={disconnect}>Confirm disconnect</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
-            : <button className="btn danger" disabled={busy} onClick={disconnect}>Disconnect</button>)}
+            ? <><button className="btn danger primary" disabled={busy} onClick={disconnect}>{lbl ? `Confirm ${lbl.disconnect.toLowerCase()}` : 'Confirm disconnect'}</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
+            : <button className="btn danger" disabled={busy} onClick={disconnect}>{lbl?.disconnect ?? 'Disconnect'}</button>)}
           {row.kind === 'mcp' && row.connectFirst && row.enabledGlobally && <button className="btn primary" disabled={busy} onClick={() => setConnecting(true)}>Connect</button>}
           {row.kind === 'mcp' && !managed && (confirming
             ? <><button className="btn danger primary" disabled={busy} onClick={disconnect}>Confirm remove</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
@@ -117,7 +110,7 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
         </ul>
       </section>
 
-      {(() => { const V = appViews[row.id]; return V && row.state === 'ready' ? <V plugin={row} /> : null })()}
+      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || (viewsWhenNotReady.has(row.id) && !row.hint)) ? <V plugin={row} onChanged={onChanged} /> : null })()}
 
       <section className="sec" aria-label="What it can do">
         <h2 className="sec-title">What it can do</h2>

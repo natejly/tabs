@@ -2,6 +2,7 @@ import { useState, type FC } from 'react'
 import { formatRelative } from '../../lib/format'
 import { ActionButton, Actions, Avatar, Card, Meta, OpenButton, Row, type WidgetProps } from '../kit'
 import { useBlocked } from '../useBlocked'
+import { AccountChip, CardAccount as Acct } from './accounts'
 
 const who = (p: { name?: string; email?: string } | undefined) => String(p?.name || p?.email || 'Unknown')
 
@@ -30,6 +31,7 @@ const Email: FC<WidgetProps> = ({ data: d, state, act }) => (
     </Row>
     <Row><span className={d?.unread ? 'wg-subject unread truncate' : 'wg-subject truncate'}>{String(d?.subject ?? '')}</span></Row>
     {d?.snippet ? <p className="wg-snippet">{String(d.snippet)}</p> : null}
+    <Acct d={d} />
     {state === 'active' && (
       <Actions>
         <Reply act={act} />
@@ -49,6 +51,7 @@ const Thread: FC<WidgetProps> = ({ data: d, state, act }) => (
         <Row key={String(m.id)}><Avatar name={who(m.from)} /><span className="wg-snippet one">{who(m.from)}: {String(m.snippet ?? '')}</span></Row>
       ))}
     </details>
+    <Acct d={d} />
     {state === 'active' && (
       <Actions>
         <Reply act={act} />
@@ -68,6 +71,7 @@ const Draft: FC<WidgetProps> = ({ data: d, state, act }) => {
     <Card>
       <Row><Meta>To</Meta><strong className="wg-title truncate">{(Array.isArray(d?.to) ? d.to : []).join(', ')}</strong></Row>
       <Row><span className="wg-subject truncate">{String(d?.subject ?? '')}</span></Row>
+      {d?.account?.email && <Row><Meta>From</Meta><AccountChip account={d.account} /></Row>}
       <textarea className="textarea" rows={4} maxLength={20000} aria-label="Draft body" value={body} readOnly={state !== 'active'} onChange={(e) => setBody(e.target.value)} />
       {state === 'active' && (
         blocked ? <Row><Meta>Sending is turned off in Apps</Meta></Row> : null

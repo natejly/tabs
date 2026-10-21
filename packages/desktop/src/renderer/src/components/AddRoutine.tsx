@@ -2,11 +2,30 @@ import type { PluginInfo, RoutineTrigger } from '@grokbot/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
+import { composeKey } from '../lib/googleAccounts'
 import { buildCron, FREQUENCIES, pluginEvents, WEEKDAYS, type Frequency } from '../lib/routines'
 import { ErrorBanner } from '../pages/common'
 import { Field } from '../ui'
+import { useGoogleAccounts } from '../widgets/google/accounts'
 
 type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<event>"
+
+const isGmail = (kind: string) => kind === 'google|gmail.new_mail'
+
+/** Which Google account new-mail routines watch; composes into the trigger key with the label. */
+function AccountField({ value, onChange }: { value: string; onChange(v: string): void }) {
+  const { accounts } = useGoogleAccounts()
+  return (
+    <Field label="Account">
+      {(id) => (
+        <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="">All accounts</option>
+          {(accounts ?? []).map((a) => <option key={a.id} value={a.id}>{a.label ? `${a.label} (${a.email})` : a.email}</option>)}
+        </select>
+      )}
+    </Field>
+  )
+}
 
 const localInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
@@ -24,6 +43,7 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
   const [dow, setDow] = useState('1')
   const [at, setAt] = useState(() => localInput(Date.now() + 3_600_000))
   const [key, setKey] = useState('')
+  const [acct, setAcct] = useState('')
   const [until, setUntil] = useState(false)
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [busy, setBusy] = useState(false)
@@ -37,7 +57,7 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
     if (kind === 'once') return { kind: 'once', at: new Date(at).getTime() }
     if (kind === 'webhook') return { kind: 'webhook' }
     const [pluginId, event] = kind.split('|') as [string, string]
-    return { kind: 'plugin', pluginId, event, ...(key ? { key } : {}) }
+    return { kind: 'plugin', pluginId, event, ...(composeKey(key, isGmail(kind) ? acct : '') ? { key: composeKey(key, isGmail(kind) ? acct : '') } : {}) }
   }
   const submit = async () => {
     setBusy(true); setErr(null)
@@ -58,7 +78,7 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
       <Field label="What should the Bot do?">{(id) => <textarea id={id} className="textarea" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} />}</Field>
       <Field label="When">
         {(id) => (
-          <select id={id} value={kind} onChange={(e) => { setKind(e.target.value); setKey('') }}>
+          <select id={id} value={kind} onChange={(e) => { setKind(e.target.value); setKey(''); setAcct('') }}>
             <option value="schedule">On a schedule</option>
             <option value="once">Once, at a set time</option>
             <option value="webhook">When a webhook is called</option>
@@ -78,6 +98,7 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
       {ev && ev.keys.length > 0 && (
         <Field label="Only for">{(id) => <select id={id} value={key} onChange={(e) => setKey(e.target.value)}><option value="">Anything</option>{ev.keys.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select>}</Field>
       )}
+      {isGmail(kind) && <AccountField value={acct} onChange={setAcct} />}
       <label className="check"><input type="checkbox" checked={until} onChange={(e) => setUntil(e.target.checked)} /> Keep watching until done</label>
       <p className="hint">Runs are silent unless the Bot decides you should know.</p>
       <div className="row gap">
