@@ -74,7 +74,7 @@ test('wav: header and samples', () => {
 
 test('chunker: abbreviations, decimals, urls', () => {
   assert.deepEqual(chunkSentences('Dr. Smith pays 3.5 dollars, e.g. today. See https://a.com/x.html for more. Bye now!'),
-    ['Dr. Smith pays 3.5 dollars, e.g. today.', 'See https://a.com/x.html for more.', 'Bye now!'])
+    ['Dr. Smith pays 3.5 dollars,', 'e.g. today. See https://a.com/x.html for more.', 'Bye now!'] // the first chunk leaves at its first clause)
 })
 
 test('chunker: first chunk eager, later short sentences merge', () => {
