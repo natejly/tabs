@@ -210,7 +210,7 @@ export class Approvals {
       const e = ctx.tx.add(t.tAgentId, t.tSessionId, { ...base, approvalId, status, ...(touchid ? { strength: 'touchid' as const, ...(status === 'pending' ? { nonce } : {}) } : {}), ...extra }, t.author)
       this.coll.put({ id: approvalId, agentId: t.tAgentId, entryId: e.entryId, toolEntryId: p.toolEntryId, surface: p.surface, status, rule: ruleFor(p.toolName, p.auditInput ?? p.input) })
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
-        approvalId, toolName: p.toolName, surface: p.surface, input: p.auditInput ?? p.input, status, ...(p.presentation ? { presentation: p.presentation } : {}), ...extra,
+        approvalId, toolName: p.toolName, surface: p.surface, input: p.auditInput ?? p.input, status, ...(p.presentation && !p.auditRedact?.length ? { presentation: p.presentation } : {}), ...extra, // a tool whose audit input is redacted (message bodies) keeps its card out of the audit log too
       })
       return approvalId
     }
