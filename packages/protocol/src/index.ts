@@ -389,7 +389,8 @@ export const TOOL_SURFACES: Partial<Record<ToolName, Surface>> = {
 export type Initiator = 'user' | 'routine' | 'task' | 'heartbeat'
 export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
-export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired'
+/** 'skipped': the owner replied in chat while it was pending (steering); nothing ran. */
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired' | 'skipped'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
 /** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
 export type ApprovalStrength = 'normal' | 'touchid'
@@ -413,7 +414,7 @@ export interface WidgetActionResponse { entry: Entry }
 
 /** Discriminated on `kind`. */
 export type EntryBody =
-  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator }
+  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean }
   | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
@@ -501,8 +502,8 @@ export interface Entry {
 }
 
 // ---- 1.3 HTTP API shapes ----
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (max 10) */ attachments?: string[] }
-export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (max 10) */ attachments?: string[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean }
+export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'

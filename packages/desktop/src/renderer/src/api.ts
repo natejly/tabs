@@ -105,9 +105,9 @@ export const api = {
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[]) =>
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], queue?: boolean) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}),
+      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(queue ? { queue } : {}),
     }),
   interrupt: (agentId: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution) =>

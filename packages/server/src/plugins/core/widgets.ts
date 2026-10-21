@@ -63,6 +63,12 @@ export const coreWidgets: Record<string, WidgetType> = {
   },
 }
 
+/** The owner answered in chat instead: open confirm/choice cards of this conversation are closed (the reply is the answer; nothing is chosen for them). */
+export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string }): void {
+  for (const e of ctx.tx.page(t.agentId, undefined, 100, t.sessionId))
+    if (e.body.kind === 'widget' && e.body.pluginId === 'core' && e.body.state === 'active' && Object.hasOwn(coreWidgets, e.body.type)) ctx.tx.update(e.entryId, { state: 'done', note: 'Skipped. You replied in chat' })
+}
+
 export const askOwner: ToolDef = {
   name: 'ask_owner',
   description: 'Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice, or confirm for a yes/no. The answer arrives as their next message; end your turn after asking.',

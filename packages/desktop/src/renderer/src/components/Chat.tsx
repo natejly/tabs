@@ -151,6 +151,7 @@ export function Chat() {
 
   if (!agent) return null
   const busy = agent.status !== 'idle'
+  const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const isRoom = agent.kind === 'room'
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
@@ -195,7 +196,7 @@ export function Chat() {
             <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
           </div>
         )}
-        <Composer agentId={agentId} ctxTick={ctxTick} agentName={agent.name} busy={busy} halted={halted}
+        <Composer agentId={agentId} ctxTick={ctxTick} agentName={agent.name} busy={busy} waiting={waiting} halted={halted}
           onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
           onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
       </section>
