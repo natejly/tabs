@@ -173,11 +173,12 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
   return (
     <div className={`stack gap${over === '' ? ' drop-over' : ''}`}
       onDragOver={(e) => dragOver(e, '')} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e)}>
-      <div className="row gap">
-        <span className="hint grow">Always available to {forWhom}.</span>
+      <span className="hint">Always available to {forWhom}.</span>
+      <div className="row gap ftree-bar">
         {canReveal() && !showTrash && <Tip label="Show the folder in Finder"><button type="button" className="btn sm" onClick={() => void reveal()}>Reveal in Finder</button></Tip>}
         {!showTrash && <button type="button" className="btn sm" onClick={() => setNaming('')}>New folder</button>}
         {!showTrash && <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>}
+        <span className="grow" />
         <button type="button" className="btn sm" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)}>{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</button>
         <input ref={pick} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
       </div>

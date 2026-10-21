@@ -1,8 +1,9 @@
 import { execFile, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
-import { cleanRel, foldKey, type OwnerRef } from './paths.js'
+import { cleanRel, foldKey, resolveIn, type OwnerRef } from './paths.js'
 
 export interface Hit { n: number; id: string; path: string; line: number; text: string; shared: boolean; source?: string }
 const MAX_HITS = 30, PER_FILE = 3, LINE_MAX = 240
@@ -63,6 +64,7 @@ export async function searchFiles(ctx: Ctx, owners: OwnerRef[], q: string, folde
     const add = (f: (typeof rows)[number], found: { line: number; text: string }[]) => { for (const m of found) hits.push({ n: 0, id: f.id, path: f.path ?? f.name, line: m.line, text: m.text, shared: ref.shared, ...(f.source ? { source: f.source } : {}) }) }
     let viaRg: Map<string, { line: number; text: string }[]> | undefined
     const bin = rgPath()
+    if (prefix && fs.existsSync(path.join(dir, prefix))) resolveIn(dir, prefix) // a folder that is (or sits behind) a symlink is refused: ripgrep would follow it when named
     if (bin && fs.existsSync(dir)) viaRg = await runRg(bin, dir, needle, prefix)
     for (const f of rows) {
       const p = f.path ?? f.name

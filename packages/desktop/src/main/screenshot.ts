@@ -62,6 +62,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'files') {
+    await filesStep(wc, dir, setTheme) // fast path: the Bot's files as a folder tree (actions, Trash) and the Library's content search, both themes; seeds files through the API
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') {
     await calendarStep(wc, dir) // fast path: the #calendar mock gallery (day grid, week grid, create approval with a conflict), both themes
     console.log('screenshots done')
@@ -543,5 +548,63 @@ async function deliverStep(wc: BrowserWindow['webContents'], dir: string, setThe
     wc.send('desktop:navigate', 'library')
     await sleep(1800)
     await shot(`deliver-library-${theme}`)
+  }
+}
+
+/** Bot files on disk: seeds a small project folder through the API, then shoots the Knowledge > Files tree, the row actions, the Trash and the Library content search. */
+async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  const js = (code: string) => wc.executeJavaScript(code)
+  const shot = async (name: string, ms = 600) => {
+    await sleep(ms)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const token = (JSON.parse(readFileSync(dataFile('server.json'), 'utf8')) as { token: string }).token
+  const base = process.env.GROKBOT_SCREENSHOT_SERVER ?? `http://localhost:${process.env.PORT ?? 4000}`
+  const call = async (method: string, path: string, body?: unknown) => (await fetch(base + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })).json() as Promise<any>
+  const agents = (await call('GET', '/api/agents')) as Array<{ id: string; kind: string; isMain?: boolean }>
+  const bot = (agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot'))!
+  const seed: Array<[string, string]> = [
+    ['README.md', '# Boathouse notes\nEverything for the spring trip lives in projects/.\n'],
+    ['notes/meeting-2026-10-20.md', '# Standup\n- Booked the cabin\n- The secret ingredient is saffron\n'],
+    ['notes/ideas.md', 'Ideas\n- row at dawn\n- sauna after\n'],
+    ['projects/trip/itinerary.md', '# Itinerary\nFriday: pack\nSaturday: hike\n'],
+    ['projects/trip/budget.csv', 'item,cost\ncabin,420\nfood,180\n'],
+    ['projects/boathouse/plan.md', '# Plan\nShip files on disk.\n'],
+    ['scripts/rename.py', 'import os\nprint(os.listdir("."))\n'],
+    ['old/draft.md', 'A draft nobody needs any more.\n'],
+  ]
+  const have = new Set(((await call('GET', `/api/files?agentId=${bot.id}`)) as Array<{ path?: string; name: string }>).map((f) => f.path ?? f.name))
+  for (const [path, text] of seed) if (!have.has(path)) await call('POST', '/api/files', { agentId: bot.id, path, text })
+  await call('POST', '/api/files/folder', { agentId: bot.id, path: 'archive' })
+  const draft = ((await call('GET', `/api/files?agentId=${bot.id}`)) as Array<{ id: string; path?: string }>).find((f) => f.path === 'old/draft.md')
+  if (draft) await call('DELETE', `/api/files/${draft.id}`)
+  const clickText = (label: string) => js(`[...document.querySelectorAll('button,[role=tab]')].find((b) => b.textContent?.trim() === ${JSON.stringify(label)})?.click()`)
+  await js(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`)
+  await sleep(600)
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1200)
+    if (!(await js(`!!document.querySelector('[role=tab],.tabs')`))) { await js(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    await clickText('Knowledge')
+    await sleep(900)
+    await js(`document.querySelector('.ftree')?.scrollIntoView({ block: 'center' })`)
+    await shot(`files-tree-${theme}`)
+    await js(`document.querySelector('.ftree-row [aria-label^="Actions for ideas"]')?.click()`)
+    await shot(`files-tree-actions-${theme}`)
+    await clickText('Trash (1)')
+    await shot(`files-trash-${theme}`)
+    await clickText('Files')
+    wc.send('desktop:navigate', 'library')
+    await sleep(1200)
+    await js(`(() => { const i = document.querySelector('input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'saffron'); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await shot(`library-search-${theme}`, 1200)
   }
 }
