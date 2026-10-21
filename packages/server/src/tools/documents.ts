@@ -1,5 +1,6 @@
 import type { LibraryDocument } from '@grokbot/protocol'
 import { readRange, RANGE_PROPS } from './range.js'
+import { changeField, unavailable } from '../plugins/files/change.js'
 import { uid } from '../util.js'
 import { S, str, type ToolDef } from './types.js'
 
@@ -16,6 +17,13 @@ export const documentTools: ToolDef[] = [
     },
     required: ['title', 'format', 'content'],
     summary: (i) => `Write document "${i.title}"`,
+    async present(ctx, i) {
+      const content = String(i.content ?? '')
+      if (typeof i.documentId !== 'string') return { title: `Save document ${String(i.title)}?`, fields: [changeField('', content)] }
+      const prev = ctx.store<LibraryDocument>('documents').get(i.documentId)
+      if (!prev) return unavailable('document', i.documentId, 'no such document')
+      return { title: `Replace document ${prev.title}?`, fields: [...(i.title !== prev.title ? [{ label: 'New title', value: String(i.title) }] : []), changeField(prev.content, content)] }
+    },
     async run(i, c) {
       const format = i.format === 'html' ? 'html' : 'markdown'
       const title = str(i.title, 'title')
