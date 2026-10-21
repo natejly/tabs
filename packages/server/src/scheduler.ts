@@ -23,6 +23,9 @@ export class Scheduler {
 
   start(): void {
     const now = this.ctx.triggers.now()
+    clearInterval(this.timer) // a repeated start() must not leak timers or jobs
+    for (const j of this.jobs.values()) j.stop()
+    this.jobs.clear()
     const rs = this.list()
     // A repeating reminder missed while closed fires once (the latest), never a burst; fireRoutine reads the persisted nextRunAt as its due time.
     const missed = rs.filter((r) => r.reminder && r.state === 'active' && r.trigger.kind === 'cron' && r.nextRunAt != null && r.nextRunAt <= now)
