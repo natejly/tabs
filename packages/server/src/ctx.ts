@@ -14,6 +14,7 @@ import { checkDeclarations, Plugins } from './plugins/registry.js'
 import type { PluginManifest } from './plugins/types.js'
 import { Skills } from './skills.js'
 import { Suggestions } from './suggestions.js'
+import { Triggers } from './plugins/routines/triggers.js'
 import { Scheduler } from './scheduler.js'
 import { SettingsStore } from './settings.js'
 import { Tasks } from './tasks.js'
@@ -38,6 +39,8 @@ export interface Ctx {
   approvals: Approvals
   tasks: Tasks
   scheduler: Scheduler
+  /** Fires routines for every trigger kind; plugins emit events with `ctx.triggers.forPlugin(id).fire(...)`. */
+  triggers: Triggers
   loop: Loop
   plugins: Plugins
   skills: Skills
@@ -90,6 +93,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)
   ctx.tasks = new Tasks(ctx)
+  ctx.triggers = new Triggers(ctx)
   ctx.scheduler = new Scheduler(ctx)
   ctx.loop = new Loop(ctx)
   return ctx
