@@ -195,8 +195,8 @@ function Scope({ agentId, panel, base, onChange, onError }: { agentId: string; p
           <div className="grow stack"><span>Context index</span><span className="hint">A table of contents instead of pasted files</span></div>
           <Switch label="Context index" checked={panel.effective.contextIndex} disabled={busy} onChange={(v) => set({ contextIndex: v })} />
         </li>
-        <li className="cp-scope">
-          <div className="grow stack"><label htmlFor="cp-ts">Tool search</label><span className="hint">How rarely-used tools are loaded</span></div>
+        <li className="cp-scope col">
+          <div className="stack"><label htmlFor="cp-ts">Tool search</label><span className="hint">How rarely-used tools are loaded</span></div>
           <select id="cp-ts" className="input sm" value={panel.effective.toolSearch} disabled={busy} onChange={(e) => set({ toolSearch: e.target.value as ToolSearchMode })}>
             {TOOL_SEARCH_MODES.map((m) => <option key={m} value={m}>{TOOL_SEARCH_LABELS[m]}</option>)}
           </select>

@@ -17,6 +17,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'ctxpanel') {
+    await ctxPanelStep(wc, dir, setTheme) // fast path: the Tweaker Context tab, both themes
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -175,5 +180,39 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
       writeFileSync(file, (await wc.capturePage()).toPNG())
       console.log(file)
     }
+  }
+}
+
+/** Tweaker mode > chat > right pane > Context tab: top of the panel, then the lower sections, in each theme. */
+async function ctxPanelStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  await wc.executeJavaScript('window.desktop.setAdvancedMode(true)')
+  wc.reload()
+  await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+  await sleep(2500)
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`) // the welcome tour
+  await sleep(600)
+  const shot = async (name: string) => {
+    wc.invalidate()
+    await sleep(500)
+    const file = join(dir, name)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1500)
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    await wc.executeJavaScript(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent?.trim() === 'Context')?.click()`)
+    await sleep(1500)
+    await shot(`ctxpanel-top-${theme}.png`)
+    await wc.executeJavaScript(`(() => { const t = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'View'); t?.click() })()`)
+    await sleep(800)
+    await wc.executeJavaScript(`document.querySelector('#pane-body')?.parentElement?.scrollTo(0, 99999)`)
+    await sleep(500)
+    await shot(`ctxpanel-bottom-${theme}.png`)
   }
 }

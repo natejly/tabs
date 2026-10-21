@@ -958,7 +958,8 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 
 /* Context panel (Tweaker mode) */
 .cp-bar { display: flex; height: 12px; border-radius: var(--radius-full); overflow: hidden; background: var(--border); }
-.cp-seg { height: 100%; min-width: 0; border-right: 1px solid var(--bg); }
+.cp-seg { height: 100%; min-width: 3px; border-right: 1px solid var(--bg); }
+.cp-seg.g-free { min-width: 0; }
 .cp-seg:last-child { border-right: 0; }
 .cp-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); font-size: 12.5px; }
 .cp-legend li { display: grid; grid-template-columns: 10px 1fr auto 64px; gap: var(--s-2); align-items: center; }
@@ -983,3 +984,6 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .cp-json pre { margin: var(--s-2) 0 0; max-height: 260px; overflow: auto; font: 11.5px/1.45 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
 .cp-scope { display: flex; align-items: center; gap: var(--s-3); }
 .right-pane .row.wrap { flex-wrap: wrap; }
+.pane-tabs { flex-wrap: wrap; }
+.cp-scope.col { flex-direction: column; align-items: stretch; }
+.cp-scope.col select { width: 100%; }
