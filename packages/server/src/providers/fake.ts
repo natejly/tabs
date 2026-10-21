@@ -25,3 +25,9 @@ export function createFakeClaude(): ClaudeClient {
     review: async () => ({ verdict: 'allow', reason: 'fake provider' }),
   }
 }
+
+/** Long, deterministic model lists for the e2e harness (overflow coverage); only used when GROKBOT_FAKE_PROVIDER=1. */
+export function fakeModels(p: string): { id: string; label: string; hint?: string }[] {
+  const real = p === 'anthropic' ? [{ id: 'anthropic:claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'anthropic:claude-haiku-5-5', label: 'Claude Haiku 5.5' }] : []
+  return [...real, ...Array.from({ length: 30 }, (_, i) => ({ id: `${p}:fake-model-${String(i + 1).padStart(2, '0')}`, label: `${p} fake model ${i + 1}, with a rather long descriptive name`, hint: i % 3 ? 'long context' : undefined }))]
+}
