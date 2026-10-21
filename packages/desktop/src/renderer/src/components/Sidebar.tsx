@@ -1,13 +1,13 @@
-import { normalizeLayout, type Agent, type Section, type SectionLayout } from '@grokbot/protocol'
+import { normalizeLayout, type Agent, type Crew, type CrewLayout } from '@grokbot/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { api } from '../api'
 import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
-import { dropOn, moveToSection, nudge, pin, railModel, removeFromSection, unpin, type DropTarget, type Zone } from '../lib/rail'
+import { dropOn, moveToCrew, nudge, pin, railModel, removeFromCrew, unpin, type DropTarget, type Zone } from '../lib/rail'
 import { Avatar, BoathouseMark, ContextMenu, Tip, type MenuItem } from '../ui'
 import { Icon, type IconName } from './icons'
-import { SectionSettings, COLOR_LABEL } from './SectionSettings'
-import { SECTION_COLORS } from '@grokbot/protocol'
+import { CrewSettings, COLOR_LABEL } from './CrewSettings'
+import { CREW_COLORS } from '@grokbot/protocol'
 
 const NAV: { view: View; label: string; icon: IconName }[] = [
   { view: 'library', label: 'Library', icon: 'library' },
@@ -39,10 +39,10 @@ function Tile({ label, tip = label, active, className = '', id, list, onClick, o
 
 type Menu =
   | { kind: 'agent'; agent: Agent; x: number; y: number; confirm: boolean }
-  | { kind: 'section'; section: Section; x: number; y: number; confirm: 'delete' | null; files?: number }
+  | { kind: 'section'; section: Crew; x: number; y: number; confirm: 'delete' | null; files?: number }
 
 /** Small inline popover to name a section, anchored to its tile. */
-function RenamePop({ section, onDone }: { section: Section; onDone(): void }) {
+function RenamePop({ section, onDone }: { section: Crew; onDone(): void }) {
   const [name, setName] = useState(section.name)
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -54,19 +54,19 @@ function RenamePop({ section, onDone }: { section: Section; onDone(): void }) {
   if (!at) return null
   const save = () => {
     const n = name.trim()
-    if (n && n !== section.name) void api.updateSection(section.id, { name: n }).catch(() => {})
+    if (n && n !== section.name) void api.updateCrew(section.id, { name: n }).catch(() => {})
     onDone()
   }
   return (
-    <form className="rail-rename" style={{ left: at.x, top: at.y }} onSubmit={(e) => { e.preventDefault(); save() }} role="dialog" aria-label="Section name">
-      <input ref={input} autoFocus value={name} maxLength={60} aria-label="Section name" onChange={(e) => setName(e.target.value)}
+    <form className="rail-rename" style={{ left: at.x, top: at.y }} onSubmit={(e) => { e.preventDefault(); save() }} role="dialog" aria-label="Crew name">
+      <input ref={input} autoFocus value={name} maxLength={60} aria-label="Crew name" onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone() } }} onBlur={save} />
     </form>
   )
 }
 
 export function Sidebar() {
-  const { agents, sections: st, setSections, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, navigate, refreshAgents } = useApp()
+  const { agents, crews: st, setCrews, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, navigate, refreshAgents } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -81,22 +81,22 @@ export function Sidebar() {
   const home = allBots.find((a) => a.isMain) ?? allBots[0]
   const byId = new Map(agents.map((a) => [a.id, a]))
   const railAgents = agents.filter((a) => a !== home)
-  const secIds = st.sections.map((s) => s.id)
+  const secIds = st.crews.map((s) => s.id)
   const layout = normalizeLayout(st.layout, railAgents.map((a) => ({ ...a, isMain: false })), secIds)
   const model = railModel(railAgents.map((a) => ({ ...a, isMain: false })), st, view === 'chat' ? selectedId : null)
   const runningTasks = tasks.filter((t) => t.status === 'running').length
   const badge: Partial<Record<View, number>> = { tasks: runningTasks }
 
-  const apply = (next: SectionLayout) => {
-    setSections({ ...st, layout: next })
-    api.saveLayout(next).then(setSections).catch(() => api.sections().then(setSections).catch(() => {}))
+  const apply = (next: CrewLayout) => {
+    setCrews({ ...st, layout: next })
+    api.saveLayout(next).then(setCrews).catch(() => api.crews().then(setCrews).catch(() => {}))
   }
-  const resync = () => { void api.sections().then(setSections).catch(() => {}); void refreshAgents() }
+  const resync = () => { void api.crews().then(setCrews).catch(() => {}); void refreshAgents() }
   const newSection = async (memberIds: string[]) => {
-    try { const s = await api.createSection({ memberIds }); resync(); setRenaming(s.id) } catch { resync() }
+    try { const s = await api.createCrew({ memberIds }); resync(); setRenaming(s.id) } catch { resync() }
   }
   const ctx = (a?: Agent) => a ? (e: React.MouseEvent) => { e.preventDefault(); setMenu({ kind: 'agent', agent: a, x: e.clientX, y: e.clientY, confirm: false }) } : undefined
-  const sectionCtx = (s: Section) => (e: React.MouseEvent) => {
+  const sectionCtx = (s: Crew) => (e: React.MouseEvent) => {
     e.preventDefault()
     setMenu({ kind: 'section', section: s, x: e.clientX, y: e.clientY, confirm: null })
     api.files(s.id).then((l) => setMenu((m) => (m?.kind === 'section' && m.section.id === s.id ? { ...m, files: l.length } : m))).catch(() => {})
@@ -155,14 +155,14 @@ export function Sidebar() {
       </Tile>
     )
   }
-  const sectionTile = (s: Section, members: string[]) => {
+  const sectionTile = (s: Crew, members: string[]) => {
     const all = layout.members[s.id] ?? []
     const open = !s.collapsed
     const active = view === 'chat' && !open && !!selectedId && all.includes(selectedId)
     const flag = !open && all.some((id) => unread.has(id) || byId.get(id)?.markedUnread) && !active
     const toggle = () => {
-      setSections({ ...st, sections: st.sections.map((x) => (x.id === s.id ? { ...x, collapsed: !s.collapsed } : x)) })
-      api.updateSection(s.id, { collapsed: !s.collapsed }).catch(resync)
+      setCrews({ ...st, crews: st.crews.map((x) => (x.id === s.id ? { ...x, collapsed: !s.collapsed } : x)) })
+      api.updateCrew(s.id, { collapsed: !s.collapsed }).catch(resync)
     }
     return (
       <div key={s.id} className={`rail-section${open ? ' open' : ''}`} style={{ '--sec': `var(--sec-${s.color})` } as React.CSSProperties}>
@@ -211,14 +211,14 @@ export function Sidebar() {
     const tail: MenuItem[] = [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }]
     if (isHome) return [...base, ...tail]
     const pinned = layout.pins.includes(a.id)
-    const mine = a.sectionId && secIds.includes(a.sectionId) ? a.sectionId : undefined
+    const mine = a.homeCrewId && secIds.includes(a.homeCrewId) ? a.homeCrewId : undefined
     return [
       { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) },
       {
         label: 'Move to', icon: 'folder', sub: [
-          ...st.sections.map((s) => ({ label: s.name, checked: s.id === mine, onSelect: () => apply(moveToSection(layout, a.id, s.id)) })),
+          ...st.crews.map((s) => ({ label: s.name, checked: s.id === mine, onSelect: () => apply(moveToCrew(layout, a.id, s.id)) })),
           { label: 'New section…', onSelect: () => void newSection([a.id]) },
-          ...(mine ? [{ label: 'Remove from section', onSelect: () => apply(removeFromSection(layout, a.id)) }] : []),
+          ...(mine ? [{ label: 'Remove from section', onSelect: () => apply(removeFromCrew(layout, a.id)) }] : []),
         ],
       },
       ...base,
@@ -235,29 +235,29 @@ export function Sidebar() {
     const ungroup: MenuItem = {
       label: n ? `Ungroup (${n} file${n === 1 ? '' : 's'} move to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
       onSelect: () => {
-        api.deleteSection(s.id).then((r) => {
+        api.deleteCrew(s.id).then((r) => {
           if (r.movedFiles) setToast(`Ungrouped ${s.name}. ${r.movedFiles} file${r.movedFiles === 1 ? '' : 's'} moved to ${r.movedTo?.name ?? 'the main Bot'}.`)
           resync()
         }).catch(resync)
       },
     }
     const remove: MenuItem = m.confirm === 'delete'
-      ? { label: `Delete section${n ? ` and ${n} file${n === 1 ? '' : 's'}` : ''}? Click to confirm`, icon: 'check', onSelect: () => { api.deleteSection(s.id, true).then(resync).catch(resync) } }
+      ? { label: `Delete section${n ? ` and ${n} file${n === 1 ? '' : 's'}` : ''}? Click to confirm`, icon: 'check', onSelect: () => { api.deleteCrew(s.id, true).then(resync).catch(resync) } }
       : { label: 'Delete section', icon: 'x', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: 'delete' }) }
     return [
       { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(s.id) },
-      { label: 'Color', icon: 'sparkle', sub: SECTION_COLORS.map((c) => ({ label: COLOR_LABEL[c], checked: c === s.color, onSelect: () => { api.updateSection(s.id, { color: c }).catch(() => {}) } })) },
-      { label: 'Section settings…', icon: 'settings', onSelect: () => setSettingsId(s.id) },
+      { label: 'Color', icon: 'sparkle', sub: CREW_COLORS.map((c) => ({ label: COLOR_LABEL[c], checked: c === s.color, onSelect: () => { api.updateCrew(s.id, { color: c }).catch(() => {}) } })) },
+      { label: 'Crew settings…', icon: 'settings', onSelect: () => setSettingsId(s.id) },
       'sep',
-      { label: 'New group chat here', icon: 'plus', onSelect: () => setEditor({ mode: 'room', sectionId: s.id }) },
-      { label: 'New Bot here', icon: 'plus', onSelect: () => setEditor({ mode: 'bot', sectionId: s.id }) },
+      { label: 'New group chat here', icon: 'plus', onSelect: () => setEditor({ mode: 'room', homeCrewId: s.id }) },
+      { label: 'New Bot here', icon: 'plus', onSelect: () => setEditor({ mode: 'bot', homeCrewId: s.id }) },
       'sep',
       ungroup,
       remove,
     ]
   }
 
-  const renamingSection = st.sections.find((s) => s.id === renaming)
+  const renamingSection = st.crews.find((s) => s.id === renaming)
   return (
     <nav className="rail" aria-label="Main">
       <div className="rail-drag" />
@@ -296,7 +296,7 @@ export function Sidebar() {
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : sectionMenu(menu)} />}
       {renamingSection && <RenamePop section={renamingSection} onDone={() => setRenaming(null)} />}
-      {settingsId && <SectionSettings id={settingsId} onClose={() => setSettingsId(null)} />}
+      {settingsId && <CrewSettings id={settingsId} onClose={() => setSettingsId(null)} />}
     </nav>
   )
 }

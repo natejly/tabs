@@ -1,34 +1,34 @@
-import { MAX_SECTION_INSTRUCTIONS, SECTION_COLORS, type SectionColor } from '@grokbot/protocol'
+import { MAX_CREW_INSTRUCTIONS, CREW_COLORS, type CrewColor } from '@grokbot/protocol'
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { Avatar, Field, Modal } from '../ui'
 import { BotFiles } from './BotFiles'
 
-export const COLOR_LABEL: Record<SectionColor, string> = { blue: 'Blue', green: 'Green', amber: 'Amber', red: 'Red', violet: 'Violet', gray: 'Gray' }
+export const COLOR_LABEL: Record<CrewColor, string> = { blue: 'Blue', green: 'Green', amber: 'Amber', red: 'Red', violet: 'Violet', gray: 'Gray' }
 
-/** Section settings: name, color, shared instructions, shared files, members. */
-export function SectionSettings({ id, onClose }: { id: string; onClose(): void }) {
-  const { sections, agents, refreshAgents } = useApp()
-  const section = sections.sections.find((s) => s.id === id)
+/** Crew settings: name, color, shared instructions, shared files, members. */
+export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
+  const { crews, agents, refreshAgents } = useApp()
+  const section = crews.crews.find((s) => s.id === id)
   const [name, setName] = useState(section?.name ?? '')
-  const [color, setColor] = useState<SectionColor>(section?.color ?? 'blue')
+  const [color, setColor] = useState<CrewColor>(section?.color ?? 'blue')
   const [text, setText] = useState(section?.instructions ?? '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   if (!section) return null
-  const members = agents.filter((a) => a.sectionId === id)
+  const members = agents.filter((a) => a.homeCrewId === id)
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setErr(null)
-    try { await api.updateSection(id, { name: name.trim(), color, instructions: text }); onClose() } catch (e2) { setErr(errText(e2)); setBusy(false) }
+    try { await api.updateCrew(id, { name: name.trim(), color, instructions: text }); onClose() } catch (e2) { setErr(errText(e2)); setBusy(false) }
   }
-  const remove = (agentId: string) => api.updateAgent(agentId, { sectionId: null }).then(refreshAgents).catch((e2) => setErr(errText(e2)))
+  const remove = (agentId: string) => api.updateAgent(agentId, { homeCrewId: null }).then(refreshAgents).catch((e2) => setErr(errText(e2)))
 
   return (
-    <Modal title="Section settings" size="lg" onClose={onClose} footer={
+    <Modal title="Crew settings" size="lg" onClose={onClose} footer={
       <>
         <span className="spacer" />
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
@@ -39,16 +39,16 @@ export function SectionSettings({ id, onClose }: { id: string; onClose(): void }
         <div className="row gap-3">
           <div className="grow"><Field label="Name">{(fid) => <input id={fid} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field></div>
           <Field label="Color">{(fid) => (
-            <select id={fid} value={color} onChange={(e) => setColor(e.target.value as SectionColor)}>
-              {SECTION_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABEL[c]}</option>)}
+            <select id={fid} value={color} onChange={(e) => setColor(e.target.value as CrewColor)}>
+              {CREW_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABEL[c]}</option>)}
             </select>
           )}</Field>
         </div>
         <Field label="Instructions">{(fid) => (
           <>
-            <textarea id={fid} rows={6} maxLength={MAX_SECTION_INSTRUCTIONS} value={text} placeholder="A brief every Bot and group chat in this section reads before it replies."
+            <textarea id={fid} rows={6} maxLength={MAX_CREW_INSTRUCTIONS} value={text} placeholder="A brief every Bot and group chat in this section reads before it replies."
               onChange={(e) => setText(e.target.value)} />
-            <span className="hint tnum section-count" aria-live="polite">{text.length.toLocaleString()} / {MAX_SECTION_INSTRUCTIONS.toLocaleString()}</span>
+            <span className="hint tnum section-count" aria-live="polite">{text.length.toLocaleString()} / {MAX_CREW_INSTRUCTIONS.toLocaleString()}</span>
           </>
         )}</Field>
         <fieldset>

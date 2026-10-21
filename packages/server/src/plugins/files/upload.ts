@@ -16,11 +16,11 @@ const limit = bodyLimit({ maxSize: MAX_REQUEST_BYTES, onError: (c) => c.json({ e
 
 /** Uploads, the blob route, grids and the composer's attachments. Mounted by the files plugin. */
 export function uploadRoutes(app: Hono, ctx: Ctx): void {
-  const form = async (c: Context, sectionOk = false) => {
+  const form = async (c: Context, crewOk = false) => {
     const b = await c.req.parseBody()
     const agentId = typeof b.agentId === 'string' ? b.agentId : ''
-    const ownerKind = sectionOk && b.ownerKind === 'section' ? ('section' as const) : undefined
-    if (ownerKind ? !ctx.store('sections').get(agentId) : !ctx.agents.get(agentId)) throw new HttpError(404, ownerKind ? 'No such section' : 'No such Bot')
+    const ownerKind = crewOk && b.ownerKind === 'crew' || b.ownerKind === 'section' ? ('crew' as const) : undefined
+    if (ownerKind ? !ctx.store('crews').get(agentId) : !ctx.agents.get(agentId)) throw new HttpError(404, ownerKind ? 'No such crew' : 'No such Bot')
     if (!(b.file instanceof File)) throw new HttpError(400, 'No file in the upload')
     return { agentId, ownerKind, name: b.file.name, bytes: Buffer.from(await b.file.arrayBuffer()) }
   }
