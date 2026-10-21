@@ -1,5 +1,6 @@
 /** Bot colors: soft, mid-saturation, solid; picked from the agent id. */
-export const COLORS = { teal: '#2BB3A3', coral: '#F07B6B', lilac: '#9B8CF2', sage: '#7FB685', sky: '#5DA9E9', butter: '#F2C14E', rose: '#E58FB5', tangerine: '#F39A4B' } as const
+import { BLADE_COLORS as COLORS } from '@grokbot/protocol'
+export { COLORS }
 export type BladeColor = keyof typeof COLORS
 export interface Blade { base: BladeColor }
 
