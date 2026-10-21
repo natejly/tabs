@@ -1,7 +1,8 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { Pebble } from './components/Pebble'
 import { useApp } from './context'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -30,7 +31,7 @@ export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
       {(onRetry || onDismiss) && (
         <div className="banner-actions">
           {onRetry && <button className="btn sm" onClick={onRetry}>Retry</button>}
-          {onDismiss && <button className="btn sm ghost icon" onClick={onDismiss} aria-label="Dismiss">✕</button>}
+          {onDismiss && <Tip label="Dismiss"><button className="btn sm ghost icon" onClick={onDismiss} aria-label="Dismiss">✕</button></Tip>}
         </div>
       )}
     </div>
@@ -171,7 +172,7 @@ export function Modal({ title, onClose, children, footer, size, label, dismissab
         {title && (
           <div className="modal-head">
             <h2 id={titleId}>{title}</h2>
-            {dismissable && <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">✕</button>}
+            {dismissable && <Tip label="Close"><button className="btn ghost icon sm" onClick={onClose} aria-label="Close">✕</button></Tip>}
           </div>
         )}
         <div className="modal-body">{children}</div>
@@ -193,3 +194,29 @@ export function useNow(intervalMs = 1000, enabled = true): number {
   return now
 }
 export const useTimer = useNow
+
+/** Shared tooltip for icon-only controls: fixed-position + portaled (never clipped), shows on hover and keyboard focus. Keep aria-label on the child. */
+export function Tip({ label, side = 'bottom', children }: { label: ReactNode; side?: 'right' | 'bottom' | 'top'; children: ReactElement }) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  const ref = useRef<HTMLElement>(null)
+  const p = children.props as Record<string, ((e: never) => void) | undefined>
+  const show = () => {
+    const r = ref.current!.getBoundingClientRect()
+    const cx = Math.min(Math.max(r.left + r.width / 2, 140), window.innerWidth - 140)
+    setPos(side === 'right' ? { x: r.right + 10, y: r.top + r.height / 2 } : { x: cx, y: side === 'top' ? r.top - 8 : r.bottom + 8 })
+  }
+  const hide = () => setPos(null)
+  return (
+    <>
+      {cloneElement(children as ReactElement<Record<string, unknown>>, {
+        ref,
+        onMouseEnter: (e: never) => { p.onMouseEnter?.(e); show() },
+        onMouseLeave: (e: never) => { p.onMouseLeave?.(e); hide() },
+        onFocus: (e: React.FocusEvent<HTMLElement>) => { p.onFocus?.(e as never); if (e.currentTarget.matches(':focus-visible')) show() },
+        onBlur: (e: never) => { p.onBlur?.(e); hide() },
+        onClick: (e: never) => { hide(); p.onClick?.(e) },
+      })}
+      {pos && createPortal(<div className={`tip ${side}`} role="presentation" style={{ left: pos.x, top: pos.y }}>{label}</div>, document.body)}
+    </>
+  )
+}

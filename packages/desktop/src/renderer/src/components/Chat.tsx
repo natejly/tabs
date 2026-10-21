@@ -7,7 +7,7 @@ import { on } from '../lib/bus'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, EmptyState, SkeletonList } from '../ui'
+import { Avatar, Banner, EmptyState, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
 import { ToolGroup } from './entries/ToolGroup'
@@ -33,6 +33,11 @@ export function Chat() {
   const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])
 
   const add = useCallback((incoming: Entry[]) => setEntries((cur) => mergeEntries(cur, incoming)), [])
+
+  const [confirming, setConfirming] = useState(false)
+  useEffect(() => { if (!confirming) return; const t = setTimeout(() => setConfirming(false), 4000); return () => clearTimeout(t) }, [confirming])
+  useEffect(() => setConfirming(false), [agentId])
+  const startFresh = () => { setConfirming(false); api.freshSession(agentId).catch((e) => setError(errText(e))) }
 
   const load = useCallback(() => {
     let cancelled = false
@@ -70,9 +75,10 @@ export function Chat() {
 
 
   useEffect(() => {
-    const offNew = on('new-conversation', () => { api.freshSession(agentId).catch((e) => setError(errText(e))) })
+    const offNew = on('new-conversation', startFresh)
     const offStop = on('stop-run', () => { api.interrupt(agentId).catch((e) => setError(errText(e))) })
     return () => { offNew(); offStop() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
   const loadEarlier = async () => {
@@ -104,6 +110,7 @@ export function Chat() {
   if (!agent) return null
   const busy = agent.status !== 'idle'
   const isRoom = agent.kind === 'room'
+  const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
   return (
     <div className="chat-layout">
@@ -115,18 +122,30 @@ export function Chat() {
             <span className="status"><span className={`dot ${agent.status}`} aria-hidden="true" /> {agentStatusLabel(agent.status)}</span>
           </div>
           <span className="spacer" />
-          <button className="btn ghost icon" aria-label="New conversation" title="New conversation (⌘N)"
-            onClick={() => api.freshSession(agentId).catch((e) => setError(errText(e)))}>
-            <Icon name="newchat" />
-          </button>
-          <button className="btn ghost icon" aria-label="Edit Bot" title="Edit"
-            onClick={() => setEditor({ mode: agent.kind, agent })}>
-            <Icon name="edit" />
-          </button>
-          <button className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide panel' : 'Show panel'}
-            title={paneOpen ? 'Hide panel' : 'Show panel'} aria-pressed={paneOpen} onClick={() => setPaneOpen((v) => !v)}>
-            <Icon name="panel" />
-          </button>
+          {confirming ? (
+            <span className="new-chat-confirm" role="group" aria-label="Confirm new chat">
+              Start new chat?
+              <button className="btn sm primary" autoFocus onClick={startFresh}>Confirm</button>
+              <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
+            </span>
+          ) : (
+            <Tip label={`Start a fresh conversation. ${agent.name} keeps its memory and files. (⌘N)`}>
+              <button className="btn ghost" onClick={() => (hasMessages ? setConfirming(true) : startFresh())}>
+                <Icon name="newchat" /> New chat
+              </button>
+            </Tip>
+          )}
+          <Tip label={`Edit ${agent.name}`}>
+            <button className="btn ghost icon" aria-label={`Edit ${agent.name}`} onClick={() => setEditor({ mode: agent.kind, agent })}>
+              <Icon name="edit" />
+            </button>
+          </Tip>
+          <Tip label={paneOpen ? 'Hide details' : 'Show details'}>
+            <button className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide details' : 'Show details'}
+              aria-pressed={paneOpen} onClick={() => setPaneOpen((v) => !v)}>
+              <Icon name="panel" />
+            </button>
+          </Tip>
         </header>
 
         <div className="transcript" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">

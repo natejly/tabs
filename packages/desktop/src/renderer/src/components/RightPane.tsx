@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
-import { EmptyState, Skeleton } from '../ui'
+import { EmptyState, Skeleton, Tip } from '../ui'
 import { RoutineList, TaskList } from './Lists'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
@@ -72,7 +72,7 @@ export function RightPane({ agent }: { agent: Agent }) {
                 <div className="grow stack gap-1">
                   <span className="pre-wrap">{m.text}</span>
                 </div>
-                <button className="btn sm ghost icon" aria-label={`Delete memory: ${m.text.slice(0, 40)}`} title="Delete" onClick={() => forget(m)}>✕</button>
+                <Tip label="Delete memory"><button className="btn sm ghost icon" aria-label={`Delete memory: ${m.text.slice(0, 40)}`} onClick={() => forget(m)}>✕</button></Tip>
               </li>
             ))}
           </ul>

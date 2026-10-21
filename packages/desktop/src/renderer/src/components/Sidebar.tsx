@@ -1,10 +1,9 @@
 import type { Agent } from '@grokbot/protocol'
-import { useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import type { ReactNode } from 'react'
 import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { navVisible } from '../lib/nav'
-import { Avatar } from '../ui'
+import { Avatar, Tip } from '../ui'
 import { Icon, type IconName } from './icons'
 
 const NAV: { view: View; label: string; icon: IconName }[] = [
@@ -14,30 +13,16 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
-/** Icon tile with a fixed-position hover/focus tooltip (not clipped by the rail's overflow). */
+/** Icon tile with a shared tooltip. */
 function Tile({ label, tip = label, active, className = '', onClick, children }: {
   label: string; tip?: string; active?: boolean; className?: string; onClick(): void; children: ReactNode
 }) {
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
-  const ref = useRef<HTMLButtonElement>(null)
-  const show = () => { const r = ref.current!.getBoundingClientRect(); setPos({ x: r.right + 10, y: r.top + r.height / 2 }) }
   return (
-    <>
-      <button
-        ref={ref}
-        className={`rail-tile ${className}${active ? ' active' : ''}`}
-        aria-label={label}
-        aria-current={active ? 'page' : undefined}
-        onClick={onClick}
-        onMouseEnter={show}
-        onMouseLeave={() => setPos(null)}
-        onFocus={(e) => e.currentTarget.matches(':focus-visible') && show()}
-        onBlur={() => setPos(null)}
-      >
+    <Tip label={tip} side="right">
+      <button className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined} onClick={onClick}>
         {children}
       </button>
-      {pos && createPortal(<div className="rail-tip" role="presentation" style={{ left: pos.x, top: pos.y }}>{tip}</div>, document.body)}
-    </>
+    </Tip>
   )
 }
 

@@ -1,7 +1,7 @@
 import type { ImageInput } from '@grokbot/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
-import { Banner } from '../ui'
+import { Banner, Tip } from '../ui'
 import { Icon } from './icons'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -108,17 +108,17 @@ export function Composer({ agentId, agentName, busy, halted }: {
             {images.map((im, i) => (
               <span className="attachment" key={i}>
                 <img alt={`Attachment ${i + 1}`} src={`data:${im.mediaType};base64,${im.dataBase64}`} />
-                <button type="button" aria-label={`Remove attachment ${i + 1}`} onClick={() => setImages((c) => c.filter((_, j) => j !== i))}>
+                <Tip label="Remove" side="top"><button type="button" aria-label={`Remove attachment ${i + 1}`} onClick={() => setImages((c) => c.filter((_, j) => j !== i))}>
                   <Icon name="x" size={10} />
-                </button>
+                </button></Tip>
               </span>
             ))}
           </div>
         )}
         <div className="composer-row">
-          <button type="button" className="btn ghost icon" aria-label="Attach image" title="Attach image" disabled={halted} onClick={() => fileInput.current?.click()}>
+          <Tip label="Attach images" side="top"><button type="button" className="btn ghost icon" aria-label="Attach image" disabled={halted} onClick={() => fileInput.current?.click()}>
             <Icon name="attach" />
-          </button>
+          </button></Tip>
           <input ref={fileInput} type="file" accept={IMAGE_TYPES.join(',')} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <textarea
@@ -135,14 +135,14 @@ export function Composer({ agentId, agentName, busy, halted }: {
             }}
           />
           {showStop ? (
-            <button type="button" className="btn danger primary icon send" onClick={stop} aria-label="Stop" title="Stop (⌘.)">
+            <Tip label="Stop (⌘.)" side="top"><button type="button" className="btn danger primary icon send" onClick={stop} aria-label="Stop">
               <Icon name="stop" size={14} />
-            </button>
+            </button></Tip>
           ) : (
-            <button type="submit" className="btn primary icon send" disabled={sending || halted || !hasContent}
-              aria-label={busy ? 'Queue message' : 'Send'} title={busy ? 'Queue message (Enter)' : 'Send (Enter)'}>
+            <Tip label={busy ? 'Queue message (Enter)' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || !hasContent}
+              aria-label={busy ? 'Queue message' : 'Send'}>
               <Icon name="send" />
-            </button>
+            </button></Tip>
           )}
         </div>
       </form>
