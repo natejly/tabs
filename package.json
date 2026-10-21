@@ -1,5 +1,5 @@
 {
-  "name": "grokbot-clone",
+  "name": "personal-agent",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.15.9",

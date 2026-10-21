@@ -1,7 +1,7 @@
 # Boathouse — build spec
 
-A personal agent app (see `../../OVERVIEW.md` and `../../findings/*.md` in the parent
-parent folder for the notes). Same architecture, same product loop, Claude instead
+A personal agent app (see `personal-agent/docs/` for the
+reverse-engineering source). Same architecture, same product loop, Claude instead
 of Grok. Everything runs on one machine for now, but the "cloud" server and the local daemon talk only over HTTP
 so they can be split later.
 

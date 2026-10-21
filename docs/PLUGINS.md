@@ -1,7 +1,7 @@
 # Plugins, skills and MCP servers (design, not built yet)
 
 Status: proposal. Today the clone has a fixed built-in toolset and no MCP, plugins or skills.
-Sources: `findings/`, `claude-desktop/findings/mcp.md`, and the always-on agents research
+Sources: the notes in `personal-agent/docs/` (`findings/mcp.md`), and the always-on agents research
 (`safety_and_approvals.md`, report §Blueprint).
 
 ## What the originals do
