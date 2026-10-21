@@ -7,7 +7,7 @@ const KINDS: Record<string, UploadKind> = {
   pdf: 'pdf', docx: 'docx', xlsx: 'xlsx', xls: 'xlsx', csv: 'csv',
   png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', md: 'text', txt: 'text', json: 'text',
 }
-const LIMIT: Record<UploadKind, number> = { pdf: 32 * MB, docx: 10 * MB, xlsx: 10 * MB, csv: 5 * MB, image: 5 * MB, text: MB }
+const LIMIT: Record<UploadKind, number> = { pdf: 32 * MB, docx: 10 * MB, xlsx: 10 * MB, csv: MB, image: 5 * MB, text: MB }
 const LABEL: Record<UploadKind, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Spreadsheet', csv: 'CSV', image: 'Image', text: 'Text file' }
 export const SUPPORTED = 'PDF, DOCX, XLSX, XLS, CSV, PNG, JPEG, GIF, WEBP, MD, TXT or JSON'
 export const ACCEPT = Object.keys(KINDS).map((e) => `.${e}`).join(',')

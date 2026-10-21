@@ -31,7 +31,7 @@ test('detect: fake files and unsupported types get clear messages', () => {
 })
 
 test('limits: each cap holds at its boundary', () => {
-  const max: Record<UploadKind, number> = { pdf: 32 * MB, docx: 10 * MB, xlsx: 10 * MB, csv: 5 * MB, image: 5 * MB, text: MB }
+  const max: Record<UploadKind, number> = { pdf: 32 * MB, docx: 10 * MB, xlsx: 10 * MB, csv: MB, image: 5 * MB, text: MB }
   for (const [k, n] of Object.entries(max) as [UploadKind, number][]) {
     assert.equal(LIMITS[k], n)
     checkSize(k, n)

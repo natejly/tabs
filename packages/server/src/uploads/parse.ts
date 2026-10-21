@@ -75,7 +75,8 @@ export function grid(kind: UploadKind, b: Buffer, sheet?: string): Grid {
   const sheets = wb.SheetNames.slice(0, SHEET.sheets)
   const ws = wb.Sheets[sheet && sheets.includes(sheet) ? sheet : sheets[0]!]
   if (!ws) return { sheets, rows: [] }
-  const all = rowsOf(ws)
+  let all = rowsOf(ws)
+  if (all.length === 1 && all[0]!.every((c) => !c)) all = [] // an empty file parses to one blank cell
   return { sheets, rows: all.slice(0, SHEET.rows), ...(all.length > SHEET.rows ? { truncated: true } : {}) }
 }
 

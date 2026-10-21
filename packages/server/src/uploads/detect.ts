@@ -82,7 +82,8 @@ export function detectKind(name: string, b: Buffer): Detected {
     if (!checkZip(b).includes(d.kind === 'docx' ? 'word/document.xml' : 'xl/workbook.xml')) throw fake
   }
   if (ext === 'xls' && s !== 'ole') throw fake
-  if ((d.kind === 'text' || d.kind === 'csv') && (s !== 'other' || b.includes(0))) throw fake
+  // A note that merely mentions "%PDF-" is still text; only other binary signatures and NULs are fakes.
+  if ((d.kind === 'text' || d.kind === 'csv') && ((s !== 'other' && s !== 'pdf') || b.includes(0))) throw fake
   return d
 }
 
