@@ -151,3 +151,10 @@ test('crew list shows the role, falling back to the first instruction line', () 
   assert.doesNotMatch(sys, /Line two/)
   m.cleanup()
 })
+
+test('badge: "auto" clears the stored override', () => {
+  const m = mk()
+  const a = m.ctx.agents.create({ name: 'Badger', instructions: 'x' })
+  assert.equal(m.ctx.agents.update(a.id, { badge: 'code' }).badge, 'code')
+  assert.equal('badge' in m.ctx.agents.update(a.id, { badge: 'auto' }), false)
+})

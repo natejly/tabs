@@ -39,7 +39,7 @@ const agentPatch = z.object({
   role: z.string().max(ROLE_MAX),
   roleBy: z.enum(['auto', 'owner']),
   roleFrom: z.string().max(2000),
-  badge: z.enum(['mail', 'calendar', 'money', 'research', 'computer', 'code', 'files', 'imessage', 'meetings', 'none']),
+  badge: z.enum(['mail', 'calendar', 'money', 'research', 'computer', 'code', 'files', 'imessage', 'meetings', 'none', 'auto']),
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),

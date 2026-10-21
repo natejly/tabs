@@ -212,8 +212,8 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'badge'>
->
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'blade' | 'role' | 'roleBy' | 'roleFrom'>
+> & { /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- 1.7 Routines / Tasks / Memory / Library / Machines ----
 export type TaskKind = 'subagent' | 'shell'
