@@ -1,9 +1,10 @@
 import { DEFAULT_BUDGET, type AuditEvent, type ContextResponse, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
   MemoryLine, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
+import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockUpload } from './lib/mock'
 
 declare global {
   interface Window { desktop: DesktopApi }
@@ -58,6 +59,37 @@ const q = (params: Record<string, string | number | undefined>) => {
   return str ? `?${str}` : ''
 }
 
+/** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
+async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void): Promise<T> {
+  const conn = await getConnection()
+  const body = new FormData()
+  body.set('agentId', agentId)
+  body.set('file', file)
+  return new Promise<T>((resolve, reject) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', conn.url + path)
+    x.setRequestHeader('authorization', `Bearer ${conn.token}`)
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total) }
+    x.onerror = () => reject(new ApiError(0, 'Upload failed. Is the server reachable?'))
+    x.onload = () => {
+      let msg: unknown = x.responseText
+      try { const j = JSON.parse(x.responseText); if (x.status < 300) return resolve(j as T); msg = j.error ?? msg } catch { /* plain text */ }
+      reject(new ApiError(x.status, typeof msg === 'string' && msg ? msg : `Upload failed (${x.status})`))
+    }
+    x.send(body)
+  })
+}
+/** Original bytes (blob route, following the redirect from /api/files/:id/blob). */
+async function bytes(path: string): Promise<ArrayBuffer> {
+  if (isMock()) return mockBytes(path)
+  const conn = await getConnection()
+  const res = await fetch(conn.url + path, { headers: { authorization: `Bearer ${conn.token}` } })
+  if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'The original file is gone.' : `Could not load the file (${res.status})`)
+  return res.arrayBuffer()
+}
+export interface Grid { sheets: string[]; rows: string[][]; truncated?: boolean }
+export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]; mediaType: string; blobId?: string }
+
 export const api = {
   // agents
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
@@ -69,9 +101,9 @@ export const api = {
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[]) =>
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[]) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}),
+      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}),
     }),
   interrupt: (agentId: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution) =>
@@ -144,8 +176,14 @@ export const api = {
   dismissSuggestion: (id: string) => req<Suggestion>('POST', `/api/suggestions/${id}/dismiss`),
   // files
   files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
-  file: (id: string) => req<BotFile>('GET', `/api/files/${id}`),
-  uploadFile: (agentId: string, name: string, text: string) => req<BotFile>('POST', '/api/files', { agentId, name, text }),
+  file: (id: string) => (isMock() && mockFiles[id] ? Promise.resolve(mockFiles[id] as BotFile) : req<BotFile>('GET', `/api/files/${id}`)),
+  uploadFile: (agentId: string, file: File) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file),
+  uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress)),
+  deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
+  attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
+  saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
+  bytes,
+  grid: (path: string, sheet?: string) => (isMock() ? Promise.resolve(mockGrid(sheet)) : req<Grid>('GET', `${path}${q({ sheet })}`)),
   /** 409 = changed since baseVersion. */
   saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
   fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
