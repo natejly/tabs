@@ -5,6 +5,7 @@ import type { BetaMessage, Block, ClaudeClient, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
 import { mem } from './plugins/optmem/optmem.js'
+import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { inActiveHours, localMinutes } from './heartbeat.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
@@ -406,14 +407,14 @@ test('H2: more than 25 calls to the same tool in one run stops it; the streak re
   })
 })
 
-test('H2: subagents are capped at 3 running per Bot and 15 rounds', async () => {
+test('H2: subagents are capped at 4 running per Bot and 15 rounds', async () => {
   await withCtx([[toolUse('s', 'spawn_subagent', { title: 'fourth', instructions: 'do it' })], [text('ok')]], async ({ ctx, main }) => {
-    for (let i = 0; i < 3; i++) ctx.tasks.start(main.id, 'subagent', `job ${i}`)
+    for (let i = 0; i < 4; i++) ctx.tasks.start(main.id, 'subagent', `job ${i}`)
     await send(ctx, main.id, 'm', 'spawn')
     await ctx.loop.idle(main.id)
     const t = toolCalls(ctx, main.id)[0]
     assert.equal(t.status, 'error')
-    assert.match(t.output ?? '', /At most 3 subagents/)
+    assert.match(t.output ?? '', /At most 4 workers/)
   })
 
   const rounds: Script = Array.from({ length: 17 }, (_, i) => [toolUse(`c${i}`, 'memory_recall', { regex: `n${i}` })])
@@ -431,6 +432,8 @@ test('H2: subagents are capped at 3 running per Bot and 15 rounds', async () => 
 test('H3: three consecutive denials stop an owner run', async () => {
   const deny = (i: number) => [toolUse(`d${i}`, 'box_shell', { command: `echo ${i}` })]
   await withCtx([deny(1), deny(2), deny(3), [text('never')]], async ({ ctx, claude, main, box }) => {
+    // opt out of the inline budget so every box_shell round reaches the approval gate
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents') })
     ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
@@ -449,6 +452,8 @@ test('H3: ten total denials stop an owner run even when other calls succeed in b
   }
   script.push([text('never')])
   await withCtx(script, async ({ ctx, claude, main }) => {
+    // opt out of the inline budget so every box_shell round reaches the approval gate
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents') })
     ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)

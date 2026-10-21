@@ -350,7 +350,7 @@ const split = (parent: Block[][], child: Block[][]): Script => {
   for (let i = 0; i < parent.length + child.length; i++) out.push((req) => (names(req).includes('task') ? parent.shift() : child.shift()) ?? [text('end')])
   return out
 }
-const taskCall = (extra: Record<string, unknown> = {}) => toolUse('t1', 'task', { description: 'send', prompt: 'send it', ...extra })
+const taskCall = (extra: Record<string, unknown> = {}) => toolUse('t1', 'task', { description: 'send', prompt: 'send it', background: false, ...extra })
 
 for (const mode of ['foreground', 'background', 'other Bot'] as const) {
   test(`P5: subagent (${mode}) of a tainted turn starts tainted: its outbound tool needs approval`, async () => {
@@ -619,13 +619,13 @@ test('S3: suggestions from a routine turn outside active hours are held', async 
 
 test('L9: task with `agent` runs as that Bot with its plugins; foreground returns the result; depth is 1', async () => {
   const script: Script = [
-    [toolUse('k1', 'task', { description: 'write it', prompt: 'Write a doc', agent: 'OTHER' })],
+    [toolUse('k1', 'task', { description: 'write it', prompt: 'Write a doc', agent: 'OTHER', background: false })],
     [text('The doc is written.')],
     [text('Delegated, done.')],
   ]
   await withCtx(script, async ({ ctx, claude, main }) => {
     const other = ctx.agents.create({ name: 'Scribe', instructions: 'You write docs.', plugins: ['core', 'docs'] })
-    script[0] = [toolUse('k1', 'task', { description: 'write it', prompt: 'Write a doc', agent: other.id })]
+    script[0] = [toolUse('k1', 'task', { description: 'write it', prompt: 'Write a doc', agent: other.id, background: false })]
     await run(ctx, main.id, 'm1', 'delegate')
     const child = claude.calls[1]
     const cn = names(child)
@@ -653,7 +653,7 @@ test('L9: task background returns immediately and notifies on completion; unknow
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
     await waitFor(() => ctx.tasks.list(main.id).some((t) => t.status === 'done'))
     await ctx.loop.idle(main.id)
-    assert.match(toolOut(ctx, main.id, 'k1')!.output ?? '', /Started subagent task/)
+    assert.match(toolOut(ctx, main.id, 'k1')!.output ?? '', /Started worker/)
     assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /no Bot with id or name "nope"/)
     assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Background subagent task \\"bg\\" finished/)
   })
@@ -661,9 +661,9 @@ test('L9: task background returns immediately and notifies on completion; unknow
 
 test('crew: context lists other Bots (not self/rooms, capped); task.agent takes a name; bad names list valid ones', async () => {
   const script: Script = [
-    [toolUse('k1', 'task', { description: 'a', prompt: 'p', agent: 'scribe' })],
+    [toolUse('k1', 'task', { description: 'a', prompt: 'p', agent: 'scribe', background: false })],
     [text('done')],
-    [toolUse('k2', 'task', { description: 'b', prompt: 'p', agent: 'Twin' })],
+    [toolUse('k2', 'task', { description: 'b', prompt: 'p', agent: 'Twin', background: false })],
     [text('ok')],
     [text('final')],
   ]
@@ -682,13 +682,47 @@ test('crew: context lists other Bots (not self/rooms, capped); task.agent takes 
   })
 })
 
+test('L9: a follow-up with `worker` reuses the worker\'s session; follow-ups bypass the cap', async () => {
+  let ctxRef!: Ctx
+  let mainId = ''
+  const script: Script = [
+    [toolUse('k1', 'task', { description: 'dig', prompt: 'first job' })],
+    [text('r1')], // parent and worker race for the next two replies; both are r1 so the order does not matter
+    [text('r1')],
+    () => {
+      const worker = ctxRef.tasks.list(mainId)[0].id
+      for (let i = 0; i < 4; i++) ctxRef.tasks.start(mainId, 'subagent', `filler ${i}`) // cap is full; a follow-up must still go through
+      return [toolUse('k2', 'task', { description: 'more', prompt: 'second job', worker })]
+    },
+    [text('r2')],
+    [text('started 2')],
+    [text('done')],
+  ]
+  await withCtx(script, async ({ ctx, claude, main }) => {
+    ctxRef = ctx
+    mainId = main.id
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await waitFor(() => ctx.tasks.list(main.id).filter((t) => t.status === 'done').length === 2)
+    await ctx.loop.idle(main.id)
+    const [a, b] = ctx.tasks.list(main.id).filter((t) => t.title === 'dig' || t.title === 'more')
+    assert.equal(a.worker, b.worker)
+    const child = JSON.stringify(claude.calls.find((c) => JSON.stringify(c.messages).includes('second job') && !JSON.stringify(c.messages).includes('"k2"'))!.messages)
+    assert.match(child, /first job/)
+    assert.match(child, /r1/)
+    assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /Started worker/)
+    const result = JSON.stringify(claude.calls.find((c) => /Background subagent task/.test(JSON.stringify(c.messages)))!.messages)
+    assert.match(result, /worker \w+/)
+    assert.match(result, /task \{worker:/)
+  })
+})
+
 test('L8: Settings.loop defaults, partial PUT merges, validation', async () => {
   await withCtx([], async ({ ctx }) => {
     const d = ctx.settings.get().loop
     assert.equal(d.maxRounds, 40)
     assert.equal(d.spillChars, 25_000)
     assert.equal(d.toolSearch, 'auto')
-    assert.equal(d.subagentMaxConcurrent, 3)
+    assert.equal(d.subagentMaxConcurrent, 4)
     assert.equal(d.subagentMaxRounds, 15)
     const next = ctx.settings.put({ loop: { maxRounds: 10, profile: 'Be kind' } })
     assert.equal(next.loop.maxRounds, 10)

@@ -34,6 +34,9 @@ const FLOOD_MAX = 5
 const FLOOD_WINDOW_MS = 60_000
 const FLOOD_PAUSE_MS = 300_000
 const PREWARM_MS = 240_000 // P8
+const INLINE_ROUNDS = 2 // delegation policy: tool rounds a parent turn may spend before work tools must go to a worker
+const INLINE_PLUGINS = new Set(['core', 'agents', 'memory', 'routines']) // bookkeeping tools that never count: plan, output_read, skills, suggest, task, memory, routines
+const INLINE_BUDGET_MSG = 'Not run: this turn has used its inline tool budget (2 rounds). Hand the rest of this work to a background worker with task {background: true} (or continue a worker you already started with task {worker: id}), then reply to the owner; the result arrives as a message.'
 
 /** A tool result's text (a result with images is a list of blocks). */
 const textOf = (c: ToolResult['content'] | undefined): string => (c === undefined ? '' : typeof c === 'string' ? c : c.map((b) => (b.type === 'text' ? b.text : '')).join(''))
@@ -809,6 +812,8 @@ export class Loop {
         return this.halt(o, 'Stopped: the Bot repeated the same action', 'loop_detected', { tool: repeated.name, input: repeated.input }, finalText)
       }
 
+      // Delegation policy: only enforced when the Bot can delegate. Anthropic server-side tools (web_search/web_fetch) run inside the API and are not subject to this budget.
+      const budgeted = !o.child && round >= INLINE_ROUNDS && snap.defs.some((d) => d.name === 'task')
       // P5: calls in one round run concurrently, so a round that reads untrusted content taints the outbound calls beside it too.
       // A local web tool is outbound only when something else tainted the turn: it must not gate itself for reading.
       const prior = turn.tainted
@@ -817,7 +822,7 @@ export class Loop {
       const soft = new Map(uses.map((u) => [u, prior || uses.some((x) => x !== u && risky(x))]))
       for (const u of uses) this.taint(snap, turn, u.name)
       if (uses.length > 1) for (const u of uses) if (risky(u) && !snap.untrusted.has(u.name)) { turn.tainted = true; turn.sources.add(snap.owner.get(u.name) ?? u.name) }
-      const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
+      const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!, false, budgeted && !INLINE_PLUGINS.has(snap.owner.get(u.name) ?? ''), round)))
       ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...((await o.steer?.()) ?? [])] }) // the owner's steers ride in after the tool results
       ctx.msgs.pruneToolImages(t.mSessionId)
       if (!quiet && !o.child) {
@@ -845,7 +850,7 @@ export class Loop {
     turn.sources.add(snap.owner.get(tool) ?? tool)
   }
 
-  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false): Promise<ToolResult> {
+  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false, overBudget = false, round = 0): Promise<ToolResult> {
     const { ctx } = this
     const { t, signal } = o
     const source = o.source ?? 'user'
@@ -880,6 +885,10 @@ export class Loop {
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
+    if (overBudget) {
+      ctx.audit.log('inline_budget', t.agent.id, { tool: u.name, round, source })
+      return finish('error', INLINE_BUDGET_MSG, true)
+    }
 
     try {
       authorizedBy = 'standing'

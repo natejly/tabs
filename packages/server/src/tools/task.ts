@@ -4,17 +4,35 @@ import { errMsg } from '../util.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
 /** Kept for the legacy tool name and old tests; the limit now comes from Settings.loop.subagentMaxConcurrent. */
-export const MAX_RUNNING_SUBAGENTS = 3 // H2
+export const MAX_RUNNING_SUBAGENTS = 4 // H2
 
-interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean }
+interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean }
+
+/** Runs on one worker's session are serialized so a follow-up never interleaves with an earlier run. */
+const chains = new Map<string, Promise<unknown>>()
 
 /** L9: run a job as a child conversation (depth 1: children never get task/spawn_subagent). */
 async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   const { ctx, t } = c
   if (c.isChild) throw new Error('task failed because subagents cannot start other subagents. Do the work yourself.')
   const max = ctx.settings.get().loop.subagentMaxConcurrent
-  if (ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').length >= max)
-    throw new Error(`At most ${max} subagents can run at once; wait for one to finish`)
+  const subs = ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent')
+  let workerId: string | undefined
+  if (i.worker) {
+    const w = subs.find((x) => x.id === i.worker || x.worker === i.worker)
+    if (!w) {
+      const seen = new Map<string, string>()
+      for (const x of subs) seen.set(x.worker ?? x.id, x.title)
+      const list = [...seen].slice(-5).map(([id, title]) => `${id} ("${title}")`).join(', ') || 'none'
+      throw new Error(`task failed because there is no worker "${i.worker}". Workers you can continue: ${list}.`)
+    }
+    workerId = w.worker ?? w.id
+  } else {
+    const active = new Map<string, string>()
+    for (const x of subs) if (x.status === 'running') active.set(x.worker ?? x.id, x.title)
+    if (active.size >= max)
+      throw new Error(`At most ${max} workers can run at once. Send a follow-up to one of them with task {worker: id} instead, or wait: ${[...active].map(([id, title]) => `${id} ("${title}")`).join(', ')}`)
+  }
   let persona = t.agent
   if (i.agent && i.agent !== t.agent.id && i.agent.toLowerCase() !== t.agent.name.toLowerCase()) {
     const bots = ctx.agents.list().filter((a) => a.kind === 'bot' && !a.archived)
@@ -39,27 +57,35 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     if (late) throw new Error(`ask_bot failed because ${late}`)
   }
   if (asked) ctx.agents.touch(persona.id)
-  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description)
-  const mSessionId = `sub:${task.id}`
+  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId)
+  const id = task.worker ?? task.id
+  const mSessionId = `sub:${id}`
   // Asking another Bot is a Bot-to-Bot exchange: the card, the Activity tab and the audit trail all read this record. Its id is the task id (the side session is `sub:<id>`).
   if (asked) {
     saveExchange(ctx, { id: task.id, kind: 'ask', from: t.agent.id, to: persona.id, text: i.prompt.slice(0, 4000), replyTo: false, hop: 1, status: 'thinking', at: Date.now(), fromChat: t.tAgentId, fromEntryId: c.toolEntryId, taint: c.turn.tainted })
     ctx.audit.log('bot_ask', t.agent.id, { to: persona.id, exchangeId: task.id })
   }
   const done = (status: 'replied' | 'failed', text: string) => { if (asked) patchExchange(ctx, task.id, { status, repliedAt: Date.now(), replyText: text.slice(0, 4000) }) }
-  ctx.msgs.append(mSessionId, {
-    role: 'user',
-    content: `You are a subagent working for another instance of yourself. Complete the job below on your own, then reply with the final result only (no questions; make reasonable assumptions).\n\nJob: ${i.description}\n\n${i.prompt}`,
-  })
+  const message = workerId
+    ? `Follow-up on the same job from the instance you work for. Continue from what you already did and reply with the final result only.\n\n${i.prompt}`
+    : `You are a subagent working for another instance of yourself. Complete the job below on your own, then reply with the final result only (no questions; make reasonable assumptions).\n\nJob: ${i.description}\n\n${i.prompt}`
   // P5: a child of a tainted turn starts tainted (it may be handed private data); snapshot now, since a background parent keeps running.
   const inheritSources = c.turn.tainted ? [...c.turn.sources] : undefined
-  const run = (sig: AbortSignal) =>
-    ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources })
+  const run = (sig: AbortSignal) => {
+    const p = (chains.get(id) ?? Promise.resolve()).then(() => {
+      ctx.msgs.repair(mSessionId) // answers tool_use left dangling by a run a restart cancelled
+      ctx.msgs.append(mSessionId, { role: 'user', content: message })
+      return ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources })
+    })
+    chains.set(id, p.catch(() => {}))
+    return p
+  }
   if (i.background) {
     run(signal)
       .then((text) => (done('replied', text), ctx.tasks.finish(task.id, 'done', text || '(no output)')))
       .catch((e) => (done('failed', errMsg(e)), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e))))
-    return `Started subagent task ${task.id} ("${i.description}"). You will receive its result as a new message when it finishes.`
+    const n = new Set(ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').map((x) => x.worker ?? x.id)).size
+    return `Started worker ${id} on "${i.description}". You will get its result as a message when it finishes; reply to the owner meanwhile. Follow-ups on this work: task {worker: "${id}"}.${n >= 3 ? ` You now have ${n} active workers; prefer follow-ups to an existing one over starting more.` : ''}`
   }
   try {
     const text = await run(AbortSignal.any([c.signal, signal]))
@@ -94,12 +120,13 @@ export const taskTools: ToolDef[] = [
     // Older name of ask_bot (and of background copies of yourself); still works.
     name: 'task',
     description:
-      'Hand a self-contained job to a subagent: a copy of you with its own conversation, your computer, web and memory tools (or, with "agent", another Bot with its own persona and plugins). It cannot see this chat, so give complete instructions. By default you wait for the result; with background=true it works while you carry on and you receive the result as a new message.',
+      'Hand a self-contained job to a background worker: a copy of you with its own conversation, your computer, web and memory tools (or, with "agent", another Bot with its own persona and plugins). It cannot see this chat, so give complete instructions. You get the result as a new message when it finishes; reply to the owner meanwhile. To follow up on work a worker already did, pass its id as "worker" instead of starting a new one.',
     properties: {
       description: S('Short title for the job'),
       prompt: S('Complete, self-contained instructions and the expected result'),
       agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
-      background: { type: 'boolean', description: 'true = do not wait; the result arrives later as a message' },
+      worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
+      background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
     },
     required: ['description', 'prompt'],
     surface: 'subagent',
@@ -108,7 +135,7 @@ export const taskTools: ToolDef[] = [
     summary: (i) => `Start subagent: ${i.description}`,
     detail: (i) => String(i.prompt),
     run: (i, c) =>
-      startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, background: i.background === true }),
+      startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false }),
   },
   {
     // Legacy name, kept so existing Bots/prompts keep working: always background.
