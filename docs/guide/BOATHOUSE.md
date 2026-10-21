@@ -57,7 +57,7 @@ Memory is permanent and kept as a log of one-line notes that older Bots compress
 
 Open Apps in the left rail.
 
-- **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. Connect once, then enable it per Bot. Sending mail goes through an outbox you approve.
+- **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. Connect once, then enable it per Bot. Sending mail goes through an outbox you approve. Calendar questions look at every calendar you have switched on in Google (not just the main one); the Bot can narrow it to some by name.
 - **MCP servers**: add a remote MCP server by URL ("Add server"). Its tools can be set to Allow, Ask or Block.
 - **Skills**: "Add skill" installs a skill from a folder, or imports from your Claude skills folder. Skills are pinned by a hash; if a skill's files change, it is disabled until you review and accept the change. Bots can also propose a skill, which you accept or decline.
 - This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot.
@@ -171,7 +171,9 @@ When your Bot shows you something you can act on, such as an email, an event, a 
 
 - **Email cards** (Google Workspace): Reply, Archive and Open. Reply asks what to say, then makes a draft card. On the draft card you can edit the text, Save, Send or Discard. Send needs a second tap ("Send?") and then waits 90 seconds in the outgoing queue, where you can Cancel it.
 - **Event cards**: the time, place and who is coming. If you were invited, Yes, Maybe and No answer the invitation (each needs a second tap, because it emails the organizer). Open shows it in Google Calendar.
-- **Agenda and task cards**: your day at a glance. Tick a task to complete it; tick it again to re-open it.
+- **Agenda cards** (calendar): a small time grid for the day, with all-day events in a strip on top, overlapping events side by side, free time shaded green, a red "now" line today, and each event in its calendar's colour. It shows working hours (8:00-19:00, wider if your events need it); "Show 24 h" opens the whole day. Day / Week switches the view; when the Bot looks at several days you get a seven-column week. Tab to an event to hear its time and calendar; Enter opens it in Google Calendar. Times follow your time zone (Settings > General).
+- **Creating or changing an event**: the approval card shows the same grid with the proposed event dashed and marked "New" among your real events. Overlaps turn red and are named ("Overlaps Standup 10:00-10:30"). Before you approve you can edit the title, start and end (time pickers, a Length select, or drag the block to move it and its bottom edge to resize, in 15 minute steps; with the keyboard use the arrow keys, Shift+arrows to resize), the location, the attendees (chips; invitations go out by email), the calendar (a select) and a Google Meet link. The button then says "Approve with changes", the Bot is told what you changed, and what runs is your version. The event card afterwards shows that day with the new event highlighted. Existing events cannot move to another calendar here. Edits are checked by the server; a bad time or a calendar that is not yours is refused and the card stays waiting. (Tweaker mode shows the exact request under "Exactly what the Bot asked for" and in the audit log.)
+- **Task cards**: your tasks at a glance. Tick a task to complete it; tick it again to re-open it.
 - **Questions from the Bot**: the Bot can ask you to pick an option or confirm. Your tap is sent back to it as your next message ("Answered ..."), and the Bot carries on.
 
 Good to know:

@@ -10,7 +10,8 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   const wc = win.webContents
   const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
-  await ready
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') await sleep(1500) // mock gallery: needs no server, so do not wait for one
+  else await ready
   await sleep(2500)
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'context') {
     await contextStep(wc, dir, setTheme) // fast path: Tweaker > Context with the Context index switch off and on, both themes
