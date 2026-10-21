@@ -1,0 +1,1 @@
+root = Stack([Text("quote \" and backslash \\ and newline\nend"), Text("<b>not html</b> & <script>alert(1)</script>"), Link("Docs", "https://example.com")])

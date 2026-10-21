@@ -1,0 +1,5 @@
+root = Stack([a, b, c])
+c = Text("last")
+a = Text("first")
+b = Tag(label, "good")
+label = "ok"
