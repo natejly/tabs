@@ -2,9 +2,10 @@ import { BrowserWindow, nativeTheme, session, shell } from 'electron'
 import { join } from 'node:path'
 import { isOpenableExternally } from './external'
 import { parseCanvasUrl } from './canvas'
-import { permissionAllowed } from './permissions'
+import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
+import { mediaAllowed } from './voice'
 
 export function openExternalSafe(raw: string): boolean {
   if (!isOpenableExternally(raw)) return false
@@ -12,11 +13,15 @@ export function openExternalSafe(raw: string): boolean {
   return true
 }
 
+/** webContents ids allowed to use the microphone: the main and quick-entry windows (the file:// origin can't tell them apart). */
+const micWindows = new Set<number>()
+
 export function lockDownSession(): void {
   const s = session.defaultSession
   const devUrl = process.env['ELECTRON_RENDERER_URL']
-  s.setPermissionRequestHandler((wc, permission, cb, details) => cb(permissionAllowed(permission, details as never, !!wc, devUrl)))
-  s.setPermissionCheckHandler((wc, permission, _origin, details) => permissionAllowed(permission, details as never, !!wc, devUrl))
+  s.setPermissionRequestHandler((wc, permission, cb, details) => cb(mediaAllowed(permission, wc?.id, details as PermDetails, micWindows, devUrl)))
+  // The check handler must allow audio too, or getUserMedia/enumerateDevices fail.
+  s.setPermissionCheckHandler((wc, permission, _origin, details) => mediaAllowed(permission, wc?.id, details as PermDetails, micWindows, devUrl))
   // CSP comes from here (not a <meta>) so connect-src can include the configured remote origin.
   const csp = pageCsp(remoteServer()?.url, devUrl)
   const devOrigin = devUrl ? new URL(devUrl).origin : ''
@@ -30,29 +35,19 @@ export function lockDownSession(): void {
 /** Matches --bg in styles.css. */
 const windowBg = () => (nativeTheme.shouldUseDarkColors ? '#0e0f11' : '#ffffff')
 
-export function createWindow(): BrowserWindow {
-  const win = new BrowserWindow({
-    width: 1280,
-    height: 840,
-    minWidth: 760,
-    minHeight: 480,
-    backgroundColor: windowBg(),
-    show: false,
-    icon: join(__dirname, '../../build/icon.png'),
-    ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 14 } }),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      backgroundThrottling: !process.env.GROKBOT_SCREENSHOT,
-    },
-  })
-  const sync = () => win.setBackgroundColor(windowBg())
-  nativeTheme.on('updated', sync)
-  win.on('closed', () => nativeTheme.off('updated', sync))
-  win.once('ready-to-show', () => win.show())
+export const webPreferences = () => ({
+  preload: join(__dirname, '../preload/index.cjs'),
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  backgroundThrottling: !process.env.GROKBOT_SCREENSHOT,
+})
 
+/** Shared by the main and quick-entry windows: mic trust, popup and navigation locks, renderer load. */
+export function secureWindow(win: BrowserWindow, hash = ''): void {
+  const id = win.webContents.id
+  micWindows.add(id)
+  win.on('closed', () => micWindows.delete(id))
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   const appOrigin = devUrl ? new URL(devUrl).origin : 'file://'
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -75,8 +70,26 @@ export function createWindow(): BrowserWindow {
       openExternalSafe(url)
     }
   })
+  if (devUrl) void win.loadURL(devUrl + hash)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash: hash.replace(/^#/, '') } : undefined)
+}
 
-  if (devUrl) void win.loadURL(devUrl)
-  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+export function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 760,
+    minHeight: 480,
+    backgroundColor: windowBg(),
+    show: false,
+    icon: join(__dirname, '../../build/icon.png'),
+    ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 14 } }),
+    webPreferences: webPreferences(),
+  })
+  const sync = () => win.setBackgroundColor(windowBg())
+  nativeTheme.on('updated', sync)
+  win.on('closed', () => nativeTheme.off('updated', sync))
+  win.once('ready-to-show', () => win.show())
+  secureWindow(win)
   return win
 }

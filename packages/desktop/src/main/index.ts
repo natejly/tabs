@@ -6,6 +6,7 @@ import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
+import { createQuickEntry } from './quick-entry'
 import { runScreenshots } from './screenshot'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
@@ -15,6 +16,7 @@ import { createWindow, lockDownSession } from './window'
 
 let mainWindow: BrowserWindow | null = null
 let recordingGuard: { onClose: () => Promise<boolean> } | null = null
+const quick = createQuickEntry()
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -42,6 +44,7 @@ function open(): BrowserWindow {
   win.on('close', (e) => {
     if (lifecycle.isQuitting) return
     e.preventDefault()
+    if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // a /talk call must release the mic
     // While recording, ask first; "Stop and close" stops capture, then hides as usual.
     void (recordingGuard?.onClose() ?? Promise.resolve(false)).then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
   })
@@ -79,10 +82,12 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    recordingGuard = registerIpc(() => mainWindow, ready)
+    recordingGuard = registerIpc(() => mainWindow, ready, { quick, openMain: (id) => navigate(`chat:${id}`) })
     const win = open()
     createTray(showMain, quit)
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
+    const q = quick.start()
+    if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
     const shots = process.env.GROKBOT_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
     if (!shots) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
@@ -93,7 +98,7 @@ if (!app.requestSingleInstanceLock()) {
       })
       .catch(() => {})
     if (shots) {
-      void runScreenshots(win, ready, shots)
+      void runScreenshots(win, ready, shots, quick)
         .catch((e) => console.error('[desktop] screenshot:', e))
         .finally(() => { if (process.env.GROKBOT_SCREENSHOT_QUIT === '1') quit() })
     }
@@ -104,6 +109,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
   app.on('before-quit', () => {
     lifecycle.isQuitting = true
+    quick.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
     stopDaemon()

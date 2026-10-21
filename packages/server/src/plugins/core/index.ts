@@ -7,6 +7,12 @@ import { coreIndex, ctxTools, forgetSummaries, indexBlock, sweepSummaries } from
 import { CORE_GUIDE, guideText, migrateGuide } from './guide.js'
 import type { PluginManifest } from '../types.js'
 import { libraryRoutes } from './library.js'
+import { injected, opened } from '../manifest.js'
+import { collect } from './ctxindex.js'
+import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
+
+const TOOL_LINE = /^- ([\w.-]+):/gm
+const HIT_LINE = /^\[([^\]]+)\] (\w+) · (.*?)(?: · ~|$)/gm
 import { askOwner, coreWidgets, widgetRoutes } from './widgets.js'
 
 /** Always on: plan, long-output reader, skills, suggestions. */
@@ -25,6 +31,17 @@ const core: PluginManifest = {
   // The context index (a Bot's opt-in Tweaker › Context switch) goes last, so it ends the cached system prefix.
   contextOrder: 1000,
   context: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? indexBlock(ctx, agent) : undefined),
+  contextInfo: () => ({ label: 'Context index', group: 'index' }),
+  injected: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? [injected('core', 'index', 'index', `Context index (${collect(ctx, agent).length} items)`)] : []),
+  opened: (ctx, agent, tool, i, out) => {
+    const id = String(i.id ?? i.name ?? '')
+    if (tool === 'skill') return [opened('core', 'skill', id, id)]
+    if (tool === 'output_read') return [opened('core', 'output', id, `Stored output ${id}`)]
+    if (tool === 'conversation_read') return [opened('core', 'chat', id, `Past chat ${id}`)]
+    if (tool === 'ctx_search') return [...out.matchAll(HIT_LINE)].map((m) => opened('core', m[2]!, m[1]!, m[3]!)).map((x) => ({ ...x, how: 'opened' as const }))
+    if (tool === LOCAL_SEARCH_NAME) return [...out.matchAll(TOOL_LINE)].map((m) => opened('core', 'tool', m[1]!, `Loaded tool ${m[1]}`))
+    return []
+  },
   index: coreIndex,
   onAgentDelete: (ctx, id) => void forgetSummaries(ctx, id),
   start: (ctx) => {
