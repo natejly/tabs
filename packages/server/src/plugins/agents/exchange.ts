@@ -40,16 +40,24 @@ export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = D
   if (sender?.pauseBotMessages) return 'The owner paused your outgoing Bot messages.'
   if (isMuted(ctx, from, to)) return 'The owner muted messages from you to that recipient.'
   if (hop > BOT_MSG.maxHops) return `This chain of Bot messages is already ${BOT_MSG.maxHops} long; do not pass it on. Tell the owner instead.`
-  const sent = exchanges(ctx).list().filter((x) => x.kind === 'message' && x.status !== 'blocked' && x.status !== 'muted')
+  const sent = exchanges(ctx).list().filter((x) => x.status !== 'blocked' && x.status !== 'muted')
   if (sent.filter((x) => x.from === from && now - x.at < BOT_MSG.perBotMs).length >= BOT_MSG.perBot) return `You sent ${BOT_MSG.perBot} Bot messages in the last 10 minutes; wait before sending more.`
   if (sent.filter((x) => now - x.at < BOT_MSG.totalMs).length >= BOT_MSG.total) return `Boathouse already carried ${BOT_MSG.total} Bot messages this hour; wait before sending more.`
   return undefined
 }
 
 /** The main Bot routes the owner's requests; it does not pass on work other Bots sent it (a chain through the front door would restart the hop count). */
-export function conciergeRefusal(c: ToolCtx): string | undefined {
-  return c.t.agent.isMain && c.turn.source === 'agent' ? 'the main Bot does not route work that another Bot sent it. Answer it yourself or tell the owner.' : undefined
+export function conciergeRefusal(c: ToolCtx, to: string): string | undefined {
+  if (!c.t.agent.isMain) return undefined
+  if (c.turn.source === 'agent') return 'the main Bot does not route work that another Bot sent it. Answer it yourself or tell the owner.'
+  // Concierge Off: no automatic routing. Only the owner's own words ("ask Budget ...") in this message allow it.
+  if (c.ctx.settings.get().crew.concierge === 'off' && !(c.turn.source === 'user' && ownerAsked(c.ctx.tx.lastUserText(c.t.tAgentId), to)))
+    return 'Concierge routing is off, so the main Bot does not hand requests to other Bots on its own. Answer it yourself, or tell the owner they can ask for a specific Bot by name (for example "ask Budget").'
+  return undefined
 }
+/** The owner's message names the recipient and a verb of asking: "ask Budget ...", "have Mail check ...". */
+const ownerAsked = (text: string, to: string): boolean =>
+  new RegExp(`\\b${to.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text) && /\b(ask|tell|message|ping|send|route|forward|hand|have|let|get|check with)\b/i.test(text)
 
 /**
  * Concierge "Suggest only": the main Bot may not route on its own. Each route becomes an approval card the owner answers
