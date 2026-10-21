@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
-    "test": "tsx --test src/*.test.ts src/providers/*.test.ts src/plugins/*/*.test.ts",
+    "test": "tsx --test src/*.test.ts src/*/*.test.ts src/plugins/*/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -17,6 +17,10 @@
     "better-sqlite3": "^11",
     "croner": "^9",
     "hono": "^4",
+    "mammoth": "1.13.0",
+    "pdfjs-dist": "4.10.38",
+    "unpdf": "1.9.1",
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz",
     "zod": "^3"
   },
   "devDependencies": {
