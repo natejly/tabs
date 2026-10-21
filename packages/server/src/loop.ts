@@ -1,6 +1,7 @@
 import type { Agent, AgentStatus, AuthorizedBy, Effort, ImageInput, Initiator, SendPromptRequest, SendPromptResponse, ToolStatus } from '@grokbot/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers } from './claude.js'
-import { describeApiError } from './claude.js'
+import { describeApiError, isImageError } from './claude.js'
+import { checkImage } from './image.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
 import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat.js'
@@ -158,6 +159,7 @@ export class Loop {
     const { ctx } = this
     const agent = ctx.agents.get(req.agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
+    req.images?.forEach(checkImage)
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
     const initiator = req.initiator ?? 'user'
 
@@ -470,16 +472,26 @@ export class Loop {
       const streams = new BlockStreams(ctx, t, quiet, pro)
       let msg: BetaMessage
       try {
-        const history = ctx.msgs.load(t.mSessionId)
-        msg = await ctx.claude.stream(
-          {
-            model: t.agent.model || settings.model, system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
-            effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
-            thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: settings.loop.compaction,
-            ...(lastRound ? { toolChoice: 'none' as const } : {}),
-          },
-          streams,
-        )
+        const call = () => {
+          const history = ctx.msgs.load(t.mSessionId)
+          return ctx.claude.stream(
+            {
+              model: t.agent.model || settings.model, system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
+              effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
+              thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: settings.loop.compaction,
+              ...(lastRound ? { toolChoice: 'none' as const } : {}),
+            },
+            streams,
+          )
+        }
+        try {
+          msg = await call()
+        } catch (e) {
+          // An oversized/unreadable image in the history would fail every later turn too: drop the images, tell the owner, retry once.
+          if (signal.aborted || !isImageError(e) || !ctx.msgs.stripImages(t.mSessionId)) throw e
+          if (!quiet) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: 'An image was too large and was removed from this conversation.' }, t.author)
+          msg = await call()
+        }
       } catch (e) {
         streams.close()
         if (signal.aborted) return finalText

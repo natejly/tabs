@@ -97,6 +97,8 @@ export class Transcript {
   }
 }
 
+export const IMAGE_STUB = '[image removed: it was too large or unreadable for the model]'
+
 /** Append-only Claude MessageParams per session. Earlier turns are never rewritten. */
 export class Messages {
   constructor(private db: DB) {}
@@ -130,6 +132,21 @@ export class Messages {
         return { type: 'tool_result' as const, tool_use_id: id, content: k ? k.content || '(empty)' : why, ...(k && !k.isError ? {} : { is_error: true }) }
       }),
     })
+  }
+  /** Replace every image block in the session (incl. inside tool results) with a text stub. Returns whether any changed. */
+  stripImages(sessionId: string): boolean {
+    const stub = { type: 'text', text: IMAGE_STUB }
+    const walk = (c: unknown): unknown =>
+      Array.isArray(c) ? c.map((b) => (b?.type === 'image' ? stub : b?.type === 'tool_result' ? { ...b, content: walk(b.content) } : b)) : c
+    let changed = false
+    const upd = this.db.prepare('UPDATE messages SET data=? WHERE id=?')
+    for (const r of this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]) {
+      if (!r.data.includes('"image"')) continue
+      const m = JSON.parse(r.data) as Msg
+      const next = JSON.stringify({ ...m, content: walk(m.content) })
+      if (next !== r.data) (upd.run(next, r.id), (changed = true))
+    }
+    return changed
   }
   /** Keep only the last `turns` exchanges (a turn starts at a user message that is not a tool_result). Isolated sessions only (heartbeat). */
   trim(sessionId: string, turns: number): void {
