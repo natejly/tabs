@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Initiator, Surface, Thumb } from '@grokbot/protocol'
+import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb } from '@grokbot/protocol'
 import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
 
@@ -76,6 +76,8 @@ export interface VaultHooks {
   scrubAll?(text: string): string
 }
 
+export type { Presentation }
+
 export interface ToolDef {
   name: string
   description: string
@@ -124,7 +126,13 @@ export interface ToolDef {
   /** One line for the approval card. `x` is the calling Bot, for tools whose card names a resolved account. May throw: the call then fails before asking. */
   summary(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
   /** Full detail for the approval card (defaults to pretty JSON). */
-  detail?(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
+    detail?(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
+  /**
+   * Human-readable approval card (real subjects/names instead of ids). Wrap lookups in `lookupTimeout`.
+   * SECURITY: must never hide what the tool does. An input id that fails to resolve must be shown (e.g. "Not found: <id>"),
+   * not silently dropped. Errors/timeouts fall back to a generic card (see present.ts).
+   */
+  present?(ctx: Ctx, input: Record<string, unknown>, o: { agent: Agent }): Promise<Presentation>
   run(input: Record<string, unknown>, c: ToolCtx): Promise<string>
 }
 

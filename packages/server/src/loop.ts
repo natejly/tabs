@@ -20,6 +20,8 @@ import { describeEdits } from './approvals.js'
 import { auditView, closeCall, recheckFor, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
+import { buildPresentation } from './present.js'
+import { SURFACE_TITLES } from '@grokbot/protocol'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
@@ -877,9 +879,10 @@ export class Loop {
         const skip = !force && source === 'user' && !o.child && !def.vault && ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, surface) !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
         if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redacted })
         if (!skip) {
+          const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[surface] })
           const g = await ctx.approvals.gate({
             t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-            summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), signal, source, force,
+            summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal),
           })

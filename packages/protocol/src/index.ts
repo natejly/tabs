@@ -569,6 +569,15 @@ export interface MentionChip { type: 'mention'; id: string; name: string }
 export interface BotFrom { agentId: string; name: string; /** Chain length so far (the first message is 1). */ hop: number; /** Ties the message, its reply and the sender's card together. */ exchangeId: string; /** The sender wants the reply back: 'me' as a message that wakes it, 'chat' as the replier's own bubble in the sender's chat. */ replyTo?: 'me' | 'chat' }
 export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
+/** Human-readable view of what an approval will do. Plain text only; the renderer must show it as text, never HTML/markdown. */
+export interface Presentation {
+  title: string
+  summary?: string
+  /** icon: a short name like 'mail','calendar','file','terminal','globe','key','user','bot','clock','task','plug'. */
+  items?: { icon: string; primary: string; secondary?: string; meta?: string; href?: string; /** A Bot id: the renderer draws that Bot's avatar instead of the icon (when it knows the Bot). */ bot?: string }[]
+  fields?: { label: string; value: string }[]
+  warning?: string
+}
 /** 'skipped': the owner replied in chat while it was pending (steering); nothing ran. */
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired' | 'skipped'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
@@ -636,6 +645,7 @@ export type EntryBody =
       title: string
       summary: string
       detail: string
+      presentation?: Presentation
       status: ApprovalStatus
       decidedBy?: DecidedBy
       reason?: string

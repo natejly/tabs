@@ -135,6 +135,24 @@ test('approval: an owner reply in chat (steer) skips the card and retracts its i
   } finally { s.cleanup() }
 })
 
+test('approval inbox item uses the card\'s presentation title and summary when there is one', async () => {
+  const s = mk()
+  try {
+    const toolEntry = s.ctx.tx.add(s.main.id, s.t.tSessionId, { kind: 'tool_call', toolUseId: 'tu2', name: 'x', input: {}, status: 'running', startedAt: 0 })
+    const p = s.ctx.approvals.gate({
+      t: s.t, surface: 'box_shell', toolName: 'x', toolUseId: 'tu2', toolEntryId: toolEntry.entryId, input: {}, summary: '$ ls', detail: 'ls',
+      presentation: { title: 'List the files in your folder?', summary: 'Look at what is in the Bot folder.' } as never,
+      signal: new AbortController().signal, verify: () => true,
+    })
+    await waitFor(() => s.ctx.inbox.list().length > 0)
+    const [item] = s.ctx.inbox.list()
+    assert.equal(item!.title, 'List the files in your folder?')
+    assert.equal(item!.summary, 'Look at what is in the Bot folder.')
+    s.ctx.approvals.denyAll('done')
+    await p
+  } finally { s.cleanup() }
+})
+
 test('approval retracts on expiry and denyAll', async () => {
   const s = mk()
   try {
