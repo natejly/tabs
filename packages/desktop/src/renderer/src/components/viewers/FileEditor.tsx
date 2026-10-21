@@ -10,6 +10,9 @@ import { api, ApiError, errText } from '../../api'
 import { autosave, decideRemote, lineDiff, resolveConflict } from '../../lib/editing'
 import { Segmented } from '../../ui'
 import { Markdown } from '../Markdown'
+import { Splitter, usePane } from '../Splitter'
+
+const PREV_MAX = () => Math.max(80, Math.round(window.innerHeight * 0.6))
 
 type View = 'source' | 'preview' | 'split'
 
@@ -143,6 +146,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
 
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])
   const show = isMd ? view : 'source'
+  const prevH = usePane('boathouse.editorPreviewHeight', 240, 80, PREV_MAX)
   return (
     <div className="file-editor">
       <div className="editor-bar row gap">
@@ -168,7 +172,13 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
       )}
       <div className={`editor-panes ${show}`}>
         <div className="editor-src" ref={host} hidden={show === 'preview'} />
-        {show !== 'source' && <div className="editor-prev viewer-doc" aria-label="Preview"><Markdown text={text} /></div>}
+        {show === 'preview' && <div className="editor-prev viewer-doc" aria-label="Preview"><Markdown text={text} /></div>}
+        {show === 'split' && (
+          <div className="editor-prev-wrap" style={{ height: prevH.size }}>
+            <Splitter pane={prevH} edge="top" label="Resize preview" />
+            <div className="editor-prev viewer-doc" aria-label="Preview"><Markdown text={text} /></div>
+          </div>
+        )}
       </div>
     </div>
   )
