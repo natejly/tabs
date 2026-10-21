@@ -4,3 +4,6 @@ out
 .env
 *.db
 .claude/
+.stage
+release
+packages/desktop/resources/native/
