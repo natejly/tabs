@@ -22,6 +22,7 @@ const api: DesktopApi = {
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
   saveDelivered: (key, name, data) => ipcRenderer.invoke('desktop:saveDelivered', key, name, data),
   revealDelivered: (key, name, data) => ipcRenderer.invoke('desktop:revealDelivered', key, name, data),
+  revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
   openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),
   pickPackage: () => ipcRenderer.invoke('desktop:pickPackage'),
