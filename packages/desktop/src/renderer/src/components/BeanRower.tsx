@@ -93,13 +93,16 @@ function Oar({ side, b }: { side: 'L' | 'R'; b: Blade }) {
 
 const WAVES = [69, 75, 81, 87, 93, 99, 105]
 
-/** Bean rower avatar. 'scene' is the full 120x100 stage with effects; 'avatar' is just the bean in a circle crop with a status ring. `still` freezes motion. */
-export function BeanRower({ agent, status, size, mode = 'avatar', still, ring = true }: {
+/** Bean rower avatar. 'scene' is the full 120x100 stage with effects; 'avatar' is just the bean in a circle crop with a status ring. Frozen unless `live`. */
+export function BeanRower({ agent, status, size, mode = 'avatar', fx = true, live, ring = true }: {
   agent: { id?: string; name?: string }
   status: AgentStatus
   size: number
   mode?: 'scene' | 'avatar'
-  still?: boolean
+  /** scene: draw sky, water and overlay effects (false = bare boat + rower, transparent) */
+  fx?: boolean
+  /** scene: animate; avatars are always frozen (only the in-chat presence moves) */
+  live?: boolean
   /** avatar mode: show the status ring */
   ring?: boolean
 }) {
@@ -107,7 +110,7 @@ export function BeanRower({ agent, status, size, mode = 'avatar', still, ring = 
   const k = `k${uid}`, h = `h${uid}`, bd = `bd${uid}`
   const b = deriveBlade(agent.id ?? agent.name ?? 'bot')
   const delay = useRef(`${(-Math.random() * 4).toFixed(2)}s`).current
-  const mini = mode === 'avatar'
+  const mini = mode === 'avatar', still = !live
   const bean = (
   <g className="body">
     <g clipPath={`url(#${bd})`}>
@@ -126,8 +129,8 @@ export function BeanRower({ agent, status, size, mode = 'avatar', still, ring = 
   if (mini) {
     // avatar: just the bean (body, suit, cap, face), cropped tight
     return (
-      <div className={`av${still ? ' still' : ''}`} style={{ '--s': `${size}px` } as CSSProperties} data-status={ring ? status : undefined}>
-        <svg className={`rower st-${status} mini${still ? ' still' : ''}`} viewBox="36 21 48 48" role="img" aria-label={label}>
+      <div className="av" style={{ '--s': `${size}px` } as CSSProperties} data-status={ring ? status : undefined}>
+        <svg className={`rower st-${status} mini still`} viewBox="36 21 48 48" role="img" aria-label={label}>
           <defs><clipPath id={bd}><ellipse cx="60" cy="48" rx="17" ry="21" /></clipPath></defs>
           {bean}
         </svg>
@@ -135,17 +138,19 @@ export function BeanRower({ agent, status, size, mode = 'avatar', still, ring = 
     )
   }
   return (
-    <div className="rower-scene" style={{ width: size }}>
-    <svg className={`rower st-${status}`} viewBox="0 0 120 100" role="img" aria-label={label}>
+    <div className={fx ? 'rower-scene' : undefined} style={{ width: size }}>
+    <svg className={`rower st-${status}${still ? ' still' : ''}`} viewBox={fx ? '0 0 120 100' : '0 22 120 54'} role="img" aria-label={label}>
       <defs>
         <clipPath id={k}><rect x="0" y="66" width="120" height="40" /></clipPath>
         <clipPath id={h}><ellipse cx="60" cy="70" rx="26" ry="5.5" /></clipPath>
         <clipPath id={bd}><ellipse cx="60" cy="48" rx="17" ry="21" /></clipPath>
       </defs>
-      <rect className="sky" width="120" height="100" /><rect className="water" y="66" width="120" height="40" />
-      <g clipPath={`url(#${k})`}><g className="waves">
-        {WAVES.map((y, i) => <path key={y} className="wl" d={`M-30,${y} H150`} strokeDasharray={`${6 + i} ${10 + i * 2}`} strokeDashoffset={i * 7} />)}
-      </g></g>
+      {fx && <>
+        <rect className="sky" width="120" height="100" /><rect className="water" y="66" width="120" height="40" />
+        <g clipPath={`url(#${k})`}><g className="waves">
+          {WAVES.map((y, i) => <path key={y} className="wl" d={`M-30,${y} H150`} strokeDasharray={`${6 + i} ${10 + i * 2}`} strokeDashoffset={i * 7} />)}
+        </g></g>
+      </>}
       <g className="boat">
         <path className="grip" d="M44,64 H30 M76,64 H90 M30,64 V61 M90,64 V61" strokeWidth="1.6" strokeLinecap="round" />
         <ellipse cx="60" cy="70" rx="26" ry="5.5" fill="#F4F4EF" /><g clipPath={`url(#${h})`}><rect x="30" y="69.4" width="60" height="1.9" fill={COLORS[b.base]} /></g>
@@ -153,7 +158,7 @@ export function BeanRower({ agent, status, size, mode = 'avatar', still, ring = 
         {bean}
         <Oar side="L" b={b} /><Oar side="R" b={b} />
       </g>
-      <g className="fx"><Fx st={status} /></g>
+      {fx && <g className="fx"><Fx st={status} /></g>}
     </svg>
     </div>
   )

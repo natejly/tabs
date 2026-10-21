@@ -29,7 +29,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
   const b = entry.body
   const author = showAuthor && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
   const byline = author ? (
-    <div className="byline"><Avatar agent={author} size="sm" ring={false} still /> <span>{author.name}</span></div>
+    <div className="byline"><Avatar agent={author} size="sm" ring={false} /> <span>{author.name}</span></div>
   ) : null
 
   switch (b.kind) {

@@ -89,40 +89,6 @@ export function groupEntries(entries: Entry[]): RenderItem[] {
   return out
 }
 
-/** Present-tense label for a tool that is running now. */
-function stepLabel(b: ToolBody, agentName: string): string {
-  switch (b.name) {
-    case 'box_shell': return `Running \`${trunc(str(b.input, 'command'))}\` on ${agentName}'s computer`
-    case 'host_shell': return `Running \`${trunc(str(b.input, 'command'))}\` on your computer`
-    case 'box_read_file': case 'host_read_file': return `Reading ${str(b.input, 'path')}`.trim()
-    case 'box_list_directory': case 'host_list_directory': return `Listing ${str(b.input, 'path') || 'a directory'}`
-    case 'box_write_file': case 'host_write_file': return `Writing ${str(b.input, 'path')}`.trim()
-    case 'web_search': return `Searching the web for ${trunc(str(b.input, 'query'))}`.trim()
-    case 'web_fetch': return `Fetching ${trunc(str(b.input, 'url'), 80)}`.trim()
-    case 'memory_note': return 'Saving a memory'
-    case 'memory_recall': case 'conversation_search': return 'Searching memory'
-    case 'spawn_subagent': return 'Starting a subagent'
-    case 'write_document': return 'Writing a document'
-    default: return `Using ${b.name}`
-  }
-}
-
-/** Label for the working indicator derived from the latest live entry of the current turn; null when nothing is live. */
-export function runningStep(entries: Entry[], agentName: string): string | null {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const b = entries[i].body
-    if (b.kind === 'user_message') return null
-    if (b.kind === 'approval' && b.status === 'pending') return 'Waiting for your approval'
-    if (b.kind === 'thinking' && b.streaming) return 'Thinking…'
-    if (b.kind === 'assistant_text' && b.streaming) return 'Writing…'
-    if (b.kind === 'tool_call') {
-      if (b.status === 'pending_approval') return 'Waiting for your approval'
-      if (b.status === 'running') return stepLabel(b, agentName)
-    }
-  }
-  return null
-}
-
 /** Unattended approval that will auto-expire (show a countdown). */
 export function isExpiring(body: unknown): boolean {
   const b = body as { kind?: string; unattended?: boolean; status?: string; expiresAt?: number } | null

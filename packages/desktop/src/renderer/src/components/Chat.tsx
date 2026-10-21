@@ -126,7 +126,7 @@ export function Chat() {
             {items.map((it) => it.type === 'tools'
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
               : <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`}><EntryView entry={it.entry} showAuthor={isRoom} /></div>)}
-            <Presence agent={agent} entries={entries} />
+            <Presence agent={agent} />
           </div>
         </div>
 

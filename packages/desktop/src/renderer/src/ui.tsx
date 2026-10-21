@@ -7,18 +7,17 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 
 const AVATAR_PX = { sm: 28, md: 40, xl: 160 }
 
-/** Bean-rower avatar; 'xl' is the full scene. Renders nothing when avatars are turned off in Settings. `still` freezes motion (lists). */
-export function Avatar({ agent, size = 'sm', ring, still }: {
+/** Bean-rower avatar; 'xl' is the full scene. Renders nothing when avatars are turned off in Settings. */
+export function Avatar({ agent, size = 'sm', ring }: {
   agent: { id?: string; name?: string; status?: AgentStatus }
   size?: keyof typeof AVATAR_PX | number
   /** `false` hides the status ring. */
   ring?: boolean
-  still?: boolean
 }) {
   const { showAvatars } = useApp()
   if (!showAvatars) return null
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  return <BeanRower agent={agent} status={agent.status ?? 'idle'} size={px} mode={size === 'xl' ? 'scene' : 'avatar'} still={still} ring={ring !== false} />
+  return <BeanRower agent={agent} status={agent.status ?? 'idle'} size={px} mode={size === 'xl' ? 'scene' : 'avatar'} ring={ring !== false} />
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {

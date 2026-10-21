@@ -129,7 +129,7 @@ export function BotEditor() {
                       checked={members.includes(a.id)}
                       onChange={(e) => setMembers((m) => (e.target.checked ? [...m, a.id] : m.filter((x) => x !== a.id)))}
                     />
-                    <Avatar agent={a} size="sm" ring={false} still /> {a.name}
+                    <Avatar agent={a} size="sm" ring={false} /> {a.name}
                   </label>
                 ))}
               </fieldset>
