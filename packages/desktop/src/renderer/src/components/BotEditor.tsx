@@ -93,7 +93,7 @@ export function BotEditor() {
       let saved
       if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(!isRoom && proChanged ? { proactivity: pro } : {}), ...(!isRoom && advancedMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
-        saved = await api.createAgent({ kind: editor.mode, ...input })
+        saved = await api.createAgent({ kind: editor.mode, ...input, ...(editor.sectionId ? { sectionId: editor.sectionId } : {}) })
         if (!isRoom && proChanged) {
           try { await api.updateAgent(saved.id, { proactivity: pro }) } catch (e3) { setErr(`Bot created, but proactivity was not saved: ${errText(e3)}`) }
         }

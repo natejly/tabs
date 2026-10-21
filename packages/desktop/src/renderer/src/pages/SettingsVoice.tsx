@@ -1,0 +1,133 @@
+import { DEFAULT_VOICE_SETTINGS, type MicStatus, type VoiceSettings } from '@grokbot/protocol'
+import { useCallback, useEffect, useState } from 'react'
+import { api, errText, voiceInfo, type VoiceInfo } from '../api'
+import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
+import { speak, stopSpeaking } from '../lib/speaker'
+import { useVoiceSettings, vd } from '../lib/voiceApi'
+import { Field, Switch } from '../ui'
+
+const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not allowed', 'not-determined': 'Not asked', restricted: 'Blocked by your Mac' }
+const PAUSES = [500, 700, 1000, 1500]
+const OPENAI = 'openai:'
+
+/** Settings > Voice: dictation status, quick-entry shortcut, spoken replies, voice, microphone. Always shown (not a Tweaker mode item). */
+export function VoiceSection() {
+  const [vs, update] = useVoiceSettings()
+  const [info, setInfo] = useState<VoiceInfo | null>(null)
+  const [mic, setMic] = useState<MicStatus | null>(null)
+  const [voices, setVoices] = useState<{ name: string; lang: string }[]>([])
+  const [err, setErr] = useState<string | null>(null)
+  const [keying, setKeying] = useState(false)
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const refresh = useCallback(() => {
+    voiceInfo().then(setInfo).catch(() => setInfo({ dictation: { available: false }, openaiVoices: [] }))
+    vd().micStatus().then(setMic).catch(() => {})
+  }, [])
+  useEffect(() => {
+    refresh()
+    vd().listVoices().then(setVoices).catch(() => {})
+    window.addEventListener('focus', refresh)
+    return () => { window.removeEventListener('focus', refresh); stopSpeaking() }
+  }, [refresh])
+
+  const save = async (p: Partial<VoiceSettings>) => {
+    setErr(null)
+    const r = await update(p).catch((e) => ({ ok: false, error: errText(e) }))
+    if (!r.ok) setErr(r.error ?? 'Could not save')
+  }
+  const saveKey = async () => {
+    setBusy(true); setErr(null)
+    try { await api.setProviderKey('openai', key.trim()); setKey(''); setKeying(false); refresh() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+  }
+  if (!vs) return null
+
+  const hasKey = !!info?.openaiVoices.length
+  const natural = vs.engine === 'openai' && hasKey
+  const value = natural ? OPENAI + vs.openaiVoice : vs.sayVoice ?? ''
+  const pick = (v: string) => (v.startsWith(OPENAI) ? save({ engine: 'openai', openaiVoice: v.slice(OPENAI.length) }) : save({ engine: 'local', sayVoice: v }))
+
+  return (
+    <div className="stack gap-3" role="group" aria-label="Voice">
+      <span className="item-title">Voice</span>
+      <div className="field">
+        <div className="row gap-3">
+          <span className={`dot ${info?.dictation.available ? 'ok' : 'bad'}`} aria-hidden="true" />
+          <span className="grow">{!info ? 'Dictation: checking' : info.dictation.available ? 'Dictation: Ready' : 'Dictation needs an OpenAI key'}</span>
+          {info && !info.dictation.available && !keying && <button className="btn sm" onClick={() => setKeying(true)}>Add key</button>}
+        </div>
+        {keying && (
+          <div className="row gap">
+            <input aria-label="OpenAI API key" type="password" autoComplete="off" className="grow" placeholder="Paste OpenAI API key" value={key} onChange={(e) => setKey(e.target.value)} />
+            <button className="btn sm primary" disabled={busy || key.trim().length < 8} aria-busy={busy} onClick={() => void saveKey()}>Save</button>
+            <button className="btn sm ghost" onClick={() => { setKeying(false); setKey('') }}>Cancel</button>
+          </div>
+        )}
+        {keying && <span className="hint">The key is stored encrypted on the server. Turn on Tweaker mode to manage all provider keys.</span>}
+      </div>
+      <Field label="Quick entry shortcut" error={err}>
+        {(id) => <ShortcutField id={id} value={vs.shortcut} onChange={(s) => save({ shortcut: s })} />}
+      </Field>
+      <div className="field">
+        <div className="row gap-3">
+          <div className="grow stack">
+            <span className="item-title">Read replies aloud</span>
+            <span className="hint">Reads the Bot's answer when you sent the message from this app.</span>
+          </div>
+          <Switch checked={vs.talk} label="Read replies aloud" onChange={(v) => void save({ talk: v })} />
+        </div>
+      </div>
+      <Field label="Voice">
+        {(id) => (
+          <>
+            <div className="row gap">
+              <select id={id} value={value} onChange={(e) => void pick(e.target.value)}>
+                <optgroup label="Mac voices">
+                  <option value="">System default</option>
+                  {voices.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.lang.replace('_', '-')})</option>)}
+                </optgroup>
+                {hasKey && <optgroup label="Natural (OpenAI)">{info!.openaiVoices.map((v) => <option key={v} value={OPENAI + v}>{v}</option>)}</optgroup>}
+              </select>
+              <button className="btn sm" onClick={() => void speak('Hello, this is how I sound.', vs)}>Play sample</button>
+            </div>
+            {natural && <span className="hint">Reply text is sent to OpenAI to make audio.</span>}
+          </>
+        )}
+      </Field>
+      <Field label="Pause before I'm done speaking">
+        {(id) => (
+          <select id={id} value={PAUSES.includes(vs.vadSilenceMs) ? vs.vadSilenceMs : DEFAULT_VOICE_SETTINGS.vadSilenceMs} onChange={(e) => void save({ vadSilenceMs: Number(e.target.value) })}>
+            {PAUSES.map((p) => <option key={p} value={p}>{p / 1000}s</option>)}
+          </select>
+        )}
+      </Field>
+      <div className="field">
+        <div className="row gap-3">
+          <span className="grow item-title">Microphone</span>
+          {mic && <span className={`badge ${mic === 'granted' ? 'ok' : ''}`}>{MIC_LABEL[mic]}</span>}
+          {mic === 'not-determined' && <button className="btn sm" onClick={() => void vd().askMic().then(refresh)}>Allow</button>}
+          {mic === 'denied' && <button className="btn sm" onClick={() => void vd().openMicSettings()}>Open System Settings</button>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Click, press the keys; Esc puts back the default. The main process says if the shortcut is taken. */
+function ShortcutField({ id, value, onChange }: { id: string; value: string; onChange(s: string): void }) {
+  const [rec, setRec] = useState(false)
+  return (
+    <button id={id} type="button" className="btn" aria-label={`Quick entry shortcut, ${prettyAccelerator(value)}. Click to change.`}
+      onClick={() => setRec(true)} onBlur={() => setRec(false)}
+      onKeyDown={(e) => {
+        if (!rec) return
+        e.preventDefault()
+        if (e.key === 'Escape') { setRec(false); return onChange(DEFAULT_VOICE_SETTINGS.shortcut) }
+        const a = acceleratorFrom(e)
+        if (a) { setRec(false); onChange(a) }
+      }}>
+      {rec ? 'Press the new shortcut (Esc resets)' : prettyAccelerator(value)}
+    </button>
+  )
+}

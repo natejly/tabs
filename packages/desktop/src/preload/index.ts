@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { DesktopApi } from '@grokbot/protocol'
 
+const sub = <T>(ch: string, fn: (v: T) => void) => {
+  const l = (_e: unknown, v: T) => fn(v)
+  ipcRenderer.on(ch, l)
+  return () => { ipcRenderer.removeListener(ch, l) }
+}
+
 const api: DesktopApi = {
   environment: { platform: process.platform, isDesktop: true },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
@@ -14,6 +20,7 @@ const api: DesktopApi = {
   testRemoteServer: (s) => ipcRenderer.invoke('desktop:testRemoteServer', s),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
+  openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),
   pickPackage: () => ipcRenderer.invoke('desktop:pickPackage'),
   oauthListen: () => ipcRenderer.invoke('desktop:oauthListen'),
@@ -25,8 +32,37 @@ const api: DesktopApi = {
     approve: (id, nonce, reason) => ipcRenderer.invoke('desktop:touchidApprove', id, nonce, reason),
     reveal: (id, reason) => ipcRenderer.invoke('desktop:touchidReveal', id, reason),
   },
+  meetings: {
+    sck: {
+      available: () => ipcRenderer.invoke('meetings:sck:available'),
+      start: () => ipcRenderer.invoke('meetings:sck:start'),
+      stop: () => ipcRenderer.invoke('meetings:sck:stop'),
+      onFrame: (cb) => sub('meetings:sck:frame', (f: { sampleRate: number; pcm: ArrayBuffer }) => cb({ sampleRate: f.sampleRate, pcm: f.pcm })),
+      onError: (cb) => sub('meetings:sck:error', (m: unknown) => cb(String(m))),
+    },
+    setRecording: (on) => ipcRenderer.invoke('meetings:setRecording', on),
+  },
+  voice: {
+    getSettings: () => ipcRenderer.invoke('voice:getSettings'),
+    setSettings: (patch) => ipcRenderer.invoke('voice:setSettings', patch),
+    micStatus: () => ipcRenderer.invoke('voice:micStatus'),
+    askMic: () => ipcRenderer.invoke('voice:askMic'),
+    openMicSettings: () => ipcRenderer.invoke('voice:openMicSettings'),
+    say: (text) => ipcRenderer.invoke('voice:say', text),
+    stopSaying: () => ipcRenderer.invoke('voice:stopSaying'),
+    listVoices: () => ipcRenderer.invoke('voice:listVoices'),
+    quickEntry: {
+      hide: () => ipcRenderer.invoke('quick:hide'),
+      openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),
+    },
+  },
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
+  },
+  onWindowHidden: (cb) => {
+    const h = () => cb()
+    ipcRenderer.on('desktop:windowHidden', h)
+    return () => { ipcRenderer.off('desktop:windowHidden', h) }
   },
 }
 contextBridge.exposeInMainWorld('desktop', api)

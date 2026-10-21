@@ -1,7 +1,8 @@
-import type { AttachmentRef, AuditEvent, BotFile, UsageResponse, UsageRow } from '@grokbot/protocol'
+import { DEFAULT_VOICE_SETTINGS, type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageResponse, UsageRow, VoiceSettings } from '@grokbot/protocol'
+import type { ImsgPermissions } from './imessage'
 
 /** Dev-only sample data, active when the URL hash is `#mock` (for screenshotting populated layouts). */
-export const isMock = () => window.location.hash === '#mock'
+export const isMock = () => /^#mock(-|$)/.test(window.location.hash)
 
 export function mockAudit(ids: string[]): AuditEvent[] {
   const now = Date.now()
@@ -110,3 +111,41 @@ export const mockBots = (): Agent[] => [
   bot('b-mac', 'Handy', 'Runs things on my Mac', C.tangerine, 'cross', { badge: 'computer' as BadgeId }),
   bot('b-plan', 'Planner', 'Trips & schedules', C.sky, 'checks', { badge: 'calendar' as BadgeId }),
 ]
+// ---- iMessage fixtures (#mock-imessage-*): widgets and the Messages detail without a server or a Mac ----
+
+export const mockImsgOk = () => window.location.hash.includes('-ok')
+export const mockImsgPermissions = (): ImsgPermissions => ({ available: true, status: { fullDiskAccess: mockImsgOk(), automation: mockImsgOk() ? true : 'unknown', contacts: mockImsgOk(), hostApp: 'Boathouse' } })
+export const mockImsgRecipients: ImsgRecipient[] = [
+  { id: 'r1', handle: '+15550100', label: 'Sam Rivera', withoutAsking: false, addedAt: 0 },
+  { id: 'r2', handle: 'ann@example.com', label: 'Ann Lee', withoutAsking: true, addedAt: 0 },
+]
+export const mockImsgPeople: ImsgPerson[] = [{ name: 'Sam Rivera', handles: ['+15550100'] }, { name: 'Ann Lee', handles: ['ann@example.com', '+15550111'] }, { name: 'Jo Park', handles: ['+15550122'] }]
+const t0 = Date.now()
+export const mockImsgThreads: ImsgThread[] = [
+  { id: 'c1', title: 'Sam Rivera', handles: ['+15550100'], isGroup: false, lastAt: t0 - 4 * 60_000, unread: 2, last: 'Running 10 min late, start without me' },
+  { id: 'c2', title: 'Rowing crew', handles: ['a', 'b', 'c'], isGroup: true, lastAt: t0 - 3 * 3_600_000, unread: 0, last: 'Ann: 5:30 at the boathouse' },
+  { id: 'c3', title: 'Jo Park', handles: ['+15550122'], isGroup: false, lastAt: t0 - 30 * 3_600_000, unread: 0, last: 'Thanks! 😀' },
+]
+export const mockImsgMessages: ImsgMsg[] = [
+  { id: 1, thread: 'c1', fromMe: false, sender: 'Sam Rivera', at: t0 - 26 * 3_600_000, text: 'Are we still on for Thursday?', attachments: 0 },
+  { id: 2, thread: 'c1', fromMe: true, sender: 'Me', at: t0 - 25 * 3_600_000, text: 'Yes, see you then.', attachments: 0 },
+  { id: 3, thread: 'c1', fromMe: false, sender: 'Sam Rivera', at: t0 - 3 * 3_600_000, text: 'Look at this', attachments: 1 },
+  { id: 4, thread: 'c1', fromMe: true, sender: 'Me', at: t0 - 2 * 3_600_000, text: 'Nice. Dinner after?', attachments: 0 },
+  { id: 5, thread: 'c1', fromMe: false, sender: 'Sam Rivera', at: t0 - 5 * 60_000, text: 'Running 10 min late, start without me', attachments: 0 },
+  { id: 6, thread: 'c1', fromMe: true, sender: 'Me', at: t0 - 4 * 60_000, text: 'No problem', attachments: 0 },
+]
+/** Stand-in for window.desktop.voice when running in a plain browser (#mock / vite dev). */
+export const mockVoice: DesktopApi['voice'] = (() => {
+  let s: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS }
+  return {
+    getSettings: async () => s,
+    setSettings: async (patch) => { s = { ...s, ...patch }; return { ok: true, settings: s } },
+    micStatus: async () => 'granted',
+    askMic: async () => true,
+    openMicSettings: async () => {},
+    say: async () => {},
+    stopSaying: async () => {},
+    listVoices: async () => [{ name: 'Samantha', lang: 'en_US' }, { name: 'Daniel', lang: 'en_GB' }],
+    quickEntry: { hide: async () => {}, openMain: async () => {} },
+  }
+})()
