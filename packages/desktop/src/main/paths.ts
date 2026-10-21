@@ -34,7 +34,7 @@ export function launchSpec(name: 'server' | 'daemon'): { cmd: string; args: stri
 export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Record<string, string>): UtilityProcess {
   const child = electron.utilityProcess.fork(join(process.resourcesPath, name, `${name}.mjs`), args, {
     cwd: process.resourcesPath,
-    env: { ...env, BOATHOUSE_RESOURCES: process.resourcesPath },
+    env: { ...env, GROKBOT_FAKE_PROVIDER: undefined, GROKBOT_NO_DAEMON: undefined, BOATHOUSE_RESOURCES: process.resourcesPath }, // test-harness switches never reach a packaged build
     stdio: 'pipe',
     serviceName: `boathouse-${name}`,
   })

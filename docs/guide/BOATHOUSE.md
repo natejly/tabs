@@ -155,6 +155,10 @@ Use Cmd on Mac, Ctrl elsewhere.
 - Option+Space: quick entry from any app (change it in Settings > Voice).
 - Escape: end a `/talk` call while one is running.
 
+## Resizing panels
+
+Drag any divider to resize it: the sidebar, the Settings sidebar, the Bot details pane, the viewer panel beside the chat, and the Source/Preview split in the file editor. Focus a divider and use the arrow keys (Shift for bigger steps, Home and End for the smallest and largest), or double-click it to reset. Sizes are remembered and kept on screen when the window shrinks.
+
 ## Privacy and safety
 
 - Data stays in a folder on the server's machine (`~/.grokbot-clone` unless overridden). Prompts go to the model provider you use.
