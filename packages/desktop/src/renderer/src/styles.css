@@ -891,3 +891,17 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .vault-reveal { padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); overflow-wrap: anywhere; }
 .vault-tools { border: 0; padding: 0; margin: 0; }
 .vault-field { display: flex; gap: var(--s-2); }
+/* ---------- welcome tour ---------- */
+.ob { display: flex; flex-direction: column; gap: var(--s-3); }
+.ob-hero { display: grid; place-items: center; min-height: 96px; }
+.ob-lead { text-align: center; font-size: var(--fs-4); color: var(--text-2); }
+.ob-dots { flex: 1; display: flex; justify-content: center; gap: var(--s-1); }
+.ob-dots i { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--border-strong); }
+.ob-dots i.on { background: var(--accent); }
+.ob-swatches { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ob-swatches button { width: 28px; height: 28px; border-radius: var(--radius-full); border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--border-strong); }
+.ob-swatches button.on { box-shadow: 0 0 0 2px var(--accent); }
+.ob-card { background: var(--surface); }
+.ob-chips { display: flex; flex-direction: column; gap: var(--s-2); }
+.ob-chips .btn { height: auto; min-height: 36px; padding: var(--s-2) var(--s-3); text-align: left; white-space: normal; justify-content: flex-start; }
+.ob-pill { position: fixed; z-index: 60; left: 50%; bottom: var(--s-6); transform: translateX(-50%); box-shadow: var(--shadow-2); }
