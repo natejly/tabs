@@ -24,7 +24,8 @@ export class RfbClientFilter {
       const b = this.buf
       if (this.phase === 'version') {
         if (b.length < 12) break
-        if (!/^RFB 003\.00[3-8]\n$/.test(b.subarray(0, 12).toString('latin1'))) return stop('bad RFB version')
+        // Only 3.8, the version the server greets with: 3.3 has no security-type byte from the client, which would shift every later message by one.
+        if (b.subarray(0, 12).toString('latin1') !== 'RFB 003.008\n') return stop('bad RFB version')
         forward.push(b.subarray(0, 12)); this.buf = b.subarray(12); this.phase = 'security'
       } else if (this.phase === 'security') {
         if (b.length < 1) break

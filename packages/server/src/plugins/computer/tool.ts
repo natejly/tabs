@@ -8,6 +8,7 @@ import { sandboxFor, type DisplayAction, type SandboxDisplay } from './sandbox.j
 /** Acting actions per turn before the tool stops. */
 export const MAX_ACTIONS_PER_TURN = 60
 export const MAX_WAIT_S = 10
+const OWNER_HAS_IT = 'The owner is controlling the screen right now. Stop and wait; take a fresh screenshot before you act again.'
 const THUMB_WIDTH = 320
 const THUMB_MAX_BYTES = 40_000
 
@@ -102,8 +103,8 @@ export const computerTool: ToolDef = {
   // Looking is free; changing the screen goes through the `computer` approval surface.
   surface: (i) => (typeof i.action === 'string' && SILENT.has(i.action) ? undefined : 'computer'),
   gateWhenTainted: true,
-  // Typed text and keys can be passwords: the audit log keeps the length only.
-  auditInput: (i) => ({ action: i.action, ...(rawCoord(i) ? { coordinate: rawCoord(i) } : {}), ...(typeof i.text === 'string' ? { textLen: i.text.length } : {}) }),
+  // Typed text and keys can be passwords: the audit log and approval rule keep the length only (`textChars`).
+  auditRedact: ['text'],
   summary: (i) => label(i),
   detail: (i) => label(i),
   async run(i, c) {
@@ -115,7 +116,7 @@ export const computerTool: ToolDef = {
     const d = sb.display
     if (!d) throw new Error('This computer has no screen.')
     const control = controlFor(ctx)
-    if (control.blocksBot(id)) return 'The owner is controlling the screen right now. Stop and wait; take a fresh screenshot before you act again.'
+    if (control.blocksBot(id)) return OWNER_HAS_IT
     if ((await d.ensure(id)) === 'unavailable') throw new Error('This computer has no screen yet: the display image is not built. Ask the owner to run "pnpm box:build" and reset your computer in Settings.')
 
     const acting = !SILENT.has(action)
@@ -124,6 +125,8 @@ export const computerTool: ToolDef = {
       if (n > MAX_ACTIONS_PER_TURN) return 'Action limit reached for this turn; tell the owner what you did and what is left.'
       counts.set(c.turn, n)
     }
+    // The awaits above can outlast the owner reaching for the mouse: ask again right before acting.
+    if (control.blocksBot(id)) return OWNER_HAS_IT
     const raw = rawCoord(i)
     ctx.audit.log('computer_action', id, { agentId: id, action, ...(raw ? { coordinate: raw } : {}), ...(typeof i.text === 'string' ? { textLen: i.text.length } : {}) })
     control.botActed(id)

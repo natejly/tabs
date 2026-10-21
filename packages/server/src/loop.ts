@@ -14,7 +14,7 @@ import { MAX_ATTACHMENTS } from './uploads/limits.js'
 import { pruneImages } from './transcript.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { LOCAL_SEARCH_NAME } from './toolsearch.js'
-import { closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
+import { auditView, closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
@@ -682,7 +682,7 @@ export class Loop {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
-      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, output, source, thumb, auditInput: def?.auditInput?.(input) })
+      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, output, source, thumb, auditRedact: def?.auditRedact })
       const text = forModel ?? (output || '(empty)')
       return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
     }
@@ -699,7 +699,7 @@ export class Loop {
         const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
         if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
         const g = await ctx.approvals.gate({
-          t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input,
+          t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: auditView(def.auditRedact, input),
           summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,
         })
         if (!g.ok) return finish(signal.aborted ? 'cancelled' : 'denied', g.reason, true)

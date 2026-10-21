@@ -9,6 +9,8 @@ const KEYS = /^[A-Za-z0-9_+\- ]{1,100}$/
 const BUTTON = { left: '1', middle: '2', right: '3' } as const
 const WHEEL = { up: '4', down: '5', left: '6', right: '7' } as const
 export const MAX_TYPE_CHARS = 2000
+const START_BACKSTOP_MS = 150_000
+const INPUT_BACKSTOP_MS = 90_000
 
 type Spawn = (cmd: string, args: string[]) => ReturnType<typeof nodeSpawn>
 
@@ -53,10 +55,11 @@ export function createDockerDisplay(o: { box: Box; run: DockerFn; name: (agentId
 
   async function start(id: string): Promise<'ready' | 'unavailable'> {
     await awake(id)
-    const r = await run(['exec', name(id), 'box-display'])
+    // The script waits up to 60 s per stage; the host-side kill is only a backstop for a hung `docker exec`.
+    const r = await run(['exec', name(id), 'box-display'], { killAfterMs: START_BACKSTOP_MS })
     if (r.code === 0) return (noDisplay.delete(id), 'ready')
     if (r.code === 127 || /not found|executable file/i.test(r.stderr)) return (noDisplay.add(id), 'unavailable')
-    throw new Error(`The screen did not start: ${r.stderr.trim() || `exit code ${r.code}`}`)
+    throw new Error(`The screen did not start: ${r.stderr.trim() || (r.code === null ? 'it took longer than 2.5 minutes' : `exit code ${r.code}`)}. Reset this Bot's computer in Settings if it keeps happening.`)
   }
 
   /** A raw byte pipe to 127.0.0.1:<port> inside the box (one `docker exec socat` per pipe). Not wrapped in busy(): a watching window must not keep an idle box awake. */
@@ -103,7 +106,7 @@ export function createDockerDisplay(o: { box: Box; run: DockerFn; name: (agentId
     async screenshot(id, opt = {}) {
       const w = Number(int(opt.maxWidth ?? SCREEN.width, 16, SCREEN.width, 'maxWidth'))
       await awake(id)
-      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'scrot -o /tmp/s.png && convert /tmp/s.png -resize "${1}x" -quality 70 jpg:- | base64 -w0', 'sh', String(w)])
+      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'scrot -o /tmp/s.png && convert /tmp/s.png -resize "${1}x" -quality 70 jpg:- | base64 -w0', 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS })
       const b64 = r.stdout.trim()
       if (r.code !== 0 || !b64) throw new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`)
       return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width) }
@@ -111,7 +114,7 @@ export function createDockerDisplay(o: { box: Box; run: DockerFn; name: (agentId
     async input(id, a) {
       const args = xdotoolArgs(a)
       await awake(id)
-      const r = await run(['exec', name(id), ...ENV, 'xdotool', ...args])
+      const r = await run(['exec', name(id), ...ENV, 'xdotool', ...args], { killAfterMs: INPUT_BACKSTOP_MS })
       if (r.code !== 0) throw new Error(`Input failed: ${r.stderr.trim() || `exit code ${r.code}`}`)
     },
     openPipe,
