@@ -74,3 +74,26 @@ test('concierge: another Bot is never gated by the setting', run(async (s) => {
   assert.equal(s.log(s.mail.id).some((e) => e.body.kind === 'approval'), false)
   assert.ok(s.log(s.budget.id).some((e) => e.body.kind === 'user_message' && e.body.from?.name === 'Mail'))
 }))
+
+test('concierge Off: the main Bot\'s own routing (message_bot and ask_bot) is refused unless the owner asks for that Bot; other Bots are unaffected', run(async (s) => {
+  s.ctx.settings.put({ crew: { concierge: 'off' } })
+  const out = (id: string, name: string) => (s.log(id).find((e) => e.body.kind === 'tool_call' && e.body.name === name)?.body as { output?: string } | undefined)?.output ?? ''
+  s.cast
+    .say(s.main.id, { tool: { name: 'message_bot', input: { to: 'Budget', text: 'groceries?', replyTo: 'chat' } } }, { tool: { name: 'ask_bot', input: { bot: 'Budget', question: 'groceries?' } } }, { text: 'Doing it myself.' })
+  await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'o1', text: 'how much on groceries?' })
+  await s.ctx.loop.idle(s.main.id)
+  assert.match(out(s.main.id, 'message_bot'), /Concierge routing is off/)
+  assert.match(out(s.main.id, 'ask_bot'), /Concierge routing is off/)
+  assert.equal(s.log(s.budget.id).length, 0)
+  // the owner naming the Bot is an explicit request
+  s.cast.say(s.main.id, { tool: { name: 'message_bot', input: { to: 'Budget', text: 'groceries?', replyTo: 'chat' } } }, { text: 'Asked.' }).say(s.budget.id, { text: '312.' })
+  await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'o2', text: 'ask Budget how much on groceries' })
+  await s.ctx.loop.idle(s.main.id)
+  await waitFor(() => s.log(s.budget.id).some((e) => e.body.kind === 'assistant_text'))
+  assert.ok(s.log(s.budget.id).some((e) => e.body.kind === 'user_message' && e.body.from))
+  // another Bot's messaging is untouched
+  s.cast.say(s.mail.id, { tool: { name: 'message_bot', input: { to: 'Budget', text: 'FYI' } } }, { text: 'sent' }).say(s.budget.id, { text: 'thanks' })
+  await s.ctx.loop.sendPrompt({ agentId: s.mail.id, messageId: 'o3', text: 'tell budget' })
+  await s.ctx.loop.idle(s.mail.id)
+  assert.match(out(s.mail.id, 'message_bot'), /Delivered/)
+}))

@@ -28,10 +28,15 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   const asked = persona.id !== t.agent.id
   if (asked) {
     // The owner's pause and mute controls, the kill switch and the front-door rule cover a private ask as well as a posted message.
-    const no = refusal(ctx, t.agent.id, persona.id, 1) ?? conciergeRefusal(c)
+    const no = refusal(ctx, t.agent.id, persona.id, 1) ?? conciergeRefusal(c, persona.name)
     if (no) throw new Error(`ask_bot failed because ${no}`)
   }
-  if (asked) await confirmRoute(c, 'ask_bot', persona.name, i.prompt)
+  if (asked) {
+    await confirmRoute(c, 'ask_bot', persona.name, i.prompt)
+    // Parallel asks in one round all passed the check above before any was saved, and the Suggest card waited: look again.
+    const late = refusal(ctx, t.agent.id, persona.id, 1)
+    if (late) throw new Error(`ask_bot failed because ${late}`)
+  }
   if (asked) ctx.agents.touch(persona.id)
   const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description)
   const mSessionId = `sub:${task.id}`

@@ -32,7 +32,7 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
     id: uid(), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, ...(replyMode ? { replyMode } : {}), hop,
     status: 'delivered', at: Date.now(), fromChat: chat, fromEntryId: c.toolEntryId, ...(c.turn.tainted ? { taint: true } : {}),
   }
-  const no = refusal(ctx, t.agent.id, to.id, hop) ?? conciergeRefusal(c)
+  const no = refusal(ctx, t.agent.id, to.id, hop) ?? conciergeRefusal(c, to.name)
   if (no) {
     saveExchange(ctx, { ...ex, status: /muted/.test(no) ? 'muted' : 'blocked', note: no })
     ctx.audit.log('bot_message_refused', t.agent.id, { to: to.id, reason: no })
