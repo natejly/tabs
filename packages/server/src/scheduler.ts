@@ -7,7 +7,7 @@ import { deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
 import { HttpError, uid } from './util.js'
 
-type RoutineInput = { name: string; prompt: string; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean }
+type RoutineInput = { name: string; prompt: string; reminder?: string; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean }
 
 /** One croner job per active routine. On fire: routine_event + a queued turn. */
 export class Scheduler {
@@ -56,7 +56,7 @@ export class Scheduler {
     const trigger: RoutineTrigger = i.trigger ?? { kind: 'cron', cron: i.cron ?? '' }
     checkTrigger(this.ctx, trigger, timezone)
     const r: Stored = {
-      id: uid(), agentId, name: i.name, prompt: i.prompt, cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
+      id: uid(), agentId, name: i.name, prompt: i.prompt, ...(i.reminder ? { reminder: i.reminder } : {}), cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
       trigger, until: !!i.until, state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
       ...(trigger.kind === 'webhook' ? newSecret(this.ctx) : {}),
     }
@@ -66,7 +66,7 @@ export class Scheduler {
     return r
   }
 
-  update(id: string, patch: Partial<Pick<Routine, 'name' | 'prompt' | 'cron' | 'timezone' | 'paused' | 'until'>> & { trigger?: RoutineTrigger }): Routine {
+  update(id: string, patch: Partial<Pick<Routine, 'name' | 'prompt' | 'reminder' | 'cron' | 'timezone' | 'paused' | 'until'>> & { trigger?: RoutineTrigger }): Routine {
     const r = this.get(id)
     if (!r) throw new HttpError(404, 'No such routine')
     const { paused, trigger, cron, ...rest } = patch
@@ -151,8 +151,8 @@ export class Scheduler {
     const r = this.get(id)
     const agent = r && this.ctx.agents.get(r.agentId)
     if (!r || !agent) return
-    // Everything but a plain cron routine runs as an isolated quiet run.
-    if (r.trigger.kind !== 'cron' || r.until) return void this.ctx.triggers.fireRoutine(id, undefined, { manual })
+    // Everything but a plain cron routine (and every reminder) runs as an isolated quiet run.
+    if (r.trigger.kind !== 'cron' || r.until || r.reminder) return void this.ctx.triggers.fireRoutine(id, undefined, { manual })
     r.lastRunAt = Date.now()
     r.nextRunAt = this.jobs.get(id)?.nextRun()?.getTime() ?? null
     this.coll.put(r)

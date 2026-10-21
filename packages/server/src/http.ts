@@ -14,7 +14,6 @@ import { contextReport } from './context.js'
 import type { Ctx } from './ctx.js'
 import { contextOverride } from './settings.js'
 import { hookRoutes } from './hooks.js'
-import { pub } from './plugins/routines/triggers.js'
 import { errMsg, HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
@@ -204,13 +203,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
 
-  app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).map((r) => pub(ctx, r))))
-  app.patch('/api/routines/:id', async (c) => {
-    const { paused } = z.object({ paused: z.boolean() }).parse(await c.req.json())
-    return c.json(pub(ctx, ctx.scheduler.update(c.req.param('id'), { paused }) as never))
-  })
-  app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
-  app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
 
   // ---- plugins (P3) / skills (K) / suggestions (S) ----
   app.get('/api/plugins', (c) => {

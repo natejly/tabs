@@ -3,6 +3,7 @@ import type { PluginManifest } from '../types.js'
 
 const mac: PluginManifest = {
   id: 'mac',
+  childExcluded: true,
   name: 'Your Mac',
   icon: 'laptop',
   version: '1.0.0',

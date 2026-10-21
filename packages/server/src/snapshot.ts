@@ -7,8 +7,6 @@ import { loadedTools, searchDef } from './toolsearch.js'
 import { errMsg } from './util.js'
 import type { ToolDef } from './tools/types.js'
 
-/** Plugins that subagent children never get: no recursion, no owner's Mac, no schedules. */
-const CHILD_EXCLUDED = new Set(['agents', 'mac', 'routines'])
 export const TOOL_SEARCH_THRESHOLD = 15
 export const TOOL_SEARCH_NAME = 'tool_search_tool_bm25'
 /** API limit on `strict` tools per request. */
@@ -70,7 +68,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const outbound = new Set<string>()
   const untrusted = new Set<string>()
   for (const m of ctx.plugins.activeFor(agent)) {
-    if (o.child && CHILD_EXCLUDED.has(m.id)) continue
+    if (o.child && m.childExcluded) continue
     const take = (name: string) => (!o.only || o.only.includes(name)) && ctx.plugins.policy(m.id, name) !== 'block'
     const shown = (def: ToolDef) => def.when?.(ctx, agent) !== false
     const v = o.provider && o.provider !== 'anthropic' ? m.forProvider?.(o.provider, ctx) : undefined
@@ -85,7 +83,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     for (const n of m.outbound) outbound.add(n)
     for (const n of m.untrusted ?? []) untrusted.add(n)
   }
-  for (const def of o.extra ?? []) entries.push({ plugin: 'routines', name: def.name, hot: true, def })
+  for (const def of o.extra ?? []) entries.push({ plugin: def.plugin ?? 'extra', name: def.name, hot: true, def })
   // Stable order: plugin id, then tool name.
   entries.sort((a, b) => (a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
