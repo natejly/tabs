@@ -1,4 +1,4 @@
-import { MAX_OPEN_SUGGESTIONS } from '@grokbot/protocol'
+import { MAX_OPEN_SUGGESTIONS, PROFILE_MAX } from '@grokbot/protocol'
 import type { Suggestion, SuggestionKind, SuggestionPayload, SuggestionStatus } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll, kvGet, kvSet } from './db.js'
@@ -11,13 +11,14 @@ const MAX_NOTICES = 10
 const lc = (s: string) => s.trim().toLowerCase()
 
 export const keyOf = (p: SuggestionPayload): string =>
-  p.kind === 'integration' ? p.pluginId : p.kind === 'routine' ? `${lc(p.name)}|${p.cron.trim()}` : lc(p.name)
+  p.kind === 'integration' ? p.pluginId : p.kind === 'routine' ? `${lc(p.name)}|${p.cron.trim()}` : p.kind === 'profile' ? lc(p.text) : lc(p.name)
 
 const titleOf = (ctx: Ctx, p: SuggestionPayload): string =>
   p.kind === 'integration' ? `Add ${ctx.plugins.get(p.pluginId)?.name ?? p.pluginId}`
   : p.kind === 'agent' ? `New Bot: ${p.name}`
   : p.kind === 'group_chat' ? `New group chat: ${p.name}`
   : p.kind === 'skill' ? `New skill: ${p.name}`
+  : p.kind === 'profile' ? 'Add to About you'
   : `New routine: ${p.name} (${p.cron})`
 
 /** S: agent -> owner proposal cards. Accepting performs the creation as an owner action. */
@@ -110,6 +111,8 @@ export class Suggestions {
       } catch (e) {
         throw new Error(`suggest failed because ${errMsg(e)}.`)
       }
+    } else if (p.kind === 'profile') {
+      if (!p.text.trim() || p.text.length > 300 || p.text.includes('\n')) throw new Error('profile_suggest failed because "text" must be one line of 1-300 characters.')
     } else {
       if (!p.name.trim() || !p.prompt.trim()) throw new Error('suggest failed because a routine needs a name and a prompt.')
       try {
@@ -186,6 +189,13 @@ export class Suggestions {
         const sk = ctx.skills.installText(p.name, p.description, p.body, true)
         ctx.agents.update(bot.id, { skills: [...new Set([...(bot.skills ?? []), sk.name])] })
         return { result: { skill: sk.name }, detail: `Skill "${sk.name}" is installed and enabled for you.` }
+      }
+      case 'profile': {
+        const cur = ctx.settings.get().loop.profile.trim()
+        const next = cur ? `${cur}\n${p.text.trim()}` : p.text.trim()
+        if (next.length > PROFILE_MAX) throw new HttpError(409, `About you is full (${cur.length}/${PROFILE_MAX} characters). Shorten it in Settings > General, then accept again.`)
+        ctx.settings.put({ loop: { profile: next } })
+        return { result: { profileLength: next.length }, detail: 'Added to the owner\'s About-you profile.' }
       }
       case 'routine':
         void this.createRoutine(s, p)

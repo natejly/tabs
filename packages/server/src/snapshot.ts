@@ -111,7 +111,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   }
 }
 
-/** The persona system blocks for a Bot: instructions, global instructions, skills index, not-connected index. */
+/** The persona system blocks for a Bot: instructions, owner profile, skills index, not-connected index. */
 export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
   const skills = (agent.skills ?? []).flatMap((n) => {
     const s = ctx.skills.verified(n)
@@ -125,7 +125,7 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
       if (!owners.has(m.id)) return []
       try { return m.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? [] } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`); return [] }
     }),
-    globalInstructions: ctx.settings.get().loop.globalInstructions,
+    profile: ctx.settings.get().loop.profile,
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),
   })
