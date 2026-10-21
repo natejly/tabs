@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { app, BrowserWindow, globalShortcut, protocol } from 'electron'
 import { CANVAS_CSP, parseCanvasUrl } from './canvas'
 import { stopAll } from './control'
@@ -71,6 +72,7 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     lockDownSession()
+    if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))

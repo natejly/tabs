@@ -1,20 +1,12 @@
 import { Menu, Tray, nativeImage } from 'electron'
+import { join } from 'node:path'
 import { stopAll, resume } from './control'
 import { statusLabel } from './logic'
 import { onStateChange, state } from './state'
 
-/** 18px ring, drawn as a raw BGRA bitmap and marked as a macOS template image. */
+/** Boathouse mark, black-on-transparent; the "Template" name (+ @2x sibling) makes macOS tint it for the menu bar. */
 function icon() {
-  const n = 18
-  const buf = Buffer.alloc(n * n * 4)
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const d = Math.hypot(x - 8.5, y - 8.5)
-      if (d <= 7 && d >= 4.5) buf.writeUInt32LE(0xff000000, (y * n + x) * 4) // opaque black
-    }
-  const img = nativeImage.createFromBitmap(buf, { width: n, height: n })
-  img.setTemplateImage(true)
-  return img
+  return nativeImage.createFromPath(join(__dirname, '../../build/trayTemplate.png'))
 }
 
 let tray: Tray | null = null
