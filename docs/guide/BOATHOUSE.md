@@ -12,6 +12,16 @@ Boathouse is a personal agent app. You (the owner) chat with Bots; each Bot has 
 - **Tweaker mode**: the power-user switch (Settings > General). Off by default; see below.
 - Coming soon: sections for grouping Bots, and more apps. They are not built yet.
 
+## Bot identity
+
+Every Bot has a look, a role line and (usually) a badge, so Bots are easy to tell apart in the rail, in chat and in ⌘K.
+
+- **Look**: a blade color plus a pattern (solid, stripes, hoops, chevron, quarters, spots, cross, diagonal, checks), painted on the Bot's pebble and on its oar blades in the rower scene. New Bots get the look least like your existing ones, so two Bots rarely share both. Change it in the Bot editor (General: Color swatches, Pattern grid with a live preview).
+- **Role line**: a short description (up to 32 characters) shown under the name in the chat header, in ⌘K, and in the rail tooltip. It is written for you from the Bot's instructions and tools. Type your own in the editor's Role field and it stays yours; press Regenerate to hand it back to Boathouse. ⌘K also finds Bots by role words (names rank first).
+- **Badge**: a small icon in the corner of the avatar (mail, calendar, money, research, computer, code, files, iMessage, meetings), picked from what the Bot does. Choose Auto, None or a specific one in the editor. The main Boathouse Bot and group chats have none.
+- **New Bot flow**: New bot first asks "What is this Bot for?". Continue suggests a name, role and look and fills in the instructions from your description; "Skip, I'll fill it in" goes straight to the form. If an existing Bot already covers the job you are asked to use it instead, add this job to it (you see exactly what will be appended), or create anyway.
+- Tweaker mode does not change any of this.
+
 ## Chat basics
 
 Type in the composer and press Enter to send (Shift+Enter adds a new line). Paste or drop images to attach them. Press Escape to close the slash popup. A Bot can stop to ask for your OK ("approval") before doing something sensitive; those show in the chat and in Settings > Activity. Simple chat shows messages, replies, approvals, files and canvases the Bot hands you. Thinking and tool calls are hidden unless Tweaker mode is on.

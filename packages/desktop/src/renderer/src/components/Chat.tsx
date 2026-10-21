@@ -8,6 +8,7 @@ import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { visibleEntry } from '../lib/visibility'
 import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
+import { BotLabel } from './BotId'
 import { Avatar, Banner, EmptyState, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
@@ -160,8 +161,7 @@ export function Chat() {
         <header className="chat-head">
           <Avatar agent={agent} size="md" />
           <div className="chat-title">
-            <h1 className="truncate">{agent.name}</h1>
-            <span className="status"><span className={`dot ${agent.status}`} aria-hidden="true" /> {agentStatusLabel(agent.status)}</span>
+            <BotLabel agent={agent} heading meta={<span className="status"><span className={`dot ${agent.status}`} aria-hidden="true" /> {agentStatusLabel(agent.status)}</span>} />
           </div>
           <span className="spacer" />
           <Tip label={`${paneOpen ? 'Hide' : 'Show'} details (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}I)`}>
