@@ -26,7 +26,8 @@ function roots(ctx: DenyCtx) {
   const home = ctx.home ?? homedir()
   const data = ctx.dataRoot ?? dataRoot()
   const list = HOME_REL.map((e) => ({ rel: e.rel, prefix: !!e.prefix, abs: join(home, e.rel), tilde: true }))
-  list.push({ rel: '', prefix: false, abs: data, tilde: false })
+  // data root under home also gets the ~/ and $HOME/ spellings (default ~/.grokbot-clone)
+  list.push({ rel: data.startsWith(home + sep) ? data.slice(home.length + 1) : '', prefix: false, abs: data, tilde: data.startsWith(home + sep) })
   return { home, list }
 }
 
