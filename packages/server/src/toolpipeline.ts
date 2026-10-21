@@ -48,7 +48,7 @@ export function targetOf(ctx: Ctx, e: { agentId: string; sessionId: string; auth
  * Run one tool because the owner clicked: the same policy lookup, tool_call card and audit row as a model call.
  * `block` stops it (403). Ask and the taint guard are satisfied by the click itself; the tool's own stop (outbox hold) still applies.
  */
-export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; tool: string; input: Record<string, unknown>; source?: Initiator; signal?: AbortSignal }): Promise<string> {
+export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; tool: string; input: Record<string, unknown>; trusted?: Record<string, unknown>; source?: Initiator; signal?: AbortSignal }): Promise<string> {
   const m = ctx.plugins.get(o.plugin)
   const def = m?.tools.find((d) => d.name === o.tool)
   if (!m || !def) throw new HttpError(404, `No such tool "${o.tool}"`)
@@ -67,7 +67,7 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   try {
     const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source }
     const out = await def.run(o.input, {
-      ctx, t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {},
+      ctx, t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, trusted: o.trusted,
       widget: widgetPoster(ctx, o.plugin, t, turn, toolUseId),
     })
     fin('done', out)
