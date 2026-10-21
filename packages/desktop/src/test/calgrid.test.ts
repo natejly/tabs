@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addDays, conflicts, dayBounds, dayEvents, freeSegments, hhmm, layout, moveBy, resizeEnd, snap, toLocal, wall, windowFor, type GEvent } from '../renderer/src/widgets/google/calgrid'
+import { addDays, conflicts, dayBounds, dayEvents, freeSegments, hhmm, instantOf, layout, localOf, moveBy, resizeEnd, snap, toLocal, wall, windowFor, type GEvent } from '../renderer/src/widgets/google/calgrid'
 
 const NY = 'America/New_York'
 const ev = (id: string, start: string, end: string, o: Partial<GEvent> = {}): GEvent => ({ id, title: id, start, end, allDay: false, ...o })
@@ -88,4 +88,14 @@ test('date helpers', () => {
   assert.equal(hhmm(0), '00:00'); assert.equal(hhmm(615), '10:15')
   assert.equal(toLocal('2026-10-21', 615), '2026-10-21T10:15')
   assert.equal(toLocal('2026-10-21', 1440), '2026-10-22T00:00')
+})
+
+test('instantOf/localOf count real elapsed time on DST days', () => {
+  const mins = (a: string, b: string) => (instantOf(b, NY) - instantOf(a, NY)) / 60_000
+  assert.equal(mins('2026-03-08T01:00', '2026-03-08T03:00'), 60) // spring forward: 2:00-3:00 does not exist
+  assert.equal(mins('2026-11-01T00:30', '2026-11-01T03:00'), 270) // fall back: the 1 o'clock hour happens twice
+  assert.equal(mins('2026-10-21T10:00', '2026-10-21T11:00'), 60)
+  assert.equal(localOf(instantOf('2026-03-08T01:30', NY) + 60 * 60_000, NY), '2026-03-08T03:30') // a 60 min event from 1:30 ends at 3:30
+  assert.equal(localOf(instantOf('2026-11-01T00:30', NY) + 180 * 60_000, NY), '2026-11-01T02:30')
+  assert.equal(localOf(instantOf('2026-10-21T14:05', 'Asia/Tokyo'), 'Asia/Tokyo'), '2026-10-21T14:05')
 })

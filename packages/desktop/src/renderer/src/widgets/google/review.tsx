@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FC, type KeyboardEvent } from 'react'
 import { Chip, Meta, Row, type ReviewProps } from '../kit'
-import { clockLabel, conflicts, dayEvents, DAY_MIN, STEP, toLocal, wall, type GEvent } from './calgrid'
+import { clockLabel, conflicts, dayEvents, DAY_MIN, instantOf, localOf, STEP, toLocal, wall, type GEvent } from './calgrid'
 import { CalGrid, type Proposed } from './calview'
 import { zoneOf } from './cal'
 
@@ -17,9 +17,9 @@ const local = (iso: string, tz: string): string => {
   return toLocal(w.date, w.min)
 }
 const minutesOf = (l: string): number => Number(l.slice(11, 13)) * 60 + Number(l.slice(14, 16))
-/** Minutes between two local strings (wall clock, so a DST day can be off by an hour; the server has the final word). */
-const diff = (a: string, b: string): number => Math.round((Date.parse(`${b}:00Z`) - Date.parse(`${a}:00Z`)) / MS)
-const shift = (l: string, min: number): string => new Date(Date.parse(`${l}:00Z`) + min * MS).toISOString().slice(0, 16)
+/** Real minutes between two local strings in the owner's zone (a spring-forward day has an hour less). */
+const diff = (a: string, b: string, tz: string): number => Math.round((instantOf(b, tz) - instantOf(a, tz)) / MS)
+const shift = (l: string, min: number, tz: string): string => localOf(instantOf(l, tz) + min * MS, tz)
 
 export const EventReview: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
   const p = d?.proposed
@@ -63,7 +63,7 @@ export const EventReview: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
   const endMin = f.allDay ? DAY_MIN : sameDay ? minutesOf(f.end) : DAY_MIN
   const events: GEvent[] = Array.isArray(d?.events) ? d.events : []
   const hits = f.allDay ? [] : conflicts({ id: p.id, startMin, endMin }, dayEvents(events, date, tz).timed)
-  const dur = f.allDay ? 0 : diff(f.start, f.end)
+  const dur = f.allDay ? 0 : diff(f.start, f.end, tz)
   const durOpts = DURATIONS.includes(dur) ? DURATIONS : [...DURATIONS, dur].filter((x) => x > 0).sort((a, b) => a - b)
   const proposed: Proposed = { id: p.id, title: f.title, date, startMin, endMin: Math.max(endMin, startMin + STEP), allDay: f.allDay }
   const bad = !f.allDay && dur <= 0
@@ -87,12 +87,12 @@ export const EventReview: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
       <label className="cr-f cr-wide"><span>Title</span><input className="input" value={f.title} disabled={!editable} maxLength={300} onChange={(e) => set({ title: e.target.value })} /></label>
       <div className="cr-time">
         <label className="cr-f"><span>Starts</span><input className="input" type={f.allDay ? 'date' : 'datetime-local'} step={STEP * 60} value={f.start} disabled={!editable}
-          onChange={(e) => { if (!e.target.value) return; const k = f.allDay ? 0 : dur; set({ start: e.target.value, ...(f.allDay ? {} : { end: shift(e.target.value, k > 0 ? k : 60) }) }) }} /></label>
+          onChange={(e) => { if (!e.target.value) return; const k = f.allDay ? 0 : dur; set({ start: e.target.value, ...(f.allDay ? {} : { end: shift(e.target.value, k > 0 ? k : 60, tz) }) }) }} /></label>
         <label className="cr-f"><span>Ends</span><input className="input" type={f.allDay ? 'date' : 'datetime-local'} step={STEP * 60} value={f.end} disabled={!editable} aria-invalid={bad}
           onChange={(e) => e.target.value && set({ end: e.target.value })} /></label>
         {!f.allDay && (
           <label className="cr-f"><span>Length</span>
-            <select className="select" value={dur} disabled={!editable} onChange={(e) => set({ end: shift(f.start, Number(e.target.value)) })}>
+            <select className="select" value={dur} disabled={!editable} onChange={(e) => set({ end: shift(f.start, Number(e.target.value), tz) })}>
               {durOpts.map((m) => <option key={m} value={m}>{DURATIONS.includes(m) ? durLabel(m) : `Custom (${durLabel(m)})`}</option>)}
             </select>
           </label>

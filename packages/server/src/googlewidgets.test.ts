@@ -3,9 +3,11 @@ import { afterEach, beforeEach, test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
 import { createApp } from './http.js'
 import { net } from './plugins/google/client.js'
+import { validateEdits } from './plugins/google/calendar.js'
+import { account } from './plugins/google/client.js'
 import { drafts } from './plugins/google/widgets.js'
 import { HOLD_MS, outbox, sweep } from './plugins/google/outbox.js'
-import { FakeClaude, makeCtx } from './testutil.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import { widgetPoster } from './toolpipeline.js'
 import type { ToolCtx } from './tools/types.js'
 
@@ -37,8 +39,9 @@ beforeEach(() => {
 })
 afterEach(() => { net.fetch = realFetch })
 
-async function mk() {
-  const m = makeCtx(new FakeClaude([]))
+async function mk(script: ConstructorParameters<typeof FakeClaude>[0] = []) {
+  const fake = new FakeClaude(script)
+  const m = makeCtx(fake)
   const app = createApp(m.ctx, 'tok')
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', 'google'] })
@@ -54,7 +57,7 @@ async function mk() {
   const cards = (type?: string): Entry[] => m.ctx.tx.page(main.id).filter((e) => e.body.kind === 'widget' && (!type || e.body.type === type))
   const act = (e: Entry, action: string, input?: unknown) => post(`/api/widgets/${e.entryId}/action`, { action, input })
   const state = (e: Entry) => { const b = m.ctx.tx.get(e.entryId)!.body; return b.kind === 'widget' ? b : (() => { throw new Error('not widget') })() }
-  return { ...m, app, main, post, run, cards, act, state }
+  return { ...m, fake, app, main, post, run, cards, act, state }
 }
 const msg = (id: string, o: Record<string, unknown> = {}) => ({
   id, threadId: `th${id}`, snippet: 'Lunch Friday?', labelIds: ['INBOX', 'UNREAD'], internalDate: '1761000000000',
@@ -503,5 +506,158 @@ test('calendar_update review keeps the event on its calendar; created event card
   await s.run('calendar_create', { title: 'Sync', start: '2026-10-21T15:00', end: '2026-10-21T15:30' })
   const g = (s.cards('google.event')[0]!.body as any).data.grid
   assert.deepEqual([g.date, g.tz, g.events.length > 0], ['2026-10-21', 'America/New_York', true])
+  s.cleanup()
+})
+
+// ---- approval edits: security ----
+const pendingApproval = async (s: Awaited<ReturnType<typeof mk>>) => {
+  await waitFor(() => s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+  const b = s.ctx.tx.page(s.main.id).find((e) => e.body.kind === 'approval' && e.body.status === 'pending')!.body
+  return b.kind === 'approval' ? b : (() => { throw new Error('x') })()
+}
+const resolveWith = (s: Awaited<ReturnType<typeof mk>>, id: string, body: unknown, headers: Record<string, string> = H) =>
+  s.app.request(`/api/approvals/${id}/resolve`, { method: 'POST', headers, body: JSON.stringify(body) })
+const auditRows = (s: Awaited<ReturnType<typeof mk>>) =>
+  (s.ctx.db as unknown as { prepare(q: string): { all(): { kind: string; data: string }[] } }).prepare('SELECT kind, data FROM audit ORDER BY seq').all().map((r) => ({ kind: r.kind, data: JSON.parse(r.data) }))
+
+test('owner edits end to end: only the owner route edits; refused edits leave the card waiting; the edited input runs; audit has both versions; the model is told', async () => {
+  const model = { title: 'Lunch', start: '2026-10-21T12:00', end: '2026-10-21T13:00', edits: { title: 'Model-supplied edit', attendees: ['evil@x.com'] } }
+  const s = await mk([[toolUse('t1', 'calendar_create', model)], [text('done')]])
+  s.ctx.settings.put({ timezone: 'America/New_York' })
+  handler = (r) => {
+    if (r.method === 'POST' && r.url.pathname.endsWith('/events')) return { json: at('n1', r.body.summary, 12) }
+    return multi({})(r)
+  }
+  await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'go' })
+  const card = await pendingApproval(s)
+  assert.equal(card.review?.type, 'google.eventReview')
+  assert.equal(card.surface, 'outbound')
+  // no token, no edit
+  assert.equal((await resolveWith(s, card.approvalId, { resolution: 'allow-once', edits: { title: 'x' } }, { 'content-type': 'application/json' })).status, 401)
+  // refused: Always allow with edits, a field outside the editable set, a tool name, a bad value, a calendar that is not the owner's; none of them settle the card
+  for (const [body, re] of [
+    [{ resolution: 'always', edits: { title: 'x' } }, /standing allow/],
+    [{ resolution: 'allow-once', edits: { description: 'x' } }, /can't be edited/],
+    [{ resolution: 'allow-once', edits: { name: 'gmail_send' } }, /can't be edited/],
+    [{ resolution: 'allow-once', edits: { id: 'other' } }, /can't be edited/],
+    [{ resolution: 'allow-once', edits: { attendees: ['nope'] } }, /email/],
+    [{ resolution: 'allow-once', edits: { calendarId: 'someone@else.com' } }, /your calendars/],
+    [{ resolution: 'allow-once', edits: { end: '2026-10-21T11:00' } }, /after the start/],
+  ] as const) {
+    const r = await resolveWith(s, card.approvalId, body)
+    assert.equal(r.status, 400, JSON.stringify(body))
+    assert.match(JSON.stringify(await r.json()), re)
+  }
+  assert.equal(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'approval' && e.body.status === 'pending'), true)
+  assert.equal(calls.some((c) => c.method === 'POST' && c.url.pathname.endsWith('/events')), false)
+  // the owner adds an attendee (outbound already, so this very approval covers it) and renames
+  assert.equal((await resolveWith(s, card.approvalId, { resolution: 'allow-once', edits: { title: 'Dinner', attendees: ['sam@x.co'] } })).status, 200)
+  await s.ctx.loop.idle(s.main.id)
+  const post = calls.find((c) => c.method === 'POST' && c.url.pathname.endsWith('/events'))!
+  assert.equal(post.body.summary, 'Dinner')
+  assert.deepEqual(post.body.attendees, [{ email: 'sam@x.co' }]) // the model's `edits` key changed nothing
+  assert.equal(post.url.searchParams.get('sendUpdates'), 'all')
+  const done = s.ctx.tx.page(s.main.id)
+  const ap = done.find((e) => e.body.kind === 'approval')!.body
+  assert.deepEqual([ap.kind === 'approval' && ap.status, ap.kind === 'approval' && ap.edited], ['approved', ['title', 'attendees']])
+  const tc = done.find((e) => e.body.kind === 'tool_call')!.body
+  assert.equal(tc.kind === 'tool_call' && (tc.input as any).title, 'Dinner')
+  assert.equal(s.fake.calls.length, 2)
+  assert.match(JSON.stringify(s.fake.calls[1]!.messages), /The owner edited this before approving it: title \\"Lunch\\" -> \\"Dinner\\"/)
+  // audit: the model's original in the request, the final input in the decision, edited keys named
+  const rows = auditRows(s)
+  const asked = rows.find((r) => r.kind === 'approval_requested')!.data
+  const decided = rows.filter((r) => r.kind === 'approval_decided').at(-1)!.data
+  assert.equal(asked.input.title, 'Lunch')
+  assert.deepEqual([decided.edited, decided.input.title, decided.input.attendees, decided.input.start], [['title', 'attendees'], 'Dinner', ['sam@x.co'], '2026-10-21T12:00'])
+  s.cleanup()
+})
+
+test('an approval without edits, and Approve with an empty or unchanged edit, runs the model input untouched', async () => {
+  const s = await mk([[toolUse('t1', 'calendar_create', { title: 'Lunch', start: '2026-10-21T12:00', end: '2026-10-21T13:00' })], [text('done')]])
+  handler = (r) => (r.method === 'POST' && r.url.pathname.endsWith('/events') ? { json: at('n1', r.body.summary, 12) } : multi({})(r))
+  await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'go' })
+  const card = await pendingApproval(s)
+  assert.equal((await resolveWith(s, card.approvalId, { resolution: 'allow-once', edits: { title: 'Lunch' } })).status, 200) // same value: not an edit
+  await s.ctx.loop.idle(s.main.id)
+  assert.equal(calls.find((c) => c.method === 'POST' && c.url.pathname.endsWith('/events'))!.body.summary, 'Lunch')
+  const ap = s.ctx.tx.page(s.main.id).find((e) => e.body.kind === 'approval')!.body
+  assert.equal(ap.kind === 'approval' && ap.edited, undefined)
+  assert.doesNotMatch(JSON.stringify(s.fake.calls[1]!.messages), /owner edited/)
+  s.cleanup()
+})
+
+test('end-after-start is checked on real instants, so DST days are right', () => {
+  const NY = 'America/New_York'
+  const ids = new Set(['primary'])
+  const v = (e: Record<string, unknown>, input: Record<string, unknown> = { title: 't', start: '2026-03-08T01:30', end: '2026-03-08T04:00' }) => validateEdits(input, e, 'create', ids, { start: '2026-03-08T01:30:00-05:00', end: '2026-03-08T04:00:00-04:00' }, NY)
+  assert.ok(v({ end: '2026-03-08T03:15' })) // spring forward: 1:30 EST to 3:15 EDT is 45 minutes
+  assert.throws(() => v({ end: '2026-03-08T01:00' }), /after the start/)
+  // an offset-carrying end is compared as an instant: 06:30Z is 1:30 EST, i.e. not after a 3:00 EDT start, although "06:30" > "03:00" as clock text
+  assert.throws(() => v({ start: '2026-03-08T03:00', end: '2026-03-08T06:30:00Z' }), /after the start/)
+  assert.ok(v({ start: '2026-03-08T03:00', end: '2026-03-08T07:30:00Z' }))
+  // fall back: 12:30 to 03:00 spans 4.5 hours of elapsed time, still valid; same-hour repeat resolves to one offset, so equal text is refused
+  assert.ok(v({ start: '2026-11-01T00:30', end: '2026-11-01T03:00' }))
+  assert.throws(() => v({ start: '2026-11-01T02:00', end: '2026-11-01T02:00' }), /after the start/)
+})
+
+test('calendar list cache: 30 s TTL, and a different or signed-out account never gets the old list', async () => {
+  const s = await mk()
+  handler = multi({})
+  const { calendars } = await import('./plugins/google/calendar.js')
+  const listCalls = () => calls.filter((c) => c.url.pathname.endsWith('/calendarList')).length
+  await calendars(s.ctx); await calendars(s.ctx)
+  assert.equal(listCalls(), 1)
+  const realNow = Date.now
+  try {
+    Date.now = () => realNow() + 31_000
+    await calendars(s.ctx)
+    assert.equal(listCalls(), 2) // TTL
+    Date.now = realNow
+    await calendars(s.ctx)
+    assert.equal(listCalls(), 2)
+    const a = account(s.ctx)!
+    ;(s.ctx.store('google_account') as any).put({ ...a, email: 'other@example.com', connectedAt: a.connectedAt + 1 })
+    await calendars(s.ctx)
+    assert.equal(listCalls(), 3) // another sign-in
+    ;(s.ctx.store('google_account') as any).del('main')
+    await calendars(s.ctx)
+    assert.equal(listCalls(), 4) // signed out: nothing served from the old account
+  } finally { Date.now = realNow }
+  s.cleanup()
+})
+
+test('free/busy-only calendars do not fail the call; unreadable ones are named, never reported as free', async () => {
+  const s = await mk()
+  s.ctx.settings.put({ timezone: 'America/New_York' })
+  const FB = [...CALS.slice(0, 2), { id: 'spouse', summary: 'Spouse', selected: true, backgroundColor: '#123456', accessRole: 'freeBusyReader' }]
+  handler = (r) => {
+    if (r.url.pathname.endsWith('/calendarList')) return { json: { items: FB } }
+    if (r.url.pathname.endsWith('/freeBusy')) return { json: { calendars: { 'me@example.com': { busy: [] }, 'work@group': { errors: [{ reason: 'notFound' }], busy: [] }, spouse: { busy: [{ start: '2026-10-21T15:00:00Z', end: '2026-10-21T16:00:00Z' }] } } } }
+    if (/\/calendars\/spouse\/events$/.test(r.url.pathname)) return { status: 403, json: { error: { message: 'forbidden' } } }
+    if (/\/calendars\/work%40group\/events$/.test(r.url.pathname)) return { status: 500, json: { error: { message: 'boom' } } }
+    if (/\/events$/.test(r.url.pathname)) return { json: { items: [at('a', 'Mine', 10)] } }
+    return undefined
+  }
+  const evs = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' }))
+  assert.deepEqual(evs.map((e: any) => [e.title, e.calendar]), [['Mine', 'Me'], ['Busy', 'Spouse']]) // one failing calendar and a busy-only one do not break the rest
+  assert.equal(calls.some((c) => c.url.pathname.includes('/calendars/spouse/events')), false)
+  const fb = JSON.parse(await s.run('calendar_freebusy', { from: '2026-10-21', to: '2026-10-22' }))
+  assert.deepEqual([fb.busy.map((b: any) => b.calendar), fb.unreadable], [['Spouse'], ['Work cal']])
+  s.cleanup()
+})
+
+test('invite titles render as plain text: preview data is server built, colours are validated, and the card never takes HTML', async () => {
+  const s = await mk()
+  s.ctx.settings.put({ timezone: 'America/New_York' })
+  const evil = { ...at('x', '<img src=x onerror=alert(1)>', 10), htmlLink: 'javascript:alert(1)' }
+  handler = (r) => (r.url.pathname.endsWith('/calendarList') ? { json: { items: [{ ...CALS[0], backgroundColor: 'red;background:url(//evil)' }] } } : multi({ 'me@example.com': [evil] })(r))
+  const def = s.ctx.plugins.get('google')!.tools.find((x) => x.name === 'calendar_create')!
+  const t = { agent: s.ctx.agents.get(s.main.id)!, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }
+  const rv = (await def.review!(s.ctx, t, { title: 'Sync', start: '2026-10-21T10:00', end: '2026-10-21T10:30' }))!
+  const d = rv.data as any
+  assert.equal(d.events[0].title, '<img src=x onerror=alert(1)>') // data stays text; React renders it as text (no dangerouslySetInnerHTML anywhere in the widgets)
+  assert.equal(d.events[0].color, undefined)
+  assert.equal('url' in d.events[0], false)
   s.cleanup()
 })

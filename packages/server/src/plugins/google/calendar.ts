@@ -1,7 +1,7 @@
 import type { Ctx } from '../../ctx.js'
 import type { Review } from '../../approvals.js'
 import { HttpError } from '../../util.js'
-import { g } from './client.js'
+import { account, g } from './client.js'
 import { isDateOnly, withZone } from './time.js'
 
 const CAL = 'https://www.googleapis.com/calendar/v3'
@@ -17,25 +17,29 @@ export type GEv = {
   /** Set on events merged from the owner's calendars. */
   calendarId?: string; calendarName?: string; color?: string
 }
-export interface Cal { id: string; name: string; color?: string; primary?: boolean; selected: boolean; hidden: boolean; writable: boolean }
+export interface Cal { id: string; name: string; color?: string; primary?: boolean; selected: boolean; hidden: boolean; writable: boolean
+  /** The owner can only see free/busy here: events cannot be listed. */
+  busyOnly?: boolean }
 
 /** `#rrggbb` only: a colour ends up in a style attribute. */
 export const hex = (v: unknown): string | undefined => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : undefined)
 
-const listed = new WeakMap<Ctx, { at: number; list: Cal[] }>()
+const listed = new WeakMap<Ctx, { at: number; who: string; list: Cal[] }>()
 const LIST_TTL_MS = 30_000
 const PRIMARY: Cal = { id: 'primary', name: 'Calendar', primary: true, selected: true, hidden: false, writable: true }
 
-/** The owner's calendars with their colours, cached briefly. Empty when the list cannot be read. (One account today; a per-account key goes here.) */
+/** The owner's calendars with their colours, cached for 30 s and per signed-in account (signing out, in or into another account never serves the old list). Empty when the list cannot be read. */
 export async function calendars(ctx: Ctx): Promise<Cal[]> {
+  const a = account(ctx)
+  const who = a && !a.invalid ? `${a.email}|${a.connectedAt}` : ''
   const hit = listed.get(ctx)
-  if (hit && Date.now() - hit.at < LIST_TTL_MS) return hit.list
+  if (hit && hit.who === who && Date.now() - hit.at < LIST_TTL_MS) return hit.list
   try {
     const r = await g(ctx, `${CAL}/users/me/calendarList`, { query: { maxResults: 50 } })
     const list = ((r.items ?? []) as { id?: string; summary?: string; summaryOverride?: string; backgroundColor?: string; primary?: boolean; selected?: boolean; hidden?: boolean; accessRole?: string }[])
       .filter((c) => c.id)
-      .map((c): Cal => ({ id: String(c.id), name: String(c.summaryOverride ?? c.summary ?? c.id).slice(0, 100), ...(hex(c.backgroundColor) ? { color: hex(c.backgroundColor) } : {}), ...(c.primary ? { primary: true } : {}), selected: !!c.selected || !!c.primary, hidden: !!c.hidden, writable: c.accessRole === 'owner' || c.accessRole === 'writer' }))
-    listed.set(ctx, { at: Date.now(), list })
+      .map((c): Cal => ({ id: String(c.id), name: String(c.summaryOverride ?? c.summary ?? c.id).slice(0, 100), ...(hex(c.backgroundColor) ? { color: hex(c.backgroundColor) } : {}), ...(c.primary ? { primary: true } : {}), selected: !!c.selected || !!c.primary, hidden: !!c.hidden, writable: c.accessRole === 'owner' || c.accessRole === 'writer', ...(c.accessRole === 'freeBusyReader' ? { busyOnly: true } : {}) }))
+    listed.set(ctx, { at: Date.now(), who, list })
     return list
   } catch { return [] }
 }
@@ -60,6 +64,10 @@ export function pick(cals: Cal[], filter: unknown): Cal[] {
 export async function rangeEvents(ctx: Ctx, timeMin: string, timeMax: string, tz: string, cals: Cal[], max = DAY_CAP, skip?: string): Promise<GEv[]> {
   const use = cals.slice(0, MAX_CALS * 3)
   const results = await Promise.allSettled(use.map(async (c) => {
+    if (c.busyOnly) { // free/busy access only: events.list would be refused, so show its busy blocks
+      const fb = await g(ctx, `${CAL}/freeBusy`, { body: { timeMin, timeMax, timeZone: tz, items: [{ id: c.id }] } })
+      return ((fb.calendars?.[c.id]?.busy ?? []) as { start: string; end: string }[]).map((b, i): GEv => ({ id: `${c.id}-busy${i}`, summary: 'Busy', start: { dateTime: b.start }, end: { dateTime: b.end }, calendarId: c.id, calendarName: c.name, ...(c.color ? { color: c.color } : {}) }))
+    }
     const r = await g(ctx, `${CAL}/calendars/${enc(c.id)}/events`, { query: { timeMin, timeMax, singleEvents: true, orderBy: 'startTime', maxResults: max, timeZone: tz } })
     return ((r.items ?? []) as GEv[]).filter((e) => e.status !== 'cancelled' && e.id !== skip).map((e): GEv => ({ ...e, calendarId: c.id, calendarName: c.name, ...(c.color ? { color: c.color } : {}) }))
   }))

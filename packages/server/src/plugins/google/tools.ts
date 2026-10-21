@@ -265,7 +265,8 @@ const calendarTools: ToolDef[] = [
       const cals = pick(await calendars(c.ctx), i.calendars)
       const r = await g(c.ctx, `${CAL}/freeBusy`, { body: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), timeZone: z, items: cals.map((x) => ({ id: x.id })) } })
       const busy = cals.flatMap((x) => ((r.calendars?.[x.id]?.busy ?? []) as { start: string; end: string }[]).map((b) => ({ ...b, calendar: x.name })))
-      return out({ busy: busy.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)) })
+      const unreadable = cals.filter((x) => r.calendars?.[x.id]?.errors?.length).map((x) => x.name) // never report "free" for a calendar Google would not answer for
+      return out({ busy: busy.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)), ...(unreadable.length ? { unreadable } : {}) })
     },
   },
 ]

@@ -250,8 +250,9 @@ export class Approvals {
     let edited: Record<string, unknown> | undefined
     if (edits && Object.keys(edits).length && resolution !== 'deny') {
       if (resolution === 'always') throw new HttpError(400, 'An edited request cannot be turned into a standing allow')
+      if (w.strength === 'touchid') throw new HttpError(400, 'A Touch ID approval approves exactly what the card shows, so it cannot be edited')
       if (!w.edit) throw new HttpError(400, 'This request cannot be edited')
-      edited = w.edit(edits)
+      try { edited = w.edit(edits) } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, e instanceof Error ? e.message : 'Bad edit') }
     }
     if (w.strength === 'touchid') {
       if (resolution === 'always') throw new HttpError(400, 'A Touch ID approval cannot be turned into a standing allow')
