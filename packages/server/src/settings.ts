@@ -53,7 +53,9 @@ export class SettingsStore {
 
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
   put(patch: unknown): Settings {
-    const r = patchSchema.safeParse(patch)
+    // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
+    const { halted: _halted, ...rest } = (patch ?? {}) as Record<string, unknown>
+    const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
     const p = r.data
