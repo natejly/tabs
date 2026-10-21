@@ -1,7 +1,7 @@
 import { DEFAULT_BUDGET, type AuditEvent, type ContextOverride, type ContextResponse, type Proactivity, type UsageResponse, type WidgetActionResponse } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
-  MemoryLine, PackageInfo, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
+  MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
 import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
@@ -28,6 +28,8 @@ export class ApiError extends Error {
 
 /** `GET /api/apps/mcp/servers/:id` */
 export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: { added: string[]; removed: string[]; changed: string[] } }
+/** `GET /api/apps/notify` (the topic is masked) */
+export interface NotifyView { configured: boolean; provider: string; server: string; topic?: string }
 export type AgentPatch = AgentInput & { proactivity?: Proactivity }
 
 const PREWARM_MIN_GAP_MS = 60_000
@@ -112,6 +114,15 @@ export const api = {
   setRoutinePaused: (id: string, paused: boolean) => req<Routine>('PATCH', `/api/routines/${id}`, { paused }),
   deleteRoutine: (id: string) => req<void>('DELETE', `/api/routines/${id}`),
   runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
+  createRoutine: (b: { agentId: string; name: string; prompt: string; trigger: RoutineTrigger; until?: boolean }) => req<Routine>('POST', '/api/routines', b),
+  /** The secret path of a webhook routine ("/hooks/<id>?k=…"); prefix it with the server address. */
+  routineWebhook: (id: string) => req<{ path: string }>('GET', `/api/routines/${id}/webhook`),
+  regenerateWebhook: (id: string) => req<{ path: string }>('POST', `/api/routines/${id}/webhook/regenerate`),
+  plugins: (agentId?: string) => req<PluginInfo[]>('GET', `/api/plugins${q({ agentId })}`),
+  notifyConfig: () => req<NotifyView>('GET', '/api/apps/notify'),
+  saveNotify: (b: { topic?: string; server?: string }) => req<NotifyView & { generatedTopic?: string; link?: string }>('PUT', '/api/apps/notify', b),
+  removeNotify: () => req<unknown>('DELETE', '/api/apps/notify'),
+  testNotify: () => req<{ ok: boolean; result: string }>('POST', '/api/apps/notify/test'),
   memories: async (agentId?: string, scope?: 'owner') => list<MemoryLine>(await req('GET', `/api/memories${q({ agentId, scope })}`), 'memories'),
   remember: (agentId: string, text: string, shared?: boolean) => req<unknown>('POST', '/api/memories', { agentId, text, shared }),
   deleteMemory: (id: string) => req<void>('DELETE', `/api/memories/${id}`),

@@ -1,36 +1,39 @@
 import { Cron } from 'croner'
-import { MIN_ROUTINE_INTERVAL_MIN, type Routine } from '@grokbot/protocol'
+import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@grokbot/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { deliverDigest, inActiveHours } from './heartbeat.js'
+import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
 import { HttpError, uid } from './util.js'
 
-type RoutineInput = { name: string; prompt: string; cron: string; timezone?: string }
+type RoutineInput = { name: string; prompt: string; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean }
 
 /** One croner job per active routine. On fire: routine_event + a queued turn. */
 export class Scheduler {
-  private coll: Coll<Routine>
+  private coll: Coll<Stored>
   private jobs = new Map<string, Cron>()
   private timer?: NodeJS.Timeout
   constructor(private ctx: Ctx) {
-    this.coll = new Coll<Routine>(ctx.db, 'routines')
+    this.coll = new Coll<Stored>(ctx.db, 'routines')
   }
 
-  list = (agentId?: string): Routine[] => this.coll.list(agentId)
-  get = (id: string): Routine | undefined => this.coll.get(id)
+  list = (agentId?: string): Stored[] => this.coll.list(agentId)
+  get = (id: string): Stored | undefined => this.coll.get(id)
 
   start(): void {
     for (const r of this.list()) this.arm(r)
     // P3/P5: heartbeat + digest clock. ponytail: one 60 s tick for all Bots; fine into the hundreds of Bots.
     this.timer = setInterval(() => this.tick(), 60_000)
     this.timer.unref()
+    this.ctx.triggers.tickOnce()
   }
 
   /** Due heartbeats and digests. `now` is injectable for tests. */
   tick(now = new Date()): void {
     const { ctx } = this
     if (ctx.settings.get().halted) return
+    ctx.triggers.tickOnce(now.getTime())
     const tz = ctx.settings.get().timezone
     for (const a of ctx.agents.list()) {
       if (a.kind !== 'bot') continue
@@ -45,27 +48,50 @@ export class Scheduler {
     clearInterval(this.timer)
     for (const j of this.jobs.values()) j.stop()
     this.jobs.clear()
+    this.ctx.triggers.stop()
   }
 
   create(agentId: string, i: RoutineInput): Routine {
     const timezone = i.timezone || this.ctx.settings.get().timezone
-    this.validate(i.cron, timezone)
-    const r: Routine = { id: uid(), agentId, name: i.name, prompt: i.prompt, cron: i.cron, timezone, paused: false, lastRunAt: null, nextRunAt: null }
+    const trigger: RoutineTrigger = i.trigger ?? { kind: 'cron', cron: i.cron ?? '' }
+    checkTrigger(this.ctx, trigger, timezone)
+    const r: Stored = {
+      id: uid(), agentId, name: i.name, prompt: i.prompt, cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
+      trigger, until: !!i.until, state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
+      ...(trigger.kind === 'webhook' ? newSecret(this.ctx) : {}),
+    }
     this.save(r)
     this.event(r, 'created')
-    this.ctx.audit.log('routine_created', agentId, { routineId: r.id, name: r.name, cron: r.cron, timezone })
+    this.ctx.audit.log('routine_created', agentId, { routineId: r.id, name: r.name, trigger: trigger.kind, cron: r.cron, timezone })
     return r
   }
 
-  update(id: string, patch: Partial<Pick<Routine, 'name' | 'prompt' | 'cron' | 'timezone' | 'paused'>>): Routine {
+  update(id: string, patch: Partial<Pick<Routine, 'name' | 'prompt' | 'cron' | 'timezone' | 'paused' | 'until'>> & { trigger?: RoutineTrigger }): Routine {
     const r = this.get(id)
     if (!r) throw new HttpError(404, 'No such routine')
-    const next = { ...r, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) } as Routine
-    if (next.cron !== r.cron || next.timezone !== r.timezone) this.validate(next.cron, next.timezone)
+    const { paused, trigger, cron, ...rest } = patch
+    const next: Stored = { ...r, ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) }
+    const t: RoutineTrigger | undefined = trigger ?? (cron !== undefined && r.trigger.kind === 'cron' ? { kind: 'cron', cron } : undefined)
+    if (t) {
+      next.trigger = t
+      next.cron = t.kind === 'cron' ? t.cron : ''
+      if (t.kind === 'webhook' && r.trigger.kind !== 'webhook') Object.assign(next, newSecret(this.ctx))
+      if (t.kind !== 'webhook') dropSecret(next)
+    }
+    if (paused !== undefined && next.state !== 'done') next.state = paused ? 'paused' : 'active'
+    next.paused = next.state !== 'active'
+    if (t || next.timezone !== r.timezone || (r.state !== 'active' && next.state === 'active')) checkTrigger(this.ctx, next.trigger, next.timezone)
     this.save(next)
-    this.ctx.audit.log('routine_updated', r.agentId, { routineId: r.id, patch })
-    if (patch.paused !== undefined && patch.paused !== r.paused) this.event(next, next.paused ? 'paused' : 'resumed')
+    this.ctx.audit.log('routine_updated', r.agentId, { routineId: r.id, patch: { ...patch, ...(trigger ? { trigger: trigger.kind } : {}) } })
+    if (next.state !== r.state && next.state !== 'done') this.event(next, next.paused ? 'paused' : 'resumed')
     return next
+  }
+
+  /** Save an already-built routine (the trigger runtime's writes), optionally with a transcript event. */
+  put(r: Stored, event?: 'done'): void {
+    r.paused = r.state !== 'active'
+    this.save(r)
+    if (event) this.event(r, event)
   }
 
   remove(id: string): void {
@@ -73,6 +99,7 @@ export class Scheduler {
     if (!r) throw new HttpError(404, 'No such routine')
     this.jobs.get(id)?.stop()
     this.jobs.delete(id)
+    this.ctx.triggers.disarm(id)
     this.coll.del(id)
     this.event(r, 'deleted')
   }
@@ -80,7 +107,7 @@ export class Scheduler {
   runNow(id: string): void {
     const r = this.get(id)
     if (!r) throw new HttpError(404, 'No such routine')
-    this.fire(id)
+    this.fire(id, true)
   }
 
   validate(cron: string, timezone: string): void {
@@ -97,29 +124,35 @@ export class Scheduler {
       throw new HttpError(400, `Routines can run at most every ${MIN_ROUTINE_INTERVAL_MIN} minutes`)
   }
 
-  private save(r: Routine): void {
+  private save(r: Stored): void {
     this.jobs.get(r.id)?.stop()
     this.jobs.delete(r.id)
     this.arm(r)
     this.coll.put(r)
-    this.ctx.hub.publish('routine', r)
+    this.ctx.hub.publish('routine', pub(this.ctx, r))
   }
 
-  /** Create the cron job (unless paused) and record nextRunAt. */
-  private arm(r: Routine): void {
-    if (r.paused) {
-      r.nextRunAt = null
-      return
+  /** Arm the trigger (unless paused or done) and record nextRunAt. */
+  private arm(r: Stored): void {
+    r.nextRunAt = null
+    this.ctx.triggers.disarm(r.id)
+    if (r.state !== 'active') return
+    if (r.trigger.kind === 'once') {
+      r.nextRunAt = r.trigger.at
+      this.ctx.triggers.armOnce(r)
+    } else if (r.trigger.kind === 'cron') {
+      const job = new Cron(r.trigger.cron, { timezone: r.timezone }, () => this.fire(r.id))
+      this.jobs.set(r.id, job)
+      r.nextRunAt = job.nextRun()?.getTime() ?? null
     }
-    const job = new Cron(r.cron, { timezone: r.timezone }, () => this.fire(r.id))
-    this.jobs.set(r.id, job)
-    r.nextRunAt = job.nextRun()?.getTime() ?? null
   }
 
-  private fire(id: string): void {
+  private fire(id: string, manual = false): void {
     const r = this.get(id)
     const agent = r && this.ctx.agents.get(r.agentId)
     if (!r || !agent) return
+    // Everything but a plain cron routine runs as an isolated quiet run.
+    if (r.trigger.kind !== 'cron' || r.until) return void this.ctx.triggers.fireRoutine(id, undefined, { manual })
     r.lastRunAt = Date.now()
     r.nextRunAt = this.jobs.get(id)?.nextRun()?.getTime() ?? null
     this.coll.put(r)
@@ -132,7 +165,7 @@ export class Scheduler {
       .sendPrompt({ agentId: r.agentId, messageId: uid(), text: r.prompt, initiator: 'routine', why: `Routine "${r.name}" ran at ${at}`, wrapAs: r.name }).catch((e) => console.warn('[routine] failed to queue turn:', e))
   }
 
-  private event(r: Routine, event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted'): void {
+  private event(r: Routine, event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'done'): void {
     const a = this.ctx.agents.get(r.agentId)
     if (a) this.ctx.tx.add(a.id, a.currentSessionId, { kind: 'routine_event', routineId: r.id, name: r.name, event })
   }

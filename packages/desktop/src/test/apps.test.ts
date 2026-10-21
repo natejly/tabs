@@ -14,6 +14,7 @@ test('pillOf: Connected, Needs sign-in, Error, Review changes, Off', () => {
   assert.equal(pillOf(row({})).label, 'Connected')
   assert.equal(pillOf(row({ usedBy: [] })).label, 'Off')
   assert.equal(pillOf(row({ state: 'needs_connection', kind: 'account' })).label, 'Needs sign-in')
+  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'builtin' })).label, 'Needs setup')
   assert.equal(pillOf(row({ state: 'error' })).tone, 'bad')
   assert.equal(pillOf(row({ state: 'needs_review', kind: 'mcp' })).label, 'Review changes')
 })

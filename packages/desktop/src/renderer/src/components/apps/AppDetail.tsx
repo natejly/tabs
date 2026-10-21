@@ -10,6 +10,7 @@ import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
 import { ConnectMcpDialog } from './ConnectMcpDialog'
 import { appViews } from './views'
+import { NotifySetup } from './NotifySetup'
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
 
@@ -103,6 +104,8 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
           )}
         </section>
       )}
+
+      {row.id === 'notify' && <NotifySetup onChanged={onChanged} />}
 
       <section className="sec" aria-label="Used by">
         <h2 className="sec-title">Used by</h2>

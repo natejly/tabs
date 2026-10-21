@@ -86,6 +86,9 @@ export interface ConversationOpts {
   untrusted?: boolean
   /** Sources inherited from a tainted parent turn (subagents): taint flows parent to child only. */
   inheritSources?: string[]
+  /** Isolated triggered-routine run: tool calls carry this, and `extraTools` exist for this run only. */
+  routine?: { id: string; runId: string }
+  extraTools?: ToolDef[]
 }
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
@@ -154,6 +157,8 @@ export class Loop {
   private warmed = new Map<string, number>()
   /** L1: tool list per Claude session; rebuilt only at a turn boundary and only when it would differ. */
   private snapshots = new Map<string, { key: string; snap: Snapshot }>()
+  /** Aborted by the kill switch: isolated routine runs are not queued runs. */
+  private isolated = new Set<AbortController>()
   /** P2 window in ms (tests shrink it). */
   batchMs = BATCH_MS
   constructor(private ctx: Ctx) {}
@@ -268,7 +273,31 @@ export class Loop {
 
   /** H7 kill switch: stop every run. */
   interruptAll(): number {
+    for (const a of this.isolated) a.abort()
     return [...this.runs.keys()].filter((id) => this.interrupt(id)).length
+  }
+
+  /**
+   * A fresh one-shot session for a triggered routine: never the Bot's main session, never queued, no user_message.
+   * Quiet (no assistant text, no status change); the owner hears about it only through the `extraTools` it is given.
+   */
+  async runIsolated(o: { agent: Agent; text: string; wrapAs: string; why: string; routine: { id: string; runId: string }; tools?: ToolDef[] }): Promise<string> {
+    const { ctx } = this
+    const scope = `rt:${o.routine.id}` // hidden transcript scope for this routine's tool cards
+    const sid = `${scope}:${o.routine.runId}`
+    const ac = new AbortController()
+    this.isolated.add(ac)
+    ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.get().timezone) }, { type: 'text', text: wrapRoutinePayload(o.wrapAs, o.text) }] })
+    try {
+      return await this.runConversation({
+        t: { agent: o.agent, tAgentId: scope, tSessionId: scope, mSessionId: sid },
+        signal: ac.signal, quiet: true, source: 'routine', why: o.why, untrusted: true, routine: o.routine, extraTools: o.tools, child: false,
+      })
+    } finally {
+      this.isolated.delete(ac)
+      ctx.msgs.clear(sid)
+      this.snapshots.delete(sid)
+    }
   }
 
   /** Resolves when the agent has no active run (tests). */
@@ -303,7 +332,7 @@ export class Loop {
   }
 
   /** L1: the session's tool snapshot. Called once per turn: identical params reuse the stored object, so requests stay byte-identical. */
-  private snapshotFor(agent: Agent, mSessionId: string, o: { child?: boolean; only?: string[] } = {}): Snapshot {
+  private snapshotFor(agent: Agent, mSessionId: string, o: { child?: boolean; only?: string[]; extra?: ToolDef[] } = {}): Snapshot {
     const snap = buildSnapshot(this.ctx, agent, { ...o, provider: providerOf(this.ctx.settings.modelFor(agent)), session: mSessionId })
     const key = JSON.stringify(snap.params)
     const prev = this.snapshots.get(mSessionId)
@@ -473,7 +502,7 @@ export class Loop {
     const quiet = o.quiet ?? false
     const source = o.source ?? 'user'
     // L1: one tool snapshot for the whole turn (rebuilt next turn if the Bot's plugins changed).
-    let snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools })
+    let snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools })
     if (o.child) this.snapshots.delete(t.mSessionId) // one-shot sessions need no memory of their snapshot
     const system = buildSystem(ctx, t.agent, snap)
     const pro = !quiet && source !== 'user' && source !== 'heartbeat' ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
@@ -649,7 +678,7 @@ export class Loop {
       status('working')
       let lastTail = 0
       const out = scrub(await def.run(sealed?.input ?? input, {
-        ctx, t, signal, authorizedBy, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, vaultAllows: sealed?.allows,
+        ctx, t, signal, authorizedBy, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return

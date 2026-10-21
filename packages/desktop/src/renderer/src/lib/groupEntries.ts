@@ -54,6 +54,7 @@ export function toolLabel(name: string, input: unknown): string {
     case 'routine_update': return 'Updated a routine'
     case 'routine_delete': return 'Deleted a routine'
     case 'routine_list': return 'Listed routines'
+    case 'routine_report': return 'Reported to you'
     default: return name
   }
 }

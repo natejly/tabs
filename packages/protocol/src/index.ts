@@ -72,6 +72,8 @@ export interface Settings {
   disabledPlugins: string[]
   /** Plugin catalog source: `owner/repo[@ref][/path]` on GitHub; '' = none. */
   pluginCatalog: string
+  /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). Off by default. */
+  allowWebhooks: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
   /** How much of the prompt goes to memory, files and tools (Tweaker › Context). Per-Bot overrides: `Agent.context`. */
@@ -155,6 +157,7 @@ export const DEFAULT_SETTINGS: Settings = {
   halted: false,
   disabledPlugins: [],
   pluginCatalog: '',
+  allowWebhooks: false,
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
 }
@@ -213,16 +216,42 @@ export interface Task {
   startedAt: number
   endedAt?: number
 }
+export type RoutineTrigger =
+  | { kind: 'cron'; cron: string }
+  | { kind: 'once'; at: number } // epoch ms, in the future at creation
+  | { kind: 'webhook' } // the secret lives server-side
+  | { kind: 'plugin'; pluginId: string; event: string; key?: string } // key narrows (e.g. a Gmail label)
+export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string }
 export interface Routine {
   id: string
   agentId: string
   name: string
   prompt: string
+  /** Mirror of `trigger.cron` for cron routines, '' otherwise (old clients). */
   cron: string
   timezone: string
+  /** `state !== 'active'` (old clients). */
   paused: boolean
   lastRunAt: number | null
   nextRunAt: number | null
+  trigger: RoutineTrigger
+  /** Watch: keep firing until the Bot reports done. */
+  until: boolean
+  state: 'active' | 'paused' | 'done'
+  lastResult: RoutineResult | null
+  /** "/hooks/<id>", never the secret. */
+  webhookUrlHint?: string
+  /** Why it cannot fire right now ("Needs Google", "Webhooks are off"). */
+  needs?: string
+}
+/** What a plugin can emit (manifest `triggers`). */
+export interface TriggerDef {
+  event: string
+  label: string
+  description: string
+  keyLabel?: string
+  /** A fixed set the owner picks the key from (never free text). */
+  keyOptions?: { value: string; label: string }[]
 }
 export interface Memory {
   id: string
@@ -324,7 +353,7 @@ export const TOOL_NAMES = [
   'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
   'web_search', 'web_fetch',
   'memory_note', 'memory_nap', 'memory_recall', 'memory_zoom', 'memory_forget', 'conversation_search',
-  'routine_create', 'routine_update', 'routine_delete', 'routine_list',
+  'routine_create', 'routine_update', 'routine_delete', 'routine_list', 'routine_report',
   'spawn_subagent', 'write_document',
   'task', 'todo_write', 'output_read', 'suggest', 'skill', 'skill_file', 'skill_propose',
 ] as const
@@ -406,7 +435,8 @@ export type EntryBody =
       /** Vault: a use of secret `secret`, or (with `request`) the Bot asking the owner to save one. */
       vault?: { secret: string; request?: { kind: string; note: string; tools: string[]; sites: string[] } }
     }
-  | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' }
+  | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
+  | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
   | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
@@ -623,6 +653,8 @@ export interface PluginManifestDto {
   tools: string[]
   hot: string[]
   outbound: string[]
+  /** Events this plugin can wake routines with. */
+  triggers?: TriggerDef[]
   skills?: SkillRef[]
   connection?: { provider: 'google' | 'mcp'; scopes?: string[] }
   /** Derived from `connection` by the registry. */

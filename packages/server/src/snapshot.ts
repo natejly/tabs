@@ -40,6 +40,8 @@ export interface SnapshotOpts {
   provider?: ProviderId
   /** Message session: its loaded tools (local search) join the list. */
   session?: string
+  /** Tools added to this one run only (the routine_report tool of a triggered run). */
+  extra?: ToolDef[]
 }
 
 /** Constraint keywords strict mode rejects; a tool using any stays non-strict. */
@@ -82,6 +84,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     for (const n of m.outbound) outbound.add(n)
     for (const n of m.untrusted ?? []) untrusted.add(n)
   }
+  for (const def of o.extra ?? []) entries.push({ plugin: 'routines', name: def.name, hot: true, def })
   // Stable order: plugin id, then tool name.
   entries.sort((a, b) => (a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
