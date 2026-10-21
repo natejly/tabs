@@ -115,7 +115,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
     else if (e.key === 'Escape') { e.preventDefault(); void resolve('deny') }
   }
 
-  const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' ? 'muted' : 'bad'
+  const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' ? 'muted' : 'bad'
 
   return (
     <div
