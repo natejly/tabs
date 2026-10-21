@@ -1,6 +1,6 @@
 import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode } from '@grokbot/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
@@ -41,7 +41,7 @@ export interface BotIdSuggestion {
   name: string; role: string; color: string; blade: BladePattern
   overlap?: { agentId: string; name: string; role: string; score: number }
 }
-export type AgentPatch = AgentInput & { proactivity?: Proactivity }
+export type AgentPatch = AgentInput & { proactivity?: Proactivity; /** null = use the Settings default. */ agentBox?: string | null }
 
 const PREWARM_MIN_GAP_MS = 60_000
 const lastPrewarm = new Map<string, number>()
@@ -343,6 +343,9 @@ export const api = {
   setProviderKey: (id: ProviderId, key: string) => req<ProviderInfo>('PUT', `/api/providers/${id}`, { key }),
   removeProvider: (id: ProviderId) => req<ProviderInfo>('DELETE', `/api/providers/${id}`),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
+  devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
+  pairStart: (url: string) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url }),
+  revokeDevice: (id: string) => req<void>('DELETE', `/api/devices/${id}`),
   box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${agentId}/box`),
   resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${agentId}/box/reset`),
   // Chrome import (plugin chromeimport)

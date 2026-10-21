@@ -120,10 +120,10 @@ export interface CredentialStore {
 export interface LocalExec {
   /** For the context line and approval detail: "zsh on macOS". */
   shell: { id: 'zsh' | 'bash' | 'powershell'; label: string; pathHint: string }
-  exec(cmd: string, o: { cwd?: string; timeoutSec: number; signal: AbortSignal; authorizedBy: AuthorizedBy; onChunk?: (s: string) => void }): Promise<{ output: string; exitCode: number | string }>
-  read(path: string, authorizedBy: AuthorizedBy): Promise<string>
-  ls(path: string, authorizedBy: AuthorizedBy): Promise<DirEntry[]>
-  write(path: string, content: string, authorizedBy: AuthorizedBy): Promise<void>
+  exec(cmd: string, o: { cwd?: string; timeoutSec: number; signal: AbortSignal; authorizedBy: AuthorizedBy; machineId?: string; onChunk?: (s: string) => void }): Promise<{ output: string; exitCode: number | string }>
+  read(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<string>
+  ls(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<DirEntry[]>
+  write(path: string, content: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<void>
 }
 /** Cookies of the browser on the owner's own computer (Chrome import). Reading values asks the OS for the browser's key, which the owner sees as a prompt. */
 export interface BrowserLogins {
