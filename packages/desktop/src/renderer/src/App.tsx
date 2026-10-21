@@ -1,5 +1,6 @@
 import { BotEditor } from './components/BotEditor'
 import { Chat } from './components/Chat'
+import { MeetingHost } from './components/meetings/MeetingHost'
 import { Onboarding } from './components/onboarding/Onboarding'
 import { HaltedBanner } from './components/HaltedBanner'
 import { Sidebar } from './components/Sidebar'
@@ -19,6 +20,7 @@ function Shell() {
       <Sidebar />
       <main className="main">
         <HaltedBanner />
+        <MeetingHost />
         {view === 'chat' && (selected
           ? <Chat key={selected.id} />
           : (

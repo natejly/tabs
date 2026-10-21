@@ -2,6 +2,7 @@ import { BrowserWindow, nativeTheme, session, shell } from 'electron'
 import { join } from 'node:path'
 import { isOpenableExternally } from './external'
 import { parseCanvasUrl } from './canvas'
+import { permissionAllowed } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
 
@@ -13,11 +14,10 @@ export function openExternalSafe(raw: string): boolean {
 
 export function lockDownSession(): void {
   const s = session.defaultSession
-  const allow = (p: string) => p === 'clipboard-sanitized-write'
-  s.setPermissionRequestHandler((_wc, permission, cb) => cb(allow(permission)))
-  s.setPermissionCheckHandler((_wc, permission) => allow(permission))
-  // CSP comes from here (not a <meta>) so connect-src can include the configured remote origin.
   const devUrl = process.env['ELECTRON_RENDERER_URL']
+  s.setPermissionRequestHandler((wc, permission, cb, details) => cb(permissionAllowed(permission, details as never, !!wc, devUrl)))
+  s.setPermissionCheckHandler((wc, permission, _origin, details) => permissionAllowed(permission, details as never, !!wc, devUrl))
+  // CSP comes from here (not a <meta>) so connect-src can include the configured remote origin.
   const csp = pageCsp(remoteServer()?.url, devUrl)
   const devOrigin = devUrl ? new URL(devUrl).origin : ''
   // The window's CSP lives here; a second listener on defaultSession would replace this one.

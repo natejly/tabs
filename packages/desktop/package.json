@@ -6,7 +6,8 @@
   "main": "./out/main/index.cjs",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build:sck": "node scripts/build-sck.mjs",
+    "build": "node scripts/build-sck.mjs && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx --tsconfig tsconfig.web.json --test src/test/*.test.ts"
   },

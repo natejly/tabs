@@ -5,6 +5,9 @@ import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { dropOn, moveToSection, nudge, pin, railModel, removeFromSection, unpin, type DropTarget, type Zone } from '../lib/rail'
 import { Avatar, BoathouseMark, ContextMenu, Tip, type MenuItem } from '../ui'
+import { MeetingPill } from './meetings/MeetingPill'
+import { useRecorder } from './meetings/hooks'
+import { recorder } from '../lib/meetings/recorder'
 import { Icon, type IconName } from './icons'
 import { SectionSettings, COLOR_LABEL } from './SectionSettings'
 import { SECTION_COLORS } from '@grokbot/protocol'
@@ -84,6 +87,7 @@ export function Sidebar() {
   const secIds = st.sections.map((s) => s.id)
   const layout = normalizeLayout(st.layout, railAgents.map((a) => ({ ...a, isMain: false })), secIds)
   const model = railModel(railAgents.map((a) => ({ ...a, isMain: false })), st, view === 'chat' ? selectedId : null)
+  const meeting = useRecorder()
   const runningTasks = tasks.filter((t) => t.status === 'running').length
   const badge: Partial<Record<View, number>> = { tasks: runningTasks }
 
@@ -282,6 +286,9 @@ export function Sidebar() {
         <Tile label="New group chat" className="rail-add" onClick={() => setEditor({ mode: 'room' })}><Icon name="plus" size={18} /></Tile>
       </div>
       <div className="rail-nav">
+        {meeting.phase === 'idle' || meeting.phase === 'starting'
+          ? <Tile label="Start meeting" onClick={() => recorder.openDialog({ title: '' })}><Icon name="mic" size={20} /></Tile>
+          : <MeetingPill />}
         {NAV.map((n) => {
           const count = badge[n.view] ?? 0
           return (

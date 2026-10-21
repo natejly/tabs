@@ -1,7 +1,7 @@
 // pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (unsigned unless CSC_* set).
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 
@@ -36,6 +36,8 @@ cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
 mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
 
 run('pnpm', ['--filter', '@grokbot/desktop', 'build'])
+const sck = resolve(root, 'packages/desktop/resources/native/boathouse-sck') // built by the desktop build (swiftc); signed with the app via Resources/bin
+if (existsSync(sck)) cpSync(sck, `${stage}/bin/boathouse-sck`)
 const env = { ...process.env }
 if (!env.CSC_LINK && !env.CSC_NAME) env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
 run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })
