@@ -50,7 +50,7 @@ export function deliverDigest(ctx: Ctx, agent: Agent, now = new Date()): boolean
   const tz = ctx.settings.get().timezone
   const key = `digest-cursor:${agent.id}`
   const all = ctx.tx.after(agent.id, Number(kvGet(ctx.db, key) ?? 0))
-  const held = all.filter((e) => e.body.kind === 'assistant_text' && e.body.held)
+  const held = all.filter((e) => (e.body.kind === 'assistant_text' || e.body.kind === 'routine_report') && e.body.held)
   if (!held.length) {
     if (all.length) kvSet(ctx.db, key, String(all[all.length - 1].seq)) // nothing held up to here; don't rescan it
     return false
@@ -60,7 +60,7 @@ export function deliverDigest(ctx: Ctx, agent: Agent, now = new Date()): boolean
   const due = p.digestTime ? m >= toMinutes(p.digestTime) && m < toMinutes(p.digestTime) + 60 : inActiveHours(now, tz, p.activeHours)
   if (!due) return false
   const items = held.flatMap((e) =>
-    e.body.kind === 'assistant_text'
+    e.body.kind === 'assistant_text' || e.body.kind === 'routine_report'
       ? [{ entryId: e.entryId, source: e.body.proactive?.source ?? 'task', why: e.body.proactive?.why ?? '', preview: e.body.text.replace(/\s+/g, ' ').slice(0, 200) }]
       : [],
   )

@@ -12,6 +12,8 @@ import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import type { Ctx } from './ctx.js'
+import { hookRoutes } from './hooks.js'
+import { pub } from './plugins/routines/triggers.js'
 import { errMsg, HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
@@ -63,6 +65,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true }))
+  hookRoutes(app, ctx) // the only unauthenticated route besides /health; gated by its own secret and a Settings switch
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
 
   // H6: failures are audited with path only, never the presented token.
@@ -192,10 +195,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
 
-  app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined)))
+  app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).map((r) => pub(ctx, r))))
   app.patch('/api/routines/:id', async (c) => {
     const { paused } = z.object({ paused: z.boolean() }).parse(await c.req.json())
-    return c.json(ctx.scheduler.update(c.req.param('id'), { paused }))
+    return c.json(pub(ctx, ctx.scheduler.update(c.req.param('id'), { paused }) as never))
   })
   app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
   app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))

@@ -38,6 +38,8 @@ export interface ToolCtx {
   /** Subagent children may not spawn more subagents. */
   isChild: boolean
   turn: TurnState
+  /** Set only inside an isolated triggered-routine run; the tool takes the routine id from here, never from model input. */
+  routine?: { id: string; runId: string }
 }
 
 export interface ToolDef {
