@@ -6,6 +6,7 @@ import { suggestTools } from '../../tools/suggest.js'
 import { coreIndex, ctxTools, forgetSummaries, indexBlock, sweepSummaries } from './ctxindex.js'
 import { CORE_GUIDE, guideText, migrateGuide } from './guide.js'
 import type { PluginManifest } from '../types.js'
+import { libraryRoutes } from './library.js'
 import { injected, opened } from '../manifest.js'
 import { collect } from './ctxindex.js'
 import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
@@ -51,6 +52,7 @@ const core: PluginManifest = {
   },
   routes: (app, ctx) => {
     widgetRoutes(app, ctx)
+    libraryRoutes(app, ctx)
     app.get('/api/guide', (c) => c.json({ id: 'guide', title: 'Boathouse guide', format: 'markdown', content: guideText(), createdAt: 0, updatedAt: 0 }))
   },
   widgets: coreWidgets,

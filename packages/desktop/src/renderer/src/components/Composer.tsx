@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { emit } from '../lib/bus'
+import { chipState, dropFiles, retrying } from '../lib/drop'
 import { prepareImage } from '../lib/image'
 import { insertAtCaret } from '../lib/micHint'
 import { recordOwnSend } from '../lib/ownSend'
@@ -19,7 +20,7 @@ import { SpeakerToggle } from './SpeakerToggle'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
-interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; ref?: AttachmentRef }
+interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; file: File; ref?: AttachmentRef; error?: string }
 const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', csv: 'sheet', image: 'file', text: 'file' }
 
 type Item = { key: string; left: string; right: string; pick(run: boolean): void }
@@ -73,6 +74,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
     ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
     : matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run) => pickCommand(c, run) }))
   const popup = (typing || !!modelArg) && !closed && items.length > 0
+  useEffect(() => { if (popup) document.getElementById(`slash-${idx}`)?.scrollIntoView?.({ block: 'nearest' }) }, [popup, idx])
   const listId = 'slash-list'
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')
@@ -95,6 +97,18 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`
   }, [text])
 
+  /** A failed upload stays as a red chip with the reason and a Retry; it never disappears silently. */
+  const startUpload = (doc: Doc) => {
+    const patch = (p: Partial<Doc>) => setDocs((cur) => cur.map((d) => (d.key === doc.key ? { ...d, ...p } : d)))
+    patch({ error: undefined, progress: 0 })
+    api.uploadAttachment(agentId, doc.file, (progress) => patch({ progress })).then((ref) => {
+      if (dropped.current.delete(doc.key)) void api.deleteAttachment(ref.id).catch(() => {})
+      else patch({ ref, progress: 1 })
+    }).catch((e) => {
+      if (dropped.current.delete(doc.key)) return
+      patch({ error: errText(e) })
+    })
+  }
   const addFiles = async (files: File[]) => {
     setAttachErr(null)
     let count = images.length + docs.length, total = docs.reduce((n, d) => n + d.size, 0)
@@ -107,17 +121,9 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
       count++
       if (isImg) { imgs.push(f); continue }
       total += f.size
-      const doc: Doc = { key: crypto.randomUUID(), name: f.name, size: f.size, kind: v.kind, progress: 0 }
+      const doc: Doc = { key: crypto.randomUUID(), name: f.name, size: f.size, kind: v.kind, progress: 0, file: f }
       setDocs((cur) => [...cur, doc])
-      const patch = (p: Partial<Doc>) => setDocs((cur) => cur.map((d) => (d.key === doc.key ? { ...d, ...p } : d)))
-      api.uploadAttachment(agentId, f, (progress) => patch({ progress })).then((ref) => {
-        if (dropped.current.delete(doc.key)) void api.deleteAttachment(ref.id).catch(() => {})
-        else patch({ ref, progress: 1 })
-      }).catch((e) => {
-        dropped.current.delete(doc.key)
-        setDocs((cur) => cur.filter((d) => d.key !== doc.key))
-        setAttachErr(`${displayName(f.name)}: ${errText(e)}`)
-      })
+      startUpload(doc)
     }
     if (errors.length) setAttachErr(errors.join('\n'))
     if (!imgs.length) return
@@ -126,6 +132,17 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
       setImages((cur) => [...cur, ...added])
     } catch (e) { setError(errText(e)) }
   }
+  // Files can be dropped anywhere in the window (Electron would otherwise just ignore a drop outside the composer). Other drop zones preventDefault first.
+  const add = useRef(addFiles)
+  add.current = addFiles
+  useEffect(() => {
+    const has = (e: DragEvent) => !!dropFiles(e)
+    const over = (e: DragEvent) => { if (has(e)) { e.preventDefault(); setDragging(true) } }
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
+    const drop = (e: DragEvent) => { const fs = dropFiles(e); setDragging(false); if (fs) { e.preventDefault(); void add.current(fs) } }
+    window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop)
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop) }
+  }, [])
   const removeDoc = (d: Doc) => {
     setDocs((cur) => cur.filter((x) => x.key !== d.key))
     if (d.ref) void api.deleteAttachment(d.ref.id).catch(() => {})
@@ -160,13 +177,13 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
   }
 
   const ready = docs.filter((d) => d.ref)
-  const uploading = docs.some((d) => !d.ref)
+  const { uploading, failed } = chipState(docs)
   /** Enter steers the running turn; Alt+Enter queues for after it. */
   const send = (queue = false) => {
     if (cmd && parsed) return void runCommand(cmd, parsed.args)
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
-    if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading) return
+    if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
     const payload = { text: t, images, docs: ready }
     setText('')
     setImages([])
@@ -216,20 +233,18 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
       <form
         className={`composer${dragging ? ' dragging' : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
-        onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => { e.preventDefault(); setDragging(false); void addFiles([...e.dataTransfer.files]) }}
       >
         {(images.length > 0 || docs.length > 0) && (
           <div className="attachments">
             {docs.map((d) => (
-              <span className="attachment doc" key={d.key} title={d.name} aria-busy={!d.ref}>
+              <span className={`attachment doc${d.error ? ' failed' : ''}`} key={d.key} title={d.error ? `${d.name}: ${d.error}` : d.name} aria-busy={!d.ref && !d.error}>
                 <Icon name={ICON[d.kind]} size={14} />
                 <span className="doc-text">
                   <span className="truncate">{displayName(d.name)}</span>
-                  <span className="hint tnum">{d.ref ? fmtSize(d.size) : `Uploading ${Math.round(d.progress * 100)}%`}</span>
-                  {!d.ref && <progress className="doc-progress" max={1} value={d.progress} aria-label={`Uploading ${displayName(d.name)}`} />}
+                  {d.error ? <span className="error-text" role="alert">{d.error}</span> : <span className="hint tnum">{d.ref ? fmtSize(d.size) : `Uploading ${Math.round(d.progress * 100)}%`}</span>}
+                  {!d.ref && !d.error && <progress className="doc-progress" max={1} value={d.progress} aria-label={`Uploading ${displayName(d.name)}`} />}
                 </span>
+                {d.error && <button type="button" className="retry" aria-label={`Retry ${displayName(d.name)}`} onClick={() => { setDocs((cur) => retrying(cur, d.key)); startUpload(d) }}>Retry</button>}
                 <Tip label="Remove" side="top"><button type="button" aria-label={`Remove ${displayName(d.name)}`} onClick={() => removeDoc(d)}><Icon name="x" size={10} /></button></Tip>
               </span>
             ))}
@@ -275,8 +290,8 @@ export function Composer({ agentId, ctxTick, agentName, busy, waiting, halted, o
               <Icon name="stop" size={14} />
             </button></Tip>
           ) : (
-            <Tip label={busy ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || !hasContent} aria-busy={uploading}
-              aria-label={uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
+            <Tip label={busy ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
+              aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>
           )}

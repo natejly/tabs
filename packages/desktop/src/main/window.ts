@@ -65,7 +65,10 @@ export function secureWindow(win: BrowserWindow, hash = ''): void {
     try {
       origin = url.startsWith('file://') ? 'file://' : new URL(url).origin
     } catch { /* unparsable: treat as off-origin */ }
-    if (origin !== appOrigin) {
+    // A file dropped outside any drop zone arrives as file:///that/file: packaged, the app origin is file:// too, so only the app's own document may load.
+    let foreign = origin !== appOrigin
+    if (!foreign && origin === 'file://') try { foreign = new URL(url).pathname !== new URL(win.webContents.getURL()).pathname } catch { foreign = true }
+    if (foreign) {
       e.preventDefault()
       openExternalSafe(url)
     }
