@@ -1,4 +1,5 @@
 import type { LibraryDocument } from '@grokbot/protocol'
+import { readRange, RANGE_PROPS } from './range.js'
 import { uid } from '../util.js'
 import { S, str, type ToolDef } from './types.js'
 
@@ -25,6 +26,21 @@ export const documentTools: ToolDef[] = [
       const doc = c.ctx.store<LibraryDocument>('documents').put({ id: prev?.id ?? uid(), title, format, content, createdAt: prev?.createdAt ?? now, updatedAt: now, ...(source ? { source } : {}) })
       if (!prev) c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'document', documentId: doc.id, title }, c.t.author)
       return `${prev ? 'Updated' : 'Saved'} document ${doc.id}`
+    },
+  },
+  {
+    name: 'document_read',
+    description: "Read a document from the owner's Library (its id is in the context index or the document card). Optional from/to (1-based inclusive lines) or heading read just that part.",
+    properties: { id: S('Document id'), ...RANGE_PROPS },
+    required: ['id'],
+    when: (ctx, agent) => ctx.settings.contextFor(agent).contextIndex, // flag off: the tool list is unchanged
+    summary: (i) => `Read document ${i.id}`,
+    async run(i, c) {
+      const d = c.ctx.store<LibraryDocument>('documents').get(str(i.id, 'id'))
+      if (!d) throw new Error('No such document')
+      if (d.source) (c.turn.tainted = true, c.turn.sources.add(d.source))
+      const r = readRange(d.content, i)
+      return `${d.title} (${d.format})${r.note ? ` (${r.note})` : ''}\n${r.body}`
     },
   },
 ]
