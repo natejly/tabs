@@ -10,6 +10,7 @@ import { BotIdGallery } from './components/BotIdGallery'
 import { MarkGallery } from './components/MarkGallery'
 import './styles.css'
 import './widgets/widgets.css'
+import './components/genui/genui.css'
 
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 
