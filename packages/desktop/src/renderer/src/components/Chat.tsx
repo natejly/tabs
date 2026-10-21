@@ -21,7 +21,7 @@ import { SidePanel } from './SidePanel'
 const PAGE = 100
 
 export function Chat() {
-  const { selected: agent, halted, panels, panelDispatch, advancedMode } = useApp()
+  const { selected: agent, halted, panels, panelDispatch, advancedMode, focusEntry, setFocusEntry } = useApp()
   const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -148,6 +148,18 @@ export function Chat() {
   }, [entries, agent?.status])
 
   const items = useMemo(() => groupEntries(entries.filter((e) => visibleEntry(e, advancedMode))), [entries, advancedMode])
+
+  // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
+  useEffect(() => {
+    if (!loaded || focusEntry?.agentId !== agentId) return
+    const el = document.getElementById(`entry-${focusEntry.entryId}`)
+    setFocusEntry(null)
+    if (!el) return
+    el.scrollIntoView({ block: 'center' })
+    el.classList.add('entry-flash')
+    const t = setTimeout(() => el.classList.remove('entry-flash'), 2200)
+    return () => clearTimeout(t)
+  }, [loaded, focusEntry, agentId, setFocusEntry])
 
   if (!agent) return null
   const busy = agent.status !== 'idle'

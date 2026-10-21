@@ -244,7 +244,7 @@ export class Triggers {
     if (i.notify) {
       if ('held' in extras) rep.note = 'Report held for quiet hours; no phone push'
       else {
-        const res = await this.notifier.push(ctx, agent.id, { title: r.name, message: i.message, click: `grokbot-clone://inbox/${item.id}` }
+        const res = await this.notifier.push(ctx, agent.id, { title: r.name, message: i.message, click: `grokbot-clone://inbox/${item.id}` })
         if (res !== 'sent') rep.note = res === 'failed' ? 'Report saved; phone push failed' : res === 'limited' ? 'Report saved; push limit reached' : 'Report saved; phone notifications are not set up'
       }
       tail = rep.note ? ` (${rep.note})` : ' and sent to the phone'

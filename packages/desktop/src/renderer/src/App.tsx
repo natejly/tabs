@@ -6,6 +6,7 @@ import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
 import { Apps } from './pages/Apps'
+import { Inbox } from './pages/Inbox'
 import { Library } from './pages/Library'
 import { Routines } from './pages/Routines'
 import { Settings } from './pages/Settings'
@@ -28,6 +29,7 @@ function Shell() {
               action={<button className="btn primary" onClick={() => setEditor({ mode: 'bot' })}>Create a Bot</button>}
             />
           ))}
+        {view === 'inbox' && <Inbox />}
         {view === 'tasks' && <Tasks />}
         {view === 'routines' && <Routines />}
         {view === 'library' && <Library />}

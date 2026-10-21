@@ -67,7 +67,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', showMain)
-  app.on('open-url', (e) => { e.preventDefault(); showMain() }) // grokbot-clone:// just focuses
+  app.on('open-url', (e, url) => { e.preventDefault(); if (url.startsWith('grokbot-clone://inbox')) navigate('inbox'); else showMain() }) // grokbot-clone:// focuses; grokbot-clone://inbox/<id> opens the Agent inbox
   app.setAsDefaultProtocolClient('grokbot-clone')
 
   void app.whenReady().then(() => {
