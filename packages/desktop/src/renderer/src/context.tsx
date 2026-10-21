@@ -208,9 +208,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
-        const ev = b.kind === 'error' ? 'failed' : b.kind === 'assistant_text' && !b.streaming && !b.held ? 'finished' : null
+        const ev = b.kind === 'error' ? 'failed' : (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) ? 'finished' : null
         if (ev && e.createdAt >= startedAt.current - 10_000) setBotEvents((m) => ({ ...m, [e.agentId]: { event: ev, at: e.createdAt } }))
-        const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
+        const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
         const { view: v, selectedId: sel } = viewRef.current
         if (notable && e.createdAt >= startedAt.current && !(v === 'chat' && sel === e.agentId)) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
