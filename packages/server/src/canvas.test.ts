@@ -131,12 +131,12 @@ test('prompt carries the guide only with the canvas plugin', () => withCtx(({ ct
   assert.ok(!text().includes(CANVAS_GUIDE))
 }))
 
-test('migration adds canvas to Bots with docs once', () => withCtx(({ ctx, a }) => {
+test('migration adds canvas to Bots with docs once', () => withCtx(async ({ ctx, a }) => {
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
-  recover(ctx)
+  await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas'])
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
-  recover(ctx)
+  await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs']) // flag set: not re-added
 }))
 

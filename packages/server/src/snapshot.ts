@@ -3,6 +3,7 @@ import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { serverToolName } from './plugins/types.js'
 import { systemBlocks } from './prompt.js'
+import { errMsg } from './util.js'
 import type { ToolDef } from './tools/types.js'
 
 /** Plugins that subagent children never get: no recursion, no owner's Mac, no schedules. */
@@ -100,7 +101,10 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
   const owners = new Set(snap.owner.values())
   return systemBlocks(agent, {
     guides: mods.flatMap((m) => (m.guide && owners.has(m.id) ? [m.guide] : [])),
-    context: mods.flatMap((m) => m.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? []),
+    context: mods.flatMap((m) => {
+      if (!owners.has(m.id)) return []
+      try { return m.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? [] } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`); return [] }
+    }),
     globalInstructions: ctx.settings.get().loop.globalInstructions,
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),

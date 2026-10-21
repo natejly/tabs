@@ -70,6 +70,34 @@ test('guide only when the turn has a plugin tool; context is its own block after
   cleanup()
 })
 
+test('context of a plugin the Bot has not enabled is not included', () => {
+  const { ctx, cleanup } = mk(fake({ context: () => 'ALWAYS-CTX' }))
+  assert.doesNotMatch(system(ctx, ['core']).map((b) => b.text).join(''), /ALWAYS-CTX/)
+  assert.match(system(ctx, ['core', 'fake']).map((b) => b.text).join(''), /ALWAYS-CTX/)
+  cleanup()
+})
+
+test('a throwing context is logged and skipped', () => {
+  const { ctx, cleanup } = mk(fake({ context: () => { throw new Error('boom') } }), fake({ id: 'next', tools: [{ name: 'next_tool', description: 'd', properties: {}, required: [], summary: () => 's', run: async () => 'ok' }], context: () => 'NEXT-CTX' }))
+  const orig = console.error
+  const logged: string[] = []
+  console.error = (...a: unknown[]) => void logged.push(a.join(' '))
+  let text = ''
+  try { text = system(ctx, ['core', 'fake', 'next']).map((b) => b.text).join('') } finally { console.error = orig }
+  assert.match(text, /NEXT-CTX/)
+  assert.ok(logged.some((l) => l.includes('[plugin fake] context failed: boom')))
+  cleanup()
+})
+
+test('async migrate completes before recover resolves, sequentially', async () => {
+  const ran: string[] = []
+  const slow = async () => { await new Promise((r) => setTimeout(r, 20)); ran.push('slow') }
+  const { ctx, cleanup } = mk(fake({ migrate: slow }), fake({ id: 'next', tools: [], migrate: () => void ran.push('next') }))
+  await recover(ctx)
+  assert.deepEqual(ran, ['slow', 'next'])
+  cleanup()
+})
+
 test('a disabled plugin keeps its route', async () => {
   const { ctx, cleanup } = mk(fake({ guide: 'FAKE-GUIDE', routes: (app) => void app.get('/api/fake', (c) => c.text('up')) }))
   assert.doesNotMatch(system(ctx, ['core']).map((b) => b.text).join(''), /FAKE-GUIDE/)
@@ -78,13 +106,13 @@ test('a disabled plugin keeps its route', async () => {
   cleanup()
 })
 
-test('a throwing migrate does not stop boot or later migrates', () => {
+test('a throwing migrate does not stop boot or later migrates', async () => {
   const ran: string[] = []
   const { ctx, cleanup } = mk(fake({ migrate: () => { throw new Error('boom') } }), fake({ id: 'next', tools: [], migrate: () => void ran.push('next') }))
   const orig = console.error
   const logged: string[] = []
   console.error = (...a: unknown[]) => void logged.push(a.join(' '))
-  try { recover(ctx) } finally { console.error = orig }
+  try { await recover(ctx) } finally { console.error = orig }
   assert.deepEqual(ran, ['next'])
   assert.ok(logged.some((l) => l.includes('fake') && l.includes('boom')))
   cleanup()
@@ -115,6 +143,8 @@ test('duplicate collection/table across plugins throws naming both', () => {
 test('a plugin table colliding with a core table throws naming the plugin', () => {
   assert.throws(() => mk(fake({ collections: ['tasks'] })), /tasks.*core.*fake/)
   assert.throws(() => mk(fake({ schema: ['CREATE TABLE IF NOT EXISTS entries(a)'] })), /entries.*core.*fake/)
+  assert.throws(() => mk(fake({ collections: ['audit'] })), /audit.*core.*fake/)
+  assert.throws(() => mk(fake({ schema: ['CREATE TABLE IF NOT EXISTS usage(a)'] })), /usage.*core.*fake/)
 })
 
 test('a throwing purgeSource / onAgentDelete is logged and does not stop the others', async () => {
