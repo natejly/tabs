@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
+import { assertRoom, stageBuffer, stageStream, type Staged } from '../../uploads/blobs.js'
 
 /** Injectable network: tests replace `net.fetch` with a fake Google. */
 export const net = { fetch: (input: string | URL, init?: RequestInit): Promise<Response> => globalThis.fetch(input, init) }
@@ -177,22 +178,35 @@ export function saveAccount(ctx: Ctx, p: { sub?: string; email: string; refresh:
 export const sealRefresh = (ctx: Ctx, t: string): string => seal(ctx.cfg.dataRoot, t)
 
 // ---- API calls ----
-export interface Call { method?: string; query?: Record<string, string | number | boolean | undefined>; body?: unknown; as?: 'json' | 'text' | 'bytes'; /** Refuse a body over this many bytes: by Content-Length before reading, and by aborting the stream past it. */ max?: number }
+/** `as: 'file'` streams the body to a temp file in the blob dir (the caller discards it) and returns a `Staged`; `b64json` is for Gmail's `{"data": "<base64url>"}` reply, whose data is decoded on the way so the file is never held whole. */
+export interface Call { method?: string; query?: Record<string, string | number | boolean | undefined>; body?: unknown; as?: 'json' | 'text' | 'bytes' | 'file'; b64json?: boolean }
 
-async function capped(r: Response, max: number): Promise<Buffer> {
-  const tooBig = () => new Error(`That file is too large to read (over ${Math.round(max / 1048576)} MB).`)
-  if (Number(r.headers.get('content-length')) > max) { void r.body?.cancel().catch(() => {}); throw tooBig() }
-  const chunks: Uint8Array[] = []
-  let n = 0
-  const reader = r.body?.getReader()
-  while (reader) {
-    const { done, value } = await reader.read()
-    if (done) break
-    n += value.length
-    if (n > max) { void reader.cancel().catch(() => {}); throw tooBig() }
-    chunks.push(value)
+/** The base64url value of the `data` key of a streamed JSON object, decoded chunk by chunk (4-character groups; ASCII, so latin1 is exact). */
+export async function* b64Data(body: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  let head = '', inData = false, pend = ''
+  for await (const c of body) {
+    let s = Buffer.from(c.buffer, c.byteOffset, c.length).toString('latin1')
+    if (!inData) {
+      head += s
+      const m = /"data"\s*:\s*"/.exec(head)
+      if (!m) { head = head.slice(-64); continue }
+      inData = true
+      s = head.slice(m.index + m[0].length)
+      head = ''
+    }
+    const end = s.indexOf('"')
+    const part = pend + (end < 0 ? s : s.slice(0, end))
+    const whole = end < 0 ? part.length - (part.length % 4) : part.length
+    if (whole) yield Buffer.from(part.slice(0, whole), 'base64url')
+    pend = part.slice(whole)
+    if (end >= 0) break
   }
-  return Buffer.concat(chunks)
+  if (pend) yield Buffer.from(pend, 'base64url')
+}
+const toFile = async (ctx: Ctx, r: Response, o: Call): Promise<Staged> => {
+  assertRoom(ctx.cfg.dataRoot, Number(r.headers.get('content-length')) || 0)
+  const body = r.body as AsyncIterable<Uint8Array> | null
+  return body ? stageStream(ctx.cfg.dataRoot, o.b64json ? b64Data(body) : body) : stageBuffer(ctx.cfg.dataRoot, Buffer.alloc(0))
 }
 export async function g(ctx: Ctx, url: string, o: Call, accountId: string): Promise<any> {
   const u = new URL(url)
@@ -208,10 +222,7 @@ export async function g(ctx: Ctx, url: string, o: Call, accountId: string): Prom
     throw new Error(`Google API ${r.status}: ${(j.error?.message ?? r.statusText).slice(0, 300)}`)
   }
   if (r.status === 204) return {}
-  if (o.max !== undefined) {
-    const b = await capped(r, o.max)
-    return o.as === 'bytes' ? b : o.as === 'text' ? b.toString('utf8') : (() => { try { return JSON.parse(b.toString('utf8')) } catch { return {} } })()
-  }
+  if (o.as === 'file') return toFile(ctx, r, o)
   if (o.as === 'bytes') return Buffer.from(await r.arrayBuffer())
   return o.as === 'text' ? r.text() : r.json().catch(() => ({}))
 }

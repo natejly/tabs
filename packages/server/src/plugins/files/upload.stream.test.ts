@@ -150,7 +150,7 @@ test('request builder: many huge PDFs and lots of text never exceed the request 
   assert.ok(b64 + chars < 32 * MB, 'under the provider request limit')
   assert.ok(chars < MESSAGE_TEXT_CHARS + 40_000, `inlined ${chars} chars`)
   const note = texts.at(-1)!
-  assert.match(note, /not inlined/)
-  assert.match(note, /"big11\.md" \(text, 488 KB\): attached, not shown here/)
+  assert.match(note, /attachment_read \{id, from\?, to\?, page\?, sheet\?, query\?\}/)
+  assert.match(note, /id t11: "big11\.md" \(text, 488 KB\): not shown here/)
   assert.deepEqual(r.history.map((b) => b.type), r.history.map(() => 'text'))
 }))

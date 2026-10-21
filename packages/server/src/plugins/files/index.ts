@@ -4,6 +4,7 @@ import { dataTitle } from '../versioned.js'
 import type { PluginManifest } from '../types.js'
 import { crewsOf } from '../crew/store.js'
 import { injected, opened } from '../manifest.js'
+import { attachmentTool } from './attread.js'
 import { attachments, claim, content, expire, sweep } from './attach.js'
 import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, purgeFile, saveFile } from './tools.js'
 import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
@@ -22,8 +23,8 @@ const plugin: PluginManifest = {
   icon: 'file',
   version: '1.0.0',
   description: 'Text, PDF, Word, Excel and image files a Bot always knows about; it edits the text ones',
-  tools: fileTools,
-  hot: ['file_read', 'file_edit'],
+  tools: [...fileTools, attachmentTool],
+  hot: ['file_read', 'file_edit', 'attachment_read'],
   outbound: [],
   defaultEnabled: true,
   collections: ['files', 'file_versions', 'attachments'],

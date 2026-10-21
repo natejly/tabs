@@ -81,8 +81,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const d = byExt(a.name)
     if (!d) throw new HttpError(400, 'Unsupported file type')
     return c.json(fileMeta(guard(ctx, () =>
-      a.blobId ? uploadFile(ctx, a.agentId, { name: a.name, d, size: a.size, blobId: a.blobId, text: a.text, pages: a.pages, sheets: a.sheets })
-      : createFile(ctx, a.agentId, a.name, a.text, 'owner'))))
+      a.blobId ? uploadFile(ctx, a.agentId, { name: a.name, d, size: a.size, blobId: a.blobId, text: a.text, pages: a.pages, sheets: a.sheets }, undefined, a.source ? { source: a.source } : {})
+      : createFile(ctx, a.agentId, a.name, a.text, 'owner', a.source))))
   })
 
   /** Direct opens can't run anything: nosniff + sandbox. Content type comes from whichever row owns the blob. */

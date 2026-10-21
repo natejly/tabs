@@ -4,7 +4,7 @@ import { api, errText, voiceInfo, type VoiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
 import { speak, stopSpeaking } from '../lib/speaker'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
-import { Field, Switch } from '../ui'
+import { Field } from '../ui'
 
 const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not allowed', 'not-determined': 'Not asked', restricted: 'Blocked by your Mac' }
 const PAUSES = [500, 700, 1000, 1500]

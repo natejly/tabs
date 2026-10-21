@@ -22,3 +22,7 @@ export const UNSUPPORTED = `That file type isn't supported. Supported: ${SUPPORT
 export const KIND_LABEL: Record<UploadKind, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Spreadsheet', csv: 'CSV', image: 'Image', text: 'Text file' }
 /** Large files give partial text plus this note; the original is always kept whole. */
 export const partialNote = (what: string) => `[Showing ${what}; the full file is attached]`
+/** attachment_read: the most text one call returns, the whole-file extraction cap (chars; pages are cut at a boundary with a note), and its time budget (a 1 GB PDF is minutes, not seconds). */
+export const READ_CHARS = NATIVE_TEXT_CHARS, FULL_TEXT_CHARS = 50_000_000, ON_DEMAND_TIMEOUT_MS = 600_000
+/** What a stored-but-not-parsed original's text says; attachment_read parses it on demand. */
+export const UNPARSED = 'no text: this file is too large to read here'

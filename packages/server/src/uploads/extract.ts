@@ -1,6 +1,6 @@
 import type { UploadKind } from '@grokbot/protocol'
 import { Worker } from 'node:worker_threads'
-import { EXTRACT_TIMEOUT_MS } from './limits.js'
+import { EXTRACT_TIMEOUT_MS, FULL_TEXT_CHARS, ON_DEMAND_TIMEOUT_MS } from './limits.js'
 import { ExtractError, type Extracted, type Grid } from './parse.js'
 
 export { ExtractError, type Extracted, type Grid }
@@ -67,3 +67,13 @@ export async function extract(kind: UploadKind, bytes: Buffer): Promise<Extracte
 /** Values-only grid of one sheet (first sheet when `sheet` is missing or unknown). */
 export const grid = (kind: UploadKind, bytes: Buffer, sheet?: string): Promise<Grid> =>
   runWorker<Grid>(BOOT, { entry: ENTRY, op: 'grid', kind, bytes: new Uint8Array(bytes), sheet })
+
+/**
+ * The WHOLE text of a stored original (no 1 MB preview cap, no 100 MB read gate), read from disk inside the worker. Used on demand
+ * by attachment_read; bounded like every extraction (2 workers machine-wide, 512 MB heap, ON_DEMAND_TIMEOUT_MS).
+ */
+export const extractFile = (kind: UploadKind, path: string): Promise<Extracted> =>
+  runWorker<Extracted>(BOOT, { entry: ENTRY, op: 'extract', kind, path, max: FULL_TEXT_CHARS }, ON_DEMAND_TIMEOUT_MS)
+/** `grid` for a file on disk. */
+export const gridFile = (kind: UploadKind, path: string, sheet?: string): Promise<Grid> =>
+  runWorker<Grid>(BOOT, { entry: ENTRY, op: 'grid', kind, path, sheet }, ON_DEMAND_TIMEOUT_MS)
