@@ -63,6 +63,10 @@ export class Transcript {
     return this.db.prepare('SELECT data FROM entries WHERE agent_id=? AND seq>? ORDER BY seq').all(agentId, seq).map(row)
   }
 
+  count(agentId: string): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM entries WHERE agent_id=?').get(agentId) as { n: number }).n
+  }
+
   lastUserText(agentId: string): string {
     const r = this.db.prepare("SELECT data FROM entries WHERE agent_id=? AND kind='user_message' ORDER BY seq DESC LIMIT 1").get(agentId)
     const b = r ? row(r).body : undefined
