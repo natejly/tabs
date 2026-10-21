@@ -81,7 +81,7 @@ async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; hei
     const t = await d.screenshot(id, { maxWidth: THUMB_WIDTH })
     if (t.jpegBase64.length * 0.75 <= THUMB_MAX_BYTES) thumb = { dataBase64: t.jpegBase64, width: t.width, height: t.height }
   } catch { /* the thumbnail is a nicety */ }
-  c.attach([{ mediaType: 'image/jpeg', dataBase64: full.jpegBase64 }], thumb)
+  c.attach?.([{ mediaType: 'image/jpeg', dataBase64: full.jpegBase64 }], thumb)
   return full
 }
 

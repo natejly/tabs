@@ -1,22 +1,37 @@
-import { dialog, ipcMain, nativeTheme, safeStorage, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { execFile } from 'node:child_process'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission, getVoice, setVoice } from './local-settings'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@grokbot/protocol'
+import { privacyPaneUrl } from './privacy'
 import { openExternalSafe } from './window'
+import { registerMeetings } from './meetings'
+import type { QuickEntry } from './quick-entry'
+import { createSpeaker, type ExecFileFn } from './voice'
+
+const MIC_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
+// The quick-entry window shares the renderer bundle but may only call these.
+const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain'])
+
+export interface IpcDeps { quick: QuickEntry; openMain: (agentId: string) => void }
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
-export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>): void {
+export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { onClose: () => Promise<boolean> } {
   const handle = (channel: string, fn: (...args: any[]) => unknown) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()
-      if (!win || event.sender !== win.webContents) throw new Error('Untrusted sender')
+      const fromMain = !!win && event.sender === win.webContents
+      const fromQuick = event.sender === deps.quick.window()?.webContents && QUICK_CHANNELS.has(channel)
+      if (!fromMain && !fromQuick) throw new Error('Untrusted sender')
       return fn(...args)
     })
 
@@ -92,10 +107,62 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (typeof url !== 'string' || !url.startsWith('https://') || !openExternalSafe(url)) throw new Error('Unsupported URL')
     return l.result
   })
+  const delivered = createDelivered({
+    pickSavePath: async (name) => {
+      const r = await dialog.showSaveDialog(getWindow()!, { defaultPath: path.join(app.getPath('downloads'), name) })
+      return r.canceled ? undefined : r.filePath
+    },
+    write: async (file, data) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, data) },
+    exists: existsSync,
+    reveal: (file) => shell.showItemInFolder(file),
+    scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),
+  })
+  handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
+  handle('desktop:revealPath', (file) => {
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
+    shell.showItemInFolder(file)
+    return true
+  })
+  handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
+  })
+  // Fixed macOS Settings URLs only; opened directly so the OPEN_EXTERNALLY allowlist in window.ts stays narrow.
+  handle('desktop:openPrivacyPane', async (pane) => {
+    const url = privacyPaneUrl(pane)
+    if (!url) throw new Error('Unsupported pane')
+    await shell.openExternal(url)
   })
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
+
+  // ---- voice ----
+  const speaker = createSpeaker({
+    execFile: execFile as unknown as ExecFileFn,
+    getVoice: () => getVoice().sayVoice,
+    locale: app.getLocale(),
+  })
+  handle('voice:getSettings', () => getVoice())
+  handle('voice:setSettings', (patch) => {
+    const cur = getVoice()
+    // Register the new shortcut first; on failure nothing is persisted and the old binding stays.
+    const r = setVoice(patch, (accel) => (accel === cur.shortcut ? { ok: true } : deps.quick.setShortcut(accel)))
+    return r.ok ? { ok: true, settings: r.settings } : { ok: false, error: r.error, settings: cur }
+  })
+  handle('voice:micStatus', () => (process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted'))
+  handle('voice:askMic', () => (process.platform === 'darwin' ? systemPreferences.askForMediaAccess('microphone') : true))
+  handle('voice:openMicSettings', async () => { if (process.platform === 'darwin') await shell.openExternal(MIC_PANE) })
+  handle('voice:say', (text) => speaker.say(String(text)))
+  handle('voice:stopSaying', () => speaker.stop())
+  handle('voice:listVoices', () => speaker.listVoices())
+  handle('quick:hide', () => deps.quick.hide())
+  handle('quick:openMain', (agentId) => {
+    if (typeof agentId !== 'string' || !agentId) throw new Error('Invalid Bot')
+    deps.quick.hide()
+    deps.openMain(agentId)
+  })
+  app.on('before-quit', () => speaker.stop())
+
+  return registerMeetings(handle, getWindow)
 }

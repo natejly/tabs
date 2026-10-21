@@ -12,7 +12,7 @@ const ImageView = lazy(() => import('./ImageView'))
 
 interface Loaded { name: string; kind: UploadKind | BotFile['kind']; size: number; pages?: number; text: string; blob?: string; grid: string; mediaType?: string; sheets?: string[] }
 
-const BADGE: Record<string, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Sheet', csv: 'CSV', image: 'Image', text: 'Text', md: 'Text', txt: 'Text', json: 'Text' }
+const BADGE: Record<string, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Sheet', csv: 'CSV', image: 'Image', other: 'File', text: 'Text', md: 'Text', txt: 'Text', json: 'Text' }
 
 /** Read-only view of an uploaded original (Bot file or composer attachment). Rendering is bundled: PDF to canvas, sheets as text cells, images as <img>. */
 export default function FileViewer({ item, onClose, actions }: { item: PanelItem; onClose?: () => void; actions?: ReactNode }) {
@@ -53,6 +53,7 @@ export default function FileViewer({ item, onClose, actions }: { item: PanelItem
     : view === 'pdf' ? <PdfView load={() => api.bytes(f.blob!)} text={f.text} />
     : view === 'sheet' ? <SheetView gridPath={f.grid} sheets={f.sheets} />
     : view === 'image' ? <ImageView load={() => api.bytes(f.blob!)} mediaType={f.mediaType ?? 'image/png'} name={displayName(f.name)} />
+    : f.kind === 'other' ? <p className="hint pad">No preview for this kind of file. Use Download to save it.</p>
     : f.kind === 'md' || (f.kind === 'text' && /\.md$/i.test(f.name)) ? <div className="viewer-doc"><Markdown text={f.text} /></div>
     : <pre className="viewer-source">{f.text || '(no extractable text)'}</pre>
 

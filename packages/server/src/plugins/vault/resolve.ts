@@ -60,7 +60,7 @@ export function makeHooks(ctx: Ctx): VaultHooks {
       const none = { input, used: [] as string[], allows: () => true }
       // Not enabled for this Bot: placeholders stay literal text.
       if (!want.length || !ctx.plugins.idsFor(t.agent).includes('vault')) return none
-      if (ctx.agents.get(t.tAgentId)?.kind === 'room') throw new Error("Saved secrets can't be used in group chats")
+      if (t.tAgentId !== t.agent.id && ctx.plugins.threadDriver(t.tAgentId)) throw new Error("Saved secrets can't be used in crew threads")
       let host: string | undefined
       const site = def.vault?.site
       if (site) { try { host = site(input).toLowerCase() } catch { throw new Error('Could not tell which site this call goes to') } }
@@ -88,6 +88,11 @@ export function makeHooks(ctx: Ctx): VaultHooks {
         const s = byName(ctx, n)
         for (const v of new Set([live.get(used)?.get(n), s && valueOf(ctx, s)])) if (v) out = scrubValue(out, n, v)
       }
+      return out
+    },
+    scrubAll(text) {
+      let out = text
+      for (const s of secrets(ctx).list()) { try { out = scrubValue(out, s.name, valueOf(ctx, s)) } catch { /* unreadable secret: nothing to match */ } }
       return out
     },
   }

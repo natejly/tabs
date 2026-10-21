@@ -70,7 +70,7 @@ export class Bridge {
     const label = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
     const m: Machine = {
       machineId, label, localRoot: h.localRoot, supervised: !!h.supervised,
-      lastSeen: Date.now(), localToolPermission: h.localToolPermission,
+      lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: h.platform ?? 'darwin', // an old daemon without it is a Mac
     }
     this.machines.put(m)
     const out = { ...m, online: true }
@@ -86,7 +86,7 @@ export class Bridge {
   }
   /** Machines with `online` computed (H8). */
   listMachines(): Machine[] {
-    return this.machines.list().map((m) => ({ ...m, online: this.isConnected(m) }))
+    return this.machines.list().map((m) => ({ ...m, platform: m.platform ?? 'darwin', online: this.isConnected(m) }))
   }
   /** Most recently seen machine that is currently connected. */
   connectedMachine(): Machine | undefined {
@@ -138,7 +138,7 @@ export class Bridge {
     const rid = 'requestId' in frame ? frame.requestId : uid()
     const audit = (kind: string, extra: Record<string, unknown> = {}) =>
       this.opts.audit?.(kind, undefined, { machineId: machine.machineId, requestId: rid, type: frame.type, ...extra })
-    audit('bridge_request', frame.type === 'upload' ? { path: frame.path } : { ...frame, contentBase64: undefined })
+    audit('bridge_request', frame.type === 'upload' ? { path: frame.path } : frame.type === 'imsg' ? { op: frame.op } : { ...frame, contentBase64: undefined }) // imsg args hold message text and handles: never logged
     return new Promise((resolve, reject) => {
       const done = (fn: () => void) => {
         clearTimeout(timer)

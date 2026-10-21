@@ -14,8 +14,8 @@ export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: s
   toolSurface(def, input) ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
 
 /** The running card every tool call starts with. */
-export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string =>
-  ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: call.input, status: 'running', startedAt: Date.now() }, t.author).entryId
+export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author' | 'via'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string =>
+  ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: call.input, status: 'running', startedAt: Date.now(), ...(t.via ? { via: t.via } : {}) }, t.author).entryId
 
 /** What the audit log keeps of a tool input: the input itself, with each `redact`ed field swapped for its length (`textChars`). Never drops anything else. */
 export function auditView(redact: readonly string[] | undefined, input: Record<string, unknown>): Record<string, unknown> {
@@ -29,7 +29,7 @@ export function auditView(redact: readonly string[] | undefined, input: Record<s
 }
 
 /** Close the card and write the audit row (the one place both the model loop and widget clicks finish a tool call). */
-export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string; thumb?: Thumb; auditRedact?: ToolDef['auditRedact'] }): void {
+export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; auditRedact?: ToolDef['auditRedact']; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string; thumb?: Thumb }): void {
   ctx.tx.update(entryId, { status: a.status, output: cap(a.output, ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now(), ...(a.thumb ? { thumb: a.thumb } : {}) })
   ctx.audit.log('tool_call', agentId, { tool: a.tool, input: a.input && typeof a.input === 'object' ? auditView(a.auditRedact, a.input as Record<string, unknown>) : a.input, surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
 }
@@ -48,7 +48,7 @@ export function widgetPoster(ctx: Ctx, pluginId: string | undefined, t: Target, 
   }
 }
 
-/** Where a widget lives: the Target its tool calls run for (a room card runs as the member that posted it). */
+/** Where a widget lives: the Target its tool calls run for (a card in a shared thread runs as the Bot that posted it). */
 export function targetOf(ctx: Ctx, e: { agentId: string; sessionId: string; authorAgentId?: string }): Target {
   const agent = ctx.agents.get(e.authorAgentId ?? e.agentId)
   if (!agent) throw new HttpError(404, 'No such Bot')
@@ -59,7 +59,7 @@ export function targetOf(ctx: Ctx, e: { agentId: string; sessionId: string; auth
  * Run one tool because the owner clicked: the same policy lookup, tool_call card and audit row as a model call.
  * `block` stops it (403). Ask and the taint guard are satisfied by the click itself; the tool's own stop (outbox hold) still applies.
  */
-export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; tool: string; input: Record<string, unknown>; source?: Initiator; signal?: AbortSignal }): Promise<string> {
+export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; tool: string; input: Record<string, unknown>; trusted?: Record<string, unknown>; source?: Initiator; signal?: AbortSignal }): Promise<string> {
   const m = ctx.plugins.get(o.plugin)
   const def = m?.tools.find((d) => d.name === o.tool)
   if (!m || !def) throw new HttpError(404, `No such tool "${o.tool}"`)
@@ -74,11 +74,11 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   const surface = surfaceOf(def, m.outbound.includes(o.tool), policy, o.input)
   const entryId = openCall(ctx, t, { toolUseId, name: o.tool, surface, input: o.input })
   const authorizedBy: AuthorizedBy = 'owner'
-  const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { auditRedact: def.auditRedact, tool: o.tool, input: o.input, surface, authorizedBy, source, status, output })
+  const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, auditRedact: def.auditRedact, surface, authorizedBy, source, status, output })
   try {
     const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source }
     const out = await def.run(o.input, {
-      ctx, t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, attach() {},
+      ctx, t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, trusted: o.trusted, attach() {},
       widget: widgetPoster(ctx, o.plugin, t, turn, toolUseId),
     })
     fin('done', out)
@@ -86,5 +86,42 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   } catch (e) {
     fin('error', errMsg(e))
     throw e
+  }
+}
+
+const typeOk = (s: Record<string, unknown>, v: unknown): boolean => {
+  if (Array.isArray(s.enum) && !s.enum.includes(v)) return false
+  switch (s.type) {
+    case 'string': return typeof v === 'string'
+    case 'number': return typeof v === 'number' && Number.isFinite(v)
+    case 'integer': return Number.isInteger(v)
+    case 'boolean': return typeof v === 'boolean'
+    case 'array': return Array.isArray(v) && (!s.items || v.every((x) => typeOk(s.items as Record<string, unknown>, x)))
+    case 'object': return !!v && typeof v === 'object' && !Array.isArray(v)
+    default: return true
+  }
+}
+
+/**
+ * Re-check an owner-EDITED input like model input (the plugin's `review.edit` only vets its own fields): every changed key is one of the tool's
+ * `properties`, all `required` ones are present, types/enums match; then the tool's own `prepare` runs again so the card shows and `run`
+ * gets what really happens. Throws HttpError(400) (the approval stays pending). Tools with a raw `inputSchema` (MCP) skip the schema part.
+ */
+export function recheckFor(ctx: Ctx, t: Target, turn: TurnState, def: ToolDef, signal: AbortSignal): (input: Record<string, unknown>, proposed: Record<string, unknown>) => Promise<Record<string, unknown>> {
+  return async (input, proposed) => {
+    if (!def.inputSchema) {
+      for (const [k, v] of Object.entries(input)) {
+        if (JSON.stringify(v) === JSON.stringify(proposed[k])) continue // only what the owner changed; the Bot's own input stands as the Bot sent it
+        const s = def.properties[k] as Record<string, unknown> | undefined
+        if (!s) throw new HttpError(400, `"${k}" is not an input of ${def.name}`)
+        if (!typeOk(s, v)) throw new HttpError(400, `"${k}" has the wrong type`)
+      }
+      for (const k of def.required) if (input[k] === undefined) throw new HttpError(400, `"${k}" is required`)
+    }
+    try {
+      return def.prepare ? await def.prepare(input, { ctx, t, turn, signal }) : input
+    } catch (e) {
+      throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
+    }
   }
 }

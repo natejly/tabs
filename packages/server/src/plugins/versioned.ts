@@ -1,10 +1,13 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../ctx.js'
+import type { Coll } from '../db.js'
 import { str } from '../tools/types.js'
 import { HttpError } from '../util.js'
 
 export const MAX_OPS = 50, KEEP_VERSIONS = 50, MAX_TITLE = 200
+/** A title that may come from a tainted turn, made safe to show the model: no angle brackets or line breaks, capped. Always present it as data. */
+export const dataTitle = (t: string, max = 80) => t.replace(/[<>\u0000-\u001f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 export type Op = Record<string, unknown> & { op: string }
 export interface VItem { id: string; agentId: string; version: number; createdAt: number; updatedAt: number; source?: string }
 export interface VSpec {
@@ -16,13 +19,17 @@ export interface VSpec {
   readTool: string
   /** After an item is deleted (e.g. sweep what it referenced). */
   onRemove?(ctx: Ctx, id: string): void
+  /** Keep the items and their versions somewhere other than the Coll tables (files: folders on disk). */
+  stores?: { items(ctx: Ctx): CollLike<any>; versions(ctx: Ctx): CollLike<any> }
 }
+/** What versioned needs of a store: the Coll surface. */
+export type CollLike<T> = Pick<Coll<T & object>, 'get' | 'list' | 'put' | 'del' | 'delByAgent'>
 
 /** Shared by canvas and files: versions, restore, atomic str_replace ops, stale-base handling, title cap. Both publish on the 'canvas' SSE channel (panel tabs match by id). */
 export function versioned<T extends VItem>(s: VSpec) {
   type Row = { id: string; agentId: string; version: number; createdAt: number; author: 'agent' | 'owner'; [k: string]: unknown }
-  const items = (ctx: Ctx) => ctx.store<T>(s.items)
-  const versions = (ctx: Ctx) => ctx.store<Row>(s.vers)
+  const items = (ctx: Ctx): CollLike<T> => (s.stores ? s.stores.items(ctx) : ctx.store<T>(s.items))
+  const versions = (ctx: Ctx): CollLike<Row> => (s.stores ? s.stores.versions(ctx) : ctx.store<Row>(s.vers))
   const N = s.noun[0]!.toUpperCase() + s.noun.slice(1)
   const rec = (x: T) => x as unknown as Record<string, string>
 

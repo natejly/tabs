@@ -1,13 +1,17 @@
 import type { Entry, TurnStats } from '@grokbot/protocol'
 import { useState } from 'react'
 import { useApp } from '../../context'
-import { formatRelative, formatTokens, formatUsd } from '../../lib/format'
+import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
-import { errorView, formatMs } from '../../lib/visibility'
+import { costLabel, errorView, formatMs, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
-import { Markdown } from '../Markdown'
+import { Markdown, SaveButton } from '../Markdown'
 import { ApprovalCard } from './ApprovalCard'
+import { BotToolCard } from './BotCards'
+import { botToolKind, plain } from '../../lib/exchanges'
+import type { WithNested } from '../../lib/groupEntries'
+import { MentionText, useMentionNames } from './MentionText'
 import { DigestCard } from './DigestCard'
 import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
@@ -34,13 +38,15 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
 
 function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
   const [open, setOpen] = useState(false)
+  const v = thinkingView(summary, streaming)
   return (
     <div className="thinking-row">
-      <button type="button" className="thinking-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!summary}>
+      <button type="button" className="thinking-head" aria-expanded={open} onClick={() => setOpen((x) => !x)} disabled={!v.expandable}>
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={11} /></span>
-        {streaming ? 'Thinking…' : 'Thinking'}
+        <span className="thinking-label">{v.label}</span>
+        {!open && v.preview && <span className="thinking-preview truncate">{v.preview}</span>}
       </button>
-      {open && summary && <div className="thinking-body pre-wrap">{summary}</div>}
+      {open && v.expandable && <div className="thinking-body pre-wrap">{summary}</div>}
     </div>
   )
 }
@@ -65,28 +71,53 @@ function TurnFooter({ t }: { t: TurnStats }) {
   return (
     <div className="turn-foot hint tnum" aria-label="Turn details">
       <span>{model}</span>
-      <span>{formatTokens(t.inputTokens)} in · {formatTokens(t.outputTokens)} out{t.cacheReadTokens + t.cacheWriteTokens > 0 ? ` · ${formatTokens(t.cacheReadTokens)} cached` : ''}</span>
-      <span>{t.priced ? formatUsd(t.usd) : 'unpriced'}</span>
+      <span>{tokenParts(t).join(' · ')}</span>
+      <span>{costLabel(t.usd, t.priced ? 1 : 0, t.priced ? 0 : 1)}</span>
       <span>{formatMs(t.ms)}</span>
       {t.toolCalls > 0 && <span>{t.toolCalls} tool call{t.toolCalls === 1 ? '' : 's'}</span>}
     </div>
   )
 }
 
+/** An incoming Bot-to-Bot message: from another Bot, not the owner. */
+function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message' }> & { from: NonNullable<Extract<Entry['body'], { kind: 'user_message' }>['from']> } }) {
+  const { agents, select } = useApp()
+  const sender = agents.find((a) => a.id === b.from.agentId)
+  return (
+    <div className="row-incoming">
+      <div className="bubble incoming">
+        <div className="incoming-head">
+          <Icon name="arrowIn" size={12} />
+          <Avatar agent={sender ?? { id: b.from.agentId, name: b.from.name }} size="sm" />
+          <span>from{' '}
+            {sender ? <button type="button" className="link-btn" onClick={() => select(sender.id)}>{b.from.name}</button> : <strong>{b.from.name}</strong>}
+          </span>
+          {b.from.hop > 1 && <span className="badge">hop {b.from.hop}</span>}
+        </div>
+        <div className="pre-wrap"><MentionText text={plain(b.text)} /></div>
+      </div>
+    </div>
+  )
+}
+
 export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
   const { agents, openBeside, advancedMode } = useApp()
+  const names = useMentionNames()
   const b = entry.body
-  const author = showAuthor && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
+  // A different Bot wrote this than the chat's owner: a crew thread, an invited @Bot reply, a routed reply in the main chat.
+  const foreign = !!entry.authorAgentId && entry.authorAgentId !== entry.agentId
+  const author = (showAuthor || foreign) && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
   const byline = author ? (
     <div className="byline"><Avatar agent={author} size="sm" /> <span>{author.name}</span></div>
   ) : null
 
   switch (b.kind) {
     case 'user_message':
+      if (b.from) return <IncomingBubble b={{ ...b, from: b.from }} />
       if (b.initiator !== 'user') {
         return (
           <div className="sysline">
-            <span>{SYSTEM_LINE[b.initiator]}</span>
+            <span>{SYSTEM_LINE[b.initiator as keyof typeof SYSTEM_LINE] ?? 'Bot message'}</span>
             {b.text && <details><summary className="sr-only">Show prompt</summary><div className="pre-wrap">{b.text}</div></details>}
           </div>
         )
@@ -112,7 +143,8 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
                 ))}
               </div>
             )}
-            {b.text && <div className="pre-wrap">{b.text}</div>}
+            {b.text && <div className="pre-wrap"><MentionText text={b.text} /></div>}
+            {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
           </div>
         </div>
       )
@@ -123,16 +155,17 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           {byline}
           {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
           {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
-          <Markdown text={b.text} streaming={b.streaming} />
+          <Markdown text={b.text} streaming={b.streaming} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />
+          {!b.streaming && b.text.length > 200 && <div className="assistant-actions"><SaveButton agentId={entry.authorAgentId ?? entry.agentId} get={() => b.text} format="md" /></div>}
           {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
         </div>
       )
     case 'thinking':
       return <Thinking summary={b.summary} streaming={b.streaming} />
     case 'tool_call':
-      return <ToolCard tool={b} />
+      return botToolKind(b.name, b.input) ? <BotToolCard entry={entry as WithNested} /> : <>{byline}<ToolCard tool={b} /></>
     case 'approval':
-      return <ApprovalCard approval={b} agentId={entry.agentId} />
+      return <>{byline}<ApprovalCard approval={b} agentId={entry.agentId} /></>
     case 'routine_event':
       return (
         <div className="quiet-card">

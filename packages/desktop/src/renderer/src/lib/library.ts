@@ -17,3 +17,15 @@ export function libraryRows(docs: LibraryDocument[], canvases: Omit<Canvas, 'htm
   }
   return rows.filter((r) => !q || r.title.toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt)
 }
+
+import type { LibraryItem, LibraryKind } from '@grokbot/protocol'
+
+export const KIND_LABEL: Record<LibraryKind, string> = { doc: 'Doc', canvas: 'Canvas', file: 'File', upload: 'Upload', code: 'Code', google: 'Google' }
+export const KIND_OPTIONS: [string, string][] = [['', 'All kinds'], ['doc', 'Docs'], ['canvas', 'Canvases'], ['file', 'Files'], ['code', 'Code'], ['upload', 'Uploads'], ['google', 'Google']]
+export const AUTHOR_OPTIONS: [string, string][] = [['', 'Anyone'], ['bot', 'Made by the Bot'], ['owner', 'Yours']]
+
+/** How a row opens: in the side panel, or outside the app for Google files. */
+export const panelItemOf = (i: LibraryItem): PanelItem | undefined =>
+  i.open ? { type: i.open.type, id: i.open.id, title: i.title, version: i.open.version, kind: i.open.fileKind } : undefined
+/** Deleting goes to the owning plugin's own route; Google files are not ours to delete. */
+export const deletable = (i: LibraryItem): boolean => !!i.open
