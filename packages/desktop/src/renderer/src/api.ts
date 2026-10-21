@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type VoiceInfo, type LocalWhisperStatus } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
@@ -62,8 +62,10 @@ async function rawOk(res: Response): Promise<Response> {
   throw new ApiError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
 }
 
-export interface VoiceInfo { dictation: { available: boolean; reason?: 'no_key' }; openaiVoices: string[] }
 export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
+export const voiceLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local'))).json()
+export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/voice/local/install', { method: 'POST' })) }
+export const setWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }))).json()
 export async function transcribe(blob: Blob, o: { fast?: boolean; partial?: boolean; spec?: boolean; language?: string; signal?: AbortSignal } = {}): Promise<string> {
   const qs = new URLSearchParams()
   if (o.fast) qs.set('fast', '1')

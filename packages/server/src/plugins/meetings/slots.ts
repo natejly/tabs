@@ -1,5 +1,6 @@
 import type { CaptureProviderId, CaptureProviderInfo } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
+import { transcriberFor } from '../voice/index.js'
 import type { Transcriber } from './transcriber.js'
 
 /**
@@ -17,8 +18,9 @@ export function getTranscriber(ctx: Ctx): Transcriber | undefined {
   const o = overrides.get(ctx)
   if (o) return o
   try {
-    const t = ctx.slots.get('transcriber')
-    return { id: ctx.slots.status('transcriber').provider ?? 'transcriber', transcribe: (a, x) => t.transcribe(a, x) }
+    const t = transcriberFor(ctx)
+    const st = ctx.slots.status('transcriber')
+    return { id: (st.state === 'ready' && st.provider) || 'openai', transcribe: (a, x) => t.transcribe(a, x) }
   } catch { return undefined }
 }
 

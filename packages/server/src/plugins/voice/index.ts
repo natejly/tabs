@@ -4,15 +4,28 @@ import { SlotError } from '../../slots.js'
 import { VoiceError } from './errors.js'
 import { getOpenAiKey } from './key.js'
 import { slidingLimiter } from './limit.js'
+import { realtimeUpgrades } from './realtime.js'
 import { OPENAI_VOICES, speechFor } from './speech.js'
 import { openAiFor, type Deps } from './transcriber.js'
+import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, type WhisperDeps } from './whisper.js'
+import type { Ctx } from '../../ctx.js'
+
+export { openAiFor }
+
+/** The chosen transcriber; an owner who never chose and has only an OpenAI key still gets dictation (and meetings). */
+export function transcriberFor(ctx: Ctx, deps: Deps = {}) {
+  try { return ctx.slots.get('transcriber') } catch (e) {
+    if (e instanceof SlotError && !ctx.settings.get().capabilities.transcriber && getOpenAiKey(ctx)) return openAiFor(ctx, deps)
+    throw e
+  }
+}
 
 const TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav']
 const MAX_BYTES = 10 * 1024 * 1024
 const MAX_CHARS = 4000
 
 /** The voice plugin. Dictation and speech only: no Bot tools, so nothing here is policy-gated or suggested. */
-export function makeVoice(deps: Deps & { now?: () => number } = {}): PluginManifest {
+export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}): PluginManifest {
   return {
     id: 'voice',
     name: 'Voice',
@@ -25,8 +38,17 @@ export function makeVoice(deps: Deps & { now?: () => number } = {}): PluginManif
     suggestable: false,
     defaultEnabled: true,
     consumes: ['transcriber'],
-    provides: [{ slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-4o-transcribe with whisper-1 as the fallback; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps) }],
-    status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Dictation needs an OpenAI key' }),
+    provides: [
+      localProvision(deps),
+      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-4o-transcribe with whisper-1 as the fallback; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Dictation needs an OpenAI key' }) },
+    ],
+    status: (ctx) => {
+      try { transcriberFor(ctx, deps); return { state: 'ready' } } catch {
+        const s = ctx.slots.status('transcriber')
+        return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : 'Dictation needs whisper.cpp or an OpenAI key' }
+      }
+    },
+    upgrades: (ctx) => realtimeUpgrades(ctx, deps),
     routes: (app, ctx) => {
       const allow = slidingLimiter(30, 60_000, deps.now) // final transcripts only: nothing else spends it, so the owner's turn is never starved
       const allowSpeak = slidingLimiter(120, 60_000, deps.now) // clause-sized chunks of a reply: many per minute
@@ -38,8 +60,28 @@ export function makeVoice(deps: Deps & { now?: () => number } = {}): PluginManif
       }
 
       app.get('/api/voice', (c) => {
-        const has = !!getOpenAiKey(ctx)
-        return c.json({ dictation: has ? { available: true } : { available: false, reason: 'no_key' }, openaiVoices: has ? OPENAI_VOICES : [] })
+        const has = !!getOpenAiKey(ctx), chosen = ctx.slots.chosen('transcriber'), st = ctx.slots.status('transcriber')
+        const effective = st.state === 'ready' ? st.provider : !ctx.settings.get().capabilities.transcriber && has ? 'openai' : undefined
+        const dictation = effective ? { available: true } : { available: false, reason: chosen === 'openai' ? 'no_key' : 'not_installed' }
+        return c.json({ dictation, openaiVoices: has ? OPENAI_VOICES : [], transcriber: { chosen, effective, openaiReady: has }, local: localStatus(ctx), realtime: { available: has } })
+      })
+
+      app.get('/api/voice/local', (c) => c.json(localStatus(ctx)))
+      app.post('/api/voice/local/install', (c) => {
+        if (isInstalling()) return c.json({ error: 'busy', message: 'An install is already running.' }, 409)
+        if (!findBrew()) return c.json({ error: 'no_brew', message: 'Homebrew was not found. Run brew install whisper-cpp yourself.' }, 400)
+        ctx.audit.log('voice.local_install', undefined, {})
+        void installWhisper(deps)
+        return c.json({ ok: true }, 202)
+      })
+      app.put('/api/voice/local/model', async (c) => {
+        const b = (await c.req.json().catch(() => ({}))) as { model?: unknown }
+        const m = MODELS.find((x) => x.id === b.model)
+        if (!m) return c.json({ error: 'bad_model', message: 'Unknown model.' }, 400)
+        setModel(ctx, m.id)
+        ctx.audit.log('voice.local_model', undefined, { model: m.id })
+        if (!localStatus(ctx).models.find((x) => x.id === m.id)!.ready) void downloadModel(ctx, m.id, deps)
+        return c.json(localStatus(ctx))
       })
 
       // `use`, not an inline middleware: the app rejects two routes with the same method and path.
@@ -55,7 +97,7 @@ export function makeVoice(deps: Deps & { now?: () => number } = {}): PluginManif
         try {
           const audio = { bytes, mime: c.req.header('content-type')! }
           const language = /^[a-z]{2,3}$/i.test(c.req.query('language') ?? '') ? c.req.query('language') : undefined
-          const slot = ctx.slots.get('transcriber')
+          const slot = transcriberFor(ctx, deps)
           const { text } = partial && slot.partial ? await slot.partial(audio, { language }) : await slot.transcribe(audio, { fast: partial || c.req.query('fast') === '1', language })
           ctx.audit.log(partial ? 'voice.transcribe_partial' : 'voice.transcribe', undefined, { bytes: bytes.length, ms: Date.now() - t0, ok: true })
           return c.json({ text })

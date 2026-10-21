@@ -958,6 +958,30 @@ export interface LocalSettings {
   /** Desktop only: per-device voice settings (absent = defaults). */
   voice?: VoiceSettings
 }
+export interface LocalWhisperStatus {
+  /** whisper-cli path, null = not installed */
+  binary: string | null
+  /** Homebrew found (install button possible) */
+  brew: boolean
+  /** chosen model id, default 'base.en' */
+  model: string
+  /** binary && chosen model file present */
+  ready: boolean
+  models: { id: string; label: string; mb: number; ready: boolean }[]
+  installing?: boolean
+  download?: { model: string; received: number; total: number | null }
+  /** last install/download failure, plain sentence */
+  error?: string
+}
+/** `GET /api/voice` */
+export interface VoiceInfo {
+  dictation: { available: boolean; reason?: 'no_key' | 'not_installed' }
+  openaiVoices: string[]
+  transcriber: { chosen: string; effective?: string; openaiReady: boolean }
+  local: LocalWhisperStatus
+  /** OpenAI key present */
+  realtime: { available: boolean }
+}
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 export interface VoiceSettings {
   /** Electron accelerator for the global quick-entry window. */
@@ -972,10 +996,12 @@ export interface VoiceSettings {
   vadSilenceMs: number
   /** Which model answers a spoken turn: Auto = the fast model for short chit-chat, else the Bot's own. */
   voiceModel: VoiceModelMode
+  /** Talk mode engine: the standard call, or OpenAI Realtime (audio streams to OpenAI both ways, relayed by the server). */
+  talkMode: 'standard' | 'realtime'
 }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto' }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard' }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
