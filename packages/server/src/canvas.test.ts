@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createApp } from './http.js'
 import { applyOps, CANVAS_GUIDE, MAX_HTML, restoreVersion } from './canvas.js'
 import { recover, type Ctx } from './ctx.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
@@ -113,3 +114,49 @@ test('migration adds canvas to Bots with docs once', () => withCtx(({ ctx, a }) 
   recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs']) // flag set: not re-added
 }))
+
+const api = (ctx: Ctx) => {
+  const app = createApp(ctx, 'tok'.repeat(20))
+  const h = { Authorization: `Bearer ${'tok'.repeat(20)}` }
+  return (path: string, init: RequestInit = {}) => app.request(path, { ...init, headers: { ...h, 'Content-Type': 'application/json' } })
+}
+
+test('http: list omits html, get/404, versions newest first, restore, delete', () =>
+  withCtx(async ({ ctx, a }) => {
+    const f = api(ctx)
+    const id = await mk(ctx, a)
+    await call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'set_title', title: 'T2' }] })
+    const l = (await (await f(`/api/canvases?agentId=${a}`)).json()) as Record<string, unknown>[]
+    assert.equal(l.length, 1)
+    assert.equal(l[0]!.title, 'T2')
+    assert.ok(!('html' in l[0]!))
+    assert.equal(((await (await f(`/api/canvases/${id}`)).json()) as { html: string }).html, '<p>a</p><p>b</p>')
+    const nope = await f('/api/canvases/nope')
+    assert.equal(nope.status, 404)
+    assert.deepEqual(await nope.json(), { error: 'No such canvas' })
+    const vs = (await (await f(`/api/canvases/${id}/versions`)).json()) as { version: number; author: string; title: string }[]
+    assert.deepEqual(vs.map((v) => v.version), [2, 1])
+    assert.ok(!('html' in vs[0]!))
+    assert.deepEqual(await (await f(`/api/canvases/${id}/versions/1`)).json(), { version: 1, html: '<p>a</p><p>b</p>', title: 'T' })
+    assert.equal((await f(`/api/canvases/${id}/versions/9`)).status, 404)
+    const r = await f(`/api/canvases/${id}/restore`, { method: 'POST', body: JSON.stringify({ version: 1 }) })
+    const rc = (await r.json()) as { version: number; title: string }
+    assert.deepEqual([rc.version, rc.title], [3, 'T'])
+    assert.equal((await f(`/api/canvases/${id}/restore`, { method: 'POST', body: JSON.stringify({ version: 9 }) })).status, 404)
+    const seen: unknown[] = []
+    ctx.hub.subscribe((ch, p) => ch === 'canvas' && seen.push(p))
+    assert.equal((await f(`/api/canvases/${id}`, { method: 'DELETE' })).status, 200)
+    assert.deepEqual(seen, [{ type: 'deleted', id }])
+    assert.equal(ctx.canvasVersions.list(id).length, 0)
+    assert.equal((await f(`/api/canvases/${id}`, { method: 'DELETE' })).status, 404)
+  }))
+
+test('http: deleting a Bot removes its canvases and versions', () =>
+  withCtx(async ({ ctx }) => {
+    const f = api(ctx)
+    const bot = ctx.agents.create({ name: 'B', emoji: 'b', kind: 'bot', plugins: ['canvas'] } as never)
+    const id = await mk(ctx, bot.id)
+    assert.equal((await f(`/api/agents/${bot.id}`, { method: 'DELETE' })).status, 200)
+    assert.equal(ctx.canvases.get(id), undefined)
+    assert.equal(ctx.canvasVersions.list(id).length, 0)
+  }))
