@@ -4,7 +4,7 @@ import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { useState } from 'react'
 import { api } from '../api'
-import { Avatar, ContextMenu, Tip } from '../ui'
+import { Avatar, BoathouseMark, ContextMenu, Tip } from '../ui'
 import { Icon, type IconName } from './icons'
 
 const NAV: { view: View; label: string; icon: IconName }[] = [
@@ -65,10 +65,7 @@ export function Sidebar() {
         label={home?.name ?? 'Boathouse'} tip={home ? state(home) : 'Boathouse'} className="rail-mark"
         active={!!home && view === 'chat' && selectedId === home.id} onClick={() => home ? select(home.id) : navigate('chat')} onContextMenu={ctx(home)}
       >
-        <svg viewBox="0 0 100 100" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
-          <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
-          <path d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
-        </svg>
+        <BoathouseMark />
         {home && unread.has(home.id) && !(view === 'chat' && selectedId === home.id) && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {home?.status === 'waiting' && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
       </Tile>

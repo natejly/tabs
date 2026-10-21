@@ -40,8 +40,8 @@ export class Agents {
 
   ensureMain(): Agent {
     const main = this.list().find((a) => a.isMain)
-    if (main?.name === 'Grok') return this.update(main.id, { name: 'Stroke' }) // rebrand migration; owner-chosen names untouched
-    return main ?? this.create({ name: 'Stroke', emoji: '🤖' }, true)
+    if (main && (main.name === 'Grok' || main.name === 'Stroke')) return this.update(main.id, { name: 'Boathouse' }) // rebrand migration; owner-chosen names untouched
+    return main ?? this.create({ name: 'Boathouse', emoji: '🤖' }, true)
   }
 
   create(input: AgentInput, isMain = false): Agent {
