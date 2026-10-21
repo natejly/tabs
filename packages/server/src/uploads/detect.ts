@@ -18,6 +18,7 @@ const BY_EXT: Record<string, Detected> = {
   txt: { kind: 'text', fileKind: 'txt', mediaType: 'text/plain', ext: 'txt' },
   json: { kind: 'text', fileKind: 'json', mediaType: 'application/json', ext: 'json' },
 }
+export const byExt = (name: string): Detected | undefined => BY_EXT[extOf(name)]
 const extOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ''
 /** md/txt/csv/json (the kinds a text body can hold), else undefined. */
 export const textKindOf = (name: string): 'md' | 'txt' | 'csv' | 'json' | undefined => {

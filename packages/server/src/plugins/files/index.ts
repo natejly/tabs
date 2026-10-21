@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { bytes, createFile, deleteFile, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, migrateFiles, saveFile } from './tools.js'
+import { attachments, claim, content, expire, sweep } from './attach.js'
+import { createFile, deleteFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, migrateFiles, saveFile } from './tools.js'
+import { uploadRoutes } from './upload.js'
 
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new HttpError(400, (e as Error).message) } }
 
@@ -10,16 +12,28 @@ const plugin: PluginManifest = {
   name: 'Files',
   icon: 'file',
   version: '1.0.0',
-  description: 'Text files attached to a Bot that it always knows about and edits with you',
+  description: 'Text, PDF, Word, Excel and image files a Bot always knows about; it edits the text ones',
   tools: fileTools,
   hot: ['file_read', 'file_edit'],
   outbound: [],
   defaultEnabled: true,
-  collections: ['files', 'file_versions'],
+  collections: ['files', 'file_versions', 'attachments'],
   guide: FILES_GUIDE,
   context: (ctx, agent, has) => (has('file_read') ? filesContext(ctx, agent.id) : undefined),
   migrate: migrateFiles,
-  onAgentDelete: (ctx, id) => { for (const f of files(ctx).list(id)) deleteFile(ctx, f.id) },
+  claimAttachments: claim,
+  attachments: content,
+  onAgentDelete: (ctx, id) => {
+    for (const f of files(ctx).list(id)) deleteFile(ctx, f.id)
+    attachments(ctx).delByAgent(id)
+    sweep(ctx)
+  },
+  start: (ctx) => {
+    expire(ctx)
+    const t = setInterval(() => expire(ctx), 3_600_000)
+    t.unref()
+    return () => clearInterval(t)
+  },
   purgeSource: (ctx, src) => {
     let n = 0
     for (const f of files(ctx).list()) if (f.source === src) n += deleteFile(ctx, f.id) ? 1 : 0
@@ -27,7 +41,7 @@ const plugin: PluginManifest = {
   },
   routes: (app, ctx) => {
     const file = (id: string) => files(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such file') })()
-    app.get('/api/files', (c) => c.json(files(ctx).list(c.req.query('agentId') || undefined).map(({ text: _t, ...m }) => ({ ...m, size: bytes({ ...m, text: _t }) })).sort((a, b) => b.updatedAt - a.updatedAt)))
+    app.get('/api/files', (c) => c.json(files(ctx).list(c.req.query('agentId') || undefined).map(fileMeta).sort((a, b) => b.updatedAt - a.updatedAt)))
     app.post('/api/files', async (c) => {
       const { agentId, name, text } = z.object({ agentId: z.string(), name: z.string(), text: z.string() }).parse(await c.req.json())
       if (!ctx.agents.get(agentId)) throw new HttpError(404, 'No such Bot')
@@ -40,6 +54,7 @@ const plugin: PluginManifest = {
       if (!next) throw new HttpError(409, 'Changed since you opened it. Reload.')
       return c.json(next)
     })
+    uploadRoutes(app, ctx)
     fileRoutes(app, ctx, '/api/files')
   },
 }
