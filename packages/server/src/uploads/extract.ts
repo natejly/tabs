@@ -23,7 +23,7 @@ export function runWorker<T>(file: string | URL, data: unknown, ms = EXTRACT_TIM
     const done = (f: () => void) => (clearTimeout(timer), f())
     w.once('message', (m: { ok?: T; err?: { code: ExtractError['code']; message: string } }) =>
       done(() => (m.err ? reject(new ExtractError(m.err.code, m.err.message)) : resolve(m.ok as T))))
-    w.once('error', () => done(() => reject(new ExtractError('corrupt', "Couldn't read that file"))))
+    w.once('error', (e) => done(() => (console.error(`[extract] worker failed: ${e.message}`), reject(new ExtractError('corrupt', "Couldn't read that file")))))
     w.once('exit', (c) => done(() => reject(new ExtractError('corrupt', c ? "Couldn't read that file" : 'Worker exited without a result'))))
   })
 }

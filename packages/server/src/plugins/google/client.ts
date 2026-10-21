@@ -120,7 +120,7 @@ export async function accessToken(ctx: Ctx, force = false): Promise<string> {
 export const sealRefresh = (ctx: Ctx, t: string): string => seal(ctx.cfg.dataRoot, t)
 
 // ---- API calls ----
-export interface Call { method?: string; query?: Record<string, string | number | boolean | undefined>; body?: unknown; as?: 'json' | 'text' }
+export interface Call { method?: string; query?: Record<string, string | number | boolean | undefined>; body?: unknown; as?: 'json' | 'text' | 'bytes' }
 export async function g(ctx: Ctx, url: string, o: Call = {}): Promise<any> {
   const u = new URL(url)
   for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined) u.searchParams.set(k, String(v))
@@ -135,6 +135,7 @@ export async function g(ctx: Ctx, url: string, o: Call = {}): Promise<any> {
     throw new Error(`Google API ${r.status}: ${(j.error?.message ?? r.statusText).slice(0, 300)}`)
   }
   if (r.status === 204) return {}
+  if (o.as === 'bytes') return Buffer.from(await r.arrayBuffer())
   return o.as === 'text' ? r.text() : r.json().catch(() => ({}))
 }
 

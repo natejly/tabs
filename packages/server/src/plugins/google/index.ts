@@ -22,7 +22,7 @@ const google: PluginManifest = {
   tools: googleTools,
   hot: ['gmail_search', 'calendar_events', 'tasks_list'],
   outbound: ['gmail_send', 'calendar_create', 'calendar_rsvp'],
-  untrusted: ['gmail_search', 'gmail_read', 'drive_read', 'docs_read', 'sheets_read'],
+  untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read'],
   connection: { provider: 'google' },
   defaultEnabled: false,
   collections: ['google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor'],
