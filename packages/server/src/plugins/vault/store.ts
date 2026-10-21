@@ -43,6 +43,12 @@ const list = (v: unknown, what: string, max = 100): string[] => {
   return [...new Set(v.map((x: string) => x.trim().toLowerCase()).filter(Boolean))]
 }
 
+/** A hostname or `*.example.com`; anything else would silently never match. */
+const site = (s: string): string => {
+  if (!/^(\*\.)?([a-z0-9-]+\.)*[a-z0-9-]+$/.test(s) || s === '*') throw new HttpError(400, `sites must be hostnames like api.example.com or *.example.com, not "${s}"`)
+  return s
+}
+
 /** Create (no `existing`) or edit. `value` omitted on edit keeps the old one. Enforces limits and the card rules. */
 export function upsert(ctx: Ctx, input: SecretInput, existing?: VaultSecret): VaultSecret {
   const all = secrets(ctx)
@@ -67,7 +73,8 @@ export function upsert(ctx: Ctx, input: SecretInput, existing?: VaultSecret): Va
   return all.put({
     id: existing?.id ?? uid(), name, kind, sealed, hint,
     tools: input.tools !== undefined ? list(input.tools, 'tools') : (existing?.tools ?? []),
-    sites: input.sites !== undefined ? list(input.sites, 'sites') : (existing?.sites ?? []),
+    sites: input.sites !== undefined ? list(input.sites, 'sites').map(site) : (existing?.sites ?? []),
+
     note,
     useWithoutAsking: touchid ? false : (input.useWithoutAsking ?? existing?.useWithoutAsking ?? false),
     touchid,

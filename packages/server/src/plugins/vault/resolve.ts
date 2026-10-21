@@ -30,7 +30,7 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** Replace every form of `value` in `text` with the placeholder. Values under 6 characters only match as whole tokens. */
 export function scrubValue(text: string, name: string, value: string): string {
   const ph = `{{vault:${name}}}`
-  const forms = new Set([value, encodeURIComponent(value), Buffer.from(value).toString('base64'), Buffer.from(value).toString('base64url')])
+  const forms = new Set([value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1), Buffer.from(value).toString('base64'), Buffer.from(value).toString('base64url')])
   let out = text
   for (const f of [...forms].filter(Boolean).sort((a, b) => b.length - a.length)) {
     out = value.length < 6 ? out.replace(new RegExp(`(?<![A-Za-z0-9_])${esc(f)}(?![A-Za-z0-9_])`, 'g'), () => ph) : out.split(f).join(ph)
@@ -51,6 +51,8 @@ function check(ctx: Ctx, s: VaultSecret, tool: string, agentId: string, host: st
 }
 
 export function makeHooks(ctx: Ctx): VaultHooks {
+  // Values held only for the life of a call (keyed by its `used` array), so a delete or rotate mid-call cannot unmask the old value.
+  const live = new WeakMap<string[], Map<string, string>>()
   return {
     async resolve(call: Call) {
       const { t, def, turn, input } = call
@@ -76,13 +78,15 @@ export function makeHooks(ctx: Ctx): VaultHooks {
       const now = Date.now()
       for (const s of picked) secrets(ctx).put({ ...s, lastUsedAt: now })
       const sites = picked.flatMap((s) => (s.sites.length ? [s.sites] : []))
-      return { input: out, used: picked.map((s) => s.name), allows: (h) => sites.every((list) => hostMatches(h, list)) }
+      const used = picked.map((s) => s.name)
+      live.set(used, values)
+      return { input: out, used, allows: (h) => sites.every((list) => hostMatches(h, list)) }
     },
     scrub(text, used) {
       let out = text
       for (const n of used) {
         const s = byName(ctx, n)
-        if (s) out = scrubValue(out, n, valueOf(ctx, s))
+        for (const v of new Set([live.get(used)?.get(n), s && valueOf(ctx, s)])) if (v) out = scrubValue(out, n, v)
       }
       return out
     },

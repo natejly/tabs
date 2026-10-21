@@ -12,4 +12,5 @@ Vault keeps secrets (API keys, passwords, cards) that a Bot can use without ever
 - Touch ID: revealing a secret, any card, and any secret marked "Require Touch ID" needs Touch ID on your Mac. There is no "Always allow" for these, and a remote client cannot approve them. Off a Mac, a confirm dialog stands in.
 - The Bot can ask to save a secret with `vault_request`: you type the value into a masked card and the Bot never sees it.
 - The Bot can list what exists (`vault_list`: names, hints and notes, never values) but cannot read any value.
+- Sites are hostnames like `api.github.com` or `*.example.com` (no `https://`, paths or ports). Scrubbing also covers URL-encoded, base64 and JSON-escaped copies of the value.
 - Limits: 200 secrets, 4 KB each. Values are encrypted on disk with the same key file as Google tokens, so back up `secrets.key` with your data folder.
