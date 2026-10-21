@@ -39,8 +39,10 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   routes?(app: Hono, ctx: Ctx): void
   /** Persona text, only when the turn has one of this plugin's tools. */
   guide?: string
-  /** Own system block(s) after the persona (omit to add none). */
-  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | string[] | undefined
+  /** Own system block(s) after the persona (omit to add none). `chat` is the conversation when it is not the Bot's own (a group chat the Bot is taking a turn in). */
+  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, chat?: Agent): string | string[] | undefined
+  /** `context` applies to every Bot whether or not the plugin has tools or is enabled for it (pair with `hidden`). */
+  ambient?: boolean
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */

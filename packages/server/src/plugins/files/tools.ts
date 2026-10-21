@@ -1,6 +1,7 @@
 import type { BotFile } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { sectionFor } from '../sections/store.js'
 import { S, str, optNum, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import { MAX_OPS, versioned, type Op } from '../versioned.js'
@@ -25,11 +26,11 @@ const textOk = (t: string) => {
 }
 
 /** Owner uploads and agent creates both land here. Throws Error with an owner-readable message. */
-export function createFile(ctx: Ctx, agentId: string, name: string, text: string, author: 'agent' | 'owner', source?: string): BotFile {
+export function createFile(ctx: Ctx, agentId: string, name: string, text: string, author: 'agent' | 'owner', source?: string, ownerKind?: 'section'): BotFile {
   const kind = kindOf(name)
-  if (files(ctx).list(agentId).length >= MAX_FILES) throw new Error(`At most ${MAX_FILES} files per Bot`)
+  if (files(ctx).list(agentId).length >= MAX_FILES) throw new Error(`At most ${MAX_FILES} files per ${ownerKind ? 'section' : 'Bot'}`)
   const now = Date.now()
-  return writeFile(ctx, { id: uid(), agentId, name, kind, version: 0, text: textOk(text), createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, author)
+  return writeFile(ctx, { id: uid(), agentId, name, kind, ...(ownerKind ? { ownerKind } : {}), version: 0, text: textOk(text), createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, author)
 }
 
 /** Owner save from the Viewer. Returns undefined when the base is stale. */
@@ -42,23 +43,32 @@ const size = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024)
 export const bytes = (f: BotFile) => Buffer.byteLength(f.text)
 const line = (f: BotFile) => `${f.id} · ${f.name} · ${size(bytes(f))} · v${f.version}`
 
-/** One block: the list, then small clean files in full (smallest first, 4 chars/token). Sourced files are listed but never inlined (reading them must taint). */
-export function filesContext(ctx: Ctx, agentId: string): string | undefined {
-  const fs = files(ctx).list(agentId)
-  if (!fs.length) return undefined
+/**
+ * One block: the list, then small clean files in full (4 chars/token, one shared budget: the Bot's files first, then its
+ * section's, each smallest first). Sourced files are listed but never inlined (reading them must taint).
+ */
+export function filesContext(ctx: Ctx, agentId: string, sectionId?: string): string | undefined {
+  const own = files(ctx).list(agentId)
+  const shared = sectionId ? files(ctx).list(sectionId) : []
+  if (!own.length && !shared.length) return undefined
   let budget = INLINE_TOKENS * 4
-  const inline = fs.filter((f) => !f.source).sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0 && (budget += 0, true))
+  const inline = [own, shared].flatMap((fs) => fs.filter((f) => !f.source).sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0))
   const shown = new Set(inline.map((f) => f.id))
+  const all = [...own, ...shared]
   return [
     'Files of this Bot (id · name · size · version). Read with file_read, change with file_edit:',
-    ...fs.map((f) => `- ${line(f)}${shown.has(f.id) ? '' : ' (not inlined)'}`),
-    ...fs.filter((f) => shown.has(f.id)).map((f) => `\n=== ${f.name} (${f.id}, v${f.version}) ===\n${f.text}`),
+    ...all.map((f) => `- ${line(f)}${f.ownerKind ? ' (section)' : ''}${shown.has(f.id) ? '' : ' (not inlined)'}`),
+    ...inline.map((f) => `\n=== ${f.name} (${f.id}, v${f.version}${f.ownerKind ? ', section' : ''}) ===\n${f.text}`),
   ].join('\n')
 }
 
+/** Files this turn may touch: the Bot's own plus the section of the conversation (a group chat's, else the Bot's). */
+const scopeIds = (c: ToolCtx): { own: string; section?: string } => ({ own: c.t.agent.id, section: sectionFor(c.ctx, c.t.agent, c.ctx.agents.get(c.t.tAgentId))?.id })
+export const canTouch = (f: BotFile, s: { own: string; section?: string }) => f.agentId === s.own || (f.ownerKind === 'section' && f.agentId === s.section)
+
 const find = (c: ToolCtx, id: unknown): BotFile => {
   const f = files(c.ctx).get(str(id, 'id'))
-  if (!f || f.agentId !== c.t.agent.id) throw new Error('No such file')
+  if (!f || !canTouch(f, scopeIds(c))) throw new Error('No such file')
   return f
 }
 const card = (c: ToolCtx, f: BotFile) => c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'artifact', type: 'file', id: f.id, title: f.name, version: f.version }, c.t.author)
@@ -71,7 +81,8 @@ export const fileTools: ToolDef[] = [
     required: [],
     summary: () => 'List files',
     async run(_i, c) {
-      return files(c.ctx).list(c.t.agent.id).map(line).join('\n') || 'No files.'
+      const s = scopeIds(c)
+      return [...files(c.ctx).list(s.own).map(line), ...(s.section ? files(c.ctx).list(s.section).map((f) => `${line(f)} (section)`) : [])].join('\n') || 'No files.'
     },
   },
   {
@@ -92,12 +103,14 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_create',
-    description: 'Create a text file (name ends in .md, .txt, .csv or .json) attached to this Bot. Returns its id.',
-    properties: { name: S('File name with extension'), text: S('Full text') },
+    description: 'Create a text file (name ends in .md, .txt, .csv or .json) attached to this Bot, or shared with its section (scope "section"). Returns its id.',
+    properties: { name: S('File name with extension'), text: S('Full text'), scope: { type: 'string', enum: ['bot', 'section'], description: 'bot (default), or section: every Bot and group chat in this section sees it' } },
     required: ['name', 'text'],
     summary: (i) => `Create file "${i.name}"`,
     async run(i, c) {
-      const f = createFile(c.ctx, c.t.agent.id, str(i.name, 'name'), str(i.text, 'text'), 'agent', [...c.turn.sources][0])
+      const sec = i.scope === 'section' ? scopeIds(c).section : undefined
+      if (i.scope === 'section' && !sec) throw new Error('This chat is not in a section')
+      const f = createFile(c.ctx, sec ?? c.t.agent.id, str(i.name, 'name'), str(i.text, 'text'), 'agent', [...c.turn.sources][0], sec ? 'section' : undefined)
       card(c, f)
       return `Created file ${f.id} (version 1)`
     },
