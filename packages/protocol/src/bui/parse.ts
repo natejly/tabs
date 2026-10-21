@@ -1,6 +1,7 @@
 import {
   FALLBACK_CHARS, MAX_DEPTH, MAX_EXPR_DEPTH, MAX_NODES, MAX_SPEC, MAX_STATEMENTS, MAX_STRING, MAX_WARNINGS,
 } from './limits.js'
+import { COMPONENTS } from './registry.js'
 import { evalExpr, FUNCTIONS, makeEnv, TooHeavy } from './evaluate.js'
 import { isEl, type BuiParse, type BuiWarning, type ElNode, type Expr, type ParseOpts } from './types.js'
 
@@ -220,7 +221,7 @@ function fold(r: R): unknown {
 }
 
 export function parseBui(src: string, opts: ParseOpts = {}): BuiParse {
-  const registry = opts.registry ?? {}
+  const registry = opts.registry ?? COMPONENTS
   const fns = new Set(opts.fns ?? Object.keys(FUNCTIONS))
   const complete = !!opts.complete
   const warnings: BuiWarning[] = []
