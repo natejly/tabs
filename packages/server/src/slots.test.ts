@@ -165,18 +165,18 @@ const slotRow = async (app: ReturnType<typeof createApp>, slot: SlotId, c?: stri
   ((await (await app.request('/api/capabilities', { headers: client(c) })).json()) as CapabilitySlot[]).find((r) => r.id === slot)!
 
 test('an agent-slot provider is available only while a daemon of its platform is online; its consumer goes needs_connection, never throws', () => {
-  const { ctx, cleanup } = mk([plug('cons', { consumes: ['local-exec'] }), plug('zsh', { provides: [prov('local-exec', 'zsh', { platforms: ['darwin'] })] })])
-  const cons = ctx.plugins.get('cons')!
+  const { ctx, cleanup } = mk([]) // the real `mac` plugin consumes local-exec and provides zsh (darwin)
+  const cons = ctx.plugins.get('mac')!
   assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "Owner's computer: Not available on this platform" })
-  assert.deepEqual(ids(ctx, ['cons']), ['core'])
+  assert.deepEqual(ids(ctx, ['mac']), ['core'])
   hello(ctx, 'm1', 'linux')
   assert.equal(ctx.plugins.status(cons).state, 'needs_connection')
   hello(ctx, 'm2', 'darwin')
   assert.equal(ctx.plugins.status(cons).state, 'ready')
-  assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'zsh'])
+  assert.deepEqual(ids(ctx, ['mac']), ['core', 'mac'])
   ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 })
   assert.equal(ctx.plugins.status(cons).state, 'needs_connection')
-  assert.deepEqual(ids(ctx, ['cons']), ['core'])
+  assert.deepEqual(ids(ctx, ['mac']), ['core'])
   cleanup()
 })
 

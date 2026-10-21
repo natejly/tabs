@@ -46,6 +46,7 @@ export function createExecutor(o: ExecutorOpts) {
     const id = f.requestId
     const fileError = (message: string) => send({ type: 'file_error', requestId: id, message })
     if (f.type === 'exec') {
+      if (f.shell && f.shell !== 'zsh') return refuse(id, `This computer has no ${f.shell}`) // ponytail: the daemon only runs zsh today
       if (deniedCommand(f.command, o.deny)) return refuse(id, DENIED_COMMAND)
       let cwd = settings.localRoot
       let note = ''

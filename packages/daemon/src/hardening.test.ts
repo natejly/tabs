@@ -150,3 +150,13 @@ test('audit log is 0600 and holds no command text, upload content or credential'
       assert.ok(!log.includes(s), s)
   } finally { delete process.env.GROKBOT_UC_CREDENTIAL }
 })
+
+test('exec with a shell the daemon lacks is refused; shell zsh runs as before', async () => {
+  settings.halted = false
+  const { frames, ex } = setup()
+  await ex.handle({ ...exec('ps', 'echo hi'), shell: 'powershell' } as RequestFrame)
+  assert.deepEqual(frames.map((f) => f.type === 'refused' && f.reason), ['This computer has no powershell'])
+  const z = setup()
+  await z.ex.handle({ ...exec('z', 'echo zsh-ok'), shell: 'zsh' } as RequestFrame)
+  assert.match(out(z.frames), /zsh-ok/)
+})

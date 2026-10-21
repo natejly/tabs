@@ -10,7 +10,7 @@ import { CLEAR_TOOL_USES, withoutToolSearch } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import type { PluginManifest } from './plugins/types.js'
-import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { addMac, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { kvSet } from './db.js'
 import { systemBlocks } from './prompt.js'
@@ -21,6 +21,7 @@ type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; main: ReturnType<Ctx['agents']['ensureMain']> }) => Promise<void>): Promise<void> {
   const claude = new FakeClaude(script)
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     await fn({ ctx, claude, main: ctx.agents.ensureMain() })
   } finally {
@@ -50,7 +51,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(main.plugins, [...LEGACY_PLUGINS, 'files', 'notify']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'code', 'google', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'code', 'google', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
