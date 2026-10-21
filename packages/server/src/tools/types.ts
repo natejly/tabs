@@ -81,12 +81,16 @@ export interface ToolDef {
    */
   prepare?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; signal: AbortSignal }): Promise<Record<string, unknown>>
   /**
-   * Consulted where the loop decides whether to ask. True skips the gate (authorizedBy stays 'standing'), but only when the owner's
-   * policy is not Ask, the surface is not blocked and the turn is not tainted: the loop enforces those, the hook cannot override them.
+   * Consulted where the loop decides whether to ask. True skips the gate (authorizedBy stays 'standing'). The LOOP, not this hook,
+   * enforces the limits: it is never consulted on Ask, a blocked surface, a tainted turn, an unattended (non-user) turn, a
+   * subagent, or a tool that uses vault secrets. Only built-in plugin code can define it (packages and MCP tools cannot).
    */
   skipApproval?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; tainted: boolean; turn: TurnState }): boolean
-  /** What the audit log records for this call (tool_call and approval_requested) instead of the raw input, e.g. sizes instead of message bodies. */
-  auditInput?(input: Record<string, unknown>): Record<string, unknown>
+  /**
+   * Input fields the audit log (tool_call, approval_requested) and the approval rule record only as a character count (`<key>Chars`),
+   * e.g. a message body. Redaction only: every other field (who, what) is kept as is, so a call can never be hidden from the log.
+   */
+  auditRedact?: readonly string[]
   /** One line for the approval card. */
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */

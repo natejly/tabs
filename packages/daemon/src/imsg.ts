@@ -88,13 +88,13 @@ const OPEN_ERR = /unable to open|disk i\/o/i
 // ---- fixed SQL (chat.db). Integers are validated before they are interpolated; text is always a bound parameter. ----
 const THREAD_COLS = `c.guid AS id, c.display_name AS name, c.style AS style,
   (SELECT group_concat(h.id, char(31)) FROM chat_handle_join chj JOIN handle h ON h.ROWID = chj.handle_id WHERE chj.chat_id = c.ROWID) AS handles,
-  m.date AS date, m.text AS text, CASE WHEN m.text IS NULL OR m.text = '' THEN hex(m.attributedBody) END AS body,
+  m.date AS date, substr(m.text, 1, 2100) AS text, CASE WHEN m.text IS NULL OR m.text = '' THEN substr(hex(m.attributedBody), 1, 16000) END AS body,
   (SELECT count(*) FROM message_attachment_join a WHERE a.message_id = m.ROWID) AS att,
   (SELECT count(*) FROM chat_message_join j2 JOIN message m2 ON m2.ROWID = j2.message_id WHERE j2.chat_id = c.ROWID AND m2.is_from_me = 0 AND m2.is_read = 0) AS unread`
 const THREAD_FROM = `FROM chat c JOIN message m ON m.ROWID = (SELECT j.message_id FROM chat_message_join j JOIN message mm ON mm.ROWID = j.message_id WHERE j.chat_id = c.ROWID ORDER BY mm.date DESC, mm.ROWID DESC LIMIT 1)`
 const threadsSql = (limit: number, unread: 0 | 1) => `SELECT * FROM (SELECT ${THREAD_COLS} ${THREAD_FROM}) WHERE (${unread} = 0 OR unread > 0) ORDER BY date DESC LIMIT ${limit}`
 const THREAD_ONE_SQL = `SELECT * FROM (SELECT ${THREAD_COLS} ${THREAD_FROM}) WHERE id = @g`
-const MSG_COLS = `m.ROWID AS id, m.date AS date, m.is_from_me AS me, m.text AS text, CASE WHEN m.text IS NULL OR m.text = '' THEN hex(m.attributedBody) END AS body,
+const MSG_COLS = `m.ROWID AS id, m.date AS date, m.is_from_me AS me, substr(m.text, 1, 2100) AS text, CASE WHEN m.text IS NULL OR m.text = '' THEN substr(hex(m.attributedBody), 1, 16000) END AS body,
   h.id AS handle, (SELECT count(*) FROM message_attachment_join a WHERE a.message_id = m.ROWID) AS att,
   (SELECT c.guid FROM chat_message_join jj JOIN chat c ON c.ROWID = jj.chat_id WHERE jj.message_id = m.ROWID LIMIT 1) AS thread`
 const messagesSql = (limit: number, before: number) => `SELECT ${MSG_COLS} FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID LEFT JOIN handle h ON h.ROWID = m.handle_id
@@ -269,10 +269,11 @@ export function createImsg(o: ImsgOpts = {}) {
   async function send(a: Record<string, unknown>) {
     if (typeof a['to'] !== 'string' || typeof a['text'] !== 'string') throw new Fail('bad_args', 'to and text are required')
     const to = normalizeHandle(a['to'])
-    if (!to) throw new Fail('bad_args', 'Only a single phone number or email can be texted (no group chats)')
+    if (!to || to.startsWith('-')) throw new Fail('bad_args', 'Only a single phone number or email can be texted (no group chats)')
     const text = a['text'].replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '')
     if (!text.trim() || text.length > 4000) throw new Fail('bad_args', 'Text must be 1-4000 characters')
-    const r = await run(OSASCRIPT, [...scriptArgs(SEND_SCRIPT), to, text], { timeoutMs: SEND_MS })
+    // `--` ends osascript's options: without it an argument like "-e..." would be read as more script source.
+    const r = await run(OSASCRIPT, [...scriptArgs(SEND_SCRIPT), '--', to, text], { timeoutMs: SEND_MS })
     if (r.code !== 0) {
       if (/-1743|not authorized/i.test(r.stderr)) throw new Fail('no_automation', 'Automation access to Messages is not allowed')
       throw new Fail('send_failed', /timed out/.test(r.stderr) ? 'Sending timed out' : 'Messages could not send the text')

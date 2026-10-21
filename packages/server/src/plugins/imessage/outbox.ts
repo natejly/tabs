@@ -69,7 +69,7 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
       if (now - h.dueAt > STALE_MS) { setStatus(ctx, h, 'stale'); continue }
       setStatus(ctx, h, 'sending')
       try {
-        await getHost().imsg(ctx, 'send', { to: h.to, text: h.text })
+        await getHost().imsg(ctx, 'send', { to: h.to, text: h.text, ref: h.id })
         setStatus(ctx, { ...h, status: 'sending' }, 'sent')
         ctx.audit.log('imessage_send', h.agentId, { id: h.id, handle: h.to, chars: h.text.length })
       } catch (e) {

@@ -89,7 +89,7 @@ export const imessageTools: ToolDef[] = [
     properties: { thread: S('Thread id, contact name, phone number or email'), limit: { type: 'number', description: 'How many texts (1-50, default 20)' }, before: { type: 'number', description: 'Only texts older than this message id' } },
     required: ['thread'],
     summary: () => 'Read a text conversation',
-    auditInput: (i) => ({ limit: i.limit, before: i.before }), // the thread may be a contact name
+    auditRedact: ['thread'], // the thread may be a contact name
     async run(i, c) {
       const limit = lim(i.limit, 20, MSGS_MAX)
       const args: Record<string, unknown> = { thread: str(i.thread, 'thread').slice(0, 300), limit, ...(typeof i.before === 'number' && Number.isFinite(i.before) ? { before: Math.floor(i.before) } : {}) }
@@ -112,7 +112,7 @@ export const imessageTools: ToolDef[] = [
     properties: { query: S('Text to look for (2-100 characters)'), limit: { type: 'number', description: 'How many matches (1-20, default 10)' } },
     required: ['query'],
     summary: (i) => `Search texts: ${String(i.query).slice(0, 60)}`,
-    auditInput: (i) => ({ chars: typeof i.query === 'string' ? i.query.length : 0 }),
+    auditRedact: ['query'],
     async run(i, c) {
       const query = str(i.query, 'query').trim()
       if (query.length < 2 || query.length > 100) throw new Error('"query" must be 2 to 100 characters')
@@ -126,7 +126,7 @@ export const imessageTools: ToolDef[] = [
     properties: { name: S('Name or part of a name') },
     required: ['name'],
     summary: (i) => `Find contact: ${String(i.name).slice(0, 60)}`,
-    auditInput: (i) => ({ chars: typeof i.name === 'string' ? i.name.length : 0 }),
+    auditRedact: ['name'],
     async run(i, c) {
       const people = rows<ImsgPerson>(await getHost().imsg(c.ctx, 'contacts', { name: str(i.name, 'name').trim().slice(0, 100) }, { signal: c.signal }), 'people').slice(0, 5)
       return people.length ? people.map((p) => `${label(p.name, 100)}: ${(p.handles ?? []).slice(0, 6).map((h) => label(h, 60)).join(', ') || 'no number'}`).join('\n') : 'No one found.'
@@ -145,9 +145,9 @@ export const imessageTools: ToolDef[] = [
       const r = await resolveRecipient(c.ctx, str(i.to, 'to'), c.signal)
       return { to: r.handle, name: r.name, text, listed: r.listed }
     },
-    // The owner's allow-list is the only way past the prompt; the loop still asks on Ask, a blocked surface and a tainted turn.
+    // The owner's allow-list is the only way past the prompt; the loop still asks on Ask, a blocked surface, a tainted turn and any non-owner turn.
     skipApproval: (i, c) => !c.tainted && i.listed === true && recipients(c.ctx).list().some((r) => r.handle === i.to && r.withoutAsking),
-    auditInput: (i) => ({ to: String(i.to ?? '').slice(0, 200), chars: typeof i.text === 'string' ? i.text.length : 0 }),
+    auditRedact: ['text', 'name'], // the audit keeps `to` (who) and the tool name (what); never the body or the contact's name
     summary: (i) => (i.name && i.name !== i.to ? `Text ${String(i.name).slice(0, 60)} (${String(i.to).slice(0, 60)})` : `Text ${String(i.to).slice(0, 60)}`),
     detail: (i) => `To: ${i.name && i.name !== i.to ? `${i.name} (${i.to})` : i.to} - ${i.listed ? 'Allowed' : 'Not in your list'}\nHeld ${HOLD_MS / 1000} s before it sends; you can cancel.\n\n${i.text}`,
     async run(i, c) {
