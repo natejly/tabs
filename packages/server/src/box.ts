@@ -73,6 +73,22 @@ export const HARDENING_FLAGS = [
   '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'grokbot.clone=1',
 ]
 export const BOX_IDLE_MS = 15 * 60_000
+export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
+/** Built locally by `pnpm box:build`; never pulled. */
+export const DISPLAY_BOX_IMAGE = 'grokbot-box-display:1'
+
+/**
+ * The image a new box starts from: an explicit GROKBOT_BOX_IMAGE wins; otherwise the local display image when it was built; otherwise the plain node image.
+ * ponytail: setting GROKBOT_BOX_IMAGE to the default name itself reads as unset; add a flag in Config if that ever matters.
+ */
+export async function resolveImage(configured: string, run: DockerFn): Promise<string> {
+  if (configured !== DEFAULT_BOX_IMAGE) return configured
+  try {
+    return (await run(['image', 'inspect', '-f', '{{.Id}}', DISPLAY_BOX_IMAGE])).code === 0 ? DISPLAY_BOX_IMAGE : configured
+  } catch {
+    return configured
+  }
+}
 
 export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn } = {}): Box {
   const run: DockerFn = o.docker ?? docker
@@ -121,7 +137,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, '-w', '/home/box', '--memory', '2g', '--cpus', '2', ...HARDENING_FLAGS, image, 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await resolveImage(image, run), 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 

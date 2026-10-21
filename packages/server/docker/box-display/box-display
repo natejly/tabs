@@ -1,0 +1,12 @@
+#!/bin/bash
+# Start the virtual screen if it is not running. Idempotent; returns when the display answers (15 s cap). Everything binds 127.0.0.1.
+export DISPLAY=:1
+mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+up() { pgrep -x "$1" >/dev/null; }
+up Xvfb || (nohup Xvfb :1 -screen 0 1280x800x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &)
+for _ in $(seq 1 75); do xdotool getdisplaygeometry >/dev/null 2>&1 && break; sleep 0.2; done
+xdotool getdisplaygeometry >/dev/null 2>&1 || { echo "display did not start" >&2; exit 1; }
+up openbox || (nohup openbox >/tmp/openbox.log 2>&1 &)
+up x11vnc || (nohup x11vnc -display :1 -localhost -rfbport 5900 -nopw -shared -forever -noxdamage >/tmp/x11vnc.log 2>&1 &)
+for _ in $(seq 1 50); do (exec 3<>/dev/tcp/127.0.0.1/5900) 2>/dev/null && exit 0; sleep 0.2; done
+echo "vnc did not start" >&2; exit 1
