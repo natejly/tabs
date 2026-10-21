@@ -46,7 +46,7 @@ export function isLoopback(c): boolean               // moved from plugins/vault
 ### `devices` plugin (`packages/server/src/plugins/devices/{index.ts,pairing.ts}`)
 
 - Collection `devices`: `{ id, label, platform, tokenHash, createdAt, lastSeenAt, pairedVia?, revokedAt? }`. Token stored as SHA-256 only; `lastSeenAt` touched at most once a minute.
-- `POST /api/devices/pair/start` (owner) `{ url }` → `{ code, url, expiresAt }`. Code: 20 random bytes base32, single use, 5 min, in memory; three wrong attempts burn it. `url` is echoed only (the desktop detected it).
+- `POST /api/devices/pair/start` (owner) `{ url }` → `{ code, url, expiresAt }`. Code: 6 digits, single use, 5 min, in memory, one live code at a time; three wrong attempts burn it, 10 attempts/min per IP. A `machineId` already known as a machine or device is refused (409), so a pairing can never take over the home daemon. `url` is echoed only (the desktop detected it).
 - `POST /pair/complete` (public) `{ code, label, platform, machineId? }` → `{ deviceId, deviceToken }`. Loopback or `Tailscale-User-Login` required; 10/min per IP. `deviceId = machineId ?? uid()`. Audits `device_paired { deviceId, label, platform, tailscaleLogin }`.
 - `GET /api/devices` (owner) → `Device[]` merged from `devices` and `bridge.listMachines()`: `{ id, label, platform, kind: 'home' | 'computer' | 'phone', online, lastSeen, canRunAgents, revocable }`. The home machine appears from its machine row alone.
 - `DELETE /api/devices/:id` (owner): sets `revokedAt`, deletes the machine credential (`bridge.revokeCredential(id)`), audits `device_revoked`. Next request from that device is 401; its daemon exits with code 3; its SSE stream ends at the next heartbeat.
