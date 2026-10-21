@@ -1,7 +1,7 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { BeanRower } from './BeanRower'
 import { Pebble } from './Pebble'
-import { PATTERNS } from '../lib/bean'
+import { COLORS } from '../lib/bean'
 
 const MOODS: AgentStatus[] = ['working', 'thinking', 'waiting', 'idle']
 const IDS = ['mail-room', 'scout', 'ledger', 'shipwright']
@@ -16,7 +16,7 @@ export function RowerGallery() {
           {[28, 40, 56].map((px) => <Pebble key={px} agent={{ id: IDS[i], name: s }} status={s} size={px} />)}
         </div>
       ))}
-      {PATTERNS.map((p) => <Pebble key={p} agent={{ id: p + '-x' }} status="idle" size={56} />)}
+      {Object.keys(COLORS).map((c) => <Pebble key={c} agent={{ id: c }} status="idle" size={56} />)}
     </div>
   )
 }
