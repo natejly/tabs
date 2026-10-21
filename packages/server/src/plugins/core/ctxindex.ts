@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -40,16 +41,8 @@ const state = (ctx: Ctx): Pending => pending.get(ctx) ?? (pending.set(ctx, { run
 const RETRY_MS = 600_000, MAX_PARALLEL = 4, HOURLY_CAP = 60
 
 /** Previews (the Context page) must never start a paid call: they show cached summaries or fallbacks only. */
-let dry = 0
-export function withoutSummaries<T>(fn: () => T): T {
-  dry++
-  try {
-    const r = fn()
-    if (r instanceof Promise) return r.finally(() => { dry-- }) as T // ponytail: a concurrent real turn may skip a summary while a preview is awaiting
-    dry--
-    return r
-  } catch (e) { dry--; throw e }
-}
+const dry = new AsyncLocalStorage<true>() // per async call chain, so a preview awaiting a provider never silences a concurrent real turn
+export const withoutSummaries = <T>(fn: () => T): T => dry.run(true, fn)
 
 /** A summary is model text derived from content: no secret values (the vault scrubs every saved one) and no vault placeholders. */
 const clean = (ctx: Ctx, t: string): string => (ctx.vault?.scrubAll?.(t) ?? t).replace(/\{\{\s*vault:/gi, '{vault:')
@@ -72,7 +65,7 @@ function cached(ctx: Ctx, agent: Agent, it: IndexItem): { sum: Summary; fresh: b
 
 /** Start a background summary for an item that has none (once per content; a failure waits 10 minutes). Never throws, never blocks a turn. Does nothing in a preview. */
 function queue(ctx: Ctx, agent: Agent, it: IndexItem): void {
-  if (dry || it.untrusted || !it.text.trim() || !on(ctx, agent)) return
+  if (dry.getStore() || it.untrusted || !it.text.trim() || !on(ctx, agent)) return
   const st = state(ctx), h = hashOf(it), key = keyOf(agent, it), now = Date.now()
   st.hour = st.hour.filter((t) => now - t < 3_600_000)
   const have = cached(ctx, agent, it)

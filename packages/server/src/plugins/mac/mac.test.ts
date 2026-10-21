@@ -56,12 +56,26 @@ test('mac: the context line names the resolved shell, only when host_shell is a 
   cleanup()
 })
 
-test('mac: with no darwin daemon online it is needs_connection and its tools are not in the snapshot', async () => {
+test('mac: with no darwin daemon paired it is needs_connection and its tools are not in the snapshot', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: LEGACY_PLUGINS })
-  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('mac')!), { state: 'needs_connection', hint: "Owner's computer: Not available on this platform" })
+  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('mac')!), { state: 'needs_connection', hint: "Owner's computer: Not available on this platform: no computer of that kind is paired. Open the Boathouse desktop app on it" })
   const snap = buildSnapshot(ctx, agent, { provider: 'anthropic' })
   assert.ok(!snap.defs.some((x) => x.name.startsWith('host_')))
   assert.ok(!(await buildSystem(ctx, agent, snap)).some((b) => b.text.includes("The owner's computer runs")))
+  cleanup()
+})
+
+test('mac: a daemon dropping offline and back leaves the Bot\'s tools and system prompt byte-identical (no cache flap)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  addMac(ctx)
+  const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: LEGACY_PLUGINS })
+  const bytes = async () => { const snap = buildSnapshot(ctx, agent, { provider: 'anthropic' }); return JSON.stringify([snap.params, await buildSystem(ctx, agent, snap)]) }
+  const online = await bytes()
+  ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m1')!, lastSeen: 0 })
+  assert.equal(ctx.bridge.listMachines()[0]!.online, false)
+  assert.equal(await bytes(), online)
+  addMac(ctx)
+  assert.equal(await bytes(), online)
   cleanup()
 })

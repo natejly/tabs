@@ -877,6 +877,8 @@ export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram'
 export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram']
 export interface CapabilitySlot {
   id: SlotId; label: string; side: Side; default: string | 'auto'
+  /** One choice for the whole app: no per-Bot override. */
+  appWide?: boolean
   /** The setting. */
   global: string | 'auto'
   /** What `auto` (or the setting) resolves to for this request's client and the online daemons; absent = not available. */

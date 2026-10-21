@@ -164,19 +164,19 @@ const client = (c?: string) => ({ ...H, ...(c ? { 'x-boathouse-client': c } : {}
 const slotRow = async (app: ReturnType<typeof createApp>, slot: SlotId, c?: string) =>
   ((await (await app.request('/api/capabilities', { headers: client(c) })).json()) as CapabilitySlot[]).find((r) => r.id === slot)!
 
-test('an agent-slot provider is available only while a daemon of its platform is online; its consumer goes needs_connection, never throws', () => {
+test('an agent-slot provider is available while a daemon of its platform is paired (online or not); its consumer goes needs_connection, never throws', () => {
   const { ctx, cleanup } = mk([]) // the real `mac` plugin consumes local-exec and provides zsh (darwin)
   const cons = ctx.plugins.get('mac')!
-  assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "Owner's computer: Not available on this platform" })
+  assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "Owner's computer: Not available on this platform: no computer of that kind is paired. Open the Boathouse desktop app on it" })
   assert.deepEqual(ids(ctx, ['mac']), ['core'])
   hello(ctx, 'm1', 'linux')
   assert.equal(ctx.plugins.status(cons).state, 'needs_connection')
   hello(ctx, 'm2', 'darwin')
   assert.equal(ctx.plugins.status(cons).state, 'ready')
   assert.deepEqual(ids(ctx, ['mac']), ['core', 'mac'])
-  ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 })
-  assert.equal(ctx.plugins.status(cons).state, 'needs_connection')
-  assert.deepEqual(ids(ctx, ['mac']), ['core'])
+  ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 }) // offline: still paired, so the Bot's tools (and its cached prefix) do not flap
+  assert.equal(ctx.plugins.status(cons).state, 'ready')
+  assert.deepEqual(ids(ctx, ['mac']), ['core', 'mac'])
   cleanup()
 })
 
@@ -218,5 +218,23 @@ test('PUT refuses a provider that is ready but unavailable for the requesting cl
   assert.match(((await web.json()) as { error: string }).error, /Not available on this platform/)
   assert.equal((await put('darwin')).status, 200)
   assert.equal(ctx.settings.get().capabilities['secure-approval'], 'touchid')
+  cleanup()
+})
+
+test('engines change only through PUT /api/capabilities: the generic Bot PATCH and Settings PUT drop them; app-wide slots refuse a per-Bot override', async () => {
+  const { app, ctx, cleanup } = routes([plug('pa', { provides: [prov('search', 'a')] })])
+  const bot = ctx.agents.ensureMain()
+  const patch = await app.request(`/api/agents/${bot.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ capabilities: { search: 'nope' } }) })
+  assert.equal(patch.status, 200)
+  assert.equal(ctx.agents.get(bot.id)!.capabilities, undefined)
+  const put = await app.request('/api/settings', { method: 'PUT', headers: H, body: JSON.stringify({ capabilities: { search: 'nope' } }) })
+  assert.equal(put.status, 200)
+  assert.deepEqual(ctx.settings.get().capabilities, {})
+  const cs = await app.request('/api/capabilities/credential-store', { method: 'PUT', headers: H, body: JSON.stringify({ provider: 'file', agentId: bot.id }) })
+  assert.equal(cs.status, 400)
+  assert.match(((await cs.json()) as { error: string }).error, /whole app/)
+  const via = await app.request('/api/capabilities/search', { method: 'PUT', headers: H, body: JSON.stringify({ provider: 'a', agentId: bot.id }) })
+  assert.equal(via.status, 200)
+  assert.deepEqual(ctx.agents.get(bot.id)!.capabilities, { search: 'a' })
   cleanup()
 })

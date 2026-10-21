@@ -214,7 +214,7 @@ Typical questions: "Which plugins are installed?", "How do I turn off the Mac pl
 An engine is one way of doing a job that several things could do. Each job is called a capability, and Boathouse has one engine chosen for each: the Bot's computer, Browser, Memory, Web search, Owner's computer (your Mac's shell and files) and Secret storage. Later ones are Transcription (turning speech into text), Phone notifications, Approval confirmation (how you confirm a strong approval) and Meeting audio. The Bot's tools stay the same whichever engine is behind them; only where the work happens changes.
 
 - **Where to pick them.** Settings > Plugins > Engines, shown with Tweaker mode on. An app's page in Apps has an "Engine" line that says which one it is using and links to the same place. To give one Bot a different engine, open Edit Bot and use Engines (also Tweaker mode); each row says "Use default" or lets you pick one.
-- **Auto.** Some engines depend on the device, such as running things on your Mac, confirming with Touch ID or recording meeting audio. For these, Auto means the most specific engine available for this computer or client. If there is none, the row says "Not available on this platform".
+- **Auto.** Some engines depend on the device, such as running things on your Mac, confirming with Touch ID or recording meeting audio. For these, Auto means the most specific engine available for this computer or client. If there is none, the row says "Not available on this platform". Your Mac counts as available once its desktop app has been paired, even while it is closed, so a Bot's tools do not come and go as the app opens and closes; a command sent while the Mac is offline fails with a message saying so.
 - **What happens when you switch.** It takes effect at the Bot's next turn. Nothing is copied. For memory, the memories you already have stay with the old engine and come back if you switch back; to move them, use Export and Import on Apps > Memory. For secret storage, enter your keys again after switching.
 - **If an engine is not ready.** Boathouse never quietly falls back to another one. The app that uses it says what is wrong (for example "Brave Search needs a key"), and its tools disappear from the Bot until you fix it or choose another engine. A Bot with its own override that has stopped working tells you in the chat when it tries to use it.
 - **Today's engines.**
@@ -226,6 +226,8 @@ An engine is one way of doing a job that several things could do. Each job is ca
   - Secret storage: a file on this computer.
 
 Typical questions: "Can I use a different search engine?" (yes, pick Brave Search under Engines; it needs a Brave key), "Where are my memories after I switch engines?" (still with the old engine, and they return if you switch back; Export and Import on Apps > Memory moves them), "Why did the web tools vanish?" (the chosen search engine is not ready; the Web app's Engine line says why), "Why does it say Not available on this platform?" (no engine for that capability works on this computer or client).
+
+Also: "Why can't my Bot run commands on my computer?" (the Your computer app shows "no computer of that kind is paired" until you open the Boathouse desktop app on your Mac once; after that its tools stay, and if the Mac is closed a command fails saying it is offline).
 
 ## Vault
 

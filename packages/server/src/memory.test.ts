@@ -324,3 +324,31 @@ test('split: the optmem plugin is hidden, off by default, and owns the OptMem to
   assert.deepEqual(memoryPlugin.tools.map((t) => t.name), ['memory_note', 'memory_recall'])
   assert.ok(ENTRY_BYTES && legacy)
 })
+
+test('async buildSystem: concurrent builds for one Bot (a slow provider, a preview in flight) are byte-identical', async () => {
+  const store = fakeStore()
+  let n = 0
+  store.wake = async (a) => { await new Promise((r) => setTimeout(r, 5 * (++n % 4))); return `SLOW WAKE for ${a}` } // returns after different delays
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [fakeMem(store)], { memory: 'fake' })
+  try {
+    const a = ctx.agents.ensureMain()
+    const { withoutSummaries } = await import('./plugins/core/ctxindex.js')
+    const builds = await Promise.all([sysText(ctx, a.id), withoutSummaries(() => sysText(ctx, a.id)), sysText(ctx, a.id), sysText(ctx, a.id)])
+    assert.ok(builds.every((b) => b === builds[0]))
+    assert.match(builds[0]!, /SLOW WAKE/)
+    // the same bytes as a quiet, sequential build
+    assert.equal(await sysText(ctx, a.id), builds[0])
+  } finally {
+    cleanup()
+  }
+})
+
+test('old transcripts: memory_recall {regex} and memory_nap {shared: true} still work', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    fill(ctx, a, 3)
+    assert.match(await callAs(ctx, a, 'memory_recall', { regex: 'fact 1' }), /fact 1/)
+    mem(ctx).append(OWNER, 'o0', 'owner', 1, 'owner'); mem(ctx).append(OWNER, 'o1', 'owner', 2, 'owner')
+    assert.match(await callAs(ctx, a, 'memory_nap', { range: '0-1', text: 'sum', shared: true }), /0-1 saved/) // lands on the owner log, not the Bot's
+    assert.equal(mem(ctx).node(OWNER, 0, 2), 'sum')
+  })
+})

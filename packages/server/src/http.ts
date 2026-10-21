@@ -5,7 +5,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { MODES, SLOT_IDS, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
+import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
 import type { CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -38,7 +38,7 @@ const agentPatch = z.object({
   hidden: z.boolean(),
   markedUnread: z.boolean(),
   context: contextOverride,
-  capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
+  // `capabilities` is deliberately not patchable here: PUT /api/capabilities/:slot checks the provider exists, is ready and runs for this client.
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
@@ -266,7 +266,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/settings', (c) => c.json(ctx.settings.get()))
   app.put('/api/settings', async (c) => {
     const before = ctx.settings.get() as unknown as Record<string, unknown>
-    const next = ctx.settings.put(await c.req.json())
+    // Clients PUT the whole Settings back; engines change only through /api/capabilities (validated against readiness and platform).
+    const raw = (await c.req.json()) as unknown
+    const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw)
     const changes: Record<string, { from: unknown; to: unknown }> = {}
     for (const [k, to] of Object.entries(next)) if (JSON.stringify(before[k]) !== JSON.stringify(to)) changes[k] = { from: before[k], to }
     if (Object.keys(changes).length) ctx.audit.log('settings_change', undefined, { changes })

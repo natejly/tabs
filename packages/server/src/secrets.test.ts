@@ -64,6 +64,9 @@ test('file credential-store: boathouse.master is the key file; names are validat
   await s.set('tok', 'v')
   assert.equal(fs.statSync(path.join(root, 'credentials', 'tok')).mode & 0o777, 0o600)
   await assert.rejects(s.set('../evil', 'v'))
+  await assert.rejects(s.set('boathouse.master', 'x'), /not writable/) // a second copy of the key would diverge from secrets.key
+  await assert.rejects(s.del('boathouse.master'), /not deletable/)
+  assert.equal(open(root, seal(root, 'still opens')), 'still opens')
   await assert.rejects(s.get('a/b'))
   fs.rmSync(root, { recursive: true })
 })

@@ -41,10 +41,11 @@ const tools: ToolDef[] = [
     properties: { query: S('Words or a regular expression to search your memories for'), scope: { ...SCOPE, description: 'owner: search only the shared owner memory; bot: only your own; default both' } },
     required: ['query'],
     parentOnly: true,
-    summary: (i) => `Recall: ${i.query}`,
+    summary: (i) => `Recall: ${i.query ?? i.regex}`,
     async run(i, c) {
       const scope = scopeOf(i.scope)
-      return store(c).recall(c.t.agent.id, str(i.query, 'query'), scope ? { scope } : {})
+      // `regex` is the pre-slots name: a model that copies it from an old transcript still works.
+      return store(c).recall(c.t.agent.id, str(i.query ?? i.regex, 'query'), scope ? { scope } : {})
     },
   },
 ]
@@ -85,7 +86,7 @@ const memory: PluginManifest = {
       throw e
     }
   },
-  opened: (_ctx, _agent, tool, i) => (tool === 'memory_recall' ? [opened('memory', 'search', `memory:${String(i.query)}`, `memory_recall ${String(i.query)}`)] : []),
+  opened: (_ctx, _agent, tool, i) => (tool === 'memory_recall' ? [opened('memory', 'search', `memory:${String(i.query ?? i.regex)}`, `memory_recall ${String(i.query ?? i.regex)}`)] : []),
   // Once: this plugin used to be part of the always-on core. Existing installs (legacy import already done) are left as the owner set them.
   migrate: (ctx) => {
     for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })

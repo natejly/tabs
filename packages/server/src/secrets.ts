@@ -38,6 +38,7 @@ export function open(dataRoot: string, sealed: string): string {
 }
 
 const NAME = /^[a-z0-9._-]{1,64}$/i
+const MASTER = 'boathouse.master'
 /** The `file` credential-store: `<dataRoot>/credentials/<name>` (0600). `boathouse.master` is the base64 of secrets.key. */
 export function fileStore(dataRoot: string): CredentialStore {
   const file = (name: string): string => {
@@ -46,15 +47,19 @@ export function fileStore(dataRoot: string): CredentialStore {
   }
   return {
     async get(name) {
-      if (name === 'boathouse.master') return key(dataRoot).toString('base64')
+      if (name === MASTER) return key(dataRoot).toString('base64')
       try { return fs.readFileSync(file(name), 'utf8') } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw e }
     },
     async set(name, value) {
+      if (name === MASTER) throw new Error('The master key is not writable through the store') // would silently diverge from secrets.key and orphan every sealed secret
       const f = file(name)
       fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 })
       fs.writeFileSync(f, value, { mode: 0o600 })
       fs.chmodSync(f, 0o600)
     },
-    async del(name) { fs.rmSync(file(name), { force: true }) },
+    async del(name) {
+      if (name === MASTER) throw new Error('The master key is not deletable through the store')
+      fs.rmSync(file(name), { force: true })
+    },
   }
 }
