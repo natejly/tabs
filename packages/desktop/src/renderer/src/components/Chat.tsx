@@ -95,7 +95,7 @@ export function Chat() {
     <div className="chat-layout">
       <section className="chat" aria-label={`Chat with ${agent.name}`}>
         <header className="chat-head">
-          <Avatar agent={agent} />
+          <Avatar agent={agent} size="md" />
           <div className="chat-title">
             <h1 className="truncate">{agent.name}</h1>
             <span className="status"><span className={`dot ${agent.status}`} aria-hidden="true" /> {agentStatusLabel(agent.status)}</span>
@@ -121,7 +121,7 @@ export function Chat() {
             {!loaded && <SkeletonList rows={4} />}
             {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
             {loaded && !error && entries.length === 0 && (
-              <EmptyState icon={<Avatar agent={agent} size="lg" ring={false} />} title={`Say hello to ${agent.name}`} />
+              <EmptyState icon={<Avatar agent={agent} size="xl" ring={false} alive />} title={`Say hello to ${agent.name}`} />
             )}
             {items.map((it) => it.type === 'tools'
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>

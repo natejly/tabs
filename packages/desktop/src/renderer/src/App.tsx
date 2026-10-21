@@ -10,6 +10,7 @@ import { Routines } from './pages/Routines'
 import { Settings } from './pages/Settings'
 import { Tasks } from './pages/Tasks'
 import { Usage } from './pages/Usage'
+import { Blobotar } from './components/Blobotar'
 import { EmptyState } from './ui'
 
 function Shell() {
@@ -23,6 +24,7 @@ function Shell() {
           ? <Chat key={selected.id} />
           : (
             <EmptyState
+              icon={<Blobotar seed="first-bot" size="xl" alive />}
               title="No Bots"
               action={<button className="btn primary" onClick={() => setEditor({ mode: 'bot' })}>Create a Bot</button>}
             />

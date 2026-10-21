@@ -1,31 +1,28 @@
 import type { AgentStatus } from '@grokbot/protocol'
-import { Blobotar } from './components/Blobotar'
+import { Blobotar, type BlobSize } from './components/Blobotar'
+import { useApp } from './context'
 import { looksLikeSeed } from './lib/blob'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
-/** Blobotar avatar. Seed: explicit `seed`, else a seed-like `emoji`, else id. Holds a brief "happy" pose when a busy bot goes idle. */
-export function Avatar({ agent, size = 'md', ring }: {
-  agent: { id?: string; emoji?: string; seed?: string; name?: string; color: string; status?: AgentStatus }
-  size?: 'sm' | 'md' | 'lg' | 'xl'
+/** Blobotar avatar. Seed: explicit `seed`, else a seed-like `emoji`, else id. Settled-turn events come from the app context. */
+export function Avatar({ agent, size = 'sm', ring, ...rest }: {
+  agent: { id?: string; emoji?: string; seed?: string; name?: string; color?: string; status?: AgentStatus }
+  size?: BlobSize | number
   /** Override the ring state; `false` disables the ring. */
   ring?: AgentStatus | false
-}) {
-  const st = agent.status ?? 'idle'
-  const prev = useRef(st)
-  const [happy, setHappy] = useState(false)
-  useEffect(() => {
-    const was = prev.current
-    prev.current = st
-    if (st !== 'idle' || was === 'idle') return
-    setHappy(true)
-    const t = setTimeout(() => setHappy(false), 1200)
-    return () => clearTimeout(t)
-  }, [st])
+} & Pick<ComponentProps<typeof Blobotar>, 'followPointer' | 'alive' | 'pokeKey' | 'fps'>) {
+  const { botEvents } = useApp()
+  const ev = agent.id ? botEvents[agent.id] : undefined
   const seed = agent.seed ?? (looksLikeSeed(agent.emoji) ? agent.emoji : agent.id ?? agent.emoji ?? agent.name ?? 'bot')
   const r = ring === undefined ? agent.status : ring
-  return <Blobotar seed={seed} color={agent.color} size={size} status={happy ? 'happy' : st} ring={!!r && r !== 'idle'} />
+  return (
+    <Blobotar
+      seed={seed} color={agent.color} size={size} status={agent.status ?? 'idle'} event={ev?.event} eventAt={ev?.at}
+      ring={!!r && r !== 'idle'} {...rest}
+    />
+  )
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
