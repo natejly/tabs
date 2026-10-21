@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import type { MemoryScope } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
-import type { MemoryStore } from '../../slots.js'
+import { SlotError, type MemoryStore } from '../../slots.js'
 import { kvGet, kvSet } from '../../db.js'
 import { errMsg, HttpError } from '../../util.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
+import { injected, opened } from '../manifest.js'
 
 const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. memory_recall {query} searches every memory word for word when your memory block does not have the detail. Subagents have no memory tools.
 - Two memories. Yours (default) is for your own work: tasks, what you learned doing them, project details. The shared owner memory ("What you know about the owner" block) is read by every Bot: put a lasting fact ABOUT THE OWNER there (name, location, family, work, stable preferences) with memory_note {text, scope: "owner"}, never task details or one-offs. It is only accepted in a chat with the owner after you read nothing untrusted; otherwise it is refused and you note it as your own memory instead. memory_recall {query, scope: "owner"} searches only the shared memory.`
@@ -70,6 +71,21 @@ const memory: PluginManifest = {
   guide: GUIDE,
   // Only for turns that can read memory (never sub-agents). The provider lays the blocks out.
   context: async (ctx, agent, has) => (has('memory_recall') ? await ctx.slots.get('memory', { agent }).wake(agent.id, has, { agent }) : undefined),
+  contextInfo: (b) => ({ label: b.startsWith('What you know about the owner') ? 'Shared memory' : 'Memory', group: 'memory' }),
+  // The newest lines are what wake shows verbatim; older ones are summaries, so only these are listed. Gone providers list nothing.
+  injected: async (ctx, agent, has) => {
+    if (!has('memory_recall')) return []
+    const cx = ctx.settings.contextFor(agent)
+    try {
+      const m = ctx.slots.get('memory', { agent })
+      const last = async (scope: MemoryScope, n: number) => (n > 0 ? (await m.list(scope === 'owner' ? { scope } : { agentId: agent.id, scope })).slice(-Math.min(n, 8)) : []).map((l) => injected('memory', 'memory', l.id, l.text))
+      return [...(await last('owner', cx.sharedWakeLines)), ...(await last('bot', cx.ownWakeLines))]
+    } catch (e) {
+      if (e instanceof SlotError) return []
+      throw e
+    }
+  },
+  opened: (_ctx, _agent, tool, i) => (tool === 'memory_recall' ? [opened('memory', 'search', `memory:${String(i.query)}`, `memory_recall ${String(i.query)}`)] : []),
   // Once: this plugin used to be part of the always-on core. Existing installs (legacy import already done) are left as the owner set them.
   migrate: (ctx) => {
     for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })

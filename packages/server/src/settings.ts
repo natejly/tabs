@@ -10,7 +10,7 @@ const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIM
 export const contextFields = z.object({
   ownWakeLines: lim('ownWakeLines'), sharedWakeLines: lim('sharedWakeLines'), filesInlineTokens: lim('filesInlineTokens'),
   clearTrigger: lim('clearTrigger'), clearKeep: lim('clearKeep'), clearAtLeast: lim('clearAtLeast'), heartbeatExchanges: lim('heartbeatExchanges'),
-  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(),
+  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(), contextIndex: z.boolean(),
 })
 export const contextOverride = contextFields.partial().strict()
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
@@ -31,6 +31,7 @@ const patchSchema = z
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
     budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
+    activity: z.object({ enabled: z.boolean(), model: z.string().max(200) }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     loop: z
       .object({
@@ -71,6 +72,7 @@ export class SettingsStore {
       // Pre-profile installs stored the text as loop.globalInstructions; it is read as the profile (never rewritten away).
       loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '', toolSearch: ((l.toolSearch as string) === 'on' ? 'native' : l.toolSearch) ?? DEFAULT_SETTINGS.loop.toolSearch }, // 'on' was renamed 'native'
       context: { ...DEFAULT_SETTINGS.context, ...s.context },
+      activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
     }
   }
 
@@ -93,6 +95,7 @@ export class SettingsStore {
       budget: { ...cur.budget, ...p.budget },
       loop: { ...cur.loop, ...p.loop },
       context: { ...cur.context, ...p.context },
+      activity: { ...cur.activity, ...p.activity },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return this.get()

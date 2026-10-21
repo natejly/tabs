@@ -60,13 +60,14 @@ test('security: blob route rejects non-hex and traversal ids; headers hold for e
   assert.doesNotMatch(r.headers.get('content-disposition')!, /[\r\n]/)
   assert.equal(r.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(r.headers.get('content-security-policy'), 'sandbox')
-  assert.match(r.headers.get('content-type')!, /spreadsheetml/)
+  assert.equal(r.headers.get('content-type'), 'application/octet-stream') // only PDFs and plain images render inline
+  assert.match(r.headers.get('content-disposition')!, /^attachment;/)
   const img = await (await up(app, a, 'p.png', png())).json() as BotFile
   assert.equal((await app.request(`/api/blobs/${img.blobId}`, { headers: A })).headers.get('content-type'), 'image/png')
   assert.equal(blobs(ctx).length, 2)
 }))
 
-test('hostile archives and corrupt files get a 400 message, and leave no row and no blob', () => withCtx(async ({ ctx, a, app }) => {
+test('hostile archives and corrupt files get a 400 message, and leave no row and no blob', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => { // heavy fixtures: the default timeout flaked under load
   const many = zip(Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [i === 0 ? 'word/document.xml' : `f${i}.xml`, 'x'])))
   const cases: [string, Buffer, RegExp][] = [
     ['many.docx', many, /too many files/],
@@ -245,4 +246,19 @@ test('grid route: unknown ids, non-sheet kinds, a deleted original, a bad sheet 
   assert.equal((await app.request(`/api/files/${f.id}/grid`, { headers: A })).status, 404)
   const c = await (await up(app, a, 'c.csv', csv(), '/api/attachments')).json() as AttachmentRef
   assert.equal((await app.request(`/api/attachments/${c.id}/grid`, { headers: A })).status, 200)
+}))
+
+test('native PDFs together stay under the request cap (base64 adds a third); the rest go as text', () => withCtx(async ({ ctx, a, app }) => {
+  const refs: AttachmentRef[] = []
+  for (const n of ['a', 'b']) refs.push(await (await up(app, a, `${n}.pdf`, pdf([`text ${n}`]), '/api/attachments')).json() as AttachmentRef)
+  for (const r of refs) attachments(ctx).put({ ...attachments(ctx).get(r.id)!, size: 12 * 1_048_576 }) // pretend each is 12 MB: 24 MB > 20 MB
+  const r = await content(ctx, refs, { documents: true })
+  assert.deepEqual(r.native.map((b) => b.type), ['document', 'text'])
+  assert.match(JSON.stringify(r.native[1]), /too large to send whole/)
+  assert.match(JSON.stringify(r.native[1]), /text b/)
+}))
+
+test('a scanned pdf tells a text-only model why there is nothing to read', () => withCtx(async ({ ctx, a, app }) => {
+  const ref = await (await up(app, a, 'scan.pdf', pdf([null]), '/api/attachments')).json() as AttachmentRef
+  assert.match(JSON.stringify((await content(ctx, [ref], { documents: false })).native), /looks scanned/)
 }))

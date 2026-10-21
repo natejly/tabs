@@ -631,6 +631,22 @@ test('vault_request: bad names, collision between two open requests, owner edits
   } finally { s.cleanup() }
 })
 
+test('vault_request: a steered (skipped) request cannot be saved afterwards (404) and the Bot is told what the owner said', async () => {
+  const s = setup()
+  try {
+    const tool = vaultToolDefs.find((t) => t.name === 'vault_request')!
+    const app = createApp(s.ctx, 'tok')
+    const c = s.call(tool, { name: 'steered', kind: 'api_key', note: 'n', tools: ['vault_http'], sites: ['a.com'] })
+    const p = tool.run(c.input, { ctx: s.ctx, t: s.t, signal: c.signal, toolUseId: 'tu', toolEntryId: c.toolEntryId, widget: () => '', authorizedBy: 'standing', tail() {}, source: 'user', isChild: false, turn: c.turn } as never)
+    const ap = await s.asked()
+    assert.equal(s.ctx.approvals.steer(s.agent.id, { id: 'm1', text: 'use the other key' }), 1)
+    assert.match(await p, /Instead they said: use the other key/)
+    const r = await app.request(`/api/vault/requests/${ap.approvalId}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ value: 'late-value-1234567' }) })
+    assert.equal(r.status, 404)
+    assert.equal(byName(s.ctx, 'steered'), undefined)
+  } finally { s.cleanup() }
+})
+
 test('vault_list: only secrets for this Bot, empty state, parked wording', async () => {
   const s = setup()
   try {

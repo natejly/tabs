@@ -65,6 +65,7 @@ export class Agents {
     if (kind === 'bot') agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
     if (kind === 'bot' && input.skills) agent.skills = this.cleanSkills(input.skills)
     if (kind === 'bot') agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
+    if (input.sectionId) agent.sectionId = input.sectionId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     if (input.capabilities) agent.capabilities = input.capabilities
     this.coll.put(agent)
@@ -81,6 +82,9 @@ export class Agents {
     if (patch.color !== undefined) next.color = patch.color
     if (patch.instructions !== undefined) next.instructions = patch.instructions
     if (patch.model !== undefined) next.model = patch.model
+    if (patch.sectionId !== undefined) patch.sectionId === null ? delete next.sectionId : (next.sectionId = patch.sectionId)
+    if (patch.hidden !== undefined) patch.hidden ? (next.hidden = true) : delete next.hidden
+    if (patch.markedUnread !== undefined) patch.markedUnread ? (next.markedUnread = true) : delete next.markedUnread
     if (patch.context !== undefined) next.context = patch.context
     if (patch.capabilities !== undefined) next.capabilities = patch.capabilities
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)

@@ -78,7 +78,7 @@ Mic: `getUserMedia({audio: {deviceId?, echoCancellation: true, noiseSuppression:
   - `GET /api/meetings/:id/segments?after=<n>`: the renderer polls every 5 s for the live view (no new SSE channel).
   - `POST /api/meetings/:id/end`: state `processing`, waits up to 90 s for in-flight chunks, then runs the summary job. Returns immediately.
   - `POST /api/meetings/:id/summarize`: re-run after the owner edits notes; writes a new version of the same file.
-  - `GET /api/meetings`, `GET /api/meetings/:id`, `DELETE /api/meetings/:id` (removes notes and transcript; the Library file is a separate delete).
+  - `GET /api/meetings`, `GET /api/meetings/:id`, `DELETE /api/meetings/:id` (removes notes, transcript and the enhanced-notes Library file with its versions; 409 while recording).
   - `GET /api/meetings/upcoming`: next calendar events within 10 minutes that have another attendee or a video link. Empty when Google is not connected. Uses the calendar helper from the Google plugin; nothing is cached.
 - **Summary job** (`summarize.ts`): one `ctx.claude.review` call (structured `{markdown}`), no tools, never inside a turn. Input: title, date, attendees, the owner's notes, the merged transcript as `Me:` / `Them:` lines with `[mm:ss]`. The system prompt: keep every owner line verbatim and in order; add detail under each as nested italic bullets drawn only from the transcript; then `## Decisions` and `## Action items` (`- [ ] Owner: what, by when`); say "Not discussed" rather than guess; if the capture was mic-only, say the other side is missing. Output file `Meeting - <title> - <YYYY-MM-DD>.md`. **Guard (code, not prompt):** after the call, every non-empty owner line must appear verbatim in the markdown; any missing lines are appended under "Your original notes". Long transcripts (over ~100k characters) are summarized in slices first and merged. Created through the `files` plugin's `createFile(ctx, agentId, name, text, 'agent', 'plugin:meetings')`, so it opens beside chat like any Bot file and is versioned. Because its source is a plugin, `file_read` of it taints (it paraphrases other people's speech).
 - **Merge and echo.** Segments sort by `t0`, then `them` before `me`. A `me` segment that overlaps a `them` segment within 5 s and shares more than 80% of its words is dropped (speaker bleed into the mic). # ponytail: word overlap, not acoustic echo cancellation.
@@ -166,3 +166,12 @@ Manual checklist (macOS, with the app packaged-like dev run):
 1. Build `sck` (the Swift ScreenCaptureKit helper, now a provider of the `audio-capture` slot) before shipping, or accept mic-only plus BlackHole (`device`) on macOS for now. Electron upgrade is the other route (`loopback` on macOS).
 2. Audio passing through a remote server host in remote mode (versus transcribing from the Mac directly).
 3. Default Bot `main` for the notes file.
+
+## Packaging requirements (for branch `pkg` / the electron-builder config)
+
+The repo has no electron-builder config on this branch (`b3/voice` adds `packages/desktop/electron-builder.yml` and `build/entitlements.mac.plist`). Whichever lands, the packaged app needs:
+
+- `mac.extendInfo`: `NSMicrophoneUsageDescription` ("Boathouse records your microphone only while a meeting is being recorded or you dictate."), `NSScreenCaptureUsageDescription` ("Boathouse captures system audio, never the screen contents, only while a meeting is being recorded."). The sck helper is a child process, so macOS attributes its Screen Recording permission to Boathouse.app and shows these strings.
+- Entitlements (hardened runtime): `com.apple.security.device.audio-input`. The helper needs no extra entitlement but must be signed with the same identity and notarized.
+- `extraResources`: `resources/native/boathouse-sck` -> `native/boathouse-sck` (produced by `pnpm --filter @grokbot/desktop build:sck`; `binaryPath` looks there when `app.isPackaged`). Do not rely on the first-use `swiftc` compile in a packaged app.
+- Dev runs under Electron's identity, so the TCC prompts name "Electron".
