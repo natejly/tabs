@@ -22,6 +22,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'composer') {
+    await composerStep(wc, dir, setTheme) // fast path: the email composer (new draft, reply with quote, approval, held send), both themes
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -212,5 +217,44 @@ async function gaccountsStep(wc: BrowserWindow['webContents'], dir: string, setT
     await wc.executeJavaScript(`document.querySelector('.wg-card')?.scrollIntoView({ block: 'center' })`)
     await sleep(400)
     await shot(`google-card-${theme}`)
+  }
+}
+
+/** The email composer in a seeded chat (fake accounts, no Google): new draft, reply with quoted thread, gmail_send approval, held and sent mail. */
+async function composerStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`) // the welcome tour
+  await sleep(600)
+  const shot = async (name: string) => {
+    wc.invalidate()
+    await sleep(500)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const show = async (sel: string, n = 0) => {
+    await wc.executeJavaScript(`document.querySelectorAll(${JSON.stringify(sel)})[${n}]?.scrollIntoView({ block: 'center' })`)
+    await sleep(500)
+  }
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1800)
+    await show('.wg .cmp', 0)
+    await shot(`composer-new-draft-${theme}`)
+    await show('.wg .cmp', 1)
+    await shot(`composer-reply-collapsed-${theme}`)
+    await wc.executeJavaScript(`[...document.querySelectorAll('.cmp-quote .cmp-toggle')].forEach((b) => b.click())`)
+    await sleep(300)
+    await show('.wg .cmp', 1)
+    await shot(`composer-reply-quoted-${theme}`)
+    await show('.approval .cmp')
+    await shot(`composer-approval-${theme}`)
+    await show('.outbox-mail.held')
+    await shot(`composer-held-${theme}`)
+    await show('.outbox-mail.sent')
+    await shot(`composer-sent-${theme}`)
   }
 }

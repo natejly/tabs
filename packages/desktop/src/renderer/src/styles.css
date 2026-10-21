@@ -993,9 +993,10 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .cmp-chip-x:hover { color: var(--text); }
 .cmp-chip-x:focus-visible { outline: 2px solid var(--accent); }
 .cmp-size { color: var(--text-3); font-size: 12px; }
-.cmp .cmp-input, .cmp .cmp-select { border: 0 !important; background-color: transparent !important; box-shadow: none !important; height: 24px !important; padding: 0 !important; border-radius: 0 !important; min-width: 0; color: var(--text); font-size: var(--fs-2); }
+.cmp .cmp-input, .cmp .cmp-select { border: 0 !important; background-color: transparent !important; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; min-width: 0; color: var(--text); font-size: var(--fs-2); }
+.cmp input.cmp-input, .cmp .cmp-select { height: 24px; }
 .cmp .cmp-input { flex: 1; width: auto; }
-.cmp .cmp-recip { min-width: 140px; }
+.cmp .cmp-recip { flex: 1 1 20px; min-width: 20px; }
 .cmp .cmp-select { flex: 1; width: auto; padding-right: var(--s-6) !important; background-position: calc(100% - 10px) 10px, calc(100% - 5px) 10px; }
 .cmp .cmp-input:focus-visible, .cmp .cmp-select:focus-visible { outline: none; }
 .cmp-row:focus-within { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
@@ -1015,6 +1016,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .cmp-tool:hover { background: var(--surface-hover); color: var(--text); }
 .cmp-tool:focus-visible { outline: 2px solid var(--accent); }
 .cmp .cmp-body { display: block; width: 100%; box-sizing: border-box; min-height: 120px; max-height: 420px; resize: none !important; padding: var(--s-3) var(--s-4) !important; height: auto; line-height: 1.55; font-family: var(--font); }
+.cmp textarea.cmp-body { min-height: 120px; flex: none; }
 .cmp-quote { padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--border); }
 .cmp-quoted { margin: var(--s-2) 0 0; padding-left: var(--s-3); border-left: 2px solid var(--border-strong); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; font: inherit; font-size: var(--fs-1); color: var(--text-3); }
 .cmp-attach { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--border); }
