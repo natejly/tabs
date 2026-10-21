@@ -72,7 +72,7 @@ test('two sign-ins make two accounts with distinct colors; the list never shows 
   const l = await s.list()
   assert.deepEqual(l.map((a) => a.id), ['sa', 'sb'])
   assert.equal(new Set(l.map((a) => a.color)).size, 2)
-  assert.deepEqual(Object.keys(l[0]).sort(), ['color', 'connectedAt', 'email', 'id', 'invalid'])
+  assert.deepEqual(Object.keys(l[0]).sort(), ['color', 'connectedAt', 'email', 'holdSeconds', 'id', 'invalid'])
   assert.ok(!JSON.stringify(l).includes('ref-'))
   assert.equal(google.account!(s.ctx)!.label, 'a@x.com, B@x.com')
   assert.deepEqual(google.status!(s.ctx), { state: 'ready' })
@@ -231,7 +231,7 @@ test('removing one account revokes only its token and purges only its rows', asy
 test('PATCH label and color are validated; a label is unique', async () => {
   const s = mk()
   put(s, 'a', 'a@x.com'); put(s, 'b', 'b@x.com')
-  assert.deepEqual(await (await s.req('PATCH', '/api/apps/google/accounts/a', { label: 'Work', color: 'teal' })).json(), { id: 'a', email: 'a@x.com', label: 'Work', color: 'teal', invalid: false, connectedAt: 1 })
+  assert.deepEqual(await (await s.req('PATCH', '/api/apps/google/accounts/a', { label: 'Work', color: 'teal' })).json(), { id: 'a', email: 'a@x.com', label: 'Work', color: 'teal', invalid: false, connectedAt: 1, holdSeconds: 90 })
   assert.equal((await s.req('PATCH', '/api/apps/google/accounts/a', { label: 'x'.repeat(31) })).status, 400)
   assert.equal((await s.req('PATCH', '/api/apps/google/accounts/a', { color: '#fff' })).status, 400)
   assert.equal((await s.req('PATCH', '/api/apps/google/accounts/b', { label: 'work' })).status, 409)

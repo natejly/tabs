@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { open } from '../../secrets.js'
 import { HttpError } from '../../util.js'
-import { type Account, accounts, choice, forget, GONE, net, PALETTE, relogin, REVOKE_URL } from './client.js'
+import { type Account, accounts, choice, forget, GONE, HOLD_CHOICES, type HoldSeconds, net, PALETTE, relogin, REVOKE_URL } from './client.js'
 import { cursors } from './gmail-trigger.js'
 import { clearOutbox } from './outbox.js'
 import { drafts } from './widgets.js'
@@ -59,7 +59,16 @@ export function pick(ctx: Ctx, agentId: string, want: unknown, write: boolean, t
   throw new Error(`Several Google accounts are available and none is the default: pass "account" as one of: ${list(ok)}`)
 }
 
-const dto = (a: Account) => ({ id: a.id, email: a.email, ...(a.label ? { label: a.label } : {}), color: a.color, invalid: !!a.invalid, connectedAt: a.connectedAt })
+/** The OWNER's choice of any connected, signed-in account (email, label or id), not limited by a Bot's allowed list. */
+export function pickConnected(ctx: Ctx, want: unknown): Account {
+  const w = typeof want === 'string' ? want.trim().toLowerCase() : ''
+  const a = w ? accounts(ctx).list().find((x) => x.email.toLowerCase() === w || x.label?.toLowerCase() === w || x.id.toLowerCase() === w) : undefined
+  if (!a) throw new Error(`Unknown account "${String(want).slice(0, 80)}": choose one of the connected Google accounts`)
+  if (a.invalid) throw new Error(relogin(a))
+  return a
+}
+
+const dto = (a: Account) => ({ id: a.id, email: a.email, ...(a.label ? { label: a.label } : {}), color: a.color, invalid: !!a.invalid, connectedAt: a.connectedAt, holdSeconds: a.holdSeconds ?? 90 })
 
 const revoke = async (ctx: Ctx, a: Account): Promise<void> => {
   try {
@@ -112,8 +121,13 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
       if (typeof b.color !== 'string' || !PALETTE.includes(b.color)) throw new HttpError(400, `color must be one of: ${PALETTE.join(', ')}`)
       color = b.color
     }
+    let holdSeconds = a.holdSeconds
+    if (b.holdSeconds !== undefined) {
+      if (!HOLD_CHOICES.includes(b.holdSeconds as HoldSeconds)) throw new HttpError(400, `holdSeconds must be one of: ${HOLD_CHOICES.join(', ')}`)
+      holdSeconds = b.holdSeconds as HoldSeconds
+    }
     const { label: _l, ...rest } = a
-    return c.json(dto(accounts(ctx).put({ ...rest, ...(label ? { label } : {}), color })))
+    return c.json(dto(accounts(ctx).put({ ...rest, ...(label ? { label } : {}), color, ...(holdSeconds !== undefined ? { holdSeconds } : {}) })))
   })
   app.delete('/api/apps/google/accounts/:id', async (c) => {
     await removeAccount(ctx, one(c.req.param('id')))

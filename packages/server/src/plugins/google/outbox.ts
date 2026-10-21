@@ -2,8 +2,10 @@ import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
-import { type Account, g } from './client.js'
-import { rfc822 } from './mail.js'
+import { type Account, accounts, g, refOf } from './client.js'
+import { mdToText, rfc822 } from './mail.js'
+import { threadContext } from './tools.js'
+import { drafts, draftCard, googleWidgets } from './widgets.js'
 
 export const HOLD_MS = 90_000
 const TICK_MS = 5_000
@@ -19,27 +21,98 @@ export interface Held {
   /** The account it sends from (rows queued before multiple accounts have none: 'main'). */
   accountId?: string
   to: string[]
+  cc?: string[]
+  bcc?: string[]
   subject: string
+  /** Markdown-light source (see mail.ts). */
   body: string
   threadId?: string
   dueAt: number
+  /** The hold this message got (the From account's setting when it was queued; rows from before have none: 90 s). */
+  holdMs?: number
   status: 'held' | 'sending' | 'sent' | 'cancelled' | 'failed' | 'stale'
 }
 export const outbox = (ctx: Ctx) => ctx.store<Held>('google_outbox')
 
-const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string): void => {
+const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string, url?: string): void => {
   outbox(ctx).put({ ...h, status })
-  ctx.tx.update(h.entryId, { status: status === 'sending' ? 'held' : status, ...(error ? { error: error.slice(0, 300) } : {}) } as never)
+  ctx.tx.update(h.entryId, { status: status === 'sending' ? 'held' : status, ...(error ? { error: error.slice(0, 300) } : {}), ...(url ? { url } : {}) } as never)
 }
 
-/** gmail_send: queue the message and show a card; the interval sends it when the hold ends. */
-export function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, a: Account, m: { to: string[]; subject: string; body: string; threadId?: string }): string {
+/** Ids being sent right now. A message goes out only after `claim` succeeded for it: sweep, "send now" and a double click cannot overlap. */
+const inflight = new Set<string>()
+/** Atomically (no await in between) move a held message to 'sending'; undefined when it is not held or someone else has it. */
+function claim(ctx: Ctx, id: string): Held | undefined {
+  if (inflight.has(id)) return undefined
+  const h = outbox(ctx).get(id)
+  if (!h || h.status !== 'held') return undefined
+  inflight.add(id)
+  setStatus(ctx, h, 'sending')
+  return h
+}
+
+/** Send through Gmail; returns a permalink to the sent message. Throws on failure. */
+async function transmit(ctx: Ctx, h: Held): Promise<string | undefined> {
+  const r = (await g(ctx, `${GMAIL}/messages/send`, { body: { raw: rfc822(h.to, h.subject, h.body, { cc: h.cc, bcc: h.bcc }), ...(h.threadId ? { threadId: h.threadId } : {}) } }, h.accountId ?? 'main')) as { id?: string; threadId?: string } | undefined
+  const email = accounts(ctx).get(h.accountId ?? 'main')?.email
+  const ref = r?.id ?? r?.threadId
+  return email && ref ? `https://mail.google.com/mail/u/${email}/#sent/${encodeURIComponent(ref)}` : undefined
+}
+/** A claimed message goes out; the card and audit show the result. */
+async function deliver(ctx: Ctx, h: Held): Promise<{ status: 'sent' | 'failed'; url?: string; error?: string }> {
+  try {
+    const url = await transmit(ctx, h)
+    setStatus(ctx, h, 'sent', undefined, url)
+    ctx.audit.log('google_sent', h.agentId, { id: h.id, to: h.to, subject: h.subject })
+    return { status: 'sent', ...(url ? { url } : {}) }
+  } catch (e) {
+    setStatus(ctx, h, 'failed', errMsg(e))
+    ctx.audit.log('google_send_failed', h.agentId, { id: h.id, error: errMsg(e) })
+    return { status: 'failed', error: errMsg(e) }
+  } finally {
+    inflight.delete(h.id)
+  }
+}
+
+/**
+ * gmail_send: queue the message and show a card; the interval sends it when the hold ends. The hold is the From account's `holdSeconds`;
+ * 0 sends at once (after the approval, which is unchanged) and the card is created already 'sent' or 'failed'.
+ */
+export async function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, a: Account, m: { to: string[]; cc?: string[]; bcc?: string[]; subject: string; body: string; threadId?: string }): Promise<string> {
+  const { ctx } = c
   const id = uid()
-  const dueAt = Date.now() + HOLD_MS
-  const entry = c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'outbox', id, pluginId: 'google', summary: `Email to ${m.to.join(', ')}: ${m.subject}`.slice(0, 200), dueAt, status: 'held', from: { email: a.email, color: a.color } }, c.t.author)
-  outbox(c.ctx).put({ id, agentId: c.t.agent.id, tAgentId: c.t.tAgentId, entryId: entry.entryId, accountId: a.id, ...m, dueAt, status: 'held' })
-  c.ctx.audit.log('google_send_queued', c.t.agent.id, { id, from: a.email, to: m.to, subject: m.subject })
-  return 'Queued; sends in 90 s unless cancelled'
+  const holdMs = (a.holdSeconds ?? 90) * 1000
+  const dueAt = Date.now() + holdMs
+  const msg = { ...m, cc: m.cc?.length ? m.cc : undefined, bcc: m.bcc?.length ? m.bcc : undefined }
+  const shown = {
+    kind: 'outbox' as const, id, pluginId: 'google', summary: `Email to ${m.to.join(', ')}: ${m.subject}`.slice(0, 200), dueAt, holdMs,
+    from: { email: a.email, color: a.color, ...(a.label ? { label: a.label } : {}) }, to: m.to, ...(m.cc?.length ? { cc: m.cc } : {}), ...(m.bcc?.length ? { bcc: m.bcc } : {}),
+    subject: m.subject.slice(0, 300), preview: mdToText(m.body).slice(0, 200),
+  }
+  const row: Held = { id, agentId: c.t.agent.id, tAgentId: c.t.tAgentId, entryId: '', accountId: a.id, ...msg, dueAt, holdMs, status: 'held' }
+  ctx.audit.log('google_send_queued', c.t.agent.id, { id, from: a.email, to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject })
+  if (holdMs > 0) {
+    row.entryId = ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { ...shown, status: 'held' }, c.t.author).entryId
+    outbox(ctx).put(row)
+    return `Queued; sends in ${holdMs / 1000} s unless cancelled`
+  }
+  inflight.add(id) // not stored yet, so the sweep cannot see it; the guard is for symmetry
+  let result: { status: 'sent' | 'failed'; url?: string; error?: string }
+  try {
+    result = { status: 'sent', url: await transmit(ctx, row) }
+  } catch (e) {
+    result = { status: 'failed', error: errMsg(e) }
+  } finally {
+    inflight.delete(id)
+  }
+  row.entryId = ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { ...shown, status: result.status, ...(result.url ? { url: result.url } : {}), ...(result.error ? { error: result.error.slice(0, 300) } : {}) }, c.t.author).entryId
+  outbox(ctx).put({ ...row, status: result.status })
+  if (result.status === 'failed') {
+    ctx.audit.log('google_send_failed', row.agentId, { id, error: result.error })
+    throw new Error(`The email was not sent: ${result.error}`)
+  }
+  ctx.audit.log('google_sent', row.agentId, { id, to: m.to, subject: m.subject, immediate: true })
+  return 'Sent'
 }
 
 let sweeping = false
@@ -51,20 +124,13 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
     for (const snapshot of outbox(ctx).list()) {
       const h = outbox(ctx).get(snapshot.id) // re-read: the owner may have cancelled (or disconnected) while an earlier send was in flight
       if (!h) continue
-      if (h.status === 'sending') { setStatus(ctx, h, 'failed', 'Interrupted while sending: check Sent mail before resending'); continue } // died mid-send: unknown outcome, never auto-resent
+      if (h.status === 'sending') { if (!inflight.has(h.id)) setStatus(ctx, h, 'failed', 'Interrupted while sending: check Sent mail before resending'); continue } // died mid-send: unknown outcome, never auto-resent
       if (h.status !== 'held') continue
       if (ctx.settings.get().halted) { setStatus(ctx, h, 'cancelled'); ctx.audit.log('google_send_cancelled', h.agentId, { id: h.id, why: 'halted' }); continue }
       if (h.dueAt > now) continue
       if (now - h.dueAt > STALE_MS) { setStatus(ctx, h, 'stale'); continue }
-      setStatus(ctx, h, 'sending')
-      try {
-        await g(ctx, `${GMAIL}/messages/send`, { body: { raw: rfc822(h.to, h.subject, h.body), ...(h.threadId ? { threadId: h.threadId } : {}) } }, h.accountId ?? 'main')
-        setStatus(ctx, { ...h, status: 'sending' }, 'sent')
-        ctx.audit.log('google_sent', h.agentId, { id: h.id, to: h.to, subject: h.subject })
-      } catch (e) {
-        setStatus(ctx, { ...h, status: 'sending' }, 'failed', errMsg(e))
-        ctx.audit.log('google_send_failed', h.agentId, { id: h.id, error: errMsg(e) })
-      }
+      const mine = claim(ctx, h.id)
+      if (mine) await deliver(ctx, mine)
     }
   } finally {
     sweeping = false
@@ -79,13 +145,54 @@ export function startOutbox(ctx: Ctx): () => void {
 }
 
 export function outboxRoutes(app: Hono, ctx: Ctx): void {
-  app.post('/api/apps/google/outbox/:id/cancel', (c) => {
-    const h = outbox(ctx).get(c.req.param('id'))
+  const held = (id: string): Held => {
+    const h = outbox(ctx).get(id)
     if (!h) throw new HttpError(404, 'No such outgoing message')
-    if (h.status !== 'held') throw new HttpError(409, h.status === 'sent' || h.status === 'sending' ? 'Too late: it was already sent' : `Already ${h.status}`)
+    if (h.status !== 'held' || inflight.has(id)) throw new HttpError(409, h.status === 'sent' || h.status === 'sending' || inflight.has(id) ? 'Too late: it was already sent' : `Already ${h.status}`)
+    return h
+  }
+  app.post('/api/apps/google/outbox/:id/cancel', (c) => {
+    const h = held(c.req.param('id'))
     setStatus(ctx, h, 'cancelled')
     ctx.audit.log('google_send_cancelled', h.agentId, { id: h.id, why: 'owner' })
     return c.json({ ok: true })
+  })
+
+  // Skip the rest of the hold. Same send path as the sweep; the claim makes a double click or a sweep tick at the same moment send exactly once.
+  app.post('/api/apps/google/outbox/:id/send-now', async (c) => {
+    held(c.req.param('id'))
+    if (ctx.plugins.policy('google', 'gmail_send') === 'block') throw new HttpError(403, 'Blocked in Apps')
+    if (ctx.settings.get().halted) throw new HttpError(403, 'Everything is halted')
+    const h = claim(ctx, c.req.param('id'))
+    if (!h) throw new HttpError(409, 'Too late: it was already sent')
+    ctx.audit.log('google_send_now', h.agentId, { id: h.id })
+    return c.json(await deliver(ctx, h))
+  })
+
+  // Take it back for editing: cancels the send and returns it as composer data, plus a google.draft card (same as gmail_draft) whose Send queues with a fresh hold.
+  app.post('/api/apps/google/outbox/:id/edit', async (c) => {
+    const h = held(c.req.param('id'))
+    const a = accounts(ctx).get(h.accountId ?? 'main')
+    if (!a) throw new HttpError(409, 'That Google account is no longer connected')
+    setStatus(ctx, h, 'cancelled')
+    ctx.audit.log('google_send_cancelled', h.agentId, { id: h.id, why: 'edit' })
+    const data = { to: h.to, cc: h.cc ?? [], bcc: h.bcc ?? [], subject: h.subject, body: h.body, ...(h.threadId ? { threadId: h.threadId } : {}), account: refOf(a) }
+    let card: { draftId: string; entryId: string } | undefined
+    try {
+      const d = (await g(ctx, `${GMAIL}/drafts`, { body: { message: { raw: rfc822(h.to, h.subject, h.body, { cc: h.cc, bcc: h.bcc }), ...(h.threadId ? { threadId: h.threadId } : {}) } } }, a.id)) as { id?: string }
+      const row = drafts(ctx).put({ id: String(d.id), agentId: h.agentId, accountId: a.id, to: h.to, ...(h.cc?.length ? { cc: h.cc } : {}), ...(h.bcc?.length ? { bcc: h.bcc } : {}), subject: h.subject, body: h.body, ...(h.threadId ? { threadId: h.threadId } : {}) })
+      const ctxInfo = h.threadId ? await threadContext(ctx, a.id, h.threadId) : {}
+      const w = draftCard(row)
+      const e = ctx.tx.get(h.entryId)
+      if (e) {
+        const parsed = googleWidgets['google.draft']!.parse({ ...w.data, ...ctxInfo, account: refOf(a) })
+        const added = ctx.tx.add(e.agentId, e.sessionId, { kind: 'widget', pluginId: 'google', type: 'google.draft', data: parsed, fallback: w.fallback, state: 'active', toolUseId: uid() }, e.authorAgentId)
+        card = { draftId: row.id, entryId: added.entryId }
+      }
+    } catch (err) {
+      console.error(`[google] edit: draft card skipped: ${errMsg(err)}`)
+    }
+    return c.json({ ...data, ...(card ?? {}) })
   })
 }
 

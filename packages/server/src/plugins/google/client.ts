@@ -27,7 +27,9 @@ export const GONE = 'That Google account is no longer connected.'
 /** Account colors: names the UI maps to its own tokens. A new account takes the first one nobody uses. */
 export const PALETTE = ['blue', 'green', 'orange', 'purple', 'pink', 'teal', 'red', 'amber']
 /** id = Google `sub` (the legacy single account keeps the id 'main'); the id is only a key. */
-export interface Account { id: string; sub?: string; email: string; label?: string; color: string; refresh: string; connectedAt: number; invalid?: boolean }
+export const HOLD_CHOICES = [0, 10, 30, 90] as const
+export type HoldSeconds = (typeof HOLD_CHOICES)[number]
+export interface Account { id: string; sub?: string; email: string; label?: string; color: string; refresh: string; connectedAt: number; invalid?: boolean; /** How long a sent email waits so the owner can undo (seconds; default 90). */ holdSeconds?: HoldSeconds }
 export const accounts = (ctx: Ctx) => ctx.store<Account>('google_account')
 /** The small public view stamped on cards and outbox entries. */
 export interface AcctRef { id: string; email: string; label?: string; color: string }
