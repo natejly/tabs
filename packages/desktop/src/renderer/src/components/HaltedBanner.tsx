@@ -16,7 +16,7 @@ export function HaltedBanner() {
     <div className="halted-banner" role="alert">
       <span className="dot bad" aria-hidden="true" />
       <span className="grow">
-        Grok Bot is stopped. Routines stay paused until you resume each one.
+        Stopped
         {err && <span className="error-text"> {err}</span>}
       </span>
       <button className="btn sm" onClick={go} aria-busy={busy} disabled={busy}>Resume</button>

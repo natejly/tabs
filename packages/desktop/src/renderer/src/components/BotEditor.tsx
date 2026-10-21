@@ -2,7 +2,8 @@ import { DEFAULT_MODEL, DEFAULT_PROACTIVITY, type Proactivity } from '@grokbot/p
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { formatActiveHours, formatRelative, formatTime12, intervalLabel, isValidHHMM } from '../lib/format'
+import { intervalLabel, isValidHHMM } from '../lib/format'
+import { looksLikeSeed, newSeed } from '../lib/blob'
 import { Avatar, Field, Modal, Switch } from '../ui'
 
 const SWATCHES = ['#2f6feb', '#8b5cf6', '#ec4899', '#ef4444', '#f59e0b', '#10b981', '#06b6d4', '#64748b']
@@ -16,7 +17,7 @@ export function BotEditor() {
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
   const [tab, setTab] = useState<'general' | 'proactivity'>('general')
   const [name, setName] = useState(existing?.name ?? '')
-  const [emoji, setEmoji] = useState(existing?.emoji ?? (isRoom ? '💬' : '🤖'))
+  const [seed, setSeed] = useState(looksLikeSeed(existing?.emoji) ? existing.emoji : existing ? existing.id : newSeed())
   const [color, setColor] = useState(existing?.color ?? SWATCHES[0])
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? settings.model ?? DEFAULT_MODEL)
@@ -58,7 +59,7 @@ export function BotEditor() {
     setErr(null)
     try {
       const input = {
-        name: name.trim(), emoji, color, instructions, model,
+        name: name.trim(), emoji: seed, color, instructions, model,
         ...(isRoom ? { kind: 'room' as const, memberAgentIds: members } : {}),
       }
       let saved
@@ -118,9 +119,11 @@ export function BotEditor() {
         {(tab === 'general' || isRoom) && (
           <>
             <div className="editor-id">
-              <Avatar agent={{ emoji, color }} size="lg" ring={false} />
+              <div className="stack" style={{ alignItems: 'center', gap: 4 }}>
+                <Avatar agent={{ seed, color }} size="xl" ring={false} />
+                <button type="button" className="btn sm ghost" onClick={() => setSeed(newSeed())} aria-label="Shuffle look">↻ Shuffle</button>
+              </div>
               <Field label="Name">{(id) => <input id={id} required value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-              <Field label="Emoji">{(id) => <input id={id} className="narrow" value={emoji} maxLength={8} onChange={(e) => setEmoji(e.target.value)} />}</Field>
             </div>
             <div className="field">
               <span className="label">Color</span>
@@ -137,7 +140,7 @@ export function BotEditor() {
             {isRoom ? (
               <fieldset>
                 <legend>Members</legend>
-                {candidates.length === 0 && <span className="hint">Create a Bot first.</span>}
+                {candidates.length === 0 && <span className="hint">No Bots</span>}
                 {candidates.map((a) => (
                   <label key={a.id} className="check">
                     <input
@@ -151,7 +154,7 @@ export function BotEditor() {
               </fieldset>
             ) : (
               <>
-                <Field label="Instructions" hint="How this Bot should behave. It sees these in every conversation.">
+                <Field label="Instructions">
                   {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
                 </Field>
                 <Field label="Model">{(id) => <input id={id} value={model} onChange={(e) => setModel(e.target.value)} />}</Field>
@@ -162,9 +165,8 @@ export function BotEditor() {
 
         {tab === 'proactivity' && !isRoom && (
           <>
-            <p className="hint">Heartbeat checks in quietly; it only speaks up when something is worth your time.</p>
             <div className="pro-row">
-              <div className="grow"><div className="item-title">Heartbeat</div><div className="hint">Look in periodically, read-only.</div></div>
+              <div className="grow item-title">Heartbeat</div>
               <Switch checked={hbOn} onChange={setHbOn} label="Heartbeat" />
             </div>
             {hbOn && (
@@ -177,11 +179,8 @@ export function BotEditor() {
               </Field>
             )}
             <div className="pro-row">
-              <div className="grow">
-                <div className="item-title">Only act during active hours</div>
-                <div className="hint">{formatActiveHours(ahOn ? { start: ahStart, end: ahEnd } : null)} ({settings.timezone})</div>
-              </div>
-              <Switch checked={ahOn} onChange={setAhOn} label="Only act during active hours" />
+              <div className="grow item-title">Active hours</div>
+              <Switch checked={ahOn} onChange={setAhOn} label="Active hours" />
             </div>
             {ahOn && (
               <div className="row gap-3">
@@ -190,16 +189,10 @@ export function BotEditor() {
               </div>
             )}
             <div className="pro-row">
-              <div className="grow">
-                <div className="item-title">Daily digest</div>
-                <div className="hint">Messages held outside active hours arrive as one digest{dgOn && isValidHHMM(dgTime) ? ` at ${formatTime12(dgTime)}` : ''}.</div>
-              </div>
+              <div className="grow item-title">Daily digest</div>
               <Switch checked={dgOn} onChange={setDgOn} label="Daily digest" />
             </div>
             {dgOn && <Field label="Digest time">{(id) => <input id={id} type="time" value={dgTime} aria-invalid={!isValidHHMM(dgTime)} onChange={(e) => setDgTime(e.target.value)} />}</Field>}
-            {existing && (
-              <p className="hint">Last heartbeat: {existing.lastHeartbeatAt ? formatRelative(existing.lastHeartbeatAt, Date.now()) : 'never'}</p>
-            )}
           </>
         )}
 

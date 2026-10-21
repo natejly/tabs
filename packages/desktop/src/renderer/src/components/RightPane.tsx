@@ -45,8 +45,6 @@ export function RightPane({ agent }: { agent: Agent }) {
                 <span className={`badge ${label?.badge}`}>{label?.text}</span>
                 <span className="hint mono truncate grow">{box.containerName}</span>
               </div>
-              {box.state === 'stopped' && <p className="hint">Asleep to save resources. It wakes automatically the next time the Bot needs it.</p>}
-              {box.state === 'unavailable' && <p className="hint">Docker isn't available. Start Docker Desktop so this Bot can use its computer.</p>}
             </>
           )}
           <div className="row gap">
@@ -66,7 +64,7 @@ export function RightPane({ agent }: { agent: Agent }) {
       <section className="pane-section">
         <h3 className="pane-title">Memories</h3>
         {memories === null ? <Skeleton lines={3} /> : memories.length === 0 ? (
-          <EmptyState icon="🧠" title="No memories yet" description="Things the Bot remembers about you will show up here." />
+          <EmptyState title="No memories" />
         ) : (
           <ul className="list compact">
             {memories.map((m) => {
@@ -77,7 +75,7 @@ export function RightPane({ agent }: { agent: Agent }) {
                     <span className="pre-wrap">{m.text}</span>
                     {(m.pinned || stale) && (
                       <span className="row gap">
-                        {m.pinned && <span className="badge accent" title="Pinned memories are included in every conversation">📌 Pinned</span>}
+                        {m.pinned && <span className="badge accent" title="Included in every conversation">Pinned</span>}
                         {stale && <span className="badge">superseded</span>}
                       </span>
                     )}

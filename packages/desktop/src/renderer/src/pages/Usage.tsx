@@ -2,6 +2,7 @@ import type { UsageResponse } from '@grokbot/protocol'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
+import { isMock, mockUsage } from '../lib/mock'
 import { budgetBar, formatTokens, formatUsd, summarizeUsage } from '../lib/format'
 import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList } from '../ui'
 import { ErrorBanner } from './common'
@@ -28,10 +29,11 @@ export function Usage() {
 
   const load = useCallback(async () => {
     setError(null)
-    try { setData(await api.usage(Number(days))) } catch (e) { setError(e) }
-  }, [days])
+    try { setData(isMock() ? mockUsage(agents.map((a) => a.id)) : await api.usage(Number(days))) } catch (e) { setError(e) }
+  }, [days, agents])
   useEffect(() => { setData(null); void load() }, [load])
 
+  const unavailable = error != null && !data
   const summary = useMemo(() => summarizeUsage(data?.rows ?? [], agents), [data, agents])
   const budget = data?.budget ?? settings.budget
   const total = data?.today.total ?? 0
@@ -44,10 +46,7 @@ export function Usage() {
   return (
     <div className="page">
       <div className="page-head">
-        <div>
-          <h1 className="page-title">Usage</h1>
-          <p className="page-desc">What your Bots have spent, and the daily caps that keep it in check.</p>
-        </div>
+        <div><h1 className="page-title">Usage</h1></div>
         <div className="page-actions">
           <Segmented label="Range" value={days} options={DAY_OPTIONS} onChange={setDays} />
           <button className="btn" onClick={() => { setData(null); void load() }}>Refresh</button>
@@ -57,11 +56,11 @@ export function Usage() {
       <ErrorBanner error={error} onRetry={load} />
       {(capped.length > 0 || totalCapped) && (
         <Banner kind="warn">
-          {totalCapped ? 'The daily total cap has been reached' : `${capped.map((a) => a.name).join(', ')} ${capped.length > 1 ? 'have' : 'has'} hit the daily cap`}
-          {' — '}routines and heartbeat are paused until you raise the cap or tomorrow.
+          {totalCapped ? 'Daily total cap reached' : `Daily cap reached: ${capped.map((a) => a.name).join(', ')}`}
         </Banner>
       )}
 
+      {!unavailable && (<>
       <section className="section">
         <div className="section-head"><h2 className="section-title">Today</h2></div>
         {!data && !error ? <SkeletonList rows={3} /> : data && (
@@ -71,7 +70,7 @@ export function Usage() {
               <Bar spent={total} cap={budget.dailyUsdTotal} />
             </div>
             {rows.length === 0 ? (
-              <EmptyState icon="💸" title="No Bots yet" description="Create a Bot and its spend will show up here." />
+              <EmptyState title="No Bots" />
             ) : (
               <div className="usage-rows">
                 {rows.map((a) => (
@@ -89,7 +88,7 @@ export function Usage() {
       <section className="section">
         <div className="section-head"><h2 className="section-title">Last {days} days</h2>{data && <span className="hint tnum">{formatUsd(summary.totalUsd)} total</span>}</div>
         {!data && !error ? <Skeleton height={140} /> : data && (summary.byDay.length === 0 ? (
-          <EmptyState icon="📊" title="No usage recorded" description="Spend appears here after your Bots make model calls." />
+          <EmptyState title="No usage" />
         ) : (
           <>
             <div className="day-chart" role="img" aria-label={`Daily spend, ${summary.byDay.length} days`}>
@@ -109,6 +108,7 @@ export function Usage() {
           </>
         ))}
       </section>
+      </>)}
 
       <BudgetEditor />
     </div>
@@ -148,7 +148,7 @@ function BudgetEditor() {
   const dirty = a !== settings.budget.dailyUsdPerBot || b !== settings.budget.dailyUsdTotal
 
   const save = async () => {
-    if (invalid(perBot, a) || invalid(totalCap, b)) { setErr('Enter amounts of $0 or more. Use 0 for no cap.'); return }
+    if (invalid(perBot, a) || invalid(totalCap, b)) { setErr('Enter amounts of $0 or more'); return }
     setBusy(true); setErr(null)
     try { await patchSettings({ budget: { dailyUsdPerBot: a, dailyUsdTotal: b } }); setSaved(true); setTimeout(() => setSaved(false), 1800) }
     catch (e) { setErr(errText(e)) }
@@ -160,16 +160,16 @@ function BudgetEditor() {
       <div className="section-head"><h2 className="section-title">Daily caps</h2></div>
       <div className="card">
         <div className="budget-grid">
-          <Field label="Per Bot (USD)" hint="Each Bot stops making model calls past this.">
+          <Field label="Per Bot (USD)">
             {(id) => <input id={id} type="number" min={0} step={0.5} inputMode="decimal" value={perBot} aria-invalid={invalid(perBot, a)} onChange={(e) => { setPerBot(e.target.value); setErr(null) }} />}
           </Field>
-          <Field label="All Bots (USD)" hint="Combined daily limit across every Bot.">
+          <Field label="All Bots (USD)">
             {(id) => <input id={id} type="number" min={0} step={0.5} inputMode="decimal" value={totalCap} aria-invalid={invalid(totalCap, b)} onChange={(e) => { setTotalCap(e.target.value); setErr(null) }} />}
           </Field>
         </div>
         {err && <div className="error-text" role="alert">{err}</div>}
         <div className="row gap">
-          <span className="hint grow">The day resets at midnight {settings.timezone}. 0 means no cap.</span>
+          <span className="grow" />
           {saved && <span className="hint">Saved</span>}
           <button className="btn primary" onClick={save} disabled={busy || !dirty} aria-busy={busy}>Save caps</button>
         </div>

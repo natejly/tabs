@@ -6,7 +6,7 @@ import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, EmptyState, Kbd, SkeletonList } from '../ui'
+import { Avatar, Banner, EmptyState, SkeletonList } from '../ui'
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
 import { ToolGroup } from './entries/ToolGroup'
@@ -15,11 +15,6 @@ import { Icon } from './icons'
 import { RightPane } from './RightPane'
 
 const PAGE = 100
-const STARTERS = [
-  'What can you help me with?',
-  'Summarize what you know about me.',
-  'Set up a daily routine for me.',
-]
 
 export function Chat() {
   const { selected: agent, setEditor, halted } = useApp()
@@ -28,7 +23,6 @@ export function Chat() {
   const [hasMore, setHasMore] = useState(false)
   const [paneOpen, setPaneOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [seed, setSeed] = useState<{ text: string } | null>(null)
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
   const agentId = agent!.id
@@ -127,18 +121,7 @@ export function Chat() {
             {!loaded && <SkeletonList rows={4} />}
             {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
             {loaded && !error && entries.length === 0 && (
-              <EmptyState
-                icon={<Avatar agent={agent} size="lg" ring={false} />}
-                title={`Say hello to ${agent.name}`}
-                description={<>Ask a question, hand off a task, or try one of these. <Kbd>Enter</Kbd> sends.</>}
-                action={
-                  <div className="starters">
-                    {STARTERS.map((s) => (
-                      <button key={s} className="chip" onClick={() => setSeed({ text: s })}>{s}</button>
-                    ))}
-                  </div>
-                }
-              />
+              <EmptyState icon={<Avatar agent={agent} size="lg" ring={false} />} title={`Say hello to ${agent.name}`} />
             )}
             {items.map((it) => it.type === 'tools'
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
@@ -147,7 +130,7 @@ export function Chat() {
           </div>
         </div>
 
-        <Composer agentId={agentId} agentName={agent.name} busy={busy} halted={halted} seed={seed} />
+        <Composer agentId={agentId} agentName={agent.name} busy={busy} halted={halted} />
       </section>
       {paneOpen && <RightPane agent={agent} />}
     </div>

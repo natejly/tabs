@@ -213,3 +213,14 @@ test('audit helpers', () => {
   assert.equal(filterAudit(list, { category: 'all', query: 'SHELL' }).length, 1)
   assert.equal(filterAudit(list, {}).length, 3)
 })
+
+import { blobShape } from '../renderer/src/lib/blob'
+test('blobShape is deterministic, varied and well-formed', () => {
+  const a = blobShape('seed-a')
+  assert.deepEqual(a, blobShape('seed-a'))
+  assert.notEqual(a.path, blobShape('seed-b').path)
+  assert.ok(a.path.startsWith('M') && a.path.endsWith('Z'))
+  const nums = [...(a.path.match(/-?\d+(\.\d+)?/g) ?? []).map(Number), ...Object.values(a.eyes), a.hue]
+  assert.ok(nums.every(Number.isFinite))
+  assert.ok(Math.abs(a.hue) <= 12)
+})
