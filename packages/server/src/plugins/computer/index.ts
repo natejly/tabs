@@ -1,4 +1,6 @@
 import type { BoxResponse } from '@grokbot/protocol'
+import { accessSync, constants } from 'node:fs'
+import { delimiter, join } from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { ToolDef, TurnState } from '../../tools/types.js'
@@ -21,6 +23,17 @@ const docker = (ctx: Ctx) => {
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container.
   const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: ctx.cfg.boxImage })
   return Object.assign(box, { display, pipe: display.openPipe })
+}
+
+/** Is the docker CLI on PATH? Status is read on every render and turn, so the answer is cached for 30 s. */
+let dockerSeen: { at: number; path: string; ok: boolean } | null = null
+export const dockerInstalled = (): boolean => {
+  const path = process.env.PATH ?? ''
+  if (dockerSeen && dockerSeen.path === path && Date.now() - dockerSeen.at < 30_000) return dockerSeen.ok
+  const exe = process.platform === 'win32' ? 'docker.exe' : 'docker'
+  const ok = path.split(delimiter).some((d) => { try { accessSync(join(d, exe), constants.X_OK); return true } catch { return false } })
+  dockerSeen = { at: Date.now(), path, ok }
+  return ok
 }
 
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
@@ -47,8 +60,10 @@ const computer: PluginManifest = {
   requires: 'box',
   consumes: ['sandbox'],
   provides: [
-    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: docker },
-    { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: (ctx) => createBoxBrowser((id) => sandboxFor(ctx, id)) },
+    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: docker,
+      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: 'Install Docker to give Bots their own computer' }) },
+    { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: (ctx) => createBoxBrowser((id) => sandboxFor(ctx, id)),
+      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: "Runs in the Bot's computer, which needs Docker" }) },
   ],
   // ponytail: resets the Bot's chosen sandbox only; a box left on another provider after a switch is not reaped.
   upgrades: displayUpgrades,
