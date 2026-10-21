@@ -1,6 +1,7 @@
 import { bodyLimit } from 'hono/body-limit'
 import type { PluginManifest } from '../types.js'
 import { SlotError } from '../../slots.js'
+import { appleProvision } from './apple.js'
 import { VoiceError } from './errors.js'
 import { getOpenAiKey } from './key.js'
 import { slidingLimiter } from './limit.js'
@@ -40,6 +41,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     consumes: ['transcriber'],
     provides: [
       localProvision(deps),
+      appleProvision(),
       { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-4o-transcribe with whisper-1 as the fallback; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Dictation needs an OpenAI key' }) },
     ],
     status: (ctx) => {
