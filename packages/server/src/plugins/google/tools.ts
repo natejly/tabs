@@ -1,4 +1,5 @@
 import type { Ctx } from '../../ctx.js'
+import { DOC_MIME, recordCreated, SHEET_MIME } from './created.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { g } from './client.js'
 import { recipients, rfc822 } from './mail.js'
@@ -364,7 +365,9 @@ const docTools: ToolDef[] = [
       const d = await g(c.ctx, DOCS, { body: { title: str(i.title, 'title') } })
       const t = str(i.text, 'text')
       if (t) await g(c.ctx, `${DOCS}/${enc(d.documentId)}:batchUpdate`, { body: { requests: [{ insertText: { location: { index: 1 }, text: t } }] } })
-      return out({ id: d.documentId, title: d.title, url: `https://docs.google.com/document/d/${d.documentId}/edit` })
+      const url = `https://docs.google.com/document/d/${d.documentId}/edit`
+      recordCreated(c.ctx, c.t.agent.id, { id: d.documentId, title: d.title, mime: DOC_MIME, url, action: 'created' })
+      return out({ id: d.documentId, title: d.title, url })
     },
   },
   {
@@ -379,6 +382,7 @@ const docTools: ToolDef[] = [
       const d = await g(c.ctx, `${DOCS}/${id}`)
       const end = ((d.body?.content ?? []) as { endIndex?: number }[]).at(-1)?.endIndex ?? 2
       await g(c.ctx, `${DOCS}/${id}:batchUpdate`, { body: { requests: [{ insertText: { location: { index: Math.max(end - 1, 1) }, text: str(i.text, 'text') } }] } })
+      recordCreated(c.ctx, c.t.agent.id, { id: d.documentId ?? str(i.id, 'id'), title: d.title, mime: DOC_MIME, action: 'edited' })
       return out({ appended: true })
     },
   },
@@ -404,6 +408,7 @@ const docTools: ToolDef[] = [
     async run(i, c) {
       if (!Array.isArray(i.values) || !i.values.every(Array.isArray)) throw new Error('"values" must be an array of rows (arrays).')
       const r = await g(c.ctx, `${SHEETS}/${enc(str(i.id, 'id'))}/values/${enc(str(i.range, 'range'))}`, { method: 'PUT', query: { valueInputOption: 'USER_ENTERED' }, body: { values: i.values } })
+      recordCreated(c.ctx, c.t.agent.id, { id: str(i.id, 'id'), mime: SHEET_MIME, action: 'edited' })
       return out({ updatedCells: r.updatedCells })
     },
   },
@@ -416,6 +421,7 @@ const docTools: ToolDef[] = [
     summary: (i) => `Create sheet "${i.title}"`,
     async run(i, c) {
       const r = await g(c.ctx, SHEETS, { body: { properties: { title: str(i.title, 'title') } } })
+      recordCreated(c.ctx, c.t.agent.id, { id: r.spreadsheetId, title: r.properties?.title ?? str(i.title, 'title'), mime: SHEET_MIME, url: r.spreadsheetUrl, action: 'created' })
       return out({ id: r.spreadsheetId, url: r.spreadsheetUrl })
     },
   },

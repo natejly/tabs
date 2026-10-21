@@ -26,11 +26,11 @@ const textOk = (t: string) => {
 }
 
 /** Owner uploads and agent creates both land here. Throws Error with an owner-readable message. */
-export function createFile(ctx: Ctx, agentId: string, name: string, text: string, author: 'agent' | 'owner', source?: string, delivered?: number): BotFile {
-  const kind = kindOf(name)
+export function createFile(ctx: Ctx, agentId: string, name: string, text: string, author: 'agent' | 'owner', source?: string, delivered?: number, extra: Partial<BotFile> = {}): BotFile {
+  const kind = extra.kind ?? kindOf(name)
   if (files(ctx).list(agentId).length >= MAX_FILES) throw new Error(`At most ${MAX_FILES} files per Bot`)
   const now = Date.now()
-  return writeFile(ctx, { id: uid(), agentId, name, kind, version: 0, text: textOk(text), createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(delivered ? { delivered } : {}) }, author)
+  return writeFile(ctx, { id: uid(), agentId, name, kind, version: 0, text: textOk(text), createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(delivered ? { delivered } : {}), author: author === 'agent' ? 'bot' : 'owner', ...extra }, author)
 }
 
 /** An upload landing on a Bot's Files. Text kinds go through versioned (a same-name upload is a new version); binary kinds bypass it: one row, no history. */
@@ -44,7 +44,7 @@ export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, by: { author?
   const row = files(ctx).put({
     id: old?.id ?? uid(), agentId, name: p.name, kind: p.d.fileKind, version: (old?.version ?? 0) + 1, text: p.text, mediaType: p.d.mediaType,
     ...(p.blobId ? { blobId: p.blobId } : {}), size: p.size, ...(p.pages ? { pages: p.pages } : {}), ...(p.sheets ? { sheets: p.sheets } : {}),
-    createdAt: old?.createdAt ?? now, updatedAt: now, ...extra,
+    createdAt: old?.createdAt ?? now, updatedAt: now, author: old?.author ?? (author === 'agent' ? 'bot' : 'owner'), ...extra,
   })
   ctx.hub.publish('canvas', { type: 'updated', id: row.id, version: row.version })
   if (old) sweep(ctx)

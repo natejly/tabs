@@ -15,7 +15,11 @@ const docs: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   collections: ['documents'],
-  guide: `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library.`,
+  guide: `- write_document: save a written report or page to the owner's Library. Text you want to keep working on (notes, csv, json) goes in Bot files with file_create; files you make in your computer reach the owner with deliver.`,
+  library: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({
+    id: d.id, pluginId: 'docs', kind: 'doc' as const, title: d.title, mime: d.format === 'html' ? 'text/html' : 'text/markdown', size: Buffer.byteLength(d.content),
+    createdAt: d.createdAt, updatedAt: d.updatedAt, author: 'bot' as const, open: { type: 'doc' as const, id: d.id }, ...(d.source ? {} : { text: d.content }),
+  })),
   index: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({ kind: 'doc', id: d.id, title: d.title, text: d.content, updatedAt: d.updatedAt, ...(d.source ? { untrusted: { source: d.source } } : {}) })),
   purgeSource: (ctx, src) => {
     const docs = ctx.store<LibraryDocument>('documents')

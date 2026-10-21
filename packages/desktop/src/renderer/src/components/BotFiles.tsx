@@ -7,7 +7,7 @@ import { EmptyState, Skeleton } from '../ui'
 import { Icon, type IconName } from './icons'
 
 const ICON: Record<string, IconName> = { image: 'image', xlsx: 'sheet', csv: 'sheet' }
-const BINARY = new Set(['pdf', 'docx', 'xlsx', 'image'])
+const BINARY = new Set(['pdf', 'docx', 'xlsx', 'image', 'other'])
 type FileRow = Omit<BotFile, 'text'> & { size: number }
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
 
@@ -50,8 +50,8 @@ export function BotFiles({ agent }: { agent: Agent }) {
         <ul className="list compact">
           {files.map((f) => (
             <li key={f.id}><button className="doc-item" onClick={() => openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, agent.id)}>
-              <span className="truncate item-title row gap"><Icon name={ICON[f.kind] ?? 'file'} size={13} />{displayName(f.name)}{BINARY.has(f.kind) && <span className="badge">{f.kind}</span>}</span>
-              <span className="hint tnum">{kb(f.size)}{BINARY.has(f.kind) ? '' : ` · v${f.version}`}</span>
+              <span className="truncate item-title row gap"><Icon name={ICON[f.kind] ?? 'file'} size={13} />{displayName(f.name)}{BINARY.has(f.kind) && <span className="badge">{f.kind}</span>}{f.delivered && <span className="badge ok">Delivered</span>}</span>
+              <span className="hint tnum">{kb(f.size)}{BINARY.has(f.kind) ? '' : ` · v${f.version}`}{f.delivered ? ` · delivered ${new Date(f.delivered).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</span>
             </button></li>
           ))}
         </ul>

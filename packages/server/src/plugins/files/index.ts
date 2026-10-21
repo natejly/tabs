@@ -3,6 +3,7 @@ import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { attachments, claim, content, expire, sweep } from './attach.js'
 import { createFile, deleteFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, migrateFiles, saveFile } from './tools.js'
+import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
 import { uploadRoutes } from './upload.js'
 
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new HttpError(400, (e as Error).message) } }
@@ -22,6 +23,8 @@ const plugin: PluginManifest = {
   context: (ctx, agent, has) => (has('file_read') ? filesContext(ctx, agent) : undefined),
   index: (ctx, agent) => files(ctx).list(agent.id).map((f) => ({ kind: 'file', id: f.id, title: f.name, text: f.kind === 'image' ? '' : f.text, updatedAt: f.updatedAt, ...(f.source ? { untrusted: { source: f.source } } : {}) })),
   migrate: migrateFiles,
+  library: libraryItems,
+  turnEnd: (ctx, t, turn, { finalText }) => autoSaveTurn(ctx, t, turn, finalText),
   claimAttachments: claim,
   attachments: content,
   onAgentDelete: (ctx, id) => {
@@ -56,6 +59,7 @@ const plugin: PluginManifest = {
       return c.json(next)
     })
     uploadRoutes(app, ctx)
+    libraryRoutes(app, ctx)
     fileRoutes(app, ctx, '/api/files')
   },
 }

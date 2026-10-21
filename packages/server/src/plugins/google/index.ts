@@ -3,6 +3,7 @@ import { account, accounts, creds, forget, NEED_CREDS, remember, sealRefresh, st
 import { open } from '../../secrets.js'
 import { clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
+import { backfillCreated, libraryItems } from './created.js'
 import { googleTools } from './tools.js'
 import { drafts, googleWidgets } from './widgets.js'
 
@@ -25,7 +26,9 @@ const google: PluginManifest = {
   untrusted: ['gmail_search', 'gmail_read', 'drive_read', 'docs_read', 'sheets_read'],
   connection: { provider: 'google' },
   defaultEnabled: false,
-  collections: ['google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor'],
+  collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor'],
+  library: libraryItems,
+  migrate: backfillCreated,
   widgets: googleWidgets,
   triggers: gmailTriggers,
   guide: GUIDE,

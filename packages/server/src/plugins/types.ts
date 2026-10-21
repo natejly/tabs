@@ -1,4 +1,4 @@
-import type { Agent, AttachmentRef, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
+import type { Agent, AttachmentRef, ConnectStep, Entry, LibraryItem, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -73,6 +73,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   index?(ctx: Ctx, agent: Agent): IndexItem[]
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
+  /** What this plugin holds that belongs in the Library. `text` (never sent to the client) is searched along with the title. */
+  library?(ctx: Ctx, q: { agentId?: string }): (LibraryItem & { text?: string })[]
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
