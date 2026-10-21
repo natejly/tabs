@@ -51,21 +51,21 @@ test('model pick: owner choice, Haiku on Anthropic, nano on OpenAI, none elsewhe
 })
 
 test('throttle: a tool call shows its label at once; summaries come at most once per window and only with new activity', async () => {
-  const { n, lines, prompts } = rig(async () => 'Summarized step…', 60)
+  const { n, lines, prompts } = rig(async () => 'Summarized step…', 400)
   n.tool('a', 't1', 'gmail_search', { q: 'acme' })
   assert.deepEqual(lines, ['Searching…']) // immediate, no model call yet
   n.tool('a', 't1', 'gmail_search', { q: 'acme' }) // same call updating: ignored
   n.tool('a', 't2', 'gmail_read', { id: '1' })
   n.thinking('a', 'reading it')
-  await sleep(20)
+  await sleep(40)
   assert.equal(prompts.length, 1) // first call is not delayed (nothing called yet)
   n.thinking('a', 'reading it more') // new activity inside the window
   n.thinking('a', 'reading it even more')
-  await sleep(20)
+  await sleep(40)
   assert.equal(prompts.length, 1) // throttled
-  await sleep(80)
+  await sleep(450)
   assert.equal(prompts.length, 2) // one call for the batch
-  await sleep(150)
+  await sleep(500)
   assert.equal(prompts.length, 2) // no new activity, no call
   assert.ok(lines.includes('Summarized step…'))
 })

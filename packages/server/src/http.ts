@@ -89,11 +89,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/events', (c) => {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
+    const wantsActivity = c.req.query('activity') === '1' // simple chat only; Tweaker mode shows the real thinking instead
     return streamSSE(c, async (stream) => {
+      if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = (event: string, data: unknown) => void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
       // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
       const off = ctx.hub.subscribe((ch, p) => {
         if (ch === 'entry' && agentId && (p as Entry).agentId !== agentId) return
+        if (ch === 'activity' && !wantsActivity) return
         send(ch, p)
       })
       stream.onAbort(off)

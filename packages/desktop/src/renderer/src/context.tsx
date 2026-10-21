@@ -207,6 +207,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
   useEvents({
+    activity: !advancedMode, // Tweaker mode shows real thinking; telling the server saves the summary calls
     onOpen: () => { if (ready) void load().catch(() => {}) },
     onMessage: (m) => {
       if (m.channel === 'entry') {
@@ -226,7 +227,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
-  }, [ready])
+  }, [ready, advancedMode])
 
   const value = useMemo<AppState>(() => ({
     agents, tasks, routines, machines, settings,

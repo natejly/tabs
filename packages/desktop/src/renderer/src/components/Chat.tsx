@@ -191,7 +191,7 @@ export function Chat() {
         </div>
 
         {totals && totals.turns > 0 && (
-          <div className="usage-total hint tnum" aria-label="Conversation token usage">
+          <div className="usage-total hint tnum" aria-label="Conversation token usage" title="This Bot's own turns. Helpers (subagents) and the live activity line are billed separately; see Usage.">
             <span>Conversation · {totals.turns} turn{totals.turns === 1 ? '' : 's'}</span>
             <span>{tokenParts(totals).join(' · ')}</span>
             <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>

@@ -3,6 +3,7 @@ import { providerOf } from '../../providers/models.js'
 
 export const MAX_WORDS = 12
 export const THROTTLE_MS = 4000
+const MAX_LINE = 100 // chars: a long URL-ish word must not fill the chat
 const MAX_CHARS = 6000 // ~1.5k tokens of summarizer input
 const MAX_TOOLS = 5
 
@@ -49,8 +50,9 @@ export const SCHEMA = { type: 'object', properties: { line: { type: 'string' } }
 /** Model output -> a clean one-liner (<= 12 words, no quotes), or undefined when unusable. */
 export function cleanLine(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined
-  const words = raw.split('\n')[0]!.replace(/["“”`*]/g, '').replace(/[.…]+$/, '').trim().split(/\s+/).filter(Boolean)
-  return words.length ? `${words.slice(0, MAX_WORDS).join(' ')}…` : undefined
+  // eslint-disable-next-line no-control-regex
+  const words = raw.split('\n')[0]!.replace(/[\x00-\x1f\x7f"“”`*<>]/g, '').replace(/[.…]+$/, '').trim().split(/\s+/).filter(Boolean)
+  return words.length ? `${words.slice(0, MAX_WORDS).join(' ').slice(0, MAX_LINE)}…` : undefined
 }
 
 /** The cheap model for a Bot: the owner's pick, else Haiku on Anthropic / gpt-5-nano on OpenAI, else none (deterministic labels only). */
