@@ -104,6 +104,28 @@ export class Transcript {
 export const IMAGE_STUB = '[image removed: it was too large or unreadable for the model]'
 
 /** Append-only Claude MessageParams per session. Earlier turns are never rewritten. */
+export const SCREENSHOT_STUB = '[screenshot omitted]'
+/**
+ * Images a tool handed the model (`ToolCtx.attach`) are big and go stale at once: keep only the latest `keep`, turn the older
+ * ones into a short text. Pure; messages with nothing to change are returned as they are. User-attached images are never touched.
+ */
+export function pruneImages(msgs: Msg[], keep = 2): Msg[] {
+  const isImg = (b: unknown) => (b as { type?: string })?.type === 'image'
+  const results = (m: Msg) => (m.role === 'user' && Array.isArray(m.content) ? m.content.filter((b) => b.type === 'tool_result') : [])
+  let n = msgs.reduce((a, m) => a + results(m).reduce((x, r) => x + (Array.isArray(r.content) ? r.content.filter(isImg).length : 0), 0), 0)
+  if (n <= keep) return msgs
+  let drop = n - keep
+  return msgs.map((m) => {
+    if (drop <= 0 || !results(m).some((r) => Array.isArray(r.content) && r.content.some(isImg))) return m
+    const content = (m.content as Exclude<Msg['content'], string>).map((b) =>
+      b.type === 'tool_result' && Array.isArray(b.content)
+        ? { ...b, content: b.content.map((x) => (isImg(x) && drop > 0 ? (drop--, { type: 'text' as const, text: SCREENSHOT_STUB }) : x)) }
+        : b,
+    )
+    return { ...m, content } as Msg
+  })
+}
+
 export class Messages {
   constructor(private db: DB) {}
   append(sessionId: string, msg: Msg): void {
@@ -154,6 +176,15 @@ export class Messages {
       if (next !== r.data) (upd.run(next, r.id), (changed = true))
     }
     return changed
+  }
+  /** `pruneImages` on the stored history, so at most `keep` tool images persist. */
+  pruneToolImages(sessionId: string, keep = 2): void {
+    const rows = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]
+    if (!rows.some((r) => r.data.includes('"image"'))) return
+    const before = rows.map((r) => JSON.parse(r.data) as Msg)
+    const after = pruneImages(before, keep)
+    const upd = this.db.prepare('UPDATE messages SET data=? WHERE id=?')
+    after.forEach((m, i) => { if (m !== before[i]) upd.run(JSON.stringify(m), rows[i].id) })
   }
   /** Keep only the last `turns` exchanges (a turn starts at a user message that is not a tool_result). Isolated sessions only (heartbeat). */
   trim(sessionId: string, turns: number): void {
