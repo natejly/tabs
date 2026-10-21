@@ -82,9 +82,14 @@ export interface ToolDef {
   /** Opt in to `{{vault:name}}` substitution in this tool's input. `site` returns the host the call talks to (omit when it has none). */
   vault?: { site?(input: Record<string, unknown>): string }
   /** One line for the approval card. `x` is the calling Bot, for tools whose card names a resolved account. May throw: the call then fails before asking. */
-  summary(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
+  summary(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent; owner?: boolean }): string
   /** Full detail for the approval card (defaults to pretty JSON). */
-  detail?(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent }): string
+  detail?(input: Record<string, unknown>, x?: { ctx: Ctx; agent: Agent; owner?: boolean }): string
+  /**
+   * Extra check of an input the OWNER edited while approving (after the generic schema check). Throws to reject the edit (400, the approval stays pending).
+   * `owner` is always true here: a tool may allow the owner more than the model (e.g. any connected account). Not run on model input.
+   */
+  validate?(input: Record<string, unknown>, x: { ctx: Ctx; agent: Agent; owner: true }): void
   run(input: Record<string, unknown>, c: ToolCtx): Promise<string>
 }
 

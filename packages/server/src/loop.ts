@@ -13,7 +13,7 @@ import { describeModel, providerOf, splitModel } from './providers/models.js'
 import { MAX_ATTACHMENTS } from './uploads/limits.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { LOCAL_SEARCH_NAME } from './toolsearch.js'
-import { closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
+import { closeCall, editorFor, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
@@ -672,15 +672,18 @@ export class Loop {
     let used: string[] = []
     const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
     let authorizedBy: AuthorizedBy | undefined
+    let live = input // the owner may edit the model's input while approving
+    let note = ''
+    let changed: string[] = []
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
       if (s === 'denied') {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
-      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, output, source })
+      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input: live, surface, authorizedBy, status: s, output, source })
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
-      return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
+      return { type: 'tool_result', tool_use_id: u.id, content: `${note ? `${note}\n\n` : ''}${forModel ?? (output || '(empty)')}`, ...(isError ? { is_error: true } : {}) }
     }
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
@@ -694,21 +697,23 @@ export class Loop {
         const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
         if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
         const g = await ctx.approvals.gate({
+          edit: editorFor(ctx, t.agent, def, snap.owner.get(u.name)),
           t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input,
           summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), signal, source, force,
         })
         if (!g.ok) return finish(signal.aborted ? 'cancelled' : 'denied', g.reason, true)
         authorizedBy = g.authorizedBy
+        if (g.edited) (live = g.edited.input, note = g.edited.note, changed = g.edited.fields)
       }
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
       // Secrets: the original (placeholder) input is what the transcript, audit and approvals saw; only `def.run` gets the real one.
-      const sealed = def.vault && ctx.vault ? await ctx.vault.resolve({ t, def, turn, input, toolUseId: u.id, toolEntryId: entryId, signal, source, isChild: !!o.child }) : undefined
+      const sealed = def.vault && ctx.vault ? await ctx.vault.resolve({ t, def, turn, input: live, toolUseId: u.id, toolEntryId: entryId, signal, source, isChild: !!o.child }) : undefined
       used = sealed?.used ?? []
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
       status('working')
       let lastTail = 0
-      const out = scrub(await def.run(sealed?.input ?? input, {
-        ctx, t, signal, authorizedBy, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
+      const out = scrub(await def.run(sealed?.input ?? live, {
+        ctx, t, signal, authorizedBy, trusted: changed.length ? { edited: changed } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return

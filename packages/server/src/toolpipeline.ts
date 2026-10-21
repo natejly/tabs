@@ -1,4 +1,4 @@
-import type { AuthorizedBy, Initiator, Surface, ToolStatus } from '@grokbot/protocol'
+import type { Agent, AuthorizedBy, Initiator, Surface, ToolStatus } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import type { Target, ToolCtx, ToolDef, TurnState } from './tools/types.js'
@@ -75,5 +75,56 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   } catch (e) {
     fin('error', errMsg(e))
     throw e
+  }
+}
+
+/**
+ * APPROVE WITH EDITS (generic; reused by any gated tool, e.g. the email composer and the calendar editor).
+ *   POST /api/approvals/:id/resolve  { resolution: 'allow-once', editedInput: {...whole new input...} }
+ *   Approvals.resolve(id, 'allow-once', proof, editedInput)
+ * Only that owner route can carry it; the model never can. The edited input replaces the model's input and is checked like model input:
+ * every key must be one of the tool's own `properties`, all `required` ones present, types/enums match, then the tool's optional
+ * `validate(input, {ctx, agent, owner: true})` (throws = rejected, 400, approval stays pending). The policy block and halt switch are
+ * re-checked, summary/detail are recomputed, and the (already forced) ask is satisfied by this click. The approved call runs with the edited
+ * input and `ToolCtx.trusted.edited` = the changed field names; the model's tool_result starts with a note listing them; the audit has
+ * 'approval_edited' with both inputs. Tools with a raw `inputSchema` (MCP) or `vault` placeholders cannot be edited.
+ */
+export interface EditResult { input: Record<string, unknown>; summary: string; detail: string }
+export type Editor = (edited: unknown) => EditResult
+
+const typeOk = (s: Record<string, unknown>, v: unknown): boolean => {
+  if (Array.isArray(s.enum) && !s.enum.includes(v)) return false
+  switch (s.type) {
+    case 'string': return typeof v === 'string'
+    case 'number': return typeof v === 'number' && Number.isFinite(v)
+    case 'integer': return Number.isInteger(v)
+    case 'boolean': return typeof v === 'boolean'
+    case 'array': return Array.isArray(v) && (!s.items || v.every((x) => typeOk(s.items as Record<string, unknown>, x)))
+    case 'object': return !!v && typeof v === 'object' && !Array.isArray(v)
+    default: return true
+  }
+}
+
+/** The editor `Approvals.gate` gets for one call (undefined when the tool cannot be edited). */
+export function editorFor(ctx: Ctx, agent: Agent, def: ToolDef, plugin: string | undefined): Editor | undefined {
+  if (def.inputSchema || def.vault) return undefined
+  return (edited) => {
+    if (!edited || typeof edited !== 'object' || Array.isArray(edited)) throw new HttpError(400, 'editedInput must be an object')
+    const input = edited as Record<string, unknown>
+    for (const [k, v] of Object.entries(input)) {
+      const s = def.properties[k] as Record<string, unknown> | undefined
+      if (!s) throw new HttpError(400, `"${k}" is not an input of ${def.name}`)
+      if (!typeOk(s, v)) throw new HttpError(400, `"${k}" has the wrong type`)
+    }
+    for (const k of def.required) if (input[k] === undefined) throw new HttpError(400, `"${k}" is required`)
+    if (ctx.plugins.policy(plugin, def.name) === 'block') throw new HttpError(403, 'Blocked in Apps')
+    if (ctx.settings.get().halted) throw new HttpError(403, 'Everything is halted')
+    const x = { ctx, agent, owner: true as const }
+    try {
+      def.validate?.(input, x)
+      return { input, summary: def.summary(input, x), detail: def.detail?.(input, x) ?? JSON.stringify(input, null, 2) }
+    } catch (e) {
+      throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
+    }
   }
 }
