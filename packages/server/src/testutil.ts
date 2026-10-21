@@ -42,7 +42,7 @@ export class FakeBox implements Box {
   commands: string[] = []
   state = async () => 'running' as const
   async exec(_a: string, command: string) {
-    this.commands.push(command)
+    if (!command.includes('-newermt')) this.commands.push(command) // the end-of-turn new-files scan is bookkeeping, not something a test scripted
     return { output: `ran: ${command}\n`, exitCode: 0 }
   }
   readFile = async () => ''
