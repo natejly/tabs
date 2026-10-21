@@ -38,7 +38,7 @@ beforeEach(() => {
     if (!r && url.href.startsWith('https://oauth2.googleapis.com/revoke')) r = { json: {} }
     r ??= { status: 404, json: { error: { message: `unhandled ${req.method} ${url.href}` } } }
     const status = r.status ?? 200
-    return new Response(status === 204 ? null : (r.bytes ?? r.text ?? JSON.stringify(r.json ?? {})), { status, headers: { 'content-type': r.text !== undefined ? 'text/plain' : 'application/json' } })
+    return new Response(status === 204 ? null : (r.bytes ? new Uint8Array(r.bytes) : (r.text ?? JSON.stringify(r.json ?? {}))), { status, headers: { 'content-type': r.text !== undefined ? 'text/plain' : 'application/json' } })
   }
 })
 afterEach(() => { net.fetch = realFetch })
