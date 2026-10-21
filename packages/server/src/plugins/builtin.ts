@@ -1,6 +1,7 @@
 import activity from './activity/index.js'
 import agents from './agents/index.js'
 import canvas from './canvas/index.js'
+import chromeimport from './chromeimport/index.js'
 import code from './code/index.js'
 import computer from './computer/index.js'
 import core from './core/index.js'
@@ -28,7 +29,7 @@ import type { SlotId } from '@grokbot/protocol'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, computer, mac, web, routines, agents, docs, canvas, files, code, google, imessage, notify, mcp, packages, voice, providers, vault, onboarding, secrets, meetings, activity, crew, ctxpanel]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, computer, mac, web, routines, agents, docs, canvas, files, code, google, imessage, notify, mcp, packages, voice, providers, vault, onboarding, secrets, meetings, activity, crew, ctxpanel, chromeimport]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
@@ -36,5 +37,5 @@ export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'rout
 /** Which provider each slot uses until the owner picks another (`Settings.capabilities`, Bot override). */
 export const SLOT_DEFAULTS: Record<SlotId, string | 'auto'> = {
   sandbox: 'docker', browser: 'box', memory: 'optmem', search: 'model', transcriber: 'openai', notify: 'ntfy',
-  'credential-store': 'file', 'local-exec': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
+  'credential-store': 'file', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
 }
