@@ -364,20 +364,23 @@ export class Loop {
     }
   }
 
-  /**
-   * A Bot's effective provider changed since its session began: start a fresh session (Anthropic-only history blocks are never
-   * translated). Sessions that predate this record were Anthropic's.
-   */
-  private sameProvider(agent: Agent): Agent {
+  /** True when `agent`'s effective provider differs from the one session `sid` began with (sessions that predate the record were Anthropic's). */
+  private switched(agent: Agent, sid: string): boolean {
     const { ctx } = this
-    if (agent.kind !== 'bot') return agent
-    const model = ctx.settings.modelFor(agent)
-    const now = providerOf(model)
-    const k = (a: Agent) => `sessionProvider:${a.currentSessionId}`
-    const prev = kvGet(ctx.db, k(agent)) || (ctx.msgs.last(agent.currentSessionId) ? 'anthropic' : undefined)
-    if (prev && prev !== now) agent = ctx.agents.fresh(agent.id, `Switched to ${describeModel(now, splitModel(model).id)?.label ?? splitModel(model).id}; started a fresh conversation.`)
-    kvSet(ctx.db, k(agent), now)
-    return agent
+    const now = providerOf(ctx.settings.modelFor(agent))
+    const k = `sessionProvider:${sid}`
+    const prev = kvGet(ctx.db, k) || (ctx.msgs.last(sid) ? 'anthropic' : undefined)
+    kvSet(ctx.db, k, now)
+    return !!prev && prev !== now
+  }
+
+  /** A Bot's effective provider changed since its session began: start a fresh session (Anthropic-only history blocks are never translated). */
+  private sameProvider(agent: Agent): Agent {
+    if (agent.kind !== 'bot' || !this.switched(agent, agent.currentSessionId)) return agent
+    const model = this.ctx.settings.modelFor(agent)
+    const fresh = this.ctx.agents.fresh(agent.id, `Switched to ${describeModel(providerOf(model), splitModel(model).id)?.label ?? splitModel(model).id}; started a fresh conversation.`)
+    this.switched(fresh, fresh.currentSessionId)
+    return fresh
   }
 
   /** Each member of a room takes one turn in order, seeing what others said since its last turn. */
@@ -389,6 +392,7 @@ export class Loop {
       if (!member || member.kind !== 'bot') continue
       const t: Target = { agent: member, tAgentId: room.id, tSessionId: room.currentSessionId, mSessionId: `${room.currentSessionId}:${member.id}`, author: member.id }
       const key = `room-cursor:${t.mSessionId}`
+      if (this.switched(member, t.mSessionId)) { ctx.msgs.clear(t.mSessionId); kvSet(ctx.db, key, '0') } // provider changed: this member starts fresh
       const fresh = ctx.tx.after(room.id, Number(kvGet(ctx.db, key) ?? 0))
       kvSet(ctx.db, key, String(fresh.at(-1)?.seq ?? 0))
       const lines = fresh.flatMap((e) => {
@@ -545,8 +549,11 @@ export class Loop {
       }
 
       // P5: calls in one round run concurrently, so a round that reads untrusted content taints the outbound calls beside it too.
+      // A local web tool is outbound only when something else tainted the turn: it must not gate itself for reading.
+      const prior = turn.tainted
+      const soft = new Map(uses.map((u) => [u, prior || uses.some((x) => x !== u && snap.untrusted.has(x.name))]))
       for (const u of uses) this.taint(snap, turn, u.name)
-      const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard)))
+      const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
       ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
 
       // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
@@ -563,13 +570,13 @@ export class Loop {
     turn.sources.add(snap.owner.get(tool) ?? tool)
   }
 
-  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard): Promise<ToolResult> {
+  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false): Promise<ToolResult> {
     const { ctx } = this
     const { t, signal } = o
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
     const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
-    const outbound = snap.outbound.has(u.name)
+    const outbound = snap.outbound.has(u.name) || (!!def?.outboundWhenTainted && softTaint)
     const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
     const surface = def?.surface ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
     const entry = ctx.tx.add(

@@ -27,9 +27,9 @@ function setup(reviewer: ConstructorParameters<typeof FakeClaude>[1]) {
   const m = makeCtx(fake)
   const agent = m.ctx.agents.ensureMain()
   const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-  const gate = (surface: 'box_shell' | 'host_shell' = 'box_shell', signal = new AbortController().signal, source?: Initiator) => {
+  const gate = (surface: 'box_shell' | 'host_shell' = 'box_shell', signal = new AbortController().signal, source?: Initiator, force?: boolean) => {
     const toolEntry = m.ctx.tx.add(agent.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
-    return m.ctx.approvals.gate({ t, surface, toolName: 'box_shell', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal, source })
+    return m.ctx.approvals.gate({ t, surface, toolName: 'box_shell', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal, source, force })
   }
   const approvalEntries = () => m.ctx.tx.page(agent.id).filter((e): e is Entry => e.body.kind === 'approval')
   return { ...m, fake, agent, gate, approvalEntries }
@@ -185,6 +185,20 @@ test('H4: unattended approval expires; owner turns do not; make-rule creates an 
     assert.equal(res.ok, false)
     assert.equal(s.ctx.settings.get().autoReview.allowInstructions.length, 1)
     assert.throws(() => s.ctx.approvals.makeRule(id + 'x'), /No such approval/)
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('Always allow on a forced (policy/taint) card approves once and leaves the surface mode alone', async () => {
+  const s = setup(() => ({ verdict: 'allow', reason: 'fine' }))
+  try {
+    const p = s.gate('host_shell', undefined, undefined, true)
+    await waitFor(() => s.approvalEntries().length > 0)
+    const b = s.approvalEntries()[0].body
+    s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'always')
+    assert.equal((await p).ok, true)
+    assert.notEqual(s.ctx.agents.get(s.agent.id)!.approvalModes?.host_shell, 'always-allow')
   } finally {
     s.cleanup()
   }

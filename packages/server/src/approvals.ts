@@ -105,6 +105,8 @@ interface ApprovalRec {
 interface Waiter {
   agentId: string
   surface: Surface
+  /** Policy/taint forced this card: 'Always allow' must not flip the whole surface. */
+  forced?: boolean
   settle(r: 'approved' | 'denied' | 'expired', why?: string): void
 }
 
@@ -181,7 +183,7 @@ export class Approvals {
         resolve({ r, why })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
-      this.waiters.set(approvalId, { agentId: t.tAgentId, surface: p.surface, settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, surface: p.surface, forced: p.force, settle })
       if (p.signal.aborted) onAbort()
       else p.signal.addEventListener('abort', onAbort, { once: true })
     })
@@ -198,7 +200,7 @@ export class Approvals {
   resolve(approvalId: string, resolution: ApprovalResolution): boolean {
     const w = this.waiters.get(approvalId)
     if (!w) return false
-    if (resolution === 'always') this.ctx.agents.setMode(w.agentId, w.surface, 'always-allow')
+    if (resolution === 'always' && !w.forced) this.ctx.agents.setMode(w.agentId, w.surface, 'always-allow')
     this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user')
     return true
   }

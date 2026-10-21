@@ -109,6 +109,9 @@ export class Messages {
       .all(sessionId)
       .map((r) => JSON.parse((r as { data: string }).data) as Msg)
   }
+  clear(sessionId: string): void {
+    this.db.prepare('DELETE FROM messages WHERE session_id=?').run(sessionId)
+  }
   last(sessionId: string): Msg | undefined {
     const r = this.db.prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId)
     return r ? (JSON.parse((r as { data: string }).data) as Msg) : undefined

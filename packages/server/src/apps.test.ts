@@ -72,6 +72,13 @@ test('PUT /api/apps/:id/tools/:tool stores a global policy; unknown tool 404; de
   cleanup()
 })
 
+test('Ask is refused for Anthropic server tools (they never pass the gate); Block still works', async () => {
+  const { app, cleanup } = mk([], acct())
+  assert.equal((await call(app, 'PUT', '/api/apps/web/tools/web_fetch', { policy: 'ask' })).status, 400)
+  assert.equal((await call(app, 'PUT', '/api/apps/web/tools/web_fetch', { policy: 'block' })).status, 200)
+  cleanup()
+})
+
 test('block filters the tool out of the snapshot', () => {
   const { ctx, main, cleanup } = mk([], acct())
   const a = ctx.agents.update(main.id, { plugins: ['core', 'acme'] })

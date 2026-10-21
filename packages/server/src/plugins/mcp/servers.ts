@@ -194,18 +194,19 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
     inputSchema: t.inputSchema,
     write: true, // anything a third party does may change something: gated like writes, and Ask by default
     summary: (i) => `${rec.name}: ${t.name}${Object.keys(i).length ? ` ${JSON.stringify(i).slice(0, 80)}` : ''}`,
-    detail: (i) => `Server: ${rec.name} (${rec.url})\nTool: ${t.name}\n${JSON.stringify(i, null, 2)}`,
+    detail: (i) => `Server: ${rec.name} (${shown(rec.url)})\nTool: ${t.name}\n${JSON.stringify(i, null, 2)}`,
     async run(input, c) {
       allow(ctx, id)
       let client: Client
+      let failed: Error | undefined
       try { client = await session(ctx, id) } catch (e) { throw new Error(errMsg(e)) }
       try {
         const r = await client.callTool({ name: t.name, arguments: input }, undefined, { timeout: limits.callMs, signal: c.signal })
-        const text = resultText(r as never)
-        if (r.isError) throw new Error(cap(text, 2000))
-        return wrapResult(rec.name, text)
+        const wrapped = wrapResult(rec.name, resultText(r as never))
+        if (r.isError) { failed = new Error(wrapped); throw failed } // the server's error text is third-party data too
+        return wrapped
       } catch (e) {
-        if (!(e instanceof Error && c.signal.aborted)) void closeSession(ctx, id) // a broken connection is rebuilt (and re-checked) next call
+        if (e !== failed && !(e instanceof Error && c.signal.aborted)) void closeSession(ctx, id) // a broken connection is rebuilt (and re-checked) next call
         throw e
       }
     },
@@ -258,9 +259,14 @@ export async function closeAll(ctx: Ctx): Promise<void> {
 export async function forget(ctx: Ctx, id: string): Promise<void> {
   await closeSession(ctx, id)
   servers(ctx).del(id)
+  const pol = ctx.settings.get().toolPolicy // the slug may be reused: a new server must not inherit this one's Allow/Block
+  const keep = Object.fromEntries(Object.entries(pol).filter(([k]) => !k.startsWith(`mcp_${sane(id)}_`)))
+  if (Object.keys(keep).length !== Object.keys(pol).length) ctx.settings.put({ toolPolicy: keep })
   ctx.plugins.unregister(pluginId(id))
   for (const a of ctx.agents.list()) if (a.plugins?.includes(pluginId(id))) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== pluginId(id)) })
 }
 
+/** A URL without its query or fragment: keys in them must not reach approval cards, the renderer or the audit log. */
+export const shown = (url: string): string => { const u = new URL(url); return u.origin + u.pathname }
 export const sealToken = (ctx: Ctx, t: string): string => seal(ctx.cfg.dataRoot, t)
 export const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'server'
