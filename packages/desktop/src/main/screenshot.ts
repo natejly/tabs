@@ -17,6 +17,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'inbox') {
+    await inboxStep(wc, dir) // fast path: the #mock Agent inbox, both themes
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -176,4 +181,24 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
       console.log(file)
     }
   }
+}
+
+/** The Agent inbox from #mock fixtures (no server data needed), both themes. */
+async function inboxStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  await wc.executeJavaScript("location.hash = '#mock'")
+  wc.reload()
+  await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+  await sleep(3000)
+  wc.send('desktop:navigate', 'inbox')
+  await sleep(1200)
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    await sleep(500)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `inbox-${theme}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  await wc.executeJavaScript("location.hash = ''")
 }

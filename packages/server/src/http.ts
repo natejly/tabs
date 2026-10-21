@@ -6,7 +6,7 @@ import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
-import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
+import type { BoxResponse, CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@grokbot/protocol'
 import { boxName } from './box.js'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -253,6 +253,19 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in Settings > Plugins instead.`)
     ctx.skills.remove(name)
     for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
+    return c.json({ ok: true })
+  })
+
+  // ---- inbox: everything waiting on the owner ----
+  app.get('/api/inbox', (c) =>
+    c.json({ items: ctx.inbox.list({ agentId: c.req.query('agentId') || undefined, crewId: c.req.query('crewId') || undefined, includeArchived: c.req.query('includeArchived') === '1' }), unread: ctx.inbox.unread() } satisfies InboxList),
+  )
+  app.post('/api/inbox/read-all', (c) => (ctx.inbox.markAllRead(), c.json({ ok: true })))
+  app.post('/api/inbox/:id/read', async (c) => c.json(ctx.inbox.markRead(c.req.param('id'), z.object({ read: z.boolean() }).parse(await c.req.json()).read)))
+  app.post('/api/inbox/:id/archive', async (c) => c.json(ctx.inbox.archive(c.req.param('id'), z.object({ archived: z.boolean() }).parse(await c.req.json()).archived)))
+  app.delete('/api/inbox/:id', (c) => (ctx.inbox.del(c.req.param('id')), c.json({ ok: true })))
+  app.post('/api/inbox/:id/action', async (c) => {
+    await ctx.inbox.act(c.req.param('id'), z.object({ action: z.string().min(1).max(100) }).parse(await c.req.json()).action)
     return c.json({ ok: true })
   })
 

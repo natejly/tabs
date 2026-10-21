@@ -6,6 +6,7 @@ import { suggestTools } from '../../tools/suggest.js'
 import { coreIndex, ctxTools, forgetSummaries, indexBlock, sweepSummaries } from './ctxindex.js'
 import { CORE_GUIDE, guideText, migrateGuide } from './guide.js'
 import type { PluginManifest } from '../types.js'
+import { coreInbox, watchWidgets } from './inbox.js'
 import { askOwner, coreWidgets, widgetRoutes } from './widgets.js'
 
 /** Always on: plan, long-output reader, skills, suggestions. */
@@ -25,12 +26,17 @@ const core: PluginManifest = {
   contextOrder: 1000,
   context: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? indexBlock(ctx, agent) : undefined),
   index: coreIndex,
-  onAgentDelete: (ctx, id) => void forgetSummaries(ctx, id),
+  onAgentDelete: (ctx, id) => {
+    void forgetSummaries(ctx, id)
+    for (const i of ctx.inbox.list({ agentId: id, includeArchived: true })) ctx.inbox.retract(i.id)
+  },
+  inbox: coreInbox,
   start: (ctx) => {
     sweepSummaries(ctx)
     const t = setInterval(() => sweepSummaries(ctx), 3_600_000)
     t.unref()
-    return () => clearInterval(t)
+    const off = watchWidgets(ctx)
+    return () => (clearInterval(t), off())
   },
   routes: (app, ctx) => {
     widgetRoutes(app, ctx)

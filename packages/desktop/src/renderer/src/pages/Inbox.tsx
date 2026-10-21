@@ -1,0 +1,107 @@
+import type { InboxItem } from '@grokbot/protocol'
+import { useState } from 'react'
+import { api } from '../api'
+import { useApp } from '../context'
+import { formatRelative } from '../lib/format'
+import { filterInbox, inboxCrews, splitSections } from '../lib/inbox'
+import { Avatar, EmptyState, Switch, useNow } from '../ui'
+import { ErrorBanner } from './common'
+
+/**
+ * Inline vs open is the server's call: it only attaches `actions` to low-risk approvals, choice/confirm answers, held-send cancel and
+ * dismiss. Everything else (Touch ID, strict, outbound, host approvals) has none, so the row can only open the full card in context.
+ * The renderer never invents actions.
+ */
+function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) {
+  const { agents, openHref } = useApp()
+  const now = useNow(30_000)
+  const [busy, setBusy] = useState<string | null>(null)
+  const agent = agents.find((a) => a.id === item.agentId) ?? { id: item.agentId, name: 'Bot' }
+  const run = async (key: string, f: () => Promise<unknown>) => {
+    setBusy(key)
+    try { await f() } catch (e) { onError(e) } finally { setBusy(null) }
+  }
+  const open = () => {
+    if (!item.read) void api.inboxRead(item.id, true).catch(onError)
+    openHref(item.href)
+  }
+  return (
+    <li className={`inbox-row${item.archived ? ' archived' : ''}`} onClick={open}>
+      <Avatar agent={agent} size={32} />
+      <div className="inbox-body">
+        <div className="row">
+          {!item.read && <span className="unread-dot" role="img" aria-label="Unread" />}
+          <span className="item-title truncate">{item.title}</span>
+        </div>
+        <div className="hint truncate">{item.summary}</div>
+        {(item.actions || item.actionable) && (
+          <div className="inbox-actions" onClick={(e) => e.stopPropagation()}>
+            {item.actions?.map((a, i) => (
+              <button
+                key={`${a.id}-${i}`} className={`btn sm${a.style ? ` ${a.style}` : ''}`} disabled={busy !== null} aria-busy={busy === `${a.id}-${i}`}
+                onClick={() => run(`${a.id}-${i}`, () => api.inboxAction(item.id, a.id))}
+              >{a.label}</button>
+            ))}
+            {!item.actions && <span className="hint">Open to review</span>}
+          </div>
+        )}
+      </div>
+      <div className="inbox-side" onClick={(e) => e.stopPropagation()}>
+        <span className="hint tnum">{formatRelative(item.createdAt, now)}</span>
+        <div className="row">
+          <button className="btn sm" onClick={open}>Open</button>
+          <button className="btn sm ghost" disabled={busy !== null} onClick={() => run('archive', () => api.inboxArchive(item.id, !item.archived))}>
+            {item.archived ? 'Unarchive' : 'Archive'}
+          </button>
+        </div>
+      </div>
+    </li>
+  )
+}
+
+export function Inbox() {
+  const { inbox, agents, inboxUnread } = useApp()
+  const [agentId, setAgentId] = useState('')
+  const [crewId, setCrewId] = useState('')
+  const [archived, setArchived] = useState(false)
+  const [err, setErr] = useState<unknown>(null)
+  const crews = inboxCrews(inbox)
+  const sections = splitSections(filterInbox(inbox, { agentId, crewId, archived }))
+  return (
+    <div className="page">
+      <div className="page-head">
+        <h1 className="page-title">Agent inbox</h1>
+        <div className="page-actions">
+          <button className="btn" disabled={inboxUnread === 0} onClick={() => api.inboxReadAll().catch(setErr)}>Mark all read</button>
+        </div>
+      </div>
+      <ErrorBanner error={err} onDismiss={() => setErr(null)} />
+      <div className="inbox-filters">
+        <select aria-label="Bot" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+          <option value="">All Bots</option>
+          {agents.filter((a) => a.kind === 'bot').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+        {crews.length > 0 && (
+          <select aria-label="Crew" value={crewId} onChange={(e) => setCrewId(e.target.value)}>
+            <option value="">All crews</option>
+            {crews.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        )}
+        <span className="spacer" />
+        <label className="row gap hint">Show archived <Switch checked={archived} onChange={setArchived} label="Show archived" /></label>
+      </div>
+      {sections.length === 0 && <EmptyState title="Nothing is waiting on you" />}
+      {sections.map((s) => (
+        <section key={s.title} className="section" aria-label={s.title}>
+          <div className="section-head">
+            <h2 className="section-title">{s.title}</h2>
+            <span className="badge">{s.items.length}</span>
+          </div>
+          <ul className="list">
+            {s.items.map((i) => <Row key={i.id} item={i} onError={setErr} />)}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}

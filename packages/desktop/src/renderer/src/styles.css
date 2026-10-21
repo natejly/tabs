@@ -378,6 +378,21 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rail-add { height: 40px; width: 40px; border: 1px dashed var(--border-strong); color: var(--text-3); opacity: .7; }
 .rail-add:hover { opacity: 1; background: none; border-color: var(--text-3); }
 .rail-unread { position: absolute; left: 3px; top: 50%; width: 6px; height: 6px; margin-top: -3px; }
+.rail-bell { height: 40px; }
+.entry-flash { animation: entry-flash 2.2s var(--ease); border-radius: var(--radius-lg); }
+@keyframes entry-flash { 0%, 60% { background: var(--accent-soft); } }
+/* inbox rows */
+.inbox-filters { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.inbox-filters select { width: 180px; flex: none; }
+.inbox-row { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) var(--s-4); cursor: pointer; }
+.inbox-row:hover { background: var(--surface-2); }
+.inbox-row:focus-visible { outline-offset: -2px; }
+.inbox-row.archived { opacity: 0.6; }
+.inbox-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-1); }
+.inbox-body .row { gap: var(--s-2); }
+.inbox-dot { width: 8px; flex: none; }
+.inbox-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-2); flex: none; }
+.inbox-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); align-items: center; }
 .rail-badge { position: absolute; right: 2px; top: 2px; height: 16px; min-width: 16px; padding: 0 4px; font-size: 10px; }
 /* hover/focus plays the pebble's motion once */
 .rail-bot:hover .pb .pbm, .rail-bot:focus-visible .pb .pbm { animation: pb-squish 1.6s ease-in-out 1; }

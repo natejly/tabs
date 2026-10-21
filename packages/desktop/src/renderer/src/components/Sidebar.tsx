@@ -27,7 +27,7 @@ function Tile({ label, tip = label, active, className = '', onClick, onContextMe
 }
 
 export function Sidebar() {
-  const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, navigate } = useApp()
+  const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, navigate, inboxUnread } = useApp()
   const [menu, setMenu] = useState<{ agent: Agent; x: number; y: number; confirm: boolean } | null>(null)
   const ctx = (a?: Agent) => a ? (e: React.MouseEvent) => { e.preventDefault(); setMenu({ agent: a, x: e.clientX, y: e.clientY, confirm: false }) } : undefined
   const allBots = agents.filter((a) => a.kind === 'bot')
@@ -62,6 +62,10 @@ export function Sidebar() {
   return (
     <nav className="rail" aria-label="Main">
       <div className="rail-drag" />
+      <Tile label="Agent inbox" tip={inboxUnread > 0 ? `Agent inbox · ${inboxUnread} unread` : 'Agent inbox'} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}>
+        <Icon name="bell" size={20} />
+        {inboxUnread > 0 && <span className="badge rail-badge accent" aria-label={`${inboxUnread} unread`}>{inboxUnread > 99 ? '99+' : inboxUnread}</span>}
+      </Tile>
       <Tile
         label={home?.name ?? 'Boathouse'} tip={home ? state(home) : 'Boathouse'} className="rail-mark"
         active={!!home && view === 'chat' && selectedId === home.id} onClick={() => home ? select(home.id) : navigate('chat')} onContextMenu={ctx(home)}

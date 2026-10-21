@@ -1,9 +1,10 @@
-import { DEFAULT_SETTINGS, type Agent, type Machine, type Routine, type Settings, type Task } from '@grokbot/protocol'
+import { DEFAULT_SETTINGS, type Agent, type InboxItem, type Machine, type Routine, type Settings, type Task } from '@grokbot/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
-import { isMock } from './lib/mock'
+import { applyInbox, parseHref, unreadCount } from './lib/inbox'
+import { isMock, mockInboxSink } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { SETTINGS_PAGES, VIEWS, settingsPage, type SettingsPage, type View } from './lib/nav'
 import { useEvents } from './useEvents'
@@ -30,6 +31,14 @@ interface AppState {
   /** Selected Settings page (remembered across launches). */
   page: SettingsPage
   setPage(p: SettingsPage): void
+  /** Agent inbox rows (archived included) and the unread count behind the rail bell. */
+  inbox: InboxItem[]
+  inboxUnread: number
+  /** Chat entry to scroll to and highlight once its Bot's transcript has loaded; Chat clears it. */
+  focusEntry: { agentId: string; entryId: string } | null
+  setFocusEntry(f: { agentId: string; entryId: string } | null): void
+  /** Open an inbox item's `chat/<agentId>?entry=<entryId>` link. */
+  openHref(href: string): void
   halted: boolean
   stopAll(): Promise<void>
   resume(): Promise<void>
@@ -81,6 +90,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [routines, setRoutines] = useState<Routine[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
+  const [inbox, setInbox] = useState<InboxItem[]>([])
+  const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<View>('chat')
@@ -107,6 +118,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const load = useCallback(async () => {
     const [a, t, r, m, s] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings()])
     setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
+    api.inbox().then((r) => setInbox(r.items)).catch(() => {}) // older servers have no inbox
     setSelectedId((cur) => cur && a.some((x) => x.id === cur) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
   }, [])
 
@@ -156,6 +168,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const select = useCallback((id: string) => { setSelectedId(id); setView('chat'); markRead(id) }, [markRead])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
 
+  useEffect(() => { if (isMock()) { mockInboxSink((m) => setInbox((l) => applyInbox(l, m))); return () => mockInboxSink(null) } }, [])
+  const openHref = useCallback((href: string) => {
+    const t = parseHref(href)
+    if (!t) return
+    if (t.entryId) setFocusEntry({ agentId: t.agentId, entryId: t.entryId })
+    select(t.agentId)
+  }, [select])
+
   const navigate = useCallback((target: string) => {
     if (target.startsWith('chat:')) return select(target.slice(5))
     if (target === 'chat') {
@@ -165,7 +185,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     const p = settingsPage(target)
     if (p) { setPage(p); return setView('settings') }
-    if ((VIEWS as string[]).includes(target)) setView(target as View)
+    if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
   }, [select, setPage])
   const navRef = useRef(navigate)
   navRef.current = navigate
@@ -219,6 +239,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
+      else if (m.channel === 'inbox') setInbox((l) => applyInbox(l, m.data))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
   }, [ready])
@@ -232,6 +253,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
     advancedMode, setAdvancedMode, page, setPage,
+    inbox, inboxUnread: unreadCount(inbox), focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
@@ -251,7 +273,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, inbox, focusEntry, openHref, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 

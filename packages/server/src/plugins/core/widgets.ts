@@ -104,44 +104,47 @@ export function cleanInput(decl: WidgetAction['input'], raw: Record<string, unkn
   return out
 }
 
+/** The one path for a widget button, from the card route or the inbox: policy, tool_call card, busy guard and audit all apply. */
+export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawInput?: Record<string, unknown>): Promise<WidgetEntry> {
+  const e = ctx.tx.get(id)
+  if (!e || e.body.kind !== 'widget') throw new HttpError(404, 'No such widget')
+  const w = e as WidgetEntry
+  const m = ctx.plugins.get(w.body.pluginId)
+  const wt = m?.widgets?.[w.body.type]
+  const owner = ctx.agents.get(w.authorAgentId ?? w.agentId)
+  if (!m || !wt || !owner || !ctx.plugins.idsFor(owner).includes(m.id)) throw new HttpError(404, 'App is off')
+  if (ctx.plugins.status(m).state !== 'ready') throw new HttpError(409, `${m.name} is disconnected`)
+  const act = Object.hasOwn(wt.actions, action) ? wt.actions[action]! : undefined
+  if (!act) throw new HttpError(404, 'No such action')
+  if (w.body.state !== 'active' || busy.has(id)) throw new HttpError(409, 'Already done')
+  busy.add(id)
+  let ok = false
+  try {
+    const input = cleanInput(act.input, rawInput)
+    const data = wt.parse(w.body.data)
+    const t = targetOf(ctx, w)
+    const runTool = (tool: string, inp: Record<string, unknown>) => runOwnerTool(ctx, { t, plugin: m.id, tool, input: inp })
+    let patch: { data?: unknown; state?: WidgetEntry['body']['state']; note?: string }
+    if (act.run) patch = await act.run(ctx, { ...w, body: { ...w.body, data } }, input, runTool)
+    else if (act.tool) {
+      await runTool(act.tool, act.toInput ? act.toInput(data, input) : input)
+      patch = act.done ?? {}
+    } else throw new Error('Action does nothing')
+    ok = true
+    return ctx.tx.update(id, { ...patch, ...(patch.note === undefined ? { note: undefined } : {}) })! as WidgetEntry
+  } catch (err) {
+    const note = errMsg(err).slice(0, 200)
+    ctx.tx.update(id, { note })
+    throw err instanceof HttpError ? err : new HttpError(500, note)
+  } finally {
+    busy.delete(id)
+    ctx.audit.log('widget_action', w.agentId, { entryId: id, plugin: m.id, type: w.body.type, action, tool: act.tool, ok })
+  }
+}
+
 export function widgetRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/widgets/:entryId/action', async (c) => {
     const b = body.parse(await c.req.json())
-    const id = c.req.param('entryId')
-    const e = ctx.tx.get(id)
-    if (!e || e.body.kind !== 'widget') throw new HttpError(404, 'No such widget')
-    const w = e as WidgetEntry
-    const m = ctx.plugins.get(w.body.pluginId)
-    const wt = m?.widgets?.[w.body.type]
-    const owner = ctx.agents.get(w.authorAgentId ?? w.agentId)
-    if (!m || !wt || !owner || !ctx.plugins.idsFor(owner).includes(m.id)) throw new HttpError(404, 'App is off')
-    if (ctx.plugins.status(m).state !== 'ready') throw new HttpError(409, `${m.name} is disconnected`)
-    const act = Object.hasOwn(wt.actions, b.action) ? wt.actions[b.action]! : undefined
-    if (!act) throw new HttpError(404, 'No such action')
-    if (w.body.state !== 'active' || busy.has(id)) throw new HttpError(409, 'Already done')
-    busy.add(id)
-    let ok = false
-    try {
-      const input = cleanInput(act.input, b.input)
-      const data = wt.parse(w.body.data)
-      const t = targetOf(ctx, w)
-      const runTool = (tool: string, inp: Record<string, unknown>) => runOwnerTool(ctx, { t, plugin: m.id, tool, input: inp })
-      let patch: { data?: unknown; state?: WidgetEntry['body']['state']; note?: string }
-      if (act.run) patch = await act.run(ctx, { ...w, body: { ...w.body, data } }, input, runTool)
-      else if (act.tool) {
-        await runTool(act.tool, act.toInput ? act.toInput(data, input) : input)
-        patch = act.done ?? {}
-      } else throw new Error('Action does nothing')
-      ok = true
-      const next = ctx.tx.update(id, { ...patch, ...(patch.note === undefined ? { note: undefined } : {}) })!
-      return c.json({ entry: next } satisfies WidgetActionResponse)
-    } catch (err) {
-      const note = errMsg(err).slice(0, 200)
-      ctx.tx.update(id, { note })
-      throw err instanceof HttpError ? err : new HttpError(500, note)
-    } finally {
-      busy.delete(id)
-      ctx.audit.log('widget_action', w.agentId, { entryId: id, plugin: m.id, type: w.body.type, action: b.action, tool: act.tool, ok })
-    }
+    return c.json({ entry: await runWidgetAction(ctx, c.req.param('entryId'), b.action, b.input) } satisfies WidgetActionResponse)
   })
 }
