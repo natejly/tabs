@@ -15,7 +15,7 @@ import { hello, png } from '../../uploads/fixtures/make-fixtures.js'
 import { zipFiles } from '../../uploads/zip.js'
 import { deliverTool, readExpanded, uniqueNames } from './deliver.js'
 import { impliesDeliverable, keep, offer, parseScan, scanScript } from './detect.js'
-import computer from './index.js'
+import computer, { dockerInstalled } from './index.js'
 import { diskFiles } from '../files/disk.js'
 import { filesDir } from '../files/paths.js'
 
@@ -355,4 +355,18 @@ test('the docker provider labels with boxName and the plugin consumes only the s
   assert.equal(createDockerBox('img').label('a1'), boxName('a1'))
   assert.deepEqual(computer.consumes, ['sandbox'])
   assert.deepEqual(computer.provides?.map((p) => `${p.slot}:${p.id}`), ['sandbox:docker', 'browser:box'])
+})
+
+test('sandbox engine: Docker is only ready when the docker CLI is on PATH', () => {
+  const saved = process.env.PATH
+  try {
+    process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'nodocker-'))
+    assert.equal(dockerInstalled(), false)
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'docker-'))
+    fs.writeFileSync(path.join(bin, 'docker'), '#!/bin/sh\n', { mode: 0o755 })
+    process.env.PATH = bin
+    assert.equal(dockerInstalled(), true)
+  } finally {
+    process.env.PATH = saved
+  }
 })
