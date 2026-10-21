@@ -44,6 +44,8 @@ export interface ToolCtx {
   vaultAllows?: (host: string) => boolean
   /** Post an interactive card for the owner (the plugin's declared widget type). Returns its entryId, or '' when skipped (quiet turn, over a limit, bad data). The tool's text result is unchanged. */
   widget(type: string, data: unknown, fallback: string): string
+  /** Set only inside an isolated triggered-routine run; the tool takes the routine id from here, never from model input. */
+  routine?: { id: string; runId: string }
 }
 
 /** What a vault-like plugin installs on `ctx.vault`; the loop calls it around tools that opted in with `ToolDef.vault`. */

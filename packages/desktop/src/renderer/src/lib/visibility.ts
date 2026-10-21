@@ -2,7 +2,7 @@ import type { Entry, EntryBody, TurnStats } from '@grokbot/protocol'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
-  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice',
+  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report',
 ])
 
 /** The one visibility rule for the transcript: Tweaker mode off = simple chat, on = everything. */

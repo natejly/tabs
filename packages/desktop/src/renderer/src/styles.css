@@ -446,6 +446,15 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .subagent-head strong { color: var(--text); }
 .quiet-more pre { margin: var(--s-2) 0 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
 
+.report-card { padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-md); background: var(--surface); font-size: var(--fs-2); color: var(--text); min-width: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.report-card.held { opacity: 0.6; }
+.report-head { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; font-size: var(--fs-1); }
+.webhook-url { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px var(--s-2); min-width: 0; }
+.webhook-row { padding: var(--s-1) 0; }
+.add-routine { padding: var(--s-4); margin: var(--s-3) 0; }
+.add-routine-btn { margin-bottom: var(--s-3); }
+.notify-setup .steps { list-style: none; margin: 0; padding: 0; gap: var(--s-4); }
+
 /* proactive + digest */
 .proactive { margin-bottom: var(--s-2); }
 .proactive-row { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
@@ -847,6 +856,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .app-stack > * + * { margin-left: -8px; }
 .app-detail { display: flex; flex-direction: column; gap: var(--s-5); }
 .app-detail .page-head { align-items: center; }
+.app-detail .page-head > .app-tile { flex: none; }
 .back { align-self: flex-start; margin-left: calc(var(--s-2) * -1); }
 .app-tool { gap: var(--s-4); }
 .app-review { border-left: 3px solid var(--warn); }

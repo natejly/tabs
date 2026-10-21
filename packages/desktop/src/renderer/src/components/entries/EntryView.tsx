@@ -128,6 +128,18 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           <strong className="truncate">{b.name}</strong>
         </div>
       )
+    case 'routine_report':
+      return (
+        <div className={`report-card${b.held ? ' held' : ''}`}>
+          {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
+          <div className="report-head">
+            <span className="quiet-label"><Icon name="routines" size={13} /> Routine</span>
+            <strong className="truncate">{b.name}</strong>
+            {b.done && <span className="badge ok">Watch finished</span>}
+          </div>
+          <div className="pre-wrap">{b.text}</div>
+        </div>
+      )
     case 'task_event':
       if (b.taskKind === 'subagent' && b.event === 'finished' && b.result) return <SubagentResult title={b.title} result={b.result} />
       return (

@@ -98,6 +98,15 @@ export function Settings() {
                 )}
               </Field>
               <TimezoneSection save={save} />
+              <div className="field">
+                <div className="row gap-3">
+                  <div className="grow stack">
+                    <span className="item-title">Allow incoming webhooks</span>
+                    <span className="hint">Lets a routine's secret web address wake a Bot. Off by default. It only works if your server is reachable from the internet.</span>
+                  </div>
+                  <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
+                </div>
+              </div>
               <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
             </Sec>
           )}
