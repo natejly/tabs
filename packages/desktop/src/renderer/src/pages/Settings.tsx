@@ -39,7 +39,7 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
 ]
 
 export function Settings() {
-  const { settings, patchSettings, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
+  const { settings, patchSettings, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const pages = PAGES.filter((p) => advancedMode || !ADVANCED_PAGES.includes(p.id))
   const cur = pages.some((p) => p.id === page) ? page : 'general'
@@ -92,10 +92,10 @@ export function Settings() {
                   <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
                     <option value="dark">Dark</option>
                     <option value="light">Light</option>
+                    <option value="system">System</option>
                   </select>
                 )}
               </Field>
-              <LocalSwitch label="Show avatars" checked={showAvatars} set={setShowAvatars} />
               <TimezoneSection save={save} />
               <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
             </Sec>

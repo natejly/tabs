@@ -1,6 +1,6 @@
-import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { dialog, ipcMain, nativeTheme, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, setRemoteServer, getShowAvatars, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission, setShowAvatars } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
 import { normalizeServerUrl } from './remote'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
@@ -26,10 +26,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!isPermission(p)) throw new Error('Invalid permission')
     setLocalToolPermission(p)
   })
-  handle('desktop:getShowAvatars', () => getShowAvatars())
-  handle('desktop:setShowAvatars', (v) => {
-    if (typeof v !== 'boolean') throw new Error('Invalid value')
-    setShowAvatars(v)
+  handle('desktop:setTheme', (t) => {
+    if (t !== 'dark' && t !== 'light' && t !== 'system') throw new Error('Invalid theme')
+    nativeTheme.themeSource = t
   })
   handle('desktop:getAdvancedMode', () => getAdvancedMode())
   handle('desktop:setAdvancedMode', (v) => {

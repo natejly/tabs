@@ -1,6 +1,5 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { Pebble } from './components/Pebble'
-import { useApp } from './context'
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
@@ -17,13 +16,11 @@ export const BoathouseMark = ({ size = 30 }: { size?: number }) => (
   </svg>
 )
 
-/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. Renders nothing when avatars are turned off in Settings. */
+/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. */
 export function Avatar({ agent, size = 'sm' }: {
   agent: { id?: string; name?: string; status?: AgentStatus; isMain?: boolean }
   size?: keyof typeof AVATAR_PX | number
 }) {
-  const { showAvatars } = useApp()
-  if (!showAvatars) return null
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
   if (agent.isMain) return <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} /></span>
   return <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
