@@ -132,7 +132,7 @@ export function Activity() {
                     <tr className="activity-row" onClick={() => setOpen(isOpen ? null : ev.id)}>
                       <td title={new Date(ev.ts).toLocaleString()} className="muted">{formatRelative(ev.ts, now)}</td>
                       <td>
-                        {a ? <span className="row gap"><Avatar agent={a} size="sm" ring={false} /><span className="truncate">{a.name}</span></span>
+                        {a ? <span className="row gap"><Avatar agent={a} size="sm" /><span className="truncate">{a.name}</span></span>
                           : <span className="muted">{ev.agentId ? 'Deleted Bot' : 'System'}</span>}
                       </td>
                       <td><span className={`badge ${AUDIT_BADGE[cat]}`} title={ev.kind}>{ev.kind}</span></td>

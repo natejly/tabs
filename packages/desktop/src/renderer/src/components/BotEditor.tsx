@@ -115,7 +115,7 @@ export function BotEditor() {
         {(tab === 'general' || isRoom) && (
           <>
             <div className="editor-id">
-              {existing && <Avatar agent={existing} size="xl" ring={false} />}
+              {existing && <Avatar agent={existing} size="xl" />}
               <Field label="Name">{(id) => <input id={id} required value={name} onChange={(e) => setName(e.target.value)} />}</Field>
             </div>
             {isRoom ? (
@@ -129,7 +129,7 @@ export function BotEditor() {
                       checked={members.includes(a.id)}
                       onChange={(e) => setMembers((m) => (e.target.checked ? [...m, a.id] : m.filter((x) => x !== a.id)))}
                     />
-                    <Avatar agent={a} size="sm" ring={false} /> {a.name}
+                    <Avatar agent={a} size="sm" /> {a.name}
                   </label>
                 ))}
               </fieldset>
