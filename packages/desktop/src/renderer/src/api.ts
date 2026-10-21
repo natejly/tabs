@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type AuditEvent, type ContextOverride, type ContextResponse, type Proactivity, type UsageResponse, type WidgetActionResponse } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type AuditEvent, type ContextOverride, type ContextResponse, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type Section, type SectionLayout, type SectionsState } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, BoxResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
@@ -63,10 +63,11 @@ const q = (params: Record<string, string | number | undefined>) => {
 }
 
 /** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
-async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void): Promise<T> {
+async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'section'): Promise<T> {
   const conn = await getConnection()
   const body = new FormData()
   body.set('agentId', agentId)
+  if (ownerKind) body.set('ownerKind', ownerKind)
   body.set('file', file)
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest()
@@ -105,9 +106,9 @@ export const api = {
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[]) =>
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}),
+      agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}),
     }),
   interrupt: (agentId: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution) =>
@@ -215,13 +216,21 @@ export const api = {
   // files
   files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
   file: (id: string) => (isMock() && mockFiles[id] ? Promise.resolve(mockFiles[id] as BotFile) : req<BotFile>('GET', `/api/files/${id}`)),
-  uploadFile: (agentId: string, file: File) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file),
+  /** `agentId` is a section id when ownerKind is 'section'. */
+  uploadFile: (agentId: string, file: File, ownerKind?: 'section') => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, undefined, ownerKind),
   uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress)),
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
   bytes,
   grid: (path: string, sheet?: string) => (isMock() ? Promise.resolve(mockGrid(sheet)) : req<Grid>('GET', `${path}${q({ sheet })}`)),
+  // sections
+  sections: () => req<SectionsState>('GET', '/api/sections'),
+  createSection: (input: Partial<Pick<Section, 'name' | 'color' | 'instructions'>> & { memberIds?: string[] }) => req<Section>('POST', '/api/sections', input),
+  updateSection: (id: string, patch: Partial<Pick<Section, 'name' | 'color' | 'collapsed' | 'instructions'>>) => req<Section>('PATCH', `/api/sections/${id}`, patch),
+  /** Ungroup (default) moves the section's files to the main Bot; `deleteFiles` deletes them with the section. */
+  deleteSection: (id: string, deleteFiles = false) => req<{ ok: true; deletedFiles: number; movedFiles: number; movedTo?: { id: string; name: string } }>('DELETE', `/api/sections/${id}${deleteFiles ? '?files=delete' : ''}`),
+  saveLayout: (layout: SectionLayout) => req<SectionsState>('PUT', '/api/sections/layout', layout),
   /** 409 = changed since baseVersion. */
   saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
   fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),

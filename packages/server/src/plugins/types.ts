@@ -1,4 +1,4 @@
-import type { Agent, AttachmentRef, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
+import type { Agent, AttachmentRef, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -62,8 +62,10 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   widgets?: Record<string, WidgetType>
   /** Persona text, only when the turn has one of this plugin's tools. */
   guide?: string
-  /** Own system block(s) after the persona (omit to add none). */
-  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | string[] | undefined
+  /** Own system block(s) after the persona (omit to add none). `chat` is the conversation when it is not the Bot's own (a group chat the Bot is taking a turn in). */
+  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, chat?: Agent): string | string[] | undefined
+  /** `context` applies to every Bot whether or not the plugin has tools or is enabled for it (pair with `hidden`). */
+  ambient?: boolean
   /** Order of this plugin's `context` blocks (default 0, lower first; ties keep registration order). A late value keeps volatile blocks at the end of the cached prefix. */
   contextOrder?: number
   /**
@@ -73,6 +75,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   index?(ctx: Ctx, agent: Agent): IndexItem[]
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
+  /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
+  viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */

@@ -74,3 +74,10 @@ test('panelsReducer keeps per-Bot state; broadcast hits every Bot', () => {
   assert.deepEqual(ids(s.y!), [])
   assert.deepEqual(ids(s.x!), ['a'])
 })
+
+test('seen records the version the owner is looking at and survives live updates', () => {
+  let s = r(panelInit, { t: 'artifact', item: it('a', 1, 'file') })
+  s = r(r(s, { t: 'seen', id: 'a', version: 1 }), { t: 'updated', id: 'a', version: 2 })
+  assert.deepEqual([s.tabs[0]!.version, s.tabs[0]!.seen], [2, 1])
+  assert.equal(r(s, { t: 'seen', id: 'a' }).tabs[0]!.seen, undefined)
+})

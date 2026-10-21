@@ -54,6 +54,9 @@ importers:
       '@grokbot/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@lezer/highlight':
+        specifier: ^1.2.5
+        version: 1.2.5
       '@types/node':
         specifier: ^20
         version: 20.19.43
