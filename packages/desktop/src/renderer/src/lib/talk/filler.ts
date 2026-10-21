@@ -17,9 +17,11 @@ const BY_PREFIX: [string, string][] = [
 const READ_ONLY_MEMORY = /^memory_(recall|zoom)$/
 
 /** Short spoken line for a running tool, produced client-side (no model call). */
+// A line may only say "checking/reading/looking" for a tool that only reads; anything that writes or sends stays generic (it may still be refused).
+const READS = /^web_|_(read|list|search|events|freebusy|find|get|recall|zoom|transcript)$/
 export function fillerFor(toolName: string, _input?: unknown): string {
   if (READ_ONLY_MEMORY.test(toolName)) return 'Checking my memory'
-  return BY_PREFIX.find(([p]) => toolName.startsWith(p))?.[1] ?? 'Working on that'
+  return READS.test(toolName) ? BY_PREFIX.find(([p]) => toolName.startsWith(p))?.[1] ?? 'Working on that' : 'Working on that'
 }
 
 /** Allows one filler per `minGapMs` so the Bot doesn't chatter on every tool call. */

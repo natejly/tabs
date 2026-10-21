@@ -112,6 +112,8 @@ export class SettingsStore {
   /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */
   private turnModels = new Map<string, string>()
   setTurnModel(agentId: string, model: string | null): void { if (model) this.turnModels.set(agentId, model); else this.turnModels.delete(agentId) }
+  /** Clears a turn model; true if one was set (the turn is on the fast model and is being handed to the Bot's own). */
+  dropTurnModel(agentId: string): boolean { return this.turnModels.delete(agentId) }
 
   /** What a turn uses: the global settings with the Bot's overrides on top. */
   contextFor(agent?: Agent): ResolvedContext {

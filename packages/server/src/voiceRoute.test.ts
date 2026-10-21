@@ -16,7 +16,8 @@ test('auto: anything that smells of tools, data, links, length stays on the Bot 
 })
 test('same never routes; fast always does when the provider has a small model', () => {
   assert.deepEqual(routeVoiceModel({ mode: 'same', text: 'hi', botModel: S }), { model: S, fast: false })
-  assert.deepEqual(routeVoiceModel({ mode: 'fast', text: "what's on my calendar", botModel: S }), { model: H, fast: true })
+  assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'tell me about the history of the roman empire and how it fell over many centuries please', botModel: S }), { model: H, fast: true })
+  assert.deepEqual(routeVoiceModel({ mode: 'fast', text: "what's on my calendar", botModel: S }), { model: S, fast: false }) // tools: never the small model
 })
 test('never crosses providers; unknown providers and already-small models stay put', () => {
   assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: 'openai:gpt-5' }), { model: 'openai:gpt-5-mini', fast: true })

@@ -64,12 +64,13 @@ async function rawOk(res: Response): Promise<Response> {
 
 export interface VoiceInfo { dictation: { available: boolean; reason?: 'no_key' }; openaiVoices: string[] }
 export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
-export async function transcribe(blob: Blob, o: { fast?: boolean; partial?: boolean; language?: string } = {}): Promise<string> {
+export async function transcribe(blob: Blob, o: { fast?: boolean; partial?: boolean; spec?: boolean; language?: string; signal?: AbortSignal } = {}): Promise<string> {
   const qs = new URLSearchParams()
   if (o.fast) qs.set('fast', '1')
   if (o.partial) qs.set('partial', '1')
+  if (o.spec) qs.set('spec', '1')
   if (o.language) qs.set('language', o.language)
-  const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob }))
+  const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob, signal: o.signal }))
   return ((await res.json()) as { text: string }).text
 }
 export async function speakBlob(text: string, voice: string, signal?: AbortSignal): Promise<Blob> {
@@ -155,7 +156,7 @@ export const api = {
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean, voice?: { model: VoiceModelMode }) =>
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean, voice?: { model: VoiceModelMode; heard?: string }) =>
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
       agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(voice ? { voice } : {}),
     }),

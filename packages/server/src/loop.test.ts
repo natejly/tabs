@@ -211,3 +211,30 @@ test('loop: a spoken chit-chat turn runs on the fast model for that turn only; s
     cleanup()
   }
 })
+
+test('loop: a fast spoken turn keeps the Bot (same system, tools, cache markers); a tool call escalates to the Bot model; the heard note rides the interrupted follow-up', async () => {
+  const claude = new FakeClaude([[text('Hi!')], [text('Sure.')], [text('Let me look.'), toolUse('tu_f', 'memory_recall', { query: 'x' })], [text('Done.')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const sp = async (id: string, msg: string, voice: { model: 'auto' | 'same' | 'fast'; heard?: string }) => { await ctx.loop.sendPrompt({ agentId: main.id, messageId: id, text: msg, voice }); await ctx.loop.idle(main.id) }
+    await sp('f1', 'hey how are you', { model: 'fast' })
+    await sp('f2', 'hey how are you', { model: 'same' })
+    const [fast, same] = claude.calls
+    assert.equal(fast.model, 'anthropic:claude-haiku-5-5')
+    assert.deepEqual(fast.tools, same.tools) // the Bot's tools, unchanged
+    assert.deepEqual(fast.system, same.system) // persona, memory, context
+    assert.ok(fast.system.some((b: { cache_control?: unknown }) => b.cache_control), 'system keeps its cache breakpoint on the small model')
+    assert.ok(fast.tools.some((t) => (t as { cache_control?: unknown }).cache_control), 'the tools keep their cache breakpoint on the small model')
+    // fast turn reaches for a tool: not run on Haiku, the Bot's model takes over
+    await sp('f3', 'hey how are you', { model: 'fast', heard: 'Well, it' })
+    assert.equal(claude.calls[2].model, 'anthropic:claude-haiku-5-5')
+    assert.equal(claude.calls[3].model, 'anthropic:claude-sonnet-5-5')
+    assert.match(JSON.stringify(claude.calls[2].messages.at(-1)), /They heard only up to: \\"Well, it\\"/)
+    const calls = ctx.tx.page(main.id).filter((e) => e.body.kind === 'tool_call')
+    assert.deepEqual(calls.map((e) => e.body.kind === 'tool_call' && e.body.status), ['cancelled'])
+    assert.equal(ctx.agents.get(main.id)!.currentSessionId, main.currentSessionId)
+  } finally {
+    cleanup()
+  }
+})

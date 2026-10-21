@@ -236,7 +236,7 @@ test('filler: names map, default, gate with fake clock', () => {
   assert.equal(fillerFor('web_search'), 'Searching the web')
   assert.equal(fillerFor('file_read'), 'Looking at your files')
   assert.equal(fillerFor('gmail_search'), 'Checking your email')
-  assert.equal(fillerFor('memory_note'), 'Making a note')
+  assert.equal(fillerFor('memory_note'), 'Working on that')
   assert.equal(fillerFor('mystery'), 'Working on that')
   let t = 0
   const g = createFillerGate(4000, () => t)
