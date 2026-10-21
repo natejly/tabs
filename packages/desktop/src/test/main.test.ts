@@ -73,6 +73,11 @@ test('pageCsp dev variant allows inline scripts and the HMR websocket', () => {
   assert.doesNotMatch(pageCsp(), /(default|script)-src[^;]*unsafe-inline/)
 })
 
+test('pageCsp allows only blob: media (spoken replies)', () => {
+  assert.match(pageCsp(), /img-src 'self' data: blob:; media-src blob:; style-src/)
+  assert.doesNotMatch(pageCsp(), /media-src[^;]*(\*|https?:|data:)/)
+})
+
 test('pageCsp allows only canvas: frames', () => {
   assert.match(pageCsp(), /frame-src canvas:$/)
   assert.match(pageCsp('https://h.ts.net', 'http://localhost:5173'), /frame-src canvas:$/)
@@ -81,4 +86,20 @@ test('pageCsp allows only canvas: frames', () => {
 test('redactToken masks every occurrence and tolerates an empty token', () => {
   assert.equal(redactToken('a ghp_x b ghp_x', 'ghp_x'), 'a *** b ***')
   assert.equal(redactToken('plain', ''), 'plain')
+})
+
+test('privacyPaneUrl maps only IMSG_PANES to fixed Settings URLs', async () => {
+  const { privacyPaneUrl } = await import('../main/privacy')
+  assert.equal(privacyPaneUrl('files'), 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
+  assert.equal(privacyPaneUrl('automation'), 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation')
+  assert.equal(privacyPaneUrl('contacts'), 'x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts')
+  for (const bad of ['', 'Files', 'camera', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera', 'https://evil.example', '__proto__', 'constructor', null, undefined, 5, {}])
+    assert.equal(privacyPaneUrl(bad), null, String(bad))
+})
+
+test('the external-open allowlist still rejects x-apple.systempreferences: and other schemes', async () => {
+  const { isOpenableExternally } = await import('../main/external')
+  for (const u of ['x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles', 'file:///etc/passwd', 'javascript:alert(1)', 'not a url'])
+    assert.equal(isOpenableExternally(u), false, u)
+  assert.equal(isOpenableExternally('https://example.com'), true)
 })

@@ -552,3 +552,18 @@ test('drive_read extracts PDF and DOCX files to text (by mime or extension), ref
   await assert.rejects(s.run('drive_read', { id: 'huge' }), /too large/)
   s.cleanup()
 })
+
+test('attachment and Drive downloads are capped while streaming; a hostile attachmentId is refused', async () => {
+  const s = mk()
+  await signIn(s)
+  const big = Buffer.alloc(33 * 1_048_576, 65) // over the 32 MB PDF cap, no Content-Length-sized metadata to warn us
+  handler = (r) => {
+    if (r.url.pathname.endsWith('/attachments/BIG')) return { json: { data: big.toString('base64url') } }
+    if (r.url.pathname === '/drive/v3/files/nosize') return r.url.searchParams.get('alt') === 'media' ? { bytes: big } : { json: { id: 'nosize', name: 'x.pdf', mimeType: 'application/pdf' } }
+    return undefined
+  }
+  await assert.rejects(s.run('gmail_attachment', { id: 'mm', attachmentId: 'BIG', filename: 'a.pdf' }), /too large/)
+  await assert.rejects(s.run('drive_read', { id: 'nosize' }), /too large/)
+  await assert.rejects(s.run('gmail_attachment', { id: 'mm', attachmentId: 'a b\n', filename: 'a.pdf' }), /not valid/)
+  s.cleanup()
+})

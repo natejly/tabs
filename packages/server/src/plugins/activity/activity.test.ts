@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createApp } from '../../http.js'
+import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+
+test('activity plugin: tool call -> label, summary via cheap model idle clears; setting turns it off', async () => {
+  const claude = new FakeClaude([], () => ({ line: '"Searching your inbox for the Acme invoice."' }))
+  const { ctx, cleanup } = makeCtx(claude)
+  const got: (string | null)[] = []
+  ctx.hub.subscribe((ch, p) => { if (ch === 'activity') got.push((p as { line: string | null }).line) })
+  ctx.plugins.start()
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.setStatus(main.id, 'working')
+    ctx.hub.activityViewers = 1 // a simple-chat client is subscribed
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'gmail_search', input: { q: 'Acme', token: 'secret-value' }, status: 'running', startedAt: 1 })
+    assert.equal(got[0], 'Searching…')
+    await waitFor(() => got.includes('Searching your inbox for the Acme invoice…'))
+    assert.equal(claude.reviews[0]!.model, 'anthropic:claude-haiku-5-5')
+    assert.ok(!claude.reviews[0]!.user.includes('secret-value'))
+    ctx.agents.setStatus(main.id, 'idle')
+    assert.equal(got.at(-1), null)
+
+    ctx.settings.put({ activity: { enabled: false } })
+    const n = got.length
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u2', name: 'web_fetch', input: {}, status: 'running', startedAt: 2 })
+    assert.equal(got.length, n)
+  } finally {
+    ctx.plugins.stop()
+    cleanup()
+  }
+})
+
+test('activity plugin: no subscribed simple-chat client (Tweaker mode) -> no summary calls; vault values are scrubbed from the prompt', async () => {
+  const claude = new FakeClaude([], () => ({ line: 'Doing a thing' }))
+  const { ctx, cleanup } = makeCtx(claude)
+  ctx.vault = { scrubAll: (t: string) => t.replaceAll('hunter2', '[vault]') } as typeof ctx.vault
+  ctx.plugins.start()
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.setStatus(main.id, 'working')
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'web_fetch', input: { url: 'https://x.test/?q=hunter2' }, status: 'running', startedAt: 1 })
+    await new Promise((r) => setTimeout(r, 60))
+    assert.equal(claude.reviews.length, 0)
+    ctx.hub.activityViewers = 1
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u2', name: 'web_fetch', input: { url: 'https://x.test/?q=hunter2' }, status: 'running', startedAt: 2 })
+    await waitFor(() => claude.reviews.length === 1)
+    assert.ok(!claude.reviews[0]!.user.includes('hunter2'))
+  } finally {
+    ctx.plugins.stop()
+    cleanup()
+  }
+})
+
+test('/events?activity=1 counts as a viewer and is the only stream that gets activity frames', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const app = createApp(ctx, 'tok')
+  const open = async (q: string) => {
+    const res = await app.request(`/events?token=tok${q}`)
+    const reader = res.body!.getReader()
+    return { reader, close: () => reader.cancel() }
+  }
+  const text = async (r: ReadableStreamDefaultReader<Uint8Array>) => new TextDecoder().decode((await r.read()).value)
+  try {
+    const plain = await open('')
+    assert.equal(ctx.hub.activityViewers, 0)
+    const tweaker = await open('&activity=1')
+    assert.equal(ctx.hub.activityViewers, 1)
+    ctx.hub.publish('activity', { agentId: 'a', line: 'Searching…' })
+    assert.match(await text(tweaker.reader), /event: activity/)
+    ctx.hub.publish('agent', { id: 'zz' } as never)
+    assert.doesNotMatch(await text(plain.reader), /activity/) // the plain stream's first frame is the agent one
+    await tweaker.close()
+    await waitFor(() => ctx.hub.activityViewers === 0)
+    await plain.close()
+  } finally {
+    cleanup()
+  }
+})

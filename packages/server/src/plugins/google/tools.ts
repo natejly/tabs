@@ -117,7 +117,10 @@ const gmailTools: ToolDef[] = [
     required: ['id', 'attachmentId', 'filename'],
     summary: (i) => `Read attachment ${i.filename}`,
     async run(i, c) {
-      const a = await g(c.ctx, `${GMAIL}/messages/${enc(str(i.id, 'id'))}/attachments/${enc(str(i.attachmentId, 'attachmentId'))}`)
+      const attId = str(i.attachmentId, 'attachmentId')
+      if (attId.length > 2000 || /[\s\x00-\x1f]/.test(attId)) throw new Error('attachmentId is not valid; use the one from gmail_read.')
+      // The JSON body is base64url (4/3 of the bytes): cap it so a huge attachment is never buffered whole.
+      const a = await g(c.ctx, `${GMAIL}/messages/${enc(str(i.id, 'id'))}/attachments/${enc(attId)}`, { max: Math.ceil((MAX_BINARY * 4) / 3) + 4096 })
       return out(await documentText(str(i.filename, 'filename'), opt(i.mimeType) ?? '', Buffer.from(String(a.data ?? ''), 'base64url')))
     },
   },
@@ -382,7 +385,7 @@ const docTools: ToolDef[] = [
       if (!exp && readable(meta.name ?? '', mt)) {
         const size = Number(meta.size)
         if (size > MAX_BINARY) throw new Error(`"${meta.name}" is too large to read (${Math.round(size / MB)} MB).`)
-        return out({ id: meta.id, mimeType: mt, ...(await documentText(meta.name ?? 'file', mt, await g(c.ctx, `${DRIVE}/files/${id}`, { query: { alt: 'media' }, as: 'bytes' }))) })
+        return out({ id: meta.id, mimeType: mt, ...(await documentText(meta.name ?? 'file', mt, await g(c.ctx, `${DRIVE}/files/${id}`, { query: { alt: 'media' }, as: 'bytes', max: MAX_BINARY }))) })
       }
       if (!exp && !/^text\/|json$|xml$/.test(mt)) throw new Error(`drive_read cannot read ${mt || 'this'} files as text.`)
       const body: string = exp
