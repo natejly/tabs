@@ -3,12 +3,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
+import { emit } from '../lib/bus'
 import { prepareImage } from '../lib/image'
+import { insertAtCaret } from '../lib/micHint'
+import { recordOwnSend } from '../lib/ownSend'
+import { stopSpeaking } from '../lib/speaker'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName, MAX_ATTACHMENTS } from '../lib/uploads'
 import { Banner, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
 import { useProviders } from './ModelSelect'
 import { Icon } from './icons'
+import { MicButton } from './MicButton'
+import { SpeakerToggle } from './SpeakerToggle'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -69,6 +75,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     try {
       await c.run(args, {
         newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
+        toggleTalk: () => emit('talk:toggle', agentId),
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
@@ -125,6 +132,8 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     setError(null)
     last.current = payload
     try {
+      stopSpeaking()
+      recordOwnSend(agentId)
       await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id))
       last.current = null
     } catch (e) {
@@ -134,6 +143,15 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
       setImages((cur) => (cur.length ? cur : payload.images))
       setDocs((cur) => (cur.length ? cur : payload.docs))
     } finally { setSending(false) }
+  }
+
+  /** Dictation result: inserted at the caret for the owner to read; never sent. */
+  const insertDictation = (t: string) => {
+    const el = area.current
+    const cur = el?.value ?? text
+    const r = insertAtCaret(cur, el?.selectionStart ?? cur.length, el?.selectionEnd ?? cur.length, t)
+    setText(r.value)
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(r.caret, r.caret) })
   }
 
   const ready = docs.filter((d) => d.ref)
@@ -224,6 +242,8 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
           <Tip label={`Attach files (up to ${MAX_ATTACHMENTS})`} side="top"><button type="button" className="btn ghost icon" aria-label="Attach files" disabled={halted} onClick={() => fileInput.current?.click()}>
             <Icon name="attach" />
           </button></Tip>
+          <MicButton onText={insertDictation} onNotice={setToast} resetKey={agentId} disabled={halted} />
+          <SpeakerToggle />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <textarea

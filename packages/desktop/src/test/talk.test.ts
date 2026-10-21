@@ -242,3 +242,36 @@ test('/talk command', () => {
   assert.equal(n, 1)
   assert.ok(matchCommands('ta', false).some((c) => c.name === 'talk'))
 })
+
+import { createReplyAdapter } from '../renderer/src/lib/talk/replies'
+import type { Entry, EntryBody } from '@grokbot/protocol'
+
+const ent = (entryId: string, body: EntryBody, o: Partial<Entry> = {}): Entry =>
+  ({ seq: 1, updatedSeq: 1, entryId, agentId: 'a', sessionId: 's', body, createdAt: 1000, ...o })
+const at = (text: string, streaming: boolean): EntryBody => ({ kind: 'assistant_text', text, streaming })
+
+test('replies: growing assistant text is diffed into deltas, final flagged', () => {
+  const r = createReplyAdapter('a', 500)
+  assert.equal(r.feed(ent('e1', at('Hello ', true))).delta, 'Hello ')
+  const f = r.feed(ent('e1', at('Hello there.', false)))
+  assert.deepEqual([f.delta, f.final], ['there.', true])
+  assert.equal(r.feed(ent('e1', at('Hello there.', false))).delta, '')
+})
+
+test('replies: ignores replays, other Bots, sub-agents, proactive output', () => {
+  const r = createReplyAdapter('a', 500)
+  assert.equal(r.feed(ent('e', at('old', false), { createdAt: 100 })).delta, '')
+  assert.equal(r.feed(ent('e', at('x', false), { agentId: 'b' })).delta, '')
+  assert.equal(r.feed(ent('e', at('x', false), { authorAgentId: 'c' })).delta, '')
+  assert.equal(r.feed(ent('e', { kind: 'assistant_text', text: 'x', streaming: false, proactive: { source: 'routine', why: 'w' } })).delta, '')
+})
+
+test('replies: toolStart once per running tool call; approvalPending when pending', () => {
+  const r = createReplyAdapter('a', 0)
+  const tool = (status: 'running' | 'done'): EntryBody => ({ kind: 'tool_call', toolUseId: 't', name: 'web_search', input: {}, status, startedAt: 1 })
+  assert.deepEqual(r.feed(ent('t', tool('running'))).events, [{ type: 'toolStart', name: 'web_search', input: {} }])
+  assert.deepEqual(r.feed(ent('t', tool('running'))).events, [])
+  assert.deepEqual(r.feed(ent('t', tool('done'))).events, [])
+  const ap = r.feed(ent('p', { kind: 'approval', approvalId: 'ap1', toolUseId: 't', surface: 'box_shell', title: '', summary: '', detail: '', status: 'pending' } as EntryBody))
+  assert.deepEqual(ap.events, [{ type: 'approvalPending', id: 'ap1' }])
+})

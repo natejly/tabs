@@ -10,6 +10,7 @@ import { Library } from './pages/Library'
 import { Routines } from './pages/Routines'
 import { Settings } from './pages/Settings'
 import { Tasks } from './pages/Tasks'
+import { TalkProvider } from './components/TalkProvider'
 import { Avatar, EmptyState } from './ui'
 
 function Shell() {
@@ -44,7 +45,7 @@ function Shell() {
 export function App() {
   return (
     <AppProvider>
-      <Shell />
+      <TalkProvider><Shell /></TalkProvider>
     </AppProvider>
   )
 }
