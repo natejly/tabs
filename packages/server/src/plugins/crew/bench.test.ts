@@ -98,7 +98,7 @@ test('Bench: merging keeps a memory line\'s untrusted source, keeps both same-na
     assert.equal((await api('POST', `/api/agents/${a.id}/merge`, { into: b.id })).status, 200)
     const line = ctx.db.prepare('SELECT text, source FROM mem_log WHERE agent_id=?').get(b.id) as { text: string; source: string | null }
     assert.equal(line.source, 'web') // laundering a tainted line into a clean memory would hide where it came from
-    assert.deepEqual(files(ctx).list(b.id).map((f) => f.name).sort(), ['n.md', 'n.md (from Old)'])
+    assert.deepEqual(files(ctx).list(b.id).map((f) => f.name).sort(), ['n (from Old).md', 'n.md'])
     assert.equal(files(ctx).get('f2')!.text, 'new')
     const c = ctx.agents.create({ name: 'Third' })
     assert.equal((await api('POST', `/api/agents/${c.id}/merge`, { into: a.id })).status, 400) // Old is on the bench
