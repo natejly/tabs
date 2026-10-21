@@ -155,6 +155,17 @@ Vault keeps secrets (API keys, passwords, cards) that a Bot can use without ever
 - Sites are hostnames like `api.github.com` or `*.example.com` (no `https://`, paths or ports). Scrubbing also covers URL-encoded, base64 and JSON-escaped copies of the value.
 - Limits: 200 secrets, 4 KB each. Values are encrypted on disk with the same key file as Google tokens, so back up `secrets.key` with your data folder.
 
+## Code mode
+
+Code mode lets a Bot write a short TypeScript program that calls its tools, instead of making many separate tool calls. It is off by default: turn on "Code mode" on Apps for the Bots you want (it needs the Bot's computer).
+
+- **What it is for.** Jobs with three or more dependent steps, doing the same thing for many items at once, or filtering a big result so only the answer comes back. A single tool call is still made directly.
+- **How it runs.** The program runs in Deno inside the Bot's own computer with no permissions at all: no internet, no files, no environment variables, no imports. The only thing it can do is call the Bot's tools as `tools.name({...})`, plus `tools.list()` and `tools.search("words")` to find them. Deno is downloaded once into the Bot's computer, a pinned version whose SHA-256 is checked.
+- **Safety is unchanged.** Every tool call made by the program goes through the same approvals, activity log, secret handling (`{{vault:name}}` is filled in for the tool only, and results are scrubbed) and untrusted-content rules as if the Bot had made the call itself. Each call shows as its own card, and you can still be asked to approve it. Tools that send or publish (outbound) cannot be called from code; the Bot calls them directly.
+- **Limits.** 60 seconds of run time (time spent waiting for your approval does not count), 50 tool calls and 100 KB of output per run. The result is whatever the program prints plus the value it returns.
+
+Typical questions: "Why did the Bot run code instead of calling tools?" (the job had many steps), "Can code mode reach the internet?" (no; only through tools you approve), "Why can't it send an email from code?" (sending is outbound, so it is always a direct, visible call).
+
 ## Cards (widgets)
 
 When your Bot shows you something you can act on, such as an email, an event, a task list or a question, it appears as a small card in the chat instead of plain text. Tap a button on the card and it happens, with no typing.
