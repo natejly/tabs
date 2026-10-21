@@ -1,7 +1,6 @@
-import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { canvases, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas, restoreVersion, versions } from './tools.js'
+import { canvases, canvasRoutes, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas } from './tools.js'
 
 const canvas: PluginManifest = {
   id: 'canvas',
@@ -26,23 +25,7 @@ const canvas: PluginManifest = {
     const canvas = (id: string) => canvases(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such canvas') })()
     app.get('/api/canvases', (c) => c.json(canvases(ctx).list(c.req.query('agentId') || undefined).map(({ html: _h, ...m }) => m).sort((a, b) => b.updatedAt - a.updatedAt)))
     app.get('/api/canvases/:id', (c) => c.json(canvas(c.req.param('id'))))
-    app.get('/api/canvases/:id/versions', (c) =>
-      c.json(versions(ctx).list(canvas(c.req.param('id')).id).map((v) => ({ version: v.version, createdAt: v.createdAt, author: v.author, title: v.title })).reverse()))
-    app.get('/api/canvases/:id/versions/:v', (c) => {
-      const v = versions(ctx).get(`${canvas(c.req.param('id')).id}:${c.req.param('v')}`)
-      if (!v) throw new HttpError(404, 'No such version')
-      return c.json({ version: v.version, html: v.html, title: v.title })
-    })
-    app.post('/api/canvases/:id/restore', async (c) => {
-      const { version } = z.object({ version: z.number() }).parse(await c.req.json())
-      const id = canvas(c.req.param('id')).id
-      if (!versions(ctx).get(`${id}:${version}`)) throw new HttpError(404, 'No such version')
-      return c.json(restoreVersion(ctx, id, version))
-    })
-    app.delete('/api/canvases/:id', (c) => {
-      if (!deleteCanvas(ctx, c.req.param('id'))) throw new HttpError(404, 'No such canvas')
-      return c.json({ ok: true })
-    })
+    canvasRoutes(app, ctx, '/api/canvases')
   },
 }
 export default canvas
