@@ -3,7 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { loadManifest } from '../../turnhooks.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { recall, remember, view } from './request.js'
+import { forget, recall, remember, view } from './request.js'
 import { getScope, scoped, setScope } from './scope.js'
 
 /** Tweaker's context panel: per-chat scope, the exact last request, and the data behind the turn manifest. Always on; no tools, no prompt text. */
@@ -32,7 +32,8 @@ const plugin: PluginManifest = {
   hidden: true,
   suggestable: false,
   turnAgent: (ctx, agent, session) => scoped(ctx, agent, session),
-  onRequest: (ctx, { sessionId, request }) => remember(ctx, sessionId, request),
+  onRequest: (ctx, { agentId, sessionId, request }) => remember(ctx, sessionId, request, agentId),
+  onAgentDelete: (ctx, id) => forget(ctx, id),
   routes: (app, ctx) => {
     app.get('/api/agents/:id/ctxpanel', (c) => c.json(panel(ctx, bot(ctx, c.req.param('id')))))
     app.put('/api/agents/:id/ctxpanel/scope', async (c) => {

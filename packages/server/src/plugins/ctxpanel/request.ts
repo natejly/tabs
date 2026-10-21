@@ -1,26 +1,54 @@
 import type { ExactRequest } from '@grokbot/protocol'
 import type { TurnRequest } from '../../claude.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import { PROVIDER_IDS } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
+import { resolveKey } from '../../providers/keys.js'
 
 /** The last request of each chat, in memory only (a restart empties it; the next turn fills it). The newest 16 chats are kept. */
 const MAX_CHATS = 16
-const last = new WeakMap<Ctx, Map<string, { at: number; request: TurnRequest }>>()
-export function remember(ctx: Ctx, sessionId: string, request: TurnRequest): void {
+const MAX_BYTES = 4_000_000 // one stored request; older messages are dropped past this
+type Kept = { at: number; agentId: string; request: TurnRequest }
+const last = new WeakMap<Ctx, Map<string, Kept>>()
+export function remember(ctx: Ctx, sessionId: string, request: TurnRequest, agentId = ''): void {
   const m = last.get(ctx) ?? (last.set(ctx, new Map()), last.get(ctx)!)
+  // Keep only what the view needs (never the abort signal or other fields), and cap the size.
+  const kept: TurnRequest = { model: request.model, system: request.system, tools: request.tools, effort: request.effort, messages: request.messages }
+  let size = JSON.stringify(kept).length
+  if (size > MAX_BYTES) {
+    const msgs = [...kept.messages]
+    // ponytail: drops oldest messages whole; the newest one always stays
+    while (msgs.length > 1 && size > MAX_BYTES) size -= JSON.stringify(msgs.shift()).length
+    kept.messages = msgs
+  }
   m.delete(sessionId)
-  m.set(sessionId, { at: Date.now(), request })
+  m.set(sessionId, { at: Date.now(), agentId, request: kept })
   while (m.size > MAX_CHATS) m.delete(m.keys().next().value!)
+}
+/** Free a deleted Bot's stored requests. */
+export function forget(ctx: Ctx, agentId: string): void {
+  const m = last.get(ctx)
+  if (m) for (const [k, v] of m) if (v.agentId === agentId) m.delete(k)
 }
 export const recall = (ctx: Ctx, sessionId: string) => last.get(ctx)?.get(sessionId)
 
 /** Token shapes that must never show in a copied request, even if one slipped into a transcript. */
-const TOKEN_SHAPES = [/sk-ant-[A-Za-z0-9_-]{16,}/g, /\b(?:sk|pk|rk)-[A-Za-z0-9]{20,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, /\bAKIA[0-9A-Z]{16}\b/g, /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi, /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g]
+const TOKEN_SHAPES = [/sk-ant-[A-Za-z0-9_-]{16,}/g, /\b(?:sk|pk|rk)-[A-Za-z0-9]{20,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, /\bAKIA[0-9A-Z]{16}\b/g, /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi, /\bya29\.[A-Za-z0-9_-]{20,}/g, /\b(?:Proxy-)?Authorization["']?\s*[:=]\s*["']?[^\\"'\n]{8,}/gi, /\b(?:Set-)?Cookie["']?\s*[:=]\s*["']?[^\\"'\n]{8,}/gi, /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g]
 const ENV_KEYS = /(?:API_?KEY|TOKEN|SECRET|PASSWORD)$/i
+
+/** Provider API keys (saved or from .env) and the owner token. */
+function secretValues(ctx: Ctx): string[] {
+  const v: (string | undefined)[] = PROVIDER_IDS.map((p) => { try { return resolveKey(ctx, p)?.key } catch { return undefined } })
+  try { v.push(JSON.parse(fs.readFileSync(path.join(ctx.cfg.dataRoot, 'server.json'), 'utf8')).token) } catch { /* no token file */ }
+  return v.filter((x): x is string => typeof x === 'string' && x.length >= 12)
+}
 
 /** Replace vault secret values (all stored forms), the server's own API keys and token-shaped strings. Vault placeholders pass through. */
 export function scrubText(ctx: Ctx, text: string): string {
   let out = ctx.vault?.scrubAll?.(text) ?? text
   for (const [k, v] of Object.entries(process.env)) if (v && v.length >= 12 && ENV_KEYS.test(k)) out = out.split(v).join('[redacted]')
+  for (const v of secretValues(ctx)) out = out.split(v).join('[redacted]')
   for (const re of TOKEN_SHAPES) out = out.replace(re, '[redacted]')
   return out
 }
