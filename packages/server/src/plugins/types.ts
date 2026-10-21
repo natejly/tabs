@@ -21,8 +21,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   consumes?: SlotId[]
   /** Anthropic server-side tools (e.g. web_search). Never deferred. */
   serverTools?: ToolParam[]
-  /** Tools to use instead of `tools`/`serverTools` when the turn's model is not Anthropic's (Anthropic server tools do not exist there). */
-  forProvider?(provider: ProviderId, ctx: Ctx): { tools?: ToolDef[]; serverTools?: ToolParam[] }
+  /** Tools to use instead of `tools`/`serverTools` for this turn's model provider (Anthropic included). */
+  forProvider?(provider: ProviderId, ctx: Ctx, agent: Agent): { tools?: ToolDef[]; serverTools?: ToolParam[] }
   /** Tool names whose results are untrusted content: reading one taints the turn (P5). Server tool names allowed. */
   untrusted?: string[]
   /**
