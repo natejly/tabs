@@ -1,3 +1,4 @@
+import { presentShell } from '../plugins/computer/present.js'
 import { cap, errMsg } from '../util.js'
 import { optNum, S, str, type ToolDef } from './types.js'
 
@@ -18,6 +19,7 @@ export const boxTools: ToolDef[] = [
     vault: {},
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: (i) => String(i.command),
+    present: presentShell('Run a command in the box?'),
     async run(i, c) {
       const command = str(i.command, 'command')
       const timeoutSec = optNum(i.timeoutSec)

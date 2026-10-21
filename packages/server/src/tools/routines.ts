@@ -1,4 +1,5 @@
 import type { RoutineTrigger } from '@grokbot/protocol'
+import { presentRoutineCreate, presentRoutineDelete, presentRoutineUpdate } from '../plugins/routines/present.js'
 import { triggerSchema } from '../plugins/routines/triggers.js'
 import { S, str, type ToolDef } from './types.js'
 
@@ -32,6 +33,7 @@ export const routineTools: ToolDef[] = [
       const k = (i.trigger as { kind?: string } | undefined)?.kind ?? 'cron'
       return `Create routine "${i.name}" (${k === 'cron' ? (i.cron ?? (i.trigger as { cron?: string } | undefined)?.cron ?? 'cron') : `${k} trigger`})`
     },
+    present: presentRoutineCreate,
     detail: (i) => `${i.name}\ntrigger: ${JSON.stringify(i.trigger ?? { kind: 'cron', cron: i.cron })}${i.until ? ' (watch until done)' : ''}${i.timezone ? ` (${i.timezone})` : ''}\n\n${i.prompt}`,
     async run(i, c) {
       const r = c.ctx.scheduler.create(c.t.tAgentId, {
@@ -50,6 +52,7 @@ export const routineTools: ToolDef[] = [
     },
     required: ['id'],
     surface: 'automation_write',
+    present: presentRoutineUpdate,
     summary: (i) => `Update routine ${i.id}`,
     async run(i, c) {
       const mine = c.ctx.scheduler.get(str(i.id, 'id'))
@@ -71,6 +74,7 @@ export const routineTools: ToolDef[] = [
     properties: { id: S('Routine id') },
     required: ['id'],
     surface: 'automation_write',
+    present: presentRoutineDelete,
     summary: (i) => `Delete routine ${i.id}`,
     async run(i, c) {
       const mine = c.ctx.scheduler.get(str(i.id, 'id'))
