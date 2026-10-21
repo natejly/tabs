@@ -1,3 +1,4 @@
+import type { InboxPublish } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'
@@ -37,8 +38,7 @@ export function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, m: { to: string[]; subje
   const dueAt = Date.now() + HOLD_MS
   const entry = c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'outbox', id, pluginId: 'google', summary: `Email to ${m.to.join(', ')}: ${m.subject}`.slice(0, 200), dueAt, status: 'held' }, c.t.author)
   outbox(c.ctx).put({ id, agentId: c.t.agent.id, tAgentId: c.t.tAgentId, entryId: entry.entryId, ...m, dueAt, status: 'held' })
-  const summary = `Email to ${m.to.join(', ')}: ${m.subject}`.slice(0, 200)
-  c.ctx.inbox.publish({ id: `held:${id}`, pluginId: 'google', agentId: c.t.agent.id, kind: 'held', title: 'Email about to send', summary, actionable: true, href: `chat/${c.t.tAgentId}?entry=${entry.entryId}`, actions: [{ id: 'cancel', label: 'Cancel send', style: 'danger' }] })
+  c.ctx.inbox.publish(heldItem(outbox(c.ctx).get(id)!))
   c.ctx.audit.log('google_send_queued', c.t.agent.id, { id, to: m.to, subject: m.subject })
   return 'Queued; sends in 90 s unless cancelled'
 }
@@ -78,6 +78,14 @@ export function startOutbox(ctx: Ctx): () => void {
   void sweep(ctx).catch(() => {}) // boot: anything long overdue becomes "Not sent"
   return () => clearInterval(t)
 }
+
+const heldItem = (h: Held): InboxPublish => ({
+  id: `held:${h.id}`, pluginId: 'google', agentId: h.agentId, kind: 'held', title: 'Email about to send', summary: `Email to ${h.to.join(', ')}: ${h.subject}`.slice(0, 200),
+  actionable: true, href: `chat/${h.tAgentId}?entry=${h.entryId}`, actions: [{ id: 'cancel', label: 'Cancel send', style: 'danger' }], createdAt: h.dueAt - HOLD_MS,
+})
+
+/** Boot reconcile: sends still inside their hold window. */
+export const heldInbox = (ctx: Ctx): InboxPublish[] => outbox(ctx).list().filter((h) => h.status === 'held').map(heldItem)
 
 /** Owner cancels a held send (the cancel route and the inbox button). */
 export function cancelHeld(ctx: Ctx, id: string): void {

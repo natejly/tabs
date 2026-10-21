@@ -1,7 +1,7 @@
 import type { PluginManifest } from '../types.js'
 import { account, accounts, creds, forget, NEED_CREDS, remember, sealRefresh, startAuth, takeAuth, tokenRequest, USERINFO_URL, net, REVOKE_URL } from './client.js'
 import { open } from '../../secrets.js'
-import { cancelHeld, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
+import { cancelHeld, heldInbox, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
 import { googleTools } from './tools.js'
 import { drafts, googleWidgets } from './widgets.js'
@@ -30,7 +30,7 @@ const google: PluginManifest = {
   triggers: gmailTriggers,
   guide: GUIDE,
   routes: outboxRoutes,
-  inbox: { act: async (ctx, item) => cancelHeld(ctx, item.id.slice('held:'.length)) },
+  inbox: { act: async (ctx, item) => cancelHeld(ctx, item.id.slice('held:'.length)), reconcile: heldInbox },
   status: (ctx) => {
     if (!creds()) return { state: 'needs_connection', hint: NEED_CREDS }
     const a = account(ctx)

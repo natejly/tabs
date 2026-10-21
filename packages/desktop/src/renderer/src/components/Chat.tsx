@@ -156,9 +156,10 @@ export function Chat() {
     setFocusEntry(null)
     if (!el) return
     el.scrollIntoView({ block: 'center' })
+    el.classList.remove('entry-flash')
+    void el.offsetWidth // restart the animation if the same card is opened again
     el.classList.add('entry-flash')
-    const t = setTimeout(() => el.classList.remove('entry-flash'), 2200)
-    return () => clearTimeout(t)
+    setTimeout(() => el.classList.remove('entry-flash'), 2200) // no cleanup: clearing the request re-runs this effect
   }, [loaded, focusEntry, agentId, setFocusEntry])
 
   if (!agent) return null
