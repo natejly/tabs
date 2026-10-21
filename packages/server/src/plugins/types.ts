@@ -1,9 +1,10 @@
-import type { Agent, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
+import type { Agent, AttachmentRef, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
 import type { Hono } from 'hono'
-import type { ToolParam } from '../claude.js'
+import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { ToolDef } from '../tools/types.js'
 
+export type ContentBlock = Exclude<Msg['content'], string>[number]
 export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hint?: string } | { state: 'needs_review' } | { state: 'error'; error: string }
 
 /**
@@ -49,6 +50,13 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   migrate?(ctx: Ctx): void | Promise<void>
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
+  /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
+  claimAttachments?(ctx: Ctx, agentId: string, ids: string[], sessionId: string): AttachmentRef[]
+  /**
+   * Model-ready content for a turn's attachments. `native` goes to the model request for this turn only (it may hold blocks, like a
+   * PDF `document`, that only some models read); `history` is what is stored and replayed. `caps.documents`: the model reads PDFs natively.
+   */
+  attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
   onAgentDelete?(ctx: Ctx, agentId: string): void
   /** Delete what came from `sourcePluginId`; return the count. */
   purgeSource?(ctx: Ctx, sourcePluginId: string): number

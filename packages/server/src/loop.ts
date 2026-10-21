@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, AuthorizedBy, Effort, ImageInput, Initiator, SendPromptRequest, SendPromptResponse, ToolStatus, TurnStats } from '@grokbot/protocol'
+import type { Agent, AgentStatus, AttachmentRef, AuthorizedBy, Effort, ImageInput, Initiator, SendPromptRequest, SendPromptResponse, ToolStatus, TurnStats } from '@grokbot/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers } from './claude.js'
 import { describeApiError, isImageError } from './claude.js'
 import { checkImage } from './image.js'
@@ -10,6 +10,7 @@ import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { describeModel, providerOf, splitModel } from './providers/models.js'
+import { MAX_ATTACHMENTS } from './uploads/limits.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
@@ -36,6 +37,8 @@ interface Queued {
   messageId: string
   text: string
   images?: ImageInput[]
+  /** Resolved by the plugin that owns attachments (ids were claimed at send time). */
+  attachments?: AttachmentRef[]
   initiator: Initiator
   at: number
   /** Proactive "why you're seeing this" for non-user turns. */
@@ -89,6 +92,8 @@ export interface ConversationOpts {
   /** Isolated triggered-routine run: tool calls carry this, and `extraTools` exist for this run only. */
   routine?: { id: string; runId: string }
   extraTools?: ToolDef[]
+  /** This turn's request sends `content` in place of the stored user message at index `at` (see `attachmentContent`). */
+  native?: { at: number; content: Content }
 }
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
@@ -186,12 +191,18 @@ export class Loop {
     for (let r = this.runs.get(agent.id); r?.abort.signal.aborted; r = this.runs.get(agent.id)) await r.done
 
     if (!this.allowWake(agent.id, initiator)) return { dispatched: true, mode: 'queued' }
+    let attachments: AttachmentRef[] | undefined
+    if (req.attachments?.length) {
+      const owner = ctx.plugins.list().find((p) => p.claimAttachments)
+      if (!owner) throw new HttpError(400, 'Attachments are not available')
+      attachments = owner.claimAttachments!(ctx, agent.id, req.attachments, agent.currentSessionId)
+    }
     const q: Queued = {
-      messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, initiator, at: Date.now(),
+      messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}),
     }
     if (initiator !== 'heartbeat')
-      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), initiator }, undefined, q.messageId)
+      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator }, undefined, q.messageId)
     const active = this.runs.get(agent.id)
     const run = active ?? new Run()
     for (const c of [q, ...carry]) this.enqueue(agent.id, run, c)
@@ -250,10 +261,11 @@ export class Loop {
     let m = run.queue.shift()
     if (m?.initiator === 'user') {
       let prev = m
-      while (run.queue[0]?.initiator === 'user' && run.queue[0].at - prev.at < this.batchMs) {
+      while (run.queue[0]?.initiator === 'user' && run.queue[0].at - prev.at < this.batchMs && (m.attachments?.length ?? 0) + (run.queue[0].attachments?.length ?? 0) <= MAX_ATTACHMENTS) {
         const n = run.queue.shift() as Queued
         const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
-        m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined }
+        const atts: AttachmentRef[] = [...(m.attachments ?? []), ...(n.attachments ?? [])]
+        m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined, attachments: atts.length ? atts : undefined }
         prev = n
       }
     }
@@ -438,39 +450,56 @@ export class Loop {
         return []
       })
       const text = `You are in the group chat "${room.name}". New messages since your last turn:\n\n${lines.join('\n')}\n\nReply to the group as ${member.name}. Keep it brief; other members take their turn after you.`
-      await this.safeTurn(t, { text, images: m.images }, run, m.initiator, m.why)
+      await this.safeTurn(t, { text, images: m.images, attachments: m.attachments }, run, m.initiator, m.why)
       ctx.agents.setStatus(member.id, 'idle')
     }
   }
 
   /** `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). */
-  private async safeTurn(t: Target, m: { text: string; images?: ImageInput[]; wrapAs?: string } | undefined, run: Run, source: Initiator, why?: string): Promise<void> {
+  private async safeTurn(t: Target, m: { text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string } | undefined, run: Run, source: Initiator, why?: string): Promise<void> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
+    let native: ConversationOpts['native']
     try {
       ctx.msgs.repair(t.mSessionId, (id) => this.recorded(id), m ? undefined : 'Interrupted by restart')
       kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source }))
       if (m) {
         const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : m.text // H10
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
-        const content: Content = [
+        const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.get().timezone) },
           ...notices.map((n) => ({ type: 'text' as const, text: `<notice>${n}</notice>` })),
           ...(m.images ?? []).map((i) => ({
             type: 'image' as const,
             source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 },
           })),
-          { type: 'text', text: body },
         ]
-        ctx.msgs.append(t.mSessionId, { role: 'user', content })
+        const tail: Content = [{ type: 'text', text: body }]
+        // Attachments: `native` is what this turn's request carries (a PDF as a document block for models that read them); only `history` is stored and replayed.
+        const att = await this.attachmentContent(t, m.attachments)
+        ctx.msgs.append(t.mSessionId, { role: 'user', content: [...head, ...(att?.history ?? []), ...tail] })
+        if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return
-      await this.runConversation({ t, signal: run.abort.signal, source, why, untrusted: source === 'routine' }) // H10/P5: routine payloads are untrusted data
+      await this.runConversation({ t, signal: run.abort.signal, source, why, native, untrusted: source === 'routine' }) // H10/P5: routine payloads are untrusted data
     } catch (e) {
       if (run.abort.signal.aborted) return
       const err = describeApiError(e)
       ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message: err.message, ...(err.code ? { code: err.code } : {}) }, t.author)
     } finally {
       kvSet(ctx.db, inflight, '')
+    }
+  }
+
+  /** The attachments hook of whichever plugin owns them; a failing hook leaves a note instead of failing the turn. */
+  private async attachmentContent(t: Target, refs: AttachmentRef[] | undefined): Promise<{ native: Content; history: Content } | undefined> {
+    const owner = refs?.length ? this.ctx.plugins.list().find((p) => p.attachments) : undefined
+    if (!owner) return undefined
+    try {
+      return await owner.attachments!(this.ctx, refs!, { documents: providerOf(this.ctx.settings.modelFor(t.agent)) === 'anthropic' })
+    } catch (e) {
+      console.error(`[plugin ${owner.id}] attachments failed: ${errMsg(e)}`)
+      const note: Content = [{ type: 'text', text: `(Attachments could not be read: ${refs!.map((r) => r.name).join(', ')})` }]
+      return { native: note, history: note }
     }
   }
 
@@ -532,7 +561,7 @@ export class Loop {
       let msg: BetaMessage
       try {
         const call = () => {
-          const history = ctx.msgs.load(t.mSessionId)
+          const history = withNative(ctx.msgs.load(t.mSessionId), o.native)
           return ctx.claude.stream(
             {
               model: ctx.settings.modelFor(t.agent), system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
@@ -730,3 +759,6 @@ function withFinalNote(msgs: Msg[]): Msg[] {
   const content = typeof last.content === 'string' ? [{ type: 'text' as const, text: last.content }] : last.content
   return [...msgs.slice(0, -1), { role: 'user', content: [...content, { type: 'text', text: FINAL_NOTE }] }]
 }
+
+/** Swap the stored user message for the one this turn sends (e.g. with a native PDF block); the store keeps the text-only one. */
+const withNative = (h: Msg[], n: ConversationOpts['native']): Msg[] => (n && h[n.at]?.role === 'user' ? h.map((m, i) => (i === n.at ? { ...m, content: n.content } : m)) : h)

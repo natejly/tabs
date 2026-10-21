@@ -9,7 +9,7 @@ const BASE = 'https://api.openai.com/v1'
 const REASONING = /^(o\d|gpt-5)/
 
 export const openaiCaps = (): Caps => ({
-  promptCache: false, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true,
+  promptCache: false, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true, documents: false,
 })
 
 /** Responses API request. Everything Anthropic-only is dropped (see wire.parts / fnTools); web_search maps to the built-in tool. */

@@ -2,6 +2,7 @@ import type { Entry, TurnStats } from '@grokbot/protocol'
 import { useState } from 'react'
 import { useApp } from '../../context'
 import { formatRelative, formatTokens, formatUsd } from '../../lib/format'
+import { displayName, fmtSize } from '../../lib/uploads'
 import { errorView, formatMs } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
@@ -97,6 +98,17 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
               <div className="thumbs">
                 {b.images.map((im, i) => (
                   <img key={i} className="thumb" alt="Attached" src={`data:${im.mediaType};base64,${im.dataBase64}`} />
+                ))}
+              </div>
+            )}
+            {b.attachments && b.attachments.length > 0 && (
+              <div className="doc-chips">
+                {b.attachments.map((a) => (
+                  <button key={a.id} type="button" className="doc-chip" title={a.name} onClick={() => openBeside({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}>
+                    <Icon name={a.kind === 'xlsx' || a.kind === 'csv' ? 'sheet' : 'file'} size={14} />
+                    <span className="truncate">{displayName(a.name)}</span>
+                    <span className="hint tnum">{a.pages ? `${a.pages} p` : fmtSize(a.size)}</span>
+                  </button>
                 ))}
               </div>
             )}

@@ -1,7 +1,16 @@
-import { Children, isValidElement, useState, type ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
+import { Children, isValidElement, useEffect, useState, type ReactNode } from 'react'
+import ReactMarkdown, { type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { containsMath, mermaidClosed, prepMath } from '../lib/md'
 import { Icon } from './icons'
+import { MermaidBlock } from './MermaidBlock'
+
+// KaTeX and its plugins load the first time a reply has math in it.
+type Plug = NonNullable<Options['remarkPlugins']>[number]
+let mathLoad: Promise<{ remark: Plug; rehype: Plug }> | undefined
+// trust:false (no \href, \url...); unknown commands render as source instead of throwing
+const loadMath = () => (mathLoad ??= Promise.all([import('remark-math'), import('rehype-katex'), import('katex/dist/katex.min.css')])
+  .then(([m, k]) => ({ remark: m.default, rehype: [k.default, { trust: false, strict: 'ignore', throwOnError: false }] as Plug })))
 
 const textOf = (n: ReactNode): string =>
   typeof n === 'string' || typeof n === 'number' ? String(n)
@@ -33,10 +42,16 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 
 /** Links open in the system browser through the preload bridge. */
 export function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+  const wantsMath = containsMath(text)
+  const [math, setMath] = useState<{ remark: Plug; rehype: Plug } | null>(null)
+  useEffect(() => { if (wantsMath && !math) void loadMath().then(setMath).catch(() => {}) }, [wantsMath, math])
+  const withMath = wantsMath && !!math
+  const src = withMath ? prepMath(text) : text
   return (
     <div className={streaming ? 'md streaming' : 'md'}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={withMath ? [remarkGfm, math.remark] : [remarkGfm]}
+        rehypePlugins={withMath ? [math.rehype] : []}
         components={{
           a: ({ href, children }) => (
             <a
@@ -49,16 +64,20 @@ export function Markdown({ text, streaming }: { text: string; streaming?: boolea
               {children}
             </a>
           ),
-          pre: ({ children }) => {
+          pre: ({ node, children }) => {
             const code = Children.toArray(children)[0]
             const cls = isValidElement(code) ? ((code.props as { className?: string }).className ?? '') : ''
             const lang = /language-([\w+-]+)/.exec(cls)?.[1] ?? ''
-            return <CodeBlock lang={lang} code={textOf(children).replace(/\n$/, '')} />
+            const body = textOf(children).replace(/\n$/, '')
+            const block = <CodeBlock lang={lang} code={body} />
+            if (lang !== 'mermaid') return block
+            const end = node?.position?.end.offset ?? src.length
+            return <MermaidBlock code={body} pending={!!streaming && !mermaidClosed(src, end)} source={block} />
           },
           table: ({ children }) => <div className="md-table"><table>{children}</table></div>,
         }}
       >
-        {text}
+        {src}
       </ReactMarkdown>
     </div>
   )
