@@ -18,8 +18,8 @@ test('eye ink is readable on every color', () => {
 
 test('bladeFor honours a palette color, else derives from the id', () => {
   assert.equal(bladeFor({ id: 'x', color: COLORS.coral }).base, 'coral')
-  assert.deepEqual(bladeFor({ id: 'x', color: '#8b8b8b' }), deriveBlade('x'))
-  assert.deepEqual(bladeFor({ id: 'x', color: '#123456' }), deriveBlade('x'))
-  assert.deepEqual(bladeFor({ id: 'x' }), deriveBlade('x'))
-  assert.deepEqual(bladeFor({ name: 'n' }), deriveBlade('n'))
+  assert.deepEqual(bladeFor({ id: 'x', color: '#8b8b8b' }), { ...deriveBlade('x'), pattern: 'solid' })
+  assert.deepEqual(bladeFor({ id: 'x', color: '#123456' }), { ...deriveBlade('x'), pattern: 'solid' })
+  assert.deepEqual(bladeFor({ id: 'x' }), { ...deriveBlade('x'), pattern: 'solid' })
+  assert.deepEqual(bladeFor({ name: 'n' }), { ...deriveBlade('n'), pattern: 'solid' })
 })
