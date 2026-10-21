@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, DEFAULT_SETTINGS, MODES, SURFACES } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, SURFACES } from '@grokbot/protocol'
 import type { Agent, Mode, Settings, Surface } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { HttpError } from './util.js'
@@ -27,6 +27,8 @@ const patchSchema = z
         codeMode: z.boolean(),
         subagentMaxConcurrent: z.number().int().min(1).max(10),
         subagentMaxRounds: z.number().int().min(1).max(100),
+        profile: z.string().max(20_000), // cap enforced in put() so an oversized pre-migration value can still round-trip
+        /** Old name of `profile`, still accepted from old clients. */
         globalInstructions: z.string().max(20_000),
       })
       .partial()
@@ -41,13 +43,15 @@ export class SettingsStore {
   get(): Settings {
     const raw = kvGet(this.db, 'settings')
     const s = raw ? (JSON.parse(raw) as Partial<Settings>) : {}
+    const { globalInstructions: old, ...l } = (s.loop ?? {}) as Partial<Settings['loop']> & { globalInstructions?: string }
     return {
       ...DEFAULT_SETTINGS,
       ...s,
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
-      loop: { ...DEFAULT_SETTINGS.loop, ...s.loop },
+      // Pre-profile installs stored the text as loop.globalInstructions; it is read as the profile (never rewritten away).
+      loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '' },
     }
   }
 
@@ -56,7 +60,10 @@ export class SettingsStore {
     const r = patchSchema.safeParse(patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
-    const p = r.data
+    const { globalInstructions: old, ...loop } = r.data.loop ?? {}
+    const np = loop.profile ?? old
+    if (np !== undefined && np.length > PROFILE_MAX && np !== cur.loop.profile) throw new HttpError(400, `loop.profile: at most ${PROFILE_MAX} characters`)
+    const p = { ...r.data, loop: { ...loop, ...(old !== undefined && loop.profile === undefined ? { profile: old } : {}) } }
     const next: Settings = {
       ...cur,
       ...p,
