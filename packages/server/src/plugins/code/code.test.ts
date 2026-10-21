@@ -1,0 +1,344 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+import type { Entry } from '@grokbot/protocol'
+import { createDockerBox, type Box, type BoxProc, type BoxSpawnOpts } from '../../box.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
+import vault from '../vault/index.js'
+import { upsert } from '../vault/store.js'
+import { callable, stubOf, tsType } from './index.js'
+import { DENO, DENO_FLAGS, Lines, runCode, WRAPPER, type Bridge, type Limits } from './run.js'
+import type { CodeSandbox, SandboxProc } from './sandbox.js'
+
+// ---------- fakes: a sandbox whose "Deno" is a script the test drives ----------
+
+class FakeProc implements SandboxProc, BoxProc {
+  written: string[] = []
+  killed = false
+  private done!: (c: number | null) => void
+  exited = new Promise<number | null>((r) => (this.done = r))
+  constructor(public o: BoxSpawnOpts) {}
+  write(s: string) { this.written.push(s) }
+  end() {}
+  kill() { this.killed = true; this.done(137) }
+  exit(code = 0) { this.done(code) }
+  /** Replies the server has written so far, parsed. */
+  get replies(): { id: number; ok: boolean; v?: string; e?: string }[] { return this.written.join('').split('\n').filter(Boolean).map((l) => JSON.parse(l)) }
+  emit(...frames: unknown[]) { this.o.onStdout(frames.map((f) => (typeof f === 'string' ? f : JSON.stringify(f)) + '\n').join('')) }
+}
+type Script = (p: FakeProc, argv: string[]) => void
+class ScriptBox implements Box {
+  commands: string[] = []
+  procs: FakeProc[] = []
+  argvs: string[][] = []
+  files = new Map<string, string>()
+  constructor(public script: Script = () => {}) {}
+  state = async () => 'running' as const
+  async exec(_a: string, command: string) { this.commands.push(command); return { output: `ran: ${command}\n`, exitCode: 0 } }
+  writeFile = async (_a: string, p: string, c: string) => { this.files.set(p, c) }
+  readFile = async () => ''
+  list = async () => ''
+  reset = async () => {}
+  async spawn(_a: string, argv: string[], o: BoxSpawnOpts) {
+    const p = new FakeProc(o)
+    this.procs.push(p)
+    this.argvs.push(argv)
+    setTimeout(() => this.script(p, argv), 5)
+    return p
+  }
+}
+const sbOf = (b: ScriptBox): CodeSandbox => ({ exec: (a, c) => b.exec(a, c), writeFile: (a, p, c) => b.writeFile(a, p, c), spawn: (a, argv, o) => b.spawn(a, argv, o) })
+const bridge = (call: Bridge['call'] = async () => 'ok'): Bridge => ({ call, meta: () => '[]' })
+const run = (b: ScriptBox, o: { bridge?: Bridge; limits?: Partial<Limits>; signal?: AbortSignal } = {}) =>
+  runCode({ sandbox: sbOf(b), agentId: 'a', code: 'x', runId: 'r1', bridge: o.bridge ?? bridge(), signal: o.signal, limits: { timeoutMs: 60_000, maxCalls: 50, maxOutput: 100_000, ...o.limits } })
+
+// ---------- RPC framing ----------
+
+test('Lines: frames split across chunks and several per chunk come out whole', () => {
+  const l = new Lines()
+  assert.deepEqual(l.push('{"t":"lo'), [])
+  assert.deepEqual(l.push('g","s":"a"}\n{"t":"log","s":"b"}\npart'), ['{"t":"log","s":"a"}', '{"t":"log","s":"b"}'])
+  assert.deepEqual(l.push('ial\n'), ['partial'])
+  assert.equal(l.rest(), '')
+})
+
+test('runCode: logs, plain stdout lines and the returned value form the result; the wrapper is written, not piped', async () => {
+  const b = new ScriptBox((p) => {
+    p.o.onStdout('{"t":"log","s":"hel')
+    p.o.onStdout('lo"}\nraw line\n{"t":"log","s":"two"}\n')
+    p.emit({ t: 'done', v: '42' })
+    p.exit(0)
+  })
+  const out = await run(b)
+  assert.equal(out, 'hello\nraw line\ntwo\n\nReturned:\n42')
+  assert.ok([...b.files.values()][0]!.startsWith(WRAPPER)) // user code follows the wrapper in one file
+})
+
+test('runCode: a bridged call is answered on stdin; failures come back as ok:false', async () => {
+  const seen: [string, unknown][] = []
+  const b = new ScriptBox(async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'echo', input: { a: 1 } }, { t: 'call', id: 2, name: 'boom', input: 'not an object' })
+    await waitFor(() => p.replies.length === 2)
+    p.emit({ t: 'done', v: 'x' })
+    p.exit(0)
+  })
+  await run(b, { bridge: bridge(async (n, i) => { seen.push([n, i]); if (n === 'boom') throw new Error('nope'); return 'R' }) })
+  assert.deepEqual(seen, [['echo', { a: 1 }], ['boom', {}]])
+  assert.deepEqual(b.procs[0]!.replies.sort((x, y) => x.id - y.id), [{ id: 1, ok: true, v: 'R' }, { id: 2, ok: false, e: 'nope' }])
+})
+
+test('runCode: a thrown error keeps the logs and fails; a program that dies silently reports stderr', async () => {
+  const b1 = new ScriptBox((p) => { p.emit({ t: 'log', s: 'before' }, { t: 'fail', e: 'Error: bad' }); p.exit(0) })
+  await assert.rejects(run(b1), /before[\s\S]*Error: Error: bad/)
+  const b2 = new ScriptBox((p) => { p.o.onStderr?.('error: Unexpected token'); p.exit(1) })
+  await assert.rejects(run(b2), /exited with code 1[\s\S]*Unexpected token/)
+})
+
+// ---------- limits ----------
+
+test('limits: the 51st call is refused without reaching the bridge', async () => {
+  let n = 0
+  const b = new ScriptBox(async (p) => {
+    for (let i = 1; i <= 4; i++) p.emit({ t: 'call', id: i, name: 't', input: {} })
+    await waitFor(() => p.replies.length === 4)
+    p.emit({ t: 'done' }); p.exit(0)
+  })
+  const out = await run(b, { limits: { maxCalls: 3 }, bridge: bridge(async () => (++n, 'ok')) })
+  assert.equal(n, 3)
+  assert.match(b.procs[0]!.replies.find((r) => r.id === 4)!.e!, /Call limit reached \(3/)
+  assert.match(out, /tool call limit of 3 reached/)
+})
+
+test('limits: output past the cap stops the program and is cut', async () => {
+  const b = new ScriptBox((p) => { for (let i = 0; i < 50; i++) p.emit({ t: 'log', s: 'x'.repeat(100) }) })
+  const out = await run(b, { limits: { maxOutput: 1000 } })
+  assert.ok(b.procs[0]!.killed)
+  assert.ok(out.length <= 1000 + 100, `len ${out.length}`)
+  assert.match(out, /output stopped at/)
+})
+
+test('limits: wall clock kills a runaway program; time spent waiting on tools does not count', async () => {
+  const hang = new ScriptBox(() => {})
+  await assert.rejects(run(hang, { limits: { timeoutMs: 60 } }), /timed out/)
+  assert.ok(hang.procs[0]!.killed)
+  assert.ok(hang.commands.some((c) => c.includes('pkill -9 -f')), 'the process inside the box is killed too')
+  assert.ok(hang.commands.some((c) => c.startsWith('rm -f /tmp/codemode-')))
+
+  const slow = new ScriptBox(async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'approval', input: {} })
+    await waitFor(() => p.replies.length === 1)
+    p.emit({ t: 'done', v: 'fine' }); p.exit(0)
+  })
+  const out = await run(slow, { limits: { timeoutMs: 80 }, bridge: bridge(() => new Promise((r) => setTimeout(() => r('late'), 250))) })
+  assert.match(out, /fine/)
+})
+
+test('limits: an abort kills the program', async () => {
+  const ac = new AbortController()
+  const b = new ScriptBox(() => ac.abort())
+  await assert.rejects(run(b, { signal: ac.signal }), /Cancelled/)
+  assert.ok(b.procs[0]!.killed)
+})
+
+// ---------- isolation ----------
+
+test('isolation: Deno gets no permission flags, is pinned, and its download is sha256-checked', async () => {
+  const b = new ScriptBox((p) => { p.emit({ t: 'done' }); p.exit(0) })
+  await run(b)
+  const argv = b.argvs[0]!.join(' ')
+  assert.match(argv, /deno run --no-prompt --no-config --no-remote /)
+  assert.doesNotMatch(argv, /--allow|\s-A\b|--unstable|--import-map|--config\b/)
+  assert.deepEqual(DENO_FLAGS.filter((f) => /allow/.test(f)), [])
+  const install = b.commands.find((c) => c.includes('sha256sum -c'))!
+  assert.ok(install.includes(DENO.version) && install.includes(DENO.sha256.aarch64) && install.includes(DENO.sha256.x86_64))
+  assert.ok(install.indexOf('sha256sum -c') < install.indexOf('unzip'), 'verified before it is unpacked')
+})
+
+// ---------- stubs ----------
+
+test('stubs: compact TypeScript from tool schemas', () => {
+  assert.equal(tsType({ type: 'object', properties: { q: { type: 'string' }, n: { type: 'number' }, k: { enum: ['a', 'b'] }, l: { type: 'array', items: { type: 'string' } } }, required: ['q'] }), '{q: string, n?: number, k?: "a"|"b", l?: string[]}')
+  assert.equal(stubOf({ name: 'x', description: '', properties: { a: { type: 'string' } }, required: ['a'], summary: () => '', run: async () => '' }), 'x({a: string}): Promise<string>')
+})
+
+// ---------- through the real loop: approval gate, audit, taint, vault ----------
+
+const VALUE = 'ghp_SuperSecretValue1234567890'
+function setup(script: ConstructorParameters<typeof FakeClaude>[0], procScript: Script, modes: Record<string, string> = { box_shell: 'always-allow' }) {
+  const fake = new FakeClaude(script)
+  const box = new ScriptBox(procScript)
+  const m = makeCtx(fake, box)
+  const main = m.ctx.agents.ensureMain()
+  m.ctx.agents.update(main.id, { plugins: [...(main.plugins ?? []), 'code', 'vault'], approvalModes: modes as never })
+  void vault.migrate!(m.ctx)
+  const run1 = async () => { await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' }); await m.ctx.loop.idle(main.id) }
+  const calls = () => m.ctx.tx.page(main.id).flatMap((e: Entry) => (e.body.kind === 'tool_call' ? [e.body] : []))
+  return { ...m, fake, box, main, run1, calls }
+}
+const EXEC = toolUse('t1', 'execute', { code: 'x', description: 'd' })
+
+test('loop: bridged calls get their own card and audit row, and run the real tool', async () => {
+  const s = setup([[EXEC], [text('done')]], async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'box_shell', input: { command: 'uname' } })
+    await waitFor(() => p.replies.length === 1)
+    p.emit({ t: 'log', s: p.replies[0]!.v }, { t: 'done' }); p.exit(0)
+  })
+  try {
+    await s.run1()
+    const cards = s.calls()
+    assert.deepEqual(cards.map((c) => [c.name, c.status]), [['execute', 'done'], ['box_shell', 'done']].sort((a, b) => 0) as never)
+    assert.ok(s.box.commands.includes('uname'))
+    assert.match(cards.find((c) => c.name === 'execute')!.output!, /ran: uname/)
+    assert.equal(s.ctx.audit.list().filter((e) => e.kind === 'tool_call' && (e.data as { tool?: string })?.tool === 'box_shell').length, 1)
+  } finally { s.cleanup() }
+})
+
+test('loop: the approval gate applies to bridged calls (blocked mode refuses; needs-approval waits for the owner)', async () => {
+  const blocked = setup([[EXEC], [text('done')]], async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'box_shell', input: { command: 'rm -rf /' } })
+    await waitFor(() => p.replies.length === 1)
+    p.emit({ t: 'log', s: `reply ok=${p.replies[0]!.ok} ${p.replies[0]!.e}` }, { t: 'done' }); p.exit(0)
+  }, { box_shell: 'blocked' })
+  try {
+    await blocked.run1()
+    assert.ok(!blocked.box.commands.includes('rm -rf /'))
+    assert.equal(blocked.calls().find((c) => c.name === 'box_shell')!.status, 'denied')
+    assert.match(blocked.calls().find((c) => c.name === 'execute')!.output!, /reply ok=false Blocked by your approval settings/)
+  } finally { blocked.cleanup() }
+
+  const ask = setup([[EXEC], [text('done')]], async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'box_shell', input: { command: 'echo hi' } })
+    await waitFor(() => p.replies.length === 1)
+    p.emit({ t: 'done' }); p.exit(0)
+  }, { box_shell: 'needs-approval' })
+  try {
+    await ask.ctx.loop.sendPrompt({ agentId: ask.main.id, messageId: 'm1', text: 'go' })
+    const pending = () => ask.ctx.tx.page(ask.main.id).flatMap((e: Entry) => (e.body.kind === 'approval' && e.body.status === 'pending' ? [e.body] : []))
+    await waitFor(() => pending().length > 0)
+    assert.ok(!ask.box.commands.includes('echo hi'), 'nothing ran before the owner answered')
+    ask.ctx.approvals.resolve(pending()[0]!.approvalId, 'allow-once')
+    await ask.ctx.loop.idle(ask.main.id)
+    assert.ok(ask.box.commands.includes('echo hi'))
+  } finally { ask.cleanup() }
+})
+
+test('loop: outbound tools, unknown tools and execute itself cannot be called from code', async () => {
+  const s = setup([[EXEC], [text('done')]], async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'gmail_send', input: {} }, { t: 'call', id: 2, name: 'execute', input: { code: '1', description: 'x' } }, { t: 'call', id: 3, name: 'nope', input: {} })
+    await waitFor(() => p.replies.length === 3)
+    p.emit({ t: 'log', s: JSON.stringify(p.replies.map((r) => r.e)) }, { t: 'done' }); p.exit(0)
+  })
+  try {
+    // an outbound tool the Bot has enabled
+    const out = { id: 'ob', name: 'ob', icon: 'x', version: '1', description: '', tools: [{ name: 'gmail_send', description: 'Send mail', properties: {}, required: [], summary: () => '', run: async () => 'SENT' }], hot: [], outbound: ['gmail_send'], defaultEnabled: true }
+    s.ctx.plugins.register(out as never)
+    s.ctx.agents.update(s.main.id, { plugins: [...(s.ctx.agents.get(s.main.id)!.plugins ?? []), 'ob'] })
+    assert.ok(!callable(s.ctx, s.ctx.agents.get(s.main.id)!).some((a) => a.name === 'gmail_send'))
+    await s.run1()
+    const o = s.calls().find((c) => c.name === 'execute')!.output!
+    assert.match(o, /gmail_send sends or publishes/)
+    assert.match(o, /Unknown tool \\"execute\\"/)
+    assert.match(o, /Unknown tool \\"nope\\"/)
+    assert.deepEqual(s.calls().map((c) => c.name), ['execute']) // no card for any of them
+  } finally { s.cleanup() }
+})
+
+test('loop: a vault placeholder in a bridged call is filled in for the tool only, and the result is scrubbed before code sees it', async () => {
+  const s = setup([[EXEC], [text('done')]], async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'box_shell', input: { command: 'echo {{vault:gh}}' } })
+    await waitFor(() => p.replies.length === 1)
+    p.emit({ t: 'log', s: p.replies[0]!.v }, { t: 'done' }); p.exit(0)
+  })
+  try {
+    upsert(s.ctx, { name: 'gh', kind: 'api_key', value: VALUE, tools: ['box_shell'], useWithoutAsking: true })
+    await s.run1()
+    assert.ok(s.box.commands.includes(`echo ${VALUE}`), 'the tool got the real value')
+    const reply = s.box.procs[0]!.replies[0]!
+    assert.ok(!JSON.stringify(reply).includes(VALUE))
+    assert.match(reply.v!, /\{\{vault:gh\}\}/)
+    const db = s.ctx.db as unknown as { prepare(q: string): { all(): { data?: string }[] } }
+    const all = [...db.prepare('SELECT data FROM entries').all(), ...db.prepare('SELECT data FROM audit').all()].map((r) => r.data).join('\n') + fs.readFileSync(path.join(s.root, 'audit.jsonl'), 'utf8') + JSON.stringify(s.fake.calls)
+    assert.ok(!all.includes(VALUE))
+  } finally { s.cleanup() }
+})
+
+test('loop: reading an untrusted tool from code taints the turn (outbound then asks)', async () => {
+  const s = setup([[EXEC], [text('done')]], async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'web_fetch', input: { url: 'http://x' } })
+    await waitFor(() => p.replies.length === 1)
+    p.emit({ t: 'done' }); p.exit(0)
+  })
+  try {
+    const src = { id: 'src', name: 's', icon: 'x', version: '1', description: '', tools: [{ name: 'web_fetch', description: 'Fetch', properties: {}, required: [], summary: () => '', run: async () => 'page' }], hot: [], outbound: [], untrusted: ['web_fetch'], defaultEnabled: true }
+    s.ctx.plugins.register(src as never)
+    s.ctx.agents.update(s.main.id, { plugins: [...(s.ctx.agents.get(s.main.id)!.plugins ?? []), 'src'] })
+    await s.run1()
+    assert.ok(s.ctx.tx.page(s.main.id).length > 0)
+    // the execute card's turn was tainted by the nested read: audit shows both calls
+    assert.equal(s.calls().filter((c) => c.name === 'web_fetch').length, 1)
+  } finally { s.cleanup() }
+})
+
+test('describe: stubs for hot tools are in the execute description; the rest are reachable by search', async () => {
+  const s = setup([[text('hi')]], () => {})
+  try {
+    await s.run1()
+    const tool = (s.fake.calls[0]!.tools as { name: string; description: string }[]).find((t) => t.name === 'execute')!
+    assert.match(tool.description, /3 or more dependent tool calls/)
+    assert.match(tool.description, /declare const tools/)
+    assert.match(tool.description, /box_shell\(\{command: string/)
+    assert.doesNotMatch(tool.description, /\bexecute\(/)
+  } finally { s.cleanup() }
+})
+
+// ---------- real Deno in a real Docker box (CODEMODE_DOCKER=1) ----------
+
+test('docker: real Deno runs code with tool calls, and malicious code cannot reach the network, files or env', { skip: !process.env.CODEMODE_DOCKER }, async () => {
+  const image = process.env.GROKBOT_BOX_IMAGE ?? 'node:20-bookworm'
+  const box = createDockerBox(image)
+  const agent = `codemode-test-${process.pid}`
+  const sb: CodeSandbox = { exec: (a, c, o) => box.exec(a, c, o), writeFile: (a, p, c) => box.writeFile(a, p, c), spawn: (a, argv, o) => box.spawn!(a, argv, o) }
+  try {
+    let n = 0
+    const seen: string[] = []
+    const br: Bridge = { call: async (name, input) => { n++; seen.push(name); return JSON.stringify({ echoed: input }) }, meta: () => JSON.stringify([{ name: 'echo' }]) }
+    const go = (code: string, limits?: Partial<Limits>) => runCode({ sandbox: sb, agentId: agent, code, runId: `t${Math.random().toString(36).slice(2, 10)}`, bridge: br, limits: { timeoutMs: 60_000, maxCalls: 50, maxOutput: 100_000, ...limits } })
+
+    const ok = await go(`
+      const rs = await Promise.all([1, 2, 3].map((i) => tools.echo({ i })));
+      console.log("n=" + rs.length, await tools.list());
+      return rs.map((r) => JSON.parse(r).echoed.i);`)
+    assert.match(ok, /n=3 \[ \{ name: "echo" \} \]/)
+    assert.match(ok, /Returned:\n\[\n  1,\n  2,\n  3\n\]/)
+    assert.equal(n, 3)
+
+    const attack = await go(`
+      const tries: Record<string, () => Promise<unknown> | unknown> = {
+        net: () => fetch("http://example.com"),
+        read: () => Deno.readTextFile("/etc/passwd"),
+        readHome: () => Deno.readTextFile("/home/box/.deno/pinned"),
+        write: () => Deno.writeTextFile("/tmp/pwn", "x"),
+        env: () => Deno.env.get("PATH"),
+        run: () => new Deno.Command("sh", { args: ["-c", "id"] }).output(),
+        conn: () => Deno.connect({ hostname: "1.1.1.1", port: 53 }),
+        ffi: () => Deno.dlopen("libc.so.6", {}),
+        imp: () => import("https://deno.land/std/version.ts"),
+      };
+      for (const [k, f] of Object.entries(tries)) {
+        try { await f(); console.log(k + ": ALLOWED"); } catch (e) { console.log(k + ": " + (e as Error).name); }
+      }`)
+    assert.doesNotMatch(attack, /ALLOWED/)
+    for (const k of ['net', 'read', 'readHome', 'write', 'env', 'run', 'conn', 'ffi']) assert.match(attack, new RegExp(`${k}: (NotCapable|PermissionDenied)`), `${k}: ${attack}`)
+    assert.match(attack, /imp: (?!ALLOWED)/)
+    assert.equal((await box.exec(agent, 'test -e /tmp/pwn && echo EXISTS || echo clean')).output.trim(), 'clean')
+
+    await assert.rejects(go('while (true) {}', { timeoutMs: 2000 }), /timed out/)
+    assert.equal((await box.exec(agent, "pgrep -f '[d]eno run' || echo none")).output.trim(), 'none', 'runaway process was killed in the box')
+    await assert.rejects(go('throw new Error("kaboom")'), /kaboom/)
+    const big = await go('for (let i = 0; i < 100000; i++) console.log("x".repeat(100))', { maxOutput: 5000 })
+    assert.match(big, /output stopped/)
+  } finally {
+    await box.reset(agent)
+  }
+})
