@@ -96,18 +96,24 @@ export class Transcript {
       .map((x) => x.e)
   }
 
-  /** Past conversations of an agent (every session but `except`): id, when it last moved, and its owner/assistant text in order. Newest `limit` sessions. */
-  sessions(agentId: string, except: string, limit = 30): { id: string; updatedAt: number; messages: { role: 'owner' | 'you'; at: number; text: string }[] }[] {
+  /**
+   * Past conversations of an agent (every session but `except`): id, when it last moved, and its owner/assistant text in order. Newest `limit` sessions.
+   * `tainted`: untrusted content was read in it, or something other than the owner started a turn (assistant text may quote that content).
+   */
+  sessions(agentId: string, except: string, limit = 30): { id: string; updatedAt: number; tainted: boolean; messages: { role: 'owner' | 'you'; at: number; text: string }[] }[] {
     const ids = this.db
       .prepare("SELECT session_id AS s FROM entries WHERE agent_id=? AND session_id<>? AND kind IN ('user_message','assistant_text') GROUP BY session_id ORDER BY MAX(seq) DESC LIMIT ?")
       .all(agentId, except, limit) as { s: string }[]
     return ids.map(({ s }) => {
-      const messages = this.db
-        .prepare("SELECT data FROM entries WHERE agent_id=? AND session_id=? AND kind IN ('user_message','assistant_text') ORDER BY seq")
-        .all(agentId, s)
-        .map(row)
-        .flatMap((e) => (e.body.kind === 'user_message' || (e.body.kind === 'assistant_text' && !e.body.streaming) ? [{ role: e.body.kind === 'user_message' ? ('owner' as const) : ('you' as const), at: e.createdAt, text: e.body.text }] : []))
-      return { id: s, updatedAt: messages.at(-1)?.at ?? 0, messages }
+      const messages: { role: 'owner' | 'you'; at: number; text: string }[] = []
+      let tainted = false
+      for (const e of this.db.prepare("SELECT data FROM entries WHERE agent_id=? AND session_id=? AND kind IN ('user_message','assistant_text','tool_call') ORDER BY seq").all(agentId, s).map(row)) {
+        const b = e.body
+        if (b.kind === 'tool_call') tainted ||= !!b.tainted
+        else if (b.kind === 'user_message') (messages.push({ role: 'owner', at: e.createdAt, text: b.text }), (tainted ||= b.initiator !== 'user'))
+        else if (b.kind === 'assistant_text' && !b.streaming) messages.push({ role: 'you', at: e.createdAt, text: b.text })
+      }
+      return { id: s, updatedAt: messages.at(-1)?.at ?? 0, tainted, messages }
     })
   }
 

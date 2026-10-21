@@ -33,6 +33,7 @@ export const documentTools: ToolDef[] = [
     description: "Read a document from the owner's Library (its id is in the context index or the document card). Optional from/to (1-based inclusive lines) or heading read just that part.",
     properties: { id: S('Document id'), ...RANGE_PROPS },
     required: ['id'],
+    when: (ctx, agent) => ctx.settings.contextFor(agent).contextIndex, // flag off: the tool list is unchanged
     summary: (i) => `Read document ${i.id}`,
     async run(i, c) {
       const d = c.ctx.store<LibraryDocument>('documents').get(str(i.id, 'id'))

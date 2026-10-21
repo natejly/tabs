@@ -15,7 +15,7 @@ const docs: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   collections: ['documents'],
-  guide: `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library; document_read {id, from?, to?, heading?} reads one back.`,
+  guide: `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library.`,
   index: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({ kind: 'doc', id: d.id, title: d.title, text: d.content, updatedAt: d.updatedAt, ...(d.source ? { untrusted: { source: d.source } } : {}) })),
   purgeSource: (ctx, src) => {
     const docs = ctx.store<LibraryDocument>('documents')

@@ -56,6 +56,8 @@ export interface VaultHooks {
     toolUseId: string; toolEntryId: string; signal: AbortSignal; source: Initiator; isChild: boolean
   }): Promise<{ input: Record<string, unknown>; used: string[]; allows: (host: string) => boolean }>
   scrub(text: string, used: string[]): string
+  /** Scrub every saved secret value from text that is not tied to one call (index lines, summaries). */
+  scrubAll?(text: string): string
 }
 
 export interface ToolDef {

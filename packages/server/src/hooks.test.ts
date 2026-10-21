@@ -184,7 +184,7 @@ test('core files other than the loop seam carry no vault references', () => {
 })
 
 const MEM_LINE = memory.guide!
-const DOC_LINE = `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library; document_read {id, from?, to?, heading?} reads one back.`
+const DOC_LINE = `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library.`
 const count = (hay: string, needle: string) => hay.split(needle).length - 1
 
 test('buildSystem: block count, order and text are stable with memory, canvas and docs', () => {
