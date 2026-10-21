@@ -15,14 +15,14 @@ const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | st
 
 /** ⌘K palette: fuzzy Bot switcher plus a few quick commands. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, select, navigate, setEditor } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, select, navigate, setEditor, selected } = useApp()
   const [query, setQuery] = useState('')
   const [idx, setIdx] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
 
   const ranked = useMemo(() => rankAgents(query, agents), [query, agents])
-  const cmds = useMemo(() => COMMANDS.filter((c) => !query.trim() || fuzzyMatch(query, c.label) >= 0), [query])
+  const cmds = useMemo(() => [...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...COMMANDS].filter((c) => !query.trim() || fuzzyMatch(query, c.label) >= 0), [query, selected])
   const total = ranked.length + cmds.length
 
   useEffect(() => {
@@ -44,6 +44,7 @@ export function Switcher() {
     const c = cmds[i - ranked.length]
     if (!c) return
     if (c.run === 'new-bot') setEditor({ mode: 'bot' })
+    else if (c.run === 'edit' && selected) setEditor({ mode: selected.kind, agent: selected })
     else navigate(c.run)
   }
   const onKey = (e: React.KeyboardEvent) => {
@@ -73,6 +74,7 @@ export function Switcher() {
               <Avatar agent={a} size="sm" />
               <span className="truncate">{a.name}</span>
               {a.kind === 'room' && <span className="badge">Group</span>}
+              {a.hidden && <span className="badge">Hidden</span>}
               <span className="spacer" />
               <span className="hint row gap-1"><span className={`dot ${a.status}`} />{agentStatusLabel(a.status)}</span>
             </li>
