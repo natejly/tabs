@@ -14,7 +14,7 @@ const readWidth = () => {
 }
 
 export function SidePanel({ state, dispatch }: { state: PanelState; dispatch: Dispatch<PanelAction> }) {
-  const { openDocument, setView } = useApp()
+  const { openInLibrary } = useApp()
   const [width, setWidth] = useState(readWidth)
   useEffect(() => { try { localStorage.setItem(KEY, String(width)) } catch { /* private mode etc. */ } }, [width])
 
@@ -52,7 +52,7 @@ export function SidePanel({ state, dispatch }: { state: PanelState; dispatch: Di
       )}
       <Viewer key={tabKey(active)} item={active}
         onClose={() => dispatch({ t: 'close', id: tabKey(active) })}
-        onLibrary={() => (active.type === 'doc' ? openDocument(active.id) : setView('library'))} />
+        onLibrary={() => openInLibrary(active)} />
     </aside>
   )
 }

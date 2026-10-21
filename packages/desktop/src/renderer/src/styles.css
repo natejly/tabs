@@ -757,3 +757,4 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 /* dev gallery (#rowers) */
 .rower-grid { display: grid; grid-template-columns: repeat(4, 260px); gap: var(--s-4); padding: var(--s-4); }
 .rower-row { display: flex; gap: var(--s-4); align-items: center; }
+.lib-view { padding: 0; }

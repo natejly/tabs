@@ -1,5 +1,5 @@
 import type { Canvas, CanvasVersion, LibraryDocument } from '@grokbot/protocol'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { canvasUrl } from '../lib/canvasUrl'
 import { formatRelative } from '../lib/format'
@@ -10,7 +10,7 @@ import { Markdown } from './Markdown'
 type Versions = Pick<CanvasVersion, 'version' | 'createdAt' | 'author' | 'title'>[]
 
 /** Canvas frame or doc, with header actions. Used by the side panel and (full width) the Library. */
-export function Viewer({ item, onClose, onLibrary }: { item: PanelItem; onClose?: () => void; onLibrary?: () => void }) {
+export function Viewer({ item, onClose, onLibrary, actions }: { item: PanelItem; onClose?: () => void; onLibrary?: () => void; actions?: ReactNode }) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -65,6 +65,7 @@ export function Viewer({ item, onClose, onLibrary }: { item: PanelItem; onClose?
         {isCanvas
           ? <button className="btn sm ghost" disabled={html === undefined} onClick={save}>Save .html</button>
           : <button className="btn sm ghost" disabled={text === undefined} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>}
+        {actions}
         {onLibrary && <button className="btn sm ghost" onClick={onLibrary}>Open in Library</button>}
         {onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}
       </header>

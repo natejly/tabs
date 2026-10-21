@@ -41,7 +41,7 @@ interface AppState {
   select(id: string): void
   view: View
   setView(v: View): void
-  libraryDocId: string | null
+  libraryItem: PanelItem | null
   /** Item for the chat's side panel; the chat consumes (clears) it. */
   pendingOpen: PanelItem | null
   clearPendingOpen(): void
@@ -49,7 +49,7 @@ interface AppState {
   openBeside(item: PanelItem, agentId: string): void
   /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
   subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
-  openDocument(id: string): void
+  openInLibrary(item: PanelItem | null): void
   editor: BotEditorState
   setEditor(e: BotEditorState): void
   refreshAgents(): Promise<void>
@@ -74,7 +74,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<View>('chat')
-  const [libraryDocId, setLibraryDocId] = useState<string | null>(null)
+  const [libraryItem, setLibraryItem] = useState<PanelItem | null>(null)
   const [pendingOpen, setPendingOpen] = useState<PanelItem | null>(null)
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const [editor, setEditor] = useState<BotEditorState>(null)
@@ -209,17 +209,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     selected: agents.find((a) => a.id === selectedId) ?? null,
     select,
     view, setView,
-    libraryDocId,
+    libraryItem,
     pendingOpen,
     clearPendingOpen: () => setPendingOpen(null),
     openBeside: (item, agentId) => { setPendingOpen(item); select(agentId) },
     subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
-    openDocument: (id) => { setLibraryDocId(id); setView('library') },
+    openInLibrary: (item) => { setLibraryItem(item); setView('library') },
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, pendingOpen, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryItem, pendingOpen, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (

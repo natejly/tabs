@@ -1,76 +1,104 @@
-import type { LibraryDocument } from '@grokbot/protocol'
-import { useCallback, useEffect, useState } from 'react'
+import type { Canvas, LibraryDocument } from '@grokbot/protocol'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { Markdown } from '../components/Markdown'
+import { Icon } from '../components/icons'
+import { Viewer } from '../components/Viewer'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
-import { EmptyState, Skeleton, SkeletonList, useNow } from '../ui'
+import { libraryRows, type LibraryRow } from '../lib/library'
+import { tabKey } from '../lib/panel'
+import { Avatar, EmptyState, SkeletonList, useNow } from '../ui'
 import { ErrorBanner } from './common'
 
+const KINDS = [['all', 'All'], ['canvas', 'Canvases'], ['doc', 'Docs']] as const
+
 export function Library() {
-  const { libraryDocId, openDocument } = useApp()
+  const { libraryItem, openInLibrary, openBeside, agents, subscribeCanvas } = useApp()
   const [docs, setDocs] = useState<LibraryDocument[] | null>(null)
-  const [doc, setDoc] = useState<LibraryDocument | null>(null)
-  const [docLoading, setDocLoading] = useState(false)
+  const [canvases, setCanvases] = useState<Omit<Canvas, 'html'>[] | null>(null)
+  const [kind, setKind] = useState<'all' | 'canvas' | 'doc'>('all')
+  const [agentId, setAgentId] = useState('')
+  const [q, setQ] = useState('')
+  const [confirming, setConfirming] = useState(false)
   const [err, setErr] = useState<unknown>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>()
   const now = useNow(60_000)
 
-  const loadDocs = useCallback(() => {
+  const load = useCallback(() => {
     setErr(null)
     api.documents().then(setDocs).catch((e) => { setErr(e); setDocs((d) => d ?? []) })
+    api.canvases().then(setCanvases).catch((e) => { setErr(e); setCanvases((c) => c ?? []) })
   }, [])
-  useEffect(loadDocs, [loadDocs])
+  useEffect(load, [load])
+  useEffect(() => subscribeCanvas(load), [subscribeCanvas, load])
+  useEffect(() => { setConfirming(false); clearTimeout(timer.current) }, [libraryItem?.type, libraryItem?.id])
+  useEffect(() => () => clearTimeout(timer.current), [])
 
-  useEffect(() => {
-    if (!libraryDocId) { setDoc(null); return }
-    setDocLoading(true)
-    api.document(libraryDocId).then(setDoc).catch((e) => { setErr(e); setDoc(null) }).finally(() => setDocLoading(false))
-  }, [libraryDocId])
+  const rows = useMemo(
+    () => libraryRows(docs ?? [], canvases ?? [], { kind, agentId: kind === 'doc' ? undefined : agentId || undefined, q }),
+    [docs, canvases, kind, agentId, q],
+  )
+  const bots = useMemo(() => agents.filter((a) => canvases?.some((c) => c.agentId === a.id)), [agents, canvases])
+  const sel = libraryItem && rows.find((r) => tabKey(r) === tabKey(libraryItem))
+  const item = libraryItem && { ...libraryItem, version: sel?.version ?? libraryItem.version }
+  const canvasAgent = sel?.agentId ?? canvases?.find((c) => c.id === libraryItem?.id)?.agentId
 
-  const remove = async (d: LibraryDocument) => {
-    if (!confirm(`Delete "${d.title}"?`)) return
+  const remove = async () => {
+    if (!libraryItem) return
+    if (!confirming) {
+      setConfirming(true)
+      timer.current = setTimeout(() => setConfirming(false), 4000)
+      return
+    }
+    clearTimeout(timer.current)
+    setConfirming(false)
     try {
-      await api.deleteDocument(d.id)
-      setDocs((l) => (l ?? []).filter((x) => x.id !== d.id))
-      setDoc(null)
+      await (libraryItem.type === 'canvas' ? api.deleteCanvas(libraryItem.id) : api.deleteDocument(libraryItem.id))
+      openInLibrary(null)
+      load()
     } catch (e) {
       setErr(e)
     }
+  }
+
+  const row = (r: LibraryRow) => {
+    const a = agents.find((x) => x.id === r.agentId)
+    return (
+      <li key={tabKey(r)} className={`interactive ${libraryItem && tabKey(libraryItem) === tabKey(r) ? 'selected' : ''}`}>
+        <button className="doc-item" onClick={() => openInLibrary({ type: r.type, id: r.id, title: r.title, version: r.version })}>
+          <span className="row gap"><Icon name={r.type === 'canvas' ? 'panel' : 'file'} size={13} />
+            <span className="truncate item-title grow">{r.title}</span>{a && <Avatar agent={a} size="sm" />}</span>
+          <span className="hint">{r.type === 'canvas' ? 'Canvas' : 'Doc'} · {formatRelative(r.updatedAt, now)}</span>
+        </button>
+      </li>
+    )
   }
 
   return (
     <div className="page split">
       <div className="split-list">
         <div className="page-head"><div><h1 className="page-title">Library</h1></div></div>
-        <ErrorBanner error={err} onRetry={loadDocs} onDismiss={() => setErr(null)} />
-        {docs === null ? <SkeletonList rows={4} /> : docs.length === 0 ? (
-          !err && <EmptyState title="No documents" />
-        ) : (
-          <ul className="list doc-list">
-            {docs.map((d) => (
-              <li key={d.id} className={`interactive ${doc?.id === d.id || libraryDocId === d.id ? 'selected' : ''}`}>
-                <button className="doc-item" onClick={() => openDocument(d.id)}>
-                  <span className="truncate item-title">{d.title}</span>
-                  <span className="hint">{d.format === 'html' ? 'HTML' : 'Markdown'}{d.createdAt ? ` · ${formatRelative(d.createdAt, now)}` : ''}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+        <div className="row gap">
+          <div className="seg" role="group" aria-label="Kind">
+            {KINDS.map(([k, label]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{label}</button>)}
+          </div>
+          <select className="select" aria-label="Bot" value={agentId} disabled={kind === 'doc'} onChange={(e) => setAgentId(e.target.value)}>
+            <option value="">All Bots</option>
+            {bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </div>
+        <input className="input" type="search" placeholder="Search titles" aria-label="Search titles" value={q} onChange={(e) => setQ(e.target.value)} />
+        {docs === null || canvases === null ? <SkeletonList rows={4} /> : rows.length === 0 ? (
+          !err && <EmptyState title="Nothing here" />
+        ) : <ul className="list doc-list">{rows.map(row)}</ul>}
       </div>
-      <article className="split-view" aria-label="Document">
-        {docLoading ? <Skeleton lines={6} /> : !doc ? (
-          <EmptyState title="Select a document" />
-        ) : (
-          <>
-            <div className="row gap doc-head">
-              <h2 className="grow truncate">{doc.title}</h2>
-              <button className="btn sm danger" onClick={() => remove(doc)}>Delete</button>
-            </div>
-            {doc.format === 'html'
-              ? <iframe className="doc-frame" title={doc.title} sandbox="" srcDoc={doc.content} />
-              : <Markdown text={doc.content} />}
-          </>
+      <article className="split-view lib-view" aria-label="Viewer">
+        {!item ? <EmptyState title="Select an item" /> : (
+          <Viewer key={tabKey(item)} item={item} actions={<>
+            {item.type === 'canvas' && canvasAgent && <button className="btn sm ghost" onClick={() => openBeside(item, canvasAgent)}>Open beside chat</button>}
+            <button className="btn sm danger" onClick={remove}>{confirming ? 'Confirm delete' : 'Delete'}</button>
+          </>} />
         )}
       </article>
     </div>

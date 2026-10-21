@@ -40,7 +40,7 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
 }
 
 export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
-  const { agents, openDocument, openBeside } = useApp()
+  const { agents, openInLibrary, openBeside } = useApp()
   const b = entry.body
   const author = showAuthor && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
   const byline = author ? (
@@ -109,7 +109,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           <strong className="truncate">{b.title}</strong>
           <span className="spacer" />
           <button className="btn sm ghost" onClick={() => openBeside({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)}>Open</button>
-          <button className="btn sm ghost" onClick={() => openDocument(b.documentId)}>Open in Library</button>
+          <button className="btn sm ghost" onClick={() => openInLibrary({ type: 'doc', id: b.documentId, title: b.title })}>Open in Library</button>
         </div>
       )
     case 'artifact':
