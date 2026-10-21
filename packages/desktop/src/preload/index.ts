@@ -13,6 +13,7 @@ const api: DesktopApi = {
   setRemoteServer: (s) => ipcRenderer.invoke('desktop:setRemoteServer', s),
   testRemoteServer: (s) => ipcRenderer.invoke('desktop:testRemoteServer', s),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
+  openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),
   oauthListen: () => ipcRenderer.invoke('desktop:oauthListen'),
   oauthResult: (url) => ipcRenderer.invoke('desktop:oauthResult', url),

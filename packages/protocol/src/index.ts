@@ -530,6 +530,8 @@ export interface DesktopApi {
   setRemoteServer(s: ServerConnection | null): Promise<void>
   testRemoteServer(s: ServerConnection): Promise<{ ok: boolean; error?: string; warning?: string }>
   openExternal(url: string): Promise<void>
+  /** Open a link from a widget card: https on the Google web apps only (checked in main). */
+  openWidgetUrl(url: string): Promise<void>
   /** Native folder picker; the absolute path, or null when cancelled. */
   pickFolder(): Promise<string | null>
   /** Start a one-shot loopback listener on this machine; returns the redirect URI to give the server. */
@@ -653,3 +655,13 @@ export const MAX_OPEN_SUGGESTIONS = 2
 
 /** The one thing text surfaces (iMessage, Telegram, voice, notifications) call: a widget reads as its fallback. */
 export const entryText = (e: Entry): string | undefined => (e.body.kind === 'widget' ? e.body.fallback : 'text' in e.body && typeof e.body.text === 'string' ? e.body.text : undefined)
+
+const WIDGET_HOSTS = new Set(['mail.google.com', 'calendar.google.com', 'docs.google.com', 'drive.google.com'])
+/** The only links a widget may open: https on the Google web apps. */
+export function isWidgetUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'https:' && WIDGET_HOSTS.has(u.hostname) && !u.username && !u.password
+  } catch { return false }
+}
