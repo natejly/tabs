@@ -8,6 +8,7 @@ import files from './files/index.js'
 import google from './google/index.js'
 import mac from './mac/index.js'
 import mcp from './mcp/index.js'
+import meetings from './meetings/index.js'
 import memory from './memory/index.js'
 import packages from './packages/index.js'
 import notify from './notify/index.js'
@@ -20,7 +21,7 @@ import web from './web/index.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, computer, mac, web, routines, agents, docs, canvas, files, code, google, notify, mcp, packages, voice, providers, vault, onboarding]
+export const BUILTIN: PluginManifest[] = [core, memory, computer, mac, web, routines, agents, docs, canvas, files, code, google, notify, mcp, packages, voice, providers, vault, onboarding, meetings]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
