@@ -532,7 +532,7 @@
       },
       {
         "name": "computer",
-        "description": "See and operate your computer's screen (1280x800 pixels, origin top left). Start with action \"screenshot\". Every action that changes something returns a fresh screenshot. Start programs from box_shell with DISPLAY=:1 (e.g. `DISPLAY=:1 box-browser <url>` opens Chromium). Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. The owner may be watching, and may take control: if you are told they did, stop and wait.",
+        "description": "See and operate your computer's screen (1280x800 pixels, origin top left). Start with action \"screenshot\". Every action that changes something returns a fresh screenshot. A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. GUI programs you start from box_shell with DISPLAY=:1 appear here too. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. The owner may be watching, and may take control: if you are told they did, stop and wait.",
         "input_schema": {
           "type": "object",
           "properties": {

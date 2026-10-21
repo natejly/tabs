@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../docker/box-display')
 const read = (f: string) => fs.readFileSync(path.join(dir, f), 'utf8')
 
-test('box-display image: pinned base and packages, no published ports, VNC and DevTools loopback only', () => {
+test('box-display image: pinned base and packages, no published ports, VNC loopback only, DevTools only a pipe on a private socket', () => {
   const df = read('Dockerfile')
   const lines = df.split('\n').filter((l) => !l.trim().startsWith('#'))
   const code = lines.join('\n')
@@ -24,5 +24,12 @@ test('box-display image: pinned base and packages, no published ports, VNC and D
   const display = read('box-display')
   assert.match(display, /x11vnc[^\n]*-localhost/)
   assert.match(display, /Xvfb[^\n]*-nolisten tcp/)
-  assert.match(read('box-browser'), /--remote-debugging-address=127\.0\.0\.1/)
+  // DevTools: never a TCP port, only Chromium's pipe, shared on a unix socket inside the chrome user's 0700 home
+  const broker = read('box-cdp-broker'), launcher = read('box-browser')
+  assert.match(broker, /--remote-debugging-pipe/)
+  assert.match(broker, /cdp\.sock/)
+  for (const f of [broker, launcher]) assert.ok(!/remote-debugging-port|remote-debugging-address|9222/.test(f))
+  assert.match(code, /useradd[^\n]*-u 1100[^\n]*box[\s\S]*useradd[^\n]*chrome/)
+  assert.ok(!/sudo|usermod|addgroup|adduser/.test(code), 'no sudo, and the two users share no group')
+  assert.match(code, /chmod 700 \/home\/box \/home\/chrome/)
 })
