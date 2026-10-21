@@ -94,6 +94,7 @@ const execute: ToolDef = {
   name: NAME,
   description: BASE,
   describe,
+  callsTools: true,
   properties: {
     code: S('TypeScript/JavaScript body (runs inside an async function: use await, return a value). No imports.'),
     description: S('One line: what this code does'),

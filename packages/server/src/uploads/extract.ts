@@ -14,7 +14,18 @@ const ENTRY = new URL('./extract.worker.ts', import.meta.url).href
  * boot.mjs registers tsx before importing the .ts entry (`--import tsx` in execArgv does not reach the entry file on Node 20).
  * ponytail: spawn per call; a size-1 pool if startup cost ever shows.
  */
-export function runWorker<T>(file: string | URL, data: unknown, ms = EXTRACT_TIMEOUT_MS): Promise<T> {
+export async function runWorker<T>(file: string | URL, data: unknown, ms = EXTRACT_TIMEOUT_MS): Promise<T> {
+  // Each worker boots tsx + a parser (seconds under load): a burst of uploads must queue, not all start at once and
+  // burn their timeout on startup. The timeout clock starts only when the slot is ours.
+  while (running >= MAX_WORKERS) await new Promise<void>((r) => waiting.push(r))
+  running++
+  try { return await spawnWorker<T>(file, data, ms) } finally { running--; waiting.shift()?.() }
+}
+const MAX_WORKERS = 2
+let running = 0
+const waiting: (() => void)[] = []
+
+function spawnWorker<T>(file: string | URL, data: unknown, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const w = new Worker(file, { workerData: data, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 512 } })
     const timer = setTimeout(() => (w.terminate(), reject(new ExtractError('timeout', 'Reading that file took too long'))), ms)
