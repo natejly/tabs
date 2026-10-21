@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Block, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
-import { cover, ENTRY_BYTES, migrateMemory, WAKE_LINES } from './memory.js'
+import { cover, ENTRY_BYTES, legacy, mem, migrateMemory, WAKE_LINES } from './plugins/memory/optmem.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
@@ -30,11 +30,11 @@ const call = (ctx: Ctx, a: string, name: string, input: Record<string, unknown>)
   return def.run(input, { ctx, t: { agent: ctx.agents.get(a)! }, turn } as never)
 }
 const fill = (ctx: Ctx, a: string, n: number) => {
-  for (let i = 0; i < n; i++) ctx.mem.append(a, `fact ${i}`)
+  for (let i = 0; i < n; i++) mem(ctx).append(a, `fact ${i}`)
 }
 const nap = async (ctx: Ctx, a: string) => {
-  while (ctx.mem.pending(a).length) {
-    const [lo, hi] = ctx.mem.pending(a)[0]!
+  while (mem(ctx).pending(a).length) {
+    const [lo, hi] = mem(ctx).pending(a)[0]!
     await call(ctx, a, 'memory_nap', { range: `${lo}-${hi - 1}`, text: `sum ${lo}-${hi - 1}` })
   }
 }
@@ -85,7 +85,7 @@ test('nap validation: shape, order, size, settled blocks', async () => {
     await assert.rejects(nap('0-1', 'a'.repeat(ENTRY_BYTES + 1)), /Too long/)
     await assert.rejects(nap('0-1', 'two\nlines'), /one line/)
     await assert.rejects(nap('0-1', ' '), /Empty/)
-    assert.equal(ctx.mem.node(a, 0, 2), undefined)
+    assert.equal(mem(ctx).node(a, 0, 2), undefined)
     await nap('0-1')
     assert.match(await nap('0-1'), /already settled/)
     await assert.rejects(call(ctx, a, 'memory_note', { text: 'é'.repeat(141) }), /Too long: 282 bytes/)
@@ -94,16 +94,16 @@ test('nap validation: shape, order, size, settled blocks', async () => {
 
 test('wake: verbatim when it fits, collapsed into summaries past the budget; pending nap included on request', async () => {
   await withCtx([], async ({ ctx, a }) => {
-    assert.match(ctx.mem.wake(a), /memory is empty/)
+    assert.match(mem(ctx).wake(a), /memory is empty/)
     fill(ctx, a, 4)
-    const small = ctx.mem.wake(a)
+    const small = mem(ctx).wake(a)
     assert.match(small, /#3 \d{4}-\d\d-\d\d fact 3/)
     assert.match(small, /Compress memories #0-1/)
-    assert.doesNotMatch(ctx.mem.wake(a, false), /Compress memories/)
+    assert.doesNotMatch(mem(ctx).wake(a, false), /Compress memories/)
     await nap(ctx, a)
     fill(ctx, a, 200)
     await nap(ctx, a)
-    const w = ctx.mem.wake(a, false).split('\n')
+    const w = mem(ctx).wake(a, false).split('\n')
     assert.equal(w.length - 1, WAKE_LINES)
     assert.match(w[1]!, /^#0-\d+ sum 0-/)
     assert.match(w.at(-1)!, /^#203 .* fact 199$/)
@@ -112,10 +112,10 @@ test('wake: verbatim when it fits, collapsed into summaries past the budget; pen
 
 test('recall regex, zoom, forget', async () => {
   await withCtx([], async ({ ctx, a }) => {
-    ctx.mem.append(a, 'Owner likes Tea')
-    ctx.mem.append(a, 'Owner lives in Berlin')
-    ctx.mem.append(a, 'Boxes are linux')
-    ctx.mem.append(a, 'Tea again')
+    mem(ctx).append(a, 'Owner likes Tea')
+    mem(ctx).append(a, 'Owner lives in Berlin')
+    mem(ctx).append(a, 'Boxes are linux')
+    mem(ctx).append(a, 'Tea again')
     assert.match(await call(ctx, a, 'memory_recall', { regex: 'tea' }), /#0 .*Owner likes Tea\n#3 .*Tea again\n2 matches\./)
     assert.equal(await call(ctx, a, 'memory_recall', { regex: 'zzz' }), 'No match.')
     await assert.rejects(call(ctx, a, 'memory_recall', { regex: '(' }), /bad regex/)
@@ -128,8 +128,8 @@ test('recall regex, zoom, forget', async () => {
     const f = await call(ctx, a, 'memory_forget', { range: '0-1' })
     assert.match(f, /Forgot 2 summaries, from 0-1 up\./)
     assert.match(f, /Compress memories #0-1/)
-    assert.deepEqual(ctx.mem.pending(a), [[0, 2], [0, 4]])
-    assert.equal(ctx.mem.node(a, 2, 4), 'sum 2-3')
+    assert.deepEqual(mem(ctx).pending(a), [[0, 2], [0, 4]])
+    assert.equal(mem(ctx).node(a, 2, 4), 'sum 2-3')
     await assert.rejects(call(ctx, a, 'memory_forget', { range: '0-1' }), /No summary/)
   })
 })
@@ -140,22 +140,22 @@ test('P6 purge: tainted notes carry the source; purge tombstones them and invali
     { type: 'web_fetch_tool_result', tool_use_id: 'w1', content: { type: 'web_fetch_result', url: 'https://example.com', content: {} } },
   ] as unknown as Block[]
   await withCtx([[...web, toolUse('n1', 'memory_note', { text: 'from the web' })], [text('ok')]], async ({ ctx, a }) => {
-    ctx.mem.append(a, 'trusted 0')
+    mem(ctx).append(a, 'trusted 0')
     await run(ctx, a, 'm1', 'go')
-    ctx.mem.append(a, 'trusted 2')
-    ctx.mem.append(a, 'trusted 3')
-    assert.equal(ctx.mem.list(a)[1]!.source, 'web')
+    mem(ctx).append(a, 'trusted 2')
+    mem(ctx).append(a, 'trusted 3')
+    assert.equal(mem(ctx).list(a)[1]!.source, 'web')
     await nap(ctx, a)
-    assert.equal(ctx.mem.pending(a).length, 0)
+    assert.equal(mem(ctx).pending(a).length, 0)
     const r = await ctx.plugins.purgeSource('web')
-    assert.equal(r.memories, 1)
-    assert.deepEqual(ctx.mem.list(a).map((m) => m.text), ['trusted 0', 'trusted 2', 'trusted 3'])
-    assert.equal(ctx.mem.len(a), 4) // ids stay stable
-    assert.deepEqual(ctx.mem.pending(a), [[0, 2], [0, 4]])
-    assert.equal(ctx.mem.node(a, 2, 4), 'sum 2-3') // untouched
-    assert.doesNotMatch(ctx.mem.wake(a), /from the web/)
+    assert.equal(r.plugins.memory, 1)
+    assert.deepEqual(mem(ctx).list(a).map((m) => m.text), ['trusted 0', 'trusted 2', 'trusted 3'])
+    assert.equal(mem(ctx).len(a), 4) // ids stay stable
+    assert.deepEqual(mem(ctx).pending(a), [[0, 2], [0, 4]])
+    assert.equal(mem(ctx).node(a, 2, 4), 'sum 2-3') // untouched
+    assert.doesNotMatch(mem(ctx).wake(a), /from the web/)
     assert.equal(await call(ctx, a, 'memory_recall', { regex: 'web' }), 'No match.')
-    assert.doesNotMatch(ctx.mem.nextNap(a)!, /from the web/)
+    assert.doesNotMatch(mem(ctx).nextNap(a)!, /from the web/)
   })
 })
 
@@ -170,32 +170,32 @@ test('HTTP: list the log, delete tombstones', async () => {
     assert.deepEqual(l.map((m) => m.text), ['fact 0', 'fact 1'])
     assert.equal((await app.request(`/api/memories/${l[0]!.id}`, { method: 'DELETE', headers: h })).status, 200)
     assert.deepEqual((await list()).map((m) => m.text), ['fact 1'])
-    assert.equal(ctx.mem.node(a, 0, 2), undefined)
+    assert.equal(mem(ctx).node(a, 0, 2), undefined)
     assert.equal((await app.request(`/api/memories/${l[0]!.id}`, { method: 'DELETE', headers: h })).status, 404)
   })
 })
 
 test('migration: live legacy memories become the log once, pinned last', async () => {
   await withCtx([], async ({ ctx, a }) => {
-    const put = (id: string, t: number, o: object = {}) => ctx.memories.put({ id, agentId: a, text: `m${id}`, createdAt: t, ...o })
+    const put = (id: string, t: number, o: object = {}) => legacy(ctx).put({ id, agentId: a, text: `m${id}`, createdAt: t, ...o })
     put('1', 30)
     put('2', 10, { pinned: true })
     put('3', 20)
     put('4', 5, { invalidAt: 6 })
     put('5', 40, { source: 'web' })
-    ctx.memories.put({ id: '6', agentId: a, text: 'x'.repeat(400) + '\nz', createdAt: 50 })
+    legacy(ctx).put({ id: '6', agentId: a, text: 'x'.repeat(400) + '\nz', createdAt: 50 })
     ctx.agents.update(a, { plugins: ['core'] })
     migrateMemory(ctx)
-    const l = ctx.mem.list(a)
+    const l = mem(ctx).list(a)
     assert.deepEqual(l.slice(0, 4).map((m) => m.text), ['m3', 'm1', 'm5', 'x'.repeat(277) + '…'])
     assert.equal(l[4]!.text, 'm2') // pinned last
     assert.equal(l[2]!.source, 'web')
     assert.equal(l.length, 5)
     assert.ok(Buffer.byteLength(l[3]!.text) <= ENTRY_BYTES)
-    assert.equal(ctx.memories.list().length, 6) // old collection kept
+    assert.equal(legacy(ctx).list().length, 6) // old collection kept
     assert.ok(ctx.agents.get(a)!.plugins!.includes('memory'))
     migrateMemory(ctx)
-    assert.equal(ctx.mem.len(a), 5) // once
+    assert.equal(mem(ctx).len(a), 5) // once
   })
 })
 
@@ -206,7 +206,7 @@ test('turns: wake is its own system block after the persona; sub-agents get no m
     [text('ok')],
   ]
   await withCtx(script, async ({ ctx, claude, a }) => {
-    ctx.mem.append(a, 'Owner is a vegetarian')
+    mem(ctx).append(a, 'Owner is a vegetarian')
     await run(ctx, a, 'm1', 'go')
     const parent = claude.calls[0]!
     const pn = parent.tools.map((t) => (t as { name: string }).name)

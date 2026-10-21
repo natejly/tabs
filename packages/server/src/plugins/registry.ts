@@ -2,9 +2,31 @@ import { CORE_PLUGIN } from '@grokbot/protocol'
 import type { Agent, PluginInfo, PluginState } from '@grokbot/protocol'
 import { serverToolName, type PluginManifest, type PluginStatus } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
-import { deleteCanvas } from '../canvas.js'
+import { COLLS, SCHEMA } from '../db.js'
 import type { Ctx } from '../ctx.js'
 import { errMsg } from '../util.js'
+
+const tableOf = (ddl: string) => /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\[]?(\w+)/i.exec(ddl)?.[1]?.toLowerCase()
+
+/** Collect `collections`/`schema` before the DB opens; two plugins declaring one table fail loudly naming both. */
+export function checkDeclarations(ms: PluginManifest[]): { colls: string[]; schema: string[] } {
+  const owner = new Map<string, string>(
+    [...COLLS, 'audit', 'usage', ...[...SCHEMA.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(\w+)/gi)].map((m) => m[1]!)].map((t) => [t.toLowerCase(), 'core'] as const),
+  )
+  const claim = (table: string, id: string) => {
+    const prev = owner.get(table)
+    if (prev !== undefined) throw new Error(`table ${table} declared by both ${prev} and ${id}`)
+    owner.set(table, id)
+  }
+  for (const m of ms) {
+    for (const c of m.collections ?? []) claim(c.toLowerCase(), m.id)
+    for (const s of m.schema ?? []) {
+      const t = tableOf(s)
+      if (t) claim(t, m.id)
+    }
+  }
+  return { colls: ms.flatMap((m) => m.collections ?? []), schema: ms.flatMap((m) => m.schema ?? []) }
+}
 
 type Factory = (id: string) => PluginManifest | undefined
 
@@ -100,21 +122,24 @@ export class Plugins {
   }
 
   /**
-   * P6: revocation. Drops memories, library documents and spilled outputs tagged `source: <pluginId>`, then lets the plugin
-   * clear its own stores. Phase 2 calls this when a provider/server is disconnected. The audit log keeps the record.
+   * P6: revocation. Drops spilled outputs tagged `source: <pluginId>`, lets that plugin clear its own stores, and calls
+   * every plugin's `purgeSource` (what came from that source). Phase 2 calls this when a provider/server is
+   * disconnected. The audit log keeps the record.
    */
-  async purgeSource(pluginId: string): Promise<{ memories: number; documents: number; canvases: number; outputs: number }> {
+  async purgeSource(pluginId: string): Promise<{ outputs: number; plugins: Record<string, number> }> {
     const { ctx } = this
-    let memories = 0
-    for (const m of ctx.memories.list()) if (m.source === pluginId) memories += ctx.memories.del(m.id) ? 1 : 0
-    memories += ctx.mem.purgeSource(pluginId)
-    let documents = 0
-    for (const d of ctx.docs.list()) if (d.source === pluginId) documents += ctx.docs.del(d.id) ? 1 : 0
-    let canvases = 0
-    for (const c of ctx.canvases.list()) if (c.source === pluginId) canvases += deleteCanvas(ctx, c.id) ? 1 : 0
+    const errors: string[] = []
+    const fail = (id: string, what: string, e: unknown) => {
+      errors.push(id)
+      console.error(`[plugin ${id}] ${what} failed: ${errMsg(e)}`)
+    }
     const outputs = ctx.outputs.purgeSource(pluginId)
-    await this.get(pluginId)?.purge?.(ctx)
-    ctx.audit.log('plugin_purged', undefined, { pluginId, memories, documents, canvases, outputs })
-    return { memories, documents, canvases, outputs }
+    try { await this.get(pluginId)?.purge?.(ctx) } catch (e) { fail(pluginId, 'purge', e) }
+    const plugins: Record<string, number> = {}
+    for (const p of this.list()) {
+      try { if (p.purgeSource) plugins[p.id] = p.purgeSource(ctx, pluginId) } catch (e) { fail(p.id, 'purgeSource', e) }
+    }
+    ctx.audit.log('plugin_purged', undefined, { pluginId, outputs, plugins, ...(errors.length ? { errors } : {}) })
+    return { outputs, plugins }
   }
 }

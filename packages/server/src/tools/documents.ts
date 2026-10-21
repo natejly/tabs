@@ -1,3 +1,4 @@
+import type { LibraryDocument } from '@grokbot/protocol'
 import { uid } from '../util.js'
 import { S, str, type ToolDef } from './types.js'
 
@@ -18,10 +19,10 @@ export const documentTools: ToolDef[] = [
       const format = i.format === 'html' ? 'html' : 'markdown'
       const title = str(i.title, 'title')
       const content = str(i.content, 'content')
-      const prev = typeof i.documentId === 'string' ? c.ctx.docs.get(i.documentId) : undefined
+      const prev = typeof i.documentId === 'string' ? c.ctx.store<LibraryDocument>('documents').get(i.documentId) : undefined
       const now = Date.now()
       const source = [...c.turn.sources][0] ?? prev?.source
-      const doc = c.ctx.docs.put({ id: prev?.id ?? uid(), title, format, content, createdAt: prev?.createdAt ?? now, updatedAt: now, ...(source ? { source } : {}) })
+      const doc = c.ctx.store<LibraryDocument>('documents').put({ id: prev?.id ?? uid(), title, format, content, createdAt: prev?.createdAt ?? now, updatedAt: now, ...(source ? { source } : {}) })
       if (!prev) c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'document', documentId: doc.id, title }, c.t.author)
       return `${prev ? 'Updated' : 'Saved'} document ${doc.id}`
     },

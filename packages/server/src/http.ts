@@ -9,9 +9,8 @@ import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
 import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
 import { boxName } from './box.js'
 import { bridgeRoutes } from './bridge.js'
-import { deleteCanvas, restoreVersion } from './canvas.js'
 import type { Ctx } from './ctx.js'
-import { HttpError } from './util.js'
+import { errMsg, HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
 const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
@@ -109,9 +108,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (a.isMain) throw new HttpError(400, 'The main Bot cannot be deleted')
     ctx.loop.interrupt(id)
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
-    ctx.memories.delByAgent(id)
-    ctx.mem.delByAgent(id)
-    for (const cv of ctx.canvases.list(id)) deleteCanvas(ctx, cv.id)
+    for (const p of ctx.plugins.list()) {
+      try { p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
+    }
     ctx.agents.remove(id)
     if (a.kind === 'bot') void ctx.box.reset(id).catch(() => {})
     return c.json({ ok: true })
@@ -194,44 +193,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
   app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
 
-  app.get('/api/memories', (c) => c.json(ctx.mem.list(c.req.query('agentId') || undefined)))
-  app.delete('/api/memories/:id', (c) => {
-    if (!ctx.mem.remove(c.req.param('id'))) throw new HttpError(404, 'No such memory')
-    return c.json({ ok: true })
-  })
-
-  app.get('/api/documents', (c) => c.json(ctx.docs.list()))
-  app.get('/api/documents/:id', (c) => {
-    const d = ctx.docs.get(c.req.param('id'))
-    if (!d) throw new HttpError(404, 'No such document')
-    return c.json(d)
-  })
-  app.delete('/api/documents/:id', (c) => {
-    if (!ctx.docs.del(c.req.param('id'))) throw new HttpError(404, 'No such document')
-    return c.json({ ok: true })
-  })
-
-  const canvas = (id: string) => ctx.canvases.get(id) ?? (() => { throw new HttpError(404, 'No such canvas') })()
-  app.get('/api/canvases', (c) => c.json(ctx.canvases.list(c.req.query('agentId') || undefined).map(({ html: _h, ...m }) => m).sort((a, b) => b.updatedAt - a.updatedAt)))
-  app.get('/api/canvases/:id', (c) => c.json(canvas(c.req.param('id'))))
-  app.get('/api/canvases/:id/versions', (c) =>
-    c.json(ctx.canvasVersions.list(canvas(c.req.param('id')).id).map((v) => ({ version: v.version, createdAt: v.createdAt, author: v.author, title: v.title })).reverse()))
-  app.get('/api/canvases/:id/versions/:v', (c) => {
-    const v = ctx.canvasVersions.get(`${canvas(c.req.param('id')).id}:${c.req.param('v')}`)
-    if (!v) throw new HttpError(404, 'No such version')
-    return c.json({ version: v.version, html: v.html, title: v.title })
-  })
-  app.post('/api/canvases/:id/restore', async (c) => {
-    const { version } = z.object({ version: z.number() }).parse(await c.req.json())
-    const id = canvas(c.req.param('id')).id
-    if (!ctx.canvasVersions.get(`${id}:${version}`)) throw new HttpError(404, 'No such version')
-    return c.json(restoreVersion(ctx, id, version))
-  })
-  app.delete('/api/canvases/:id', (c) => {
-    if (!deleteCanvas(ctx, c.req.param('id'))) throw new HttpError(404, 'No such canvas')
-    return c.json({ ok: true })
-  })
-
   // ---- plugins (P3) / skills (K) / suggestions (S) ----
   app.get('/api/plugins', (c) => {
     const id = c.req.query('agentId')
@@ -294,6 +255,28 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
     return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)
   })
+
+  // Plugin routes: mounted last, and every path they claim gets the owner-auth check (even outside /api).
+  const seen = new Map<string, string>()
+  const sub = new Hono()
+  for (const p of ctx.plugins.list()) {
+    if (!p.routes) continue
+    const mine = new Hono()
+    p.routes(mine, ctx)
+    for (const r of mine.routes) {
+      const key = `${r.method} ${r.path}`
+      if (seen.has(key)) throw new Error(`route ${key} declared by both ${seen.get(key)} and ${p.id}`)
+      seen.set(key, p.id)
+    }
+    sub.route('/', mine)
+  }
+  for (const path of new Set(sub.routes.map((r) => r.path))) {
+    app.use(path, async (c, next) => {
+      if (!authed(c.req.header('authorization')?.replace(/^Bearer /, ''))) return deny(c)
+      await next()
+    })
+  }
+  app.route('/', sub)
 
   return app
 }
