@@ -48,7 +48,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(main.plugins, LEGACY_PLUGINS) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'code', 'google', 'voice'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'code', 'google', 'mcp', 'voice'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
