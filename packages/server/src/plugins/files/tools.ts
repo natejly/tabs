@@ -32,7 +32,7 @@ export function purgeFile(ctx: Ctx, id: string): boolean {
   return true
 }
 
-export const FILES_GUIDE = `Files: real files in a folder of this Bot (md, txt, csv, json and source code), always yours to use. The same folder is ~/files in your computer, so shell and code see what the file tools see.
+export const FILES_GUIDE = `Files: real files in a folder of this Bot (md, txt, csv, json and source code), always yours to use. The same folder is /home/box/files (~/files in file paths) in your computer, so shell and code see what the file tools see.
 - The "Files of this Bot" block lists them (path, size, version) and inlines the small ones. Read others with file_read {path, from?, to?} (line numbers).
 - Change a file with file_edit and str_replace, not by recreating it. Make new ones with file_create {path, text}; folders are made as needed ("notes/plan.md"). Move with file_move {from, to}, remove with file_delete {path} (the owner can restore it from Trash). Find text with file_search {q, folder?}.
 - Files marked (section) are shared with your crew: address them as "${SHARED_PREFIX}path" or by id. Everything else is yours alone.
