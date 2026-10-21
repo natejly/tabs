@@ -128,6 +128,16 @@ Every prompt a Bot sends is made of the persona, the tool list, the Bot's memory
 - **Preview.** The page shows the estimated size of the prompt (system, tools, memory, files) as you change values. It does not include the conversation itself.
 - **Limits.** The server rejects values outside each field's range, so the dropdowns only offer safe values.
 
+## Context index
+
+Tweaker mode > Settings > Context has a **Context index** switch (also in a Bot's own Context tab). It is off by default.
+
+- **What changes.** With it on, a Bot's files, canvases, documents, skills, past conversations and stored tool outputs are no longer pasted into the prompt. Instead the last block of the prompt is a table of contents: one line each, `[id] kind · title - summary · ~tokens · updated (date) · "open when: ..."`, at most about 2k tokens, sorted by kind and id with date-only timestamps so it stays the same from turn to turn and prompt caching keeps working. If there are too many items, the newest are listed and the rest are found with search.
+- **What stays in the prompt.** Persona, plugin guidance, shared memory, the Bot's own memory and the crew list.
+- **The rule.** The index is not the content. The Bot opens an item (file_read, canvas_read, document_read, conversation_read, skill, output_read) before answering from it. file_read, canvas_read and document_read also take a line range or a heading. `ctx_search {kind?, q}` searches inside everything in the index.
+- **Summaries.** A cheap model writes the one-line summary and the "open when" hint after an item is written, and only again when its content changes. Until then, or when no model is available, the line shows the title and first line. Content that came from outside (the web, connected apps) and stored tool outputs are never summarized or quoted in the prompt; the Bot has to open them, which marks the turn as having read untrusted content.
+- **Measuring it.** `pnpm --filter @grokbot/server eval:ctxindex` plants facts in files, canvases and old chats and compares inline against the index on accuracy, false "I don't have that", tokens, cache reuse and extra tool calls, using a scripted fake model (this also runs in the tests). Set `BOATHOUSE_EVAL_ANTHROPIC_KEY` to a key to also run it against a real Anthropic model; this costs money and is skipped otherwise. `BOATHOUSE_EVAL_MODEL` picks the model.
+
 ## Plugins
 
 Settings > Plugins is where you decide what Boathouse is allowed to do at all. Apps is where you decide which Bot uses what.
