@@ -3,7 +3,7 @@ import { outputTools } from '../../tools/output.js'
 import { planTools } from '../../tools/plan.js'
 import { skillTools } from '../../tools/skills.js'
 import { suggestTools } from '../../tools/suggest.js'
-import { coreIndex, ctxTools, indexBlock } from './ctxindex.js'
+import { coreIndex, ctxTools, forgetSummaries, indexBlock, sweepSummaries } from './ctxindex.js'
 import { CORE_GUIDE, guideText, migrateGuide } from './guide.js'
 import type { PluginManifest } from '../types.js'
 import { askOwner, coreWidgets, widgetRoutes } from './widgets.js'
@@ -25,6 +25,13 @@ const core: PluginManifest = {
   contextOrder: 1000,
   context: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? indexBlock(ctx, agent) : undefined),
   index: coreIndex,
+  onAgentDelete: (ctx, id) => void forgetSummaries(ctx, id),
+  start: (ctx) => {
+    sweepSummaries(ctx)
+    const t = setInterval(() => sweepSummaries(ctx), 3_600_000)
+    t.unref()
+    return () => clearInterval(t)
+  },
   routes: (app, ctx) => {
     widgetRoutes(app, ctx)
     app.get('/api/guide', (c) => c.json({ id: 'guide', title: 'Boathouse guide', format: 'markdown', content: guideText(), createdAt: 0, updatedAt: 0 }))

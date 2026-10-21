@@ -15,7 +15,7 @@ export const BAD_TYPE = 'Only text files (md, txt, csv, json) can be written her
 export const READ_ONLY = 'Binary files are read-only; create a text file instead.'
 
 export const FILES_GUIDE = `Files: versioned text files (md, txt, csv, json) attached to this Bot, always yours to use.
-- The "Files of this Bot" block (or the context index) lists them; the block inlines the small ones. Read with file_read {id, from?, to?, heading?}.
+- The "Files of this Bot" block lists them and inlines the small ones. Read others with file_read {id, from?, to?} (line numbers).
 - Change a file with file_edit and str_replace, not by recreating it. Make new ones with file_create.
 - PDF, DOCX, XLSX and image files the owner uploaded are read-only: file_read gives their extracted text (a spreadsheet as a markdown table of its first rows per sheet). For exact cell values or formulas, use code on the file in your box.`
 

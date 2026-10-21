@@ -427,6 +427,8 @@ export type EntryBody =
       outputTail?: string
       startedAt: number
       endedAt?: number
+      /** Finished while the turn had read untrusted content. */
+      tainted?: boolean
     }
   | {
       kind: 'approval'
