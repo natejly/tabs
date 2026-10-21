@@ -17,6 +17,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'gaccounts') {
+    await gaccountsStep(wc, dir, setTheme) // fast path: Apps > Google (accounts + per-Bot) and a Google card with an account chip, both themes
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -175,5 +180,37 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
       writeFileSync(file, (await wc.capturePage()).toPNG())
       console.log(file)
     }
+  }
+}
+
+/** Apps > Google Workspace with several accounts (seeded fixtures), then a Google card in chat, in light and dark. */
+async function gaccountsStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`) // the welcome tour
+  await sleep(600)
+  const shot = async (name: string) => {
+    wc.invalidate()
+    await sleep(500)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  for (const theme of ['light', 'dark']) {
+    wc.send('desktop:navigate', 'settings:general')
+    await sleep(900)
+    await setTheme(theme)
+    await sleep(500)
+    wc.send('desktop:navigate', 'apps')
+    await sleep(1500)
+    await wc.executeJavaScript(`[...document.querySelectorAll('button.app-card')].find((b) => b.textContent?.includes('Google'))?.click()`)
+    await sleep(1500)
+    await shot(`google-accounts-${theme}`)
+    await wc.executeJavaScript(`document.querySelector('[aria-label="Per Bot"]')?.scrollIntoView({ block: 'start' })`)
+    await sleep(400)
+    await shot(`google-perbot-${theme}`)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1500)
+    await wc.executeJavaScript(`document.querySelector('.wg-card')?.scrollIntoView({ block: 'center' })`)
+    await sleep(400)
+    await shot(`google-card-${theme}`)
   }
 }
