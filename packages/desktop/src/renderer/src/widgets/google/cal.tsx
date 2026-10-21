@@ -51,7 +51,7 @@ const Tasks: FC<WidgetProps> = ({ data: d, state, act }) => {
       <Row><strong className="wg-title">{String(d?.title ?? 'Tasks')}</strong></Row>
       {tasks.length === 0 && <Row><Meta>No tasks</Meta></Row>}
       {tasks.map((k) => (
-        <label key={String(k.id)} className={`wg-task${k.done ? ' done' : ''}`}>
+        <label key={String(k.id)} className={`check wg-task${k.done ? ' done' : ''}`}>
           <input type="checkbox" checked={!!k.done} disabled={state !== 'active'} onChange={() => void act('toggle', { taskId: k.id, done: !k.done })} />
           <span className="truncate">{String(k.title ?? '')}</span>
           {k.due ? <Chip>{String(k.due)}</Chip> : null}
