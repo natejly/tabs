@@ -68,7 +68,7 @@ export function Switcher() {
           {ranked.map((a, i) => (
             <li key={a.id} id={optId(i)} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
               onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
-              <Avatar agent={a} size="sm" ring={false} />
+              <Avatar agent={a} size="sm" />
               <span className="truncate">{a.name}</span>
               {a.kind === 'room' && <span className="badge">Group</span>}
               <span className="spacer" />
