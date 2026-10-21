@@ -5,7 +5,7 @@ import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
-import { visibleEntry } from '../lib/visibility'
+import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
 import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, EmptyState, SkeletonList, Tip } from '../ui'
@@ -149,6 +149,8 @@ export function Chat() {
 
   const items = useMemo(() => groupEntries(entries.filter((e) => visibleEntry(e, advancedMode))), [entries, advancedMode])
 
+  const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
+
   if (!agent) return null
   const busy = agent.status !== 'idle'
   const isRoom = agent.kind === 'room'
@@ -188,6 +190,13 @@ export function Chat() {
           </div>
         </div>
 
+        {totals && totals.turns > 0 && (
+          <div className="usage-total hint tnum" aria-label="Conversation token usage">
+            <span>Conversation · {totals.turns} turn{totals.turns === 1 ? '' : 's'}</span>
+            <span>{tokenParts(totals).join(' · ')}</span>
+            <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>
+          </div>
+        )}
         {confirming && (
           <div className="new-chat-confirm" role="group" aria-label="Confirm new chat">
             Start new chat?
