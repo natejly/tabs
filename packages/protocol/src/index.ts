@@ -552,6 +552,10 @@ export type EntryBody =
       nonce?: string
       /** Vault: a use of secret `secret`, or (with `request`) the Bot asking the owner to save one. */
       vault?: { secret: string; request?: { kind: string; note: string; tools: string[]; sites: string[] } }
+      /** A plugin-built, editable preview (renderer looks `type` up in the widget registry). Built from server data, never from model text. */
+      review?: { type: string; data: unknown }
+      /** Input fields the owner changed before approving. */
+      edited?: string[]
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
@@ -612,7 +616,7 @@ export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queue
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
-export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string }
+export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
 
 /** GET /api/agents/:id/context: how full the Bot's current session context is (breakdown = estimates). */

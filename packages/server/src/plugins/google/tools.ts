@@ -1,14 +1,16 @@
+import { randomUUID } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import { DOC_MIME, recordCreated, SHEET_MIME } from './created.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { byExt, detectKind } from '../../uploads/detect.js'
 import { extract } from '../../uploads/extract.js'
 import { KIND_LABEL, LIMITS, MB, NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
+import { calendars, dayEvents, eventReview, pick, rangeEvents } from './calendar.js'
 import { g } from './client.js'
 import { recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
 import { isDateOnly, withZone } from './time.js'
-import { agendaCard, drafts, draftCard, emailCard, eventCard, tasksCard, DRAFT_MAX } from './widgets.js'
+import { agendaCard, type EventData, drafts, draftCard, emailCard, eventCard, tasksCard, DRAFT_MAX } from './widgets.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const CAL = 'https://www.googleapis.com/calendar/v3'
@@ -178,23 +180,49 @@ const gmailTools: ToolDef[] = [
 ]
 
 // ---- Calendar ----
-type Ev = { id?: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; location?: string; description?: string; attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean }; status?: string; htmlLink?: string }
-const evOut = (e: Ev) => clean({ id: e.id, title: e.summary, start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, location: e.location, attendees: e.attendees?.map((a) => a.email), status: e.status, link: e.htmlLink })
+type Ev = { calendarName?: string; id?: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; location?: string; description?: string; attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean }; status?: string; htmlLink?: string }
+const evOut = (e: Ev) => clean({ id: e.id, title: e.summary, start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, location: e.location, attendees: e.attendees?.map((a) => a.email), status: e.status, link: e.htmlLink, calendar: e.calendarName })
 const when = (ctx: Ctx, s: string) => (isDateOnly(s) ? { date: s.trim() } : { dateTime: withZone(s, tz(ctx)), timeZone: tz(ctx) })
 const cal = (i: Record<string, unknown>) => enc(opt(i.calendarId) ?? 'primary')
+
+const nextDay = (d: string) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + 1)).toISOString().slice(0, 10)
+const PREVIEW_MS = 6000
+/** The approval preview for a calendar write; never holds the owner up longer than PREVIEW_MS. */
+const preview = (mode: 'create' | 'update'): ToolDef['review'] => async (ctx, _t, input) => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([eventReview(ctx, mode, input, tz(ctx)), new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), PREVIEW_MS) })])
+  } finally { clearTimeout(timer) }
+}
+const MEET = { conferenceData: { createRequest: { requestId: '', conferenceSolutionKey: { type: 'hangoutsMeet' } } } }
+/** Best effort: the event with that day's other events, for the grid on its card. */
+async function eventWithDay(c: ToolCtx, e: Ev, calendarId: string): Promise<{ data: EventData; fallback: string }> {
+  const z = tz(c.ctx)
+  const start = e.start?.dateTime ?? e.start?.date
+  try {
+    const cals = await calendars(c.ctx)
+    const date = e.start?.dateTime ? new Date(Date.parse(e.start.dateTime)).toLocaleDateString('en-CA', { timeZone: z }) : String(start).slice(0, 10)
+    const events = await dayEvents(c.ctx, date, z, cals, calendarId)
+    return eventCard(e, calendarId, z, { date, events }, cals.find((x) => x.id === calendarId || (calendarId === 'primary' && x.primary))?.color)
+  } catch { return eventCard(e, calendarId, z) }
+}
 
 const calendarTools: ToolDef[] = [
   {
     name: 'calendar_events',
-    description: "List calendar events between two times (ISO; read in the owner's time zone unless they carry an offset).",
-    properties: { from: S('Start, e.g. 2026-10-21 or 2026-10-21T09:00'), to: S('End'), calendarId: S('Calendar id (default primary)') },
+    description: "List calendar events between two times (ISO; read in the owner's time zone unless they carry an offset). Covers every calendar the owner has switched on in Google (work, family, subscribed...), merged by time; each event says which calendar it is on. Pass `calendars` (names or ids) to look at only some.",
+    properties: { from: S('Start, e.g. 2026-10-21 or 2026-10-21T09:00'), to: S('End'), calendars: { type: 'array', items: { type: 'string' }, description: 'Only these calendars (names or ids). Default: all visible calendars' }, calendarId: S('Only this calendar id (same as calendars)') },
     required: ['from', 'to'],
     summary: (i) => `Calendar ${i.from} to ${i.to}`,
     async run(i, c) {
       const z = tz(c.ctx)
-      const r = await g(c.ctx, `${CAL}/calendars/${cal(i)}/events`, { query: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), singleEvents: true, orderBy: 'startTime', maxResults: LIST_CAP, timeZone: z } })
-      const items = ((r.items ?? []) as Ev[]).slice(0, LIST_CAP)
-      card(c, 'google.agenda', agendaCard(items, str(i.from, 'from').slice(0, 10), z))
+      const cals = pick(await calendars(c.ctx), opt(i.calendarId) ? [i.calendarId] : i.calendars)
+      const items = (await rangeEvents(c.ctx, withZone(str(i.from, 'from'), z), withZone(str(i.to, 'to'), z), z, cals, LIST_CAP)).slice(0, LIST_CAP)
+      const from = str(i.from, 'from').slice(0, 10)
+      const toMs = Date.parse(withZone(str(i.to, 'to'), z))
+      const days = [from]
+      while (days.length < 7 && Date.parse(withZone(`${nextDay(days.at(-1)!)}T00:00`, z)) < toMs) days.push(nextDay(days.at(-1)!)) // more than one day: a week card
+      card(c, 'google.agenda', agendaCard(items, from, z, { days, ...(opt(i.calendarId) ? { calendarId: opt(i.calendarId) } : {}) }))
       return out(items.map(evOut))
     },
   },
@@ -204,16 +232,18 @@ const calendarTools: ToolDef[] = [
     properties: {
       title: S('Title'), start: S('Start, e.g. 2026-10-21T14:00 (or a date for all-day)'), end: S('End'),
       attendees: { type: 'array', items: { type: 'string' }, description: 'Attendee email addresses' }, location: S('Location'), description: S('Description'),
+      calendarId: S('Calendar id (default primary)'), meet: { type: 'boolean', description: 'Add a Google Meet link' },
     },
     required: ['title', 'start', 'end'],
+    review: preview('create'),
     summary: (i) => `Create event "${i.title}"${strs(i.attendees).length ? ` with ${strs(i.attendees).join(', ')}` : ''}`,
     async run(i, c) {
       const attendees = strs(i.attendees).map((email) => ({ email }))
-      const e: Ev = await g(c.ctx, `${CAL}/calendars/primary/events`, {
-        query: { sendUpdates: attendees.length ? 'all' : 'none' },
-        body: clean({ summary: str(i.title, 'title'), start: when(c.ctx, str(i.start, 'start')), end: when(c.ctx, str(i.end, 'end')), attendees, location: opt(i.location), description: opt(i.description) }),
+      const e: Ev = await g(c.ctx, `${CAL}/calendars/${cal(i)}/events`, {
+        query: { sendUpdates: attendees.length ? 'all' : 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) },
+        body: clean({ summary: str(i.title, 'title'), start: when(c.ctx, str(i.start, 'start')), end: when(c.ctx, str(i.end, 'end')), attendees, location: opt(i.location), description: opt(i.description), ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}) }),
       })
-      card(c, 'google.event', eventCard(e, 'primary', tz(c.ctx)))
+      card(c, 'google.event', await eventWithDay(c, e, opt(i.calendarId) ?? 'primary'))
       return out(evOut(e))
     },
   },
@@ -240,9 +270,11 @@ const calendarTools: ToolDef[] = [
     properties: {
       id: S('Event id'), calendarId: S('Calendar id (default primary)'), title: S('New title'), start: S('New start'), end: S('New end'),
       attendees: { type: 'array', items: { type: 'string' }, description: 'Replacement attendee list' }, location: S('New location'), description: S('New description'),
+      meet: { type: 'boolean', description: 'Add a Google Meet link' },
     },
     required: ['id'],
     write: true,
+    review: preview('update'),
     summary: (i) => `Update event ${i.id}`,
     async run(i, c) {
       const body = clean({
@@ -251,8 +283,11 @@ const calendarTools: ToolDef[] = [
         end: opt(i.end) ? when(c.ctx, i.end as string) : undefined,
         attendees: Array.isArray(i.attendees) ? strs(i.attendees).map((email) => ({ email })) : undefined,
         location: opt(i.location), description: opt(i.description),
+        ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}),
       })
-      return out(evOut(await g(c.ctx, `${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'PATCH', query: { sendUpdates: 'none' }, body })))
+      const e: Ev = await g(c.ctx, `${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'PATCH', query: { sendUpdates: 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) }, body })
+      card(c, 'google.event', await eventWithDay(c, e, opt(i.calendarId) ?? 'primary'))
+      return out(evOut(e))
     },
   },
   {
@@ -269,14 +304,17 @@ const calendarTools: ToolDef[] = [
   },
   {
     name: 'calendar_freebusy',
-    description: 'When the owner is busy between two times (primary calendar).',
-    properties: { from: S('Start'), to: S('End') },
+    description: 'When the owner is busy between two times, across every calendar they have switched on (or only `calendars`). Each busy block says which calendar it is on.',
+    properties: { from: S('Start'), to: S('End'), calendars: { type: 'array', items: { type: 'string' }, description: 'Only these calendars (names or ids). Default: all visible calendars' } },
     required: ['from', 'to'],
     summary: (i) => `Free/busy ${i.from} to ${i.to}`,
     async run(i, c) {
       const z = tz(c.ctx)
-      const r = await g(c.ctx, `${CAL}/freeBusy`, { body: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), timeZone: z, items: [{ id: 'primary' }] } })
-      return out({ busy: r.calendars?.primary?.busy ?? [] })
+      const cals = pick(await calendars(c.ctx), i.calendars)
+      const r = await g(c.ctx, `${CAL}/freeBusy`, { body: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), timeZone: z, items: cals.map((x) => ({ id: x.id })) } })
+      const busy = cals.flatMap((x) => ((r.calendars?.[x.id]?.busy ?? []) as { start: string; end: string }[]).map((b) => ({ ...b, calendar: x.name })))
+      const unreadable = cals.filter((x) => r.calendars?.[x.id]?.errors?.length).map((x) => x.name) // never report "free" for a calendar Google would not answer for
+      return out({ busy: busy.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)), ...(unreadable.length ? { unreadable } : {}) })
     },
   },
 ]

@@ -155,6 +155,56 @@ test('tasks rows opt out of the global stacked-label rule (check class)', () => 
   assert.match(src, /className=\{`check wg-task/)
 })
 
+// ---- calendar grid and the editable event preview ----
+import { reviews } from '../renderer/src/widgets/google'
+const NY = 'America/New_York'
+const ge = (id: string, title: string, start: string, end: string, o: object = {}) => ({ id, title, start, end, allDay: false, ...o })
+const day = [ge('a', 'Standup', '2026-10-21T10:00:00-04:00', '2026-10-21T10:30:00-04:00', { color: '#fa573c', calendar: 'Work' }), ge('b', 'Holiday', '2026-10-21', '2026-10-22', { allDay: true })]
+const review = (mode = 'create', pending = true) => renderToStaticMarkup(createElement(reviews['google.eventReview']!, {
+  pending, onEdits() {},
+  data: { mode, tz: NY, date: '2026-10-21', proposed: { title: 'Sync', start: '2026-10-21T10:15:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: ['a@b.co'], calendarId: 'primary', meet: false }, events: day, calendars: [{ id: 'primary', name: 'Me' }, { id: 'w', name: 'Work' }], locked: {} },
+}))
+
+test('agenda: day grid has an all-day strip, labelled events with times, a free-time band and the Day/Week toggle', () => {
+  const out = html('google.agenda', { date: '2026-10-21', tz: NY, events: day })
+  assert.match(out, /aria-label="Standup, 10 AM to 10:30 AM, Wednesday, Oct 21, Work calendar"/)
+  assert.match(out, /cg-allday/); assert.match(out, /Holiday/); assert.match(out, /cg-free/)
+  assert.match(out, /aria-pressed="true">Day/); assert.match(out, />Week</); assert.match(out, /Show 24 h/)
+  assert.match(out, /data-slot="account"/)
+  assert.match(out, /--c:#fa573c/)
+})
+test('agenda: a week card gets seven columns and day buttons', () => {
+  const days = ['2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24', '2026-10-25']
+  const out = html('google.agenda', { date: '2026-10-19', tz: NY, view: 'week', days, events: day })
+  assert.equal(out.match(/class="cg-col"/g)?.length, 7)
+  assert.equal(out.match(/class="cg-day"/g)?.length, 7)
+  assert.match(out, /aria-pressed="true">Week/)
+})
+test('agenda: bad zone, bad dates and no events never throw', () => {
+  for (const d of [{ date: 'x', events: [] }, { date: '2026-10-21', tz: 'Mars/Base', events: [ge('z', 'x', 'nope', 'nope')] }]) assert.doesNotThrow(() => html('google.agenda', d))
+})
+test('event card with a grid highlights itself among the day', () => {
+  const out = html('google.event', { id: 'a', calendarId: 'primary', title: 'Standup', start: '2026-10-21T10:00:00-04:00', end: '2026-10-21T10:30:00-04:00', allDay: false, attendees: [], organizerIsMe: true, grid: { date: '2026-10-21', tz: NY, events: day } })
+  assert.match(out, /cg-ev hi/)
+})
+test('review: proposed event is dashed and badged New, the overlap is named, the editor offers selects and a Meet toggle', () => {
+  const out = review()
+  assert.match(out, /cg-ev new bad/); assert.match(out, />New</)
+  assert.match(out, /Overlaps Standup 10 AM – 10:30 AM/)
+  assert.match(out, /<select[^>]*>.*Me.*Work/s); assert.match(out, /Google Meet link/); assert.match(out, /aria-label="Remove a@b.co"/)
+  assert.match(out, /movable event/)
+  assert.match(out, /value="2026-10-21T10:15"/)
+})
+test('review: not pending means read only (no drag, no remove buttons, inputs disabled)', () => {
+  const out = review('create', false)
+  assert.doesNotMatch(out, /movable event/); assert.doesNotMatch(out, /Remove a@b.co/); assert.match(out, /disabled/)
+})
+test('review: hostile title is text', () => {
+  const out = renderToStaticMarkup(createElement(reviews['google.eventReview']!, { pending: true, onEdits() {}, data: { mode: 'create', tz: NY, date: '2026-10-21', proposed: { title: evil, start: '2026-10-21T10:00:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: [], calendarId: 'primary', meet: false }, events: [ge('x', evil, '2026-10-21T10:00:00-04:00', '2026-10-21T11:00:00-04:00')] } }))
+  assert.ok(!out.includes('<script'))
+  assert.doesNotThrow(() => renderToStaticMarkup(createElement(reviews['google.eventReview']!, { pending: true, onEdits() {}, data: {} })))
+})
+
 test('imessage thread: bubbles, group sender, attachment chip, 600-char cut, collapse to last 5, stale line', () => {
   const group = { thread: thr({ isGroup: true, title: 'Crew', handles: ['a', 'b', 'c'] }), messages: Array.from({ length: 8 }, (_, i) => msg(i, i === 7 ? { text: long, attachments: 1, fromMe: false, sender: 'Ann' } : {})) }
   const out = html('imessage.thread', group)
