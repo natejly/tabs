@@ -43,7 +43,7 @@ export async function storeDelivered(ctx: Ctx, agentId: string, rawName: string,
     const now = Date.now()
     const row = files(ctx).put({
       id: old?.id ?? uid(), agentId, name, kind: 'other', version: (old?.version ?? 0) + 1, text: '', mediaType: d?.mediaType ?? mediaOf(name),
-      blobId: putBlob(ctx.cfg.dataRoot, bytes), size: bytes.length, createdAt: old?.createdAt ?? now, updatedAt: now, ...(by.source ? { source: by.source } : {}), delivered,
+      blobId: putBlob(ctx.cfg.dataRoot, bytes), size: bytes.length, author: 'bot', createdAt: old?.createdAt ?? now, updatedAt: now, ...(by.source ? { source: by.source } : {}), delivered,
     })
     ctx.hub.publish('canvas', { type: 'updated', id: row.id, version: row.version })
     if (old) sweep(ctx)

@@ -1,4 +1,4 @@
-import { dialog, ipcMain, nativeTheme, safeStorage, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, shell, nativeTheme, safeStorage, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
@@ -7,7 +7,9 @@ import { normalizeServerUrl } from './remote'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@grokbot/protocol'
 import { openExternalSafe } from './window'
 
@@ -92,6 +94,18 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (typeof url !== 'string' || !url.startsWith('https://') || !openExternalSafe(url)) throw new Error('Unsupported URL')
     return l.result
   })
+  const delivered = createDelivered({
+    pickSavePath: async (name) => {
+      const r = await dialog.showSaveDialog(getWindow()!, { defaultPath: path.join(app.getPath('downloads'), name) })
+      return r.canceled ? undefined : r.filePath
+    },
+    write: async (file, data) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, data) },
+    exists: existsSync,
+    reveal: (file) => shell.showItemInFolder(file),
+    scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),
+  })
+  handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
+  handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })

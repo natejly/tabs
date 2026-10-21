@@ -14,6 +14,10 @@ const canvas: PluginManifest = {
   defaultEnabled: true,
   collections: ['canvases', 'canvas_versions'],
   guide: CANVAS_GUIDE,
+  library: (ctx, q) => canvases(ctx).list(q.agentId).map((c) => ({
+    id: c.id, pluginId: 'canvas', agentId: c.agentId, kind: 'canvas' as const, title: c.title, mime: 'text/html', size: Buffer.byteLength(c.html),
+    createdAt: c.createdAt, updatedAt: c.updatedAt, author: 'bot' as const, open: { type: 'canvas' as const, id: c.id, version: c.version },
+  })),
   index: (ctx, agent) => canvases(ctx).list(agent.id).map((c) => ({ kind: 'canvas', id: c.id, title: c.title, text: c.html, updatedAt: c.updatedAt, ...(c.source ? { untrusted: { source: c.source } } : {}) })),
   migrate: migrateCanvas,
   onAgentDelete: (ctx, id) => { for (const cv of canvases(ctx).list(id)) deleteCanvas(ctx, cv.id) },

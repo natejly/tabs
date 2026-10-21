@@ -301,6 +301,27 @@ export interface CanvasVersion {
   createdAt: number
   author: 'agent' | 'owner'
 }
+/** One row of the Library: whatever a plugin says it holds that the owner might want to open. */
+export type LibraryKind = 'doc' | 'canvas' | 'file' | 'upload' | 'code' | 'google'
+export interface LibraryItem {
+  id: string
+  pluginId: string
+  agentId?: string
+  kind: LibraryKind
+  title: string
+  mime?: string
+  size?: number
+  createdAt: number
+  updatedAt: number
+  author: 'bot' | 'owner'
+  autoSaved?: boolean
+  delivered?: boolean
+  /** Opens in the side-panel viewer. */
+  open?: { type: 'canvas' | 'doc' | 'file'; id: string; version?: number; fileKind?: string }
+  /** Opens outside the app (https on the Google web apps only). */
+  external?: { url: string; provider: 'google'; account?: string }
+}
+export interface LibraryPage { items: LibraryItem[]; total: number }
 export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'image' | 'text'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
@@ -323,6 +344,10 @@ export interface BotFile {
   updatedAt: number
   /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
   source?: string
+  /** Who made it. Rows from before this field are inferred (delivered = Bot, first version by the agent = Bot). */
+  author?: 'bot' | 'owner'
+  /** Saved by the Bot's end-of-turn heuristic rather than asked for. */
+  autoSaved?: boolean
   /** Set when the Bot handed this file over with `deliver` (ms epoch of the last delivery). */
   delivered?: number
 }
