@@ -111,7 +111,7 @@ test('GET /api/capabilities lists every slot, including ones with no provider', 
   assert.deepEqual(rows.map((r) => r.id), [...SLOT_IDS])
   const s = rows.find((r) => r.id === 'search')!
   assert.deepEqual({ side: s.side, default: s.default, global: s.global, resolved: s.resolved, overrides: s.overrides }, { side: 'server', default: 'a', global: 'a', resolved: 'a', overrides: {} })
-  assert.deepEqual(s.providers.map((p) => [p.id, p.state, p.available, p.hint]), [['a', 'enabled', true, undefined], ['b', 'needs_connection', true, 'Brave needs BRAVE_API_KEY']])
+  assert.deepEqual(s.providers.filter((p) => p.pluginId !== 'web').map((p) => [p.id, p.state, p.available, p.hint]), [['a', 'enabled', true, undefined], ['b', 'needs_connection', true, 'Brave needs BRAVE_API_KEY']])
   assert.deepEqual(rows.find((r) => r.id === 'sandbox')!.providers.map((p) => p.id), ['docker', 'fake']) // computer's Docker plus the test harness's hidden fake
   cleanup()
 })

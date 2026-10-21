@@ -36,7 +36,7 @@ export interface SnapshotOpts {
   child?: boolean
   /** Restrict to these tool names (heartbeat). */
   only?: string[]
-  /** The turn's model provider. Anything but Anthropic: no tool search, no strict, plugins swap in `forProvider` tools. */
+  /** The turn's model provider. Anything but Anthropic: no tool search, no strict. Plugins may swap in `forProvider` tools for any provider. */
   provider?: ProviderId
   /** Message session: its loaded tools (local search) join the list. */
   session?: string
@@ -72,7 +72,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && CHILD_EXCLUDED.has(m.id)) continue
     const take = (name: string) => (!o.only || o.only.includes(name)) && ctx.plugins.policy(m.id, name) !== 'block'
-    const v = o.provider && o.provider !== 'anthropic' ? m.forProvider?.(o.provider, ctx) : undefined
+    const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent)
     for (const def of v?.tools ?? m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name)) continue
       entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name), def })
