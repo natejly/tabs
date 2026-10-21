@@ -12,7 +12,7 @@ import { Segmented } from '../../ui'
 import { Markdown } from '../Markdown'
 import { Splitter, usePane } from '../Splitter'
 
-const PREV_MAX = () => Math.max(80, Math.round(window.innerHeight * 0.6))
+const PREV_MAX = () => Math.max(80, Math.round(window.innerHeight * 0.4))
 
 type View = 'source' | 'preview' | 'split'
 
@@ -146,7 +146,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
 
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])
   const show = isMd ? view : 'source'
-  const prevH = usePane('boathouse.editorPreviewHeight', 240, 80, PREV_MAX)
+  const prevH = usePane('boathouse.editorPreviewHeight', 160, 80, PREV_MAX)
   return (
     <div className="file-editor">
       <div className="editor-bar row gap">
