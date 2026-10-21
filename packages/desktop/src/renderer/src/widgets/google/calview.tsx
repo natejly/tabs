@@ -75,7 +75,7 @@ export function CalGrid({ tz, days, events, label, proposed, onMove, highlightId
         {extra}
         <button type="button" className="cg-link" aria-pressed={expanded} onClick={() => setExpanded((x) => !x)}>{expanded ? 'Working hours' : 'Show 24 h'}</button>
       </div>
-      <div className="cg-cols cg-head" style={{ '--n': days.length } as CSSProperties}>
+      {week && <div className="cg-cols cg-head" style={{ '--n': days.length } as CSSProperties}>
         <span />
         {cols.map((c) => {
           const today = c.date === here.date
@@ -84,7 +84,7 @@ export function CalGrid({ tz, days, events, label, proposed, onMove, highlightId
             ? <button key={c.date} type="button" className="cg-day" aria-label={`${dayLabel(c.date)}, show this day`} onClick={() => onPickDay(c.date)}>{body}</button>
             : <div key={c.date} className="cg-day" aria-label={dayLabel(c.date)}>{body}</div>
         })}
-      </div>
+      </div>}
       {strip && (
         <div className="cg-cols cg-strip" style={{ '--n': days.length } as CSSProperties}>
           <span className="cg-gutter">all day</span>
