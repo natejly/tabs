@@ -93,7 +93,7 @@ test('date helpers', () => {
 test('instantOf/localOf count real elapsed time on DST days', () => {
   const mins = (a: string, b: string) => (instantOf(b, NY) - instantOf(a, NY)) / 60_000
   assert.equal(mins('2026-03-08T01:00', '2026-03-08T03:00'), 60) // spring forward: 2:00-3:00 does not exist
-  assert.equal(mins('2026-11-01T00:30', '2026-11-01T03:00'), 270) // fall back: the 1 o'clock hour happens twice
+  assert.equal(mins('2026-11-01T00:30', '2026-11-01T03:00'), 210) // fall back: the 1 o'clock hour happens twice
   assert.equal(mins('2026-10-21T10:00', '2026-10-21T11:00'), 60)
   assert.equal(localOf(instantOf('2026-03-08T01:30', NY) + 60 * 60_000, NY), '2026-03-08T03:30') // a 60 min event from 1:30 ends at 3:30
   assert.equal(localOf(instantOf('2026-11-01T00:30', NY) + 180 * 60_000, NY), '2026-11-01T02:30')
