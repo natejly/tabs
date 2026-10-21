@@ -11,7 +11,7 @@ const roleOf = (a: { instructions: string }) => (a as { role?: string }).role?.s
 
 const agents: PluginManifest = {
   id: 'agents',
-  name: 'Bots and subagents',
+  name: 'Subagents',
   icon: 'users',
   version: '1.1.0',
   description: 'Ask or message other Bots and crews, or hand jobs to background workers',

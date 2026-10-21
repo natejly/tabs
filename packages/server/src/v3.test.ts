@@ -643,7 +643,7 @@ test('crew: context lists other Bots (not self/rooms, capped); task.agent takes 
     ctx.agents.create({ name: 'twin', instructions: 'b', plugins: ['core'] })
     await run(ctx, main.id, 'm1', 'delegate')
     const sys = JSON.stringify(claude.calls[0].system)
-    assert.match(sys, /- Scribe: You write docs\./)
+    assert.match(sys, /- Scribe \[[^\]]+\]: You write docs\./)
     assert.doesNotMatch(sys, /Second line/)
     assert.match(JSON.stringify(claude.calls[1].system), /Your name is Scribe/)
     const bad = toolOut(ctx, main.id, 'k2')!.output ?? ''
