@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { CalendarGallery } from './components/CalendarGallery'
 import { ImsgGallery } from './components/ImsgGallery'
 import { QuickEntry } from './components/QuickEntry'
 import { RowerGallery } from './components/RowerGallery'
@@ -9,7 +10,7 @@ import './widgets/widgets.css'
 
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 
-/** `#rowers` swaps in the avatar gallery (reached only by the dev screenshot hook); `#mock-imessage-*` shows the iMessage UI from fixtures. */
+/** `#rowers` / `#calendar` swap in dev galleries (reached only by the dev screenshot hook); `#mock-imessage-*` shows the iMessage UI from fixtures. */
 function Root() {
   const [hash, setHash] = useState(location.hash)
   useEffect(() => {
@@ -18,7 +19,7 @@ function Root() {
     return () => window.removeEventListener('hashchange', f)
   }, [])
   if (hash.startsWith('#mock-imessage-')) return <ImsgGallery key={hash} hash={hash} />
-  return hash === '#rowers' ? <RowerGallery /> : <App />
+  return hash === '#rowers' ? <RowerGallery /> : hash === '#calendar' ? <CalendarGallery /> : <App />
 }
 
 /** `#/quick` is the floating quick-entry window: it never mounts App (no second SSE stream). */

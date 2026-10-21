@@ -2,9 +2,11 @@ import type { Ctx } from '../../ctx.js'
 import { targetOf } from '../../toolpipeline.js'
 import { HttpError } from '../../util.js'
 import type { WidgetType } from '../types.js'
+import { calendars, hex, pick, rangeEvents, visible, type GEv } from './calendar.js'
 import { g } from './client.js'
 import { recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
+import { withZone } from './time.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const enc = encodeURIComponent
@@ -49,7 +51,13 @@ export interface DraftData { draftId: string; to: string[]; subject: string; bod
 export interface EventData {
   id: string; calendarId: string; title: string; start: string; end: string; allDay: boolean; location?: string
   attendees: { name?: string; email: string; status: string }[]; myResponse?: string; organizerIsMe: boolean; url?: string
+  /** That day's events, for the mini time grid (this event is highlighted). */
+  grid?: GridData
+  color?: string
 }
+/** One block in a time grid. `color` is the calendar's colour. */
+export interface GridEvent { id: string; title: string; start: string; end: string; allDay: boolean; calendarId?: string; /** Calendar name. */ calendar?: string; color?: string; location?: string; url?: string }
+export interface GridData { date: string; tz: string; events: GridEvent[] }
 export interface TasksData { listId: string; title: string; tasks: { id: string; title: string; due?: string; done: boolean }[] }
 
 const parseEmail = (v: unknown): EmailData => {
@@ -67,6 +75,18 @@ const parseDraft = (v: unknown): DraftData => {
   const d = rec(v)
   return { draftId: t(d.draftId, 200, 'draftId'), to: list(d.to, 20, (x) => t(x, 200, 'to'), 'to'), subject: t(d.subject, 300, 'subject'), body: t(d.body ?? '', PREVIEW_MAX), ...(ot(d.threadId, 100) ? { threadId: ot(d.threadId, 100) } : {}), ...(ot(d.replyToId, 100) ? { replyToId: ot(d.replyToId, 100) } : {}) }
 }
+const parseGridEvent = (v: unknown): GridEvent => {
+  const e = rec(v)
+  return {
+    id: t(e.id, 200, 'id'), title: t(e.title ?? '', 300), start: t(e.start, 40, 'start'), end: t(e.end, 40, 'end'), allDay: !!e.allDay,
+    ...(ot(e.calendarId, 200) ? { calendarId: ot(e.calendarId, 200) } : {}), ...(ot(e.calendar, 100) ? { calendar: ot(e.calendar, 100) } : {}), ...(hex(e.color) ? { color: hex(e.color) } : {}),
+    ...(ot(e.location, 200) ? { location: ot(e.location, 200) } : {}), ...url(e),
+  }
+}
+const parseGrid = (v: unknown): GridData => {
+  const d = rec(v)
+  return { date: t(d.date, 40, 'date'), tz: t(d.tz, 64, 'tz'), events: list(d.events, 40, parseGridEvent, 'events') }
+}
 const parseEvent = (v: unknown): EventData => {
   const d = rec(v)
   return {
@@ -74,14 +94,17 @@ const parseEvent = (v: unknown): EventData => {
     ...(ot(d.location, 200) ? { location: ot(d.location, 200) } : {}),
     attendees: list(d.attendees ?? [], 10, (a) => ({ ...(ot(rec(a).name, 100) ? { name: ot(rec(a).name, 100) } : {}), email: t(rec(a).email, 200, 'email'), status: t(rec(a).status ?? 'needsAction', 20) }), 'attendees'),
     ...(ot(d.myResponse, 20) ? { myResponse: ot(d.myResponse, 20) } : {}), organizerIsMe: !!d.organizerIsMe, ...url(d),
+    ...(d.grid ? { grid: parseGrid(d.grid) } : {}), ...(hex(d.color) ? { color: hex(d.color) } : {}),
   }
 }
 const parseAgenda = (v: unknown) => {
   const d = rec(v)
   return {
     date: t(d.date, 40, 'date'),
-    events: list(d.events, 30, (e) => ({ id: t(rec(e).id, 200, 'id'), title: t(rec(e).title ?? '', 300), start: t(rec(e).start, 40, 'start'), end: t(rec(e).end, 40, 'end'), allDay: !!rec(e).allDay, ...(ot(rec(e).location, 200) ? { location: ot(rec(e).location, 200) } : {}), ...url(rec(e)) }), 'events'),
+    events: list(d.events, 40, parseGridEvent, 'events'),
     ...(typeof d.freeMinutes === 'number' ? { freeMinutes: d.freeMinutes } : {}),
+    ...(ot(d.tz, 64) ? { tz: ot(d.tz, 64) } : {}), ...(d.view === 'week' ? { view: 'week' } : {}),
+    ...(Array.isArray(d.days) ? { days: list(d.days, 7, (x) => t(x, 10, 'day'), 'days') } : {}), ...(ot(d.calendarId, 200) ? { calendarId: ot(d.calendarId, 200) } : {}),
   }
 }
 const parseTasks = (v: unknown): TasksData => {
@@ -199,7 +222,26 @@ export const googleWidgets: Record<string, WidgetType> = {
       },
     },
   },
-  'google.agenda': { parse: parseAgenda, actions: {} },
+  'google.agenda': {
+    parse: parseAgenda,
+    actions: {
+      // Day -> Week: fetch the Monday-Sunday week around the card's day, same calendar. A read, so no tool_call card; the owner's Apps policy still applies.
+      week: {
+        async run(ctx, w) {
+          if (ctx.plugins.policy('google', 'calendar_events') === 'block') throw new HttpError(403, 'Blocked in Apps')
+          if (ctx.settings.get().halted) throw new HttpError(403, 'Everything is halted')
+          const d = w.body.data as { date: string; calendarId?: string }
+          const z = ctx.settings.get().timezone
+          const [y, m, dd] = d.date.slice(0, 10).split('-').map(Number)
+          const dow = new Date(Date.UTC(y!, m! - 1, dd!)).getUTCDay()
+          const days = Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(y!, m! - 1, dd! - ((dow + 6) % 7) + i)).toISOString().slice(0, 10))
+          const next = new Date(Date.UTC(y!, m! - 1, dd! - ((dow + 6) % 7) + 7)).toISOString().slice(0, 10)
+          const items = await rangeEvents(ctx, withZone(days[0]!, z), withZone(next, z), z, d.calendarId ? pick(await calendars(ctx), d.calendarId) : visible(await calendars(ctx)), 50)
+          return { data: agendaCard(items.slice(0, 50), d.date.slice(0, 10), z, { days, ...(d.calendarId ? { calendarId: d.calendarId } : {}) }).data }
+        },
+      },
+    },
+  },
   'google.tasks': {
     parse: parseTasks,
     actions: {
@@ -242,12 +284,12 @@ export const draftCard = (row: Draft): { data: DraftData; fallback: string } => 
   fallback: plain(`Draft to ${row.to.join(', ')}: "${row.subject}"`).slice(0, 500),
 })
 
-type GEv = {
-  id?: string; summary?: string; location?: string; htmlLink?: string
-  start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }
-  attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean }
-}
-export function eventCard(e: GEv, calendarId: string, tz: string): { data: EventData; fallback: string } {
+const WIDGET_SOFT_MAX = 15_000
+const gridEvent = (e: GEv, color?: string, calendarId?: string): GridEvent => ({
+  id: String(e.id), title: (e.summary ?? '(no title)').slice(0, 120), start: e.start?.dateTime ?? e.start?.date ?? '', end: e.end?.dateTime ?? e.end?.date ?? '', allDay: !e.start?.dateTime,
+  ...((calendarId ?? e.calendarId) ? { calendarId: calendarId ?? e.calendarId } : {}), ...(e.calendarName ? { calendar: e.calendarName } : {}), ...(hex(color ?? e.color) ? { color: hex(color ?? e.color) } : {}), ...(e.location ? { location: e.location.slice(0, 80) } : {}), ...(safeUrl(e.htmlLink) ? { url: safeUrl(e.htmlLink) } : {}),
+})
+export function eventCard(e: GEv, calendarId: string, tz: string, grid?: { date: string; events: GEv[] }, color?: string): { data: EventData; fallback: string } {
   const me = e.attendees?.find((a) => a.self)
   const start = e.start?.dateTime ?? e.start?.date ?? ''
   const data: EventData = {
@@ -255,15 +297,19 @@ export function eventCard(e: GEv, calendarId: string, tz: string): { data: Event
     ...(e.location ? { location: e.location.slice(0, 200) } : {}),
     attendees: (e.attendees ?? []).slice(0, 10).map((a) => ({ ...(a.displayName ? { name: a.displayName } : {}), email: a.email, status: a.responseStatus ?? 'needsAction' })),
     ...(me ? { myResponse: me.responseStatus ?? 'needsAction' } : {}), organizerIsMe: !!e.organizer?.self, ...(safeUrl(e.htmlLink) ? { url: safeUrl(e.htmlLink) } : {}),
+    ...(hex(color) ? { color: hex(color) } : {}),
+    ...(grid ? { grid: { date: grid.date, tz, events: grid.events.slice(0, 25).map((x) => gridEvent(x)) } } : {}),
   }
+  while (data.grid && data.grid.events.length > 1 && JSON.stringify(data).length > WIDGET_SOFT_MAX) data.grid.events.pop()
   return { data, fallback: plain(`Event: ${data.title}, ${start.slice(0, 10)} ${clock(start, tz)}`) }
 }
-export function agendaCard(items: GEv[], date: string, tz: string): { data: unknown; fallback: string } {
-  const events = items.slice(0, 30).map((e) => ({
-    id: String(e.id), title: e.summary ?? '(no title)', start: e.start?.dateTime ?? e.start?.date ?? '', end: e.end?.dateTime ?? e.end?.date ?? '', allDay: !e.start?.dateTime,
-    ...(e.location ? { location: e.location.slice(0, 200) } : {}), ...(safeUrl(e.htmlLink) ? { url: safeUrl(e.htmlLink) } : {}),
-  }))
-  return { data: { date, events }, fallback: plain(`${date}: ${events.length ? events.map((e) => `${clock(e.start, tz)} ${e.title}`).join('; ') : 'nothing scheduled'}`).slice(0, 590) }
+/** `days` (more than one) makes it a week card. Events are trimmed to fit a card (16 KB). */
+export function agendaCard(items: GEv[], date: string, tz: string, o: { days?: string[]; color?: string; calendarId?: string } = {}): { data: any; fallback: string } {
+  const events = items.slice(0, 40).map((e) => gridEvent(e, o.color, o.calendarId))
+  const week = !!o.days && o.days.length > 1
+  const data: Record<string, unknown> = { date, tz, events, ...(week ? { view: 'week', days: o.days } : {}), ...(o.calendarId ? { calendarId: o.calendarId } : {}) }
+  while (events.length > 1 && JSON.stringify(data).length > WIDGET_SOFT_MAX) events.pop()
+  return { data, fallback: plain(`${week ? `${o.days![0]} to ${o.days!.at(-1)}` : date}: ${events.length ? events.map((e) => `${week ? `${e.start.slice(5, 10)} ` : ''}${clock(e.start, tz)} ${e.title}`).join('; ') : 'nothing scheduled'}`).slice(0, 590) }
 }
 type GTask = { id?: string; title?: string; due?: string; status?: string }
 export function tasksCard(items: GTask[], listId: string): { data: TasksData; fallback: string } {

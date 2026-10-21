@@ -386,7 +386,7 @@ test('calendar: times are read in the owner time zone; create with attendees sen
     return undefined
   }
   const ev = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22T00:00' })) as Record<string, unknown>[]
-  assert.deepEqual(ev[0], { id: 'e1', title: 'Standup', start: '2026-10-21T09:00:00-04:00', end: '2026-10-21T09:15:00-04:00', attendees: ['a@x.com'] })
+  assert.deepEqual(ev[0], { id: 'e1', title: 'Standup', start: '2026-10-21T09:00:00-04:00', end: '2026-10-21T09:15:00-04:00', attendees: ['a@x.com'], calendar: 'Calendar' })
   const q = calls.find((c) => c.method === 'GET' && c.url.pathname.endsWith('/events'))!.url.searchParams
   assert.equal(q.get('timeMin'), '2026-10-21T00:00:00-04:00') // EDT in October
   assert.equal(q.get('timeMax'), '2026-10-22T00:00:00-04:00')
@@ -408,7 +408,7 @@ test('calendar: times are read in the owner time zone; create with attendees sen
   assert.deepEqual(up.body, { summary: 'Renamed' })
   await s.run('calendar_delete', { id: 'e2' })
   assert.equal(calls.find((c) => c.method === 'DELETE')!.url.searchParams.get('sendUpdates'), 'none')
-  assert.deepEqual(JSON.parse(await s.run('calendar_freebusy', { from: '2026-10-21', to: '2026-10-22' })), { busy: [{ start: 's', end: 'e' }] })
+  assert.deepEqual(JSON.parse(await s.run('calendar_freebusy', { from: '2026-10-21', to: '2026-10-22' })), { busy: [{ start: 's', end: 'e', calendar: 'Calendar' }] })
   s.cleanup()
 })
 

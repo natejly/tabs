@@ -779,8 +779,10 @@ export class Loop {
     let used: string[] = []
     const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
     let authorizedBy: AuthorizedBy | undefined
+    let editNote: string | undefined
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
+      if (editNote) { output = `${editNote}\n${output}`; if (forModel) forModel = `${editNote}\n${forModel}` } // tell the model what the owner changed
       if (s === 'denied') {
         guard.denied++
         guard.consecutiveDenied++
@@ -811,11 +813,13 @@ export class Loop {
         if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redacted })
         if (!skip) {
           const g = await ctx.approvals.gate({
-            t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted,
+            t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
             summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,
+            review: def.review && (() => def.review!(ctx, t, input)),
           })
           if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
           authorizedBy = g.authorizedBy
+          if (g.input) { input = g.input; editNote = g.note; ctx.tx.update(entryId, { input }) } // the owner edited: run what they approved
         }
       }
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)

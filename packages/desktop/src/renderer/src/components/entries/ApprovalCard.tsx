@@ -1,10 +1,11 @@
 import type { ApprovalResolution, EntryBody } from '@grokbot/protocol'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { approvalOf, parseSites } from '../../lib/vault'
 import { Banner, Field, Kbd, useNow } from '../../ui'
 import { Icon } from '../icons'
+import { reviews } from '../../widgets/registry'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
@@ -67,6 +68,11 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
   const [ruleErr, setRuleErr] = useState<{ info: boolean; text: string } | null>(null)
   const [ruleBusy, setRuleBusy] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const [tweaker, setTweaker] = useState(false)
+  useEffect(() => { window.desktop?.getAdvancedMode?.().then(setTweaker).catch(() => {}) }, [])
+  const [edits, setEdits] = useState<Record<string, unknown>>({})
+  const onEdits = useCallback((e: Record<string, unknown>) => setEdits(e), [])
+  const Review = approval.review && Object.hasOwn(reviews, approval.review.type) ? reviews[approval.review.type] : undefined
 
   const expiring = (approval.unattended === true || touchid) && approval.status === 'pending' && typeof approval.expiresAt === 'number'
   const now = useNow(1000, expiring)
@@ -77,7 +83,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
   const canRule = approval.unattended === true && (pending || status === 'expired')
 
   useEffect(() => {
-    if (approval.status === 'pending') ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    if (approval.status === 'pending') ref.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }, [approval.status])
 
   const resolve = async (r: ApprovalResolution) => {
@@ -90,7 +96,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
         const t = window.desktop.touchid
         if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Boathouse on your Mac')
         await t.approve(approval.approvalId, approval.nonce ?? '', `Boathouse: ${approval.summary}`)
-      } else await api.resolveApproval(approval.approvalId, r)
+      } else await api.resolveApproval(approval.approvalId, r, r === 'allow-once' ? edits : undefined)
     } catch (e) {
       setErr(errText(e))
       setBusy(false)
@@ -129,8 +135,11 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
           <span className={`badge ${status}`}>{badgeText(approval, status)}</span>
         </span>
       </div>
-      {!approval.detail && approval.summary && <div className="approval-sub">{approval.summary}</div>}
-      {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
+      {Review && approval.review ? <div className="approval-sub">{approval.summary}</div> : !approval.detail && approval.summary && <div className="approval-sub">{approval.summary}</div>}
+      {Review && approval.review && <Review data={approval.review.data} pending={pending} onEdits={onEdits} />}
+      {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
+      {approval.detail && !Review && <pre className="approval-detail">{approval.detail}</pre>}
+      {Review && tweaker && approval.detail && <details className="approval-more"><summary>Tweaker mode: exactly what the Bot asked for</summary><pre className="approval-detail">{approval.detail}</pre></details>}
       {pending && expiring && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}
@@ -140,12 +149,12 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
           {pending && (
             <>
               <button className="btn primary" disabled={busy} onClick={() => resolve('allow-once')} title="Approve (⌘↵)">
-                Approve <Kbd>⌘↵</Kbd>
+                {Object.keys(edits).length ? 'Approve with changes' : 'Approve'} <Kbd>⌘↵</Kbd>
               </button>
               <button className="btn" disabled={busy} onClick={() => resolve('deny')} title="Deny (Esc)">
                 Deny <Kbd>Esc</Kbd>
               </button>
-              {canAlways && (
+              {canAlways && !Object.keys(edits).length && (
                 <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title="Always allow for this Bot">
                   Always allow
                 </button>

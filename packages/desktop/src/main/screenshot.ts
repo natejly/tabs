@@ -11,7 +11,8 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   const wc = win.webContents
   const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
-  await ready
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') await sleep(1500) // mock gallery: needs no server, so do not wait for one
+  else await ready
   await sleep(2500)
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'sections') {
     await sectionsStep(wc, dir, setTheme) // fast path: rail sections, menus, settings and the hand editor, both themes (needs a seeded server)
@@ -58,6 +59,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'deliver') {
     await deliverStep(wc, dir, setTheme) // fast path: the Delivered and new-files cards in chat, and the Library with mixed items, both themes
+    console.log('screenshots done')
+    return
+  }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') {
+    await calendarStep(wc, dir) // fast path: the #calendar mock gallery (day grid, week grid, create approval with a conflict), both themes
     console.log('screenshots done')
     return
   }
@@ -351,6 +357,25 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
       console.log(file)
     }
   }
+}
+
+/** Calendar day grid, week grid and a create approval with a conflict, from the `#calendar` mock gallery, light and dark. */
+async function calendarStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  await wc.executeJavaScript("location.hash = '#calendar'")
+  await sleep(1500)
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    for (const [id, name] of [['cal-day', 'calendar-day'], ['cal-week', 'calendar-week'], ['cal-approval', 'calendar-approval-conflict']] as const) {
+      await wc.executeJavaScript(`document.getElementById('${id}')?.scrollIntoView({ block: 'start' })`)
+      await sleep(500)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `${name}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+  }
+  await wc.executeJavaScript("location.hash = ''")
 }
 
 /** Tweaker mode > chat > right pane > Context tab: top of the panel, then the lower sections, in each theme. */
