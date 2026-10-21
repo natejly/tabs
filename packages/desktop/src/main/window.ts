@@ -28,6 +28,7 @@ export function createWindow(): BrowserWindow {
     minHeight: 480,
     backgroundColor: '#0a0a0a',
     show: false,
+    ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 14 } }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,

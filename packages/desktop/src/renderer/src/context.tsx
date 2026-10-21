@@ -19,6 +19,9 @@ interface AppState {
   saveSettings(s: Settings): Promise<void>
   /** Shallow-merges onto the latest settings and saves (PUT whole object). */
   patchSettings(patch: Partial<Settings>): Promise<void>
+  /** Desktop-local display preference (main/local-settings.ts). */
+  showAvatars: boolean
+  setShowAvatars(show: boolean): Promise<void>
   halted: boolean
   stopAll(): Promise<void>
   resume(): Promise<void>
@@ -68,6 +71,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
+  const [showAvatars, setShowAvatarsState] = useState(true)
   const startedAt = useRef(Date.now())
   const settingsRef = useRef(settings)
   settingsRef.current = settings
@@ -87,6 +91,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     getConnection().then(load).then(() => setReady(true)).catch((e) => setError(errText(e)))
   }, [load])
   useEffect(boot, [boot])
+
+  useEffect(() => { window.desktop.getShowAvatars?.().then(setShowAvatarsState).catch(() => {}) }, [])
+  const setShowAvatars = useCallback(async (show: boolean) => {
+    setShowAvatarsState(show)
+    try { await window.desktop.setShowAvatars(show) } catch (e) { setShowAvatarsState(!show); throw e }
+  }, [])
 
   useEffect(() => { document.documentElement.dataset.theme = settings.theme }, [settings.theme])
 
@@ -179,6 +189,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSettings(next)
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
+    showAvatars, setShowAvatars,
     halted: settings.halted === true,
     stopAll, resume,
     anyRunning: agents.some((a) => a.status !== 'idle'),
@@ -194,7 +205,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, editor, unread, botEvents, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, libraryDocId, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (

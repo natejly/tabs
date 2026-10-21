@@ -136,9 +136,9 @@ test('summarizeTools', () => {
   assert.equal(summarizeTools(sh(4)), 'Ran 4 commands')
   assert.equal(summarizeTools([tool(1, 'box_read_file', { path: '/a' }), tool(2, 'host_list_directory', { path: '/b' }), tool(3, 'host_read_file', { path: '/c' })]), 'Read 3 files')
   assert.equal(summarizeTools([tool(1, 'web_search', { query: 'a' }), tool(2, 'web_search', { query: 'b' })]), 'Searched the web 2 times')
-  assert.equal(summarizeTools([tool(1, 'box_shell', { command: 'a' }), tool(2, 'web_search', {}), tool(3, 'memory_save', {}), tool(4, 'box_read_file', {}), tool(5, 'web_fetch', {})]), 'Used 5 tools')
+  assert.equal(summarizeTools([tool(1, 'box_shell', { command: 'a' }), tool(2, 'web_search', {}), tool(3, 'memory_note', {}), tool(4, 'box_read_file', {}), tool(5, 'web_fetch', {})]), 'Used 5 tools')
   assert.equal(summarizeTools([tool(1, 'box_shell', { command: 'uname -a' })]), 'Ran `uname -a`')
-  assert.equal(summarizeTools([tool(1, 'memory_save', {})]), 'Saved a memory')
+  assert.equal(summarizeTools([tool(1, 'memory_note', {})]), 'Saved a memory')
 })
 
 test('runningStep', () => {
@@ -150,7 +150,7 @@ test('runningStep', () => {
   assert.equal(runningStep([tool(1, 'host_read_file', { path: '/etc/hosts' }, 'running')], 'Bot'), 'Reading /etc/hosts')
   assert.equal(runningStep([tool(1, 'web_search', { query: 'cats' }, 'running')], 'Bot'), 'Searching the web for cats')
   assert.equal(runningStep([tool(1, 'web_fetch', { url: 'http://x' }, 'running')], 'Bot'), 'Fetching http://x')
-  assert.equal(runningStep([tool(1, 'memory_save', {}, 'running')], 'Bot'), 'Saving a memory')
+  assert.equal(runningStep([tool(1, 'memory_note', {}, 'running')], 'Bot'), 'Saving a memory')
   assert.equal(runningStep([ent(1, { kind: 'thinking', summary: '', streaming: true })], 'Bot'), 'Thinking…')
   assert.equal(runningStep([text(1, true)], 'Bot'), 'Writing…')
   assert.equal(runningStep([tool(1, 'box_shell', { command: 'a' }, 'running'), ent(2, { kind: 'approval', approvalId: 'p', toolUseId: 't1', surface: 'host_shell', title: '', summary: '', detail: '', status: 'pending' })], 'Bot'), 'Waiting for your approval')

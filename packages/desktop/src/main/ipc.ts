@@ -1,7 +1,7 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { SERVER_URL } from './paths'
-import { getLocalToolPermission, isPermission, setLocalToolPermission } from './local-settings'
+import { getLocalToolPermission, getShowAvatars, isPermission, setLocalToolPermission, setShowAvatars } from './local-settings'
 import { readToken } from './server'
 import { openExternalSafe } from './window'
 
@@ -22,6 +22,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:setLocalToolPermission', (p) => {
     if (!isPermission(p)) throw new Error('Invalid permission')
     setLocalToolPermission(p)
+  })
+  handle('desktop:getShowAvatars', () => getShowAvatars())
+  handle('desktop:setShowAvatars', (v) => {
+    if (typeof v !== 'boolean') throw new Error('Invalid value')
+    setShowAvatars(v)
   })
   handle('desktop:stopAll', () => stopAll())
   handle('desktop:resume', () => resume())

@@ -3,10 +3,8 @@ import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
-import { PALETTE, looksLikeSeed, newSeed, paletteColor } from '../lib/blob'
 import { Avatar, Field, Modal, Switch } from '../ui'
 
-const SWATCHES: string[] = [...PALETTE]
 const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
 const MIN_INTERVAL = 30
 
@@ -17,8 +15,6 @@ export function BotEditor() {
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
   const [tab, setTab] = useState<'general' | 'proactivity'>('general')
   const [name, setName] = useState(existing?.name ?? '')
-  const [seed, setSeed] = useState(looksLikeSeed(existing?.emoji) ? existing.emoji : existing ? existing.id : newSeed())
-  const [color, setColor] = useState(existing?.color ?? paletteColor(seed))
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? settings.model ?? DEFAULT_MODEL)
   const [members, setMembers] = useState<string[]>(existing?.memberAgentIds ?? [])
@@ -59,7 +55,7 @@ export function BotEditor() {
     setErr(null)
     try {
       const input = {
-        name: name.trim(), emoji: seed, color, instructions, model,
+        name: name.trim(), instructions, model,
         ...(isRoom ? { kind: 'room' as const, memberAgentIds: members } : {}),
       }
       let saved
@@ -119,23 +115,8 @@ export function BotEditor() {
         {(tab === 'general' || isRoom) && (
           <>
             <div className="editor-id">
-              <div className="stack" style={{ alignItems: 'center', gap: 4 }}>
-                <Avatar agent={{ seed, color }} size="xl" ring={false} followPointer alive pokeKey={seed} />
-                <button type="button" className="btn sm ghost" onClick={() => { const n = newSeed(); setSeed(n); if (!existing) setColor(paletteColor(n)) }} aria-label="Shuffle look">↻ Shuffle</button>
-              </div>
+              {existing && <Avatar agent={existing} size="xl" ring={false} />}
               <Field label="Name">{(id) => <input id={id} required value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-            </div>
-            <div className="field">
-              <span className="label">Color</span>
-              <div className="swatches" role="radiogroup" aria-label="Color">
-                {SWATCHES.map((c) => (
-                  <button
-                    key={c} type="button" role="radio" aria-checked={color.toLowerCase() === c} aria-label={c}
-                    className="swatch" style={{ background: c }} onClick={() => setColor(c)}
-                  />
-                ))}
-                <input type="color" aria-label="Custom color" value={/^#[0-9a-f]{6}$/i.test(color) ? color : '#2f6feb'} onChange={(e) => setColor(e.target.value)} />
-              </div>
             </div>
             {isRoom ? (
               <fieldset>
@@ -148,7 +129,7 @@ export function BotEditor() {
                       checked={members.includes(a.id)}
                       onChange={(e) => setMembers((m) => (e.target.checked ? [...m, a.id] : m.filter((x) => x !== a.id)))}
                     />
-                    <Avatar agent={a} size="sm" ring={false} /> {a.name}
+                    <Avatar agent={a} size="sm" ring={false} still /> {a.name}
                   </label>
                 ))}
               </fieldset>

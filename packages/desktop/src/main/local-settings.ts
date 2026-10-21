@@ -19,6 +19,12 @@ export const getLocalToolPermission = (): PermissionLevel => {
   return isPermission(p) ? p : 'ask'
 }
 
+export const getShowAvatars = (): boolean => read().showAvatars !== false
+
+export function setShowAvatars(showAvatars: boolean): void {
+  writeFileSync(dataFile('settings.json'), JSON.stringify({ ...read(), showAvatars }, null, 2), { mode: 0o600 })
+}
+
 export const getHalted = (): boolean => read().halted === true
 
 /** Written first by Stop all so the daemon halts even when the server is unreachable. */

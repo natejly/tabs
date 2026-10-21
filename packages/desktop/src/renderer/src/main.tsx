@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { BlobGallery } from './components/BlobGallery'
+import { RowerGallery } from './components/RowerGallery'
 import './styles.css'
 
-/** `#blobs` swaps in the avatar gallery (reached only by the dev screenshot hook). */
+if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
+
+/** `#rowers` swaps in the avatar gallery (reached only by the dev screenshot hook). */
 function Root() {
   const [hash, setHash] = useState(location.hash)
   useEffect(() => {
@@ -12,7 +14,7 @@ function Root() {
     window.addEventListener('hashchange', f)
     return () => window.removeEventListener('hashchange', f)
   }, [])
-  return hash === '#blobs' ? <BlobGallery /> : <App />
+  return hash === '#rowers' ? <RowerGallery /> : <App />
 }
 
 createRoot(document.getElementById('root')!).render(<Root />)
