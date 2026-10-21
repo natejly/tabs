@@ -128,3 +128,20 @@ test('widgets use theme tokens only: no hard-coded hex colours', () => {
   assert.ok(files.length > 5)
   for (const f of files) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /#[0-9a-fA-F]{3,8}\b/, f)
 })
+
+test('registry glob loads every widgets/<plugin>/index file, tsx included (core renders JSX)', () => {
+  const root = path.join(import.meta.dirname, '../renderer/src/widgets')
+  const glob = /import\.meta\.glob<[^>]*>\('\.\/\*\/index\.\{([^}]*)\}'/.exec(fs.readFileSync(path.join(root, 'registry.ts'), 'utf8'))
+  assert.ok(glob, 'registry uses a ./*/index.{...} glob')
+  const exts = glob![1]!.split(',')
+  for (const d of fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory())) {
+    const idx = fs.readdirSync(path.join(root, d.name)).filter((f) => /^index\./.test(f))
+    assert.equal(idx.length, 1, d.name)
+    assert.ok(exts.includes(idx[0]!.split('.')[1]!), `${d.name}/${idx[0]} is picked up by the glob`)
+  }
+})
+
+test('tasks rows opt out of the global stacked-label rule (check class)', () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, '../renderer/src/widgets/google/cal.tsx'), 'utf8')
+  assert.match(src, /className=\{`check wg-task/)
+})

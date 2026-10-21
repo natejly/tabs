@@ -23,7 +23,7 @@
 .wg-line:disabled { cursor: default; }
 .wg-line:hover:not(:disabled) { background: var(--surface-hover); }
 .wg-line:focus-visible, .wg-task:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-.wg-time { flex: none; min-width: 7.5em; color: var(--text-3); }
+.wg-time { flex: none; width: 11em; white-space: nowrap; color: var(--text-3); }
 .wg-task { display: flex; align-items: center; gap: var(--s-2); min-width: 0; cursor: pointer; border-radius: var(--radius-sm); }
 .wg-task.done > span:not(.wg-chip) { text-decoration: line-through; color: var(--text-3); }
 .wg-more summary { cursor: pointer; color: var(--text-3); }
