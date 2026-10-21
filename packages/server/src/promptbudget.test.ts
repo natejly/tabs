@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ProviderId } from '@grokbot/protocol'
-import { ENTRY_BYTES, mem, OWNER } from './plugins/memory/optmem.js'
+import { ENTRY_BYTES, mem, OWNER } from './plugins/optmem/optmem.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 

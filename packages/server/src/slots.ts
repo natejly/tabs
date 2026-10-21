@@ -73,7 +73,8 @@ export interface MemoryStore {
   /** Default: both scopes. */
   recall(agentId: string, query: string, o?: { scope?: MemoryScope }): Promise<string>
   /** The context block for a turn, or undefined. `has` tells which tools the turn has. */
-  wake(agentId: string, has: (tool: string) => boolean): Promise<string | undefined>
+  /** `o.agent`: the Bot as this turn sees it (a settings preview passes an unsaved copy); default is the stored Bot with that id. */
+  wake(agentId: string, has: (tool: string) => boolean, o?: { agent?: Agent }): Promise<string | string[] | undefined>
   list(o?: { agentId?: string; scope?: MemoryScope }): Promise<MemoryLine[]>
   remove(id: string): Promise<boolean>
   /** Both scopes. */
@@ -130,7 +131,8 @@ export interface Provision<S extends SlotId = SlotId> {
   description?: string
   /** Agent and client slots: the platforms this provider runs on; absent = any. Server slots: must be absent (OS limits go in `status`). */
   platforms?: Platform[]
-  impl: SlotImpl[S]
+  /** A provider that needs the ctx (a db) gives a sync factory; `Slots.get` calls it once per ctx and keeps the result. */
+  impl: SlotImpl[S] | ((ctx: Ctx) => SlotImpl[S])
   /** Cheap config check, never a liveness probe. Default: the owning plugin's own `status` hook. */
   status?(ctx: Ctx): PluginStatus
 }
@@ -164,6 +166,7 @@ const why = (st: PluginStatus): string => (st.state === 'error' ? st.error : st.
 
 /** `ctx.slots`. Knows nothing about any particular slot beyond the interface names. */
 export class Slots {
+  private made = new WeakMap<object, SlotImpl[SlotId]>()
   constructor(private ctx: Ctx, readonly defaults: Record<SlotId, string>) {}
 
   providers(slot: SlotId): { pluginId: string; p: Provision }[] {
@@ -210,7 +213,10 @@ export class Slots {
   get<S extends SlotId>(slot: S, w: Where = {}): SlotImpl[S] {
     const st = this.status(slot, w)
     if (st.state !== 'ready') throw new SlotError(slot, st.provider ?? this.chosen(slot, w.agent), why(st))
-    return (this.resolve(slot, w) as unknown as { p: Provision<S> }).p.impl
+    const p = (this.resolve(slot, w) as unknown as { p: Provision<S> }).p
+    if (typeof p.impl !== 'function') return p.impl
+    if (!this.made.has(p)) this.made.set(p, p.impl(this.ctx))
+    return this.made.get(p) as SlotImpl[S]
   }
 
   /** Plugin ids of the ready resolved providers for these slots, for this Bot (no client). */

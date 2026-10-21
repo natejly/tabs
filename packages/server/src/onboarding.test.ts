@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createApp } from './http.js'
-import { mem, OWNER } from './plugins/memory/optmem.js'
+import { mem, OWNER } from './plugins/optmem/optmem.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 const mk = () => {

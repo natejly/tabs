@@ -79,6 +79,8 @@ export function sandboxContract(name: string, make: Made<Sandbox>): void {
   })
 }
 
+const wake = async (m: MemoryStore, a: string) => [(await m.wake(a, () => true)) ?? ''].flat().join('\n')
+
 /** Every MemoryStore provider runs this. */
 export function memoryContract(name: string, make: Made<MemoryStore>): void {
   const lines = async (m: MemoryStore, o?: { agentId?: string; scope?: MemoryScope }) => (await m.list(o)).map((l) => l.text)
@@ -86,7 +88,7 @@ export function memoryContract(name: string, make: Made<MemoryStore>): void {
     const m = await make()
     assert.ok((await m.note('a', 'likes zebrafish')).length > 0)
     assert.match(await m.recall('a', 'zebrafish'), /zebrafish/)
-    assert.match((await m.wake('a', () => true)) ?? '', /zebrafish/)
+    assert.match(await wake(m, 'a'), /zebrafish/)
   })
   test(`${name}: remove hides a line from list and recall`, async () => {
     const m = await make()
@@ -112,9 +114,9 @@ export function memoryContract(name: string, make: Made<MemoryStore>): void {
     const m = await make()
     await m.note('a', 'owner is vegetarian', { scope: 'owner' })
     await m.note('a', 'bot-a secret plan')
-    assert.match((await m.wake('b', () => true)) ?? '', /vegetarian/)
+    assert.match(await wake(m, 'b'), /vegetarian/)
     assert.match(await m.recall('b', 'vegetarian'), /vegetarian/)
-    assert.doesNotMatch((await m.wake('b', () => true)) ?? '', /secret plan/)
+    assert.doesNotMatch(await wake(m, 'b'), /secret plan/)
     assert.doesNotMatch(await m.recall('b', 'secret plan'), /secret plan/)
     assert.doesNotMatch(await m.recall('a', 'secret plan', { scope: 'owner' }), /secret plan/)
     assert.deepEqual(await lines(m, { scope: 'owner' }), ['owner is vegetarian'])
@@ -150,7 +152,7 @@ export function memoryToolContract(name: string, h: MemoryToolHarness): void {
     const m = await h.make()
     await h.runNote(m, 'a', { text: 'prefers tea', scope: 'owner' }, 'user')
     assert.deepEqual(await owner(m), ['prefers tea'])
-    assert.match((await m.wake('b', () => true)) ?? '', /prefers tea/)
+    assert.match(await wake(m, 'b'), /prefers tea/)
     assert.match(await m.recall('b', 'tea'), /prefers tea/)
   })
   for (const kind of ['tainted', 'routine', 'child'] as const)
