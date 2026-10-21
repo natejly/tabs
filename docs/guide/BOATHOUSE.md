@@ -31,8 +31,28 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/edit`: edit this Bot.
 - `/model <model|default>`: set this Bot's model. Tweaker mode only.
 - `/meeting [title]`: start recording a meeting (opens the Start dialog with this Bot and the title filled in). `/meeting stop` stops it; a bare `/meeting` while recording shows the live notes. You do this, a Bot cannot.
+- `/talk`: start or end a hands-free voice conversation with this Bot (see Voice).
 - `/guide`: open this guide in the side panel.
 - `/help`: list commands. Pick "/guide" from the list to open this guide.
+
+## Voice
+
+Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for transcription: add one in Settings > Providers (or Settings > Voice). The microphone is used only when you ask for it, and macOS asks for permission the first time.
+
+- **Dictation**: the mic button in the composer. Tap it to start and tap again to stop, or hold it and release to stop. The words are put into the box for you to read and edit; nothing is sent until you press Enter.
+- **Quick entry**: a global shortcut (default Option+Space, change it in Settings > Voice) opens a small floating box from any app. Speak or type, and the message goes to your Bot.
+- **Read replies aloud**: Settings > Voice has a switch to have the Bot's replies spoken. Pick the engine (your Mac's built-in voices, or OpenAI voices when a key is set) and the voice from the dropdowns.
+- **Privacy**: audio goes only to your Boathouse server, which sends it to OpenAI to be turned into text (and, for OpenAI voices, sends the reply text to OpenAI to be spoken). The server keeps nothing: no audio and no recordings are stored. The key stays on the server and is never shown to the app or a Bot.
+
+### Talk mode
+
+Type `/talk` in the composer to start a hands-free voice conversation with that Bot. Type `/talk` again, press the End button on the "Talking with ..." pill beside the left rail, or press Escape to end it.
+
+- Just speak. When you pause, your words are sent as a normal message and show up in the chat. The Bot's reply is read aloud as it is written, and short spoken lines like "Searching the web" cover the wait while it uses tools.
+- **Barge-in**: start talking while the Bot is speaking and it stops and listens (and stops its work if it was still going). Headphones work best; on speakers a loud echo can look like you talking.
+- **Approvals stay on screen**: when the Bot needs your OK, it says so, but you can only approve with a click. Voice never approves anything.
+- The call stays with the Bot you started it with, even if you look at another one. It ends by itself after 5 minutes of silence, when you close the window, or when you quit.
+- Talk mode uses the microphone only while the pill is showing. If the microphone is blocked, Boathouse says so and does not start.
 
 ## The Bot pane tabs
 
@@ -112,6 +132,8 @@ Use Cmd on Mac, Ctrl elsewhere.
 - Cmd+N: new conversation.
 - Cmd+, : Settings.
 - Cmd+. : stop the current run.
+- Option+Space: quick entry from any app (change it in Settings > Voice).
+- Escape: end a `/talk` call while one is running.
 
 ## Privacy and safety
 
