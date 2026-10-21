@@ -12,6 +12,21 @@ import { ToolCard } from './ToolCard'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
+const LONG = 12
+
+/** A finished subagent's report: readable, not muted; long ones collapse behind Show more. */
+function SubagentResult({ title, result }: { title: string; result: string }) {
+  const [open, setOpen] = useState(false)
+  const lines = result.split('\n'), long = lines.length > LONG
+  return (
+    <div className="subagent-result">
+      <div className="subagent-head">Subagent finished · <strong>{title}</strong></div>
+      <Markdown text={long && !open ? lines.slice(0, LONG).join('\n') + '\n\n…' : result} />
+      {long && <button type="button" className="btn sm ghost" onClick={() => setOpen((v) => !v)}>{open ? 'Show less' : 'Show more'}</button>}
+    </div>
+  )
+}
+
 function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
   const [open, setOpen] = useState(false)
   return (
@@ -95,6 +110,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
         </div>
       )
     case 'task_event':
+      if (b.taskKind === 'subagent' && b.event === 'finished' && b.result) return <SubagentResult title={b.title} result={b.result} />
       return (
         <div className={`quiet-card task-${b.event}`}>
           <span className="quiet-label">{b.taskKind === 'subagent' ? 'Subagent' : 'Shell task'} {b.event}</span>
