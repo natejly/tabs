@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
+import { visibleEntry } from '../lib/visibility'
 import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, EmptyState, SkeletonList, Tip } from '../ui'
@@ -20,7 +21,7 @@ import { SidePanel } from './SidePanel'
 const PAGE = 100
 
 export function Chat() {
-  const { selected: agent, halted, panels, panelDispatch } = useApp()
+  const { selected: agent, halted, panels, panelDispatch, advancedMode } = useApp()
   const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -146,7 +147,7 @@ export function Chat() {
     else if (atBottom.current) el.scrollTop = el.scrollHeight
   }, [entries, agent?.status])
 
-  const items = useMemo(() => groupEntries(entries), [entries])
+  const items = useMemo(() => groupEntries(entries.filter((e) => visibleEntry(e, advancedMode))), [entries, advancedMode])
 
   if (!agent) return null
   const busy = agent.status !== 'idle'

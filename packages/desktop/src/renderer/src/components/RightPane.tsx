@@ -5,7 +5,8 @@ import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
 import { EmptyState, Skeleton, Tip, useNow } from '../ui'
 import { libraryRows } from '../lib/library'
-import { formatRelative } from '../lib/format'
+import { formatRelative, formatTokens, formatUsd } from '../lib/format'
+import { formatMs, recentTurns } from '../lib/visibility'
 import { BotFiles } from './BotFiles'
 import { RoutineList, TaskList } from './Lists'
 
@@ -53,8 +54,33 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
   )
 }
 
+/** Tweaker mode: this Bot's recent turns with tokens, cost and duration (from the stats stamped on replies). */
+function Activity({ agent }: { agent: Agent }) {
+  const [turns, setTurns] = useState<ReturnType<typeof recentTurns> | null>(null)
+  const now = useNow(30_000)
+  useEffect(() => {
+    setTurns(null)
+    api.transcript(agent.id, undefined, 100, agent.currentSessionId).then((r) => setTurns(recentTurns(r.entries))).catch(() => setTurns([]))
+  }, [agent.id, agent.currentSessionId, agent.status])
+  return (
+    <section className="pane-section">
+      <h3 className="pane-title">Activity</h3>
+      {turns === null ? <Skeleton lines={2} /> : turns.length === 0 ? <EmptyState title="No turns yet" /> : (
+        <ul className="list compact">
+          {turns.map((t) => (
+            <li key={t.entryId} className="stack">
+              <span className="truncate">{t.preview || '(no text)'}</span>
+              <span className="hint tnum">{formatRelative(t.at, now)} · {formatTokens(t.turn.inputTokens + t.turn.outputTokens)} tokens · {t.turn.priced ? formatUsd(t.turn.usd) : 'unpriced'} · {formatMs(t.turn.ms)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 function Details({ agent }: { agent: Agent }) {
-  const { tasks, routines } = useApp()
+  const { tasks, routines, advancedMode } = useApp()
   const [memories, setMemories] = useState<MemoryLine[] | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [q, setQ] = useState('')
@@ -65,6 +91,7 @@ function Details({ agent }: { agent: Agent }) {
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+      {advancedMode && <Activity agent={agent} />}
       <section className="pane-section">
         <h3 className="pane-title">Tasks</h3>
         <TaskList tasks={tasks.filter((t) => t.agentId === agent.id)} />

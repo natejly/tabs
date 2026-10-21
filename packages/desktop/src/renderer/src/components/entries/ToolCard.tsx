@@ -1,5 +1,6 @@
 import type { EntryBody } from '@grokbot/protocol'
 import { useState } from 'react'
+import { formatMs } from '../../lib/visibility'
 import { Icon, type IconName } from '../icons'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
@@ -76,6 +77,7 @@ export function ToolCard({ tool }: { tool: Tool }) {
         <span className="tool-label">{label}</span>
         {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
         <span className="spacer" />
+        {tool.endedAt != null && <span className="hint tnum">{formatMs(tool.endedAt - tool.startedAt)}</span>}
         <StatusGlyph status={tool.status} />
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
       </button>

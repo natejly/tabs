@@ -1,7 +1,8 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry, TurnStats } from '@grokbot/protocol'
 import { useState } from 'react'
 import { useApp } from '../../context'
-import { formatRelative } from '../../lib/format'
+import { formatRelative, formatTokens, formatUsd } from '../../lib/format'
+import { errorView, formatMs } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
@@ -56,8 +57,22 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   )
 }
 
+/** Tweaker-mode footer under a reply: model, tokens, cost, latency, tool calls for the turn so far. */
+function TurnFooter({ t }: { t: TurnStats }) {
+  const model = t.model.slice(t.model.indexOf(':') + 1)
+  return (
+    <div className="turn-foot hint tnum" aria-label="Turn details">
+      <span>{model}</span>
+      <span>{formatTokens(t.inputTokens)} in · {formatTokens(t.outputTokens)} out{t.cacheReadTokens + t.cacheWriteTokens > 0 ? ` · ${formatTokens(t.cacheReadTokens)} cached` : ''}</span>
+      <span>{t.priced ? formatUsd(t.usd) : 'unpriced'}</span>
+      <span>{formatMs(t.ms)}</span>
+      {t.toolCalls > 0 && <span>{t.toolCalls} tool call{t.toolCalls === 1 ? '' : 's'}</span>}
+    </div>
+  )
+}
+
 export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
-  const { agents, openBeside } = useApp()
+  const { agents, openBeside, advancedMode } = useApp()
   const b = entry.body
   const author = showAuthor && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
   const byline = author ? (
@@ -96,6 +111,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
           {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
           <Markdown text={b.text} streaming={b.streaming} />
+          {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
         </div>
       )
     case 'thinking':
@@ -133,13 +149,15 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       return <ArtifactCard entry={entry} body={b} />
     case 'notice':
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
-    case 'error':
+    case 'error': {
+      const v = errorView(b, advancedMode)
       return (
         <div className="error-entry" role="alert">
           <span className="error-entry-ico"><Icon name="x" size={14} /></span>
-          <span className="grow">{b.message}{b.code && <span className="muted"> ({b.code})</span>}</span>
+          <span className="grow">{v.text}{v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}</span>
         </div>
       )
+    }
     case 'suggestion':
       return <SuggestionCard s={b} />
     case 'digest':

@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, AuthorizedBy, Effort, ImageInput, Initiator, SendPromptRequest, SendPromptResponse, ToolStatus } from '@grokbot/protocol'
+import type { Agent, AgentStatus, AuthorizedBy, Effort, ImageInput, Initiator, SendPromptRequest, SendPromptResponse, ToolStatus, TurnStats } from '@grokbot/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers } from './claude.js'
 import { describeApiError, isImageError } from './claude.js'
 import { checkImage } from './image.js'
@@ -8,7 +8,7 @@ import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat
 import { wrapRoutinePayload } from './payload.js'
 import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
-import { tokensOf } from './usage.js'
+import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { describeModel, providerOf, splitModel } from './providers/models.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
@@ -90,6 +90,8 @@ export interface ConversationOpts {
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
 class BlockStreams implements StreamHandlers {
+  /** Set before finish(): stamped on final text blocks. */
+  turn?: TurnStats
   private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout }[] = []
   /** `pro` set = proactive turn: text is held back until final, NO_REPLY dropped, entries marked (P5). */
   constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }) {}
@@ -140,7 +142,7 @@ class BlockStreams implements StreamHandlers {
     if (b.kind === 'thinking') return { kind: 'thinking', summary: b.buf, streaming } as const
     const extras = this.pro ? proactiveExtras(this.ctx, this.t.agent, this.pro.source, this.pro.why) : {}
     if ('held' in extras) this.ctx.audit.log('proactive_held', this.t.tAgentId, { source: this.pro?.source })
-    return { kind: 'assistant_text', text: b.buf, streaming, ...extras } as const
+    return { kind: 'assistant_text', text: b.buf, streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...extras } as const
   }
 }
 
@@ -488,6 +490,8 @@ export class Loop {
       ctx.agents.setStatus(t.tAgentId, s)
     }
     let finalText = ''
+    const turnStart = Date.now()
+    const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0, usd: 0, tools: 0 }
 
     for (let round = 0; round < maxRounds; round++) {
       if (signal.aborted) return finalText
@@ -523,6 +527,14 @@ export class Loop {
         throw e
       }
       if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent), tk) }
+      const used = tokensOf(msg)
+      if (used.input + used.output + used.cacheRead + used.cacheWrite > 0) {
+        const model = ctx.settings.modelFor(t.agent)
+        acc.input += used.input; acc.output += used.output; acc.cacheRead += used.cacheRead; acc.cacheWrite += used.cacheWrite
+        acc.usd += estimateUsd(model, used)
+        acc.tools += msg.content.filter((b) => b.type === 'tool_use').length
+        streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: isPriced(model), ms: Date.now() - turnStart, toolCalls: acc.tools }
+      }
       streams.finish(msg.content)
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')

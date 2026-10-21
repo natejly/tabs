@@ -203,7 +203,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
           )}
         </div>
       </form>
-      <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />
+      {advancedMode && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
     </div>
   )
 }

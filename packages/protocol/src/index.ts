@@ -299,11 +299,24 @@ export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
+/** What the turn has used so far, stamped on its assistant text when that text is final (Tweaker-mode footer). usd is 0 when the model has no known price. */
+export interface TurnStats {
+  model: string
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  usd: number
+  priced: boolean
+  /** Wall time since the turn started. */
+  ms: number
+  toolCalls: number
+}
 
 /** Discriminated on `kind`. */
 export type EntryBody =
   | { kind: 'user_message'; text: string; images?: ImageInput[]; initiator: Initiator }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'

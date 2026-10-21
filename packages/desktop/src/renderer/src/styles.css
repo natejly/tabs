@@ -867,3 +867,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .combo-list li { padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); font-size: var(--fs-1); cursor: pointer; }
 .combo-list li.sel { background: var(--surface-hover); }
 .combo-list li[aria-selected='true'] { font-weight: 600; }
+
+.turn-foot { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-2); font-size: 12px; }
+.turn-foot > span + span::before { content: '·'; margin-right: var(--s-3); color: var(--text-3); }
