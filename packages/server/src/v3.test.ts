@@ -313,6 +313,35 @@ test('P5: after web_fetch in a turn, an outbound tool needs approval even in alw
   })
 })
 
+function presentPlugin(ctx: Ctx, present: NonNullable<import('./tools/types.js').ToolDef['present']>): void {
+  ctx.plugins.register({
+    id: 'mcp:mailer', name: 'Mailer', icon: 'mail', version: '1', description: 'sends', hot: ['send_thing'], outbound: ['send_thing'], defaultEnabled: false,
+    tools: [{ name: 'send_thing', description: 'send', properties: {}, required: [], summary: () => 'Send thing', present, run: async () => 'sent' }],
+  })
+}
+
+for (const mode of ['clean', 'tainted', 'throws'] as const) {
+  test(`approval presentation: ${mode}`, async () => {
+    const script: Script = [mode === 'tainted' ? [...webFetch('w1'), toolUse('s1', 'send_thing', { id: 'm1' })] : [toolUse('s1', 'send_thing', { id: 'm1' })], [text('done')]]
+    await withCtx(script, async ({ ctx, main }) => {
+      presentPlugin(ctx, async () => {
+        if (mode === 'throws') throw new Error('lookup failed')
+        return { title: 'Send email', items: [{ icon: 'mail', primary: 'Lunch?', secondary: 'bob@x.com' }] }
+      })
+      ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:mailer'], approvalModes: { outbound: 'needs-approval' } })
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'send' })
+      await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
+      const ap = entries(ctx, main.id, 'approval')[0].body
+      assert.ok(ap.kind === 'approval' && ap.presentation)
+      if (mode === 'throws') assert.equal(ap.presentation.fields![0].value, 'm1')
+      else assert.equal(ap.presentation.items![0].primary, 'Lunch?')
+      assert.equal(ap.presentation.warning, mode === 'tainted' ? 'This was suggested after reading an untrusted page' : undefined)
+      ctx.approvals.resolve(ap.approvalId, 'deny')
+      await ctx.loop.idle(main.id)
+    })
+  })
+}
+
 // Parent and child turns interleave in background mode, so route each request by who is asking (children never get `task`).
 const split = (parent: Block[][], child: Block[][]): Script => {
   const out: Script = []

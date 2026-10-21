@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Initiator, Surface } from '@grokbot/protocol'
+import type { Agent, AuthorizedBy, Initiator, Presentation, Surface } from '@grokbot/protocol'
 import type { Ctx } from '../ctx.js'
 
 /** Where a turn's output goes, and whose persona/box/memory it uses. For a room, entries land in the room's transcript. */
@@ -60,6 +60,8 @@ export interface VaultHooks {
   scrubAll?(text: string): string
 }
 
+export type { Presentation }
+
 export interface ToolDef {
   name: string
   description: string
@@ -83,6 +85,12 @@ export interface ToolDef {
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */
   detail?(input: Record<string, unknown>): string
+  /**
+   * Human-readable approval card (real subjects/names instead of ids). Wrap lookups in `lookupTimeout`.
+   * SECURITY: must never hide what the tool does. An input id that fails to resolve must be shown (e.g. "Not found: <id>"),
+   * not silently dropped. Errors/timeouts fall back to a generic card (see present.ts).
+   */
+  present?(ctx: Ctx, input: Record<string, unknown>, o: { agent: Agent }): Promise<Presentation>
   run(input: Record<string, unknown>, c: ToolCtx): Promise<string>
 }
 

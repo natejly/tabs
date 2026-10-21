@@ -389,6 +389,15 @@ export const TOOL_SURFACES: Partial<Record<ToolName, Surface>> = {
 export type Initiator = 'user' | 'routine' | 'task' | 'heartbeat'
 export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
+/** Human-readable view of what an approval will do. Plain text only; the renderer must show it as text, never HTML/markdown. */
+export interface Presentation {
+  title: string
+  summary?: string
+  /** icon: a short name like 'mail','calendar','file','terminal','globe','key','user','bot','clock','task','plug'. */
+  items?: { icon: string; primary: string; secondary?: string; meta?: string; href?: string }[]
+  fields?: { label: string; value: string }[]
+  warning?: string
+}
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
 /** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
@@ -438,6 +447,7 @@ export type EntryBody =
       title: string
       summary: string
       detail: string
+      presentation?: Presentation
       status: ApprovalStatus
       decidedBy?: DecidedBy
       reason?: string
