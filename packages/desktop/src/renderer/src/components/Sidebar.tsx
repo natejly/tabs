@@ -2,6 +2,7 @@ import type { Agent } from '@grokbot/protocol'
 import { useState } from 'react'
 import { errText } from '../api'
 import { useApp, type View } from '../context'
+import { agentStatusLabel } from '../lib/groupEntries'
 import { Avatar, Kbd } from '../ui'
 import { Icon, type IconName } from './icons'
 
@@ -17,7 +18,7 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
 export function Sidebar() {
   const {
     agents, tasks, selectedId, select, view, setView, setEditor, setSwitcherOpen, unread,
-    anyRunning, waitingCount, halted, stopAll,
+    anyRunning, waitingCount, halted, stopAll, showAvatars,
   } = useApp()
   const [stopping, setStopping] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -42,7 +43,7 @@ export function Sidebar() {
           aria-current={active ? 'page' : undefined}
           onClick={() => select(a.id)}
         >
-          <Avatar agent={a} size="sm" />
+          {showAvatars ? <Avatar agent={a} size="sm" still={!active && a.status !== 'waiting'} /> : <span className={`dot ${a.status}`} role="img" aria-label={agentStatusLabel(a.status)} />}
           <span className="side-name truncate">{a.name}</span>
           {isUnread && <span className="unread-dot" role="img" aria-label="Unread messages" />}
         </button>

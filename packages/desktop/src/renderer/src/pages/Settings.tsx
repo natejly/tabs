@@ -65,6 +65,7 @@ export function Settings() {
             </select>
           )}
         </Field>
+        <ShowAvatars />
         <LocalExecution />
         <KillSwitch />
       </section>
@@ -108,6 +109,20 @@ function TimezoneSection({ save }: { save: Save }) {
       <CommitInput id="tz" aria-label="Timezone" list="zones" value={settings.timezone} onCommit={(v) => save({ timezone: v })} />
       <datalist id="zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
     </>
+  )
+}
+
+function ShowAvatars() {
+  const { showAvatars, setShowAvatars } = useApp()
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <div className="field">
+      <div className="row gap-3">
+        <span className="grow item-title">Show avatars</span>
+        <Switch checked={showAvatars} label="Show avatars" onChange={(v) => { setErr(null); setShowAvatars(v).catch((e) => setErr(errText(e))) }} />
+      </div>
+      {err && <div className="error-text" role="alert">{err}</div>}
+    </div>
   )
 }
 

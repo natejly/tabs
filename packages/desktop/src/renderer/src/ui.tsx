@@ -1,28 +1,24 @@
 import type { AgentStatus } from '@grokbot/protocol'
-import { Blobotar, type BlobSize } from './components/Blobotar'
+import { BeanRower } from './components/BeanRower'
 import { useApp } from './context'
-import { looksLikeSeed } from './lib/blob'
-import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
-/** Blobotar avatar. Seed: explicit `seed`, else a seed-like `emoji`, else id. Settled-turn events come from the app context. */
-export function Avatar({ agent, size = 'sm', ring, ...rest }: {
-  agent: { id?: string; emoji?: string; seed?: string; name?: string; color?: string; status?: AgentStatus }
-  size?: BlobSize | number
-  /** Override the ring state; `false` disables the ring. */
-  ring?: AgentStatus | false
-} & Pick<ComponentProps<typeof Blobotar>, 'followPointer' | 'alive' | 'pokeKey' | 'fps'>) {
-  const { botEvents } = useApp()
-  const ev = agent.id ? botEvents[agent.id] : undefined
-  const seed = agent.seed ?? (looksLikeSeed(agent.emoji) ? agent.emoji : agent.id ?? agent.emoji ?? agent.name ?? 'bot')
-  const r = ring === undefined ? agent.status : ring
-  return (
-    <Blobotar
-      seed={seed} color={agent.color} size={size} status={agent.status ?? 'idle'} event={ev?.event} eventAt={ev?.at}
-      ring={!!r && r !== 'idle'} {...rest}
-    />
-  )
+const AVATAR_PX = { sm: 28, md: 40, xl: 160 }
+
+/** Bean-rower avatar; 'xl' is the full scene. Renders nothing when avatars are turned off in Settings. `still` freezes motion (lists). */
+export function Avatar({ agent, size = 'sm', ring, still }: {
+  agent: { id?: string; name?: string; status?: AgentStatus }
+  size?: keyof typeof AVATAR_PX | number
+  /** `false` hides the status ring. */
+  ring?: boolean
+  still?: boolean
+}) {
+  const { showAvatars } = useApp()
+  if (!showAvatars) return null
+  const px = typeof size === 'number' ? size : AVATAR_PX[size]
+  return <BeanRower agent={agent} status={agent.status ?? 'idle'} size={px} mode={size === 'xl' ? 'scene' : 'avatar'} still={still} ring={ring !== false} />
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {

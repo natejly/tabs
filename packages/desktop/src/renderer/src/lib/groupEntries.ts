@@ -34,10 +34,11 @@ export function toolLabel(name: string, input: unknown): string {
     case 'box_write_file': case 'host_write_file': return `Wrote ${str(input, 'path')}`.trim()
     case 'web_search': return `Searched the web for ${trunc(str(input, 'query'))}`.trim()
     case 'web_fetch': return `Fetched ${trunc(str(input, 'url'), 80)}`.trim()
-    case 'memory_save': return 'Saved a memory'
-    case 'memory_search': return 'Searched memories'
-    case 'memory_update': return 'Updated a memory'
-    case 'memory_delete': return 'Deleted a memory'
+    case 'memory_note': return 'Saved a memory'
+    case 'memory_recall': return 'Searched memories'
+    case 'memory_nap': return 'Compressed memories'
+    case 'memory_zoom': return 'Opened a memory'
+    case 'memory_forget': return 'Dropped a memory summary'
     case 'conversation_search': return 'Searched past conversations'
     case 'spawn_subagent': return 'Started a subagent'
     case 'write_document': return 'Wrote a document'
@@ -98,8 +99,8 @@ function stepLabel(b: ToolBody, agentName: string): string {
     case 'box_write_file': case 'host_write_file': return `Writing ${str(b.input, 'path')}`.trim()
     case 'web_search': return `Searching the web for ${trunc(str(b.input, 'query'))}`.trim()
     case 'web_fetch': return `Fetching ${trunc(str(b.input, 'url'), 80)}`.trim()
-    case 'memory_save': return 'Saving a memory'
-    case 'memory_search': case 'conversation_search': return 'Searching memory'
+    case 'memory_note': return 'Saving a memory'
+    case 'memory_recall': case 'conversation_search': return 'Searching memory'
     case 'spawn_subagent': return 'Starting a subagent'
     case 'write_document': return 'Writing a document'
     default: return `Using ${b.name}`

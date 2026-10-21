@@ -20,13 +20,13 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     writeFileSync(file, (await wc.capturePage()).toPNG())
     console.log(file)
   }
-  // dev avatar gallery (#blobs): two captures so motion differs between frames
-  await wc.executeJavaScript("location.hash = '#blobs'")
+  // dev rower gallery (#rowers): two captures so motion differs between frames
+  await wc.executeJavaScript("location.hash = '#rowers'")
   for (const n of [1, 2]) {
     await sleep(n === 1 ? 1500 : 1100)
     wc.invalidate()
     await sleep(300)
-    const file = join(dir, `blobs${n}.png`)
+    const file = join(dir, `rowers${n}.png`)
     writeFileSync(file, (await wc.capturePage()).toPNG())
     console.log(file)
   }

@@ -10,7 +10,7 @@ import { Avatar, Banner, EmptyState, SkeletonList } from '../ui'
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
 import { ToolGroup } from './entries/ToolGroup'
-import { WorkingIndicator } from './entries/WorkingIndicator'
+import { Presence } from './Presence'
 import { Icon } from './icons'
 import { RightPane } from './RightPane'
 
@@ -121,12 +121,12 @@ export function Chat() {
             {!loaded && <SkeletonList rows={4} />}
             {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
             {loaded && !error && entries.length === 0 && (
-              <EmptyState icon={<Avatar agent={agent} size="xl" ring={false} alive />} title={`Say hello to ${agent.name}`} />
+              <EmptyState icon={<Avatar agent={agent} size="xl" />} title={`Say hello to ${agent.name}`} />
             )}
             {items.map((it) => it.type === 'tools'
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
               : <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`}><EntryView entry={it.entry} showAuthor={isRoom} /></div>)}
-            <WorkingIndicator agent={agent} entries={entries} />
+            <Presence agent={agent} entries={entries} />
           </div>
         </div>
 
