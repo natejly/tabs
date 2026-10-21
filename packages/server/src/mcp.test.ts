@@ -269,7 +269,7 @@ test('a server down at boot still offers its tools, and works once it is back', 
   limits.connectMs = 500
   await recover(s.ctx)
   await new Promise((r) => setTimeout(r, 300))
-  assert.equal((await s.rows()).find((r) => r.id === `mcp:${id}`)!.state, 'enabled')
+  assert.equal((await s.rows()).find((r) => r.id === `mcp:${id}`)!.state, 'ready')
   assert.ok(buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!).defs.some((d) => d.name.startsWith('mcp_')))
   await assert.rejects(s.run(`mcp:${id}`, `mcp_${id}_a`))
   // the server returns on the same address: the next call reconnects
