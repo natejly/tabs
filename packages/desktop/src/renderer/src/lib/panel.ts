@@ -1,5 +1,5 @@
 // Side-panel tab state. Pure so it's unit-tested; the app context keeps one per Bot so tabs survive leaving the chat view.
-export type PanelItem = { type: 'canvas' | 'doc'; id: string; title: string; version?: number }
+export type PanelItem = { type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
 export interface PanelState { tabs: PanelItem[]; active: string | null; suppressed: boolean }
 export type PanelAction =
   | { t: 'open'; item: PanelItem }
