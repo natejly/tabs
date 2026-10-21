@@ -2,15 +2,16 @@ import { REVIEWER_MODEL, type VoiceModelMode } from '@grokbot/protocol'
 import { providerOf } from './providers/models.js'
 
 /** The small model of each provider. Never another provider's: that would reset the Bot's session. */
-const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: 'openai:gpt-5-mini' }
+const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: 'openai:gpt-5-mini', fireworks: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' }
 
 // ponytail: keyword screen, not a classifier; anything unsure goes to the Bot's own model. Upgrade to a tiny router model if it misroutes.
 const NEEDS_TOOLS = /\b(calendar|email|e-mail|mail|inbox|schedule|meeting|search|google|find|look\s?up|check|remind|reminder|send|write|draft|read|open|file|folder|run|remember|recall|save|note|weather|news|price|stock|score|today|tomorrow|tonight|yesterday|this (week|morning|afternoon)|next (week|month)|what'?s on|what is on|how much|how many|download|install|create|make|delete|book|order|buy|call|text|message|summari[sz]e|translate|research|code|build|fix|debug|task|todo|list)\b/i
 
-export function routeVoiceModel(o: { mode: VoiceModelMode; text: string; botModel: string }): { model: string; fast: boolean } {
+export function routeVoiceModel(o: { mode: VoiceModelMode; text: string; botModel: string; known?: string[] }): { model: string; fast: boolean } {
   const same = { model: o.botModel, fast: false }
   const fast = FAST[providerOf(o.botModel)]
   if (!fast || fast === o.botModel || o.mode === 'same') return same
+  if (o.known?.length && !o.known.includes(fast)) return same // the account cannot run it
   const t = o.text.trim()
   const words = t.split(/\s+/).filter(Boolean).length
   // Fast forces the small model for any length, but an ask that smells of tools still goes to the Bot's own model (the loop also escalates if the small one reaches for a tool).

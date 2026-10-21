@@ -10,6 +10,12 @@ test('voice: voiceModel accepts auto/same/fast only', () => {
   for (const m of ['slow', '', 1, null]) assert.ok('error' in (validateVoicePatch({ voiceModel: m }) as object))
 })
 
+test('voice: talkMode accepts standard/realtime only', () => {
+  for (const m of ['standard', 'realtime']) assert.deepEqual(validateVoicePatch({ talkMode: m }), { patch: { talkMode: m } })
+  for (const m of ['fast', '', 1, null]) assert.ok('error' in (validateVoicePatch({ talkMode: m }) as object))
+  assert.equal(voiceWithDefaults({}).talkMode, 'standard')
+})
+
 test('validateAccelerator', () => {
   for (const ok of ['Alt+Space', 'CommandOrControl+Shift+K', 'Option+Space', 'Ctrl+Alt+F5']) assert.equal(validateAccelerator(ok).ok, true, ok)
   for (const bad of ['Space', 'K', 'Shift+K', 'Alt', 'Alt+Shift', 'Alt+', '', 'Hyper+K']) assert.equal(validateAccelerator(bad).ok, false, bad)
@@ -160,7 +166,7 @@ test('say: stopSaying while the voice list is still loading means it never start
 })
 
 test('voice patch validation', () => {
-  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto' })
+  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard' })
   assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 700)
   assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300, talk: true }), { patch: { vadSilenceMs: 300, talk: true } })
   for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: 1 }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])
