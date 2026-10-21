@@ -80,7 +80,7 @@ The recording `Banner` with `LiveStatus` leaves `MeetingHost`. `LiveStatus` stay
 
 An effect on `call` registers `talk` while a call is open and clears it when it ends.
 
-- icon `mic`, tone `live`
+- icon `speaker` (meetings keep `mic`, so two live icons differ), tone `live`
 - label: `Talking with <Bot name>`
 - status: `(now) => formatElapsed(now - startedAt)` plus `· muted` when muted
 - controls: Mute/Unmute (`pressed`), End (danger)

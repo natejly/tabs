@@ -1,5 +1,6 @@
 import { BotEditor } from './components/BotEditor'
 import { Chat } from './components/Chat'
+import { Dock } from './components/Dock'
 import { CrewView } from './components/CrewView'
 import { MeetingHost } from './components/meetings/MeetingHost'
 import { Onboarding } from './components/onboarding/Onboarding'
@@ -42,6 +43,7 @@ function Shell() {
         {view === 'apps' && <Apps />}
         {view === 'settings' && <Settings />}
       </main>
+      <Dock />
       {editor && <BotEditor key={editor.agent?.id ?? 'new'} />}
       <Switcher />
       <Onboarding />
