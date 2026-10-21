@@ -1,7 +1,7 @@
 # Grok Bot clone — build spec
 
-A from-scratch clone of Grok Bot 0.71.2 (see `../../OVERVIEW.md` and `../../findings/*.md` in the parent
-`grokbot-rea/` folder for the reverse-engineering source). Same architecture, same product loop, Claude instead
+A from-scratch clone of Grok Bot 0.71.2 (see `personal-agent/docs/reverse-engineering/grok-bot/` for the
+reverse-engineering source). Same architecture, same product loop, Claude instead
 of Grok. Everything runs on one machine for now, but the "cloud" server and the local daemon talk only over HTTP
 so they can be split later.
 

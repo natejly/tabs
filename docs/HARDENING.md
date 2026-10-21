@@ -1,8 +1,7 @@
 # Hardening + proactivity + UI pass (v2)
 
-Sources: `../../findings/*.md`, `../../OVERVIEW.md`, and the always-on agents research
-(`../../reports/Always on proactive AI agents.md`, notes in `../../research_notes/Always on proactive AI agents/`).
-Paths are relative to the repo root's parent folder `grokbot-rea/`. This doc extends `docs/SPEC.md`; where they
+Sources: `personal-agent/docs/reverse-engineering/grok-bot/` (OVERVIEW + findings) and the always-on agents
+research (`personal-agent/docs/research/always-on-agents/report.md` and `notes/`). This doc extends `docs/SPEC.md`; where they
 conflict, this doc wins. Tag each item in code comments/tests with its id (e.g. `// H3`) only where it helps.
 
 Principle from the research: the harness enforces, the prompt only explains. "Ask before X" in a prompt is not
