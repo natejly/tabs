@@ -29,7 +29,8 @@ export function QuickEntry() {
     const theme = () => { document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light' }
     theme(); dark.addEventListener('change', theme)
     load()
-    const focus = () => { load(); setNote(null); setText((cur) => cur || draft.restore()); area.current?.focus() }
+    // The text survives a blur-hide only as a draft, and only for 60 s; it is never sent without Enter.
+    const focus = () => { load(); setNote(null); setText(draft.restore()); area.current?.focus() }
     const blur = () => draft.save(textRef.current)
     window.addEventListener('focus', focus)
     window.addEventListener('blur', blur)

@@ -42,6 +42,7 @@ function open(): BrowserWindow {
   win.on('close', (e) => {
     if (lifecycle.isQuitting) return
     e.preventDefault()
+    if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // a /talk call must release the mic
     win.hide() // stay alive in the tray
   })
   win.on('closed', () => { mainWindow = null })

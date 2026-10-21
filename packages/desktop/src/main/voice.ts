@@ -1,5 +1,6 @@
 // Pure voice helpers (no electron imports) so they can be unit-tested with fakes.
 import { DEFAULT_VOICE_SETTINGS, type VoiceSettings } from '@grokbot/protocol'
+import { permissionAllowed, type PermDetails } from './permissions'
 
 // ---- settings ----
 const SHORTCUT_MAX = 64
@@ -101,12 +102,15 @@ export function createQuickShortcut(gs: ShortcutApi, onTrigger: () => void) {
 }
 
 // ---- microphone permission ----
-/** Audio-only `media` for the trusted windows (main + quick entry); `wcId` null (no webContents) is denied. */
-export function mediaAllowed(permission: string, wcId: number | null | undefined, mediaTypes: readonly string[] | undefined, trustedIds: Iterable<number>): boolean {
-  if (permission === 'clipboard-sanitized-write') return true
-  if (permission !== 'media' || wcId == null) return false
-  if (!mediaTypes || mediaTypes.length !== 1 || mediaTypes[0] !== 'audio') return false
-  return [...trustedIds].includes(wcId)
+/**
+ * The one shared session rule (permissions.ts: clipboard write, audio-only media, the app's own main frame, never canvas: frames
+ * or remote content) plus: the microphone only for our own windows (main + quick entry), since file:// can't tell windows apart.
+ */
+export function mediaAllowed(permission: string, wcId: number | null | undefined, d: PermDetails | undefined, trustedIds: Iterable<number>, devUrl?: string): boolean {
+  if (!permissionAllowed(permission, d, wcId != null, devUrl)) return false
+  if (permission !== 'media') return true
+  if (d!.mediaTypes && (d!.mediaTypes.length !== 1 || d!.mediaTypes[0] !== 'audio')) return false
+  return [...trustedIds].includes(wcId!)
 }
 
 // ---- local speech (macOS `say`) ----
@@ -135,6 +139,7 @@ export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => stri
   const supported = (opts.platform ?? process.platform) === 'darwin'
   let cache: Promise<{ name: string; lang: string }[]> | null = null
   let active: { child: SayChild; done: () => void } | null = null
+  let gen = 0 // bumped by every stop(): a say() that was still looking up voices when stop() ran must not start afterwards
 
   const all = () => (cache ??= new Promise((resolve) => {
     try { opts.execFile(SAY_PATH, ['-v', '?'], (err, out) => resolve(err ? [] : parseVoices(String(out)))) } catch { resolve([]) }
@@ -143,6 +148,7 @@ export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => stri
   const voices = async () => { const v = await all(); if (!v.length) cache = null; return v }
 
   function stop(): void {
+    gen++
     const a = active
     active = null
     if (!a) return
@@ -159,8 +165,10 @@ export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => stri
       const t = text.slice(0, TEXT_MAX)
       if (!t.trim()) return
       stop() // one utterance at a time
+      const my = gen
       const wanted = opts.getVoice()
       const known = wanted ? (await voices()).some((v) => v.name === wanted) : false
+      if (gen !== my) return // stopped (barge-in, End) or superseded while awaiting
       const args = [...(known ? ['-v', wanted!] : []), '-f', '-']
       return new Promise<void>((resolve) => {
         let me: { child: SayChild; done: () => void } | null = null
@@ -168,7 +176,6 @@ export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => stri
         try {
           const child = opts.execFile(SAY_PATH, args, () => done())
           me = { child, done }
-          stop() // a newer say() may have started while we awaited the voice list
           active = me
           child.stdin?.on?.('error', () => {})
           child.stdin?.end(t)

@@ -36,8 +36,11 @@ async function openCall(agentId: string, h: { level: { current: number }; onEnd(
   const info = await voiceInfo().catch(() => null)
   const engine = pickEngine(settings, !!info?.dictation.available)
   const startedAt = Date.now()
+  // The Bot's newest entry now: only entries after it count as this call's replies (server seq, not clocks).
+  const floorSeq = Math.max(0, ...(await api.transcript(agentId, undefined, 5)).entries.map((e) => e.seq))
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-  const ac = new AudioContext({ sampleRate: SAMPLE_RATE })
+  let ac: AudioContext
+  try { ac = new AudioContext({ sampleRate: SAMPLE_RATE }) } catch (e) { stream.getTracks().forEach((t) => t.stop()); throw e }
 
   let state = createTalkState(startedAt)
   let ended = false
@@ -46,7 +49,7 @@ async function openCall(agentId: string, h: { level: { current: number }; onEnd(
   let lastLevel = 0
   let audio: HTMLAudioElement | null = null
   const prefetched = new Map<string, Promise<Blob>>()
-  const adapter = createReplyAdapter(agentId, startedAt - 2000)
+  const adapter = createReplyAdapter(agentId, floorSeq)
   const chunker = createSentenceChunker({ clean: cleanForSpeech })
 
   const play = (blob: Blob, signal: AbortSignal) => new Promise<void>((resolve) => {
@@ -61,11 +64,11 @@ async function openCall(agentId: string, h: { level: { current: number }; onEnd(
   const queue = createSpeechQueue({
     speak: (text, signal) => {
       if (engine === 'local') return window.desktop!.voice.say(text)
-      const p = prefetched.get(text) ?? speakBlob(text, settings.openaiVoice)
+      const p = prefetched.get(text) ?? speakBlob(text, settings.openaiVoice, signal)
       prefetched.delete(text)
       return p.then((b) => (signal.aborted ? undefined : play(b, signal)))
     },
-    prefetch: engine === 'openai' ? (text) => { const p = speakBlob(text, settings.openaiVoice); prefetched.set(text, p); p.catch(() => prefetched.delete(text)); return p } : undefined,
+    prefetch: engine === 'openai' ? (text, signal) => { const p = speakBlob(text, settings.openaiVoice, signal); prefetched.set(text, p); p.catch(() => prefetched.delete(text)); return p } : undefined,
     onState: (playing) => dispatch({ type: 'tts', playing }),
     onError: () => {},
   })
@@ -79,7 +82,7 @@ async function openCall(agentId: string, h: { level: { current: number }; onEnd(
     try { proc.disconnect(); src.disconnect() } catch { /* already disconnected */ }
     stream.getTracks().forEach((t) => t.stop())
     void ac.close().catch(() => {})
-    queue.stop(); audio?.pause(); void window.desktop!.voice.stopSaying()
+    queue.stop(); prefetched.clear(); audio?.pause(); void window.desktop!.voice.stopSaying()
     h.level.current = 0
     h.onEnd(reasonOf)
   }
@@ -88,7 +91,7 @@ async function openCall(agentId: string, h: { level: { current: number }; onEnd(
 
   function run(a: TalkAction) {
     switch (a.type) {
-      case 'stopSpeech': muteReply = true; chunker.flush(); queue.stop(); audio?.pause(); void window.desktop!.voice.stopSaying(); break
+      case 'stopSpeech': muteReply = true; chunker.flush(); queue.stop(); prefetched.clear(); audio?.pause(); void window.desktop!.voice.stopSaying(); break
       case 'interrupt': api.interrupt(agentId).catch(() => {}); break
       case 'send':
         muteReply = false; recordOwnSend(agentId)
@@ -139,6 +142,8 @@ async function openCall(agentId: string, h: { level: { current: number }; onEnd(
   return {
     startedAt,
     end: (reason: string) => dispatch({ type: 'end', reason }),
+    /** Immediate teardown (window closed, provider unmounted): no farewell, the mic goes now. */
+    close: (reason: string) => { reasonOf = reason; teardown() },
     feed(e: Entry) { const r = adapter.feed(e); r.events.forEach(dispatch); if (r.delta || r.final) speakDelta(r.delta, r.final) },
     busy: (busy: boolean) => dispatch({ type: 'botBusy', busy }),
   }
@@ -187,6 +192,9 @@ export function TalkProvider({ children }: { children: ReactNode }) {
     window.addEventListener('mock-voice', h)
     return () => window.removeEventListener('mock-voice', h)
   }, [])
+  // The mic never outlives the window: closing it to the tray, or unmounting the provider, ends the call at once.
+  useEffect(() => window.desktop?.onWindowHidden?.(() => callRef.current?.close('window')), [])
+  useEffect(() => () => callRef.current?.close('unmount'), [])
   useEffect(() => on('talk:toggle', (d) => { if (typeof d === 'string') toggle(d) }), [toggle])
   useEffect(() => {
     if (!call) return

@@ -116,6 +116,20 @@ test('transcribe: model-access 404 retries with whisper-1 once and sticks', asyn
   } finally { t.cleanup() }
 })
 
+test('transcribe: a 400 about the audio does not switch models; a bad language is dropped', async () => {
+  const t = mk()
+  try {
+    reply = () => new Response('{"error":{"message":"Audio file might be corrupted"}}', { status: 400 })
+    assert.equal((await t.tr(undefined, 'audio/webm', '?language=en;rm')).status, 502)
+    assert.deepEqual(calls.map(model), ['gpt-4o-transcribe'])
+    assert.equal((calls[0]!.init.body as FormData).get('language'), null)
+    reply = () => Response.json({ text: 'ok' })
+    await t.tr(undefined, 'audio/webm', '?language=en')
+    assert.equal(model(calls[1]!), 'gpt-4o-transcribe')
+    assert.equal((calls[1]!.init.body as FormData).get('language'), 'en')
+  } finally { t.cleanup() }
+})
+
 test('transcribe: upstream errors map to plain 502s without key or body; empty transcript', async () => {
   const t = mk()
   try {
@@ -144,6 +158,7 @@ test('speak: 413, 400, streams audio/mpeg with the right request', async () => {
   const t = mk()
   try {
     assert.equal((await t.sp({ text: 'x'.repeat(4001), voice: 'nova' })).status, 413)
+    assert.equal((await t.sp({ text: 'x'.repeat(200_000), voice: 'nova' })).status, 413) // rejected by the body limit, never parsed
     assert.equal((await t.sp({ text: 'hi', voice: 'bogus' })).status, 400)
     assert.equal(calls.length, 0)
     reply = () => new Response(new Uint8Array([9, 9, 9]), { headers: { 'content-type': 'audio/mpeg' } })
