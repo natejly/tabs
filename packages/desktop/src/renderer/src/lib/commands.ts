@@ -11,6 +11,7 @@ export interface CommandEnv {
   models(): Promise<{ id: string; label: string }[]>
   showHelp(): void
   openGuide(): void
+  toggleTalk(): void
   notify(msg: string): void
 }
 export interface Command {
@@ -57,6 +58,7 @@ export const COMMANDS: Command[] = [
       await e.setModel(m.id); e.notify(`Model: ${m.label}`)
     },
   },
+  { name: 'talk', description: 'Start or end a hands-free voice conversation', run: (_, e) => e.toggleTalk() },
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
 ]
