@@ -8,6 +8,7 @@
     "start": "tsx src/main.ts",
     "test": "tsx --test src/*.test.ts src/*/*.test.ts src/plugins/*/*.test.ts",
     "typecheck": "tsc --noEmit",
+    "box:build": "docker build -t grokbot-box-display:1 docker/box-display",
     "eval:ctxindex": "tsx src/eval/ctxindex.ts"
   },
   "dependencies": {
@@ -21,12 +22,14 @@
     "mammoth": "1.13.0",
     "pdfjs-dist": "4.10.38",
     "unpdf": "1.9.1",
+    "ws": "8.18.3",
     "xlsx": "file:vendor/xlsx-0.20.3.tgz",
     "zod": "^3"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7",
     "@types/node": "^20",
+    "@types/ws": "8.18.1",
     "tsx": "^4",
     "typescript": "^5.6.0"
   }

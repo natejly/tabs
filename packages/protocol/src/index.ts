@@ -2,9 +2,9 @@
 import type { BadgeId, BladePattern } from './botid.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
-export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes'
+export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer'
 export type Mode = 'auto-review' | 'always-allow' | 'needs-approval' | 'blocked'
-export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound', 'writes']
+export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound', 'writes', 'computer']
 export const MODES: Mode[] = ['auto-review', 'always-allow', 'needs-approval', 'blocked']
 
 export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
@@ -16,6 +16,7 @@ export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
   subagent: 'always-allow',
   outbound: 'needs-approval',
   writes: 'auto-review',
+  computer: 'needs-approval',
 }
 
 // host_read/host_write titles are not in the original spec; chosen to match the pattern.
@@ -28,6 +29,7 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   subagent: 'Start a subagent',
   outbound: 'Send or share something outside Boathouse',
   writes: 'Use a connected app',
+  computer: "Operate the Bot's screen",
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
@@ -567,6 +569,15 @@ export interface MentionChip { type: 'mention'; id: string; name: string }
 export interface BotFrom { agentId: string; name: string; /** Chain length so far (the first message is 1). */ hop: number; /** Ties the message, its reply and the sender's card together. */ exchangeId: string; /** The sender wants the reply back: 'me' as a message that wakes it, 'chat' as the replier's own bubble in the sender's chat. */ replyTo?: 'me' | 'chat' }
 export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
+/** Human-readable view of what an approval will do. Plain text only; the renderer must show it as text, never HTML/markdown. */
+export interface Presentation {
+  title: string
+  summary?: string
+  /** icon: a short name like 'mail','calendar','file','terminal','globe','key','user','bot','clock','task','plug'. */
+  items?: { icon: string; primary: string; secondary?: string; meta?: string; href?: string; /** A Bot id: the renderer draws that Bot's avatar instead of the icon (when it knows the Bot). */ bot?: string }[]
+  fields?: { label: string; value: string }[]
+  warning?: string
+}
 /** 'skipped': the owner replied in chat while it was pending (steering); nothing ran. */
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired' | 'skipped'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
@@ -617,6 +628,8 @@ export type EntryBody =
       status: ToolStatus
       output?: string
       outputTail?: string
+      /** A small still of what the Bot saw (a `computer` call). Never a full screenshot. */
+      thumb?: Thumb
       startedAt: number
       endedAt?: number
       /** Finished while the turn had read untrusted content. */
@@ -632,6 +645,7 @@ export type EntryBody =
       title: string
       summary: string
       detail: string
+      presentation?: Presentation
       status: ApprovalStatus
       decidedBy?: DecidedBy
       reason?: string
@@ -782,6 +796,11 @@ export interface ExactRequest {
 }
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
 export interface BoxResponse { state: BoxState; provider: string; label: string }
+/** A tiny JPEG kept on a tool_call entry (max 320 px wide, 40 KB). */
+export interface Thumb { dataBase64: string; width: number; height: number }
+/** Live view of a Bot's screen (the `computer` plugin). `asleep`: the box is stopped or the display is not up. `unavailable`: no display image. */
+export type DisplayStatus = 'ready' | 'asleep' | 'unavailable'
+export interface DisplayResponse { state: BoxState; display: DisplayStatus; width: number; height: number; imageHint?: string; control: boolean }
 export interface UsageRow {
   day: string
   agentId: string
@@ -804,6 +823,32 @@ export interface AuditEvent { id: string; ts: number; kind: string; agentId?: st
 export interface CredentialRequest { machineId: string; label: string }
 export interface CredentialResponse { credential: string }
 
+// ---- Agent inbox: everything waiting on the owner, across Bots and crews ----
+export type InboxKind = 'approval' | 'question' | 'held' | 'result' | 'file' | 'info'
+/** An inline button on a row. `input` is passed back to the publishing plugin's `inbox.act`. */
+export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; input?: Record<string, string> }
+export interface InboxItem {
+  /** Stable per source thing, e.g. `approval:<approvalId>`, `widget:<entryId>`: publishing it again updates it. */
+  id: string
+  pluginId: string
+  agentId: string
+  crewId?: string
+  kind: InboxKind
+  title: string
+  summary: string
+  createdAt: number
+  /** Still waiting on the owner. Retracted (removed) once it is not. */
+  actionable: boolean
+  /** Deep link to the card in its chat: `chat/<agentId>?entry=<entryId>`. */
+  href: string
+  /** Inline actions that are safe without the full card. Absent: the row opens the card. */
+  actions?: InboxAction[]
+  read: boolean
+  archived: boolean
+}
+export type InboxPublish = Omit<InboxItem, 'read' | 'archived' | 'createdAt'> & { createdAt?: number }
+export interface InboxList { items: InboxItem[]; unread: number }
+
 // ---- SSE channels (1.3) ----
 export interface SseChannelMap {
   entry: Entry
@@ -813,6 +858,7 @@ export interface SseChannelMap {
   machine: Machine
   canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
   crews: CrewsState
+  inbox: { type: 'upsert'; item: InboxItem } | { type: 'remove'; id: string }
   /** A crew thread's floor: who is thinking, whether it is running, and why it paused. */
   crewfloor: CrewFloor
   /** A Bot-to-Bot message changed (created, delivered, thinking, replied). */
@@ -821,7 +867,7 @@ export interface SseChannelMap {
   activity: { agentId: string; line: string | null }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----

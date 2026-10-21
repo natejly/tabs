@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { sandboxContract } from '../../slots.contract.js'
-import { boxName, createDockerBox, HARDENING_FLAGS, type DockerFn } from './docker.js'
+import { boxName, createDockerBox, DEFAULT_BOX_IMAGE, DISPLAY_BOX_IMAGE, HARDENING_FLAGS, resolveImage, type DockerFn } from './docker.js'
 
 /** Fake docker CLI: records calls; the container "exists" after `run`. */
 function fakeDocker() {
@@ -31,6 +31,18 @@ test('H9: run flags are hardened, no env/host mounts; idle stop after inactivity
   assert.ok(!f.calls.some((c) => c[0] === 'stop'))
   await new Promise((r) => setTimeout(r, 120))
   assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-a1']])
+})
+
+test('resolveImage: explicit override, then the local display image, then the node fallback; new boxes get --shm-size', async () => {
+  const has = (built: boolean): DockerFn => async (a) => ({ stdout: '', stderr: '', combined: '', code: a[0] === 'image' && built ? 0 : 1 })
+  assert.equal(await resolveImage('my:img', has(true)), 'my:img')
+  assert.equal(await resolveImage(DEFAULT_BOX_IMAGE, has(true)), DISPLAY_BOX_IMAGE)
+  assert.equal(await resolveImage(DEFAULT_BOX_IMAGE, has(false)), DEFAULT_BOX_IMAGE)
+  assert.equal(await resolveImage(DEFAULT_BOX_IMAGE, async () => { throw new Error('no docker') }), DEFAULT_BOX_IMAGE)
+  const f = fakeDocker()
+  await createDockerBox(DEFAULT_BOX_IMAGE, { docker: f.docker }).exec('a2', 'true')
+  const run = f.calls.find((c) => c[0] === 'run')!
+  assert.deepEqual(run.slice(run.indexOf('--shm-size'), run.indexOf('--shm-size') + 2), ['--shm-size', '512m'])
 })
 
 /** Fake docker with an in-memory file map: enough for the Sandbox contract (no spawn). */

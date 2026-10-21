@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { settingsPage } from '../renderer/src/lib/nav'
+import { VIEWS, settingsPage } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
@@ -10,4 +10,8 @@ test('deep links map to settings pages', () => {
   assert.equal(settingsPage('settings'), null)
   assert.equal(settingsPage('library'), null)
   assert.equal(settingsPage('server'), null)
+})
+
+test('inbox is a navigable view', () => {
+  assert.ok((VIEWS as readonly string[]).includes('inbox'))
 })

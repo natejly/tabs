@@ -237,7 +237,7 @@ export function Modal({ title, onClose, children, footer, size, label, dismissab
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && dismissable) { e.stopPropagation(); closeRef.current(); return }
       if (e.key !== 'Tab' || !el) return
-      const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)]
+      const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE))
       if (!items.length) { e.preventDefault(); return }
       const a = items[0]
       const z = items[items.length - 1]
@@ -336,7 +336,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     if (e.key === 'Escape') { e.preventDefault(); return onClose() }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const b = [...ref.current!.querySelectorAll<HTMLElement>('button')]
+    const b = Array.from(ref.current!.querySelectorAll<HTMLElement>('button'))
     const i = b.indexOf(document.activeElement as HTMLElement)
     b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length]?.focus()
   }

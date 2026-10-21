@@ -1,4 +1,6 @@
-import type { Agent, AttachmentRef, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
+import type { IncomingMessage } from 'node:http'
+import type { Duplex } from 'node:stream'
+import type { Agent, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -65,6 +67,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   schema?: string[]
   /** Mounted after the core routes, always behind owner auth (even outside /api). */
   routes?(app: Hono, ctx: Ctx): void
+  /**
+   * Websocket upgrades this plugin serves, matched against the request path (no query). Boot-time only, like `routes`.
+   * The handler authenticates the caller itself (`makeAuthed` from http.ts) and owns the socket; a path no plugin matches is destroyed.
+   */
+  upgrades?(ctx: Ctx): { pattern: RegExp; handle(req: IncomingMessage, socket: Duplex, head: Buffer, match: RegExpMatchArray): void }[]
   /** Interactive cards this plugin can post (`ctx.widget`), by namespaced type ('google.email'). */
   widgets?: Record<string, WidgetType>
   /** Persona text, only when the turn has one of this plugin's tools. */
@@ -130,6 +137,19 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.
    */
   turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal }): Promise<void>
+  /**
+   * Agent inbox. A plugin posts what is waiting on the owner with `ctx.inbox.publish(...)` and removes it with
+   * `ctx.inbox.retract(id)` once it is not (a future `message_bot` cc-to-owner and the concierge's "waiting on you" items post the same way).
+   * `act` runs an inline action button through the plugin's normal path (same policy and audit as the full card); throw HttpError to refuse.
+   */
+  inbox?: {
+    act?(ctx: Ctx, item: InboxItem, action: InboxAction): Promise<void>
+    /**
+     * Called once per boot (after `start`): return every item of yours that is still waiting on the owner. Core re-publishes them and
+     * retracts any actionable item of this plugin that is not returned (stale after a restart, a crash or a missed event).
+     */
+    reconcile?(ctx: Ctx): InboxPublish[]
+  }
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => void
 }

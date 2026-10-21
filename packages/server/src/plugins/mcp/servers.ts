@@ -1,3 +1,4 @@
+import { presentMcp } from './present.js'
 import { createHash } from 'node:crypto'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -197,6 +198,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
     required: [],
     inputSchema: t.inputSchema,
     write: true, // anything a third party does may change something: gated like writes, and Ask by default
+    present: presentMcp(rec.name, t.name),
     summary: (i) => `${rec.name}: ${t.name}${Object.keys(i).length ? ` ${JSON.stringify(i).slice(0, 80)}` : ''}`,
     detail: (i) => `Server: ${rec.name} (${shown(rec.url)})\nTool: ${t.name}\n${JSON.stringify(i, null, 2)}`,
     async run(input, c) {

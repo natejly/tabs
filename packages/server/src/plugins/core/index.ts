@@ -7,6 +7,7 @@ import { coreIndex, ctxTools, forgetSummaries, indexBlock, sweepSummaries } from
 import { CORE_GUIDE, guideText, migrateGuide } from './guide.js'
 import type { PluginManifest } from '../types.js'
 import { libraryRoutes } from './library.js'
+import { coreInbox, watchWidgets } from './inbox.js'
 import { injected, opened } from '../manifest.js'
 import { collect } from './ctxindex.js'
 import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
@@ -43,12 +44,17 @@ const core: PluginManifest = {
     return []
   },
   index: coreIndex,
-  onAgentDelete: (ctx, id) => void forgetSummaries(ctx, id),
+  onAgentDelete: (ctx, id) => {
+    void forgetSummaries(ctx, id)
+    for (const i of ctx.inbox.list({ agentId: id, includeArchived: true })) ctx.inbox.retract(i.id)
+  },
+  inbox: coreInbox,
   start: (ctx) => {
     sweepSummaries(ctx)
     const t = setInterval(() => sweepSummaries(ctx), 3_600_000)
     t.unref()
-    return () => clearInterval(t)
+    const off = watchWidgets(ctx)
+    return () => (clearInterval(t), off())
   },
   routes: (app, ctx) => {
     widgetRoutes(app, ctx)

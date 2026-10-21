@@ -1,6 +1,7 @@
 import { canvases, writeVersion } from '../plugins/canvas/tools.js'
 import { createFile, files, freePath, writeFile } from '../plugins/files/tools.js'
 import { readRange, RANGE_PROPS } from './range.js'
+import { changeField, unavailable } from '../plugins/files/change.js'
 import type { LibraryDocument } from '@grokbot/protocol'
 import { uid } from '../util.js'
 import { S, str, type ToolDef } from './types.js'
@@ -21,6 +22,15 @@ export const documentTools: ToolDef[] = [
     },
     required: ['title', 'format', 'content'],
     summary: (i) => `Write document "${i.title}"`,
+    async present(ctx, i, o) {
+      const content = String(i.content ?? '')
+      const id = typeof i.documentId === 'string' ? i.documentId : undefined
+      if (!id) return { title: `Save document ${String(i.title)}?`, fields: [changeField('', content)] }
+      const prev = i.format === 'html' ? canvases(ctx).get(id) : files(ctx).get(id)
+      if (!prev || prev.agentId !== o.agent.id) return unavailable('document', id, 'no such document')
+      const old = 'html' in prev ? prev.html : prev.text
+      return { title: `Replace document ${String('title' in prev ? prev.title : prev.name)}?`, fields: [changeField(old, content)] }
+    },
     async run(i, c) {
       const title = str(i.title, 'title'), content = str(i.content, 'content')
       const source = [...c.turn.sources][0]

@@ -6,6 +6,7 @@ import type { Entry } from '@grokbot/protocol'
 import type { Sandbox } from '../../slots.js'
 import { createDockerBox, type BoxSpawnOpts } from '../computer/docker.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
+import { useSandbox } from '../computer/sandbox.js'
 import vault from '../vault/index.js'
 import { upsert } from '../vault/store.js'
 import { callable, stubOf, tsType } from './index.js'
@@ -432,4 +433,56 @@ test('docker: real Deno runs code with tool calls, and malicious code cannot rea
   } finally {
     await box.reset(agent)
   }
+})
+
+// ---------- the computer tool inside code mode ----------
+
+function withScreen(s: ReturnType<typeof setup>) {
+  const inputs: unknown[] = []
+  useSandbox(s.ctx, {
+    exec: async () => ({ output: '', exitCode: 0 }), state: async () => 'running',
+    display: {
+      size: { width: 1280, height: 800 }, ensure: async () => 'ready', status: async () => 'ready',
+      screenshot: async () => ({ jpegBase64: 'QkFTRTY0SU1H', width: 1280, height: 800 }),
+      input: async (_i: string, a: unknown) => void inputs.push(a), view: async () => ({ kind: 'url', url: 'x' }),
+    },
+  } as unknown as Sandbox)
+  return inputs
+}
+
+test('loop: TAINT - a screenshot taken inside code makes the next bridged click ask the owner, even under always-allow', async () => {
+  const s = setup([[EXEC], [text('done')]], async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'computer', input: { action: 'screenshot' } })
+    await waitFor(() => p.replies.length === 1)
+    p.emit({ t: 'call', id: 2, name: 'computer', input: { action: 'left_click', coordinate: [5, 5] } })
+    await waitFor(() => p.replies.length === 2)
+    p.emit({ t: 'done' }); p.exit(0)
+  }, { box_shell: 'always-allow', computer: 'always-allow' })
+  try {
+    const inputs = withScreen(s)
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'go' })
+    await waitFor(() => pendingOf(s).length > 0)
+    assert.equal(pendingOf(s)[0]!.surface, 'computer')
+    assert.deepEqual(inputs, [], 'the click did not run unasked')
+    assert.ok(s.ctx.audit.list().some((e) => e.kind === 'taint_forced_approval'))
+    s.ctx.approvals.resolve(pendingOf(s)[0]!.approvalId, 'deny')
+    await s.ctx.loop.idle(s.main.id)
+    assert.deepEqual(inputs, [])
+  } finally { s.cleanup() }
+})
+
+test('loop: a bridged screenshot hands the program text, never the image bytes', async () => {
+  const s = setup([[EXEC], [text('done')]], async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'computer', input: { action: 'screenshot' } })
+    await waitFor(() => p.replies.length === 1)
+    p.emit({ t: 'done' }); p.exit(0)
+  }, { box_shell: 'always-allow', computer: 'always-allow' })
+  try {
+    withScreen(s)
+    await s.run1()
+    const reply = JSON.stringify(s.box.procs[0]!.replies)
+    assert.match(reply, /Screenshot attached/)
+    assert.ok(!reply.includes('QkFTRTY0SU1H') && !reply.includes('base64'))
+    assert.ok(!JSON.stringify(s.ctx.msgs.load(s.main.currentSessionId)).includes('QkFTRTY0SU1H'), 'no image rides into the history for a bridged call')
+  } finally { s.cleanup() }
 })

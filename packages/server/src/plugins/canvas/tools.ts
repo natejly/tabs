@@ -4,6 +4,7 @@ import { kvGet, kvSet } from '../../db.js'
 import { readRange, RANGE_PROPS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
+import { changeField, unavailable } from '../files/change.js'
 import { MAX_OPS, versioned, type Op } from '../versioned.js'
 
 export const MAX_HTML = 1_048_576
@@ -39,6 +40,9 @@ export const canvasTools: ToolDef[] = [
     properties: { title: S('Canvas title'), html: S('Full self-contained html document') },
     required: ['title', 'html'],
     summary: (i) => `Create canvas "${i.title}"`,
+    async present(_ctx, i) {
+      return { title: `Create canvas ${String(i.title)}?`, fields: [changeField('', String(i.html ?? ''))] }
+    },
     async run(i, c) {
       const now = Date.now()
       const source = [...c.turn.sources][0]
@@ -57,6 +61,15 @@ export const canvasTools: ToolDef[] = [
     },
     required: ['id', 'baseVersion', 'ops'],
     summary: (i) => `Edit canvas ${i.id}`,
+    async present(ctx, i, o) {
+      const id = String(i.id)
+      const cv = canvases(ctx).get(id)
+      if (!cv || cv.agentId !== o.agent.id) return unavailable('canvas', id, 'no such canvas')
+      try {
+        const out = V.edit(cv, i.baseVersion, i.ops as Op[])
+        return { title: `Edit canvas ${cv.title}?`, fields: [...(out.title !== cv.title ? [{ label: 'New title', value: out.title }] : []), changeField(cv.html, out.body)] }
+      } catch (e) { return unavailable('canvas', id, e instanceof Error ? e.message : 'invalid edit') }
+    },
     async run(i, c) {
       const cv = find(c, i.id)
       const out = V.edit(cv, i.baseVersion, i.ops as Op[])

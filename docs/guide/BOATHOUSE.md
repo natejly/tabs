@@ -74,7 +74,7 @@ Type `/talk` in the composer to start a hands-free voice conversation with that 
 
 ## The Bot pane tabs
 
-The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Knowledge** (its instructions and files, what it always knows), **Library** (its canvases) and **Computer** (the state of its own computer). Switch with the mouse or the arrow keys, Home and End.
+The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Knowledge** (its instructions and files, what it always knows), **Library** (its canvases) and **Computer** (the state of its own computer, and a live view of its screen). Switch with the mouse or the arrow keys, Home and End.
 
 ## Memory
 
@@ -127,6 +127,17 @@ Apps > Messages lets a Bot read your texts ("what did Sam say?") and send one ("
 ## Tool policies and approvals
 
 Each tool can be set to **Allow**, **Ask** or **Block** (Apps > the app). Beyond that, actions are grouped by surface (your Mac shell, reading and writing your Mac's files, the Bot's computer shell, automations, subagents, outbound messages, writes) and each surface has a mode in Settings > Approvals & review (Tweaker mode): Auto-review, Always allow, Needs approval or Blocked. Auto-review has a reviewer model that judges each action against your allow and block rules. Local execution on your Mac is Ask every time, Always allow or Never. If something is denied, a Bot explains and asks instead of working around it. Content a Bot reads from the web or files is treated as data, never as orders.
+
+### What an approval card shows
+
+Cards say what will actually happen, in plain words: a title ("Archive 3 emails"), an optional one-line summary, a list of the things affected (sender, subject and date for emails; title, time and attendees for events; file names), and rows such as the command to run or a small +/- diff of a file change. A "Details" fold holds extra detail. A warning line appears when something deserves care, for example when the request was shaped by content the Bot read from the web or a file. Then come Approve, Deny and Always allow, as before.
+
+- Tools that do not describe themselves still get a readable card: a humanized title and field names, with long values shortened and secrets hidden. If a lookup fails or is slow, the card shows the raw id ("Not found: ...") rather than hiding it.
+- With Tweaker mode on, the card also has a collapsed "Technical details" section with the raw request. Without Tweaker mode the raw request is never shown. Older cards without a description look as they did before.
+- Settings > Activity shows approvals in one line: the title and the first item.
+- Security: everything on a card is plain text. Nothing a Bot, email or web page supplies is run as HTML or markdown, links open only through the safe external-link path (http/https), and a card must never hide what the tool does.
+
+Plugin authors: give a tool an optional `present(ctx, input, { agent })` that returns `{ title, summary?, items?: [{ icon, primary, secondary?, meta?, href? }], fields?: [{ label, value }], warning? }`. Icons: mail, calendar, file, terminal, globe, key, user, bot, clock, task, plug (anything else shows a generic icon). Field labels "Command" and "Change" render as a monospace block (Change lines starting with + or - are colored); a field labelled "Details" is folded. Look names up with `lookupTimeout`, and if an id does not resolve, show it ("Not found: <id>") instead of dropping it. If `present` throws or times out, the generic card is used.
 
 ## Routines and heartbeat
 
@@ -331,6 +342,18 @@ Bots send short headlines only ("Mom emailed"): ntfy topics are not private chan
 
 **Limits worth knowing**: one run at a time per routine (events that arrive meanwhile are dropped, not queued); at most 30 runs an hour per routine; webhooks accept up to 64 KB; the Bot sees at most 8 KB of an incoming payload.
 
+## Agent inbox
+
+The bell at the top of the left rail opens the Agent inbox: everything any Bot left for you, in one place, with an unread count.
+
+- **Needs you:** approvals, questions (ask_owner cards, suggestions) and held sends. **Results:** routine reports. **Files:** files a Bot made for you.
+- Filter by Bot, and by crew once you have crews. Archive a row, or "Mark all read".
+- **Inline buttons only where safe.** Low-risk approvals (the Bot's own box, writes, subagents, automations) get Approve / Deny; questions get their answer buttons; a held email gets Cancel send; a suggestion gets Dismiss. Approving through the inbox goes through the same approval path as the chat card (same checks and audit).
+- **Everything else opens the card in its chat:** anything on your Mac, outbound sends, vault use, strict approvals and Touch ID approvals. The server refuses an inline approve for those even if asked.
+- Resolve a card anywhere (chat, inbox, phone) and the row disappears everywhere. Rows also vanish when the request expires, is cancelled or the Bot is steered away.
+- Phone notifications from routine reports link to the inbox item (`grokbot-clone://inbox/<id>`).
+- For plugin authors (Tweaker mode, Plugins): publish with `ctx.inbox.publish({...})`, retract with `ctx.inbox.retract(id)`, and handle inline buttons with the manifest hook `inbox.act`. Bot-to-Bot messages that cc you and the main Bot's "waiting on you" items post the same way.
+
 ## Welcome tour
 
 On a brand-new install (no shared owner memory, only the Boathouse Bot, no conversation yet) Boathouse opens a five-step welcome tour. Every step can be skipped with the close button or Esc, and skipping marks the tour done for good.
@@ -366,6 +389,21 @@ You can attach or upload more than images. Boathouse reads the file for the Bot 
 - **Open it**: click a chip in the chat, or a file in Files, to open it beside the chat. The PDF viewer has page controls, zoom (Fit width, 100%, 150%) and Find. The spreadsheet viewer has sheet tabs, a sticky header and row numbers, and stays smooth on 50,000 rows. Images fit the pane; click for 100%. Every viewer has Download. A composer attachment has "Add to Files" to keep it with the Bot.
 - **Math and diagrams in replies**: LaTeX math between dollar signs, `\( \)` or `\[ \]` is typeset; a price like "$5 and $6" stays plain text. A mermaid code block turns into a diagram once it is complete, with a Source toggle, Copy and Open larger; a broken diagram shows its source and a one-line error.
 - **Privacy**: nothing in a file runs. PDFs are drawn to a canvas, sheets are plain text, diagrams are images. Files go only to the model provider you chose for the turn. The audit log records an upload's name, type, size and a fingerprint, never its contents.
+
+## Live view (the Bot's screen)
+
+The Bot's computer can have a screen. The Computer tab shows it live, and the Bot can look at it and click, type and scroll with the `computer` tool.
+
+- **One-time setup**: the screen needs a display image. Run `pnpm box:build` in the repo (a few minutes, once; nothing downloads by itself). Until then the Screen card says "No display image" with a Copy button for the command. A Bot whose computer already exists keeps the old image: use Reset in the Computer tab once after building (its files are erased).
+- **Watching**: the Screen card is live and view-only. Opening the tab never wakes a sleeping computer: it says "Asleep. Click to wake". A viewer left open does not keep the computer awake; it stops after 15 idle minutes like before.
+- **Take control**: the switch asks once per session, then your mouse and keyboard drive the screen and the Bot is told to stop and wait. View-only is enforced by the server, not just the app. Control ends when you switch it off, change Bots, close the tab, or after 10 minutes without input; the Bot waits 10 more seconds, then must take a fresh screenshot before acting.
+- **Approvals**: anything the Bot does to the screen (click, type, key, scroll, drag) is under "Operate the Bot's screen", which asks first. Looking (screenshot, wait, cursor, pointer move) never asks. The card shows a current screenshot with a red marker where a click will land. After the Bot has looked at a web page, its next screen actions always ask, even under Always allow (a page could be trying to steer it).
+- **Privacy**: no port is published; the screen reaches the app only through the server and your owner token (carried in the websocket subprotocol, never in a URL). Typed text and key presses are not written to the audit log, only their length. The chat keeps a small thumbnail of what the Bot saw; the model keeps only its latest two screenshots. In Tweaker mode, the audit log shows `computer_action`, `display_control` and `display_view` rows.
+- **Limits**: 1280x800 only, Claude models only (other models keep the shell tools), at most 60 screen actions per turn, 2 viewers per Bot, no audio or clipboard.
+
+### The box browser (for plugin authors)
+
+Chromium runs inside the Bot's computer (`box-browser`, profile on the Bot's volume in `/home/box/.chrome-profile`). Other plugins reach it only through `plugins/computer/browser.ts`: `browserFor(ctx, agentId)` returns `{ ensure, cdp, onStart, view }`. `ensure(agentId)` starts the screen and Chromium and returns `'ready'` or `'unavailable'` (no display image); `cdp(agentId)` returns a client with `send(method, params)` and `close()`, or null when Chromium is not running; `onStart(agentId, cb)` fires when `ensure` newly starts it and returns an unsubscribe. `browserFor` is `ctx.slots.get('browser', { agent })`; the sandbox is reached through `plugins/computer/sandbox.ts`, a thin adapter over the `sandbox` slot (the Docker provider gives its sandbox the `display` and `pipe`).
 
 ## The mark in motion
 

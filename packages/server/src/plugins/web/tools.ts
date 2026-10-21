@@ -2,6 +2,7 @@ import dns from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
+import { urlItem } from './present.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 
 const MAX_BYTES = 1_000_000
@@ -118,6 +119,7 @@ export const webFetchTool: ToolDef = {
   required: ['url'],
   outboundWhenTainted: true,
   summary: (i) => `Fetch ${String(i.url ?? '')}`,
+  present: async (_c, i) => ({ title: 'Fetch a web page?', items: [urlItem(String(i.url ?? ''))] }),
   run: async (i) => fetchPage(str(i.url, 'url')),
 }
 export const webSearchTool: ToolDef = {
