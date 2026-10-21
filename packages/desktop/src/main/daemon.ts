@@ -1,11 +1,12 @@
 import type { CredentialIpcMessage } from '@grokbot/protocol'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { scrubEnv } from './env'
 import { daemonBackoffMs } from './logic'
-import { dataFile, launchSpec, logsDir } from './paths'
+import { app } from 'electron'
+import { dataFile, forkPackaged, launchSpec, logsDir } from './paths'
 import { mintCredential, serverUrl } from './server'
 import { lifecycle } from './state'
 
@@ -26,21 +27,29 @@ function writeSupervisor() {
   writeFileSync(dataFile('local-exec-supervisor.json'), JSON.stringify({ pid: process.pid, at: Date.now() }), { mode: 0o600 })
 }
 
-/** Spawns the daemon with a fresh credential (handed over via IPC, then disconnected). */
-async function spawnOnce(): Promise<ChildProcess> {
+let current: { kill(): unknown } | null = null
+
+/**
+ * Spawns the daemon with a fresh credential (handed over via IPC / parentPort, then dropped).
+ * Dev: a detached node child that outlives the app (it self-exits ~90 s after the supervisor heartbeat stops, once idle).
+ * Packaged: a utilityProcess that dies with the app (stopDaemon() on quit, so its in-flight commands are cancelled cleanly).
+ */
+async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null) => void): unknown }> {
   const id = machineId()
   const credential = await mintCredential(id, hostname())
   writeSupervisor()
+  const msg: CredentialIpcMessage = { type: 'grokbot-local-exec-credential', credential, machineId: id }
+  const env = { ...scrubEnv(process.env), GROKBOT_SERVER_URL: serverUrl() }
+  if (app.isPackaged) {
+    const child = forkPackaged('daemon', ['--supervised'], env)
+    current = child
+    child.postMessage(msg)
+    return child
+  }
   const log = openSync(`${logsDir()}/daemon.log`, 'a')
   const l = launchSpec('daemon')
-  const child = spawn(l.cmd, [...l.args, '--supervised'], {
-    cwd: l.cwd,
-    detached: true,
-    stdio: ['ignore', log, log, 'ipc'],
-    env: { ...scrubEnv(process.env), ...l.env, GROKBOT_SERVER_URL: serverUrl() },
-  })
+  const child = spawn(l.cmd, [...l.args, '--supervised'], { cwd: l.cwd, detached: true, stdio: ['ignore', log, log, 'ipc'], env })
   closeSync(log)
-  const msg: CredentialIpcMessage = { type: 'grokbot-local-exec-credential', credential, machineId: id }
   await new Promise<void>((resolve, reject) => {
     child.once('error', reject)
     child.send(msg, (err) => (err ? reject(err) : resolve()))
@@ -75,4 +84,9 @@ export function startDaemon(): void {
 export function stopHeartbeat(): void {
   if (beat) clearInterval(beat)
   beat = null
+}
+
+/** Packaged only: the daemon belongs to the app and goes down with it (SIGTERM -> executor.cancelAll). Dev's detached daemon is left to self-exit. */
+export function stopDaemon(): void {
+  if (app.isPackaged) current?.kill()
 }

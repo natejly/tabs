@@ -1,5 +1,5 @@
-import { app } from 'electron'
-import { mkdirSync } from 'node:fs'
+import { app, utilityProcess, type UtilityProcess } from 'electron'
+import { createWriteStream, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -22,16 +22,25 @@ export function logsDir(): string {
 export const repoRoot = () => resolve(app.getAppPath(), '../..')
 export const packageDir = (name: 'server' | 'daemon') => join(repoRoot(), 'packages', name)
 
+/** Dev/unpackaged only: node + tsx from source. The packaged app uses forkPackaged() instead (no RunAsNode fuse needed). */
+export function launchSpec(name: 'server' | 'daemon'): { cmd: string; args: string[]; cwd: string } {
+  return { cmd: 'node', args: ['--import', 'tsx', 'src/main.ts'], cwd: packageDir(name) }
+}
+
 /**
- * How to start the server/daemon. Dev/unpackaged: node + tsx from source. Packaged: the bundle in Resources run by this very
- * Electron binary as plain Node (ELECTRON_RUN_AS_NODE), with BOATHOUSE_RESOURCES telling the server where docs/ and bin/ live.
+ * Packaged: the bundle in Resources runs as an Electron utilityProcess (Node environment, child of this app, killed when it quits).
+ * BOATHOUSE_RESOURCES tells the server where docs/ and bin/ live. Output goes to logs/<name>.log.
  */
-export function launchSpec(name: 'server' | 'daemon'): { cmd: string; args: string[]; cwd: string; env: Record<string, string> } {
-  if (!app.isPackaged) return { cmd: 'node', args: ['--import', 'tsx', 'src/main.ts'], cwd: packageDir(name), env: {} }
-  return {
-    cmd: process.execPath,
-    args: [join(process.resourcesPath, name, `${name}.mjs`)],
+export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Record<string, string>): UtilityProcess {
+  const child = utilityProcess.fork(join(process.resourcesPath, name, `${name}.mjs`), args, {
     cwd: process.resourcesPath,
-    env: { ELECTRON_RUN_AS_NODE: '1', BOATHOUSE_RESOURCES: process.resourcesPath },
-  }
+    env: { ...env, BOATHOUSE_RESOURCES: process.resourcesPath },
+    stdio: 'pipe',
+    serviceName: `boathouse-${name}`,
+  })
+  const log = createWriteStream(join(logsDir(), `${name}.log`), { flags: 'a', mode: 0o600 })
+  child.stdout?.pipe(log, { end: false })
+  child.stderr?.pipe(log, { end: false })
+  child.once('exit', () => log.end())
+  return child
 }

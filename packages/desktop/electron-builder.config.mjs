@@ -1,5 +1,16 @@
 // Unsigned by default. Signing: CSC_LINK + CSC_KEY_PASSWORD (or a keychain identity via CSC_NAME). Notarizing: APPLE_ID,
 // APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID. scripts/package.mjs sets CSC_IDENTITY_AUTO_DISCOVERY=false when none is given.
+import { existsSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+// Extra Mach-O files under Resources, signed explicitly (with the same identity + inherit entitlements) when signing is on.
+// osx-sign also walks Resources for binaries; listing them makes the intent explicit and fails loudly if one goes missing.
+const bin = resolve(import.meta.dirname, '../../.stage/bin')
+const binaries = [
+  'Contents/Resources/server/node_modules/better-sqlite3/build/Release/better_sqlite3.node',
+  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.')).map((f) => `Contents/Resources/bin/${f}`) : []),
+]
+
 export default {
   appId: 'com.natejly.boathouse',
   productName: 'Boathouse',
@@ -9,13 +20,21 @@ export default {
   // (Swift meetings/speech) go to .stage/bin/; they are signed with the same identity as the app (see scripts/package.mjs).
   extraResources: [{ from: '../../.stage', to: '.', filter: ['**/*'] }],
   asar: true,
+  afterPack: 'build/afterPack.mjs',
   mac: {
     target: [{ target: 'dmg', arch: ['arm64'] }, { target: 'dir', arch: ['arm64'] }],
     icon: 'build/icon.icns',
     category: 'public.app-category.productivity',
     hardenedRuntime: true,
+    entitlements: 'build/entitlements.mac.plist',
+    entitlementsInherit: 'build/entitlements.mac.plist',
+    binaries,
     notarize: Boolean(process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID),
-    extendInfo: { NSMicrophoneUsageDescription: 'Boathouse uses the microphone for voice conversations.' },
+    extendInfo: {
+      NSMicrophoneUsageDescription: 'Boathouse uses the microphone for voice conversations and meeting transcription.',
+      NSScreenCaptureUsageDescription: 'Boathouse captures the screen and system audio to record and summarize meetings.',
+      NSAppleEventsUsageDescription: 'Boathouse controls Messages to read and send iMessages on your behalf.',
+    },
   },
   // Private repo: the app reads releases with BOATHOUSE_GH_TOKEN (see src/main/updater.ts). electron-builder never publishes here
   // (publish: never is passed by `pnpm package`).
