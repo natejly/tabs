@@ -1,4 +1,4 @@
-import type { AuditEvent, UsageResponse, UsageRow } from '@grokbot/protocol'
+import type { AttachmentRef, AuditEvent, BotFile, UsageResponse, UsageRow } from '@grokbot/protocol'
 
 /** Dev-only sample data, active when the URL hash is `#mock` (for screenshotting populated layouts). */
 export const isMock = () => window.location.hash === '#mock'
@@ -30,4 +30,64 @@ export function mockUsage(ids: string[]): UsageResponse {
   }
   const today = rows.filter((r) => r.day === rows[0].day)
   return { rows, today: { total: today.reduce((s, r) => s + r.usd, 0), perBot: Object.fromEntries(today.map((r) => [r.agentId, r.usd])) }, budget: { dailyUsdPerBot: 5, dailyUsdTotal: 20 } }
+}
+
+// ---- viewer fixtures (#mock): every viewer opens without a server, for screenshots and the CSP/console smoke check ----
+
+export const MOCK_MD = `# Mock reply
+
+Inline math $E = mc^2$ and a price of $5 and $6 stay prose.
+
+$$\\int_0^1 x^2\\,dx = \\tfrac{1}{3}$$
+
+\`\`\`mermaid
+graph TD
+  A[Drop a file] --> B{Supported?}
+  B -- yes --> C[Extract text]
+  B -- no --> D[Clear error]
+  C --> E[Bot can read it]
+\`\`\`
+
+\`\`\`mermaid
+graph TD
+  oops [
+\`\`\`
+`
+
+/** Two-page PDF built in memory (valid xref, Helvetica text, a rule). */
+export function mockPdf(): ArrayBuffer {
+  const page = (t: string) => `BT /F1 24 Tf 72 700 Td (${t}) Tj ET\n72 680 468 2 re f\nBT /F1 12 Tf 72 650 Td (Generated for the viewer smoke test.) Tj ET`
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+  for (const [i, t] of ['Quarterly contract, page one', 'Terms and signatures, page two'].entries()) {
+    const body = page(t)
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`, `<< /Length ${body.length} >>\nstream\n${body}\nendstream`)
+  }
+  let s = '%PDF-1.4\n'
+  const offs = objs.map((o, i) => { const at = s.length; s += `${i + 1} 0 obj\n${o}\nendobj\n`; return at })
+  const x = s.length
+  s += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`
+  return new TextEncoder().encode(s).buffer as ArrayBuffer
+}
+const MOCK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a56d6"/><stop offset="1" stop-color="#4cc38a"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/><circle cx="320" cy="180" r="90" fill="#fff" fill-opacity=".85"/></svg>'
+
+export const mockFiles: Record<string, BotFile & { size: number }> = {
+  'mock-pdf': { id: 'mock-pdf', agentId: 'mock', name: 'contract.pdf', kind: 'pdf', version: 1, text: '--- page 1 ---\n\nQuarterly contract, page one\n\n--- page 2 ---\n\nTerms and signatures, page two', mediaType: 'application/pdf', blobId: 'mock', size: 2048, pages: 2, createdAt: 0, updatedAt: 0 },
+  'mock-xlsx': { id: 'mock-xlsx', agentId: 'mock', name: 'sales.xlsx', kind: 'xlsx', version: 1, text: '', mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', blobId: 'mock', size: 40_000, sheets: ['Sales', 'Targets', 'Notes'], createdAt: 0, updatedAt: 0 },
+  'mock-image': { id: 'mock-image', agentId: 'mock', name: 'diagram.svg.png', kind: 'image', version: 1, text: '', mediaType: 'image/svg+xml', blobId: 'mock', size: 900, createdAt: 0, updatedAt: 0 },
+  'mock-docx': { id: 'mock-docx', agentId: 'mock', name: 'memo.docx', kind: 'docx', version: 1, text: 'Quarterly memo\n\nRevenue grew steadily.\n\nRegion\tSales\nNorth\t42', mediaType: 'docx', blobId: 'mock', size: 9000, createdAt: 0, updatedAt: 0 },
+  'mock-md': { id: 'mock-md', agentId: 'mock', name: 'reply.md', kind: 'md', version: 1, text: MOCK_MD, size: MOCK_MD.length, createdAt: 0, updatedAt: 0 },
+}
+export const mockBytes = (path: string): ArrayBuffer => (path.includes('mock-pdf') ? mockPdf() : (new TextEncoder().encode(MOCK_SVG).buffer as ArrayBuffer))
+export function mockGrid(sheet?: string): { sheets: string[]; rows: string[][]; truncated?: boolean } {
+  const sheets = ['Sales', 'Targets', 'Notes']
+  if (sheet === 'Targets') return { sheets, rows: [['Region', 'Target'], ['North', '1,200,000'], ['South', '900,000']] }
+  if (sheet === 'Notes') return { sheets, rows: [['Note'], ['Values only: formulas and charts are not shown']] }
+  const regions = ['North', 'South', 'East', 'West']
+  return { sheets, truncated: true, rows: [['Order', 'Region', 'Units', 'Revenue'], ...Array.from({ length: 50_000 }, (_, i) => [`SO-${10000 + i}`, regions[i % 4]!, String((i * 7) % 90 + 1), (((i * 37) % 9000) / 10 + 12).toFixed(2)])] }
+}
+export const mockAttachment = (id: string): AttachmentRef & { text: string; mediaType: string; blobId?: string; sheets?: string[] } => ({ id, name: 'contract.pdf', kind: 'pdf', size: 2048, pages: 2, text: mockFiles['mock-pdf']!.text, mediaType: 'application/pdf', blobId: 'mock' })
+/** Fake upload with progress, so the composer chips can be shot without touching a server. */
+export async function mockUpload(file: File, onProgress?: (f: number) => void): Promise<AttachmentRef> {
+  for (const f of [0.3, 0.7, 1]) { onProgress?.(f); await new Promise((r) => setTimeout(r, 250)) }
+  return { id: `mock-${file.name}`, name: file.name, kind: 'pdf', size: file.size, pages: 2 }
 }

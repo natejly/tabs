@@ -62,10 +62,10 @@ export function Library() {
     const a = agents.find((x) => x.id === r.agentId)
     return (
       <li key={tabKey(r)} className="interactive row">
-        <button className="doc-item" onClick={() => openBeside({ type: r.type, id: r.id, title: r.title, version: r.version }, r.agentId)}>
+        <button className="doc-item" onClick={() => openBeside({ type: r.type, id: r.id, title: r.title, version: r.version, kind: r.kind }, r.agentId)}>
           <span className="row gap"><Icon name={r.type === 'canvas' ? 'panel' : 'file'} size={13} />
             <span className="truncate item-title grow">{r.title}</span>{a && <Avatar agent={a} size="sm" />}</span>
-          <span className="hint">{r.type === 'canvas' ? 'Canvas' : r.type === 'file' ? 'File' : 'Doc'} · {formatRelative(r.updatedAt, now)}</span>
+          <span className="hint">{r.type === 'canvas' ? 'Canvas' : r.type === 'file' ? 'File' : 'Doc'}{r.type === 'file' && r.kind && <span className="badge">{r.kind}</span>} · {formatRelative(r.updatedAt, now)}</span>
         </button>
         <button className="btn sm danger" onClick={() => void remove(r)}>{confirming === tabKey(r) ? 'Confirm' : 'Delete'}</button>
       </li>

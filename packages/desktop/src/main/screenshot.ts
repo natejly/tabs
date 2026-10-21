@@ -90,5 +90,48 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   await sleep(800)
   if (origTheme) await setTheme(origTheme)
   await wc.executeJavaScript(`window.desktop.setAdvancedMode(${wasTweaker === true})`)
+  await viewersStep(wc, dir)
   console.log('screenshots done')
+}
+
+/**
+ * Every viewer from built-in fixtures (#mock: no server, nothing uploaded). Collects console warnings/errors, which is how CSP violations
+ * show up, and fails the run if there are any.
+ */
+async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  const bad: string[] = []
+  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  wc.on('console-message', onMsg)
+  const shot = async (name: string, ms = 1500) => {
+    await sleep(ms)
+    wc.invalidate()
+    await sleep(300)
+    const file = join(dir, `${name}.png`)
+    writeFileSync(file, (await wc.capturePage()).toPNG())
+    console.log(file)
+  }
+  const open = (id: string, title: string, kind: string) => wc.executeJavaScript(`window.__openMock({ type: 'file', id: ${JSON.stringify(id)}, title: ${JSON.stringify(title)}, kind: ${JSON.stringify(kind)} })`)
+  await wc.executeJavaScript("location.hash = '#mock'")
+  wc.reload()
+  await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+  await sleep(3000)
+  wc.send('desktop:navigate', 'chat')
+  await sleep(1000)
+  await open('mock-pdf', 'contract.pdf', 'pdf'); await shot('viewer-pdf', 3000)
+  await open('mock-xlsx', 'sales.xlsx', 'xlsx'); await shot('viewer-sheet')
+  await open('mock-image', 'diagram.png', 'image'); await shot('viewer-image')
+  await open('mock-md', 'reply.md', 'md'); await shot('viewer-markdown', 3500)
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`) // mermaid re-renders on theme change
+    await shot(`viewer-markdown-${theme}`, 2500)
+  }
+  // composer chips: drop two files on the real file input; the mock upload fakes progress
+  await wc.executeJavaScript(`(() => { const dt = new DataTransfer(); dt.items.add(new File(['x'.repeat(2048)], 'contract.pdf')); dt.items.add(new File(['x'.repeat(900)], 'notes.docx')); dt.items.add(new File(['x'], 'tool.exe')); const i = document.querySelector('.composer input[type=file]'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  await shot('composer-chips', 600)
+  wc.off('console-message', onMsg)
+  await wc.executeJavaScript("location.hash = ''")
+  if (bad.length) {
+    process.exitCode = 1
+    throw new Error(`viewers step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
+  }
 }
