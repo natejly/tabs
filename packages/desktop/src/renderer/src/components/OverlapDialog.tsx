@@ -11,7 +11,7 @@ export function OverlapDialog({ name, role, onUse, onAdd, onCreate, onClose }: {
         <button type="button" className="btn primary" onClick={onCreate}>Create anyway</button>
       </>
     }>
-      <p>{name} already handles {role}. Use it instead, add this job to it, or create anyway?</p>
+      <p>{name}{role ? ` (${role})` : ''} may already do this job. Use it instead, add this job to it, or create anyway?</p>
     </Modal>
   )
 }

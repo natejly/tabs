@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createApp } from './http.js'
-import { identityIdle, migrateIdentity } from './plugins/agents/botid.js'
+import { identityIdle, migrateIdentity, tune } from './plugins/agents/botid.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
+tune.minGapMs = 0
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 function mk(reviewer: ConstructorParameters<typeof FakeClaude>[1] = () => { throw new Error('no provider') }) {
   const claude = new FakeClaude([], reviewer)
@@ -157,4 +158,44 @@ test('badge: "auto" clears the stored override', () => {
   const a = m.ctx.agents.create({ name: 'Badger', instructions: 'x' })
   assert.equal(m.ctx.agents.update(a.id, { badge: 'code' }).badge, 'code')
   assert.equal('badge' in m.ctx.agents.update(a.id, { badge: 'auto' }), false)
+})
+
+test('role refinement: booked as source botid, plain one-line capped output, rate limited, adopts a suggested role', async () => {
+  const m = mk(() => ({ role: '**Weekly** budget\nkeeper `with` way too many extra words' }))
+  const a = m.ctx.agents.create({ name: 'Ledger', instructions: 'Keep my weekly budget.' })
+  await identityIdle(m.ctx)
+  assert.equal(m.claude.reviews[0]!.source, 'botid')
+  const r = roleOf(m, a.id)!
+  assert.ok(r.length <= 32 && !/[\n*`]/.test(r), r)
+  tune.minGapMs = 300_000
+  m.ctx.agents.update(a.id, { instructions: 'Plan weekly dinner menus, grocery lists and budgets for the household.' })
+  await identityIdle(m.ctx)
+  assert.equal(m.claude.reviews.length, 1, 'second refinement inside the gap is skipped')
+  tune.minGapMs = 0
+  const b = m.ctx.agents.create({ name: 'Trips', instructions: 'Plan trips.', role: 'Trip planner', roleBy: 'auto', blade: 'checks' })
+  await identityIdle(m.ctx)
+  assert.equal(roleOf(m, b.id), 'Trip planner')
+  assert.equal(m.ctx.agents.get(b.id)!.blade, 'checks', 'create keeps the chosen look')
+  assert.equal(m.claude.reviews.length, 1, 'a suggested role is kept without another model call')
+  m.cleanup()
+})
+
+test('suggest never sends other Bots instructions to the model', async () => {
+  const m = mk(() => ({ name: 'X', role: 'Y', overlapAgentId: null, reason: '' }))
+  m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage inbox. SECRET-PLUM-CODE' })
+  await m.post('/api/botid/suggest', { description: 'Triage my inbox every morning' })
+  const sent = m.claude.reviews.filter((r) => /set up a new Bot/.test(r.system)).map((r) => r.user).join('\n')
+  assert.match(sent, /Mailer/)
+  assert.doesNotMatch(sent, /SECRET-PLUM-CODE/)
+  m.cleanup()
+})
+
+test('a chosen color is kept; only the pattern is auto-picked', () => {
+  const m = mk()
+  m.ctx.agents.create({ name: 'A', instructions: 'x', color: '#2BB3A3' })
+  const b = m.ctx.agents.create({ name: 'B', instructions: 'y', color: '#2BB3A3' })
+  const gb = m.ctx.agents.get(b.id)!
+  assert.equal(gb.color, '#2BB3A3')
+  assert.ok(gb.blade && gb.blade !== m.ctx.agents.list().find((x) => x.name === 'A')!.blade)
+  m.cleanup()
 })
