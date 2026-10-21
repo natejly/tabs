@@ -23,8 +23,6 @@ interface AppState {
   /** Shallow-merges onto the latest settings and saves (PUT whole object). */
   patchSettings(patch: Partial<Settings>): Promise<void>
   /** Desktop-local display preference (main/local-settings.ts). */
-  showAvatars: boolean
-  setShowAvatars(show: boolean): Promise<void>
   /** Desktop-local: reveals the advanced Settings sections. */
   advancedMode: boolean
   setAdvancedMode(on: boolean): Promise<void>
@@ -93,7 +91,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
-  const [showAvatars, setShowAvatarsState] = useState(true)
   const [advancedMode, setAdvancedModeState] = useState(false)
   const [page, setPageState] = useState<SettingsPage>(() => {
     try { return SETTINGS_PAGES.find((p) => p === localStorage.getItem('settings-page')) ?? 'general' } catch { return 'general' }
@@ -125,19 +122,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t)
   }, [error, load])
 
-  useEffect(() => { window.desktop.getShowAvatars?.().then(setShowAvatarsState).catch(() => {}) }, [])
-  const setShowAvatars = useCallback(async (show: boolean) => {
-    setShowAvatarsState(show)
-    try { await window.desktop.setShowAvatars(show) } catch (e) { setShowAvatarsState(!show); throw e }
-  }, [])
-
   useEffect(() => { window.desktop.getAdvancedMode?.().then(setAdvancedModeState).catch(() => {}) }, [])
   const setAdvancedMode = useCallback(async (on: boolean) => {
     setAdvancedModeState(on)
     try { await window.desktop.setAdvancedMode(on) } catch (e) { setAdvancedModeState(!on); throw e }
   }, [])
 
-  useEffect(() => { document.documentElement.dataset.theme = settings.theme }, [settings.theme])
+  // 'system' resolves via prefers-color-scheme, which main points at the OS (nativeTheme.themeSource).
+  useEffect(() => {
+    window.desktop.setTheme?.(settings.theme).catch(() => {})
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => { document.documentElement.dataset.theme = settings.theme === 'system' ? (mq.matches ? 'dark' : 'light') : settings.theme }
+    apply()
+    if (settings.theme !== 'system') return
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [settings.theme])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()
@@ -231,7 +231,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSettings(next)
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
-    showAvatars, setShowAvatars, advancedMode, setAdvancedMode, page, setPage,
+    advancedMode, setAdvancedMode, page, setPage,
     halted: settings.halted === true,
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
@@ -251,7 +251,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
 
   if (error) {
     return (
