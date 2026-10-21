@@ -475,6 +475,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .thinking-head { display: inline-flex; align-items: center; gap: var(--s-1); border: 0; background: none; padding: 0; color: var(--text-3); font-size: var(--fs-1); }
 .thinking-head:not(:disabled):hover { color: var(--text-2); }
 .thinking-head:disabled { cursor: default; }
+.thinking-head { max-width: 100%; }
+.thinking-label { flex: none; }
+.thinking-preview { min-width: 0; opacity: .75; font-style: italic; }
 .thinking-body { margin-top: var(--s-1); padding-left: var(--s-3); border-left: 2px solid var(--border); color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); }
 .tool-row { border-radius: var(--radius-md); min-width: 0; }
 .tool-row.open { background: var(--surface); border: 1px solid var(--border); }
@@ -496,6 +499,12 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* working indicator */
 .presence { width: 64px; transition: opacity 0.2s var(--ease); }
+.presence:has(.activity-line) { width: auto; display: flex; align-items: center; gap: var(--s-2); }
+.activity-line { font-size: var(--fs-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Shimmer: a light band sweeping across muted text. Static muted text when motion is reduced. */
+.shimmer { color: var(--text-3); background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer 2.2s linear infinite; }
+@keyframes shimmer { to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; } }
 .presence.out { opacity: 0; }
 
 /* approval */
@@ -876,6 +885,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .combo-list li[aria-selected='true'] { font-weight: 600; }
 
 .turn-foot { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-2); font-size: 12px; }
+.usage-total { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); padding: var(--s-1) var(--s-4); border-top: 1px solid var(--border); font-size: 12px; }
+.usage-total > span + span::before { content: '·'; margin-right: var(--s-3); color: var(--text-3); }
 .turn-foot > span + span::before { content: '·'; margin-right: var(--s-3); color: var(--text-3); }
 
 /* ===== sections (rail folders) ===== */
