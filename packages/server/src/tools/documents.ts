@@ -20,7 +20,8 @@ export const documentTools: ToolDef[] = [
       const content = str(i.content, 'content')
       const prev = typeof i.documentId === 'string' ? c.ctx.docs.get(i.documentId) : undefined
       const now = Date.now()
-      const doc = c.ctx.docs.put({ id: prev?.id ?? uid(), title, format, content, createdAt: prev?.createdAt ?? now, updatedAt: now })
+      const source = [...c.turn.sources][0] ?? prev?.source
+      const doc = c.ctx.docs.put({ id: prev?.id ?? uid(), title, format, content, createdAt: prev?.createdAt ?? now, updatedAt: now, ...(source ? { source } : {}) })
       if (!prev) c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'document', documentId: doc.id, title }, c.t.author)
       return `${prev ? 'Updated' : 'Saved'} document ${doc.id}`
     },

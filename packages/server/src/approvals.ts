@@ -134,12 +134,15 @@ export class Approvals {
     signal: AbortSignal
     /** Who started this turn; non-user turns are unattended (H4). */
     source?: Initiator
+    /** P5: untrusted content was read this turn and this tool sends something out: always ask the owner (a blocked mode stays blocked). */
+    force?: boolean
   }): Promise<GateResult> {
     const { ctx } = this
     const { t } = p
     // Re-read the Bot: "always allow" may have been granted earlier in this same turn.
     let mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, p.surface)
     if (mode === 'auto-review' && !ctx.settings.get().autoReview.isEnabled) mode = 'needs-approval'
+    if (p.force && mode !== 'blocked') mode = 'needs-approval'
     let d = decide(p.surface, mode)
     if (d.outcome === 'review') {
       d = decide(p.surface, mode, await autoReview(ctx, { surface: p.surface, toolName: p.toolName, input: p.input, ownerMessages: ownerTexts(ctx, t.tAgentId), botInstructions: t.agent.instructions, agentId: t.agent.id }))

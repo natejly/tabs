@@ -23,7 +23,8 @@ export class Tasks {
     return { task, signal: ctrl.signal }
   }
 
-  finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string): void {
+  /** `notify` false: the caller already has the result (foreground task); no follow-up turn. */
+  finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true): void {
     const task = this.coll.get(id)
     if (!task || task.status !== 'running') return
     task.status = status
@@ -33,7 +34,7 @@ export class Tasks {
     this.ctrls.delete(id)
     this.ctx.hub.publish('task', task)
     this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
-    if (status !== 'cancelled') {
+    if (status !== 'cancelled' && notify) {
       // Hand the result back to the Bot as a new turn.
       const text = `[Background ${task.kind} task "${task.title}" ${status === 'done' ? 'finished' : 'failed'}]\n${result ?? ''}`
       const why = `${task.kind === 'subagent' ? 'Subagent' : 'Background command'} "${task.title}" ${status === 'done' ? 'finished' : 'failed'}`

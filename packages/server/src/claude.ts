@@ -18,6 +18,13 @@ export interface TurnRequest {
   /** For usage + budget accounting (H1). Omitted = unattributed. */
   agentId?: string
   source?: Initiator | 'prewarm'
+  /** L6: `none` on the last allowed round so the model must answer in text. */
+  toolChoice?: 'none'
+  /** L8: thinking display (default summarized). */
+  thinkingDisplay?: 'summarized' | 'omitted'
+  /** L4: beta context editing / compaction, each default on; the client also drops one if the API rejects it. */
+  contextEditing?: boolean
+  compaction?: boolean
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -45,6 +52,26 @@ export interface ClaudeClient {
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 const COMPACT_BETA = 'compact-2026-01-12'
+const CONTEXT_EDIT_BETA = 'context-management-2025-06-27'
+/** L4 context editing: clear old tool results once the prompt passes 120k tokens, keep the last 6, clear at least 20k. */
+export const CLEAR_TOOL_USES = {
+  type: 'clear_tool_uses_20250919' as const,
+  trigger: { type: 'input_tokens' as const, value: 120_000 },
+  keep: { type: 'tool_uses' as const, value: 6 },
+  clear_at_least: { type: 'input_tokens' as const, value: 20_000 },
+  exclude_tools: ['todo_write'],
+}
+
+/** Tool search off (rejected by the API or disabled): drop the search tool and un-defer everything. */
+export function withoutToolSearch(tools: ToolParam[]): ToolParam[] {
+  return tools
+    .filter((t) => !String((t as { type?: string }).type ?? '').startsWith('tool_search_tool'))
+    .map((t) => {
+      if (!('defer_loading' in t)) return t
+      const { defer_loading: _d, ...rest } = t as ToolParam & { defer_loading?: boolean }
+      return rest as ToolParam
+    })
+}
 
 export const NO_KEY_MESSAGE = 'No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY in .env'
 
@@ -57,24 +84,30 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
   // Optional betas: if the API rejects one with a 400 we log once and stop sending it.
   let fallbackOn = true
   let compactOn = true
+  let contextEditOn = true
+  let searchOn = true
 
   async function stream(req: TurnRequest, h: StreamHandlers): Promise<BetaMessage> {
     for (;;) {
-      const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(compactOn ? [COMPACT_BETA] : [])]
+      const useEdit = contextEditOn && req.contextEditing !== false
+      const useCompact = compactOn && req.compaction !== false
+      const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(useEdit ? [CONTEXT_EDIT_BETA] : []), ...(useCompact ? [COMPACT_BETA] : [])]
+      const edits = [...(useEdit ? [CLEAR_TOOL_USES] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
       try {
         const s = client.beta.messages.stream(
           {
             model: req.model,
             max_tokens: 64000,
-            thinking: { type: 'adaptive', display: 'summarized' },
+            thinking: { type: 'adaptive', display: req.thinkingDisplay ?? 'summarized' },
             output_config: { effort: req.effort },
             cache_control: { type: 'ephemeral' },
             system: req.system,
             messages: req.messages,
-            tools: req.tools,
+            tools: searchOn ? req.tools : withoutToolSearch(req.tools),
+            ...(req.toolChoice === 'none' ? { tool_choice: { type: 'none' as const } } : {}),
             ...(betas.length ? { betas } : {}),
             ...(fallbackOn ? { fallbacks: 'default' as const } : {}),
-            ...(compactOn ? { context_management: { edits: [{ type: 'compact_20260112' as const }] } } : {}),
+            ...(edits.length ? { context_management: { edits } } : {}),
           },
           { signal: req.signal },
         )
@@ -96,7 +129,19 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             console.warn('[claude] server-side fallback beta rejected (400); continuing without it')
             continue
           }
-          if (compactOn && /compact|context_management|context management/.test(m)) {
+          if (searchOn && /defer_loading|tool_search|tool search/.test(m)) {
+            searchOn = false
+            console.warn('[claude] tool search / defer_loading rejected (400); continuing without it')
+            continue
+          }
+          // A 400 may name just one of the two context features; if it only says "context_management", drop editing first, then compaction.
+          const names = { edit: /clear_tool_uses|clear_at_least|exclude_tools|context-management-2025/.test(m), compact: /compact/.test(m), generic: /context_management|context management/.test(m) }
+          if (contextEditOn && (names.edit || (names.generic && !names.compact))) {
+            contextEditOn = false
+            console.warn('[claude] context editing beta rejected (400); continuing without it')
+            continue
+          }
+          if (compactOn && (names.compact || names.generic)) {
             compactOn = false
             console.warn('[claude] compaction beta rejected (400); continuing without it')
             continue
@@ -129,11 +174,11 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       {
         model: req.model,
         max_tokens: 0,
-        thinking: { type: 'adaptive', display: 'summarized' },
+        thinking: { type: 'adaptive', display: req.thinkingDisplay ?? 'summarized' },
         output_config: { effort: req.effort },
         system,
         messages: req.messages,
-        tools: req.tools,
+        tools: searchOn ? req.tools : withoutToolSearch(req.tools),
         ...(betas.length ? { betas } : {}),
       },
       { signal: req.signal },

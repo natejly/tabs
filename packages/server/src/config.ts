@@ -7,13 +7,15 @@ export interface Config {
   dataRoot: string
   port: number
   boxImage: string
+  /** Where "import from Claude" looks (K4). */
+  claudeSkillsDir: string
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, dataRoot?: string): Config {
   const root = dataRoot ?? env.GROKBOT_DATA_ROOT ?? path.join(os.homedir(), '.grokbot-clone')
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
   fs.chmodSync(root, 0o700)
-  return { dataRoot: root, port: Number(env.PORT ?? 4000), boxImage: env.GROKBOT_BOX_IMAGE ?? 'node:20-bookworm' }
+  return { dataRoot: root, port: Number(env.PORT ?? 4000), boxImage: env.GROKBOT_BOX_IMAGE ?? 'node:20-bookworm', claudeSkillsDir: env.GROKBOT_CLAUDE_SKILLS ?? path.join(os.homedir(), '.claude', 'skills') }
 }
 
 /** .env files checked in order: cwd, repo root, repo's parent folder. */

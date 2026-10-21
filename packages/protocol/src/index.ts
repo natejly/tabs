@@ -1,9 +1,9 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 
 // ---- 1.6 Settings / Surface / Mode ----
-export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent'
+export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound'
 export type Mode = 'auto-review' | 'always-allow' | 'needs-approval' | 'blocked'
-export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent']
+export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound']
 export const MODES: Mode[] = ['auto-review', 'always-allow', 'needs-approval', 'blocked']
 
 export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
@@ -13,6 +13,7 @@ export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
   box_shell: 'auto-review',
   automation_write: 'auto-review',
   subagent: 'always-allow',
+  outbound: 'needs-approval',
 }
 
 // host_read/host_write titles are not in the original spec; chosen to match the pattern.
@@ -23,6 +24,7 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   box_shell: "Run a command on Grok Bot's computer",
   automation_write: 'Create or change a routine',
   subagent: 'Start a subagent',
+  outbound: 'Send or share something outside Grok Bot',
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
@@ -45,6 +47,34 @@ export interface Settings {
   approvalModes: Record<Surface, Mode>
   budget: Budget
   halted: boolean
+  /** v3 L8. Model + effort stay at the top level (above). */
+  loop: LoopSettings
+}
+export interface LoopSettings {
+  thinkingDisplay: 'summarized' | 'omitted'
+  maxRounds: number
+  toolSearch: 'auto' | 'on' | 'off'
+  /** Tool results longer than this are spilled to a file and replaced by head + tail (L3). */
+  spillChars: number
+  contextEditing: boolean
+  compaction: boolean
+  codeMode: boolean
+  subagentMaxConcurrent: number
+  subagentMaxRounds: number
+  /** Appended to every Bot's persona. */
+  globalInstructions: string
+}
+export const DEFAULT_LOOP: LoopSettings = {
+  thinkingDisplay: 'summarized',
+  maxRounds: 40,
+  toolSearch: 'auto',
+  spillChars: 25_000,
+  contextEditing: true,
+  compaction: true,
+  codeMode: true,
+  subagentMaxConcurrent: 3,
+  subagentMaxRounds: 15,
+  globalInstructions: '',
 }
 export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
 export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
@@ -57,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   approvalModes: DEFAULT_APPROVAL_MODES,
   budget: DEFAULT_BUDGET,
   halted: false,
+  loop: DEFAULT_LOOP,
 }
 
 // ---- 1.1 Agents ----
@@ -76,6 +107,10 @@ export interface Agent {
   approvalModes?: Partial<Record<Surface, Mode>>
   proactivity?: Proactivity
   lastHeartbeatAt?: number
+  /** Enabled plugin ids (v3 P2). `core` is always on whether listed or not. Absent on pre-v3 Bots until migrated. */
+  plugins?: string[]
+  /** Enabled skill names (v3 K1). */
+  skills?: string[]
   createdAt: number
 }
 export interface Proactivity {
@@ -91,7 +126,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills'>
 >
 
 // ---- 1.7 Routines / Tasks / Memory / Library / Machines ----
@@ -126,6 +161,8 @@ export interface Memory {
   pinned?: boolean
   invalidAt?: number
   supersededBy?: string
+  /** Plugin whose untrusted content shaped this memory; purged on revocation (v3 P6). */
+  source?: string
 }
 export interface LibraryDocument {
   id: string
@@ -134,6 +171,8 @@ export interface LibraryDocument {
   content: string
   createdAt: number
   updatedAt: number
+  /** Plugin whose untrusted content shaped this document; purged on revocation (v3 P6). */
+  source?: string
 }
 
 export type PermissionLevel = 'ask' | 'always' | 'never'
@@ -158,6 +197,7 @@ export const TOOL_NAMES = [
   'memory_save', 'memory_search', 'memory_delete', 'memory_update', 'conversation_search',
   'routine_create', 'routine_update', 'routine_delete', 'routine_list',
   'spawn_subagent', 'write_document',
+  'task', 'todo_write', 'output_read', 'suggest', 'skill', 'skill_file', 'skill_propose',
 ] as const
 export type ToolName = (typeof TOOL_NAMES)[number]
 /** Tools that go through approval; tools absent here (and routine_list) run ungated. */
@@ -172,6 +212,7 @@ export const TOOL_SURFACES: Partial<Record<ToolName, Surface>> = {
   routine_update: 'automation_write',
   routine_delete: 'automation_write',
   spawn_subagent: 'subagent',
+  task: 'subagent',
 }
 
 // ---- 1.2 Transcript entries ----
@@ -218,6 +259,21 @@ export type EntryBody =
   | { kind: 'error'; message: string; code?: string }
   | { kind: 'notice'; text: string }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
+  | { kind: 'plan'; todos: PlanItem[] }
+  | {
+      kind: 'suggestion'
+      suggestionId: string
+      suggestionKind: SuggestionKind
+      payload: SuggestionPayload
+      /** One-line card title, built by code. */
+      title: string
+      reason: string
+      status: SuggestionStatus
+      /** Set after accept when the action could not fully complete, e.g. "needs connection". */
+      note?: string
+      proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }
+      held?: boolean
+    }
 
 export type EntryKind = EntryBody['kind']
 /** `body.kind` is the entry kind. */
@@ -338,3 +394,86 @@ export interface DesktopApi {
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
 }
+
+
+// ---- v3: plugins (P1-P3) ----
+export type PluginState = 'enabled' | 'available' | 'needs_connection' | 'error'
+export interface SkillRef { name: string }
+/** The serializable part of a plugin manifest (tools are names here). */
+export interface PluginManifestDto {
+  id: string
+  name: string
+  icon: string
+  version: string
+  /** <= 100 chars, shown only in the catalog. */
+  description: string
+  tools: string[]
+  hot: string[]
+  outbound: string[]
+  skills?: SkillRef[]
+  connection?: { provider: 'google' | 'mcp'; scopes?: string[] }
+  defaultEnabled: boolean
+  requires?: 'box' | 'mac'
+  /** `core`: cannot be turned off. */
+  alwaysOn?: boolean
+}
+/** One row of `GET /api/plugins?agentId=` (state is relative to that Bot; default the main Bot). */
+export interface PluginInfo extends PluginManifestDto {
+  state: PluginState
+  error?: string
+}
+export const CORE_PLUGIN = 'core'
+
+// ---- v3: plan (L5) ----
+export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled'
+export interface PlanItem { content: string; status: PlanStatus }
+
+// ---- v3: skills (K) ----
+export type SkillStatus = 'ok' | 'changed'
+export interface Skill {
+  name: string
+  description: string
+  allowedTools?: string[]
+  files: string[]
+  /** SHA-256 over the folder, pinned at install. `changed` = the folder no longer matches: disabled until reviewed. */
+  hash: string
+  status: SkillStatus
+  source: 'folder' | 'claude' | 'agent'
+  installedAt: number
+}
+/** `GET /api/skills/:name`: full text for review. */
+export interface SkillDetail extends Skill { body: string }
+export interface SkillCandidate { name: string; description?: string; valid: boolean; reason?: string; installed: boolean }
+export interface InstallSkillRequest { path: string; replace?: boolean }
+export interface ImportClaudeSkillsRequest { names?: string[]; replace?: boolean }
+
+// ---- v3: suggestions (S) ----
+export type SuggestionKind = 'integration' | 'agent' | 'group_chat' | 'skill' | 'routine'
+export type SuggestionStatus = 'open' | 'accepted' | 'dismissed'
+export type SuggestionPayload =
+  | { kind: 'integration'; pluginId: string }
+  | { kind: 'agent'; name: string; instructions: string; color?: string; plugins?: string[] }
+  /** memberIds: existing Bot ids, or "new:<name>" naming an agent suggestion from the same Bot. */
+  | { kind: 'group_chat'; name: string; memberIds: string[] }
+  | { kind: 'skill'; name: string; description: string; body: string }
+  | { kind: 'routine'; name: string; prompt: string; cron: string }
+export interface Suggestion {
+  id: string
+  /** The Bot that made the suggestion. */
+  agentId: string
+  /** Transcript the card lives in (the Bot, or a group chat). */
+  transcriptAgentId: string
+  entryId: string
+  kind: SuggestionKind
+  /** Dedupe key: same kind + key is ignored. */
+  key: string
+  payload: SuggestionPayload
+  title: string
+  reason: string
+  status: SuggestionStatus
+  createdAt: number
+  resolvedAt?: number
+  /** What accepting created, e.g. `{agentId}` or `{pluginId, state}`. */
+  result?: Record<string, unknown>
+}
+export const MAX_OPEN_SUGGESTIONS = 2

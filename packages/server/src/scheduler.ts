@@ -83,7 +83,7 @@ export class Scheduler {
     this.fire(id)
   }
 
-  private validate(cron: string, timezone: string): void {
+  validate(cron: string, timezone: string): void {
     let runs: Date[]
     try {
       const job = new Cron(cron, { timezone, paused: true })

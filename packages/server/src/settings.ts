@@ -16,6 +16,21 @@ const patchSchema = z
       .partial(),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
     budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
+    loop: z
+      .object({
+        thinkingDisplay: z.enum(['summarized', 'omitted']),
+        maxRounds: z.number().int().min(1).max(200),
+        toolSearch: z.enum(['auto', 'on', 'off']),
+        spillChars: z.number().int().min(100).max(1_000_000),
+        contextEditing: z.boolean(),
+        compaction: z.boolean(),
+        codeMode: z.boolean(),
+        subagentMaxConcurrent: z.number().int().min(1).max(10),
+        subagentMaxRounds: z.number().int().min(1).max(100),
+        globalInstructions: z.string().max(20_000),
+      })
+      .partial()
+      .strict(),
   })
   .partial()
   .strict()
@@ -32,6 +47,7 @@ export class SettingsStore {
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
+      loop: { ...DEFAULT_SETTINGS.loop, ...s.loop },
     }
   }
 
@@ -47,6 +63,7 @@ export class SettingsStore {
       autoReview: { ...cur.autoReview, ...p.autoReview },
       approvalModes: { ...cur.approvalModes, ...p.approvalModes },
       budget: { ...cur.budget, ...p.budget },
+      loop: { ...cur.loop, ...p.loop },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return next
