@@ -549,9 +549,11 @@ export class Loop {
 
   /** Plugin `turnEnd` hooks, for the Bot that ran the turn. */
   private async turnEnd(o: ConversationOpts, turn: TurnState, finalText: string, startedAt: number): Promise<void> {
-    for (const m of this.ctx.plugins.activeFor(o.t.agent)) {
-      try { await m.turnEnd?.(this.ctx, o.t, turn, { finalText, startedAt, signal: o.signal }) } catch (e) { console.error(`[plugin ${m.id}] turnEnd failed: ${errMsg(e)}`) }
-    }
+    try {
+      for (const m of this.ctx.plugins.activeFor(o.t.agent)) {
+        try { await m.turnEnd?.(this.ctx, o.t, turn, { finalText, startedAt, signal: o.signal }) } catch (e) { console.error(`[plugin ${m.id}] turnEnd failed: ${errMsg(e)}`) }
+      }
+    } catch (e) { console.error(`[turnEnd] skipped: ${errMsg(e)}`) } // a closing database (shutdown) must not fail a finished turn
   }
 
   private async converse(o: ConversationOpts, seen: { turn?: TurnState }): Promise<string> {

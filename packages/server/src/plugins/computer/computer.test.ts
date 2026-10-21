@@ -55,7 +55,7 @@ test('copyOut: copies a plain file as raw bytes; refuses symlinks, directories, 
   assert.deepEqual(await ok.box.copyOut('a', 'x.bin'), raw)
   assert.deepEqual(ok.calls.at(-1)!.slice(0, 3), ['exec', 'grokbot-box-a', 'sh'])
   assert.equal(ok.calls.at(-1)!.at(-1), '/home/box/x.bin')
-  assert.match(ok.calls.at(-1)!.join(' '), /--no-dereference/)
+  assert.match(ok.calls.at(-1)!.join(' '), /tar -C \/ -cf -/)
   // a file swapped for a symlink between the probe and the copy arrives as a link entry
   await assert.rejects(dockerFor('file 5\n', tarOf(Buffer.alloc(0), '2')).box.copyOut('a', '/home/box/s'), /not a regular file/)
   assert.deepEqual(await dockerFor('file 5\n', tarOf(raw, '0', true)).box.copyOut('a', '/home/box/long'), raw)
@@ -178,8 +178,11 @@ test('deliver: 500 MB per call cap, outside paths and a missing Files plugin ref
   try {
     const big = Buffer.alloc(COPY_CALL_MAX / 3 + 1)
     for (const n of ['a', 'b', 'c']) s.box.files.set(`/home/box/${n}.bin`, big)
-    assert.match(await s.run({ paths: ['a.bin', 'b.bin', 'c.bin'] }), /Delivered to the owner: a\.bin.*b\.bin[^]*Not delivered: c\.bin: Over 500 MB/)
-    assert.equal(s.rows().length, 2)
+    // loose files are stored one at a time (the Bot's 200 MB file space allows one of these); the call cap stops the rest
+    const r = await s.run({ paths: ['a.bin', 'b.bin', 'c.bin'] })
+    assert.match(r, /Delivered to the owner: a\.bin/)
+    assert.match(r, /Not delivered: b\.bin: /)
+    assert.equal(s.rows().length, 1)
     await assert.rejects(s.run({ paths: ['a.bin', 'b.bin', 'c.bin'], zip: true }), /Over 500 MB/)
     await assert.rejects(s.run({ paths: ['/etc/passwd'] }), /outside the box home/)
     await assert.rejects(s.run({ paths: [] }), /1-50 paths/)

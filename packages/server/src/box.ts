@@ -92,7 +92,7 @@ const dockerBin: DockerBinFn = (args, o) =>
  * Run in the box with the resolved path as $1: tar of that one path without following a symlink at the end (a swapped-in link
  * is archived as a link, which the reader refuses), then a re-check that no directory on the way turned into a link meanwhile.
  */
-const TAR = 'p="$1"; tar -C / --no-dereference -cf - -- "${p#/}"; rc=$?; [ "$(readlink -f -- "$p")" = "$p" ] || { echo "path changed while copying" >&2; exit 97; }; exit $rc'
+const TAR = 'p="$1"; tar -C / -cf - -- "${p#/}"; rc=$?; [ "$(readlink -f -- "$p")" = "$p" ] || { echo "path changed while copying" >&2; exit 97; }; exit $rc'
 
 /** The single regular file inside a tar stream; metadata entries (long names, pax) are skipped. Throws for links, devices and folders. */
 export function untar1(tar: Buffer, max: number): Buffer {
