@@ -4,7 +4,7 @@ import type { ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { ToolDef } from '../tools/types.js'
 
-export type PluginStatus = { state: 'ready' } | { state: 'needs_connection' } | { state: 'needs_review' } | { state: 'error'; error: string }
+export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hint?: string } | { state: 'needs_review' } | { state: 'error'; error: string }
 
 /**
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime

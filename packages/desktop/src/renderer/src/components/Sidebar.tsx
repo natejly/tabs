@@ -11,6 +11,7 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
   { view: 'tasks', label: 'Tasks', icon: 'tasks' },
   { view: 'routines', label: 'Routines', icon: 'routines' },
   { view: 'library', label: 'Library', icon: 'library' },
+  { view: 'apps', label: 'Apps', icon: 'apps' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
 

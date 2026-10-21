@@ -169,3 +169,17 @@ test('the outbox entry kind round-trips through the transcript', () => {
   assert.ok(b.kind === 'outbox' && b.status === 'cancelled' && b.dueAt === 5)
   cleanup()
 })
+
+test('GET /api/skills re-checks pins: an edited skill folder shows as changed', async () => {
+  const { ctx, app, root, cleanup } = mk()
+  const fs = await import('node:fs'), path = await import('node:path')
+  const dir = path.join(root, 'demo')
+  fs.mkdirSync(dir)
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: demo\ndescription: d\n---\nbody')
+  ctx.skills.installFromPath(dir, 'folder')
+  assert.equal(((await (await call(app, 'GET', '/api/skills')).json()) as { status: string }[])[0]!.status, 'ok')
+  fs.appendFileSync(path.join(ctx.skills.dir('demo'), 'SKILL.md'), '\nmore')
+  assert.equal(((await (await call(app, 'GET', '/api/skills')).json()) as { status: string }[])[0]!.status, 'changed')
+  assert.equal(((await (await call(app, 'GET', '/api/skills/demo')).json()) as { status: string }).status, 'changed')
+  cleanup()
+})
