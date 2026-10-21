@@ -11,7 +11,7 @@ import { boxTools } from './tools.js'
 import { computerWidgets, plainName } from './widgets.js'
 
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
-const docker = (ctx: Ctx) => createDockerBox(ctx.cfg.boxImage, { mounts: (id) => ctx.plugins.boxMounts(id) })
+const docker = (ctx: Ctx) => createDockerBox(ctx.cfg.boxImage, { mounts: (id) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } }) })
 
 /** Stub until the box browser lands. */
 const boxBrowser: Browser = { ensure: async () => 'unavailable', cdp: async () => null, onStart: () => () => {} }
