@@ -6,6 +6,7 @@ import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { textKindOf } from '../../uploads/detect.js'
 import { uid } from '../../util.js'
 import { sweep, type Prepared } from './attach.js'
+import { changeField, unavailable } from './change.js'
 import { MAX_OPS, versioned, type Op } from '../versioned.js'
 
 export const MAX_TEXT = 1_048_576, MAX_FILES = 50
@@ -115,6 +116,9 @@ export const fileTools: ToolDef[] = [
     properties: { name: S('File name with extension'), text: S('Full text') },
     required: ['name', 'text'],
     summary: (i) => `Create file "${i.name}"`,
+    async present(_ctx, i) {
+      return { title: `Create ${String(i.name)}?`, fields: [changeField('', String(i.text ?? ''))] }
+    },
     async run(i, c) {
       const f = createFile(c.ctx, c.t.agent.id, str(i.name, 'name'), str(i.text, 'text'), 'agent', [...c.turn.sources][0])
       card(c, f)
@@ -131,6 +135,15 @@ export const fileTools: ToolDef[] = [
     },
     required: ['id', 'baseVersion', 'ops'],
     summary: (i) => `Edit file ${i.id}`,
+    async present(ctx, i, o) {
+      const id = String(i.id)
+      const f = files(ctx).get(id)
+      if (!f || f.agentId !== o.agent.id) return unavailable('file', id, 'no such file')
+      try {
+        const out = V.edit(f, i.baseVersion, i.ops as Op[])
+        return { title: `Edit ${f.name}?`, fields: [...(out.title !== f.name ? [{ label: 'New name', value: out.title }] : []), changeField(f.text, out.body)] }
+      } catch (e) { return unavailable('file', id, e instanceof Error ? e.message : 'invalid edit') }
+    },
     async run(i, c) {
       const f = find(c, i.id)
       if (f.blobId) throw new Error(READ_ONLY)
