@@ -40,6 +40,19 @@ export class Outputs {
     }
   }
 
+  /** A Bot's stored outputs, oldest first (ids are random, so this order is by time). */
+  list(agentId: string): { id: string; chars: number; createdAt: number; source?: string }[] {
+    const out: { id: string; chars: number; createdAt: number; source?: string }[] = []
+    for (const f of fs.readdirSync(this.dir)) {
+      if (!f.endsWith('.json')) continue
+      try {
+        const m = JSON.parse(fs.readFileSync(path.join(this.dir, f), 'utf8')) as Meta
+        if (m.agentId === agentId) out.push({ id: f.slice(0, -5), chars: m.chars, createdAt: m.createdAt, ...(m.source ? { source: m.source } : {}) })
+      } catch { /* unreadable: sweep removes it */ }
+    }
+    return out.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))
+  }
+
   /** Delete outputs older than the TTL. Returns how many. */
   sweep(now = Date.now(), ttl = OUTPUT_TTL_MS): number {
     this.swept = now
