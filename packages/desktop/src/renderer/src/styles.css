@@ -959,7 +959,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 /* ===== meetings ===== */
 .mt-pill { -webkit-app-region: no-drag; width: 60px; padding: var(--s-1) 0; display: grid; justify-items: center; gap: 1px; border: 1px solid color-mix(in srgb, var(--bad) 55%, var(--border)); border-radius: var(--radius-lg); background: var(--bad-soft); color: var(--text); cursor: pointer; position: relative; }
 .mt-pill:hover { background: color-mix(in srgb, var(--bad) 22%, transparent); }
-.mt-pill .mt-dot { position: absolute; left: 6px; top: 6px; }
+.mt-top { display: inline-flex; align-items: center; gap: 5px; }
 .mt-time { font-size: var(--fs-1); font-weight: 600; }
 .mt-who { font-size: 10px; color: var(--text-2); white-space: nowrap; }
 .mt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; animation: mt-pulse 1.6s ease-in-out infinite; }
@@ -983,3 +983,5 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .mt-drawer summary { cursor: pointer; color: var(--text-2); }
 .mt-drawer ul { list-style: none; margin: var(--s-2) 0 0; padding: 0; display: grid; gap: var(--s-1); max-height: 220px; overflow-y: auto; }
 .mt-foot { display: flex; gap: var(--s-2); align-items: center; }
+.mt-dialog { display: flex; flex-direction: column; gap: var(--s-3); }
+.mt-consent .mt-actions { display: flex; gap: var(--s-2); }
