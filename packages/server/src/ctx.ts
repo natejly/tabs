@@ -1,4 +1,4 @@
-import type { LibraryDocument, Memory } from '@grokbot/protocol'
+import type { Canvas, CanvasVersion, LibraryDocument, Memory } from '@grokbot/protocol'
 import { Agents } from './agents.js'
 import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
@@ -9,6 +9,7 @@ import { loadConfig, type Config } from './config.js'
 import { Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
 import { Loop } from './loop.js'
+import { migrateCanvas } from './canvas.js'
 import { migrateMemory, OptMem } from './memory.js'
 import { Outputs } from './outputs.js'
 import { Plugins } from './plugins/registry.js'
@@ -46,6 +47,8 @@ export interface Ctx {
   memories: Coll<Memory>
   mem: OptMem
   docs: Coll<LibraryDocument>
+  canvases: Coll<Canvas>
+  canvasVersions: Coll<CanvasVersion>
 }
 
 export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box }): Ctx {
@@ -75,6 +78,8 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box }):
     memories: new Coll<Memory>(db, 'memories'),
     mem: new OptMem(db),
     docs: new Coll<LibraryDocument>(db, 'documents'),
+    canvases: new Coll<Canvas>(db, 'canvases'),
+    canvasVersions: new Coll<CanvasVersion>(db, 'canvas_versions'),
   } as Ctx
   ctx.plugins = new Plugins(ctx)
   ctx.skills = new Skills(db, cfg.dataRoot, () => ctx.cfg.claudeSkillsDir)
@@ -96,6 +101,7 @@ export function recover(ctx: Ctx): void {
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
   migrateMemory(ctx)
+  migrateCanvas(ctx)
   ctx.agents.ensureMain()
   ctx.outputs.sweep() // L3: 7-day expiry
   ctx.scheduler.start()
