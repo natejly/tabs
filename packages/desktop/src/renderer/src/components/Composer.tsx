@@ -23,7 +23,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, advancedMode, setEditor } = useApp()
+  const { agents, advancedMode, setEditor, openBeside } = useApp()
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
   const [sending, setSending] = useState(false)
@@ -61,7 +61,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     setText('')
     try {
       await c.run(args, {
-        newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'),
+        newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),

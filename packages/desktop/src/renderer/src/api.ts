@@ -115,6 +115,7 @@ export const api = {
   deleteMemory: (id: string) => req<void>('DELETE', `/api/memories/${id}`),
   // library
   documents: async () => list<LibraryDocument>(await req('GET', '/api/documents'), 'documents'),
+  guide: () => req<LibraryDocument>('GET', '/api/guide'),
   document: (id: string) => req<LibraryDocument>('GET', `/api/documents/${id}`),
   deleteDocument: (id: string) => req<void>('DELETE', `/api/documents/${id}`),
   // canvases

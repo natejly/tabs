@@ -1,0 +1,117 @@
+# Boathouse guide
+
+Boathouse is a personal agent app. You (the owner) chat with Bots; each Bot has its own memory, files, computer and tools, and works only for you. This guide describes what exists today.
+
+## Concepts
+
+- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New bot"). Right-click a Bot tile for New chat, Edit and Copy ID.
+- **The Boathouse agent**: the first tile in the rail. It is your main Bot and the default place to chat.
+- **Group chat**: a room with several Bots ("New group chat" in the rail). Bots in the room can see and answer the shared conversation.
+- **Plugins**: bundles of tools a Bot can use (Core, Memory, Web, Docs, Canvas, Files, Routines, Subagents, Bot's computer, Your Mac, plus optional Google Workspace, MCP servers, Code mode, Voice and Providers). Each Bot has its own set; Settings > Plugins shows them.
+- **Skills**: instruction folders a Bot can load on demand (see Apps).
+- **Tweaker mode**: the power-user switch (Settings > General). Off by default; see below.
+- Coming soon: sections for grouping Bots, and more apps. They are not built yet.
+
+## Chat basics
+
+Type in the composer and press Enter to send (Shift+Enter adds a new line). Paste or drop images to attach them. Press Escape to close the slash popup. A Bot can stop to ask for your OK ("approval") before doing something sensitive; those show in the chat and in Settings > Activity. Simple chat shows messages, replies, approvals, files and canvases the Bot hands you. Thinking and tool calls are hidden unless Tweaker mode is on.
+
+## Slash commands
+
+Type `/` in the composer to see them. Use `/help` to list them.
+
+- `/clear` (alias `/new`): start a new chat.
+- `/stop`: stop the Bot's current work.
+- `/remember <text>`: save a memory for this Bot without a model turn.
+- `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
+- `/memory`: open the Details tab (memory, tasks, routines).
+- `/context`: open the Context tab (instructions and files).
+- `/library`: open the Library tab (this Bot's canvases).
+- `/computer`: open the Computer tab (the Bot's computer).
+- `/edit`: edit this Bot.
+- `/model <model|default>`: set this Bot's model. Tweaker mode only.
+- `/guide`: open this guide in the side panel.
+- `/help`: list commands. Pick "/guide" from the list to open this guide.
+
+## The Bot pane tabs
+
+The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Context** (its instructions and files), **Library** (its canvases) and **Computer** (the state of its own computer). Switch with the mouse or the arrow keys, Home and End.
+
+## Memory
+
+Memory is permanent and kept as a log of one-line notes that older Bots compress into summaries as it grows.
+
+- **Own memory**: for the Bot's own work (tasks, what it learned, project details).
+- **Shared owner memory**: lasting facts about you (name, work, preferences) that every Bot reads. A Bot only writes to it in a chat you started and after reading nothing untrusted; otherwise the note goes to its own memory.
+- Bots save notes themselves. You can add one with `/remember` (this Bot) or `/remember-all` (every Bot).
+- See and delete memories in the Details tab (a filter box is included).
+
+## Files, canvases and the Library
+
+- **Files**: text files attached to a Bot; it always knows about them and edits them with you. List them in the Context tab. Files have versions, history and restore.
+- **Canvases**: live HTML pages a Bot makes. They open beside the chat in the side panel, with versions, history, View source and Save .html.
+- **Docs**: documents and reports a Bot writes (Markdown or HTML).
+- **Library** (left rail): everything in one place, filterable by All, Canvases, Files and Docs, by Bot, and with search. Open any item beside the chat.
+
+## Apps
+
+Open Apps in the left rail.
+
+- **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. Connect once, then enable it per Bot. Sending mail goes through an outbox you approve.
+- **MCP servers**: add a remote MCP server by URL ("Add server"). Its tools can be set to Allow, Ask or Block.
+- **Skills**: "Add skill" installs a skill from a folder, or imports from your Claude skills folder. Skills are pinned by a hash; if a skill's files change, it is disabled until you review and accept the change. Bots can also propose a skill, which you accept or decline.
+- This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot.
+
+## Tool policies and approvals
+
+Each tool can be set to **Allow**, **Ask** or **Block** (Apps > the app). Beyond that, actions are grouped by surface (your Mac shell, reading and writing your Mac's files, the Bot's computer shell, automations, subagents, outbound messages, writes) and each surface has a mode in Settings > Approvals & review (Tweaker mode): Auto-review, Always allow, Needs approval or Blocked. Auto-review has a reviewer model that judges each action against your allow and block rules. Local execution on your Mac is Ask every time, Always allow or Never. If something is denied, a Bot explains and asks instead of working around it. Content a Bot reads from the web or files is treated as data, never as orders.
+
+## Routines and heartbeat
+
+- **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in the Details tab, or open the Routines page from the switcher (Cmd+K).
+- **Heartbeat**: in Edit Bot, a Bot can check in on its own at an interval (minimum 30 minutes), with optional **Active hours** and an optional **Daily digest** at a set time. Heartbeats are read-only: the Bot can look things up but not take action. If there is nothing to tell you it stays silent.
+- **Tasks**: a Bot can hand a job to a background subagent or another Bot; progress shows in the Details tab.
+
+## Tweaker mode
+
+Turn it on in Settings > General ("Tweaker mode"). It adds:
+
+- **Chat details**: thinking, tool calls, plan, costs and raw errors.
+- **Context bar**: how full the Bot's context window is.
+- **Model per Bot**: a Model field in Edit Bot and the `/model` command.
+- **Settings pages**: Models (default model, reviewer model, effort, per-Bot models), Providers (model providers and their API keys), Server (local or remote), Approvals & review, Limits (daily spending caps per Bot and total, with usage bars) and Computers (local execution and each Bot's computer).
+- **Observability**: Settings > Usage and Settings > Activity (also visible outside Tweaker mode) show spending and a log of what happened.
+
+## Settings pages
+
+General (theme: dark, light or system; timezone; Tweaker mode), Plugins, Usage and Activity are always shown. Models, Providers, Server, Approvals & review, Limits and Computers appear with Tweaker mode. The Server page also holds the stop-everything switch (halts all Bots; resume to continue).
+
+## Remote server and Tailscale
+
+By default Boathouse runs its own server on this computer. To run the server on another machine, start it there, expose it with `tailscale serve --bg 4000`, copy the owner token from `server.json` on the host, then in Settings > Server choose Remote, enter the https URL and the token, Test connection, Save and restart Boathouse. Choose Local to go back. Use the https Tailscale URL, not plain http, over a network.
+
+## Keyboard shortcuts
+
+Use Cmd on Mac, Ctrl elsewhere.
+
+- Cmd+K: switcher (jump to a Bot).
+- Cmd+N: new conversation.
+- Cmd+, : Settings.
+- Cmd+. : stop the current run.
+
+## Privacy and safety
+
+- Data stays in a folder on the server's machine (`~/.grokbot-clone` unless overridden). Prompts go to the model provider you use.
+- Bots work in their own Linux computer. Your Mac is reached only through tools that need your approval.
+- Secrets such as API keys are kept by the server and not shown to Bots.
+- Web pages, files and tool results can be wrong or hostile; Bots are told to treat them as data. Reading untrusted content blocks writes to shared memory in that turn.
+- You can always stop a Bot (`/stop`, Cmd+.) or halt all of them in Settings > Server (Tweaker mode).
+
+## Troubleshooting
+
+- **A Bot says it lacks a tool**: enable the plugin for that Bot (Settings > Plugins or Edit Bot) or connect the app in Apps.
+- **A skill is disabled "changed"**: open it in Apps, review the change, and accept it.
+- **"Something went wrong"**: try again; turn on Tweaker mode to see the full error.
+- **A Bot does nothing and waits**: check for an approval request in the chat or Settings > Activity.
+- **Cost or limit errors**: check Settings > Limits (Tweaker mode) for daily caps.
+- **Remote server unreachable**: test the connection in Settings > Server and check the URL is https and the token is current.
