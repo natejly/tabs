@@ -173,7 +173,7 @@ export class Approvals {
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
     const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean }, approvalId = uid()) => {
       const e = ctx.tx.add(t.tAgentId, t.tSessionId, { ...base, approvalId, status, ...(touchid ? { strength: 'touchid' as const, ...(status === 'pending' ? { nonce } : {}) } : {}), ...extra }, t.author)
-      this.coll.put({ id: approvalId, agentId: t.tAgentId, entryId: e.entryId, toolEntryId: p.toolEntryId, surface: p.surface, status, rule: ruleFor(p.toolName, p.input) })
+      this.coll.put({ id: approvalId, agentId: t.tAgentId, entryId: e.entryId, toolEntryId: p.toolEntryId, surface: p.surface, status, rule: ruleFor(p.toolName, p.auditInput ?? p.input) })
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
         approvalId, toolName: p.toolName, surface: p.surface, input: p.auditInput ?? p.input, status, ...extra,
       })

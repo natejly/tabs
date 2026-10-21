@@ -75,11 +75,14 @@ export function createExecutor(o: ExecutorOpts) {
       return
     }
     if (f.type === 'imsg') {
+      // A send must carry the server's hold id (`ref`): the frame is only ever produced by the server's outbox sweep.
+      const ref = f.args && typeof f.args['ref'] === 'string' ? f.args['ref'].slice(0, 64) : ''
+      if (f.op === 'send' && !ref) return refuse(id, "That action was not approved on the user's computer")
       const r = await imsg.handle(f.op, f.args)
       if (r.ok) {
         const json = JSON.stringify(r.data)
         const rows = Object.values((r.data ?? {}) as Record<string, unknown>).find(Array.isArray)?.length ?? 0
-        audit({ ev: 'imsg', requestId: id, op: f.op, ok: true, rows, bytes: Buffer.byteLength(json ?? '') }) // counts only: never args or content
+        audit({ ev: 'imsg', requestId: id, op: f.op, ...(f.op === 'send' && { ref }), ok: true, rows, bytes: Buffer.byteLength(json ?? '') }) // counts only: never args or content
         return send({ type: 'imsg', requestId: id, ok: true, data: r.data })
       }
       audit({ ev: 'imsg', requestId: id, op: f.op, ok: false, code: r.code })

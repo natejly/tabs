@@ -19,7 +19,7 @@ const clean = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n
 
 /**
  * One poll of the thread list. The first poll only records the newest `lastAt`. After that, one event per poll carries up to
- * MAX_PER_POLL unread threads that changed since the cursor: id, title, unread count, time. Never a message body (untrusted).
+ * MAX_PER_POLL unread threads that changed since the cursor: id, title, unread count, time. Never a message body (untrusted), and no group name (members choose it).
  */
 export async function pollMessages(ctx: Ctx): Promise<number> {
   const host = getHost()
@@ -32,7 +32,7 @@ export async function pollMessages(ctx: Ctx): Promise<number> {
   store.put({ id: 'main', lastAt: cur ? newest : newest || Date.now() })
   if (!cur) return 0
   const fresh = all.filter((x) => x.unread > 0 && x.lastAt > cur.lastAt).sort((a, b) => a.lastAt - b.lastAt)
-  const batch = fresh.slice(0, MAX_PER_POLL).map((x) => ({ id: x.id, title: clean(x.title, 80), unread: x.unread, lastAt: x.lastAt }))
+  const batch = fresh.slice(0, MAX_PER_POLL).map((x) => ({ id: x.id, title: x.isGroup ? 'a group chat' : clean(x.title, 80), unread: x.unread, lastAt: x.lastAt }))
   const more = fresh.length - batch.length
   if (batch.length) ctx.triggers.forPlugin('imessage').fire(EVENT, { threads: batch, ...(more > 0 ? { note: `and ${more} more` } : {}) })
   return batch.length

@@ -39,6 +39,8 @@ export interface MacHost {
 const bridgeHost: MacHost = {
   available: (ctx) => (ctx.bridge.connectedMachine() ? { ok: true } : { ok: false, hint: NEED_MAC }),
   async imsg(ctx, op, args, o = {}) {
+    // A send must name the hold it came from (the outbox id): nothing else in the plugin may text anyone.
+    if (op === 'send' && (typeof args.ref !== 'string' || !args.ref)) throw new ImsgFail('bad_args')
     let f
     try {
       f = await ctx.bridge.request(

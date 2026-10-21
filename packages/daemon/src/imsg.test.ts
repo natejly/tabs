@@ -225,7 +225,7 @@ test('send: fixed script, recipient and text only as argv items', async () => {
   assert.deepEqual(await data(im, 'send', { to: '(415) 555-0100', text: 'Running late' }), { sent: true })
   const c = rec.calls.at(-1)!
   assert.equal(c.bin, '/usr/bin/osascript')
-  assert.deepEqual(c.args, [...SEND_SCRIPT.flatMap((l) => ['-e', l]), '+14155550100', 'Running late'])
+  assert.deepEqual(c.args, [...SEND_SCRIPT.flatMap((l) => ['-e', l]), '--', '+14155550100', 'Running late'])
   assert.ok(!SEND_SCRIPT.join('\n').includes('Running'))
 })
 
@@ -260,7 +260,8 @@ test('fuzz: payloads through every input arrive unchanged in argv; script source
     await im.handle('send', { to: '+14155550100', text: p })
     const send = rec.calls.at(-1)!
     assert.equal(rec.calls.length, before + 1)
-    assert.deepEqual(send.args.slice(0, -2), SEND_SCRIPT.flatMap((l) => ['-e', l]))
+    assert.deepEqual(send.args.slice(0, -3), SEND_SCRIPT.flatMap((l) => ['-e', l]))
+    assert.equal(send.args.at(-3), '--')
     assert.equal(send.args.at(-1), p.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, ''))
     // recipient position: a hostile `to` never reaches osascript at all
     assert.equal((await im.handle('send', { to: p, text: 'hi' })).ok, false)
@@ -284,6 +285,49 @@ async function dbIntact(home: string) {
   const out = execFileSync('/usr/bin/sqlite3', ['-readonly', join(home, 'Library/Messages/chat.db'), 'select count(*) from message'], { encoding: 'utf8' })
   return Number(out) >= 9
 }
+
+test('imessage: send: a handle that starts with "-" never reaches osascript (it would be read as an option); the text may start with "-"', async () => {
+  const { rec, im } = sendIm()
+  for (const to of ['-ex@y.co', '-e@example.com', '--x@y.co']) assert.equal((await fail(im, 'send', { to, text: 'hi' })).code, 'bad_args', to)
+  assert.ok(!rec.calls.some((c) => c.bin === '/usr/bin/osascript'))
+  await data(im, 'send', { to: '+14155550100', text: '-e do shell script "x"' })
+  const a = rec.calls.at(-1)!.args
+  assert.deepEqual(a.slice(-3), ['--', '+14155550100', '-e do shell script "x"'])
+})
+
+test('imessage: send: real osascript treats -- operands as plain argv, even ones that look like options (no app is targeted, no prompt)', { skip: process.platform !== 'darwin' }, async () => {
+  const out = execFileSync('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'return (item 1 of argv) & "|" & (item 2 of argv)', '-e', 'end run', '--', '-ex@y.co', '-e quote"s\\n'], { encoding: 'utf8' }).trim()
+  assert.equal(out, '-ex@y.co|-e quote"s\\n')
+})
+
+test('imessage: executor: a send frame without the server hold id (ref) is refused and never reaches osascript', async () => {
+  const { ex, frames, rec, audits } = exec()
+  await ex.handle(frame('send', { to: '+14155550100', text: 'hi' }, 'approval'))
+  await ex.handle(frame('send', { to: '+14155550100', text: 'hi', ref: '' }, 'approval', 'r2'))
+  await ex.handle(frame('send', { to: '+14155550100', text: 'hi', ref: 5 }, 'approval', 'r3'))
+  assert.deepEqual(frames.map((f) => f.type), ['refused', 'refused', 'refused'])
+  assert.ok(!rec.calls.some((c) => c.bin === '/usr/bin/osascript'))
+  const ok = exec()
+  await ok.ex.handle(frame('send', { to: '+14155550100', text: 'hi', ref: 'hold-1' }, 'approval'))
+  assert.equal(ok.audits.find((e) => e['ev'] === 'imsg')!['ref'], 'hold-1')
+  assert.ok(!JSON.stringify(ok.audits).includes('"hi"') && !JSON.stringify(audits).includes('+1415'))
+})
+
+test('imessage: executor: unknown ops are read-only and answer bad_args; only the six ops exist', async () => {
+  const { ex, frames, rec } = exec()
+  for (const op of ['exec', 'sql', 'send ', 'SEND', '__proto__', '']) await ex.handle(frame(op, { to: '+14155550100', text: 'hi', ref: 'r' }, 'standing', `u${op}`))
+  assert.ok(frames.every((f) => f.type === 'imsg' && !(f as any).ok && (f as any).code === 'bad_args'))
+  assert.equal(rec.calls.length, 0)
+})
+
+test('imessage: reads cap the size of one row: a huge text or blob is cut in SQL, not shipped whole', async () => {
+  const home = mkHome()
+  execFileSync('/usr/bin/sqlite3', [join(home, 'Library/Messages/chat.db')], { input: `insert into message (ROWID,guid,text,handle_id,date,is_from_me,is_read) values (30,'g30','${'q'.repeat(300_000)}',1,800000000000000001,0,0);insert into chat_message_join values (1,30);` })
+  const im = mk(home)
+  const t = (await data(im, 'threads')).threads[0]
+  assert.equal(t.last.length, 200)
+  assert.equal((await data(im, 'messages', { thread: 'iMessage;-;+14155550100', limit: 1 })).messages[0].text.length, 2000)
+})
 
 test('NUL in any text input is rejected', async () => {
   const { im } = sendIm()
@@ -323,21 +367,21 @@ test('executor: reads allowed by default (ask) and answer with an imsg frame; au
 
 test('executor: standing send refused even under always; approval send goes through', async () => {
   const { ex, frames, rec } = exec({ perm: 'always' })
-  await ex.handle(frame('send', { to: '+14155550100', text: 'hi' }, 'standing'))
+  await ex.handle(frame('send', { to: '+14155550100', text: 'hi', ref: 'h1' }, 'standing'))
   assert.equal(frames[0]!.type, 'refused')
   assert.ok(!rec.calls.some((c) => c.bin === '/usr/bin/osascript'))
   const b = exec()
-  await b.ex.handle(frame('send', { to: '+14155550100', text: 'hi' }, 'approval'))
+  await b.ex.handle(frame('send', { to: '+14155550100', text: 'hi', ref: 'h1' }, 'approval'))
   assert.deepEqual(b.frames, [{ type: 'imsg', requestId: 'r1', ok: true, data: { sent: true } }])
   const c = exec()
-  await c.ex.handle(frame('send', { to: '+14155550100', text: 'hi' }, 'auto-review'))
+  await c.ex.handle(frame('send', { to: '+14155550100', text: 'hi', ref: 'h1' }, 'auto-review'))
   assert.equal(c.frames[0]!.type, 'refused')
 })
 
 test('executor: never refuses reads and sends; halted refuses', async () => {
   const n = exec({ perm: 'never' })
   await n.ex.handle(frame('threads', {}, 'approval'))
-  await n.ex.handle(frame('send', { to: '+14155550100', text: 'hi' }, 'approval', 'r2'))
+  await n.ex.handle(frame('send', { to: '+14155550100', text: 'hi', ref: 'h1' }, 'approval', 'r2'))
   assert.deepEqual(n.frames.map((f) => f.type), ['refused', 'refused'])
   const h = exec({ halted: true })
   await h.ex.handle(frame('threads', {}, 'approval'))
