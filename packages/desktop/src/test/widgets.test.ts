@@ -7,10 +7,11 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { isWidgetUrl } from '@grokbot/protocol'
 import { renderers as core } from '../renderer/src/widgets/core'
 import { renderers as google } from '../renderer/src/widgets/google'
+import { renderers as imessage } from '../renderer/src/widgets/imessage'
 import { confirmStep, CONFIRM_MS, createActor, type WidgetProps } from '../renderer/src/widgets/kit'
 import { WidgetFrame } from '../renderer/src/widgets/WidgetFrame'
 
-const all = { ...core, ...google }
+const all = { ...core, ...google, ...imessage }
 const calls: string[] = []
 const act = async (a: string) => (calls.push(a), true)
 const html = (type: string, data: unknown, state: WidgetProps['state'] = 'active') =>
@@ -20,7 +21,15 @@ const long = 'x'.repeat(5000)
 const rtl = 'مرحبا שלום 😀🎉'
 const evil = '<script>alert(1)</script>'
 const email = (o: object = {}) => ({ id: 'a', threadId: 't', from: { name: 'Sam', email: 's@x.co' }, subject: 'Hi', snippet: 'yo', date: 1, unread: true, url: 'https://mail.google.com/x', ...o })
+const thr = (o: object = {}) => ({ id: 'c1', title: 'Sam', handles: ['+15550100'], isGroup: false, lastAt: Date.now(), unread: 1, last: 'see you at 5', ...o })
+const msg = (i: number, o: object = {}) => ({ id: i, thread: 'c1', fromMe: i % 2 === 0, sender: 'Sam', at: Date.UTC(2026, 9, 20 + (i >> 2), 14, i), text: `m${i}`, attachments: 0, ...o })
 const fixtures: Record<string, unknown[]> = {
+  'imessage.threads': [{ threads: [] }, { threads: [thr(), thr({ title: long, last: long, unread: 0 }), thr({ title: evil + rtl, last: '<img src=x onerror=alert(1)>', handles: [] })], stale: true }, { threads: Array.from({ length: 200 }, (_, i) => thr({ id: `t${i}` })) }, { threads: [null, 5, 'x', { lastAt: 'bad' }] }],
+  'imessage.thread': [
+    { thread: thr(), messages: [] },
+    { thread: thr({ isGroup: true, handles: ['a', 'b', 'c'] }), messages: Array.from({ length: 40 }, (_, i) => msg(i, i === 3 ? { text: long, attachments: 2 } : i === 5 ? { text: '<img src=x onerror=alert(1)>' + rtl } : {})), stale: true },
+    { thread: thr({ title: evil }), messages: [msg(1, { text: rtl, sender: evil }), null, 7, { at: 'bad', text: 5 }] },
+  ],
   'core.choice': [{ title: 'Pick', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }, { title: long, options: [] }, { title: evil, body: rtl, options: [{ id: 'x', label: evil }] }],
   'core.confirm': [{ title: 'Go?', label: 'Do it' }, { title: rtl, label: evil }],
   'google.email': [email(), email({ subject: long, snippet: long, from: { email: long } }), email({ subject: evil, snippet: rtl, url: 'javascript:alert(1)' }), email({ snippet: '' })],
@@ -144,4 +153,72 @@ test('registry glob loads every widgets/<plugin>/index file, tsx included (core 
 test('tasks rows opt out of the global stacked-label rule (check class)', () => {
   const src = fs.readFileSync(path.join(import.meta.dirname, '../renderer/src/widgets/google/cal.tsx'), 'utf8')
   assert.match(src, /className=\{`check wg-task/)
+})
+
+// ---- calendar grid and the editable event preview ----
+import { reviews } from '../renderer/src/widgets/google'
+const NY = 'America/New_York'
+const ge = (id: string, title: string, start: string, end: string, o: object = {}) => ({ id, title, start, end, allDay: false, ...o })
+const day = [ge('a', 'Standup', '2026-10-21T10:00:00-04:00', '2026-10-21T10:30:00-04:00', { color: '#fa573c', calendar: 'Work' }), ge('b', 'Holiday', '2026-10-21', '2026-10-22', { allDay: true })]
+const review = (mode = 'create', pending = true) => renderToStaticMarkup(createElement(reviews['google.eventReview']!, {
+  pending, onEdits() {},
+  data: { mode, tz: NY, date: '2026-10-21', proposed: { title: 'Sync', start: '2026-10-21T10:15:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: ['a@b.co'], calendarId: 'primary', meet: false }, events: day, calendars: [{ id: 'primary', name: 'Me' }, { id: 'w', name: 'Work' }], locked: {} },
+}))
+
+test('agenda: day grid has an all-day strip, labelled events with times, a free-time band and the Day/Week toggle', () => {
+  const out = html('google.agenda', { date: '2026-10-21', tz: NY, events: day })
+  assert.match(out, /aria-label="Standup, 10 AM to 10:30 AM, Wednesday, Oct 21, Work calendar"/)
+  assert.match(out, /cg-allday/); assert.match(out, /Holiday/); assert.match(out, /cg-free/)
+  assert.match(out, /aria-pressed="true">Day/); assert.match(out, />Week</); assert.match(out, /Show 24 h/)
+  assert.match(out, /data-slot="account"/)
+  assert.match(out, /--c:#fa573c/)
+})
+test('agenda: a week card gets seven columns and day buttons', () => {
+  const days = ['2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24', '2026-10-25']
+  const out = html('google.agenda', { date: '2026-10-19', tz: NY, view: 'week', days, events: day })
+  assert.equal(out.match(/class="cg-col"/g)?.length, 7)
+  assert.equal(out.match(/class="cg-day"/g)?.length, 7)
+  assert.match(out, /aria-pressed="true">Week/)
+})
+test('agenda: bad zone, bad dates and no events never throw', () => {
+  for (const d of [{ date: 'x', events: [] }, { date: '2026-10-21', tz: 'Mars/Base', events: [ge('z', 'x', 'nope', 'nope')] }]) assert.doesNotThrow(() => html('google.agenda', d))
+})
+test('event card with a grid highlights itself among the day', () => {
+  const out = html('google.event', { id: 'a', calendarId: 'primary', title: 'Standup', start: '2026-10-21T10:00:00-04:00', end: '2026-10-21T10:30:00-04:00', allDay: false, attendees: [], organizerIsMe: true, grid: { date: '2026-10-21', tz: NY, events: day } })
+  assert.match(out, /cg-ev hi/)
+})
+test('review: proposed event is dashed and badged New, the overlap is named, the editor offers selects and a Meet toggle', () => {
+  const out = review()
+  assert.match(out, /cg-ev new bad/); assert.match(out, />New</)
+  assert.match(out, /Overlaps Standup 10 AM – 10:30 AM/)
+  assert.match(out, /<select[^>]*>.*Me.*Work/s); assert.match(out, /Google Meet link/); assert.match(out, /aria-label="Remove a@b.co"/)
+  assert.match(out, /movable event/)
+  assert.match(out, /value="2026-10-21T10:15"/)
+})
+test('review: not pending means read only (no drag, no remove buttons, inputs disabled)', () => {
+  const out = review('create', false)
+  assert.doesNotMatch(out, /movable event/); assert.doesNotMatch(out, /Remove a@b.co/); assert.match(out, /disabled/)
+})
+test('review: hostile title is text', () => {
+  const out = renderToStaticMarkup(createElement(reviews['google.eventReview']!, { pending: true, onEdits() {}, data: { mode: 'create', tz: NY, date: '2026-10-21', proposed: { title: evil, start: '2026-10-21T10:00:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: [], calendarId: 'primary', meet: false }, events: [ge('x', evil, '2026-10-21T10:00:00-04:00', '2026-10-21T11:00:00-04:00')] } }))
+  assert.ok(!out.includes('<script'))
+  assert.doesNotThrow(() => renderToStaticMarkup(createElement(reviews['google.eventReview']!, { pending: true, onEdits() {}, data: {} })))
+})
+
+test('imessage thread: bubbles, group sender, attachment chip, 600-char cut, collapse to last 5, stale line', () => {
+  const group = { thread: thr({ isGroup: true, title: 'Crew', handles: ['a', 'b', 'c'] }), messages: Array.from({ length: 8 }, (_, i) => msg(i, i === 7 ? { text: long, attachments: 1, fromMe: false, sender: 'Ann' } : {})) }
+  const out = html('imessage.thread', group)
+  assert.match(out, /Crew/); assert.match(out, /3 people/); assert.match(out, /last text/)
+  assert.match(out, /Open thread/); assert.match(out, /m3/); assert.doesNotMatch(out, />m2</)
+  assert.match(out, /wg-bubble me/); assert.match(out, /wg-bubble them/)
+  assert.match(out, /wg-sender[^>]*>Ann/); assert.match(out, /\[attachment\]/)
+  assert.match(out, /Show more/); assert.ok(!out.includes('x'.repeat(601)))
+  assert.doesNotMatch(out, /may be a few seconds behind/); assert.match(html('imessage.thread', { ...group, stale: true }), /may be a few seconds behind/)
+  const one = html('imessage.thread', { thread: thr(), messages: [msg(1), msg(2)] })
+  assert.doesNotMatch(one, /Open thread/); assert.doesNotMatch(one, /wg-sender/)
+})
+
+test('imessage threads: one row per thread with snippet and unread dot', () => {
+  const out = html('imessage.threads', { threads: [thr(), thr({ id: 'c2', title: 'Ann', unread: 0 })] })
+  assert.match(out, /Sam/); assert.match(out, /see you at 5/); assert.equal(out.match(/unread-dot/g)?.length, 1)
 })

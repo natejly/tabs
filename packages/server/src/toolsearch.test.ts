@@ -95,3 +95,13 @@ test('local search: a loaded tool still goes through approvals', async () => {
     ctx.loop.interrupt(id); await ctx.loop.idle(id)
   })
 })
+
+test('local search: a routine run keeps its extra tools after tool_search refreshes the snapshot', async () => {
+  await withCtx([[toolUse('s1', 'tool_search', { query: 'shell on the owner Mac' })], [text('done')]], async ({ ctx, claude, id }) => {
+    ctx.settings.put({ model: 'openai:gpt-5' })
+    const extra = { name: 'routine_only', description: 'x', properties: {}, required: [], summary: () => 's', run: async () => 'ok' }
+    await ctx.loop.runIsolated({ agent: ctx.agents.get(id)!, text: 'go', wrapAs: 'r', why: 'w', routine: { id: 'r1', runId: 'u1' }, tools: [extra] })
+    assert.ok(names(claude.calls[0]!).includes('routine_only'))
+    assert.ok(names(claude.calls[1]!).includes('routine_only'))
+  })
+})

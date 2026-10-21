@@ -97,3 +97,14 @@ test('listModels keeps only tool-capable chat models', async () => {
   const l = await listFireworks('k', f)
   assert.deepEqual(l.map((m) => [m.id, m.label, m.contextWindow]), [['fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct', 'llama-v3p3-70b-instruct', 131072]])
 })
+
+test('stream: reasoning_content is forwarded as thinking and kept out of history', async () => {
+  const chunk = (delta: object) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`
+  const f = (async () => new Response(chunk({ reasoning_content: 'Let me ' }) + chunk({ reasoning_content: 'think' }) + chunk({ content: 'Hi' }) + 'data: [DONE]\n\n')) as unknown as typeof fetch
+  const calls: string[] = []
+  const m = (await createFireworks({ key: () => 'fw', fetch: f }).stream(req(), { start: (k) => calls.push(`start:${k}`), delta: (k, t) => calls.push(`${k}:${t}`) })) as any
+  assert.deepEqual(calls, ['start:thinking', 'thinking:Let me ', 'thinking:think', 'start:text', 'text:Hi'])
+  assert.deepEqual(m.content[0], { type: 'thinking', thinking: 'Let me think', signature: '' })
+  const sent = JSON.stringify(toChatRequest({ ...req(), messages: [{ role: 'assistant', content: m.content }] } as any, 'm'))
+  assert.ok(!sent.includes('Let me think'))
+})

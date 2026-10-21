@@ -90,7 +90,8 @@ function store(ctx: Ctx): MemoryStore {
     // Two blocks: shared owner memory first (changes rarely, so it caches), then this Bot's own. The owner block is omitted while empty.
     async wake(agentId, has, o = {}) {
       const c = ctx.settings.contextFor(o.agent ?? ctx.agents.get(agentId))
-      return [m.wake(OWNER, has('memory_nap'), c.sharedWakeLines), m.wake(agentId, has('memory_nap'), c.ownWakeLines)].filter(Boolean)
+      // 0 lines (only a chat's scope can set it) leaves that block out.
+      return [c.sharedWakeLines > 0 && m.wake(OWNER, has('memory_nap'), c.sharedWakeLines), c.ownWakeLines > 0 && m.wake(agentId, has('memory_nap'), c.ownWakeLines)].filter(Boolean) as string[]
     },
     async list(o = {}) {
       if (o.scope === 'owner') return m.list(OWNER)

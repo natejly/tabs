@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import { MAX_FILE_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@grokbot/protocol'
 import type { AuditFn } from './audit.js'
 import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath, type DenyCtx } from './deny.js'
+import { createImsg, type Imsg } from './imsg.js'
 import { OUTSIDE, resolveScoped } from './paths.js'
 import { decide } from './permission.js'
 import { startShell } from './shell.js'
@@ -14,17 +15,21 @@ export interface ExecutorOpts {
   shell?: string
   audit?: AuditFn
   deny?: DenyCtx // injectable home/data root for tests
+  imsg?: Imsg // injectable for tests
 }
 export const HALTED = 'Boathouse is stopped on this computer'
 const HALT_CHECK_MS = 1000
 
-const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file' } as const satisfies Record<string, LocalAction>
+const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', imsg: 'read-messages' } as const satisfies Record<string, LocalAction>
+/** imsg frames map per op: only `send` is the send-message action. */
+const actionOf = (f: Exclude<RequestFrame, { type: 'cancel' }>): LocalAction => (f.type === 'imsg' && f.op === 'send' ? 'send-message' : ACTION[f.type])
 const DEFAULT_TIMEOUT_SEC = 120
 const MAX_TIMEOUT_SEC = 3600
 
 export function createExecutor(o: ExecutorOpts) {
   const inflight = new Map<string, () => void>() // requestId -> cancel
   const audit: AuditFn = o.audit ?? (() => {})
+  const imsg = o.imsg ?? createImsg()
   const bytes = new Map<string, number>()
   const cancelAll = () => { for (const c of inflight.values()) c() }
   // every outgoing frame is audited by size only; terminal frames close the request's audit trail
@@ -70,6 +75,20 @@ export function createExecutor(o: ExecutorOpts) {
       send({ type: 'control', requestId: id, event: 'exit', exitCode: r.exitCode, signal: r.signal })
       return
     }
+    if (f.type === 'imsg') {
+      // A send must carry the server's hold id (`ref`): the frame is only ever produced by the server's outbox sweep.
+      const ref = f.args && typeof f.args['ref'] === 'string' ? f.args['ref'].slice(0, 64) : ''
+      if (f.op === 'send' && !ref) return refuse(id, "That action was not approved on the user's computer")
+      const r = await imsg.handle(f.op, f.args)
+      if (r.ok) {
+        const json = JSON.stringify(r.data)
+        const rows = Object.values((r.data ?? {}) as Record<string, unknown>).find(Array.isArray)?.length ?? 0
+        audit({ ev: 'imsg', requestId: id, op: f.op, ...(f.op === 'send' && { ref }), ok: true, rows, bytes: Buffer.byteLength(json ?? '') }) // counts only: never args or content
+        return send({ type: 'imsg', requestId: id, ok: true, data: r.data })
+      }
+      audit({ ev: 'imsg', requestId: id, op: f.op, ok: false, code: r.code })
+      return send({ type: 'imsg', requestId: id, ok: false, code: r.code, message: r.message })
+    }
     try {
       const path = await resolveScoped(settings.localRoot, f.path)
       if (deniedPath(path, o.deny)) return refuse(id, DENIED_PATH)
@@ -106,13 +125,14 @@ export function createExecutor(o: ExecutorOpts) {
         ev: 'frame', type: f.type, requestId: f.requestId,
         ...('authorizedBy' in f && { authorizedBy: f.authorizedBy }),
         ...(f.type === 'exec' && { cmdBytes: f.command.length, cwd: f.cwd }),
+        ...(f.type === 'imsg' && { op: f.op }),
         ...('path' in f && { path: f.path }),
         ...(f.type === 'upload' && { contentBytes: Math.floor((f.contentBase64.length * 3) / 4) }),
       })
       if (f.type === 'cancel') { inflight.get(f.requestId)?.(); return }
       const settings = o.getSettings()
       if (settings.halted) { cancelAll(); return refuse(f.requestId, HALTED) }
-      const d = decide(ACTION[f.type],f.authorizedBy, settings)
+      const d = decide(actionOf(f), f.authorizedBy, settings)
       if (!d.allow) { send({ type: 'refused', requestId: f.requestId, reason: d.reason }); return }
       if (inflight.has(f.requestId)) return // duplicate delivery
       inflight.set(f.requestId, () => {})

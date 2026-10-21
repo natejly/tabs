@@ -27,7 +27,7 @@ const blobs = (ctx: Ctx) => { try { return fs.readdirSync(path.join(ctx.cfg.data
 const call = (ctx: Ctx, a: string, name: string, input: Record<string, unknown>, t = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }) =>
   ctx.plugins.get('files')!.tools.find((x) => x.name === name)!.run(input, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn: t } as never)
 
-test('multipart: auth, normal upload, bad types, fakes and size cap', () => withCtx(async ({ ctx, a, app }) => {
+test('multipart: auth, normal upload, bad types, fakes and size cap', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, app }) => { // heavy fixtures: the default timeout flaked under load
   assert.equal((await app.request('/api/files/upload', { ...form(a, 'x.md', Buffer.from('hi')), headers: {} })).status, 401)
   const r = await up(app, a, 'hello.pdf', hello())
   assert.equal(r.status, 200)

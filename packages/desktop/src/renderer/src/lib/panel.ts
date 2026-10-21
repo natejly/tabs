@@ -1,6 +1,6 @@
 // Side-panel tab state. Pure so it's unit-tested; the app context keeps one per Bot so tabs survive leaving the chat view.
 /** `kind` (files and attachments): the file's kind, when the opener knows it; the Viewer asks the server otherwise. */
-export type PanelItem = { type: 'canvas' | 'doc' | 'file' | 'attachment'; id: string; title: string; version?: number; kind?: string }
+export type PanelItem = { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'meeting'; id: string; title: string; version?: number; kind?: string; /** The version the owner is looking at while hand-editing (older than `version` once the Bot wrote). */ seen?: number }
 export interface PanelState { tabs: PanelItem[]; active: string | null; suppressed: boolean }
 export type PanelAction =
   | { t: 'open'; item: PanelItem }
@@ -9,6 +9,7 @@ export type PanelAction =
   | { t: 'ownerMessage' }
   | { t: 'updated'; id: string; version: number }
   | { t: 'deleted'; id: string }
+  | { t: 'seen'; id: string; version?: number }
 
 export const MAX_TABS = 5
 export const panelInit: PanelState = { tabs: [], active: null, suppressed: false }
@@ -48,6 +49,7 @@ export function panelReducer(s: PanelState, a: PanelAction): PanelState {
       if (!s.tabs.some((t) => t.id === a.id)) return s
       return { ...s, tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, version: a.version } : t)) }
     }
+    case 'seen': return { ...s, tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, seen: a.version } : t)) }
     case 'deleted': return drop(s, (t) => t.id !== a.id, false)
   }
 }

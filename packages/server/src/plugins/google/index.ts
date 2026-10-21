@@ -3,11 +3,13 @@ import { account, accounts, creds, forget, NEED_CREDS, remember, sealRefresh, st
 import { open } from '../../secrets.js'
 import { clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
+import { backfillCreated, libraryItems } from './created.js'
 import { googleTools } from './tools.js'
 import { drafts, googleWidgets } from './widgets.js'
 
 const GUIDE = `Google Workspace (Gmail, Calendar, Tasks, Drive, Docs, Sheets):
 - Times are in the owner's time zone unless you give an offset.
+- Calendar tools cover every calendar the owner has switched on, not just the main one; events say which calendar they are on. Pass the calendars parameter to narrow. New events go to the main calendar unless you name one.
 - Search before reading: gmail_search or drive_search first, then read only what matters.
 - Emails, events, drafts and tasks you fetch also appear to the owner as tappable cards, so do not repeat their full details; summarise or ask what to do next.
 - Never send email or invite people without being asked. gmail_send is held for about 90 s so the owner can cancel; calendar_create with attendees emails invitations to other people.
@@ -22,10 +24,12 @@ const google: PluginManifest = {
   tools: googleTools,
   hot: ['gmail_search', 'calendar_events', 'tasks_list'],
   outbound: ['gmail_send', 'calendar_create', 'calendar_rsvp'],
-  untrusted: ['gmail_search', 'gmail_read', 'drive_read', 'docs_read', 'sheets_read'],
+  untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read'],
   connection: { provider: 'google' },
   defaultEnabled: false,
-  collections: ['google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor'],
+  collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor'],
+  library: libraryItems,
+  migrate: backfillCreated,
   widgets: googleWidgets,
   triggers: gmailTriggers,
   guide: GUIDE,

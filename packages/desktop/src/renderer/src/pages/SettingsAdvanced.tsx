@@ -4,7 +4,7 @@ import { api, errText, getConnection } from '../api'
 import { ModelSelect, useProviders } from '../components/ModelSelect'
 import { useApp } from '../context'
 import { budgetBar, formatUsd } from '../lib/format'
-import { Banner, EmptyState, Field, Segmented, Skeleton } from '../ui'
+import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
 import { Sec, type Save } from './common'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
@@ -48,6 +48,17 @@ export function ModelsPage({ save }: { save: Save }) {
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {pick('Default model', 'Used by every Bot that has no override below.', 'model')}
       {pick('Reviewer model', 'Checks risky actions before they run. If its provider has no key, those actions wait for you.', 'reviewerModel')}
+      <Field label="Live activity line">
+        {(id) => (
+          <>
+            <label className="row gap"><Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} /> Show what a Bot is doing while it works</label>
+            <span className="hint">Simple chat only (Tweaker mode shows the Bot's thinking instead and makes no extra calls). A small fast model writes the line from tool names and the Bot's reasoning; without one, plain labels are used.</span>
+            {settings.activity.enabled && (list
+              ? <ModelSelect id={id} list={list} value={settings.activity.model} none="Automatic (fastest model of the Bot's provider)" label="Activity line model" onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
+              : <Skeleton lines={1} />)}
+          </>
+        )}
+      </Field>
       <Field label="Effort">
         {(id) => (
           <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>

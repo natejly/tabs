@@ -1,4 +1,5 @@
 import type { Agent, AuthorizedBy, Initiator, Surface } from '@grokbot/protocol'
+import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
 
 /** Where a turn's output goes, and whose persona/box/memory it uses. For a room, entries land in the room's transcript. */
@@ -44,6 +45,11 @@ export interface ToolCtx {
   vaultAllows?: (host: string) => boolean
   /** Post an interactive card for the owner (the plugin's declared widget type). Returns its entryId, or '' when skipped (quiet turn, over a limit, bad data). The tool's text result is unchanged. */
   widget(type: string, data: unknown, fallback: string): string
+  /**
+   * Run another enabled tool of this turn through the full pipeline (policy, approval gate, taint, vault, audit, a tool_call card).
+   * Resolves with the tool's full text (not spilled) and whether it failed. Absent for owner-clicked runs.
+   */
+  callTool?(name: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }>
   /** Set only inside an isolated triggered-routine run; the tool takes the routine id from here, never from model input. */
   routine?: { id: string; runId: string }
 }
@@ -56,6 +62,8 @@ export interface VaultHooks {
     toolUseId: string; toolEntryId: string; signal: AbortSignal; source: Initiator; isChild: boolean
   }): Promise<{ input: Record<string, unknown>; used: string[]; allows: (host: string) => boolean }>
   scrub(text: string, used: string[]): string
+  /** Scrub every saved secret value from text that is not tied to one call (index lines, summaries). */
+  scrubAll?(text: string): string
 }
 
 export interface ToolDef {
@@ -65,6 +73,8 @@ export interface ToolDef {
   required: string[]
   /** Gated through approvals when set. */
   surface?: Surface
+  /** Offered only while this returns true (default: always). */
+  when?(ctx: Ctx, agent: Agent): boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */
@@ -75,6 +85,28 @@ export interface ToolDef {
   inputSchema?: Record<string, unknown>
   /** Opt in to `{{vault:name}}` substitution in this tool's input. `site` returns the host the call talks to (omit when it has none). */
   vault?: { site?(input: Record<string, unknown>): string }
+  /** The tool calls other tools through `ToolCtx.callTool`: siblings in the same round are treated as if it read untrusted data. */
+  callsTools?: boolean
+  /** Builds the description per Bot/session at snapshot time (replaces `description`); must be deterministic for a given tool set. */
+  describe?(ctx: Ctx, agent: Agent, o: { session?: string }): string
+  /**
+   * Runs before the approval gate. Returns the resolved input (what the approval card, audit and `run` see), or throws a tool error to refuse.
+   * Generic seam: a plugin resolves names to ids here so the owner approves what will really happen.
+   */
+  prepare?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; signal: AbortSignal }): Promise<Record<string, unknown>>
+  /**
+   * Consulted where the loop decides whether to ask. True skips the gate (authorizedBy stays 'standing'). The LOOP, not this hook,
+   * enforces the limits: it is never consulted on Ask, a blocked surface, a tainted turn, an unattended (non-user) turn, a
+   * subagent, or a tool that uses vault secrets. Only built-in plugin code can define it (packages and MCP tools cannot).
+   */
+  skipApproval?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; tainted: boolean; turn: TurnState }): boolean
+  /**
+   * Input fields the audit log (tool_call, approval_requested) and the approval rule record only as a character count (`<key>Chars`),
+   * e.g. a message body. Redaction only: every other field (who, what) is kept as is, so a call can never be hidden from the log.
+   */
+  auditRedact?: readonly string[]
+  /** Editable approval preview built from server data (see `Review` in approvals.ts). Called only when the owner is asked. */
+  review?(ctx: Ctx, t: Target, input: Record<string, unknown>): Promise<Review | undefined>
   /** One line for the approval card. */
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */

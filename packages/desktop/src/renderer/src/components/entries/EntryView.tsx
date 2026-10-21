@@ -1,12 +1,12 @@
 import type { Entry, TurnStats } from '@grokbot/protocol'
 import { useState } from 'react'
 import { useApp } from '../../context'
-import { formatRelative, formatTokens, formatUsd } from '../../lib/format'
+import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
-import { errorView, formatMs } from '../../lib/visibility'
+import { costLabel, errorView, formatMs, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
-import { Markdown } from '../Markdown'
+import { Markdown, SaveButton } from '../Markdown'
 import { ApprovalCard } from './ApprovalCard'
 import { DigestCard } from './DigestCard'
 import { OutboxCard } from './OutboxCard'
@@ -34,13 +34,15 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
 
 function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
   const [open, setOpen] = useState(false)
+  const v = thinkingView(summary, streaming)
   return (
     <div className="thinking-row">
-      <button type="button" className="thinking-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!summary}>
+      <button type="button" className="thinking-head" aria-expanded={open} onClick={() => setOpen((x) => !x)} disabled={!v.expandable}>
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={11} /></span>
-        {streaming ? 'Thinking…' : 'Thinking'}
+        <span className="thinking-label">{v.label}</span>
+        {!open && v.preview && <span className="thinking-preview truncate">{v.preview}</span>}
       </button>
-      {open && summary && <div className="thinking-body pre-wrap">{summary}</div>}
+      {open && v.expandable && <div className="thinking-body pre-wrap">{summary}</div>}
     </div>
   )
 }
@@ -65,8 +67,8 @@ function TurnFooter({ t }: { t: TurnStats }) {
   return (
     <div className="turn-foot hint tnum" aria-label="Turn details">
       <span>{model}</span>
-      <span>{formatTokens(t.inputTokens)} in · {formatTokens(t.outputTokens)} out{t.cacheReadTokens + t.cacheWriteTokens > 0 ? ` · ${formatTokens(t.cacheReadTokens)} cached` : ''}</span>
-      <span>{t.priced ? formatUsd(t.usd) : 'unpriced'}</span>
+      <span>{tokenParts(t).join(' · ')}</span>
+      <span>{costLabel(t.usd, t.priced ? 1 : 0, t.priced ? 0 : 1)}</span>
       <span>{formatMs(t.ms)}</span>
       {t.toolCalls > 0 && <span>{t.toolCalls} tool call{t.toolCalls === 1 ? '' : 's'}</span>}
     </div>
@@ -113,6 +115,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
               </div>
             )}
             {b.text && <div className="pre-wrap">{b.text}</div>}
+            {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
           </div>
         </div>
       )
@@ -123,7 +126,8 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           {byline}
           {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
           {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
-          <Markdown text={b.text} streaming={b.streaming} />
+          <Markdown text={b.text} streaming={b.streaming} saveTo={entry.authorAgentId ?? entry.agentId} />
+          {!b.streaming && b.text.length > 200 && <div className="assistant-actions"><SaveButton agentId={entry.authorAgentId ?? entry.agentId} get={() => b.text} format="md" /></div>}
           {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
         </div>
       )

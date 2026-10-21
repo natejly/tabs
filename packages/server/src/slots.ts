@@ -53,6 +53,8 @@ export interface Sandbox {
   pipe?(agentId: string, port: number): Promise<DisplayStream>
   /** Long-lived process with piped stdio (code mode). */
   spawn?(agentId: string, argv: string[], o: { onStdout(s: string): void; onStderr(s: string): void }): Promise<SandboxProc>
+  /** Binary-safe copy of one regular file out of the box. Paths: the box home or /tmp only; symlinks and files over `maxBytes` (default 100 MB) are refused. */
+  copyOut?(agentId: string, path: string, o?: { maxBytes?: number; signal?: AbortSignal }): Promise<Buffer>
 }
 
 // ---- browser ----
