@@ -19,7 +19,20 @@ const ENTRY = bundled ? undefined : new URL('./extract.worker.ts', import.meta.u
 export async function runWorker<T>(file: string | URL, data: unknown, ms = EXTRACT_TIMEOUT_MS): Promise<T> {
   // Each worker boots tsx + a parser (seconds under load): a burst of uploads must queue, not all start at once and
   // burn their timeout on startup. The timeout clock starts only when the slot is ours.
-  while (running >= MAX_WORKERS) await new Promise<void>((r) => waiting.push(r))
+  // The wait is bounded too: a slot frees within BOOT_MS + ms, so past QUEUE_MS something is wedged and the caller gets a clean error, not a hung request.
+  const until = Date.now() + QUEUE_MS
+  while (running >= MAX_WORKERS) {
+    const left = until - Date.now()
+    if (left <= 0) throw new ExtractError('timeout', 'Too many files are being read right now; try again in a moment')
+    let wake!: () => void
+    const p = new Promise<void>((r) => (wake = r))
+    waiting.push(wake)
+    let t: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([p, new Promise<void>((r) => (t = setTimeout(r, left)))])
+    clearTimeout(t)
+    const i = waiting.indexOf(wake)
+    if (i >= 0) waiting.splice(i, 1)
+  }
   running++
   try { return await spawnWorker<T>(file, data, ms) } finally { running--; waiting.shift()?.() }
 }
@@ -38,11 +51,12 @@ function spawnWorker<T>(file: string | URL, data: unknown, ms: number): Promise<
       if (m.booted) return void (clearTimeout(timer), (timer = setTimeout(fail, ms)))
       done(() => (m.err ? reject(new ExtractError(m.err.code, m.err.message)) : resolve(m.ok as T)))
     })
-    w.once('error', () => done(() => reject(new ExtractError('corrupt', "Couldn't read that file"))))
+    w.once('error', (e) => done(() => (console.error(`[extract] worker failed: ${e.message}`), reject(new ExtractError('corrupt', "Couldn't read that file")))))
     w.once('exit', (c) => done(() => reject(new ExtractError('corrupt', c ? "Couldn't read that file" : 'Worker exited without a result'))))
   })
 }
 const BOOT_MS = 60_000
+const QUEUE_MS = 150_000
 
 /** Text out of the original bytes. csv/text/image never need the worker. */
 export async function extract(kind: UploadKind, bytes: Buffer): Promise<Extracted> {

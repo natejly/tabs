@@ -16,6 +16,10 @@ const canvas: PluginManifest = {
   defaultEnabled: true,
   collections: ['canvases', 'canvas_versions'],
   guide: CANVAS_GUIDE,
+  library: (ctx, q) => canvases(ctx).list(q.agentId).map((c) => ({
+    id: c.id, pluginId: 'canvas', agentId: c.agentId, kind: 'canvas' as const, title: c.title, mime: 'text/html', size: Buffer.byteLength(c.html),
+    createdAt: c.createdAt, updatedAt: c.updatedAt, author: 'bot' as const, open: { type: 'canvas' as const, id: c.id, version: c.version },
+  })),
   opened: (ctx, _a, tool, i) => (tool === 'canvas_read' ? [opened('canvas', 'canvas', String(i.id), canvases(ctx).get(String(i.id))?.title ?? String(i.id))] : []),
   index: (ctx, agent) => canvases(ctx).list(agent.id).map((c) => ({ kind: 'canvas', id: c.id, title: c.title, text: c.html, updatedAt: c.updatedAt, ...(c.source ? { untrusted: { source: c.source } } : {}) })),
   migrate: migrateCanvas,

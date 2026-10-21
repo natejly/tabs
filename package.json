@@ -7,7 +7,8 @@
     "dev": "concurrently -n server,desktop -c blue,green \"pnpm --filter @grokbot/server dev\" \"pnpm --filter @grokbot/desktop dev\"",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
-    "package": "node scripts/package.mjs"
+    "package": "node scripts/package.mjs",
+    "e2e": "pnpm --filter @grokbot/desktop e2e"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

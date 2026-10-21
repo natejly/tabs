@@ -6,6 +6,7 @@ import { upsertById } from './lib/entries'
 import { isMock } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { SETTINGS_PAGES, settingsPage, type SettingsPage } from './lib/nav'
+import { BoathouseMark } from './ui'
 import { useEvents } from './useEvents'
 
 export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'apps' | 'settings'
@@ -83,6 +84,8 @@ export const useApp = (): AppState => {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
+  const [splash, setSplash] = useState(true) // overlay outlives `ready` just long enough to cross-fade into the app
+  useEffect(() => { if (ready) { const t = setTimeout(() => setSplash(false), 360); return () => clearTimeout(t) } }, [ready])
   const [agents, setAgents] = useState<Agent[]>([])
   const [sections, setSections] = useState<SectionsState>({ sections: [], layout: EMPTY_LAYOUT })
   const [tasks, setTasks] = useState<Task[]>([])
@@ -277,13 +280,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       </div>
     )
   }
-  if (!ready) {
-    return (
-      <div className="splash" role="status" aria-busy="true">
-        <span className="spinner" aria-hidden="true" />
-        <p>Starting Boathouse…</p>
-      </div>
-    )
-  }
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+  return (
+    <>
+      {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
+      {splash && (
+        <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
+          <BoathouseMark size={72} motion="launch" />
+          <p>Starting Boathouse…</p>
+        </div>
+      )}
+    </>
+  )
 }

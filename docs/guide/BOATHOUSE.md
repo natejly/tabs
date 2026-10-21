@@ -12,6 +12,16 @@ Boathouse is a personal agent app. You (the owner) chat with Bots; each Bot has 
 - **Tweaker mode**: the power-user switch (Settings > General). Off by default; see below.
 - Coming soon: sections for grouping Bots, and more apps. They are not built yet.
 
+## Bot identity
+
+Every Bot has a look, a role line and (usually) a badge, so Bots are easy to tell apart in the rail, in chat and in ⌘K.
+
+- **Look**: a blade color plus a pattern (solid, stripes, hoops, chevron, quarters, spots, cross, diagonal, checks), painted on the Bot's pebble and on its oar blades in the rower scene. New Bots get the look least like your existing ones, so two Bots rarely share both. Change it in the Bot editor (General: Color swatches, Pattern grid with a live preview).
+- **Role line**: a short description (up to 32 characters) shown under the name in the chat header, in ⌘K, and in the rail tooltip. It is written for you from the Bot's instructions and tools. Type your own in the editor's Role field and it stays yours; press Regenerate to hand it back to Boathouse. ⌘K also finds Bots by role words (names rank first).
+- **Badge**: a small icon in the corner of the avatar (mail, calendar, money, research, computer, code, files, iMessage, meetings), picked from what the Bot does. Choose Auto, None or a specific one in the editor. The main Boathouse Bot and group chats have none.
+- **New Bot flow**: New bot first asks "What is this Bot for?". Continue suggests a name, role and look and fills in the instructions from your description; "Skip, I'll fill it in" goes straight to the form. If an existing Bot already covers the job you are asked to use it instead, add this job to it (you see exactly what will be appended), or create anyway.
+- Tweaker mode does not change any of this.
+
 ## Chat basics
 
 Type in the composer and press Enter to send (Shift+Enter adds a new line). Paste or drop images to attach them. Press Escape to close the slash popup. A Bot can stop to ask for your OK ("approval") before doing something sensitive; those show in the chat and in Settings > Activity. Simple chat shows messages, replies, approvals, files and canvases the Bot hands you. Thinking and tool calls are hidden unless Tweaker mode is on.
@@ -79,7 +89,9 @@ Memory is permanent and kept as a log of one-line notes that older Bots compress
 - **Files**: text files attached to a Bot; it always knows about them and edits them with you. List them in the Knowledge tab. Files have versions, history and restore.
 - **Canvases**: live HTML pages a Bot makes. They open beside the chat in the side panel, with versions, history, View source and Save .html.
 - **Docs**: documents and reports a Bot writes (Markdown or HTML).
-- **Library** (left rail): everything in one place, filterable by All, Canvases, Files and Docs, by Bot, and with search. Open any item beside the chat.
+- **Library** (left rail): everything in one place. Plugins list what they hold (Bot files, docs, canvases, Google files a Bot made or edited), and the Library merges them, newest first. Filter by Kind (Docs, Canvases, Files, Code, Uploads, Google), by Author (Made by the Bot or Yours) and by Bot; search covers titles and, where the item has text, its contents. Open an item beside the chat; Google files open in your browser. Files a Bot handed over carry a Delivered badge.
+- **Save to Library**: every reply, code block and table in chat has a Save button. A reply is saved as Markdown, a code block with the right extension, a table as CSV. All three become Bot files made by the Bot.
+- **Auto-save**: when a single reply is a standalone deliverable (a structured document over 1,500 words, or one code file of 80+ lines that is most of the reply), it is saved as a Bot file with an Auto-saved badge and a note in the chat. Turn it off with the checkbox at the bottom of the Library.
 
 ## Apps
 
@@ -152,6 +164,10 @@ Use Cmd on Mac, Ctrl elsewhere.
 - Cmd+. : stop the current run.
 - Option+Space: quick entry from any app (change it in Settings > Voice).
 - Escape: end a `/talk` call while one is running.
+
+## Resizing panels
+
+Drag any divider to resize it: the sidebar, the Settings sidebar, the Bot details pane, the viewer panel beside the chat, and the Source/Preview split in the file editor. Focus a divider and use the arrow keys (Shift for bigger steps, Home and End for the smallest and largest), or double-click it to reset. Sizes are remembered and kept on screen when the window shrinks.
 
 ## Privacy and safety
 
@@ -289,13 +305,24 @@ Bots send short headlines only ("Mom emailed"): ntfy topics are not private chan
 
 On a brand-new install (no shared owner memory, only the Boathouse Bot, no conversation yet) Boathouse opens a five-step welcome tour. Every step can be skipped with the close button or Esc, and skipping marks the tour done for good.
 
-1. Welcome: a rowing Pebble and a Get started button.
+1. Welcome: the Boathouse mark gliding on water and a Get started button.
 2. About you: your name, where you are based and what you do (all optional). These are saved as lines in the shared owner memory, so every Bot knows them. Change or delete them any time in Memory.
 3. Another Bot: name, one of eight colors and a one-line job (becomes the Bot's instructions as "Your job: ..."). Leave the name blank to skip.
 4. Connect apps: optional cards for apps you have not connected yet (Google today; iMessage is coming soon). Connect opens the Apps page on that app, and a "Continue welcome tour" pill brings you back.
 5. Try it: three read-only example prompts. Clicking one sends it to your new Bot (or Boathouse) and closes the tour.
 
 To run it again: Settings, General, Welcome tour, Replay. Replaying prefills your answers and never deletes anything.
+
+## The Bot's computer and delivering files
+
+Each Bot has its own Linux computer (a Docker container). Files it makes there are invisible to you until it hands them over.
+
+- **deliver**: the Bot calls `deliver` with paths from its computer. Text files (md, txt, csv, json, up to 1 MB) become versioned Bot files; PDF, DOCX, XLSX and images keep their original so the usual viewers work; anything else (zip, pptx, html, svg, ...) is kept as a file with no preview. Folders and many files can be packed into one zip. Delivering the same name again replaces the file (a new version for text).
+- **The Delivered card**: appears in the chat and lists each file with its name, size and type. **Open** shows it in the side panel viewer, **Save as…** opens the Mac save dialog, **Reveal** shows it in Finder (the first time, Boathouse puts a copy under its own Delivered folder; after Save as, it reveals your saved copy). The app never lets a page choose a path: you pick it in the dialog.
+- **Limits and safety**: only files under the Bot's home (/home/box) and /tmp can be delivered; symlinks (and files behind one) are refused; 100 MB per file, 500 MB per delivery. A file delivered in a turn that read untrusted content (web, email) keeps that source, so reading it later taints the turn like any other sourced file.
+- **New-files card**: when a turn ends and the Bot made documents or media (pdf, docx, xlsx, csv, md, png, jpg, svg, html, zip, pptx) but did not deliver them, a quiet card offers them: **Deliver all**, **Pick…** or **Dismiss**. Other new files (scripts, data) are offered only when the Bot's closing message sounds like a hand-over. Dotfiles, caches, node_modules, .git and files over 100 MB are ignored. It is one `find` run in the computer after the turn; there is no background watcher.
+- **Where they live**: delivered files are Bot files (the Files list shows a Delivered badge and date) and appear in the Library as Made by the Bot. In Tweaker mode, Settings > Computers shows each Bot's computer.
+- Code mode (when installed) can call `deliver` like any other tool.
 
 ## Files and viewers
 
@@ -310,6 +337,16 @@ You can attach or upload more than images. Boathouse reads the file for the Bot 
 - **Math and diagrams in replies**: LaTeX math between dollar signs, `\( \)` or `\[ \]` is typeset; a price like "$5 and $6" stays plain text. A mermaid code block turns into a diagram once it is complete, with a Source toggle, Copy and Open larger; a broken diagram shows its source and a one-line error.
 - **Privacy**: nothing in a file runs. PDFs are drawn to a canvas, sheets are plain text, diagrams are images. Files go only to the model provider you chose for the turn. The audit log records an upload's name, type, size and a fingerprint, never its contents.
 
+## The mark in motion
+
+The Boathouse mark has a few signature moves, all plain SVG with CSS transform and opacity (no extra libraries):
+
+- **Launch.** While the app connects to its server, the mark rows in (catch, drive, finish, recovery, about 1.2 seconds) and settles. If connecting takes longer it fades and rows in again, gently. When the app is ready the splash cross-fades into it.
+- **Hover.** In the rail the mark is still; hover it and it takes one small oar dip.
+- **On water.** Empty states (no Bots, a new chat with Boathouse, an empty Library) and the welcome tour show the mark gliding on slow water with a lazy ripple.
+- **Status.** Thinking, working and waiting keep their own moves.
+
+With "reduce motion" turned on in your system, every one of these is a still frame.
 ## Sections
 
 A section is a folder in the rail that holds Bots and group chats and gives all of them the same brief and files.

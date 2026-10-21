@@ -12,7 +12,7 @@ import type { ToolCtx } from './tools/types.js'
 
 type Req = { url: URL; method: string; headers: Record<string, string>; body: any; raw: string }
 let calls: Req[] = []
-let handler: (r: Req) => { status?: number; json?: unknown; text?: string } | undefined = () => undefined
+let handler: (r: Req) => { status?: number; json?: unknown; text?: string; bytes?: Buffer } | undefined = () => undefined
 const realFetch = net.fetch
 const TOKEN = 'access-token-xyz'
 const REFRESH = 'refresh-token-abc'
@@ -38,7 +38,7 @@ beforeEach(() => {
     if (!r && url.href.startsWith('https://oauth2.googleapis.com/revoke')) r = { json: {} }
     r ??= { status: 404, json: { error: { message: `unhandled ${req.method} ${url.href}` } } }
     const status = r.status ?? 200
-    return new Response(status === 204 ? null : (r.text ?? JSON.stringify(r.json ?? {})), { status, headers: { 'content-type': r.text !== undefined ? 'text/plain' : 'application/json' } })
+    return new Response(status === 204 ? null : (r.bytes ? new Uint8Array(r.bytes) : (r.text ?? JSON.stringify(r.json ?? {}))), { status, headers: { 'content-type': r.text !== undefined ? 'text/plain' : 'application/json' } })
   }
 })
 afterEach(() => { net.fetch = realFetch })
@@ -186,12 +186,12 @@ test('manifest: outbound, untrusted, hot, writes and default policies', async ()
   const g = s.ctx.plugins.get('google')!
   assert.deepEqual(g.outbound.sort(), ['calendar_create', 'calendar_rsvp', 'gmail_send'])
   assert.deepEqual(g.hot.sort(), ['calendar_events', 'gmail_search', 'tasks_list'])
-  for (const t of ['gmail_read', 'drive_read', 'docs_read', 'sheets_read']) assert.ok(g.untrusted!.includes(t), t)
+  for (const t of ['gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read']) assert.ok(g.untrusted!.includes(t), t)
   for (const t of ['docs_append', 'sheets_write', 'tasks_create', 'tasks_update', 'tasks_complete', 'calendar_update', 'calendar_delete', 'gmail_modify', 'gmail_draft'])
     assert.equal(g.tools.find((x) => x.name === t)!.write, true, t)
   assert.deepEqual(g.tools.map((t) => t.name).sort(), [
     'calendar_create', 'calendar_delete', 'calendar_events', 'calendar_freebusy', 'calendar_rsvp', 'calendar_update', 'docs_append', 'docs_create', 'docs_read', 'drive_read', 'drive_search',
-    'gmail_draft', 'gmail_modify', 'gmail_read', 'gmail_search', 'gmail_send', 'sheets_create', 'sheets_read', 'sheets_write', 'tasks_complete', 'tasks_create', 'tasks_list', 'tasks_update',
+    'gmail_attachment', 'gmail_draft', 'gmail_modify', 'gmail_read', 'gmail_search', 'gmail_send', 'sheets_create', 'sheets_read', 'sheets_write', 'tasks_complete', 'tasks_create', 'tasks_list', 'tasks_update',
   ])
   const pol = (await s.rows()).find((r) => r.id === 'google')!.tools
   assert.equal(pol.find((t) => t.name === 'gmail_send')!.policy, 'ask')
@@ -503,5 +503,67 @@ test('a 401 triggers one token refresh and a retry; API errors are short and tok
   assert.equal(n, 2)
   handler = () => ({ status: 403, json: { error: { message: 'Rate limit '.repeat(100) } } })
   await assert.rejects(s.run('tasks_list', {}), (e: Error) => /^Google API 403/.test(e.message) && e.message.length < 400 && !e.message.includes(TOKEN))
+  s.cleanup()
+})
+
+const FIX = new URL('./uploads/fixtures/', import.meta.url)
+const fix = (n: string) => fs.readFileSync(new URL(n, FIX))
+
+test('gmail_read lists attachments; gmail_attachment extracts a PDF and a DOCX to text, not base64', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => {
+    if (r.url.pathname.endsWith('/messages/mm')) return { json: { id: 'mm', payload: { mimeType: 'multipart/mixed', headers: [], parts: [
+      { mimeType: 'text/plain', body: { data: b64('see attached') } },
+      { mimeType: 'application/pdf', filename: 'hello.pdf', body: { attachmentId: 'A1', size: 858 } },
+      { mimeType: 'application/octet-stream', filename: 'memo.docx', body: { attachmentId: 'A2', size: 933 } }] } } }
+    if (r.url.pathname.endsWith('/attachments/A1')) return { json: { size: 858, data: fix('hello.pdf').toString('base64url') } }
+    if (r.url.pathname.endsWith('/attachments/A2')) return { json: { size: 933, data: fix('memo.docx').toString('base64url') } }
+    if (r.url.pathname.endsWith('/attachments/A3')) return { json: { data: fix('scanned.pdf').toString('base64url') } }
+    return undefined
+  }
+  const m = JSON.parse(await s.run('gmail_read', { id: 'mm' })) as { attachments: { filename: string; attachmentId: string }[] }
+  assert.deepEqual(m.attachments.map((a) => a.filename), ['hello.pdf', 'memo.docx'])
+  const pdf = JSON.parse(await s.run('gmail_attachment', { id: 'mm', attachmentId: 'A1', filename: 'hello.pdf' })) as { text: string; pages: number }
+  assert.equal(pdf.pages, 2)
+  assert.match(pdf.text, /\S/)
+  assert.doesNotMatch(pdf.text, /JVBER/)
+  const docx = JSON.parse(await s.run('gmail_attachment', { id: 'mm', attachmentId: 'A2', filename: 'memo.docx' })) as { text: string }
+  assert.match(docx.text, /\S/)
+  const scan = JSON.parse(await s.run('gmail_attachment', { id: 'mm', attachmentId: 'A3', filename: 'scan.pdf' })) as { note: string }
+  assert.match(scan.note, /no text layer/)
+  await assert.rejects(s.run('gmail_attachment', { id: 'mm', attachmentId: 'A1', filename: 'x.exe' }), /supported/)
+  s.cleanup()
+})
+
+test('drive_read extracts PDF and DOCX files to text (by mime or extension), refuses images', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => {
+    if (r.url.pathname === '/drive/v3/files/pdf') return r.url.searchParams.get('alt') === 'media' ? { bytes: fix('hello.pdf') } : { json: { id: 'pdf', name: 'Report', mimeType: 'application/pdf', size: '858' } }
+    if (r.url.pathname === '/drive/v3/files/dx') return r.url.searchParams.get('alt') === 'media' ? { bytes: fix('memo.docx') } : { json: { id: 'dx', name: 'memo.docx', mimeType: 'application/octet-stream' } }
+    if (r.url.pathname === '/drive/v3/files/huge') return { json: { id: 'huge', name: 'big.pdf', mimeType: 'application/pdf', size: String(99 * 1_048_576) } }
+    return undefined
+  }
+  const pdf = JSON.parse(await s.run('drive_read', { id: 'pdf' })) as { text: string; kind: string }
+  assert.equal(pdf.kind, 'pdf')
+  assert.match(pdf.text, /\S/)
+  assert.match((JSON.parse(await s.run('drive_read', { id: 'dx' })) as { text: string }).text, /\S/)
+  await assert.rejects(s.run('drive_read', { id: 'huge' }), /too large/)
+  s.cleanup()
+})
+
+test('attachment and Drive downloads are capped while streaming; a hostile attachmentId is refused', async () => {
+  const s = mk()
+  await signIn(s)
+  const big = Buffer.alloc(33 * 1_048_576, 65) // over the 32 MB PDF cap, no Content-Length-sized metadata to warn us
+  handler = (r) => {
+    if (r.url.pathname.endsWith('/attachments/BIG')) return { json: { data: big.toString('base64url') } }
+    if (r.url.pathname === '/drive/v3/files/nosize') return r.url.searchParams.get('alt') === 'media' ? { bytes: big } : { json: { id: 'nosize', name: 'x.pdf', mimeType: 'application/pdf' } }
+    return undefined
+  }
+  await assert.rejects(s.run('gmail_attachment', { id: 'mm', attachmentId: 'BIG', filename: 'a.pdf' }), /too large/)
+  await assert.rejects(s.run('drive_read', { id: 'nosize' }), /too large/)
+  await assert.rejects(s.run('gmail_attachment', { id: 'mm', attachmentId: 'a b\n', filename: 'a.pdf' }), /not valid/)
   s.cleanup()
 })

@@ -1,4 +1,5 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
+import type { BadgeId, BladePattern } from './botid.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
 export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes'
@@ -201,6 +202,15 @@ export interface Agent {
   markedUnread?: boolean
   /** Tweaker › Context overrides for this Bot; missing field = the global setting. */
   context?: ContextOverride
+  /** Look: blade pattern (the color is `color`). */
+  blade?: BladePattern
+  /** One-line role, <= 32 chars. */
+  role?: string
+  roleBy?: 'auto' | 'owner'
+  /** Fingerprint of the inputs an auto role was made from (see roleFingerprint). */
+  roleFrom?: string
+  /** Corner glyph: undefined = auto-pick from capabilities, 'none' = off. */
+  badge?: BadgeId | 'none'
   createdAt: number
 }
 export interface Proactivity {
@@ -216,8 +226,8 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread'>
-> & { /** null removes the Bot from its section. */ sectionId?: string | null }
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread' | 'blade' | 'role' | 'roleBy' | 'roleFrom'>
+> & { /** null removes the Bot from its section. */ sectionId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Sections (rail folders with shared context) ----
 export const SECTION_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
@@ -362,6 +372,27 @@ export interface CanvasVersion {
   createdAt: number
   author: 'agent' | 'owner'
 }
+/** One row of the Library: whatever a plugin says it holds that the owner might want to open. */
+export type LibraryKind = 'doc' | 'canvas' | 'file' | 'upload' | 'code' | 'google'
+export interface LibraryItem {
+  id: string
+  pluginId: string
+  agentId?: string
+  kind: LibraryKind
+  title: string
+  mime?: string
+  size?: number
+  createdAt: number
+  updatedAt: number
+  author: 'bot' | 'owner'
+  autoSaved?: boolean
+  delivered?: boolean
+  /** Opens in the side-panel viewer. */
+  open?: { type: 'canvas' | 'doc' | 'file'; id: string; version?: number; fileKind?: string }
+  /** Opens outside the app (https on the Google web apps only). */
+  external?: { url: string; provider: 'google'; account?: string }
+}
+export interface LibraryPage { items: LibraryItem[]; total: number }
 export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'image' | 'text'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
@@ -370,13 +401,13 @@ export interface BotFile {
   id: string
   agentId: string
   name: string
-  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image'
+  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image' | 'other'
   /** `agentId` is a section id (sections plugin) when 'section'; absent = a Bot's file. */
   ownerKind?: 'section'
   version: number
   /** Text kinds: the file. Binary kinds (pdf, docx, xlsx, image): text extracted from the original. */
   text: string
-  /** Binary kinds only: the original lives in the blob store. */
+  /** Binary kinds only: the original lives in the blob store. 'other' (zip, pptx, html, svg...) has no viewer and no extracted text. */
   mediaType?: string
   blobId?: string
   size?: number
@@ -386,6 +417,12 @@ export interface BotFile {
   updatedAt: number
   /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
   source?: string
+  /** Who made it. Rows from before this field are inferred (delivered = Bot, first version by the agent = Bot). */
+  author?: 'bot' | 'owner'
+  /** Saved by the Bot's end-of-turn heuristic rather than asked for. */
+  autoSaved?: boolean
+  /** Set when the Bot handed this file over with `deliver` (ms epoch of the last delivery). */
+  delivered?: number
 }
 export interface BotFileVersion {
   id: string // `${fileId}:${version}`
@@ -808,6 +845,10 @@ export interface DesktopApi {
   openExternal(url: string): Promise<void>
   /** Open a link from a widget card: https on the Google web apps only (checked in main). */
   openWidgetUrl(url: string): Promise<void>
+  /** Delivered files: native Save dialog (the owner picks the path); true once written. `key` only labels the file for a later reveal. */
+  saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
+  revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
   /** Native folder picker; the absolute path, or null when cancelled. */
@@ -1020,6 +1061,8 @@ export function isWidgetUrl(raw: unknown): raw is string {
     return u.protocol === 'https:' && WIDGET_HOSTS.has(u.hostname) && !u.username && !u.password
   } catch { return false }
 }
+
+export * from './botid.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'

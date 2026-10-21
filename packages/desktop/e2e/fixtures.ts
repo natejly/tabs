@@ -1,0 +1,125 @@
+import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark' }
+const here = dirname(fileURLToPath(import.meta.url))
+const desktopDir = join(here, '..')
+const serverDir = join(here, '../../server')
+
+/** A free port in the allowed 47000-48999 range. */
+async function freePort(): Promise<number> {
+  for (let i = 0; i < 200; i++) {
+    const port = 48000 + Math.floor(Math.random() * 990)
+    const ok = await new Promise<boolean>((r) => {
+      const s = createServer().once('error', () => r(false)).listen(port, '127.0.0.1', () => s.close(() => r(true)))
+    })
+    if (ok) return port
+  }
+  throw new Error('no free port')
+}
+
+const LONG = 'Quarterly Financial Reconciliation and Audit Assistant for the North-West Regional Office'
+
+async function seed(url: string, token: string, theme: string) {
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(url + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+    return r.json() as Promise<any>
+  }
+  await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), theme })
+  await call('POST', '/api/onboarding/complete')
+  const ids: string[] = []
+  for (let i = 1; i <= 24; i++) ids.push((await call('POST', '/api/agents', { name: i === 3 ? LONG : i === 4 ? 'Ünïcödé 机器人 Bot' : `Bot ${String(i).padStart(2, '0')}` })).id)
+  const throwaway = (await call('POST', '/api/agents', { name: 'Throwaway' })).id
+  await call('POST', '/api/sections', { memberIds: ids.slice(5, 9), name: 'Crew' })
+  await call('POST', '/api/agents', { name: 'Group chat', kind: 'room', memberAgentIds: ids.slice(0, 3) })
+  await call('POST', '/api/files', { agentId: ids[0], name: 'notes.md', text: '# Notes\n\n' + 'A line of text.\n\n'.repeat(40) })
+  for (let i = 1; i <= 6; i++) await call('POST', '/api/files', { agentId: ids[0], name: `extra-${i}.md`, text: `# Extra ${i}` })
+  return { botIds: ids, throwaway }
+}
+
+/** Throwaway server (fake provider) + real Electron app, one pair per worker (= per project). */
+type WorkerFx = { env: { url: string; app: ElectronApplication; throwaway: string; errors: string[] } }
+type TestFx = { page: Page; boot: () => Promise<void> }
+
+export const test = base.extend<TestFx & Env, WorkerFx & Env>({
+  size: [{ width: 1600, height: 1000 }, { option: true, scope: 'worker' }],
+  theme: ['dark', { option: true, scope: 'worker' }],
+  env: [async ({ size, theme }, use) => {
+    const root = mkdtempSync(join(tmpdir(), 'boathouse-e2e-'))
+    const port = await freePort()
+    const url = `http://localhost:${port}`
+    const server: ChildProcess = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
+      cwd: serverDir, stdio: 'ignore',
+      env: { ...process.env, PORT: String(port), GROKBOT_DATA_ROOT: join(root, 'data'), GROKBOT_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' },
+    })
+    let app: ElectronApplication | undefined
+    try {
+      for (let i = 0; ; i++) {
+        if (i > 60) throw new Error('server did not start')
+        try { if ((await fetch(`${url}/health`)).ok) break } catch { /* not yet */ }
+        await new Promise((r) => setTimeout(r, 500))
+      }
+      const token = JSON.parse(readFileSync(join(root, 'data', 'server.json'), 'utf8')).token as string
+      const { throwaway } = await seed(url, token, theme)
+      app = await electron.launch({
+        args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
+        env: { ...process.env, PORT: String(port), GROKBOT_DATA_ROOT: join(root, 'data'), GROKBOT_NO_DAEMON: '1' },
+      })
+      await app.firstWindow()
+      await app.evaluate(({ BrowserWindow }, [w, h]) => {
+        const win = BrowserWindow.getAllWindows()[0]!
+        win.setMinimumSize(300, 300)
+        win.setContentSize(w!, h!)
+        win.show()
+      }, [size.width, size.height])
+      await use({ url, app, throwaway, errors: [] })
+    } finally {
+      await app?.close().catch(() => {})
+      server.kill()
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, { scope: 'worker', timeout: 120_000 }],
+
+  page: async ({ env, theme }, use, testInfo) => {
+    const page = await env.app.firstWindow()
+    const errors: string[] = []
+    const onConsole = (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push(m.text()) }
+    const onErr = (e: Error) => errors.push(String(e))
+    page.on('console', onConsole)
+    page.on('pageerror', onErr)
+    await page.evaluate(() => { try { localStorage.clear() } catch { /* */ } })
+    await page.reload()
+    await page.locator('.rail').waitFor()
+    const lum = await page.evaluate(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g)!.map(Number); return (r! + g! + b!) / 3 })
+    expect(lum > 128 ? 'light' : 'dark', 'the seeded theme is applied').toBe(theme)
+    await use(page)
+    page.off('console', onConsole)
+    page.off('pageerror', onErr)
+    expect(errors, `renderer console errors in ${testInfo.title}`).toEqual([])
+  },
+  boot: async ({ page }, use) => { await use(async () => { await page.reload(); await page.locator('.rail').waitFor() }) },
+})
+export { expect }
+
+export type Box = { x: number; y: number; width: number; height: number }
+/** True when `inner` lies fully inside `outer` (1px tolerance for borders and rounding). */
+export const inside = (inner: Box, outer: Box, tol = 1) =>
+  inner.x >= outer.x - tol && inner.y >= outer.y - tol && inner.x + inner.width <= outer.x + outer.width + tol && inner.y + inner.height <= outer.y + outer.height + tol
+export const viewport = (page: Page): Promise<Box> => page.evaluate(() => ({ x: 0, y: 0, width: innerWidth, height: innerHeight }))
+export async function boxOf(l: ReturnType<Page['locator']>): Promise<Box> {
+  const b = await l.boundingBox()
+  if (!b) throw new Error('element has no box')
+  return b
+}
+/** Polls until `inner` is fully inside `outer` (scrolling may still be settling right after a key press). */
+export const expectInside = (inner: ReturnType<Page['locator']>, outer: ReturnType<Page['locator']> | Page, msg: string) =>
+  expect.poll(async () => {
+    const o = 'viewportSize' in outer ? await viewport(outer) : await boxOf(outer)
+    return inside(await boxOf(inner), o)
+  }, { message: msg }).toBe(true)
