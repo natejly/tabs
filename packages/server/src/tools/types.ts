@@ -100,6 +100,8 @@ export interface ToolDef {
    * subagent, or a tool that uses vault secrets. Only built-in plugin code can define it (packages and MCP tools cannot).
    */
   skipApproval?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; tainted: boolean; turn: TurnState }): boolean
+  /** The call deletes, resets or force-pushes something: the owner is always asked, whatever the mode (a blocked surface stays blocked). */
+  destructive?(input: Record<string, unknown>): boolean
   /**
    * Input fields the audit log (tool_call, approval_requested) and the approval rule record only as a character count (`<key>Chars`),
    * e.g. a message body. Redaction only: every other field (who, what) is kept as is, so a call can never be hidden from the log.

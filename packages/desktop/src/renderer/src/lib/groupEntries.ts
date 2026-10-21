@@ -2,7 +2,7 @@ import type { Agent, AgentStatus, Entry, EntryBody } from '@grokbot/protocol'
 
 export type RenderItem =
   | { type: 'entry'; entry: Entry }
-  | { type: 'tools'; entries: Entry[]; summary: string }
+  | { type: 'tools'; entries: Entry[]; summary: string; note?: string }
 
 type ToolBody = Extract<EntryBody, { kind: 'tool_call' }>
 const isTool = (e: Entry): e is Entry & { body: ToolBody } => e.body.kind === 'tool_call'
@@ -82,16 +82,27 @@ export function summarizeTools(tools: Entry[]): string {
   return `Used ${n} tools`
 }
 
-/** Collapses consecutive tool_call entries into one group; everything else passes through. */
+/**
+ * Folds a tool_call run into one group. assistant_text/thinking between tool calls fold in too;
+ * trailing ones (the final answer, even streaming) stay normal entries after the group.
+ */
 export function groupEntries(entries: Entry[]): RenderItem[] {
   const out: RenderItem[] = []
   let run: Entry[] = []
+  let held: Entry[] = []
   const flush = () => {
-    if (run.length) out.push({ type: 'tools', entries: run, summary: summarizeTools(run) })
+    if (run.length) {
+      const last = run.filter((e) => e.body.kind === 'assistant_text').pop()
+      const note = last && last.body.kind === 'assistant_text' && last.body.text ? trunc(last.body.text, 80) : undefined
+      out.push({ type: 'tools', entries: run, summary: summarizeTools(run), ...(note ? { note } : {}) })
+    }
+    for (const entry of held) out.push({ type: 'entry', entry })
     run = []
+    held = []
   }
   for (const entry of entries) {
-    if (isTool(entry)) run.push(entry)
+    if (isTool(entry)) { run.push(...held, entry); held = [] }
+    else if (run.length && (entry.body.kind === 'assistant_text' || entry.body.kind === 'thinking')) held.push(entry)
     else { flush(); out.push({ type: 'entry', entry }) }
   }
   flush()

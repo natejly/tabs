@@ -187,7 +187,7 @@ export function Chat() {
               <EmptyState icon={<Avatar agent={agent} size="xl" />} title={`Say hello to ${agent.name}`} />
             )}
             {items.map((it) => it.type === 'tools'
-              ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
+              ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
               : <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`} className={it.entry.body.kind === 'widget' ? 'entry-widget' : undefined}><EntryView entry={it.entry} showAuthor={isRoom} /></div>)}
             <Presence agent={agent} />
           </div>

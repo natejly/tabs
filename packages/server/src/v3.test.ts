@@ -305,11 +305,13 @@ test('P5: after web_fetch in a turn, an outbound tool needs approval even in alw
     assert.equal(toolOut(ctx, main.id, 's1')!.status, 'denied')
     assert.deepEqual(ran, [])
 
-    // clean turn: no untrusted read, owner's always-allow applies
-    await run(ctx, main.id, 'm2', 'just send')
+    // clean turn: sends still ask whatever the mode; approving runs it
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'just send' })
+    await waitFor(() => entries(ctx, main.id, 'approval').length === 2)
+    assert.ok(ctx.approvals.resolve((entries(ctx, main.id, 'approval')[1].body as { approvalId: string }).approvalId, 'allow-once'))
+    await ctx.loop.idle(main.id)
     assert.equal(toolOut(ctx, main.id, 's2')!.status, 'done')
     assert.deepEqual(ran, ['sent'])
-    assert.equal(entries(ctx, main.id, 'approval').length, 1)
     void claude
   })
 })
@@ -350,15 +352,18 @@ for (const mode of ['foreground', 'background', 'other Bot'] as const) {
   })
 }
 
-test('P5: subagent of a clean turn is unchanged: always-allow outbound runs without approval', async () => {
+test('P5: subagent of a clean turn: outbound still asks under always-allow', async () => {
   const script = split([[taskCall()], [text('ok')]], [[toolUse('s1', 'send_thing', {})], [text('child done')]])
   await withCtx(script, async ({ ctx, main }) => {
     const ran: string[] = []
     outboundPlugin(ctx, ran)
     ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:mailer'], approvalModes: { outbound: 'always-allow' } })
-    await run(ctx, main.id, 'm1', 'go')
-    assert.deepEqual(ran, ['sent'])
-    assert.equal(entries(ctx, main.id, 'approval').length, 0)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
+    assert.deepEqual(ran, [])
+    assert.ok(ctx.approvals.resolve((entries(ctx, main.id, 'approval')[0].body as { approvalId: string }).approvalId, 'deny'))
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(ran, [])
   })
 })
 

@@ -62,7 +62,7 @@ test('loop: gated box_shell is auto-reviewed, executed, and denied calls come ba
     [
       [toolUse('t1', 'box_shell', { command: 'uname -a' })],
       [text('done')],
-      [toolUse('t2', 'box_shell', { command: 'rm -rf /' })],
+      [toolUse('t2', 'box_shell', { command: 'rmx everything' })],
       [text('ok, not doing that')],
     ],
     (r) => ({ verdict: JSON.parse(r.user).input.command.startsWith('rm') ? 'block' : 'allow', reason: 'test' }),
@@ -74,7 +74,7 @@ test('loop: gated box_shell is auto-reviewed, executed, and denied calls come ba
     await ctx.loop.idle(main.id)
     assert.deepEqual(box.commands, ['uname -a'])
     let es = ctx.tx.page(main.id)
-    assert.deepEqual(kinds(es), ['user_message', 'tool_call', 'approval', 'assistant_text'])
+    assert.deepEqual(kinds(es), ['user_message', 'assistant_text', 'tool_call', 'approval', 'assistant_text'])
     const appr = es.find((e) => e.body.kind === 'approval')!.body
     assert.equal(appr.kind === 'approval' && appr.status, 'auto_approved')
     const tool = es.find((e) => e.body.kind === 'tool_call')!.body

@@ -2,6 +2,7 @@ import type { AuthorizedBy, Initiator, Surface, ToolStatus } from '@grokbot/prot
 import type { Ctx } from './ctx.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import type { Target, ToolCtx, ToolDef, TurnState } from './tools/types.js'
+import { redactSecrets } from './redact.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
 export const ENTRY_OUTPUT_MAX = 20_000
@@ -30,7 +31,7 @@ export function auditView(redact: readonly string[] | undefined, input: Record<s
 
 /** Close the card and write the audit row (the one place both the model loop and widget clicks finish a tool call). */
 export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; auditRedact?: ToolDef['auditRedact']; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string }): void {
-  ctx.tx.update(entryId, { status: a.status, output: cap(a.output, ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now() })
+  ctx.tx.update(entryId, { status: a.status, output: cap(redactSecrets(a.output), ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now() })
   ctx.audit.log('tool_call', agentId, { tool: a.tool, input: a.input && typeof a.input === 'object' ? auditView(a.auditRedact, a.input as Record<string, unknown>) : a.input, surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
 }
 

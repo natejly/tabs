@@ -1,3 +1,4 @@
+import { isDestructive } from '../destructive.js'
 import type { ResponseFrame } from '@grokbot/protocol'
 import { Capture, cap, uid } from '../util.js'
 import { optNum, S, str, type ToolCtx, type ToolDef } from './types.js'
@@ -30,6 +31,7 @@ export const hostTools: ToolDef[] = [
     required: ['command'],
     surface: 'host_shell',
     vault: {},
+    destructive: (i) => isDestructive(String(i.command ?? '')),
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: raw,
     async run(i, c) {
