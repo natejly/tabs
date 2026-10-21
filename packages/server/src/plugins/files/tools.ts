@@ -1,7 +1,7 @@
 import type { Agent, BotFile } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { sectionFor } from '../sections/store.js'
+import { activeCrew, crewsOf } from '../crew/store.js'
 import { readRange, RANGE_PROPS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { textKindOf } from '../../uploads/detect.js'
@@ -27,15 +27,15 @@ const textOk = (t: string) => {
 }
 
 /** Owner uploads and agent creates both land here. Throws Error with an owner-readable message. */
-export function createFile(ctx: Ctx, agentId: string, name: string, text: string, author: 'agent' | 'owner', source?: string, ownerKind?: 'section'): BotFile {
+export function createFile(ctx: Ctx, agentId: string, name: string, text: string, author: 'agent' | 'owner', source?: string, ownerKind?: 'crew'): BotFile {
   const kind = kindOf(name)
-  if (files(ctx).list(agentId).length >= MAX_FILES) throw new Error(`At most ${MAX_FILES} files per ${ownerKind ? 'section' : 'Bot'}`)
+  if (files(ctx).list(agentId).length >= MAX_FILES) throw new Error(`At most ${MAX_FILES} files per ${ownerKind ? 'crew' : 'Bot'}`)
   const now = Date.now()
   return writeFile(ctx, { id: uid(), agentId, name, kind, ...(ownerKind ? { ownerKind } : {}), version: 0, text: textOk(text), createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, author)
 }
 
 /** An upload landing on a Bot's Files. Text kinds go through versioned (a same-name upload is a new version); binary kinds bypass it: one row, no history. */
-export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: 'section'): BotFile {
+export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: 'crew'): BotFile {
   const old = files(ctx).list(agentId).find((f) => f.name === p.name)
   if (p.d.kind === 'text' || p.d.kind === 'csv') return old ? writeFile(ctx, { ...old, text: textOk(p.text) }, 'owner') : createFile(ctx, agentId, p.name, p.text, 'owner', undefined, ownerKind)
   if (!old && files(ctx).list(agentId).length >= MAX_FILES) throw new Error(`At most ${MAX_FILES} files per Bot`)
@@ -65,12 +65,12 @@ const line = (f: BotFile) => `${f.id} · ${dataTitle(f.name, 120)} · ${size(byt
 
 /**
  * One block: the list, then small clean files in full (4 chars/token, one shared budget: the Bot's files first, then its
- * section's, each smallest first). Sourced files are listed but never inlined (reading them must taint).
+ * crews', each smallest first). Sourced files are listed but never inlined (reading them must taint).
  */
-export function filesContext(ctx: Ctx, agent: Agent, sectionId?: string): string | undefined {
+export function filesContext(ctx: Ctx, agent: Agent, crewIds: string[] = []): string | undefined {
   if (ctx.settings.contextFor(agent).contextIndex) return undefined // listed in the context index instead
   const own = files(ctx).list(agent.id)
-  const shared = sectionId ? files(ctx).list(sectionId) : []
+  const shared = crewIds.flatMap((id) => files(ctx).list(id))
   if (!own.length && !shared.length) return undefined
   let budget = ctx.settings.contextFor(agent).filesInlineTokens * 4
   const inline = [own, shared].flatMap((fs) => fs.filter((f) => !f.source && f.kind !== 'image').sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0))
@@ -78,15 +78,15 @@ export function filesContext(ctx: Ctx, agent: Agent, sectionId?: string): string
   const all = [...own, ...shared]
   return [
     'Files of this Bot (id · name · size · version). Read with file_read, change with file_edit:',
-    ...all.map((f) => `- ${line(f)}${f.ownerKind ? ' (section)' : ''}${shown.has(f.id) ? '' : ' (not inlined)'}`),
-    ...inline.map((f) => `\n=== ${dataTitle(f.name, 120)} (${f.id}, v${f.version}${f.ownerKind ? ', section' : ''}) ===\n${f.text}`),
+    ...all.map((f) => `- ${line(f)}${f.ownerKind ? ' (crew)' : ''}${shown.has(f.id) ? '' : ' (not inlined)'}`),
+    ...inline.map((f) => `\n=== ${dataTitle(f.name, 120)} (${f.id}, v${f.version}${f.ownerKind ? ', crew' : ''}) ===\n${f.text}`),
   ].join('\n')
 }
 
-/** Files this turn may touch: the Bot's own plus the section of the conversation (a group chat's, else the Bot's). */
-const scopeIds = (c: ToolCtx): { own: string; section?: string } => ({ own: c.t.agent.id, section: sectionFor(c.ctx, c.t.agent, c.ctx.agents.get(c.t.tAgentId))?.id })
-/** `agentId` holds a Bot id for Bot files and a section id for section files: match each only against its own kind of id. */
-export const canTouch = (f: BotFile, s: { own: string; section?: string }) => (f.ownerKind === 'section' ? !!s.section && f.agentId === s.section : f.agentId === s.own)
+/** Files this turn may touch: the Bot's own plus those of every crew it is in. `active` is the crew new crew files go to (the thread's, else the Bot's home). */
+const scopeIds = (c: ToolCtx): { own: string; crews: string[]; active?: string } => ({ own: c.t.agent.id, crews: crewsOf(c.ctx, c.t.agent.id).map((x) => x.id), active: activeCrew(c.ctx, c.t.agent, c.t.tAgentId)?.id })
+/** `agentId` holds a Bot id for Bot files and a crew id for crew files ('section' is the old spelling): match each only against its own kind of id. */
+export const canTouch = (f: BotFile, s: { own: string; crews: string[] }) => (f.ownerKind ? s.crews.includes(f.agentId) : f.agentId === s.own)
 
 const find = (c: ToolCtx, id: unknown): BotFile => {
   const f = files(c.ctx).get(str(id, 'id'))
@@ -104,7 +104,7 @@ export const fileTools: ToolDef[] = [
     summary: () => 'List files',
     async run(_i, c) {
       const s = scopeIds(c)
-      return [...files(c.ctx).list(s.own).map(line), ...(s.section ? files(c.ctx).list(s.section).map((f) => `${line(f)} (section)`) : [])].join('\n') || 'No files.'
+      return [...files(c.ctx).list(s.own).map(line), ...s.crews.flatMap((id) => files(c.ctx).list(id).map((f) => `${line(f)} (crew)`))].join('\n') || 'No files.'
     },
   },
   {
@@ -123,14 +123,15 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_create',
-    description: 'Create a text file (name ends in .md, .txt, .csv or .json) attached to this Bot, or shared with its section (scope "section"). Returns its id.',
-    properties: { name: S('File name with extension'), text: S('Full text'), scope: { type: 'string', enum: ['bot', 'section'], description: 'bot (default), or section: every Bot and group chat in this section sees it' } },
+    description: 'Create a text file (name ends in .md, .txt, .csv or .json) attached to this Bot, or shared with its crew (scope "crew"). Returns its id.',
+    properties: { name: S('File name with extension'), text: S('Full text'), scope: { type: 'string', enum: ['bot', 'crew'], description: 'bot (default), or crew: every member of this crew sees it' } },
     required: ['name', 'text'],
     summary: (i) => `Create file "${i.name}"`,
     async run(i, c) {
-      const sec = i.scope === 'section' ? scopeIds(c).section : undefined
-      if (i.scope === 'section' && !sec) throw new Error('This chat is not in a section')
-      const f = createFile(c.ctx, sec ?? c.t.agent.id, str(i.name, 'name'), str(i.text, 'text'), 'agent', [...c.turn.sources][0], sec ? 'section' : undefined)
+      const shared = i.scope === 'crew' || i.scope === 'section' // 'section' is the old name
+      const sec = shared ? scopeIds(c).active : undefined
+      if (shared && !sec) throw new Error('This chat is not in a crew')
+      const f = createFile(c.ctx, sec ?? c.t.agent.id, str(i.name, 'name'), str(i.text, 'text'), 'agent', [...c.turn.sources][0], sec ? 'crew' : undefined)
       card(c, f)
       return `Created file ${f.id} (version 1)`
     },

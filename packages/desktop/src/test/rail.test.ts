@@ -1,24 +1,24 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Section, SectionLayout, SectionsState } from '@grokbot/protocol'
-import { dropOn, moveToSection, nudge, pin, railModel, removeFromSection, unpin } from '../renderer/src/lib/rail'
+import type { Crew, CrewLayout, CrewsState } from '@grokbot/protocol'
+import { dropOn, moveToCrew, nudge, pin, railModel, removeFromCrew, unpin } from '../renderer/src/lib/rail'
 
-const ag = (id: string, sectionId?: string, extra: object = {}) => ({ id, isMain: false, sectionId, ...extra })
-const sec = (id: string): Section => ({ id, name: id, color: 'blue', collapsed: false, instructions: '', createdAt: 1 })
-const L = (l: Partial<SectionLayout>): SectionLayout => ({ order: [], pins: [], members: {}, ...l })
-const layoutOf = (r: ReturnType<typeof dropOn>): SectionLayout | null => (r && 'layout' in r ? r.layout : null)
+const ag = (id: string, homeCrewId?: string, extra: object = {}) => ({ id, isMain: false, homeCrewId, ...extra })
+const sec = (id: string): Crew => ({ id, name: id, color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: 't', createdAt: 1 })
+const L = (l: Partial<CrewLayout>): CrewLayout => ({ order: [], pins: [], members: {}, ...l })
+const layoutOf = (r: ReturnType<typeof dropOn>): CrewLayout | null => (r && 'layout' in r ? r.layout : null)
 
 test('railModel: pinned first, section members ordered, hidden and main left out, open chat kept', () => {
   const agents = [{ id: 'main', isMain: true }, ag('a'), ag('b', 's'), ag('c', 's'), ag('d', undefined, { hidden: true }), ag('e')]
-  const st: SectionsState = { sections: [sec('s')], layout: L({ order: ['e', 's', 'a'], pins: ['c'], members: { s: ['c', 'b'] } }) }
+  const st: CrewsState = { crews: [sec('s')], layout: L({ order: ['e', 's', 'a'], pins: ['c'], members: { s: ['c', 'b'] } }) }
   const m = railModel(agents, st)
   assert.deepEqual(m.pinned, ['c'])
   assert.deepEqual(m.items.map((i) => (i.type === 'agent' ? i.id : `${i.section.id}[${i.members}]`)), ['e', 's[b]', 'a'])
   assert.ok(railModel(agents, st, 'd').items.some((i) => i.type === 'agent' && i.id === 'd'))
 })
 
-test('railModel: new Bots land at the end, deleted ids vanish, dangling sectionId is ungrouped', () => {
-  const m = railModel([ag('a'), ag('n'), ag('x', 'gone')], { sections: [], layout: L({ order: ['ghost', 'a'] }) })
+test('railModel: new Bots land at the end, deleted ids vanish, dangling homeCrewId is ungrouped', () => {
+  const m = railModel([ag('a'), ag('n'), ag('x', 'gone')], { crews: [], layout: L({ order: ['ghost', 'a'] }) })
   assert.deepEqual(m.items.map((i) => i.type === 'agent' && i.id), ['a', 'n', 'x'])
 })
 
@@ -26,9 +26,9 @@ test('pin, unpin, move to section, remove from section (in place)', () => {
   const l = L({ order: ['a', 's', 'z'], members: { s: ['b'] } })
   assert.deepEqual(unpin(pin(l, 'a'), 'a').pins, [])
   assert.deepEqual(pin(pin(l, 'a'), 'a').pins, ['a'])
-  const m = moveToSection(l, 'a', 's')
+  const m = moveToCrew(l, 'a', 's')
   assert.deepEqual([m.order, m.members.s], [['s', 'z'], ['b', 'a']])
-  const r = removeFromSection(l, 'b')
+  const r = removeFromCrew(l, 'b')
   assert.deepEqual([r.order, r.members.s], [['a', 's', 'b', 'z'], []])
 })
 
@@ -48,7 +48,7 @@ test('dropOn: reorder before/after, into a section, bot onto bot creates a secti
   assert.deepEqual(layoutOf(dropOn(l, 'a', { id: 'y', zone: 'into' }))!.members.s, ['x', 'a', 'y'])
 })
 
-test('dropOn: pin area pins, dragging a pinned item onto the rail unpins, sections only reorder', () => {
+test('dropOn: pin area pins, dragging a pinned item onto the rail unpins, crews only reorder', () => {
   const l = L({ order: ['a', 'b', 's'], pins: ['p', 'q'], members: { s: ['x'] } })
   assert.deepEqual(layoutOf(dropOn(l, 'a', { pin: true }))!.pins, ['p', 'q', 'a'])
   assert.equal(dropOn(l, 'p', { pin: true }), null)

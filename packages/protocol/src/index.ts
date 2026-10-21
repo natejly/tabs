@@ -185,8 +185,14 @@ export interface Agent {
   plugins?: string[]
   /** Enabled skill names (v3 K1). */
   skills?: string[]
-  /** Rail folder (sections plugin). A Bot or group chat is in at most one section. */
-  sectionId?: string
+  /** Rail folder (crew plugin): the one crew this Bot shows inside. It can be a member of several crews. */
+  homeCrewId?: string
+  /** Last time the Bot did anything for the owner (a turn, a message): the rail's Recent / Bench split. */
+  lastActiveAt?: number
+  /** The Bot is archived: off the rail and out of the default switcher results; its routines are paused. */
+  archived?: boolean
+  /** The Bot has unread messages from another Bot (the rail's dot). */
+  unreadFrom?: string[]
   /** "Hide from sidebar": still reachable through the switcher. */
   hidden?: boolean
   /** Owner chose "Mark as unread"; cleared when the chat is opened. */
@@ -208,53 +214,58 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread'>
-> & { /** null removes the Bot from its section. */ sectionId?: string | null }
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread' | 'archived'>
+> & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null }
 
-// ---- Sections (rail folders with shared context) ----
-export const SECTION_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
-export type SectionColor = (typeof SECTION_COLORS)[number]
-export const MAX_SECTION_INSTRUCTIONS = 8000
-export interface Section {
+// ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
+export const CREW_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
+export type CrewColor = (typeof CREW_COLORS)[number]
+export const MAX_CREW_INSTRUCTIONS = 8000
+export interface Crew {
   id: string
   name: string
-  color: SectionColor
+  color: CrewColor
+  /** Rail folder open/closed (legacy: kept so the folder remembers it). */
   collapsed: boolean
-  /** Shared brief: added to the context of every Bot and group chat in the section. */
+  /** Every member Bot. A Bot can be in several crews; `Agent.homeCrewId` is only where it shows in the rail. */
+  memberIds: string[]
+  /** Shared brief: added to the context of every member, in the crew thread and in 1:1 chats. */
   instructions: string
+  /** The crew thread's current session (transcript scope = the crew id). */
+  threadSessionId: string
   createdAt: number
 }
-/** Rail order. `order` mixes ungrouped Bot/group-chat ids and section ids; `members` is each section's own order. */
-export interface SectionLayout {
+/** Rail order. `order` mixes ungrouped Bot ids and crew ids; `members` is each crew folder's own order (Bots whose home is that crew). */
+export interface CrewLayout {
   order: string[]
   pins: string[]
   members: Record<string, string[]>
 }
-export interface SectionsState { sections: Section[]; layout: SectionLayout }
-export const EMPTY_LAYOUT: SectionLayout = { order: [], pins: [], members: {} }
+export interface CrewsState { crews: Crew[]; layout: CrewLayout }
+export const EMPTY_LAYOUT: CrewLayout = { order: [], pins: [], members: {} }
 const uniq = <T,>(l: T[]): T[] => [...new Set(l)]
 /**
- * Make a stored layout consistent with what exists: drops unknown ids, derives membership from each Bot's `sectionId`
+ * Make a stored layout consistent with what exists: drops unknown ids, derives membership from each Bot's `homeCrewId`
  * (the source of truth), appends anything new in creation order. The main Bot is the rail mark, never in the layout.
  * Pure and shared so the server and the rail agree.
  */
-export function normalizeLayout(layout: SectionLayout, agents: Pick<Agent, 'id' | 'sectionId' | 'isMain'>[], sectionIds: string[]): SectionLayout {
-  const secs = new Set(sectionIds)
+export function normalizeLayout(layout: CrewLayout, agents: Pick<Agent, 'id' | 'homeCrewId' | 'isMain'>[], crewIds: string[]): CrewLayout {
+  const secs = new Set(crewIds)
   const list = agents.filter((a) => !a.isMain)
   const known = new Set(list.map((a) => a.id))
-  const grouped = (a: Pick<Agent, 'sectionId'>) => !!a.sectionId && secs.has(a.sectionId)
+  const grouped = (a: Pick<Agent, 'homeCrewId'>) => !!a.homeCrewId && secs.has(a.homeCrewId)
   const members: Record<string, string[]> = {}
-  for (const sid of sectionIds) {
-    const mine = list.filter((a) => a.sectionId === sid).map((a) => a.id)
+  for (const sid of crewIds) {
+    const mine = list.filter((a) => a.homeCrewId === sid).map((a) => a.id)
     const want = new Set(mine)
     members[sid] = uniq([...(layout.members[sid] ?? []).filter((id) => want.has(id)), ...mine])
   }
   const ungrouped = list.filter((a) => !grouped(a)).map((a) => a.id)
-  const okOrder = new Set([...ungrouped, ...sectionIds])
+  const okOrder = new Set([...ungrouped, ...crewIds])
   return {
     pins: uniq(layout.pins.filter((id) => known.has(id))),
     members,
-    order: uniq([...layout.order.filter((id) => okOrder.has(id)), ...ungrouped, ...sectionIds]),
+    order: uniq([...layout.order.filter((id) => okOrder.has(id)), ...ungrouped, ...crewIds]),
   }
 }
 
@@ -363,8 +374,8 @@ export interface BotFile {
   agentId: string
   name: string
   kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image'
-  /** `agentId` is a section id (sections plugin) when 'section'; absent = a Bot's file. */
-  ownerKind?: 'section'
+  /** `agentId` is a crew id (crew plugin) when 'crew'; absent = a Bot's file. 'section' is the pre-crew spelling, still read. */
+  ownerKind?: 'crew' | 'section'
   version: number
   /** Text kinds: the file. Binary kinds (pdf, docx, xlsx, image): text extracted from the original. */
   text: string
@@ -607,10 +618,10 @@ export interface SseChannelMap {
   routine: Routine
   machine: Machine
   canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
-  sections: SectionsState
+  crews: CrewsState
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'sections']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----

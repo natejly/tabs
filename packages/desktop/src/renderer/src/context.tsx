@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type Machine, type Routine, type SectionsState, type Settings, type Task } from '@grokbot/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@grokbot/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
@@ -12,13 +12,13 @@ export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'apps' | 'setting
 const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'apps', 'settings']
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
 export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
-export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent; /** New Bot / group chat created inside this section. */ sectionId?: string }
+export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent; /** New Bot / group chat created inside this section. */ homeCrewId?: string }
 
 interface AppState {
   agents: Agent[]
-  /** Rail folders and order (sections plugin). `setSections` is the optimistic update. */
-  sections: SectionsState
-  setSections(s: SectionsState): void
+  /** Rail folders and order (crews plugin). `setCrews` is the optimistic update. */
+  crews: CrewsState
+  setCrews(s: CrewsState): void
   tasks: Task[]
   routines: Routine[]
   machines: Machine[]
@@ -27,7 +27,7 @@ interface AppState {
   /** Shallow-merges onto the latest settings and saves (PUT whole object). */
   patchSettings(patch: Partial<Settings>): Promise<void>
   /** Desktop-local display preference (main/local-settings.ts). */
-  /** Desktop-local: reveals the advanced Settings sections. */
+  /** Desktop-local: reveals the advanced Settings crews. */
   advancedMode: boolean
   setAdvancedMode(on: boolean): Promise<void>
   /** Settings section to scroll to once; Settings clears it. */
@@ -82,7 +82,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const [agents, setAgents] = useState<Agent[]>([])
-  const [sections, setSections] = useState<SectionsState>({ sections: [], layout: EMPTY_LAYOUT })
+  const [crews, setCrews] = useState<CrewsState>({ crews: [], layout: EMPTY_LAYOUT })
   const [tasks, setTasks] = useState<Task[]>([])
   const [routines, setRoutines] = useState<Routine[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
@@ -110,8 +110,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   viewRef.current = { view, selectedId }
 
   const load = useCallback(async () => {
-    const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.sections().catch(() => null)])
-    if (sec) setSections(sec)
+    const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null)])
+    if (sec) setCrews(sec)
     setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     setSelectedId((cur) => cur && a.some((x) => x.id === cur) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
   }, [])
@@ -226,13 +226,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
-      else if (m.channel === 'sections') setSections(m.data)
+      else if (m.channel === 'crews') setCrews(m.data)
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
   }, [ready])
 
   const value = useMemo<AppState>(() => ({
-    agents, sections, setSections, tasks, routines, machines, settings,
+    agents, crews, setCrews, tasks, routines, machines, settings,
     saveSettings: async (s) => { setSettings(s); setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(s)) }) },
     patchSettings: async (patch) => {
       const next = { ...settingsRef.current, ...patch }
@@ -259,7 +259,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, sections, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 
