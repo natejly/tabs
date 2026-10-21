@@ -49,6 +49,7 @@ test('paths: a symlink anywhere on the way is refused, for reading, writing and 
   assert.equal(fs.existsSync(path.join(outside, 'new.md')), false)
   await assert.rejects(call(ctx, a, 'file_read', { path: 'link/secret.md' }), /No such file|symbolic link/)
   await assert.rejects(call(ctx, a, 'file_create', { path: 'link/x.md', text: 'x' }), /symbolic link/)
+  await assert.rejects(call(ctx, a, 'file_search', { q: 'SECRET', folder: 'link' }), /symbolic link/)
   // the folder scan does not follow them either, and a search never lists them
   diskFiles(ctx).reconcile(ref(a))
   assert.deepEqual(files(ctx).meta(a).map((x) => x.path), ['real/n.md'])

@@ -88,7 +88,7 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const id = c.req.param('id')
     const bytes = readBlob(ctx.cfg.dataRoot, id)
     if (!bytes) throw new HttpError(404, 'No such file')
-    const row = files(ctx).list().find((f) => f.blobId === id) ?? attachments(ctx).list().find((a) => a.blobId === id)
+    const row = files(ctx).meta().find((f) => f.blobId === id) ?? attachments(ctx).list().find((a) => a.blobId === id)
     const name = cleanName(c.req.query('name') ?? row?.name ?? 'file')
     // Only PDFs and the four image types may render in the frame; html, svg and everything else is a download with no active type.
     const mediaType = row?.mediaType && /^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(row.mediaType) ? row.mediaType : undefined
