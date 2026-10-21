@@ -92,7 +92,7 @@ export function Inbox() {
           </select>
         )}
         <span className="spacer" />
-        <label className="row gap hint">Show archived <Switch checked={archived} onChange={setArchived} label="Show archived" /></label>
+        <div className="inbox-archived"><span className="hint">Show archived</span><Switch checked={archived} onChange={setArchived} label="Show archived" /></div>
       </div>
       {sections.length === 0 && <EmptyState title="Nothing is waiting on you" />}
       {sections.map((s) => (
