@@ -22,6 +22,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'approvals') {
+    await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Tweaker mode
+    console.log('screenshots done')
+    return
+  }
   for (const theme of ['light', 'dark'] as const) {
     // Drive the real Theme <select> in Settings (saves the setting, applies data-theme, sets nativeTheme).
     wc.send('desktop:navigate', 'settings')
@@ -176,4 +181,26 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
       console.log(file)
     }
   }
+}
+
+/** Mock approval cards from the #approvals gallery: light and dark, with and without Tweaker mode's Technical details. */
+async function approvalsStep(win: BrowserWindow, dir: string): Promise<void> {
+  const wc = win.webContents
+  for (const hash of ['#approvals-a', '#approvals-b', '#approvals-b-tweaker']) {
+    await wc.executeJavaScript(`location.hash = '${hash}'`)
+    await sleep(800)
+    for (const theme of ['light', 'dark']) {
+      await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+      await sleep(400)
+      const h = await wc.executeJavaScript('document.querySelector(".approval-gallery").scrollHeight') as number
+      win.setContentSize(760, Math.min(Math.max(h + 8, 600), 2600))
+      await sleep(500)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `${hash.slice(1)}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+  }
+  await wc.executeJavaScript("location.hash = ''")
 }

@@ -2,6 +2,7 @@ import type { AuditEvent } from '@grokbot/protocol'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
+import { asPresentation, presentationLine } from '../lib/presentation'
 import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAudit, type AuditCategory } from '../lib/audit'
 import { formatRelative } from '../lib/format'
 import { isMock, mockAudit } from '../lib/mock'
@@ -10,6 +11,9 @@ import { ErrorBanner } from './common'
 
 const PAGE = 200
 const AUTO_MS = 10_000
+
+/** Approval rows show the plain-language presentation when the server stored one. */
+const auditLine = (ev: AuditEvent) => { const p = ev.kind.startsWith('approval') ? asPresentation(ev.data.presentation) : undefined; return p ? presentationLine(p) : summarizeAudit(ev) }
 
 export function Activity() {
   const { agents } = useApp()
@@ -138,7 +142,7 @@ export function Activity() {
                       <td><span className={`badge ${AUDIT_BADGE[cat]}`} title={ev.kind}>{ev.kind}</span></td>
                       <td className="activity-summary">
                         <button className="row-btn" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); setOpen(isOpen ? null : ev.id) }}>
-                          {summarizeAudit(ev) || <span className="muted">—</span>}
+                          {auditLine(ev) || <span className="muted">—</span>}
                         </button>
                       </td>
                       <td className="muted" aria-hidden="true">{isOpen ? '▾' : '▸'}</td>

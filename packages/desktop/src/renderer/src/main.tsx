@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { ApprovalGallery } from './components/ApprovalGallery'
 import { RowerGallery } from './components/RowerGallery'
 import './styles.css'
 import './widgets/widgets.css'
@@ -15,6 +16,7 @@ function Root() {
     window.addEventListener('hashchange', f)
     return () => window.removeEventListener('hashchange', f)
   }, [])
+  if (hash.startsWith('#approvals')) return <ApprovalGallery />
   return hash === '#rowers' ? <RowerGallery /> : <App />
 }
 
