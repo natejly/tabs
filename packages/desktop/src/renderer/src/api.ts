@@ -3,7 +3,7 @@ import type {
   Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
-import type { DesktopApi, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
+import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
 import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
 import type { ImsgPermissions } from './lib/imessage'
 import type { Meeting, MeetingSegment, MeetingSetup, UpcomingMeeting, ThemTrack } from '@grokbot/protocol'
@@ -336,6 +336,13 @@ export const api = {
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${agentId}/box`),
   resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${agentId}/box/reset`),
+  // Chrome import (plugin chromeimport)
+  chromeStatus: () => req<{ available: boolean; label?: string; hint?: string }>('GET', '/api/chromeimport/status'),
+  chromeOrigins: (profile?: string) => req<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>('GET', `/api/chromeimport/origins${q({ profile })}`),
+  chromeImport: (b: { agentId: string; sites: string[]; profile?: string }) => req<ChromeImportResult>('POST', '/api/chromeimport/import', b),
+  chromeGrants: (agentId: string) => req<ChromeGrant[]>('GET', `/api/chromeimport/grants${q({ agentId })}`),
+  chromeRevoke: (id: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/chromeimport/grants/${encodeURIComponent(id)}`),
+  chromeForget: (agentId: string) => req<{ status: 'removed' | 'pending'; count: number }>('POST', '/api/chromeimport/forget', { agentId }),
   // live view (the `computer` plugin)
   display: (agentId: string) => req<DisplayResponse>('GET', `/api/agents/${agentId}/display`),
   wakeDisplay: (agentId: string) => req<DisplayResponse>('POST', `/api/agents/${agentId}/display/wake`),

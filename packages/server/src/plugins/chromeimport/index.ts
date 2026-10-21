@@ -41,7 +41,7 @@ const safe = (name: string, fn: (c: Context) => Promise<Response>) => async (c: 
   }
   console.error(`[chromeimport] ${name} failed: ${code}`) // the code only
   const { status, message: dflt } = CODES[code]!
-  return c.json({ error: code, message: message ?? dflt }, status)
+  return c.json({ error: message ?? dflt, code }, status) // `error` is the sentence the app shows; `code` is for programs
 }
 
 const botOf = (ctx: Ctx, id: string) => {

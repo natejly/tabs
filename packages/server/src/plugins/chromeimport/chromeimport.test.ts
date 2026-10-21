@@ -158,7 +158,7 @@ test('errors: no Mac 409, no browser 409 (before any Keychain prompt), timeout 5
   const none = setup({ darwin: false, daemon: { cookies: GH } })
   const a = await none.imp(['github.com'])
   assert.equal(a.status, 409)
-  assert.equal(((await a.json()) as { error: string }).error, 'unavailable')
+  assert.equal(((await a.json()) as { code: string }).code, 'unavailable')
   assert.equal((await none.get('/api/chromeimport/origins')).status, 409)
   none.cleanup()
 
@@ -167,21 +167,21 @@ test('errors: no Mac 409, no browser 409 (before any Keychain prompt), timeout 5
     s.state.running = false
     const b = await s.imp(['github.com'])
     assert.equal(b.status, 409)
-    assert.equal(((await b.json()) as { error: string }).error, 'no_browser')
+    assert.equal(((await b.json()) as { code: string }).code, 'no_browser')
     s.state.running = true
     s.state.ensure = 'unavailable'
-    assert.equal(((await (await s.imp(['github.com'])).json()) as { error: string }).error, 'no_browser')
+    assert.equal(((await (await s.imp(['github.com'])).json()) as { code: string }).code, 'no_browser')
     assert.deepEqual(s.frames, [], 'the owner was never asked for the Keychain')
     s.state.ensure = 'ready'
     s.daemon.timeout = true
     const t = await s.imp(['github.com'])
     assert.equal(t.status, 504)
-    assert.equal(((await t.json()) as { error: string }).error, 'timeout')
+    assert.equal(((await t.json()) as { code: string }).code, 'timeout')
     s.daemon.timeout = false
     s.daemon.refuse = 'Keychain access was denied.'
     const k = await s.imp(['github.com'])
     assert.equal(k.status, 409)
-    assert.deepEqual(await k.json(), { error: 'refused', message: 'Keychain access was denied.' })
+    assert.deepEqual(await k.json(), { error: 'Keychain access was denied.', code: 'refused' })
     assert.deepEqual(await s.grants(), [])
     assert.deepEqual(s.cookies, [])
   } finally { s.cleanup() }

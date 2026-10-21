@@ -12,6 +12,7 @@ import { BotFiles } from './BotFiles'
 import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
 import { RoutineList, TaskList } from './Lists'
+import { ChromeImport } from './ChromeImport'
 import { ScreenCard } from './ScreenCard'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
@@ -233,6 +234,7 @@ function Computer({ agent }: { agent: Agent }) {
       </div>
     </section>
     {agent.kind === 'bot' && <ScreenCard key={agent.id} agent={agent} />}
+    {agent.kind === 'bot' && <ChromeImport key={agent.id} agent={agent} />}
     </>
   )
 }
