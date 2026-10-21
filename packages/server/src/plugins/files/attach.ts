@@ -1,5 +1,6 @@
-import type { AttachmentRef, BotFile, UploadKind } from '@grokbot/protocol'
+import type { AttachmentRef, UploadKind } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
+import { diskFiles } from './disk.js'
 import { HttpError, uid } from '../../util.js'
 import { putBlob, readBlob, sha256, sweepBlobs } from '../../uploads/blobs.js'
 import { checkSize, cleanName, detectKind, type Detected } from '../../uploads/detect.js'
@@ -21,12 +22,11 @@ export interface Attachment extends AttachmentRef {
 const UNSENT_TTL_MS = 24 * 3_600_000
 
 export const attachments = (ctx: Ctx) => ctx.store<Attachment>('attachments')
-const botFiles = (ctx: Ctx) => ctx.store<BotFile>('files')
 export const refOf = (a: Attachment): AttachmentRef => ({ id: a.id, name: a.name, kind: a.kind, size: a.size, ...(a.pages ? { pages: a.pages } : {}) })
 
 /** Every blob a files or attachments row still points at. */
 const referenced = (ctx: Ctx): Set<string> =>
-  new Set([...botFiles(ctx).list().map((f) => f.blobId), ...attachments(ctx).list().map((a) => a.blobId)].filter((b): b is string => !!b))
+  new Set([...diskFiles(ctx).meta().map((f) => f.blobId), ...diskFiles(ctx).trashedBlobs(), ...attachments(ctx).list().map((a) => a.blobId)].filter((b): b is string => !!b))
 export const sweep = (ctx: Ctx): number => sweepBlobs(ctx.cfg.dataRoot, referenced(ctx))
 
 /** Hourly: unsent attachments older than 24 h go, then unreferenced blobs. */
@@ -38,7 +38,7 @@ export function expire(ctx: Ctx, now = Date.now()): void {
 /** Bytes this Bot's files and attachments (sent or not) hold in the blob store, each blob once. */
 export function usedBytes(ctx: Ctx, agentId: string): number {
   const seen = new Map<string, number>()
-  for (const r of [...botFiles(ctx).list(agentId), ...attachments(ctx).list(agentId)]) if (r.blobId) seen.set(r.blobId, r.size ?? 0)
+  for (const r of [...diskFiles(ctx).meta(agentId), ...attachments(ctx).list(agentId)]) if (r.blobId) seen.set(r.blobId, r.size ?? 0)
   return [...seen.values()].reduce((a, b) => a + b, 0)
 }
 

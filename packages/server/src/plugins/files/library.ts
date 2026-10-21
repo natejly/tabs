@@ -4,13 +4,11 @@ import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { Target, TurnState } from '../../tools/types.js'
-import { cleanName } from '../../uploads/detect.js'
+import { CODE_EXT, cleanName, extOf } from '../../uploads/detect.js'
 import { HttpError } from '../../util.js'
 import { bytes, createFile, files, versions } from './tools.js'
 
 // ---- the plugin's Library listing ----
-const CODE_EXT = new Set(['py', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'sh', 'bash', 'go', 'rs', 'java', 'kt', 'swift', 'c', 'h', 'cpp', 'rb', 'php', 'sql', 'html', 'css', 'yaml', 'yml', 'toml', 'xml'])
-const extOf = (n: string) => /\.([a-z0-9]+)$/i.exec(n)?.[1]?.toLowerCase() ?? ''
 
 export const authorOf = (ctx: Ctx, f: BotFile): 'bot' | 'owner' =>
   f.author ?? (f.delivered ? 'bot' : f.blobId ? 'owner' : versions(ctx).get(`${f.id}:1`)?.author === 'agent' ? 'bot' : 'owner')
@@ -19,7 +17,7 @@ export function libraryItems(ctx: Ctx, q: { agentId?: string }): (LibraryItem & 
   return files(ctx).list(q.agentId).map((f) => {
     const author = authorOf(ctx, f)
     return {
-      id: f.id, pluginId: 'files', ...(f.ownerKind ? {} : { agentId: f.agentId }), title: f.name, mime: f.mediaType, size: bytes(f), createdAt: f.createdAt, updatedAt: f.updatedAt, author,
+      id: f.id, pluginId: 'files', ...(f.ownerKind ? {} : { agentId: f.agentId }), title: f.path ?? f.name, mime: f.mediaType, size: bytes(f), createdAt: f.createdAt, updatedAt: f.updatedAt, author,
       kind: author === 'owner' && f.blobId ? 'upload' : CODE_EXT.has(extOf(f.name)) ? 'code' : 'file',
       ...(f.autoSaved ? { autoSaved: true } : {}), ...(f.delivered ? { delivered: true } : {}),
       open: { type: 'file', id: f.id, version: f.version, fileKind: f.kind },
@@ -69,9 +67,9 @@ export async function autoSaveTurn(ctx: Ctx, t: Target, turn: TurnState, finalTe
   if (turn.quiet || !autoSaveOn(ctx) || !ctx.plugins.idsFor(t.agent).includes('files')) return
   const plan = autoSavePlan(finalText)
   if (!plan) return
-  const taken = new Set(files(ctx).list(t.agent.id).map((f) => f.name))
+  const taken = new Set(files(ctx).meta(t.agent.id).map((f) => (f.path ?? f.name).toLowerCase()))
   let name = cleanName(plan.name)
-  if (taken.has(name)) name = name.replace(/(\.[a-z0-9]+)$/i, ` ${new Date().toISOString().slice(0, 16).replace('T', ' ')}$1`)
+  if (taken.has(name.toLowerCase())) name = name.replace(/(\.[a-z0-9]+)$/i, ` ${new Date().toISOString().slice(0, 16).replace('T', ' ')}$1`)
   try {
     const f = createFile(ctx, t.agent.id, name, plan.text, 'agent', [...turn.sources][0], undefined, { kind: kindFor(name), autoSaved: true })
     ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: `Auto-saved to the Library as ${f.name}. Turn this off in the Library.` }, t.author)
@@ -102,7 +100,7 @@ export function libraryRoutes(app: Hono, ctx: Ctx): void {
     const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ')
     const base = b.name ? cleanName(b.name).replace(/\.[a-z0-9]+$/i, '') : b.format === 'md' ? (/^#{1,3} (.+)$/m.exec(b.text)?.[1] ?? b.text.split('\n')[0]!).replace(/[^\w\s-]/g, '').trim().slice(0, 50) || 'Saved reply' : b.format === 'csv' ? 'Table' : 'Code'
     let name = `${base}.${ext}`
-    if (files(ctx).list(agent.id).some((f) => f.name === name)) name = `${base} ${stamp}.${ext}`
+    if (files(ctx).byPath({ id: agent.id, shared: false }, name)) name = `${base} ${stamp}.${ext}`
     try {
       return c.json(createFile(ctx, agent.id, name, b.text, 'owner', undefined, undefined, { kind: kindFor(name), author: 'bot' }))
     } catch (e) {

@@ -1,7 +1,7 @@
 import type { BotFile, LibraryDocument } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { canvases, writeVersion } from '../canvas/tools.js'
-import { files, writeFile } from '../files/tools.js'
+import { files, freePath, writeFile } from '../files/tools.js'
 import { documentTools, fileName } from '../../tools/documents.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -28,7 +28,7 @@ export function migrateDocuments(ctx: Ctx): void {
       // A crash after the write but before the delete leaves both: reuse what was written (never write twice, never clobber later edits).
       const made = d.format === 'html'
         ? (() => { const cv = canvases(ctx).get(d.id) ?? writeVersion(ctx, { ...base, title: d.title, html: d.content }, 'agent'); return { type: 'canvas' as const, id: cv.id, title: cv.title, version: cv.version } })()
-        : (() => { const f = files(ctx).get(d.id) ?? writeFile(ctx, { ...base, name: fileName(d.title), kind: 'md', text: d.content } as BotFile, 'agent'); return { type: 'file' as const, id: f.id, title: f.name, version: f.version } })()
+        : (() => { const f = files(ctx).get(d.id) ?? writeFile(ctx, { ...base, name: freePath(ctx, agentId, fileName(d.title)), kind: 'md', text: d.content } as BotFile, 'agent'); return { type: 'file' as const, id: f.id, title: f.name, version: f.version } })()
       for (const o of os) ctx.tx.update(o.entryId, { kind: 'artifact', ...made } as never)
       docs.del(d.id) // last: until here the legacy document is still the source of truth
     } catch (e) {

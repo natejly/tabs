@@ -1,12 +1,12 @@
 import { canvases, writeVersion } from '../plugins/canvas/tools.js'
-import { createFile, files, writeFile } from '../plugins/files/tools.js'
+import { createFile, files, freePath, writeFile } from '../plugins/files/tools.js'
 import { readRange, RANGE_PROPS } from './range.js'
 import type { LibraryDocument } from '@grokbot/protocol'
 import { uid } from '../util.js'
 import { S, str, type ToolDef } from './types.js'
 
 /** Drop path separators and control chars; the files plugin wants a name ending in an allowed extension. */
-export const fileName = (title: string) => `${title.replace(/[\\/\u0000-\u001f]+/g, ' ').trim().slice(0, 150) || 'Untitled'}.md`
+export const fileName = (title: string) => `${title.replace(/[\\/\u0000-\u001f]+/g, ' ').trim().replace(/^\.+/, '').slice(0, 150) || 'Untitled'}.md`
 
 export const documentTools: ToolDef[] = [
   {
@@ -39,7 +39,7 @@ export const documentTools: ToolDef[] = [
       const prev = found && !found.ownerKind && !found.blobId && found.kind === 'md' ? found : undefined // never overwrite a section file, an upload or a non-markdown file
       const f = prev?.agentId === agentId
         ? writeFile(c.ctx, { ...prev, name: fileName(title), text: content, ...((source ?? prev.source) ? { source: source ?? prev.source } : {}) }, 'agent')
-        : createFile(c.ctx, agentId, fileName(title), content, 'agent', source)
+        : createFile(c.ctx, agentId, freePath(c.ctx, agentId, fileName(title)), content, 'agent', source)
       card('file', f.id, f.name, f.version)
       return `${prev?.agentId === agentId ? 'Updated' : 'Saved'} document ${f.id} (file, version ${f.version})`
     },

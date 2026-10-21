@@ -1,7 +1,8 @@
 import { MAX_SECTION_INSTRUCTIONS, SECTION_COLORS, type Section } from '@grokbot/protocol'
 import { z } from 'zod'
 import { HttpError, uid } from '../../util.js'
-import { deleteFile, files } from '../files/tools.js'
+import { diskFiles } from '../files/disk.js'
+import { files, purgeFile } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 import { announce, readLayout, sectionFor, sections, state, writeLayout } from './store.js'
 
@@ -89,7 +90,7 @@ const plugin: PluginManifest = {
       let deletedFiles = 0, movedFiles = 0
       let movedTo: { id: string; name: string } | undefined
       if (c.req.query('files') === 'delete') {
-        for (const f of files(ctx).list(s.id)) deletedFiles += deleteFile(ctx, f.id) ? 1 : 0
+        for (const f of files(ctx).list(s.id)) deletedFiles += purgeFile(ctx, f.id) ? 1 : 0
       } else {
         const mine0 = files(ctx).list(s.id)
         if (mine0.length) {
@@ -104,6 +105,7 @@ const plugin: PluginManifest = {
       }
       for (const m of mine) ctx.agents.update(m, { sectionId: null })
       sections(ctx).del(s.id)
+      diskFiles(ctx).purgeOwner({ id: s.id, shared: true }) // the shared folder goes with the section (its files were moved or deleted above)
       // Members take the section's place in the rail.
       writeLayout(ctx, { ...lay, order: lay.order.flatMap((id) => (id === s.id ? mine : [id])) })
       announce(ctx)
