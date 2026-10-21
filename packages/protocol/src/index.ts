@@ -39,7 +39,7 @@ export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks']
-export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string }
+export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Tweaker mode). */ price?: string }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
   id: ProviderId

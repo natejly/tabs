@@ -1,12 +1,12 @@
 import type { ModelInfo } from '@grokbot/protocol'
 import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
 import type { Tokens } from '../usage.js'
-import { describeModel, splitModel } from './models.js'
+import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
 import { failure, fnTools, parts, postJson, ProviderError, safeJson, sse, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Providers'
 const BASE = 'https://api.openai.com/v1'
-const REASONING = /^(o\d|gpt-5)/
+const REASONING = /^(o\d|gpt-[56])/
 
 export const openaiCaps = (): Caps => ({
   promptCache: false, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true, documents: false,
@@ -110,5 +110,5 @@ export async function listOpenAI(key: string, f: typeof fetch = fetch, base = BA
   const res = await f(`${base}/models`, { headers: { authorization: `Bearer ${key}` } })
   if (!res.ok) throw await failure('OpenAI', res)
   const j = (await res.json()) as { data?: { id: string }[] }
-  return (j.data ?? []).flatMap((m) => describeModel('openai', m.id) ?? []).sort((a, b) => a.label.localeCompare(b.label))
+  return (j.data ?? []).flatMap((m) => describeModel('openai', m.id) ?? []).sort((a, b) => OPENAI_MODELS.findIndex((x) => `openai:${x.id}` === a.id) - OPENAI_MODELS.findIndex((x) => `openai:${x.id}` === b.id))
 }
