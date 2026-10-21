@@ -6,6 +6,8 @@ import { Icon, type IconName } from './icons'
 
 const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | string }[] = [
   { id: 'settings', label: 'Settings', icon: 'settings', run: 'settings' },
+  { id: 'tasks', label: 'Tasks', icon: 'tasks', run: 'tasks' },
+  { id: 'routines', label: 'Routines', icon: 'routines', run: 'routines' },
   { id: 'activity', label: 'Activity', icon: 'activity', run: 'activity' },
   { id: 'usage', label: 'Usage', icon: 'usage', run: 'usage' },
   { id: 'new-bot', label: 'New Bot', icon: 'plus', run: 'new-bot' },

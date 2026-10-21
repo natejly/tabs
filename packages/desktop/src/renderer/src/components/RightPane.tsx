@@ -1,9 +1,12 @@
-import type { Agent, BoxResponse, BoxState, MemoryLine } from '@grokbot/protocol'
-import { useCallback, useEffect, useState } from 'react'
+import type { Agent, BoxResponse, BoxState, Canvas, MemoryLine } from '@grokbot/protocol'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
-import { EmptyState, Skeleton, Tip } from '../ui'
+import { EmptyState, Skeleton, Tip, useNow } from '../ui'
+import { libraryRows } from '../lib/library'
+import { formatRelative } from '../lib/format'
+import { BotFiles } from './BotFiles'
 import { RoutineList, TaskList } from './Lists'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
@@ -13,46 +16,54 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
+const TABS = ['Details', 'Context', 'Library', 'Computer'] as const
+type Tab = (typeof TABS)[number]
+const tabKey = (id: string) => `pane-tab:${id}`
+const loadTab = (id: string): Tab => {
+  try { const t = localStorage.getItem(tabKey(id)); return TABS.find((x) => x === t) ?? 'Details' } catch { return 'Details' }
+}
+
 export function RightPane({ agent }: { agent: Agent }) {
-  const { tasks, routines } = useApp()
-  const [box, setBox] = useState<BoxResponse | null>(null)
-  const [memories, setMemories] = useState<MemoryLine[] | null>(null)
-  const [err, setErr] = useState<unknown>(null)
-  const [resetting, setResetting] = useState(false)
-
-  const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
-  const loadMemories = useCallback(() => api.memories(agent.id).then(setMemories).catch((e) => { setErr(e); setMemories([]) }), [agent.id])
-  const reload = useCallback(() => { setErr(null); void loadBox(); void loadMemories() }, [loadBox, loadMemories])
-  useEffect(() => { setBox(null); setMemories(null); reload() }, [reload])
-
-  const reset = async () => {
-    if (!confirm("Reset this Bot's computer? Its files and installed software will be erased.")) return
-    setResetting(true)
-    try { await api.resetBox(agent.id); await loadBox() } catch (e) { setErr(e) } finally { setResetting(false) }
+  const [tab, setTab] = useState<Tab>(() => loadTab(agent.id))
+  useEffect(() => setTab(loadTab(agent.id)), [agent.id])
+  const pick = (t: Tab) => { setTab(t); try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ } }
+  const onKey = (e: React.KeyboardEvent) => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (!d && e.key !== 'Home' && e.key !== 'End') return
+    e.preventDefault()
+    const i = e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : (TABS.indexOf(tab) + d + TABS.length) % TABS.length
+    pick(TABS[i]!)
+    document.getElementById(`pane-tab-${TABS[i]}`)?.focus()
   }
-  const forget = (m: MemoryLine) => api.deleteMemory(m.id).then(() => setMemories((l) => (l ?? []).filter((x) => x.id !== m.id))).catch(setErr)
-  const label = box ? BOX_LABEL[box.state] ?? { text: box.state, badge: '' } : null
-
   return (
     <aside className="right-pane" aria-label="Bot panel">
-      <ErrorBanner error={err} onRetry={reload} onDismiss={() => setErr(null)} />
-      <section className="pane-section">
-        <h3 className="pane-title">Bot's computer</h3>
-        <div className="card">
-          {!box ? <Skeleton lines={2} /> : (
-            <>
-              <div className="row gap">
-                <span className={`badge ${label?.badge}`}>{label?.text}</span>
-                <span className="hint mono truncate grow">{box.containerName}</span>
-              </div>
-            </>
-          )}
-          <div className="row gap">
-            <button className="btn sm" onClick={() => { setBox(null); void loadBox() }}>Refresh</button>
-            <button className="btn sm danger" disabled={resetting || box?.state === 'unavailable'} aria-busy={resetting} onClick={reset}>Reset</button>
-          </div>
-        </div>
-      </section>
+      <div className="pane-tabs" role="tablist" aria-label="Bot panel" onKeyDown={onKey}>
+        {TABS.map((t) => (
+          <button key={t} id={`pane-tab-${t}`} role="tab" aria-selected={t === tab} aria-controls="pane-body" tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>{t}</button>
+        ))}
+      </div>
+      <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
+        {tab === 'Details' && <Details agent={agent} />}
+        {tab === 'Context' && <Context agent={agent} />}
+        {tab === 'Library' && <BotLibrary agent={agent} />}
+        {tab === 'Computer' && <Computer agent={agent} />}
+      </div>
+    </aside>
+  )
+}
+
+function Details({ agent }: { agent: Agent }) {
+  const { tasks, routines } = useApp()
+  const [memories, setMemories] = useState<MemoryLine[] | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  const [q, setQ] = useState('')
+  const load = useCallback(() => { setErr(null); api.memories(agent.id).then(setMemories).catch((e) => { setErr(e); setMemories([]) }) }, [agent.id])
+  useEffect(() => { setMemories(null); load() }, [load])
+  const forget = (m: MemoryLine) => api.deleteMemory(m.id).then(() => setMemories((l) => (l ?? []).filter((x) => x.id !== m.id))).catch(setErr)
+  const shown = (memories ?? []).filter((m) => m.text.toLowerCase().includes(q.trim().toLowerCase()))
+  return (
+    <>
+      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       <section className="pane-section">
         <h3 className="pane-title">Tasks</h3>
         <TaskList tasks={tasks.filter((t) => t.agentId === agent.id)} />
@@ -62,12 +73,17 @@ export function RightPane({ agent }: { agent: Agent }) {
         <RoutineList routines={routines.filter((r) => r.agentId === agent.id)} />
       </section>
       <section className="pane-section">
-        <h3 className="pane-title">Memories</h3>
+        <h3 className="pane-title">Memory</h3>
+        {memories !== null && memories.length > 0 && (
+          <input className="input" type="search" placeholder="Filter memory" aria-label="Filter memory" value={q} onChange={(e) => setQ(e.target.value)} />
+        )}
         {memories === null ? <Skeleton lines={3} /> : memories.length === 0 ? (
           <EmptyState title="No memories" />
+        ) : shown.length === 0 ? (
+          <EmptyState title="No matches" />
         ) : (
           <ul className="list compact">
-            {memories.map((m) => (
+            {shown.map((m) => (
               <li key={m.id} className="memory">
                 <div className="grow stack gap-1">
                   <span className="pre-wrap">{m.text}</span>
@@ -78,6 +94,85 @@ export function RightPane({ agent }: { agent: Agent }) {
           </ul>
         )}
       </section>
-    </aside>
+    </>
+  )
+}
+
+function Context({ agent }: { agent: Agent }) {
+  const { setEditor } = useApp()
+  return (
+    <>
+      <section className="pane-section">
+        <div className="row gap">
+          <h3 className="pane-title grow">Instructions</h3>
+          <button className="btn sm" onClick={() => setEditor({ mode: agent.kind === 'room' ? 'room' : 'bot', agent })}>Edit</button>
+        </div>
+        {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
+      </section>
+      <section className="pane-section">
+        <h3 className="pane-title">Files</h3>
+        <BotFiles agent={agent} />
+      </section>
+    </>
+  )
+}
+
+function BotLibrary({ agent }: { agent: Agent }) {
+  const { openBeside } = useApp()
+  const [canvases, setCanvases] = useState<Omit<Canvas, 'html'>[] | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  const now = useNow(60_000)
+  const load = useCallback(() => { setErr(null); api.canvases(agent.id).then(setCanvases).catch((e) => { setErr(e); setCanvases([]) }) }, [agent.id])
+  useEffect(() => { setCanvases(null); load() }, [load])
+  // ponytail: documents aren't Bot-scoped in the protocol, so only canvases are listed; the global Library has docs.
+  const rows = useMemo(() => libraryRows([], canvases ?? [], { kind: 'all', agentId: agent.id }), [canvases, agent.id])
+  return (
+    <section className="pane-section">
+      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+      {canvases === null ? <Skeleton lines={3} /> : rows.length === 0 ? <EmptyState title="Nothing here yet" /> : (
+        <ul className="list compact">
+          {rows.map((r) => (
+            <li key={`${r.type}:${r.id}`} className="item-col">
+              <button className="pane-row" onClick={() => openBeside(r, agent.id)}>
+                <span className="grow truncate item-title" title={r.title}>{r.title}</span>
+                <span className="hint">{formatRelative(r.updatedAt, now)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function Computer({ agent }: { agent: Agent }) {
+  const [box, setBox] = useState<BoxResponse | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  const [resetting, setResetting] = useState(false)
+  const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
+  useEffect(() => { setBox(null); void loadBox() }, [loadBox])
+  const reset = async () => {
+    if (!confirm("Reset this Bot's computer? Its files and installed software will be erased.")) return
+    setResetting(true)
+    try { await api.resetBox(agent.id); await loadBox() } catch (e) { setErr(e) } finally { setResetting(false) }
+  }
+  const label = box ? BOX_LABEL[box.state] ?? { text: box.state, badge: '' } : null
+  return (
+    <section className="pane-section">
+      <ErrorBanner error={err} onRetry={() => { setErr(null); void loadBox() }} onDismiss={() => setErr(null)} />
+      <h3 className="pane-title">Bot's computer</h3>
+      <div className="card">
+        {!box ? <Skeleton lines={2} /> : (
+          <div className="row gap">
+            <span className={`badge ${label?.badge}`}>{label?.text}</span>
+            <span className="hint mono truncate grow">{box.containerName}</span>
+          </div>
+        )}
+        <div className="row gap">
+          <button className="btn sm" onClick={() => { setBox(null); void loadBox() }}>Refresh</button>
+          <button className="btn sm danger" disabled={resetting || box?.state === 'unavailable'} aria-busy={resetting} onClick={reset}>Reset</button>
+        </div>
+      </div>
+    </section>
   )
 }
