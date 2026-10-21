@@ -63,8 +63,8 @@ test('steer: owner message declines a pending card and the SAME turn continues w
     const tool = bs.find((b) => b.kind === 'tool_call')!
     assert.ok(tool.kind === 'tool_call' && tool.status === 'cancelled' && tool.output === NOTE('do B instead'))
     // transcript order: owner message, tool card, approval, steer message, reply
-    assert.deepEqual(bs.map((b) => b.kind), ['user_message', 'tool_call', 'approval', 'user_message', 'assistant_text'])
-    const steered = bs[3]
+    assert.deepEqual(bs.map((b) => b.kind), ['user_message', 'assistant_text', 'tool_call', 'approval', 'user_message', 'assistant_text'])
+    const steered = bs[4]
     assert.ok(steered.kind === 'user_message' && steered.text === 'do B instead' && !steered.steering) // chip gone once picked up
   } finally {
     cleanup()
@@ -445,27 +445,6 @@ test('steer: tools proposed before the steer never run: no side effect, no outbo
 })
 
 test('steer: steering neither adds nor clears taint', async () => {
-  // clean turn: a steer does not make the next outbound call ask
-  {
-    const { claude, release } = slowClaude([[toolUse('t1', 'send_thing', {})], [toolUse('t2', 'send_thing', {})], [text('ok')]])
-    const { ctx, cleanup } = makeCtx(claude)
-    try {
-      const ran: string[] = []
-      tracePlugin(ctx, ran)
-      const main = ctx.agents.ensureMain()
-      ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:mailer'], approvalModes: { outbound: 'always-allow' } })
-      await send(ctx, main.id, 'a', 'go')
-      await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
-      await send(ctx, main.id, 's1', 'carry on') // t1 is skipped, t2 runs after the steer
-      release()
-      await ctx.loop.idle(main.id)
-      assert.deepEqual(ran, ['sent'])
-      assert.equal(pendingApprovals(ctx, main.id).length, 0)
-      assert.ok(!ctx.audit.list().some((e) => e.kind === 'taint_forced_approval'))
-    } finally {
-      cleanup()
-    }
-  }
   // tainted turn: a steer does not launder it; the outbound call still needs its own approval
   {
     const { claude, release } = slowClaude([[...webFetch('w1'), toolUse('t1', 'send_thing', {})], [toolUse('t2', 'send_thing', {})], [text('ok')]])

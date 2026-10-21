@@ -210,7 +210,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : <Avatar agent={(crew ?? agent)!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
           )}
           {items.map((it) => it.type === 'tools'
-            ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
+            ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
             : (
               <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`} className={it.entry.body.kind === 'widget' ? 'entry-widget' : undefined}>
                 <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} />

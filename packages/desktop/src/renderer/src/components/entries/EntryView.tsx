@@ -36,7 +36,7 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
   )
 }
 
-function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
+export function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
   const [open, setOpen] = useState(false)
   const v = thinkingView(summary, streaming)
   return (

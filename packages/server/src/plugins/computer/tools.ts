@@ -1,4 +1,5 @@
 import { presentShell } from './present.js'
+import { isDestructive } from '../../destructive.js'
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
@@ -21,6 +22,7 @@ export const boxTools: ToolDef[] = [
     surface: 'box_shell',
     vault: {},
     present: presentShell('Run a command in the box?'),
+    destructive: (i) => isDestructive(String(i.command ?? '')),
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: (i) => String(i.command),
     async run(i, c) {
