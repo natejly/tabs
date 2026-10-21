@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { test } from 'node:test'
+import { braveSearch, fetchPage, isBlockedIp, htmlToText } from './tools.js'
+
+test('isBlockedIp: private, loopback, link-local, ULA, mapped, CGNAT, unspecified', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '0.0.0.0', '100.64.0.1', '224.0.0.1', '::1', '::', 'fe80::1', 'fc00::1', 'fd12::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1'])
+    assert.ok(isBlockedIp(ip), ip)
+  for (const ip of ['8.8.8.8', '1.1.1.1', '172.32.0.1', '2606:4700:4700::1111', '::ffff:8.8.8.8']) assert.ok(!isBlockedIp(ip), ip)
+})
+
+test('fetchPage rejects non-http(s), literal private IPs, localhost names, and loopback servers (after DNS)', async () => {
+  const srv = http.createServer((_q, r) => r.end('secret')).listen(0, '127.0.0.1')
+  await new Promise((r) => srv.once('listening', r))
+  const port = (srv.address() as { port: number }).port
+  try {
+    await assert.rejects(fetchPage('file:///etc/passwd'), /http/)
+    await assert.rejects(fetchPage('ftp://example.com/'), /http/)
+    await assert.rejects(fetchPage(`http://127.0.0.1:${port}/`), /private|blocked/i)
+    await assert.rejects(fetchPage(`http://[::1]:${port}/`), /private|blocked/i)
+    await assert.rejects(fetchPage('http://169.254.169.254/latest/meta-data'), /private|blocked/i)
+    await assert.rejects(fetchPage(`http://localhost:${port}/`), /private|blocked/i) // resolves to loopback
+  } finally { srv.close() }
+})
+
+test('fetchPage: a redirect to a private address is refused', async () => {
+  // public-looking lookups are stubbed so no network is needed; the redirect target is re-validated
+  const srv = http.createServer((_q, r) => { r.statusCode = 302; r.setHeader('location', 'http://127.0.0.1:1/'); r.end() }).listen(0, '127.0.0.1')
+  await new Promise((r) => srv.once('listening', r))
+  const port = (srv.address() as { port: number }).port
+  try {
+    await assert.rejects(fetchPage(`http://good.test:${port}/`, { resolve: async () => [{ address: '127.0.0.1', family: 4 }], allowPrivateForTest: true }), /private|blocked/i)
+  } finally { srv.close() }
+})
+
+test('fetchPage reads text from an allowed address and strips html', async () => {
+  const srv = http.createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end('<html><script>x()</script><style>a{}</style><h1>Hello</h1><p>World &amp; co</p></html>') }).listen(0, '127.0.0.1')
+  await new Promise((r) => srv.once('listening', r))
+  const port = (srv.address() as { port: number }).port
+  try {
+    assert.equal(await fetchPage(`http://good.test:${port}/`, { resolve: async () => [{ address: '127.0.0.1', family: 4 }], allowPrivateForTest: true }), 'Hello World & co')
+  } finally { srv.close() }
+})
+
+test('htmlToText', () => assert.equal(htmlToText('<b>a</b>\n\n  <i>b</i>'), 'a b'))
+
+test('braveSearch formats results and sends the token', async () => {
+  let seen: any
+  const f = (async (u: string, init: any) => ((seen = { u, h: init.headers }), new Response(JSON.stringify({ web: { results: [{ title: 'T', url: 'https://x.test', description: 'D <strong>b</strong>' }] } })))) as unknown as typeof fetch
+  assert.equal(await braveSearch('cats', 'bk', f), 'T\nhttps://x.test\nD b')
+  assert.match(seen.u, /^https:\/\/api\.search\.brave\.com\/res\/v1\/web\/search\?q=cats/)
+  assert.equal(seen.h['X-Subscription-Token'], 'bk')
+})

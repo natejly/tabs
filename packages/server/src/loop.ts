@@ -7,6 +7,7 @@ import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat
 import { wrapRoutinePayload } from './payload.js'
 import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
+import { describeModel, providerOf, splitModel } from './providers/models.js'
 import { OUTBOUND_SURFACE } from './plugins/types.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
@@ -274,7 +275,7 @@ export class Loop {
     const agent = ctx.agents.get(agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     const now = Date.now()
-    if (agent.kind !== 'bot' || !ctx.claude.prewarm || this.runs.has(agentId) || now - (this.warmed.get(agentId) ?? 0) < PREWARM_MS) return { warmed: false }
+    if (agent.kind !== 'bot' || !ctx.claude.prewarm || providerOf(ctx.settings.modelFor(agent)) !== 'anthropic' || this.runs.has(agentId) || now - (this.warmed.get(agentId) ?? 0) < PREWARM_MS) return { warmed: false }
     this.warmed.set(agentId, now)
     const settings = ctx.settings.get()
     try {
@@ -296,7 +297,7 @@ export class Loop {
 
   /** L1: the session's tool snapshot. Called once per turn: identical params reuse the stored object, so requests stay byte-identical. */
   private snapshotFor(agent: Agent, mSessionId: string, o: { child?: boolean; only?: string[] } = {}): Snapshot {
-    const snap = buildSnapshot(this.ctx, agent, o)
+    const snap = buildSnapshot(this.ctx, agent, { ...o, provider: providerOf(this.ctx.settings.modelFor(agent)) })
     const key = JSON.stringify(snap.params)
     const prev = this.snapshots.get(mSessionId)
     if (prev?.key === key) return prev.snap
@@ -344,9 +345,10 @@ export class Loop {
         await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - run.lastUserAt))))
       }
       for (let m = run.abort.signal.aborted ? undefined : this.next(agentId, run); m; m = run.abort.signal.aborted ? undefined : this.next(agentId, run)) {
-        const agent = ctx.agents.get(agentId)
+        let agent = ctx.agents.get(agentId)
         if (!agent) break
         run.current = m.initiator
+        agent = this.sameProvider(agent)
         try {
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, run.abort.signal, m.why ?? 'Heartbeat check')
           else if (agent.kind === 'room') await this.roomTurn(agent, m, run)
@@ -360,6 +362,22 @@ export class Loop {
       this.save(agentId, run)
       ctx.agents.setStatus(agentId, 'idle')
     }
+  }
+
+  /**
+   * A Bot's effective provider changed since its session began: start a fresh session (Anthropic-only history blocks are never
+   * translated). Sessions that predate this record were Anthropic's.
+   */
+  private sameProvider(agent: Agent): Agent {
+    const { ctx } = this
+    if (agent.kind !== 'bot') return agent
+    const model = ctx.settings.modelFor(agent)
+    const now = providerOf(model)
+    const k = (a: Agent) => `sessionProvider:${a.currentSessionId}`
+    const prev = kvGet(ctx.db, k(agent)) || (ctx.msgs.last(agent.currentSessionId) ? 'anthropic' : undefined)
+    if (prev && prev !== now) agent = ctx.agents.fresh(agent.id, `Switched to ${describeModel(now, splitModel(model).id)?.label ?? splitModel(model).id}; started a fresh conversation.`)
+    kvSet(ctx.db, k(agent), now)
+    return agent
   }
 
   /** Each member of a room takes one turn in order, seeing what others said since its last turn. */
