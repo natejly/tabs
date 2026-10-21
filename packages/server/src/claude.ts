@@ -264,3 +264,9 @@ export function describeApiError(e: unknown): { message: string; code?: string }
   }
   return { message: e instanceof Error ? e.message : String(e) }
 }
+
+/** A 400 that blames an image block in the history (too large, bad dimensions, undecodable). */
+export function isImageError(e: unknown): boolean {
+  const x = e as { status?: number; message?: string }
+  return x?.status === 400 && /image\.source|image dimensions|image exceeds|could not process image/i.test(x.message ?? '')
+}

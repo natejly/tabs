@@ -3,21 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, parseCommand, type PaneTab } from '../lib/commands'
+import { prepareImage } from '../lib/image'
 import { Banner, Tip } from '../ui'
 import { Icon } from './icons'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
-
-const toBase64 = (file: File) =>
-  new Promise<ImageInput>((resolve, reject) => {
-    const r = new FileReader()
-    r.onload = () => {
-      const url = String(r.result)
-      resolve({ mediaType: file.type, dataBase64: url.slice(url.indexOf(',') + 1) })
-    }
-    r.onerror = () => reject(r.error)
-    r.readAsDataURL(file)
-  })
 
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
@@ -77,7 +67,7 @@ export function Composer({ agentId, agentName, busy, halted, onNewChat, onPane }
     const imgs = files.filter((f) => IMAGE_TYPES.includes(f.type))
     if (!imgs.length) return
     try {
-      const added = await Promise.all(imgs.map(toBase64))
+      const added = await Promise.all(imgs.map(prepareImage))
       setImages((cur) => [...cur, ...added])
     } catch (e) { setError(errText(e)) }
   }
