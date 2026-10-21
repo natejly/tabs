@@ -517,3 +517,15 @@ test('cap: more files than the cap are refused by the tools and not adopted from
     assert.equal(files(ctx).meta(a).length, 3)
   } finally { caps.files = was }
 }))
+
+test('an edit made in an editor a moment ago (watcher not yet run) still makes the app\'s save stale: 409, and the agent\'s edit is told to re-read', () => withCtx(async ({ ctx, a, dir }) => {
+  const f = createFile(ctx, a, 'race.md', 'one', 'owner')
+  const app = createApp(ctx, 'tok')
+  fs.writeFileSync(path.join(dir, 'race.md'), 'edited in VS Code')
+  const put = await app.request(`/api/files/${f.id}`, { method: 'PUT', headers: { ...A, 'content-type': 'application/json' }, body: JSON.stringify({ baseVersion: 1, text: 'my older view' }) })
+  assert.equal(put.status, 409)
+  assert.equal(files(ctx).get(f.id)!.text, 'edited in VS Code', 'the editor\'s text was not overwritten')
+  assert.equal(files(ctx).get(f.id)!.version, 2)
+  fs.writeFileSync(path.join(dir, 'race.md'), 'edited again')
+  await assert.rejects(call(ctx, a, 'file_edit', { path: 'race.md', baseVersion: 2, ops: [{ op: 'rename', name: 'x.md' }] }), /version 3/)
+}))
