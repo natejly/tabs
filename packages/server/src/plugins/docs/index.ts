@@ -21,7 +21,7 @@ export function migrateDocuments(ctx: Ctx): void {
   for (const d of docs.list()) {
     try {
       const os = cards.get(d.id) ?? []
-      // The authoring Bot: the first card's transcript if that Bot still exists; else (deleted Bot, group chat, no card) the main Bot.
+      // The authoring Bot: the first card's transcript if that Bot still exists; else (deleted Bot, crew thread, no card) the main Bot.
       const agentId = os.find((o) => ctx.agents.get(o.agentId)?.kind === 'bot')?.agentId ?? ctx.agents.ensureMain().id
       const base = { id: d.id, agentId, version: 0, createdAt: d.createdAt, updatedAt: d.updatedAt, ...(d.source ? { source: d.source } : {}) }
       // A crash after the write but before the delete leaves both: reuse what was written (never write twice, never clobber later edits).

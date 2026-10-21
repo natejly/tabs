@@ -15,7 +15,7 @@ const SCHEMA = {
   required: ['picks'],
   additionalProperties: false,
 }
-const SYSTEM = `You decide who speaks next in a group chat between an owner and several Bots. You are given each Bot's one-line role and the recent messages.
+const SYSTEM = `You decide who speaks next in a crew thread between an owner and several Bots. You are given each Bot's one-line role and the recent messages.
 Pick at most 2 Bots that clearly have something NEW and useful to add to the latest message, with a confidence from 0 to 1.
 Pick nobody when the latest message is finished, a thanks, an answer nobody needs to follow up on, or when no Bot adds anything. Nobody is the normal way a conversation ends.
 Never pick a Bot just to agree. Reply with JSON only.`
