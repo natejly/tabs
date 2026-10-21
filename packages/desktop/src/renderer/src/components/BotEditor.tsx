@@ -1,6 +1,8 @@
 import { DEFAULT_PROACTIVITY, type Proactivity, type ResolvedContext } from '@grokbot/protocol'
+import type { CapabilitySlot } from '@grokbot/protocol'
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
+import { defaultLabel, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Avatar, Field, Modal, Switch } from '../ui'
@@ -10,6 +12,35 @@ import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/Settings
 
 const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
 const MIN_INTERVAL = 30
+
+/** Tweaker mode: per-Bot engine overrides, saved as soon as they change (the server validates). */
+function BotEngines({ agentId, current, onSaved }: { agentId: string; current: Record<string, string>; onSaved(): Promise<void> | void }) {
+  const [slots, setSlots] = useState<CapabilitySlot[] | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [mine, setMine] = useState(current)
+  const load = () => { if (!slots) api.capabilities().then(setSlots).catch((e) => setErr(errText(e))) }
+  const set = async (s: CapabilitySlot, v: string) => {
+    setErr(null)
+    try { await api.setCapability(s.id, v || null, agentId); setMine((m) => { const n = { ...m }; if (v) n[s.id] = v; else delete n[s.id]; return n }); await onSaved() } catch (e) { setErr(errText(e)) }
+  }
+  return (
+    <details className="card" onToggle={load}>
+      <summary><strong>Engines</strong></summary>
+      <div className="stack gap">
+        {!slots && !err && <span className="hint">Loading…</span>}
+        {err && <span className="hint" role="alert">{err}</span>}
+        {slots && visibleSlots(slots).map((s) => (
+          <Field key={s.id} label={s.label}>{(id) => (
+            <select id={id} value={mine[s.id] ?? ''} onChange={(e) => set(s, e.target.value)}>
+              <option value="">{defaultLabel(s)}</option>
+              {s.providers.map((p) => <option key={p.id} value={p.id} disabled={optionDisabled(p) && p.id !== mine[s.id]}>{optionLabel(p)}</option>)}
+            </select>
+          )}</Field>
+        ))}
+      </div>
+    </details>
+  )
+}
 
 export function BotEditor() {
   const { editor, setEditor, agents, advancedMode, refreshAgents, select, removeAgent, settings } = useApp()
@@ -147,6 +178,7 @@ export function BotEditor() {
                   {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
                 </Field>
                 {advancedMode && <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>}
+                {advancedMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
               </>
             )}
           </>
