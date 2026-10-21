@@ -488,10 +488,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 /* working indicator */
 .presence { width: 64px; transition: opacity 0.2s var(--ease); }
 .presence.out { opacity: 0; }
-.presence-dots { display: flex; gap: 4px; padding: var(--s-2) 0; }
-.presence-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: bounce 1.1s infinite; }
-.presence-dots i:nth-child(2) { animation-delay: .15s; } .presence-dots i:nth-child(3) { animation-delay: .3s; }
-@keyframes bounce { 0%, 60%, 100% { opacity: 0.35; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
 
 /* approval */
 .approval { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-4); border: 0; border-left: 3px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); }

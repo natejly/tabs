@@ -419,8 +419,6 @@ export interface LocalSettings {
   localToolPermissionCeiling?: PermissionLevel
   localRoot?: string
   halted?: boolean
-  /** Display preference (desktop only); absent = on. */
-  showAvatars?: boolean
   /** Desktop only: show Tasks, Routines, models and approval controls; absent = off. */
   advancedMode?: boolean
   /** Desktop only: use this Boathouse server instead of the local one. Holds a secret; settings.json is 0600. */
@@ -439,8 +437,6 @@ export interface DesktopApi {
   getServerConnection(): Promise<ServerConnection>
   getLocalToolPermission(): Promise<PermissionLevel>
   setLocalToolPermission(p: PermissionLevel): Promise<void>
-  getShowAvatars(): Promise<boolean>
-  setShowAvatars(show: boolean): Promise<void>
   /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS. */
   setTheme(t: 'dark' | 'light' | 'system'): Promise<void>
   getAdvancedMode(): Promise<boolean>

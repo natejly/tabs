@@ -1,6 +1,5 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { Pebble } from './components/Pebble'
-import { useApp } from './context'
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
@@ -9,13 +8,11 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 
 const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 
-/** Pebble agent icon. Renders nothing when avatars are turned off in Settings. */
+/** Pebble agent icon. */
 export function Avatar({ agent, size = 'sm' }: {
   agent: { id?: string; name?: string; status?: AgentStatus }
   size?: keyof typeof AVATAR_PX | number
 }) {
-  const { showAvatars } = useApp()
-  if (!showAvatars) return null
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
   return <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
 }

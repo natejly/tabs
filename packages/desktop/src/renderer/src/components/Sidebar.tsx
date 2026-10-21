@@ -26,7 +26,7 @@ function Tile({ label, tip = label, active, className = '', onClick, onContextMe
 }
 
 export function Sidebar() {
-  const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, showAvatars, navigate } = useApp()
+  const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, navigate } = useApp()
   const [menu, setMenu] = useState<{ agent: Agent; x: number; y: number; confirm: boolean } | null>(null)
   const ctx = (a?: Agent) => a ? (e: React.MouseEvent) => { e.preventDefault(); setMenu({ agent: a, x: e.clientX, y: e.clientY, confirm: false }) } : undefined
   const allBots = agents.filter((a) => a.kind === 'bot')
@@ -43,7 +43,7 @@ export function Sidebar() {
     const isUnread = unread.has(a.id) && !active
     return (
       <Tile key={a.id} label={a.name} tip={state(a)} active={active} className="rail-bot" onClick={() => select(a.id)} onContextMenu={ctx(a)}>
-        {showAvatars ? <Avatar agent={a} size={38} /> : <span className={`dot ${a.status}`} />}
+        {<Avatar agent={a} size={38} />}
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
       </Tile>
     )
