@@ -137,6 +137,8 @@ export class Approvals {
     toolUseId: string
     toolEntryId: string
     input: Record<string, unknown>
+    /** What the audit log records instead of `input` (no message bodies). The approval card keeps its full `detail`. */
+    auditInput?: Record<string, unknown>
     summary: string
     detail: string
     signal: AbortSignal
@@ -173,7 +175,7 @@ export class Approvals {
       const e = ctx.tx.add(t.tAgentId, t.tSessionId, { ...base, approvalId, status, ...(touchid ? { strength: 'touchid' as const, ...(status === 'pending' ? { nonce } : {}) } : {}), ...extra }, t.author)
       this.coll.put({ id: approvalId, agentId: t.tAgentId, entryId: e.entryId, toolEntryId: p.toolEntryId, surface: p.surface, status, rule: ruleFor(p.toolName, p.input) })
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
-        approvalId, toolName: p.toolName, surface: p.surface, input: p.input, status, ...extra,
+        approvalId, toolName: p.toolName, surface: p.surface, input: p.auditInput ?? p.input, status, ...extra,
       })
       return approvalId
     }

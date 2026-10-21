@@ -17,6 +17,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'imessage') {
+    await imessageStep(wc, dir) // fast path: iMessage widgets + Messages detail from #mock fixtures
+    console.log('screenshots done')
+    return
+  }
   for (const theme of ['light', 'dark'] as const) {
     // Drive the real Theme <select> in Settings (saves the setting, applies data-theme, sets nativeTheme).
     wc.send('desktop:navigate', 'settings')
@@ -140,5 +145,33 @@ async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promi
   if (bad.length) {
     process.exitCode = 1
     throw new Error(`viewers step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
+  }
+}
+
+/** iMessage widgets, the held-send card and the Messages permissions (missing and ready) from fixtures. Fails on console warnings/errors. */
+async function imessageStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  const bad: string[] = []
+  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  wc.on('console-message', onMsg)
+  for (const [name, hash] of [['threads', 'threads'], ['thread', 'thread'], ['permissions', 'permissions'], ['permissions-ok', 'permissions-ok']] as const) {
+    for (const theme of ['light', 'dark']) {
+      await wc.executeJavaScript(`location.hash = '#mock-imessage-${hash}'`)
+      wc.reload()
+      await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+      await sleep(1500)
+      await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+      await sleep(800)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `imessage-${name}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+  }
+  wc.off('console-message', onMsg)
+  await wc.executeJavaScript("location.hash = ''")
+  if (bad.length) {
+    process.exitCode = 1
+    throw new Error(`imessage step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
   }
 }

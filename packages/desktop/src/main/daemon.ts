@@ -1,4 +1,5 @@
 import type { CredentialIpcMessage } from '@grokbot/protocol'
+import { app } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
@@ -36,7 +37,7 @@ async function spawnOnce(): Promise<ChildProcess> {
     cwd: packageDir('daemon'),
     detached: true,
     stdio: ['ignore', log, log, 'ipc'],
-    env: { ...scrubEnv(process.env), GROKBOT_SERVER_URL: serverUrl() },
+    env: { ...scrubEnv(process.env), GROKBOT_SERVER_URL: serverUrl(), BOATHOUSE_HOST_APP: app.getName() },
   })
   closeSync(log)
   const msg: CredentialIpcMessage = { type: 'grokbot-local-exec-credential', credential, machineId: id }
