@@ -20,6 +20,8 @@ export function putBlob(root: string, bytes: Buffer): string {
   }
   return id
 }
+/** Where a stored original lives on disk (undefined for an id that is not a content address). */
+export const blobPath = (root: string, id: string): string | undefined => (ID.test(id) ? path.join(dir(root), id) : undefined)
 export const readBlob = (root: string, id: string): Buffer | undefined => {
   if (!ID.test(id)) return undefined
   try { return fs.readFileSync(path.join(dir(root), id)) } catch { return undefined }
@@ -33,9 +35,10 @@ export function sweepBlobs(root: string, referenced: Set<string>): number {
     if (f.startsWith('.up-')) { try { if (Date.now() - fs.statSync(path.join(dir(root), f)).mtimeMs > 3_600_000) fs.rmSync(path.join(dir(root), f), { force: true }) } catch { /* gone */ } continue }
     if (ID.test(f) && !referenced.has(f)) { fs.rmSync(path.join(dir(root), f), { force: true }); n++ }
   }
-  try { // the extracted text cached next to a blob goes with it
-    for (const f of fs.readdirSync(path.join(root, 'blobtext'))) if (!referenced.has(f.replace(/\.txt$/, ''))) fs.rmSync(path.join(root, 'blobtext', f), { force: true })
-  } catch { /* no cache yet */ }
+  // the extracted text cached next to a blob goes with it (blobtext: the row's preview; blobfull: the whole text, made on demand)
+  for (const d of ['blobtext', 'blobfull']) {
+    try { for (const f of fs.readdirSync(path.join(root, d))) if (!referenced.has(f.replace(/\.txt$/, ''))) fs.rmSync(path.join(root, d, f), { force: true }) } catch { /* no cache yet */ }
+  }
   return n
 }
 
@@ -75,9 +78,25 @@ export async function openSink(root: string) {
     async abort() { await fh.close().catch(() => {}); fs.rmSync(p, { force: true }) },
   }
 }
-/** Move a staged upload into the store (dedupe: an identical blob already there wins and the temp goes). */
-export function commitBlob(root: string, s: Staged): string {
+/** sha256 of a file, streamed. */
+export const hashFile = async (file: string): Promise<string> => {
+  const h = crypto.createHash('sha256')
+  for await (const c of fs.createReadStream(file)) h.update(c)
+  return h.digest('hex')
+}
+/**
+ * Move a staged upload into the store. The temp file is re-read and its hash checked against the one computed while writing, so a
+ * short or corrupted write can never be filed under a content address (it is removed and the call throws). An identical blob already
+ * there wins and the temp goes. The exists-check and rename run together with no await between them, so concurrent identical
+ * commits cannot race: the first renames, the rest see it and drop their temp.
+ */
+export async function commitBlob(root: string, s: Staged): Promise<string> {
   const f = path.join(dir(root), s.sha256)
+  if (!fs.existsSync(f)) {
+    let ok = false
+    try { ok = fs.statSync(s.path).size === s.size && (await hashFile(s.path)) === s.sha256 } catch { /* gone: not ok */ }
+    if (!ok) { fs.rmSync(s.path, { force: true }); throw new HttpError(500, 'The upload did not reach the disk intact. Try again.') }
+  }
   if (fs.existsSync(f)) fs.rmSync(s.path, { force: true })
   else fs.renameSync(s.path, f)
   return s.sha256

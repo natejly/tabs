@@ -2,11 +2,10 @@ import type { AttachmentRef, UploadKind } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
 import { HttpError, uid } from '../../util.js'
-import fs from 'node:fs'
 import { commitBlob, discardStaged, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
-import { cleanName, detectKind, type Detected } from '../../uploads/detect.js'
-import { extract, ExtractError } from '../../uploads/extract.js'
-import { EXTRACT_READ_MAX, MAX_EXTRACT_CHARS, MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES, NATIVE_PDF_PAGES, NATIVE_TEXT_CHARS, partialNote } from '../../uploads/limits.js'
+import { type Detected } from '../../uploads/detect.js'
+import { EXTRACT_READ_MAX, MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES, NATIVE_PDF_PAGES, NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
+import { readStaged } from '../../uploads/read.js'
 import type { ContentBlock } from '../types.js'
 
 /** A composer upload waiting for (or already sent with) a prompt. Binary kinds keep the original in the blob store. */
@@ -19,6 +18,8 @@ export interface Attachment extends AttachmentRef {
   createdAt: number
   sentAt?: number
   sessionId?: string
+  /** The plugin whose untrusted content this file came from (reading it taints the turn). Owner uploads have none. */
+  source?: string
 }
 const UNSENT_TTL_MS = 24 * 3_600_000
 
@@ -58,38 +59,10 @@ export async function prepare(ctx: Ctx, agentId: string, rawName: string, bytes:
  * the Bot is told the text is missing and that the full file is attached. Throws HttpError with an owner-readable message.
  */
 export async function prepareStaged(ctx: Ctx, agentId: string, rawName: string, st: Staged): Promise<Prepared> {
-  const name = cleanName(rawName)
-  const whole = st.size <= EXTRACT_READ_MAX
-  let d: Detected, bytes: Buffer
-  try {
-    bytes = whole ? fs.readFileSync(st.path) : readRange(st.path, 0, 64 * 1024)
-    d = detectKind(name, bytes, !whole)
-  } catch (e) {
-    throw new HttpError(400, (e as Error).message)
-  }
-  const textual = d.kind === 'text' || d.kind === 'csv'
-  const big = textual && st.size > MAX_EXTRACT_CHARS
-  // Plain text keeps no blob unless it is too big for the text row; everything else always keeps its original.
-  const keep = !textual || big
-  let x: { text: string; pages?: number; sheets?: string[] }
-  if (big) {
-    const head = whole ? bytes.subarray(0, MAX_EXTRACT_CHARS) : readRange(st.path, 0, MAX_EXTRACT_CHARS)
-    const cut = head.subarray(0, Math.max(head.lastIndexOf(10), 1))
-    const rows = d.kind === 'csv' ? cut.toString('utf8').split('\n').length : 0
-    x = { text: `${cut.toString('utf8')}\n${partialNote(d.kind === 'csv' ? `the first ${rows.toLocaleString('en-US')} rows` : `the first ${cut.length.toLocaleString('en-US')} characters of ${Math.round(st.size / MB)} MB`)}` }
-  } else if (!whole && !textual && d.kind !== 'image') {
-    x = { text: partialNote('no text: this file is too large to read here') }
-  } else {
-    try {
-      x = await extract(d.kind, whole ? bytes : Buffer.alloc(0))
-    } catch (e) {
-      if (!(e instanceof ExtractError) || (e.code !== 'timeout' && e.code !== 'limit')) throw new HttpError(400, e instanceof ExtractError ? e.message : "Couldn't read that file")
-      x = { text: partialNote('no text: this file is too big or slow to read here') }
-    }
-  }
-  const blobId = keep ? commitBlob(ctx.cfg.dataRoot, st) : undefined
-  ctx.audit.log('upload', agentId, { name, kind: d.kind, size: st.size, sha256: st.sha256 })
-  return { name, d, size: st.size, ...(blobId ? { blobId } : {}), text: x.text, ...(x.pages ? { pages: x.pages } : {}), ...(x.sheets ? { sheets: x.sheets } : {}) }
+  const r = await readStaged(rawName, st)
+  const blobId = r.keep ? await commitBlob(ctx.cfg.dataRoot, st) : undefined
+  ctx.audit.log('upload', agentId, { name: r.name, kind: r.d.kind, size: st.size, sha256: st.sha256 })
+  return { name: r.name, d: r.d, size: st.size, ...(blobId ? { blobId } : {}), text: r.text, ...(r.pages ? { pages: r.pages } : {}), ...(r.sheets ? { sheets: r.sheets } : {}) }
 }
 
 export function addAttachment(ctx: Ctx, agentId: string, p: Prepared): AttachmentRef {
@@ -123,10 +96,10 @@ const textBlock = (a: Attachment, room: number, note = ''): { block: ContentBloc
   const t = a.text.trim()
   const body = t
     ? t.length > cap
-      ? `${t.slice(0, cap)}\n[${t.length - cap} more characters; save it to Files to read the rest with file_read (the full ${kb(a.size)} file is attached)]`
+      ? `${t.slice(0, cap)}\n[${t.length - cap} more characters; read the rest with attachment_read {id: "${a.id}", from, to}; the full ${kb(a.size)} file is attached]`
       : t
     : a.kind === 'pdf' ? '(no extractable text: this PDF looks scanned or is made of images, so its content cannot be read as text with this model)' : '(no extractable text)'
-  return { block: { type: 'text', text: `Attached file "${a.name}" (${where(a)}):${note}\n${body}` }, used: Math.min(t.length, cap) }
+  return { block: { type: 'text', text: `Attached file "${a.name}" (${where(a)}, id ${a.id}):${note}\n${body}` }, used: Math.min(t.length, cap) }
 }
 
 /**
@@ -136,7 +109,7 @@ const textBlock = (a: Attachment, room: number, note = ''): { block: ContentBloc
  * file in a closing note (attached, not inlined) so the Bot can open it on demand. History keeps the text blocks.
  */
 export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }> {
-  const native: ContentBlock[] = [], history: ContentBlock[] = [], skipped: string[] = []
+  const native: ContentBlock[] = [], history: ContentBlock[] = [], skipped: string[] = [], cut: string[] = []
   let nativeBytes = 0, room = MESSAGE_TEXT_CHARS
   for (const r of refs) {
     const a = attachments(ctx).get(r.id)
@@ -149,16 +122,17 @@ export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents
     if (bytes) nativeBytes += a.size
     const note = a.kind === 'pdf' && caps.documents && !bytes ? `\n(${(a.pages ?? 0) > NATIVE_PDF_PAGES ? `${a.pages} pages` : 'too large to send whole'}: only the text is available, no layout or figures)` : ''
     if (room < 500 && a.text.trim() && !bytes) { // the message's text budget is spent: list it instead
-      skipped.push(`- "${a.name}" (${where(a)}, ${kb(a.size)}): attached, not shown here`)
+      skipped.push(`- id ${a.id}: "${a.name}" (${where(a)}, ${kb(a.size)}): not shown here (too much text for one message)`)
       continue
     }
     const { block: t, used } = textBlock(a, room, note)
+    if (a.text.trim().length > Math.min(NATIVE_TEXT_CHARS, room) || a.text.includes('; the full file is attached]')) cut.push(`- id ${a.id}: "${a.name}" (${where(a)}, ${kb(a.size)}): only part of the text is shown`)
     room -= used
     history.push(t)
     native.push(bytes ? { type: 'document', title: a.name, source: { type: 'base64', media_type: 'application/pdf', data: bytes.toString('base64') } } : t)
   }
-  if (skipped.length) {
-    const t: ContentBlock = { type: 'text', text: `${skipped.length} more attached file${skipped.length === 1 ? ' is' : 's are'} not inlined (too much text for one message). They are attached and can be opened on demand: ask the owner or save them to Files and use file_read.\n${skipped.join('\n')}` }
+  if (skipped.length || cut.length) {
+    const t: ContentBlock = { type: 'text', text: `Attached but not shown whole (${skipped.length + cut.length}): open any of them with attachment_read {id, from?, to?, page?, sheet?, query?}. It reads line, page or row ranges and searches inside the file; you can also ask the owner.\n${[...skipped, ...cut].join('\n')}` }
     native.push(t); history.push(t)
   }
   return { native, history }

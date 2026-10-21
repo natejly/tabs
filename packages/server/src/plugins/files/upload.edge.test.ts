@@ -200,7 +200,7 @@ test('attachments: gone row and gone blob degrade to text notes; huge text is cu
   const b = await content(ctx, [big], { documents: true })
   const t = (b.native[0] as { text: string }).text
   assert.ok(t.length < 61_000)
-  assert.match(t, /more characters; save it to Files to read the rest with file_read/)
+  assert.match(t, /more characters; read the rest with attachment_read \{id: "[0-9a-f-]+", from, to\}/)
 }))
 
 test('claim: duplicates collapse, a bad id marks nothing, no count cap', () => withCtx(async ({ ctx, a, app }) => {

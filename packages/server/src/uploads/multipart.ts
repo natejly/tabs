@@ -27,7 +27,7 @@ export async function readUpload(body: AsyncIterable<Uint8Array> | null | undefi
   const end = async () => {
     const p = part!
     part = undefined
-    if (p.sink) { const staged = await p.sink.finish(); out.file = { name: p.filename!, staged } }
+    if (p.sink) { const staged = await p.sink.finish().catch(async (e) => { await p.sink!.abort(); throw e }); out.file = { name: p.filename!, staged } } // a failed close must not leave the temp behind
     else if (p.field) out.fields[p.name] = Buffer.concat(p.field).toString('utf8')
   }
   try {

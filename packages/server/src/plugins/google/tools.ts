@@ -10,8 +10,9 @@ import { mailReview } from './compose.js'
 import { optRecipients, recipients, rfc822 } from './mail.js'
 import { DOC_MIME, recordCreated, SHEET_MIME } from './created.js'
 import { byExt, detectKind } from '../../uploads/detect.js'
-import { extract, ExtractError } from '../../uploads/extract.js'
-import { EXTRACT_READ_MAX, NATIVE_TEXT_CHARS, partialNote } from '../../uploads/limits.js'
+import { discardStaged, type Staged } from '../../uploads/blobs.js'
+import { readStaged } from '../../uploads/read.js'
+import { NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
 import { holdSend } from './outbox.js'
 import { isDateOnly, withZone } from './time.js'
 import { verdictText, verifyDraft, verifyEvent } from './verify.js'
@@ -57,21 +58,20 @@ const EXT_OF_MIME: Record<string, string> = {
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx', 'application/vnd.ms-excel': 'xls', 'text/csv': 'csv',
 }
 export const readable = (name: string, mime: string): boolean => !!byExt(name) && byExt(name)!.kind !== 'image' || (mime in EXT_OF_MIME)
-export async function documentText(name: string, mime: string, bytes: Buffer): Promise<{ name: string; kind: string; pages?: number; sheets?: string[]; text: string }> {
+export async function documentText(name: string, mime: string, st: Staged): Promise<{ name: string; kind: string; pages?: number; sheets?: string[]; text: string; note?: string }> {
   const file = byExt(name) && byExt(name)!.kind !== 'image' ? name : EXT_OF_MIME[mime] ? `${name || 'file'}.${EXT_OF_MIME[mime]}` : name
-  let d
-  try { d = detectKind(file, bytes) } catch (e) { throw new Error(`Can't read "${name}": ${(e as Error).message}`) }
-  if (d.kind === 'image') throw new Error(`"${name}" is an image; documents only (PDF, DOCX, XLSX, CSV, text).`)
   // No size gate: a file too big to parse here (or that the worker can't finish) comes back with a note instead of an error.
-  let x: { text: string; pages?: number; sheets?: string[] }
-  if (bytes.length > EXTRACT_READ_MAX) x = { text: partialNote('no text: this file is too large to read here') }
-  else try { x = await extract(d.kind, bytes) } catch (e) {
-    if (e instanceof ExtractError && (e.code === 'timeout' || e.code === 'limit')) x = { text: partialNote('no text: this file is too big or slow to read here') }
-    else throw new Error(`Can't read "${name}": ${(e as Error).message}`)
-  }
-  const body = x.text.trim()
-  const note = !body ? (d.kind === 'pdf' ? 'This PDF has no text layer (a scan or images); its content cannot be read as text.' : 'No text found in this file.') : undefined
-  return { name, kind: d.kind, ...(x.pages ? { pages: x.pages } : {}), ...(x.sheets ? { sheets: x.sheets } : {}), text: body.length > NATIVE_TEXT_CHARS ? `${body.slice(0, NATIVE_TEXT_CHARS)}\n[truncated: ${body.length} chars]` : body, ...(note ? { note } : {}) }
+  let r
+  try { r = await readStaged(file, st) } catch (e) { throw new Error(`Can't read "${name}": ${(e as Error).message}`) }
+  if (r.d.kind === 'image') throw new Error(`"${name}" is an image; documents only (PDF, DOCX, XLSX, CSV, text).`)
+  const body = r.text.trim()
+  const note = !body ? (r.d.kind === 'pdf' ? 'This PDF has no text layer (a scan or images); its content cannot be read as text.' : 'No text found in this file.') : undefined
+  return { name, kind: r.d.kind, ...(r.pages ? { pages: r.pages } : {}), ...(r.sheets ? { sheets: r.sheets } : {}), text: body.length > NATIVE_TEXT_CHARS ? `${body.slice(0, NATIVE_TEXT_CHARS)}\n[truncated: ${body.length} chars]` : body, ...(note ? { note } : {}) }
+}
+/** Stream a Google download to disk and read it; the temp file never outlives the call. */
+const readDownload = async (c: GC, url: string, o: Call, name: string, mime: string) => {
+  const st = (await c.g(url, { ...o, as: 'file' })) as Staged
+  try { return await documentText(name, mime, st) } finally { discardStaged(st) }
 }
 
 // ---- Gmail ----
@@ -163,8 +163,7 @@ const gmailTools: GTool[] = [
     async run(i, c) {
       const attId = str(i.attachmentId, 'attachmentId')
       if (attId.length > 2000 || /[\s\x00-\x1f]/.test(attId)) throw new Error('attachmentId is not valid; use the one from gmail_read.')
-            const a = await c.g(`${GMAIL}/messages/${enc(str(i.id, 'id'))}/attachments/${enc(attId)}`, {})
-      return out(await documentText(str(i.filename, 'filename'), opt(i.mimeType) ?? '', Buffer.from(String(a.data ?? ''), 'base64url')))
+      return out(await readDownload(c, `${GMAIL}/messages/${enc(str(i.id, 'id'))}/attachments/${enc(attId)}`, { b64json: true }, str(i.filename, 'filename'), opt(i.mimeType) ?? ''))
     },
   },
   {
@@ -467,7 +466,7 @@ const docTools: GTool[] = [
       const mt: string = meta.mimeType ?? ''
       const exp = EXPORT[mt]
       if (!exp && readable(meta.name ?? '', mt)) {
-        return out({ id: meta.id, mimeType: mt, ...(await documentText(meta.name ?? 'file', mt, await c.g(`${DRIVE}/files/${id}`, { query: { alt: 'media' }, as: 'bytes' }))) })
+        return out({ id: meta.id, mimeType: mt, ...(await readDownload(c, `${DRIVE}/files/${id}`, { query: { alt: 'media' } }, meta.name ?? 'file', mt)) })
       }
       if (!exp && !/^text\/|json$|xml$/.test(mt)) throw new Error(`drive_read cannot read ${mt || 'this'} files as text.`)
       const body: string = exp

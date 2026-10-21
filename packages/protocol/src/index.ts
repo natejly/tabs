@@ -960,8 +960,6 @@ export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 export interface VoiceSettings {
   /** Electron accelerator for the global quick-entry window. */
   shortcut: string
-  /** Talk mode: read the Bot's replies aloud. */
-  talk: boolean
   engine: 'local' | 'openai'
   /** macOS `say` voice; absent = system default. */
   sayVoice?: string
@@ -969,7 +967,7 @@ export interface VoiceSettings {
   /** Silence that ends a spoken turn, 300..2000 ms. */
   vadSilenceMs: number
 }
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700 }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700 }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
