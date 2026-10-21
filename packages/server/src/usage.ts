@@ -106,6 +106,15 @@ export class Usage {
     }
   }
 
+  /** Context bar: the session's latest model request (real input size). */
+  setLast(sessionId: string, model: string, t: Tokens): void {
+    kvSet(this.db, `lastReq:${sessionId}`, JSON.stringify({ model, used: t.input + t.cacheRead + t.cacheWrite, cacheRead: t.cacheRead, at: this.now() }))
+  }
+  last(sessionId: string): { model: string; used: number; cacheRead: number; at: number } | undefined {
+    const v = kvGet(this.db, `lastReq:${sessionId}`)
+    return v ? JSON.parse(v) : undefined
+  }
+
   // ---- budget pause flag: "this Bot hit its cap on <day>"; heartbeat/routine code reads isPaused ----
   private flags(): Record<string, string> {
     return JSON.parse(kvGet(this.db, 'budgetPaused') ?? '{}')
