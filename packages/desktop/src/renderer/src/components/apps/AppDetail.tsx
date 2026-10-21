@@ -1,6 +1,6 @@
 import type { AppRow, ToolPolicy } from '@grokbot/protocol'
 import { useEffect, useRef, useState } from 'react'
-import { api, type McpServerInfo } from '../../api'
+import { api, errText, type McpServerInfo } from '../../api'
 import { useApp } from '../../context'
 import { runOAuth, pillOf } from '../../lib/apps'
 import { formatRelative } from '../../lib/format'
@@ -26,6 +26,33 @@ async function signIn(id: string) {
     open: (url) => window.desktop.oauthResult(url),
     finish: (code, state) => api.connectApp(id, { step: 'finish', code, state }),
   })
+}
+
+/** Memory export/import: JSON lines, the owner's way to move memories between engines. */
+function MemoryMove() {
+  const [note, setNote] = useState<unknown>(null)
+  const pick = useRef<HTMLInputElement>(null)
+  const run = async (fn: () => Promise<string>) => { try { setNote(await fn()) } catch (e) { setNote(e) } }
+  const exportAll = () => run(async () => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([await api.exportMemories()], { type: 'text/plain' }))
+    a.download = 'memories.jsonl'
+    a.click()
+    URL.revokeObjectURL(a.href)
+    return 'Exported'
+  })
+  return (
+    <>
+      <button type="button" className="btn sm" onClick={exportAll}>Export</button>
+      <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Import…</button>
+      <input ref={pick} type="file" accept=".jsonl,.txt" hidden onChange={(e) => {
+        const f = e.target.files?.[0]
+        e.target.value = ''
+        if (f) void run(async () => `Imported ${(await api.importMemories(await f.text())).imported}`)
+      }} />
+      {note !== null && <span className="hint" role="status">{typeof note === 'string' ? note : errText(note)}</span>}
+    </>
+  )
 }
 
 export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): void; onChanged(): void }) {
@@ -64,6 +91,11 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
           <h1 className="page-title">{row.name}</h1>
           <div className="row gap wrap"><span className={`badge ${p.tone}`}>{p.label}</span>{row.account && <span className="hint">{row.account.label}</span>}</div>
           <p className="hint">{row.description}</p>
+          {row.engines?.map((e) => (
+            <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
+              <button type="button" className="btn ghost sm" onClick={() => navigate('settings:plugins')}>Change in Settings › Plugins</button>
+              {row.id === 'memory' && <MemoryMove />}</div>
+          ))}
         </div>
         <div className="page-actions">
           {row.kind === 'account' && !connected && (row.hint
@@ -125,7 +157,7 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
           <ul className="list">
             {row.tools.map((t) => (
               <li key={t.name} className="app-tool">
-                <div className="grow stack"><span className="row gap"><span className="mono">{t.name}</span>{t.outbound && <span className="badge warn">sends outside</span>}</span>{t.description && <span className="hint app-desc">{t.description}</span>}</div>
+                <div className="grow stack"><span className="row gap"><span className="mono">{t.name}</span>{t.outbound && <span className="badge warn">sends outside</span>}{t.engine && <span className="badge">from {t.engine}</span>}</span>{t.description && <span className="hint app-desc">{t.description}</span>}</div>
                 <Segmented label={`${t.name} policy`} value={t.policy} options={POLICIES} onChange={(v) => act(() => api.setToolPolicy(row.id, t.name, v))} />
               </li>
             ))}
