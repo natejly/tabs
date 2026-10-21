@@ -40,6 +40,8 @@ export interface ReviewRequest {
   user: string
   schema: Record<string, unknown>
   agentId?: string
+  /** Usage ledger source (default 'reviewer'). */
+  source?: string
   /** Set by the budget wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
 }
@@ -135,6 +137,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           if (ev.type === 'content_block_start') {
             const t = ev.content_block.type
             if (t === 'text' || t === 'thinking') h.start(t)
+            else if (t === 'redacted_thinking') h.start('thinking') // no readable text: the UI keeps a bare "Thinking…"
           } else if (ev.type === 'content_block_delta') {
             if (ev.delta.type === 'text_delta') h.delta('text', ev.delta.text)
             else if (ev.delta.type === 'thinking_delta') h.delta('thinking', ev.delta.thinking)
@@ -245,8 +248,9 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       return m
     },
     async review(req) {
-      before(req.agentId, 'reviewer')
-      return inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source: 'reviewer', model: req.model, tokens }) })
+      const source = req.source ?? 'reviewer'
+      before(req.agentId, source)
+      return inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source, model: req.model, tokens }) })
     },
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
