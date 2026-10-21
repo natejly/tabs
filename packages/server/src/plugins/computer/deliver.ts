@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { boxPath, COPY_CALL_MAX } from '../../box.js'
-import { zipFiles } from '../../uploads/zip.js'
+import { zipBuilder } from '../../uploads/zip.js'
 import type { TurnState, ToolDef } from '../../tools/types.js'
 import { S, str } from '../../tools/types.js'
 import { storeDelivered } from '../files/deliver.js'
@@ -71,37 +71,41 @@ export const deliverTool: ToolDef = {
     if (!files.length) throw new Error('Nothing to deliver: those folders have no files')
     if (!zip && folders && files.length > LOOSE_FOLDER_FILES) throw new Error(`That is ${files.length} files. Pass zip=true to deliver them as one zip`)
 
-    let total = 0
-    const copied: { path: string; data: Buffer }[] = []
-    for (const p of files) {
-      const data = await ctx.box.copyOut(t.agent.id, p, { signal: c.signal })
-      total += data.length
-      if (total > COPY_CALL_MAX) throw new Error(`Over ${COPY_CALL_MAX / 1_048_576} MB in one delivery; split it up`)
-      copied.push({ path: p, data })
-    }
-
-    let out: { name: string; data: Buffer; from: string[] }[]
-    if (zip) {
-      const base = (p: string) => path.posix.dirname(requested.find((r) => p === r || p.startsWith(`${r}/`)) ?? p)
-      const names = uniqueNames(copied.map((f) => path.posix.relative(base(f.path), f.path)))
-      const first = path.posix.basename(requested[0]!)
-      const zipName = typeof i.name === 'string' && i.name.trim() ? i.name.trim().replace(/(\.zip)?$/i, '.zip') : requested.length === 1 && folders ? `${first}.zip` : 'delivery.zip'
-      out = [{ name: zipName, data: zipFiles(copied.map((f, k) => ({ name: names[k]!, data: f.data }))), from: files }]
-    } else {
-      const names = uniqueNames(copied.map((f) => path.posix.basename(f.path)))
-      out = copied.map((f, k) => ({ name: names[k]!, data: f.data, from: [f.path] }))
-    }
-
+    // One file in memory at a time when delivering loose files; a zip keeps its deflated entries only, never the originals.
     const stored: DeliveredData['files'] = [], problems: string[] = []
-    for (const o of out) {
+    const keep = async (name: string, data: Buffer, from: string[]) => {
       try {
-        const row = await storeDelivered(ctx, t.agent.id, o.name, o.data, { source })
-        stored.push({ id: row.id, name: row.name, size: o.data.length, kind: row.kind, version: row.version })
+        const row = await storeDelivered(ctx, t.agent.id, name, data, { source })
+        stored.push({ id: row.id, name: row.name, size: data.length, kind: row.kind, version: row.version })
         const seen = done.get(c.turn) ?? new Set<string>()
-        o.from.forEach((p) => seen.add(p))
+        from.forEach((p) => seen.add(p))
         done.set(c.turn, seen)
       } catch (e) {
-        problems.push(`${o.name}: ${(e as Error).message}`)
+        problems.push(`${name}: ${(e as Error).message}`)
+      }
+    }
+    const over = () => `Over ${COPY_CALL_MAX / 1_048_576} MB in one delivery; split it up`
+    let total = 0
+    if (zip) {
+      const base = (p: string) => path.posix.dirname(requested.find((r) => p === r || p.startsWith(`${r}/`)) ?? p)
+      const names = uniqueNames(files.map((p) => path.posix.relative(base(p), p)))
+      const first = path.posix.basename(requested[0]!)
+      const zipName = typeof i.name === 'string' && i.name.trim() ? i.name.trim().replace(/(\.zip)?$/i, '.zip') : requested.length === 1 && folders ? `${first}.zip` : 'delivery.zip'
+      const z = zipBuilder()
+      for (const [k, p] of files.entries()) {
+        const data = await ctx.box.copyOut(t.agent.id, p, { signal: c.signal })
+        total += data.length
+        if (total > COPY_CALL_MAX) throw new Error(over())
+        z.add(names[k]!, data)
+      }
+      await keep(zipName, z.finish(), files)
+    } else {
+      const names = uniqueNames(files.map((p) => path.posix.basename(p)))
+      for (const [k, p] of files.entries()) {
+        const data = await ctx.box.copyOut(t.agent.id, p, { signal: c.signal })
+        total += data.length
+        if (total > COPY_CALL_MAX) { problems.push(`${files.slice(k).map((f) => path.posix.basename(f)).join(', ')}: ${over()}`); break }
+        await keep(names[k]!, data, [p])
       }
     }
     if (!stored.length) throw new Error(`Could not deliver: ${problems.join('; ')}`)

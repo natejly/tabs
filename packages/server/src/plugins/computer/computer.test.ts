@@ -27,6 +27,13 @@ test('boxPath: home and /tmp only, relative and ~ resolve, traversal and NUL rej
 })
 
 // ---- Box.copyOut over a fake docker ----
+/** A one-entry tar like `tar --no-dereference` prints: type '0' regular, '2' symlink. */
+const tarOf = (data: Buffer, type = '0', long = false): Buffer => {
+  const head = (n: number, t: string) => { const h = Buffer.alloc(512); h.write('f', 0); h.write(n.toString(8).padStart(11, '0'), 124); h.write(t, 156); return h }
+  const pad = (n: number) => Buffer.alloc((512 - (n % 512)) % 512)
+  const name = Buffer.from('/home/box/a-long-name\0')
+  return Buffer.concat([...(long ? [head(name.length, 'L'), name, pad(name.length)] : []), head(data.length, type), data, pad(data.length), Buffer.alloc(1024)])
+}
 function dockerFor(probe: string, bytes = Buffer.from('DATA')) {
   const calls: string[][] = []
   const docker: DockerFn = async (args) => {
@@ -44,14 +51,19 @@ function dockerFor(probe: string, bytes = Buffer.from('DATA')) {
 }
 test('copyOut: copies a plain file as raw bytes; refuses symlinks, directories, missing, oversize and outside paths', async () => {
   const raw = Buffer.from([0, 255, 128, 10, 13])
-  const ok = dockerFor('file 5\n', raw)
+  const ok = dockerFor('file 5\n', tarOf(raw))
   assert.deepEqual(await ok.box.copyOut('a', 'x.bin'), raw)
-  assert.deepEqual(ok.calls.at(-1), ['exec', 'grokbot-box-a', 'cat', '--', '/home/box/x.bin'])
+  assert.deepEqual(ok.calls.at(-1)!.slice(0, 3), ['exec', 'grokbot-box-a', 'sh'])
+  assert.equal(ok.calls.at(-1)!.at(-1), '/home/box/x.bin')
+  assert.match(ok.calls.at(-1)!.join(' '), /--no-dereference/)
+  // a file swapped for a symlink between the probe and the copy arrives as a link entry
+  await assert.rejects(dockerFor('file 5\n', tarOf(Buffer.alloc(0), '2')).box.copyOut('a', '/home/box/s'), /not a regular file/)
+  assert.deepEqual(await dockerFor('file 5\n', tarOf(raw, '0', true)).box.copyOut('a', '/home/box/long'), raw)
   await assert.rejects(dockerFor('link\n').box.copyOut('a', '/home/box/l'), /symlink/)
   await assert.rejects(dockerFor('notfile\n').box.copyOut('a', '/home/box/d'), /not a regular file/)
   await assert.rejects(dockerFor('missing\n').box.copyOut('a', '/home/box/m'), /does not exist/)
   await assert.rejects(dockerFor('file 2000000\n').box.copyOut('a', '/home/box/big', { maxBytes: 1_000_000 }), /too large/)
-  await assert.rejects(dockerFor('file 5\n', Buffer.alloc(20)).box.copyOut('a', '/home/box/g', { maxBytes: 10 }), /grew past/)
+  await assert.rejects(dockerFor('file 5\n', Buffer.alloc(70_000)).box.copyOut('a', '/home/box/g', { maxBytes: 10 }), /grew past/)
   const out = dockerFor('file 5\n')
   await assert.rejects(out.box.copyOut('a', '/etc/passwd'), /outside the box home/)
   assert.ok(!out.calls.some((c) => c[0] === 'exec'), 'nothing reached docker')
@@ -166,8 +178,9 @@ test('deliver: 500 MB per call cap, outside paths and a missing Files plugin ref
   try {
     const big = Buffer.alloc(COPY_CALL_MAX / 3 + 1)
     for (const n of ['a', 'b', 'c']) s.box.files.set(`/home/box/${n}.bin`, big)
-    await assert.rejects(s.run({ paths: ['a.bin', 'b.bin', 'c.bin'] }), /Over 500 MB/)
-    assert.equal(s.rows().length, 0)
+    assert.match(await s.run({ paths: ['a.bin', 'b.bin', 'c.bin'] }), /Delivered to the owner: a\.bin.*b\.bin[^]*Not delivered: c\.bin: Over 500 MB/)
+    assert.equal(s.rows().length, 2)
+    await assert.rejects(s.run({ paths: ['a.bin', 'b.bin', 'c.bin'], zip: true }), /Over 500 MB/)
     await assert.rejects(s.run({ paths: ['/etc/passwd'] }), /outside the box home/)
     await assert.rejects(s.run({ paths: [] }), /1-50 paths/)
     s.ctx.agents.update(s.main.id, { plugins: s.ctx.plugins.idsFor(s.main).filter((p) => p !== 'files') })

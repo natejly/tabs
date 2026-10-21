@@ -22,7 +22,7 @@ function Delivered({ data }: WidgetProps) {
         <div key={f.id} className="wg-file">
           <Row>
             <Icon name={KIND_ICON[f.kind] ?? 'file'} size={14} />
-            <span className="truncate grow wg-name" title={f.name}>{displayName(f.name, 60)}</span>
+            <span className="truncate grow wg-name" title={displayName(f.name, 200)}>{displayName(f.name, 60)}</span>
             <span className="wg-chip">{ext(f.name)}</span>
             <Meta>{fmtSize(f.size)}</Meta>
           </Row>
@@ -42,14 +42,14 @@ function NewFiles({ data, state, act }: WidgetProps) {
   const files: { path: string; name: string; size: number }[] = Array.isArray(data?.files) ? data.files : []
   const [picking, setPicking] = useState(false)
   const [sel, setSel] = useState<Set<number>>(new Set())
-  const names = files.slice(0, 4).map((f) => f.name).join(', ') + (files.length > 4 ? ` and ${files.length - 4} more` : '')
+  const names = files.slice(0, 4).map((f) => displayName(f.name, 40)).join(', ') + (files.length > 4 ? ` and ${files.length - 4} more` : '')
   return (
     <Card label="New files">
       <Row><Icon name="terminal" size={14} /><span className="wg-meta-line">{files.length} new file{files.length === 1 ? '' : 's'} in {String(data?.bot ?? 'the')}’s computer: {names}</span></Row>
       {picking && files.map((f, i) => (
         <label key={f.path} className="wg-task">
           <input type="checkbox" checked={sel.has(i)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })} />
-          <span className="truncate grow">{f.name}</span><Meta>{fmtSize(f.size)}</Meta>
+          <span className="truncate grow">{displayName(f.name, 60)}</span><Meta>{fmtSize(f.size)}</Meta>
         </label>
       ))}
       {state === 'active' && (

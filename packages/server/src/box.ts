@@ -74,6 +74,29 @@ const dockerBin: DockerBinFn = (args, o) =>
     child.on('close', (code) => resolve({ stdout: truncated ? Buffer.alloc(0) : Buffer.concat(chunks), stderr, code, truncated }))
   })
 
+/**
+ * Run in the box with the resolved path as $1: tar of that one path without following a symlink at the end (a swapped-in link
+ * is archived as a link, which the reader refuses), then a re-check that no directory on the way turned into a link meanwhile.
+ */
+const TAR = 'p="$1"; tar -C / --no-dereference -cf - -- "${p#/}"; rc=$?; [ "$(readlink -f -- "$p")" = "$p" ] || { echo "path changed while copying" >&2; exit 97; }; exit $rc'
+
+/** The single regular file inside a tar stream; metadata entries (long names, pax) are skipped. Throws for links, devices and folders. */
+export function untar1(tar: Buffer, max: number): Buffer {
+  const octal = (b: Buffer) => (b[0]! & 0x80 ? Number(b.readBigUInt64BE(b.length - 8) & 0x7fffffffffffffffn) : parseInt(b.toString('latin1').replace(/\0.*$/, '').trim() || '0', 8))
+  for (let at = 0; at + 512 <= tar.length; ) {
+    const h = tar.subarray(at, at + 512)
+    if (h.every((x) => x === 0)) break
+    const type = String.fromCharCode(h[156] || 48), size = octal(h.subarray(124, 136))
+    at += 512
+    if (type === 'L' || type === 'K' || type === 'x' || type === 'g') { at += Math.ceil(size / 512) * 512; continue }
+    if (type !== '0') throw new Error('not a regular file (it changed while copying)')
+    if (size > max) throw new Error('too large')
+    if (at + size > tar.length) throw new Error('short copy')
+    return Buffer.from(tar.subarray(at, at + size))
+  }
+  throw new Error('nothing was copied')
+}
+
 /** Run in the box: one line, `file <bytes>` for a plain regular file, else why not. A path that changes under readlink -f has a symlink somewhere in it. */
 const PROBE = 'p="$1"; [ -e "$p" ] || { echo missing; exit 0; }; [ "$(readlink -f -- "$p")" = "$p" ] || { echo link; exit 0; }; [ -f "$p" ] || { echo notfile; exit 0; }; echo "file $(stat -c %s -- "$p")"'
 
@@ -216,10 +239,11 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
         if (kind === 'link') throw new Error(`${p} is a symlink or sits behind one; symlinks are not copied out`)
         if (kind !== 'file') throw new Error(`${p} is not a regular file`)
         if (Number(size) > max) throw new Error(`${p} is too large (${Math.ceil(Number(size) / 1_048_576)} MB; max ${Math.floor(max / 1_048_576)} MB per file)`)
-        const r = await bin(['exec', boxName(agentId), 'cat', '--', abs], { maxBytes: max, signal: co.signal })
+        // tar adds headers and padding (a few KB); the cap keeps a file that grows from filling memory.
+        const r = await bin(['exec', boxName(agentId), 'sh', '-c', TAR, 'sh', abs], { maxBytes: max + 65_536, signal: co.signal })
         if (r.truncated) throw new Error(`${p} grew past ${Math.floor(max / 1_048_576)} MB while copying`)
         if (r.code !== 0) throw new Error(r.stderr.trim() || `Could not copy ${p}`)
-        return r.stdout
+        try { return untar1(r.stdout, max) } catch (e) { throw new Error(`${p}: ${(e as Error).message}`) }
       }),
     async reset(agentId) {
       const name = boxName(agentId)

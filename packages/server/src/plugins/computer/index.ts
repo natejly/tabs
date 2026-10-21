@@ -3,7 +3,7 @@ import type { ToolDef, TurnState } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { deliveredIn, deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
-import { computerWidgets } from './widgets.js'
+import { computerWidgets, plainName } from './widgets.js'
 
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
 const usedBox = new WeakSet<TurnState>()
@@ -32,7 +32,7 @@ const computer: PluginManifest = {
     const r = await ctx.box.exec(id, scanScript((Date.now() - startedAt) / 1000), { timeoutSec: 15, signal })
     const found = offer(parseScan(r.output), finalText, deliveredIn(turn))
     if (!found.length) return
-    const files = found.map((f) => ({ path: f.path, name: f.path.split('/').pop()!, size: f.size }))
+    const files = found.map((f) => ({ path: f.path, name: plainName(f.path.split('/').pop()!), size: f.size }))
     const source = [...turn.sources][0]
     const data = { bot: t.agent.name, files, ...(source ? { source } : {}) }
     const n = files.length
