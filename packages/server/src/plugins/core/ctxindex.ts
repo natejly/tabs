@@ -16,6 +16,8 @@ export const KINDS = ['file', 'canvas', 'doc', 'skill', 'chat', 'output'] as con
 const est = (chars: number): number => Math.ceil(chars / 4)
 const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10) // UTC date only: the line never changes within a day
 const oneLine = (s: string, n: number): string => s.replace(/\s+/g, ' ').replace(/"/g, "'").trim().slice(0, n)
+/** Coarse on purpose: a small edit must not change the line (and with it the cached prefix). */
+const approx = (n: number): number => (n === 0 ? 0 : n < 100 ? Math.max(10, Math.round(n / 10) * 10) : Math.round(n / 50) * 50)
 const on = (ctx: Ctx, agent: Agent): boolean => ctx.settings.contextFor(agent).contextIndex
 
 export const INDEX_RULE = 'The index is not the content. Open an item before answering from it.'
@@ -39,9 +41,10 @@ function fallbackOf(it: IndexItem): Summary {
   return { s: first || 'no summary yet', o: oneLine(`you need what "${it.title}" says`, 80) }
 }
 
-function cached(ctx: Ctx, it: IndexItem): Summary | undefined {
+/** The summary of exactly this content, else the last one written for this item (so an edit does not flicker the line until the new summary lands). */
+function cached(ctx: Ctx, it: IndexItem, stale = false): Summary | undefined {
   try {
-    const v = JSON.parse(kvGet(ctx.db, `ctxsum:${hashOf(it)}`) ?? 'null') as Partial<Summary> | null
+    const v = JSON.parse(kvGet(ctx.db, stale ? `ctxsum-item:${it.kind}:${it.id}` : `ctxsum:${hashOf(it)}`) ?? 'null') as Partial<Summary> | null
     return v && typeof v.s === 'string' && typeof v.o === 'string' ? { s: v.s, o: v.o } : undefined
   } catch { return undefined }
 }
@@ -55,7 +58,9 @@ function queue(ctx: Ctx, agent: Agent, it: IndexItem): void {
     try {
       const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: SYSTEM, user: `Kind: ${it.kind}\nTitle: ${it.title}\n\n${it.text.slice(0, 12_000)}`, schema: SCHEMA, agentId: agent.id })) as { summary?: unknown; openWhen?: unknown }
       if (typeof r?.summary !== 'string' || !r.summary.trim()) throw new Error('no summary in reply')
-      kvSet(ctx.db, `ctxsum:${h}`, JSON.stringify({ s: oneLine(r.summary, 120), o: oneLine(typeof r.openWhen === 'string' && r.openWhen.trim() ? r.openWhen : `you need what "${it.title}" says`, 80) }))
+      const sum = JSON.stringify({ s: oneLine(r.summary, 120), o: oneLine(typeof r.openWhen === 'string' && r.openWhen.trim() ? r.openWhen : `you need what "${it.title}" says`, 80) })
+      kvSet(ctx.db, `ctxsum:${h}`, sum)
+      kvSet(ctx.db, `ctxsum-item:${it.kind}:${it.id}`, sum)
     } catch (e) {
       st.failedUntil.set(h, Date.now() + RETRY_MS)
       if (!/closed|not open/i.test(errMsg(e))) console.error(`[ctxindex] summary failed: ${errMsg(e)}`)
@@ -88,8 +93,8 @@ export function indexBlock(ctx: Ctx, agent: Agent, capTokens = INDEX_TOKENS): st
   const lines = new Map<IndexItem, string>()
   for (const it of [...items].sort((a, b) => b.updatedAt - a.updatedAt || byKindId(a, b))) {
     queue(ctx, agent, it)
-    const sum = cached(ctx, it) ?? fallbackOf(it)
-    const l = `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} — ${sum.s} · ~${it.tokens ?? est(it.text.length)} tok · updated ${day(it.updatedAt)} · "open when: ${sum.o}"`
+    const sum = cached(ctx, it) ?? cached(ctx, it, true) ?? fallbackOf(it)
+    const l = `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} — ${sum.s} · ~${approx(it.tokens ?? est(it.text.length))} tok · updated ${day(it.updatedAt)} · "open when: ${sum.o}"`
     if (room - l.length - 1 < 0) continue
     room -= l.length + 1
     lines.set(it, l)
