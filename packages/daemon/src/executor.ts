@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import { MAX_FILE_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@grokbot/protocol'
 import type { AuditFn } from './audit.js'
 import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath, type DenyCtx } from './deny.js'
+import { ChromeRefused, createChrome, type Chrome } from './chrome.js'
 import { createImsg, type Imsg } from './imsg.js'
 import { OUTSIDE, resolveScoped } from './paths.js'
 import { decide } from './permission.js'
@@ -16,13 +17,15 @@ export interface ExecutorOpts {
   audit?: AuditFn
   deny?: DenyCtx // injectable home/data root for tests
   imsg?: Imsg // injectable for tests
+  chrome?: Chrome // injectable for tests
 }
 export const HALTED = 'Boathouse is stopped on this computer'
 const HALT_CHECK_MS = 1000
 
 const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', imsg: 'read-messages' } as const satisfies Record<string, LocalAction>
 /** imsg frames map per op: only `send` is the send-message action. */
-const actionOf = (f: Exclude<RequestFrame, { type: 'cancel' }>): LocalAction => (f.type === 'imsg' && f.op === 'send' ? 'send-message' : ACTION[f.type])
+type Plain = Exclude<RequestFrame, { type: 'cancel' | 'chrome_origins' | 'chrome_cookies' }>
+const actionOf = (f: Plain): LocalAction => (f.type === 'imsg' && f.op === 'send' ? 'send-message' : ACTION[f.type])
 const DEFAULT_TIMEOUT_SEC = 120
 const MAX_TIMEOUT_SEC = 3600
 
@@ -30,6 +33,7 @@ export function createExecutor(o: ExecutorOpts) {
   const inflight = new Map<string, () => void>() // requestId -> cancel
   const audit: AuditFn = o.audit ?? (() => {})
   const imsg = o.imsg ?? createImsg()
+  const chrome = o.chrome ?? createChrome()
   const bytes = new Map<string, number>()
   const cancelAll = () => { for (const c of inflight.values()) c() }
   // every outgoing frame is audited by size only; terminal frames close the request's audit trail
@@ -47,7 +51,24 @@ export function createExecutor(o: ExecutorOpts) {
   // kill switch: also polled so a running shell is cancelled without waiting for a new request
   setInterval(() => { if (o.getSettings().halted && inflight.size) { audit({ ev: 'halted-cancel', count: inflight.size }); cancelAll() } }, HALT_CHECK_MS).unref()
 
-  async function run(f: Exclude<RequestFrame, { type: 'cancel' }>, settings: DaemonSettings) {
+  async function runChrome(f: Extract<RequestFrame, { type: 'chrome_origins' | 'chrome_cookies' }>) {
+    const id = f.requestId
+    try {
+      if (f.type === 'chrome_origins') {
+        const r = await chrome.origins(f.profile)
+        audit({ ev: 'chrome', requestId: id, op: 'origins', sites: r.origins.length })
+        return send({ type: 'chrome', requestId: id, profiles: r.profiles, origins: r.origins })
+      }
+      const r = await chrome.cookies(f.origins, f.profile)
+      audit({ ev: 'chrome', requestId: id, op: 'cookies', sites: f.origins.length, count: r.cookies.length, skipped: Object.values(r.skipped).reduce((a, b) => a + b, 0) })
+      send({ type: 'chrome', requestId: id, cookies: r.cookies, skipped: r.skipped })
+    } catch (e) {
+      // Only our own refusals carry a message the owner should see; anything else could echo a path or a value.
+      refuse(id, e instanceof ChromeRefused ? e.message : 'Could not read Chrome logins.')
+    }
+  }
+
+  async function run(f: Plain, settings: DaemonSettings) {
     const id = f.requestId
     const fileError = (message: string) => send({ type: 'file_error', requestId: id, message })
     if (f.type === 'exec') {
@@ -126,12 +147,22 @@ export function createExecutor(o: ExecutorOpts) {
         ...('authorizedBy' in f && { authorizedBy: f.authorizedBy }),
         ...(f.type === 'exec' && { cmdBytes: f.command.length, cwd: f.cwd }),
         ...(f.type === 'imsg' && { op: f.op }),
+        ...(f.type === 'chrome_cookies' && { origins: f.origins }), // site names only; the cookies themselves are never audited
         ...('path' in f && { path: f.path }),
         ...(f.type === 'upload' && { contentBytes: Math.floor((f.contentBase64.length * 3) / 4) }),
       })
       if (f.type === 'cancel') { inflight.get(f.requestId)?.(); return }
       const settings = o.getSettings()
       if (settings.halted) { cancelAll(); return refuse(f.requestId, HALTED) }
+      // Chrome import bypasses the local tool permission on purpose: the owner's click (authorizedBy 'approval') and the Keychain prompt are the consents.
+      if (f.type === 'chrome_origins' || f.type === 'chrome_cookies') {
+        if (f.authorizedBy !== 'approval') return refuse(f.requestId, "That action was not approved on the user's computer")
+        if (inflight.has(f.requestId)) return
+        inflight.set(f.requestId, () => {})
+        try { await runChrome(f) } finally { inflight.delete(f.requestId) }
+        return
+      }
+      if (!(f.type in ACTION)) return refuse((f as { requestId: string }).requestId, 'Unknown request') // never fall through to decide() with no action
       const d = decide(actionOf(f), f.authorizedBy, settings)
       if (!d.allow) { send({ type: 'refused', requestId: f.requestId, reason: d.reason }); return }
       if (inflight.has(f.requestId)) return // duplicate delivery
