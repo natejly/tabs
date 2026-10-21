@@ -44,8 +44,14 @@ export function mergeBot(ctx: Ctx, from: string, into: string): { files: number;
   if (from === into) throw new HttpError(400, 'Pick a different Bot')
   if (b.archived) throw new HttpError(400, 'Bring that Bot back before merging into it')
   let nf = 0, nr = 0, nm = 0
-  const taken = new Set(files(ctx).list(into).map((f) => f.name))
-  for (const f of files(ctx).list(from)) { files(ctx).put({ ...f, agentId: into, name: taken.has(f.name) ? `${f.name} (from ${a.name})` : f.name }); nf++ } // a same-name file keeps both
+  const taken = new Set(files(ctx).list(into).map((f) => (f.path ?? f.name).toLowerCase()))
+  for (const f of files(ctx).list(from)) {
+    // A same-path file keeps both: renamed in place first ("n (from Old).md", the extension stays last), then moved.
+    const rel = f.path ?? f.name
+    const name = taken.has(rel.toLowerCase()) ? f.name.replace(/(\.[^./]+)?$/, ` (from ${a.name})$1`) : f.name
+    files(ctx).put(name === f.name ? { ...f, agentId: into } : { ...files(ctx).put({ ...f, name }), agentId: into })
+    nf++
+  }
   for (const r of ctx.scheduler.list(from)) { ctx.scheduler.put({ ...ctx.scheduler.get(r.id)!, agentId: into }); nr++ }
   const lines = ctx.db.prepare('SELECT text, created_at, source, by FROM mem_log WHERE agent_id=? AND dead=0 ORDER BY idx').all(from) as { text: string; created_at: number; source: string | null; by: string | null }[]
   for (const l of lines) {
