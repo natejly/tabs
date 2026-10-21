@@ -94,7 +94,7 @@ if (!app.requestSingleInstanceLock()) {
       })
       .catch(() => {})
     if (shots) {
-      void runScreenshots(win, ready, shots)
+      void runScreenshots(win, ready, shots, quick)
         .catch((e) => console.error('[desktop] screenshot:', e))
         .finally(() => { if (process.env.GROKBOT_SCREENSHOT_QUIT === '1') quit() })
     }

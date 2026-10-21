@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { isMock } from '../lib/mock'
 import { useDictation } from '../lib/useDictation'
 import { Spinner, Tip } from '../ui'
 import { Icon } from './icons'
@@ -7,7 +9,14 @@ const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms 
 /** Mic control: tap to toggle or hold to talk. The transcript goes to `onText`; it is never sent for the owner. */
 export function MicButton({ onText, onNotice, resetKey, disabled }: { onText(t: string): void; onNotice(m: string): void; resetKey?: string; disabled?: boolean }) {
   const d = useDictation({ onText, onNotice, resetKey })
-  const rec = d.state === 'recording'
+  const [force, setForce] = useState(false) // #mock only: the screenshot hook shows the recording look without a real mic
+  useEffect(() => {
+    if (!isMock()) return
+    const h = (e: Event) => setForce((e as CustomEvent).detail?.kind === 'mic')
+    window.addEventListener('mock-voice', h)
+    return () => window.removeEventListener('mock-voice', h)
+  }, [])
+  const rec = d.state === 'recording' || force
   const label = rec ? 'Stop recording' : d.state === 'transcribing' ? 'Transcribing' : 'Dictate'
   return (
     <span className="mic">
@@ -29,8 +38,8 @@ export function MicButton({ onText, onNotice, resetKey, disabled }: { onText(t: 
       </Tip>
       {rec && (
         <span className="mic-live" aria-live="off">
-          <span className="mic-level" aria-hidden="true"><i style={{ width: `${Math.round(d.level * 100)}%` }} /></span>
-          <span className="tnum hint">{clock(d.elapsed)}</span>
+          <span className="mic-level" aria-hidden="true"><i style={{ width: `${Math.round((force ? 0.6 : d.level) * 100)}%` }} /></span>
+          <span className="tnum hint">{clock(force ? 7000 : d.elapsed)}</span>
           <span className="hint">Esc cancels</span>
         </span>
       )}

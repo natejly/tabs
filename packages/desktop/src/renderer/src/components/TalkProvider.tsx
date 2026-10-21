@@ -11,6 +11,7 @@ import { createSpeechQueue } from '../lib/talk/queue'
 import { createReplyAdapter } from '../lib/talk/replies'
 import { createSegmenter } from '../lib/talk/vad'
 import { wavBlob } from '../lib/talk/wav'
+import { isMock } from '../lib/mock'
 import { useEvents } from '../useEvents'
 import { TalkPill } from './TalkPill'
 
@@ -175,6 +176,17 @@ export function TalkProvider({ children }: { children: ReactNode }) {
   const end = useCallback((reason = 'owner') => callRef.current?.end(reason), [])
   const toggle = useCallback((id: string) => { if (callRef.current) end(); else void start(id) }, [start, end])
 
+  // #mock only: the screenshot hook shows the in-call pill without a mic
+  useEffect(() => {
+    if (!isMock()) return
+    const h = (e: Event) => {
+      const d = (e as CustomEvent).detail as { kind?: string; agentId?: string } | undefined
+      level.current = 0.06
+      setCall(d?.kind === 'talk' ? { agentId: d.agentId ?? '', startedAt: Date.now() - 192_000 } : null)
+    }
+    window.addEventListener('mock-voice', h)
+    return () => window.removeEventListener('mock-voice', h)
+  }, [])
   useEffect(() => on('talk:toggle', (d) => { if (typeof d === 'string') toggle(d) }), [toggle])
   useEffect(() => {
     if (!call) return
