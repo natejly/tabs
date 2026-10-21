@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict'
+import { afterEach, beforeEach, test } from 'node:test'
+import { createApp } from './http.js'
+import { slidingLimiter } from './plugins/voice/limit.js'
+import { OPENAI_VOICES, openAiSpeech } from './plugins/voice/speech.js'
+import { openAiTranscriber, resetTranscriberFallback } from './plugins/voice/transcriber.js'
+import { VoiceError } from './plugins/voice/errors.js'
+import { storeKey } from './providers/keys.js'
+import { FakeClaude, makeCtx } from './testutil.js'
+
+const KEY = 'sk-test-SECRETKEY1234'
+const real = globalThis.fetch
+type Call = { url: string; init: RequestInit }
+let calls: Call[] = []
+let reply: (c: Call) => Response | Promise<Response> = () => Response.json({ text: '  hello world \n' })
+beforeEach(() => {
+  delete process.env.OPENAI_API_KEY
+  resetTranscriberFallback()
+  calls = []
+  reply = () => Response.json({ text: '  hello world \n' })
+  globalThis.fetch = (async (url: string, init: RequestInit) => { const c = { url: String(url), init }; calls.push(c); return reply(c) }) as typeof fetch
+})
+afterEach(() => { globalThis.fetch = real; delete process.env.OPENAI_API_KEY })
+
+const mk = (key = true) => {
+  const m = makeCtx(new FakeClaude([]))
+  if (key) storeKey(m.ctx, 'openai', KEY)
+  const app = createApp(m.ctx, 'tok')
+  const auth = { authorization: 'Bearer tok' }
+  const tr = (body: BodyInit = new Uint8Array([1, 2, 3]), type = 'audio/webm;codecs=opus', q = '') =>
+    app.request(`/api/voice/transcribe${q}`, { method: 'POST', headers: { ...auth, 'content-type': type }, body })
+  const sp = (b: unknown) => app.request('/api/voice/speak', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(b) })
+  return { ...m, app, auth, tr, sp }
+}
+const model = (c: Call) => (c.init.body as FormData).get('model')
+
+test('status: no key needs_connection; env or stored key ready', () => {
+  const t = mk(false)
+  try {
+    assert.equal(t.ctx.plugins.get('voice')!.status!(t.ctx).state, 'needs_connection')
+    process.env.OPENAI_API_KEY = KEY
+    assert.equal(t.ctx.plugins.get('voice')!.status!(t.ctx).state, 'ready')
+    delete process.env.OPENAI_API_KEY
+    storeKey(t.ctx, 'openai', KEY)
+    assert.equal(t.ctx.plugins.get('voice')!.status!(t.ctx).state, 'ready')
+  } finally { t.cleanup() }
+})
+
+test('GET /api/voice reflects key presence; 401 without auth', async () => {
+  const a = mk(false), b = mk(true)
+  try {
+    assert.deepEqual(await (await a.app.request('/api/voice', { headers: a.auth })).json(), { dictation: { available: false, reason: 'no_key' }, openaiVoices: [] })
+    assert.deepEqual(await (await b.app.request('/api/voice', { headers: b.auth })).json(), { dictation: { available: true }, openaiVoices: OPENAI_VOICES })
+    assert.equal((await b.app.request('/api/voice')).status, 401)
+  } finally { a.cleanup(); b.cleanup() }
+})
+
+test('transcribe: success sends multipart + bearer key, trims; ?fast and ?language', async () => {
+  const t = mk()
+  try {
+    const r = await t.tr()
+    assert.deepEqual(await r.json(), { text: 'hello world' })
+    const c = calls[0]!
+    assert.equal(c.url, 'https://api.openai.com/v1/audio/transcriptions')
+    assert.equal((c.init.headers as Record<string, string>).authorization, `Bearer ${KEY}`)
+    assert.equal(model(c), 'gpt-4o-transcribe')
+    assert.ok((c.init.body as FormData).get('file') instanceof Blob)
+    await t.tr(undefined, 'audio/wav', '?fast=1&language=en')
+    assert.equal(model(calls[1]!), 'gpt-4o-mini-transcribe')
+    assert.equal((calls[1]!.init.body as FormData).get('language'), 'en')
+  } finally { t.cleanup() }
+})
+
+test('transcribe: 415, 413, 503, 401', async () => {
+  const t = mk(), n = mk(false)
+  try {
+    assert.equal((await t.tr(undefined, 'text/plain')).status, 415)
+    assert.equal((await t.app.request('/api/voice/transcribe', { method: 'POST', headers: t.auth, body: 'x' })).status, 415)
+    assert.equal((await t.tr(new Uint8Array(10 * 1024 * 1024 + 1))).status, 413)
+    const r = await n.tr()
+    assert.equal(r.status, 503)
+    assert.equal(((await r.json()) as { error: string }).error, 'no_key')
+    assert.equal(calls.length, 0)
+    assert.equal((await t.app.request('/api/voice/transcribe', { method: 'POST', headers: { 'content-type': 'audio/webm' }, body: 'x' })).status, 401)
+    assert.equal((await t.app.request('/api/voice/speak', { method: 'POST', body: '{}' })).status, 401)
+  } finally { t.cleanup(); n.cleanup() }
+})
+
+test('transcribe: 31st request in a minute is 429 (shared with speak)', async () => {
+  const t = mk()
+  try {
+    for (let i = 0; i < 29; i++) assert.equal((await t.tr()).status, 200)
+    reply = () => new Response('mp3', { headers: { 'content-type': 'audio/mpeg' } })
+    assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 200)
+    assert.equal((await t.tr()).status, 429)
+    assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 429)
+  } finally { t.cleanup() }
+})
+
+test('limiter: sliding window with injected clock', () => {
+  let now = 0
+  const ok = slidingLimiter(2, 1000, () => now)
+  assert.deepEqual([ok(), ok(), ok()], [true, true, false])
+  now = 1001
+  assert.equal(ok(), true)
+})
+
+test('transcribe: model-access 404 retries with whisper-1 once and sticks', async () => {
+  const t = mk()
+  try {
+    reply = (c) => (model(c) === 'whisper-1' ? Response.json({ text: 'ok' }) : new Response('{"error":{"message":"The model does not exist"}}', { status: 404 }))
+    assert.deepEqual(await (await t.tr()).json(), { text: 'ok' })
+    assert.deepEqual(calls.map(model), ['gpt-4o-transcribe', 'whisper-1'])
+    await t.tr(undefined, 'audio/webm', '?fast=1')
+    assert.deepEqual(calls.map(model), ['gpt-4o-transcribe', 'whisper-1', 'whisper-1'])
+  } finally { t.cleanup() }
+})
+
+test('transcribe: upstream errors map to plain 502s without key or body; empty transcript', async () => {
+  const t = mk()
+  try {
+    for (const [status, re] of [[401, /didn't accept/], [429, /rate limiting/], [500, /had a problem/]] as const) {
+      reply = () => new Response(`secret upstream ${KEY} body`, { status })
+      const r = await t.tr()
+      const txt = await r.text()
+      assert.equal(r.status, 502)
+      assert.equal((JSON.parse(txt) as { error: string }).error, 'provider')
+      assert.match(txt, re)
+      assert.ok(!txt.includes(KEY) && !txt.includes('upstream'))
+    }
+    reply = () => new Response('{"error":{"code":"insufficient_quota"}}', { status: 429 })
+    assert.match(await (await t.tr()).text(), /out of credit/)
+    globalThis.fetch = (async () => { throw new Error(`connect ${KEY}`) }) as typeof fetch
+    const r = await t.tr()
+    assert.equal(r.status, 502)
+    assert.ok(!(await r.text()).includes(KEY))
+    reply = () => Response.json({ text: '   ' })
+    globalThis.fetch = (async (u: string, i: RequestInit) => reply({ url: u, init: i })) as typeof fetch
+    assert.deepEqual(await (await t.tr()).json(), { text: '' })
+  } finally { t.cleanup() }
+})
+
+test('speak: 413, 400, streams audio/mpeg with the right request', async () => {
+  const t = mk()
+  try {
+    assert.equal((await t.sp({ text: 'x'.repeat(4001), voice: 'nova' })).status, 413)
+    assert.equal((await t.sp({ text: 'hi', voice: 'bogus' })).status, 400)
+    assert.equal(calls.length, 0)
+    reply = () => new Response(new Uint8Array([9, 9, 9]), { headers: { 'content-type': 'audio/mpeg' } })
+    const r = await t.sp({ text: 'hi', voice: 'nova' })
+    assert.equal(r.status, 200)
+    assert.equal(r.headers.get('content-type'), 'audio/mpeg')
+    assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [9, 9, 9])
+    assert.deepEqual(JSON.parse(calls[0]!.init.body as string), { model: 'gpt-4o-mini-tts', input: 'hi', voice: 'nova', response_format: 'mp3' })
+    reply = () => new Response('nope', { status: 401 })
+    assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 502)
+    const n = mk(false)
+    assert.equal((await n.sp({ text: 'hi', voice: 'nova' })).status, 503)
+    n.cleanup()
+  } finally { t.cleanup() }
+})
+
+test('audit rows hold counts only; key and text never appear in responses or audit', async () => {
+  const t = mk()
+  try {
+    reply = (c) => (c.url.endsWith('speech') ? new Response('a') : Response.json({ text: 'my private words' }))
+    const r = await t.tr()
+    const s = await t.sp({ text: 'private speech text', voice: 'nova' })
+    await s.arrayBuffer()
+    reply = () => new Response('x', { status: 500 })
+    await t.tr()
+    const rows = t.ctx.audit.list({ limit: 50 }).filter((e) => e.kind.startsWith('voice.'))
+    assert.equal(rows.length, 3)
+    const dump = JSON.stringify(rows)
+    assert.ok(!dump.includes(KEY) && !dump.includes('private'))
+    assert.deepEqual(rows.map((e) => Object.keys(e.data).sort()).flat().sort(), ['bytes', 'bytes', 'chars', 'ms', 'ms', 'ms', 'ok', 'ok', 'ok'])
+    assert.ok(!(await r.text()).includes(KEY))
+  } finally { t.cleanup() }
+})
+
+// Adapters with an injected fetch (no ctx).
+test('transcriber contract: {text} string; empty -> ""; no key -> typed VoiceError', async () => {
+  const mkT = (body: unknown, key: string | null = KEY) => openAiTranscriber({ key: () => key ?? undefined, fetch: (async () => Response.json(body)) as typeof fetch })
+  const audio = { bytes: Buffer.from([1]), mime: 'audio/webm' }
+  assert.deepEqual(await mkT({ text: ' hi ' }).transcribe(audio), { text: 'hi' })
+  assert.deepEqual(await mkT({}).transcribe(audio), { text: '' })
+  await assert.rejects(mkT({}, null).transcribe(audio), (e: unknown) => e instanceof VoiceError && e.status === 503 && e.code === 'no_key')
+})
+
+test('speech adapter: error mapping hides key and body', async () => {
+  const s = openAiSpeech({ key: () => KEY, fetch: (async () => new Response(`bad ${KEY}`, { status: 429 })) as typeof fetch })
+  await assert.rejects(s.synthesize('hi', { voice: 'nova' }), (e: unknown) => e instanceof VoiceError && e.status === 502 && !e.message.includes(KEY) && /rate limiting/.test(e.message))
+})
