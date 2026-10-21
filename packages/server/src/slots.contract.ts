@@ -60,11 +60,20 @@ export function sandboxContract(name: string, make: Made<Sandbox>): void {
     const code = await p.exited
     assert.ok(code === null || code !== 0)
   })
+  test(`${name}: pipe (when present) returns a stream whose close does not throw`, async (t) => {
+    const s = await make()
+    if (!s.pipe) return t.skip('no pipe')
+    const p = await s.pipe(AGENT, 1)
+    for (const k of ['send', 'onData', 'onClose', 'close'] as const) assert.equal(typeof p[k], 'function')
+    p.close()
+  })
   test(`${name}: display (when present) is idempotent, honours maxWidth and returns a known view`, async (t) => {
     const d = (await make()).display
     if (!d) return t.skip('no display')
     assert.equal(await d.ensure(AGENT), await d.ensure(AGENT))
+    assert.ok(['ready', 'asleep', 'unavailable'].includes(await d.status(AGENT)))
     if (await d.ensure(AGENT) !== 'ready') return
+    assert.equal(await d.status(AGENT), 'ready')
     assert.ok((await d.screenshot(AGENT, { maxWidth: 320 })).width <= 320)
     assert.ok(['rfb', 'url'].includes((await d.view(AGENT)).kind))
   })
@@ -180,6 +189,9 @@ export function searchContract(name: string, make: Made<SearchProvider>): void {
 }
 
 export function transcriberContract(name: string, make: Made<Transcriber>): void {
+  test(`${name}: fast option still returns {text}`, async () => {
+    assert.equal(typeof (await (await make()).transcribe({ bytes: Buffer.from('RIFF'), mime: 'audio/wav' }, { fast: true })).text, 'string')
+  })
   test(`${name}: returns {text} and '' for empty audio`, async () => {
     const t = await make()
     assert.equal(typeof (await t.transcribe({ bytes: Buffer.from('RIFF'), mime: 'audio/wav' })).text, 'string')

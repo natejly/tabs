@@ -30,6 +30,8 @@ export type DisplayView =
   | { kind: 'url'; url: string; control?: boolean }
 export interface SandboxDisplay {
   size: { width: number; height: number }
+  /** ready: the screen is up. asleep: it would start on ensure. unavailable: no display image or no Docker. Never starts anything. */
+  status(agentId: string): Promise<'ready' | 'asleep' | 'unavailable'>
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
   screenshot(agentId: string, o?: { maxWidth?: number }): Promise<{ jpegBase64: string; width: number; height: number }>
   input(agentId: string, a: DisplayAction): Promise<void>
@@ -47,6 +49,8 @@ export interface Sandbox {
   reset(agentId: string): Promise<void>
   /** Present when this kind of sandbox can have a screen. */
   display?: SandboxDisplay
+  /** Raw byte pipe to 127.0.0.1:<port> inside the sandbox; browser:box uses it to reach Chromium's DevTools port. */
+  pipe?(agentId: string, port: number): Promise<DisplayStream>
   /** Long-lived process with piped stdio (code mode). */
   spawn?(agentId: string, argv: string[], o: { onStdout(s: string): void; onStderr(s: string): void }): Promise<SandboxProc>
 }
@@ -87,7 +91,7 @@ export interface SearchProvider {
 }
 
 // ---- transcriber / notify / credential-store ----
-export interface Transcriber { transcribe(audio: { bytes: Buffer; mime: string }, o?: { prompt?: string; language?: string }): Promise<{ text: string }> }
+export interface Transcriber { transcribe(audio: { bytes: Buffer; mime: string }, o?: { prompt?: string; language?: string; /** Prefer speed over accuracy (a provider may pick a smaller model). */ fast?: boolean }): Promise<{ text: string }> }
 export interface Notifier { push(n: { title?: string; message: string; urgent?: boolean }): Promise<void> }
 export interface CredentialStore {
   get(name: string): Promise<string | undefined>
