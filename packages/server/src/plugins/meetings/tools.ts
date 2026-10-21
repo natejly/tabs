@@ -9,6 +9,10 @@ const own = (c: ToolCtx, id: unknown) => {
   if (!m || m.agentId !== c.t.agent.id) throw new Error('No such meeting')
   return m
 }
+/** Titles and attendees that came from a calendar invite were written by other people: reading them taints the turn like any untrusted content. */
+const fromInvite = (c: ToolCtx, ms: { calendarEventId?: string }[]) => {
+  if (ms.some((m) => m.calendarEventId)) (c.turn.tainted = true, c.turn.sources.add('meetings'))
+}
 const when = (t: number) => new Date(t).toISOString()
 
 export const meetingTools: ToolDef[] = [
@@ -20,7 +24,9 @@ export const meetingTools: ToolDef[] = [
     summary: () => 'List meetings',
     async run(i, c) {
       const n = Math.min(Math.max(Math.floor(optNum(i.limit) ?? 20), 1), 100)
-      return meetings(c.ctx).list(c.t.agent.id).sort((a, b) => b.startedAt - a.startedAt).slice(0, n).map((m) => `${m.id} · ${m.title} · ${when(m.startedAt)} · ${m.state}`).join('\n') || 'No meetings.'
+      const ms = meetings(c.ctx).list(c.t.agent.id).sort((a, b) => b.startedAt - a.startedAt).slice(0, n)
+      fromInvite(c, ms)
+      return ms.map((m) => `${m.id} · ${m.title} · ${when(m.startedAt)} · ${m.state}`).join('\n') || 'No meetings.'
     },
   },
   {
@@ -31,6 +37,7 @@ export const meetingTools: ToolDef[] = [
     summary: (i) => `Read meeting ${i.id}`,
     async run(i, c) {
       const m = own(c, i.id)
+      fromInvite(c, [m])
       return [`${m.title} (${m.state})`, `Started: ${when(m.startedAt)}`, ...(m.endedAt ? [`Ended: ${when(m.endedAt)}`] : []), ...(m.attendees?.length ? [`Attendees: ${m.attendees.join(', ')}`] : []), `Notes file: ${m.fileId ?? 'none yet'}`, `Rough notes:\n${m.notes || '(none)'}`].join('\n')
     },
   },
@@ -44,7 +51,7 @@ export const meetingTools: ToolDef[] = [
       const m = own(c, i.id)
       const from = optNum(i.from), to = optNum(i.to)
       const out = mergeSegments(segsOf(c.ctx, m.id)).filter((s) => (from === undefined || s.t0 >= from * 60000) && (to === undefined || s.t0 < (to + 1) * 60000)).map(lineOf).join('\n')
-      return cap(out, 60_000) || 'No transcript.'
+      return cap(out, 60_000) || 'No transcript.' // untrusted: the plugin lists this tool, so reading it taints the turn
     },
   },
 ]

@@ -29,3 +29,20 @@ test('oversize or zero length throws and resets state', () => {
   p.push(frame(7))
   assert.deepEqual(got, [[7]])
 })
+
+test('meetings: a zero or oversized length is rejected before any allocation, and the stream resets', () => {
+  const got: number[] = []
+  const p = new FrameParser((f) => got.push(f.length))
+  assert.throws(() => p.push(Buffer.from([0xff, 0xff, 0xff, 0x7f, 1, 2])), /Bad audio frame length/)
+  assert.throws(() => p.push(Buffer.from([0, 0, 0, 0])), /Bad audio frame length/)
+  p.push(Buffer.from([2, 0, 0, 0, 9, 9])) // recovered
+  assert.deepEqual(got, [2])
+})
+
+test('meetings: frames split at every byte boundary still parse', () => {
+  const got: number[][] = []
+  const p = new FrameParser((f) => got.push([...f]))
+  const all = Buffer.from([2, 0, 0, 0, 1, 2, 4, 0, 0, 0, 3, 4, 5, 6])
+  for (const b of all) p.push(Buffer.from([b]))
+  assert.deepEqual(got, [[1, 2], [3, 4, 5, 6]])
+})

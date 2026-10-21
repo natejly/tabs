@@ -53,7 +53,7 @@ export const micStream = (deviceId?: string) =>
   navigator.mediaDevices.getUserMedia({ audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: true, noiseSuppression: true } })
 
 /** PCM s16le mono frames from the macOS helper -> one MediaStream track via AudioContext, frames scheduled back to back. */
-async function startSck(): Promise<Source> {
+async function startSck(onLost?: () => void): Promise<Source> {
   const sck = window.desktop.meetings?.sck
   if (!sck) throw new Error('System audio capture is not available in this app')
   const ctx = new AudioContext()
@@ -71,21 +71,22 @@ async function startSck(): Promise<Source> {
     src.start(at)
     at += buf.duration
   })
-  const offError = sck.onError(() => {})
+  const offError = sck.onError(() => onLost?.()) // the helper died mid-meeting: the page says the other side is missing
   try { await sck.start() } catch (e) { offFrame(); offError(); void ctx.close(); throw e }
   return { stream: dest.stream, stop: async () => { offFrame(); offError(); try { await sck.stop() } finally { await ctx.close().catch(() => {}) } } }
 }
 
-async function startDevice(deviceId?: string): Promise<Source> {
+async function startDevice(deviceId?: string, onLost?: () => void): Promise<Source> {
   if (!deviceId) throw new Error('Pick a system audio device in Settings > Meetings')
   // Raw capture: processing would treat the other side's voice as noise.
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+  stream.getTracks().forEach((t) => t.addEventListener('ended', () => onLost?.())) // device unplugged
   return { stream, stop: async () => stream.getTracks().forEach((t) => t.stop()) }
 }
 
 /** id -> start. `mic` is the "Me" track, never a system source. */
-export const systemSources: Record<CaptureProviderId, (deviceId?: string) => Promise<Source>> = {
-  sck: () => startSck(),
+export const systemSources: Record<CaptureProviderId, (deviceId?: string, onLost?: () => void) => Promise<Source>> = {
+  sck: (_d, onLost) => startSck(onLost),
   device: startDevice,
   mic: async () => { throw new Error('The microphone is not a system source') },
   loopback: async () => { throw new Error('Not built yet') },

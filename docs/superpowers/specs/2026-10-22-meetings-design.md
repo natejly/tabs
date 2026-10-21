@@ -171,3 +171,12 @@ Manual checklist (macOS, with the app packaged-like dev run):
 1. Accept mic-only plus BlackHole on macOS for now, or upgrade Electron / build the Swift ScreenCaptureKit helper (option D) before shipping.
 2. Audio passing through a remote server host in remote mode (versus transcribing from the Mac directly).
 3. Default Bot `main` for the notes file.
+
+## Packaging requirements (for branch `pkg` / the electron-builder config)
+
+The repo has no electron-builder config on this branch (`b3/voice` adds `packages/desktop/electron-builder.yml` and `build/entitlements.mac.plist`). Whichever lands, the packaged app needs:
+
+- `mac.extendInfo`: `NSMicrophoneUsageDescription` ("Boathouse records your microphone only while a meeting is being recorded or you dictate."), `NSScreenCaptureUsageDescription` ("Boathouse captures system audio, never the screen contents, only while a meeting is being recorded."). The sck helper is a child process, so macOS attributes its Screen Recording permission to Boathouse.app and shows these strings.
+- Entitlements (hardened runtime): `com.apple.security.device.audio-input`. The helper needs no extra entitlement but must be signed with the same identity and notarized.
+- `extraResources`: `resources/native/boathouse-sck` -> `native/boathouse-sck` (produced by `pnpm --filter @grokbot/desktop build:sck`; `binaryPath` looks there when `app.isPackaged`). Do not rely on the first-use `swiftc` compile in a packaged app.
+- Dev runs under Electron's identity, so the TCC prompts name "Electron".
