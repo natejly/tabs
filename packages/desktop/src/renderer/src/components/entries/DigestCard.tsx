@@ -16,7 +16,7 @@ export function DigestCard({ digest }: { digest: Digest }) {
   return (
     <section className="digest" aria-label="Your digest">
       <h3 className="digest-title">Your digest</h3>
-      {digest.items.length === 0 && <p className="muted">Nothing to report.</p>}
+      {digest.items.length === 0 && <p className="muted">Nothing new</p>}
       <ul>
         {digest.items.map((it, i) => (
           <li key={it.entryId || i}>

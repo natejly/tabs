@@ -6,8 +6,6 @@ import { Banner, Kbd, useNow } from '../../ui'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
-const BY = { user: 'you', 'auto-review': 'auto-review', mode: 'your approval settings' } as const
-
 function badgeText(a: Approval, status: Approval['status']): string {
   switch (status) {
     case 'pending': return 'Waiting for you'
@@ -58,7 +56,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
       setRule(await api.makeRule(approval.approvalId) ?? {})
     } catch (e) {
       setRuleErr(e instanceof ApiError && e.notImplemented
-        ? { info: true, text: "Making rules from approvals isn't available yet. Update the server to use this." }
+        ? { info: true, text: "Not available yet" }
         : { info: false, text: errText(e) })
     } finally { setRuleBusy(false) }
   }
@@ -70,7 +68,6 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
   }
 
   const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' ? 'muted' : 'bad'
-  const reasonLine = [!pending && approval.decidedBy && status !== 'expired' ? `Decided by ${BY[approval.decidedBy]}` : '', approval.reason].filter(Boolean).join(' · ')
 
   return (
     <div
@@ -81,12 +78,11 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
         <span className="approval-title">{approval.title}</span>
         <span className={`badge ${status}`}>{badgeText(approval, status)}</span>
       </div>
-      {approval.summary && <div className="approval-sub">{approval.summary}</div>}
+      {!approval.detail && approval.summary && <div className="approval-sub">{approval.summary}</div>}
       {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
       {pending && expiring && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}
-      {reasonLine && <div className="approval-reason">{reasonLine}</div>}
       {(pending || canRule) && (
         <div className="approval-actions">
           {pending && (
@@ -97,7 +93,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
               <button className="btn" disabled={busy} onClick={() => resolve('deny')} title="Deny (Esc)">
                 Deny <Kbd>Esc</Kbd>
               </button>
-              <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title="Always allow this kind of action for this Bot">
+              <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title="Always allow for this Bot">
                 Always allow
               </button>
             </>

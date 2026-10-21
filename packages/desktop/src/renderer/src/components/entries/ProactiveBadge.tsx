@@ -11,10 +11,10 @@ export function ProactiveBadge({ source, why, held }: { source: string; why: str
     <div className="proactive">
       <div className="proactive-row">
         {source && <span className="badge accent">{sourceLabel(source)}</span>}
-        {held && <span className="badge warn">Held until your digest</span>}
+        {held && <span className="badge warn">Held</span>}
         {why && (
-          <button type="button" className="proactive-why" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            Why you're seeing this <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={11} /></span>
+          <button type="button" className="proactive-why" aria-expanded={open} aria-label="Why you're seeing this" title={why} onClick={() => setOpen((v) => !v)}>
+            <Icon name="info" size={12} />
           </button>
         )}
       </div>

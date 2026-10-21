@@ -35,7 +35,7 @@ export function TaskList({ tasks, showAgent }: { tasks: Task[]; showAgent?: bool
   const [err, setErr] = useState<unknown>(null)
   const now = useNow(30_000)
   if (tasks.length === 0) {
-    return <EmptyState icon="⏳" title="No async tasks in progress" description="Long-running work a Bot starts in the background shows up here." />
+    return <EmptyState title="No tasks" />
   }
   return (
     <>
@@ -62,14 +62,14 @@ export function TaskList({ tasks, showAgent }: { tasks: Task[]; showAgent?: bool
 }
 
 export function RoutineList({ routines, showAgent }: { routines: Routine[]; showAgent?: boolean }) {
-  const { agentName, halted } = useApp()
+  const { agentName } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const now = useNow(30_000)
   const shown = routines.filter((r) => !removed.has(r.id))
   const run = (p: Promise<unknown>) => p.catch(setErr)
   if (shown.length === 0) {
-    return <EmptyState icon="🔁" title="No routines yet" description="Routines are recurring tasks this Bot runs on a schedule. Ask it in chat to set one up." />
+    return <EmptyState title="No routines" />
   }
   return (
     <>
@@ -87,7 +87,6 @@ export function RoutineList({ routines, showAgent }: { routines: Routine[]; show
             <div className="hint">
               Last run {r.lastRunAt ? formatRelative(r.lastRunAt, now) : 'never'} · Next {r.paused || !r.nextRunAt ? '—' : nextLabel(r.nextRunAt, now)}
             </div>
-            {r.paused && halted && <div className="hint warn-text">Paused by Stop all. Resume it individually when you are ready.</div>}
             <div className="row gap">
               <button className="btn sm" onClick={() => run(api.runRoutine(r.id))}>Run now</button>
               <button className="btn sm" onClick={() => run(api.setRoutinePaused(r.id, !r.paused))}>{r.paused ? 'Resume' : 'Pause'}</button>

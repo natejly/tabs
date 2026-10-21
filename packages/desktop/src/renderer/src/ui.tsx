@@ -1,25 +1,31 @@
 import type { AgentStatus } from '@grokbot/protocol'
+import { Blobotar } from './components/Blobotar'
+import { looksLikeSeed } from './lib/blob'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
-/** Emoji on a colored circle with an optional live status ring (defaults to the agent's status). */
+/** Blobotar avatar. Seed: explicit `seed`, else a seed-like `emoji`, else id. Holds a brief "happy" pose when a busy bot goes idle. */
 export function Avatar({ agent, size = 'md', ring }: {
-  agent: { emoji: string; color: string; status?: AgentStatus }
-  size?: 'sm' | 'md' | 'lg'
+  agent: { id?: string; emoji?: string; seed?: string; name?: string; color: string; status?: AgentStatus }
+  size?: 'sm' | 'md' | 'lg' | 'xl'
   /** Override the ring state; `false` disables the ring. */
   ring?: AgentStatus | false
 }) {
+  const st = agent.status ?? 'idle'
+  const prev = useRef(st)
+  const [happy, setHappy] = useState(false)
+  useEffect(() => {
+    const was = prev.current
+    prev.current = st
+    if (st !== 'idle' || was === 'idle') return
+    setHappy(true)
+    const t = setTimeout(() => setHappy(false), 1200)
+    return () => clearTimeout(t)
+  }, [st])
+  const seed = agent.seed ?? (looksLikeSeed(agent.emoji) ? agent.emoji : agent.id ?? agent.emoji ?? agent.name ?? 'bot')
   const r = ring === undefined ? agent.status : ring
-  return (
-    <span
-      className={cx('avatar', size, r && `ring-${r}`)}
-      style={{ background: `color-mix(in srgb, ${agent.color || '#888'} 38%, var(--surface-2))` }}
-      aria-hidden="true"
-    >
-      {agent.emoji}
-    </span>
-  )
+  return <Blobotar seed={seed} color={agent.color} size={size} status={happy ? 'happy' : st} ring={!!r && r !== 'idle'} />
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
@@ -63,17 +69,15 @@ export function SkeletonList({ rows = 4 }: { rows?: number }) {
   )
 }
 
-export function EmptyState({ icon, title, description, action }: {
+export function EmptyState({ icon, title, action }: {
   icon?: ReactNode
   title: string
-  description?: ReactNode
   action?: ReactNode
 }) {
   return (
     <div className="empty-state">
       {icon && <div className="empty-icon" aria-hidden="true">{icon}</div>}
       <div className="empty-title">{title}</div>
-      {description && <div className="empty-desc">{description}</div>}
       {action}
     </div>
   )
@@ -115,10 +119,9 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   )
 }
 
-/** Label + control + hint/error stack. `children` may be a function receiving the control id. */
-export function Field({ label, hint, error, children }: {
+/** Label + control + error stack. `children` may be a function receiving the control id. */
+export function Field({ label, error, children }: {
   label: ReactNode
-  hint?: ReactNode
   error?: ReactNode
   children: ReactNode | ((id: string) => ReactNode)
 }) {
@@ -127,7 +130,7 @@ export function Field({ label, hint, error, children }: {
     <div className="field">
       <label htmlFor={id}>{label}</label>
       {typeof children === 'function' ? children(id) : children}
-      {error ? <div className="error-text" role="alert">{error}</div> : hint ? <div className="hint">{hint}</div> : null}
+      {error && <div className="error-text" role="alert">{error}</div>}
     </div>
   )
 }

@@ -41,10 +41,10 @@ export function Library() {
   return (
     <div className="page split">
       <div className="split-list">
-        <div className="page-head"><div><h1 className="page-title">Library</h1><p className="page-desc">Documents your Bots have written.</p></div></div>
+        <div className="page-head"><div><h1 className="page-title">Library</h1></div></div>
         <ErrorBanner error={err} onRetry={loadDocs} onDismiss={() => setErr(null)} />
         {docs === null ? <SkeletonList rows={4} /> : docs.length === 0 ? (
-          !err && <EmptyState icon="📄" title="No documents yet" description="Ask a Bot to write one and it will appear here." />
+          !err && <EmptyState title="No documents" />
         ) : (
           <ul className="list doc-list">
             {docs.map((d) => (
@@ -60,7 +60,7 @@ export function Library() {
       </div>
       <article className="split-view" aria-label="Document">
         {docLoading ? <Skeleton lines={6} /> : !doc ? (
-          <EmptyState icon="👈" title="Select a document" description="Pick one from the list to read it here." />
+          <EmptyState title="Select a document" />
         ) : (
           <>
             <div className="row gap doc-head">

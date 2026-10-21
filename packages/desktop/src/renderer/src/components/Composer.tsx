@@ -1,7 +1,7 @@
 import type { ImageInput } from '@grokbot/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
-import { Banner, Kbd } from '../ui'
+import { Banner } from '../ui'
 import { Icon } from './icons'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -19,13 +19,11 @@ const toBase64 = (file: File) =>
 
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ agentId, agentName, busy, halted, seed }: {
+export function Composer({ agentId, agentName, busy, halted }: {
   agentId: string
   agentName: string
   busy: boolean
   halted: boolean
-  /** Setting a new seed object replaces the draft text (starter prompt chips). */
-  seed: { text: string } | null
 }) {
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
@@ -37,11 +35,6 @@ export function Composer({ agentId, agentName, busy, halted, seed }: {
   const last = useRef<{ text: string; images: ImageInput[] } | null>(null)
 
   useEffect(() => { area.current?.focus() }, [agentId])
-  useEffect(() => {
-    if (!seed) return
-    setText(seed.text)
-    area.current?.focus()
-  }, [seed])
   useLayoutEffect(() => {
     const el = area.current
     if (!el || NATIVE_AUTOSIZE) return
@@ -130,7 +123,7 @@ export function Composer({ agentId, agentName, busy, halted, seed }: {
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <textarea
             ref={area} aria-label="Message" rows={1} value={text} disabled={halted}
-            placeholder={halted ? 'Boathouse is stopped. Resume to keep chatting.' : `Message ${agentName}…`}
+            placeholder={halted ? 'Stopped' : `Message ${agentName}…`}
             onChange={(e) => { setText(e.target.value); if (e.target.value) api.prewarm(agentId) }}
             onFocus={() => api.prewarm(agentId)}
             onPaste={(e) => {
@@ -153,14 +146,6 @@ export function Composer({ agentId, agentName, busy, halted, seed }: {
           )}
         </div>
       </form>
-      <div className="composer-hint hint">
-        {halted ? 'Boathouse is stopped.' : (
-          <>
-            <span><Kbd>Enter</Kbd> to send · <Kbd>Shift</Kbd>+<Kbd>Enter</Kbd> for a new line</span>
-            {busy && <span> · {hasContent ? 'Your message will be queued · ' : ''}<Kbd>⌘.</Kbd> to stop</span>}
-          </>
-        )}
-      </div>
     </div>
   )
 }

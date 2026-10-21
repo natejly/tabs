@@ -4,6 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAudit, type AuditCategory } from '../lib/audit'
 import { formatRelative } from '../lib/format'
+import { isMock, mockAudit } from '../lib/mock'
 import { Avatar, EmptyState, SkeletonList, Switch, useNow } from '../ui'
 import { ErrorBanner } from './common'
 
@@ -28,7 +29,7 @@ export function Activity() {
   /** Newest page replaces/merges at the top; keeps older pages already loaded when `merge`. */
   const load = useCallback(async (merge: boolean) => {
     try {
-      const page = await api.audit({ agentId: agentId || undefined, limit: PAGE })
+      const page = isMock() ? mockAudit(agents.map((a) => a.id)) : await api.audit({ agentId: agentId || undefined, limit: PAGE })
       setEvents((cur) => {
         if (!merge) return page
         const ids = new Set(page.map((e) => e.id))
@@ -41,7 +42,7 @@ export function Activity() {
     } finally {
       setLoading(false)
     }
-  }, [agentId])
+  }, [agentId, agents])
 
   useEffect(() => { setLoading(true); setEvents([]); setOpen(null); void load(false) }, [load])
   useEffect(() => {
@@ -66,6 +67,7 @@ export function Activity() {
     }
   }
 
+  const unavailable = error != null && events.length === 0
   const present = useMemo(() => new Set(events.map((e) => auditCategory(e.kind))), [events])
   const chips = AUDIT_CATEGORIES.filter((c) => present.has(c))
   const shown = useMemo(() => filterAudit(events, { category, query }), [events, category, query])
@@ -79,12 +81,9 @@ export function Activity() {
   }
 
   return (
-    <div className="page wide">
+    <div className="page">
       <div className="page-head">
-        <div>
-          <h1 className="page-title">Activity</h1>
-          <p className="page-desc">An append-only record of what your Bots did: tool calls, approvals, settings changes, routines and more.</p>
-        </div>
+        <div><h1 className="page-title">Activity</h1></div>
         <div className="page-actions">
           <label className="check" title="Refresh every 10 seconds">
             <Switch checked={auto} onChange={setAuto} label="Auto-refresh" /> Auto-refresh
@@ -93,12 +92,15 @@ export function Activity() {
         </div>
       </div>
 
+      {!unavailable && (
       <div className="activity-filters">
+        <div className="activity-toolbar">
         <select aria-label="Bot" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
           <option value="">All Bots</option>
-          {agents.map((a) => <option key={a.id} value={a.id}>{a.emoji} {a.name}</option>)}
+          {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
         <input type="search" aria-label="Search activity" placeholder="Search activity…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
         <div className="chip-row" role="group" aria-label="Kind">
           <button className={`chip ${category === 'all' ? 'active' : ''}`} aria-pressed={category === 'all'} onClick={() => setCategory('all')}>All</button>
           {chips.map((c) => (
@@ -106,16 +108,13 @@ export function Activity() {
           ))}
         </div>
       </div>
+      )}
 
       <ErrorBanner error={error} onRetry={() => { setLoading(true); void load(false) }} />
 
-      {loading ? <SkeletonList rows={8} /> : shown.length === 0 ? (
+      {loading && !error ? <SkeletonList rows={8} /> : shown.length === 0 ? (
         error ? null : (
-          <EmptyState
-            icon="🧾"
-            title={events.length ? 'Nothing matches those filters' : 'No activity yet'}
-            description={events.length ? 'Try a different Bot, kind or search.' : 'Tool calls, approvals and other events will show up here as your Bots work.'}
-          />
+          <EmptyState title={events.length ? 'No matches' : 'No activity'} />
         )
       ) : (
         <>

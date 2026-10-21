@@ -67,7 +67,7 @@ export function Sidebar() {
       <div className="side-scroll">
         <div className="side-section">Bots</div>
         {bots.length === 0
-          ? <p className="side-empty">No Bots yet. Create one to get started.</p>
+          ? <p className="side-empty">No Bots</p>
           : <ul className="side-list">{bots.map(item)}</ul>}
         <div className="side-section">
           <span>Group chats</span>

@@ -33,6 +33,7 @@ export function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: !process.env.GROKBOT_SCREENSHOT,
     },
   })
   win.once('ready-to-show', () => win.show())

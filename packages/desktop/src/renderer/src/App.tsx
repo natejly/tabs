@@ -23,7 +23,7 @@ function Shell() {
           ? <Chat key={selected.id} />
           : (
             <EmptyState
-              icon="🤖" title="No Bots yet" description="Create a Bot to start chatting."
+              title="No Bots"
               action={<button className="btn primary" onClick={() => setEditor({ mode: 'bot' })}>Create a Bot</button>}
             />
           ))}

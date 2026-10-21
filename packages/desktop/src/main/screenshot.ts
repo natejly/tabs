@@ -14,6 +14,8 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   for (const view of ['chat', 'settings', 'activity', 'usage']) {
     wc.send('desktop:navigate', view)
     await sleep(1500)
+    wc.invalidate()
+    await sleep(400)
     const file = join(dir, `${view}.png`)
     writeFileSync(file, (await wc.capturePage()).toPNG())
     console.log(file)
