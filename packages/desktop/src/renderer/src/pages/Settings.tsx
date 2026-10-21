@@ -10,6 +10,7 @@ import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
+import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import { MeetingsSettings } from '../components/meetings/MeetingsSettings'
 import { Activity } from './Activity'
@@ -42,7 +43,10 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'computers', label: 'Computers', icon: 'terminal' },
 ]
 
+const NAV_MAX = () => 320
+
 export function Settings() {
+  const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
   const { settings, patchSettings, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const pages = PAGES.filter((p) => advancedMode || !ADVANCED_PAGES.includes(p.id))
@@ -77,10 +81,13 @@ export function Settings() {
 
   return (
     <div className="settings">
+      <div className="set-nav-wrap" style={{ width: nav.size }}>
+      <Splitter pane={nav} edge="right" label="Resize settings sidebar" />
       <div className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Settings pages" onKeyDown={arrows}>
         {main.map(tab)}
         {adv.length > 0 && <div className="set-group" role="presentation">Tweaker</div>}
         {adv.map(tab)}
+      </div>
       </div>
       <div className="settings-body">
         <div className="settings-page">

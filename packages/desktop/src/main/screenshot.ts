@@ -12,7 +12,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') await sleep(1500) // mock gallery: needs no server, so do not wait for one
-  else await ready
+  else if (!['mark', 'botid'].includes(process.env.GROKBOT_SCREENSHOT_ONLY ?? '')) await ready // the mark and botid galleries need no server
   await sleep(2500)
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'sections') {
     await sectionsStep(wc, dir, setTheme) // fast path: rail sections, menus, settings and the hand editor, both themes (needs a seeded server)
@@ -69,6 +69,16 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') {
     await calendarStep(wc, dir) // fast path: the #calendar mock gallery (day grid, week grid, create approval with a conflict), both themes
+    console.log('screenshots done')
+    return
+  }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'mark') {
+    await markStep(wc, dir) // fast path: #marks gallery, frame strip per theme
+    console.log('screenshots done')
+    return
+  }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'botid') {
+    await botidStep(wc, dir) // fast path: #botid gallery (rail of 10 Bots, chat header, mention picker, duplicate dialog), both themes
     console.log('screenshots done')
     return
   }
@@ -182,6 +192,50 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   await wc.executeJavaScript(`window.desktop.setAdvancedMode(${wasTweaker === true})`)
   await viewersStep(wc, dir)
   console.log('screenshots done')
+}
+
+/** `#botid`: rail-10-bots, rail-tooltip, chat-header, mention-picker and duplicate-dialog per theme, each cropped to its element. */
+async function botidStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  const rect = (sel: string): Promise<{ x: number; y: number; width: number; height: number }> =>
+    wc.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); const p = 12; return { x: Math.max(0, Math.round(r.x - p)), y: Math.max(0, Math.round(r.y - p)), width: Math.round(r.width + 2 * p), height: Math.round(r.height + 2 * p) } })()`)
+  const shot = async (name: string, theme: string, sel: string, grow = 0) => {
+    wc.invalidate()
+    await sleep(300)
+    const r = await rect(sel)
+    writeFileSync(join(dir, `${name}-${theme}.png`), (await wc.capturePage({ ...r, width: r.width + grow })).toPNG())
+    console.log(`${name} ${theme}`)
+  }
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript("location.hash = '#botid'")
+    await sleep(800)
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    await sleep(600)
+    await shot('rail-10-bots', theme, '.rail')
+    await shot('chat-header', theme, '.chat-head')
+    await shot('mention-picker', theme, '.bot-picker')
+    const t = await wc.executeJavaScript(`(() => { const r = document.querySelectorAll('.rail-bot')[2].getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+    wc.sendInputEvent({ type: 'mouseMove', ...t })
+    await sleep(700)
+    await shot('rail-tooltip', theme, '.rail', 200)
+    wc.sendInputEvent({ type: 'mouseMove', x: 900, y: 700 })
+    await wc.executeJavaScript("location.hash = '#botid-dialog'")
+    await sleep(800)
+    await shot('duplicate-dialog', theme, '.modal')
+  }
+}
+
+/** `#marks`: one capture per theme of the whole gallery; the animation strips are frozen frames (see MarkGallery), the live rows are single frames. */
+async function markStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  await wc.executeJavaScript("location.hash = '#marks'")
+  await sleep(800)
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    await sleep(600)
+    const r = await wc.executeJavaScript("(() => { const b = document.querySelector('.mark-page').getBoundingClientRect(); return { x: 0, y: 0, width: Math.ceil(b.width), height: Math.ceil(b.height) } })()")
+    wc.invalidate()
+    writeFileSync(join(dir, `mark-${theme}.png`), (await wc.capturePage(r)).toPNG())
+    console.log(`mark ${theme}`)
+  }
 }
 
 /**
