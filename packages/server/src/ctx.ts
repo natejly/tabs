@@ -96,15 +96,14 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
 }
 
 /** Boot-time recovery: nothing survives a restart mid-run. */
-export function recover(ctx: Ctx): void {
+export async function recover(ctx: Ctx): Promise<void> {
   ctx.approvals.recover()
   ctx.tasks.recover()
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
   for (const p of ctx.plugins.list()) {
     try {
-      const r = p.migrate?.(ctx)
-      if (r) void r.catch((e) => console.error(`[migrate] ${p.id}:`, errMsg(e)))
+      await p.migrate?.(ctx)
     } catch (e) {
       console.error(`[migrate] ${p.id}:`, errMsg(e))
     }

@@ -11,7 +11,7 @@ const tableOf = (ddl: string) => /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\
 /** Collect `collections`/`schema` before the DB opens; two plugins declaring one table fail loudly naming both. */
 export function checkDeclarations(ms: PluginManifest[]): { colls: string[]; schema: string[] } {
   const owner = new Map<string, string>(
-    [...COLLS, ...[...SCHEMA.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(\w+)/gi)].map((m) => m[1]!)].map((t) => [t.toLowerCase(), 'core'] as const),
+    [...COLLS, 'audit', 'usage', ...[...SCHEMA.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(\w+)/gi)].map((m) => m[1]!)].map((t) => [t.toLowerCase(), 'core'] as const),
   )
   const claim = (table: string, id: string) => {
     const prev = owner.get(table)

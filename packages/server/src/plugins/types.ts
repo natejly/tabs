@@ -25,7 +25,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   status?(ctx: Ctx): PluginStatus
   /** P6: drop anything this plugin stored when it is disconnected (its own stores; generic purge handles outputs; `purgeSource` handles the rest). */
   purge?(ctx: Ctx): void | Promise<void>
-  /** Coll tables this plugin owns (`ctx.store(name)`). Duplicates across plugins fail at startup. */
+  /**
+   * `collections`, `schema`, `routes` are boot-time only: read once at startup from built-in manifests.
+   * Runtime-registered plugins (mcp:*) can't use them.
+   * Coll tables this plugin owns (`ctx.store(name)`). Duplicates across plugins fail at startup.
+   */
   collections?: string[]
   /** Raw CREATE TABLE IF NOT EXISTS statements this plugin owns. */
   schema?: string[]
@@ -35,7 +39,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   guide?: string
   /** Own system block after the persona (omit to add none). */
   context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | undefined
-  /** Every boot, idempotent; errors are logged, not fatal. */
+  /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
   onAgentDelete?(ctx: Ctx, agentId: string): void
   /** Delete what came from `sourcePluginId`; return the count. */
