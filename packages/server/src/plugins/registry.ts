@@ -95,7 +95,7 @@ export class Plugins {
   /** P3: names for the prompt's one-line "not connected" index: plugins with tools that this Bot has not enabled. */
   notEnabled(agent: Agent): string[] {
     const on = new Set(this.idsFor(agent))
-    return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && (m.tools.length || m.serverTools?.length)).map((m) => m.name)
+    return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && (m.tools.length || m.serverTools?.length)).map((m) => `${m.name} (${m.id})`)
   }
 
   /**

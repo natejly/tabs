@@ -62,6 +62,15 @@ export const CLEAR_TOOL_USES = {
   exclude_tools: ['todo_write'],
 }
 
+/** The API refused `strict` (e.g. a strict-tool limit): send plain tools, our own input validation still runs. */
+export function withoutStrict(tools: ToolParam[]): ToolParam[] {
+  return tools.map((t) => {
+    if (!('strict' in t)) return t
+    const { strict: _s, ...rest } = t as ToolParam & { strict?: boolean }
+    return rest as ToolParam
+  })
+}
+
 /** Tool search off (rejected by the API or disabled): drop the search tool and un-defer everything. */
 export function withoutToolSearch(tools: ToolParam[]): ToolParam[] {
   return tools
@@ -86,6 +95,11 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
   let compactOn = true
   let contextEditOn = true
   let searchOn = true
+  let strictOn = true
+  const toolsFor = (tools: ToolParam[]) => {
+    const t = searchOn ? tools : withoutToolSearch(tools)
+    return strictOn ? t : withoutStrict(t)
+  }
 
   async function stream(req: TurnRequest, h: StreamHandlers): Promise<BetaMessage> {
     for (;;) {
@@ -103,7 +117,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             cache_control: { type: 'ephemeral' },
             system: req.system,
             messages: req.messages,
-            tools: searchOn ? req.tools : withoutToolSearch(req.tools),
+            tools: toolsFor(req.tools),
             ...(req.toolChoice === 'none' ? { tool_choice: { type: 'none' as const } } : {}),
             ...(betas.length ? { betas } : {}),
             ...(fallbackOn ? { fallbacks: 'default' as const } : {}),
@@ -120,13 +134,20 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             else if (ev.delta.type === 'thinking_delta') h.delta('thinking', ev.delta.thinking)
           }
         }
-        return await s.finalMessage()
+        const fin = await s.finalMessage()
+        if (process.env.GROKBOT_DEBUG_API) console.log('[claude] betas', betas.join(','), 'usage', JSON.stringify(fin.usage))
+        return fin
       } catch (e) {
         if (e instanceof Anthropic.BadRequestError) {
           const m = e.message.toLowerCase()
           if (fallbackOn && /fallback/.test(m)) {
             fallbackOn = false
             console.warn('[claude] server-side fallback beta rejected (400); continuing without it')
+            continue
+          }
+          if (strictOn && /strict/.test(m)) {
+            strictOn = false
+            console.warn(`[claude] strict tools rejected (400: ${e.message}); continuing without strict`)
             continue
           }
           if (searchOn && /defer_loading|tool_search|tool search/.test(m)) {
@@ -178,7 +199,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         output_config: { effort: req.effort },
         system,
         messages: req.messages,
-        tools: searchOn ? req.tools : withoutToolSearch(req.tools),
+        tools: toolsFor(req.tools),
         ...(betas.length ? { betas } : {}),
       },
       { signal: req.signal },
