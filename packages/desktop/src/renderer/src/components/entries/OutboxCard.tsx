@@ -1,8 +1,8 @@
 import type { EntryBody } from '@grokbot/protocol'
 import { isWidgetUrl } from '@grokbot/protocol'
-import { useState } from 'react'
-import { api, errText } from '../../api'
-import { heldView } from '../../lib/composer'
+import { useRef, useState } from 'react'
+import { api, ApiError, errText } from '../../api'
+import { heldView, sentView } from '../../lib/composer'
 import { outboxLabel } from '../../lib/apps'
 import { colorVar } from '../../lib/googleAccounts'
 import { useNow } from '../../ui'
@@ -17,10 +17,16 @@ export function OutboxCard({ o }: { o: Outbox }) {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [pulled, setPulled] = useState(false)
-  const v = heldView(o, now)
+  const [late, setLate] = useState<string | null>(null) // the server said it is too late (409): a calm note, and no more buttons
+  const inflight = useRef(false)
+  const v = { ...heldView(o, now) }
+  if (late) { v.sendNow = false; v.undo = false; v.edit = false }
+  const sent = o.status === 'sent' ? sentView(o.verify) : null
   const run = async (f: () => Promise<unknown>) => {
+    if (inflight.current) return // a double click is one request
+    inflight.current = true
     setBusy(true); setErr(null)
-    try { await f() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+    try { await f() } catch (e) { if (e instanceof ApiError && e.status === 409) setLate(e.message || 'Too late: it was already sent or changed.'); else setErr(errText(e)) } finally { inflight.current = false; setBusy(false) }
   }
   const cancel = () => run(() => api.cancelOutbox(o.pluginId, o.id))
   const sendNow = () => run(async () => {
@@ -49,8 +55,8 @@ export function OutboxCard({ o }: { o: Outbox }) {
   const secs = Math.max(0, Math.ceil((o.dueAt - now) / 1000))
   const status = pulled || v.pulledBack
     ? (pulled ? 'Pulled back for editing' : 'Cancelled')
-    : v.countdown ? `Sends in ${secs} s` : held ? 'Sending...' : o.status === 'sent' ? 'Sent' : o.status === 'failed' ? 'Not sent' : 'Not sent (the server was offline)'
-  const tone = pulled || v.pulledBack ? 'muted' : o.status
+    : v.countdown ? `Sends in ${secs} s` : held ? 'Sending...' : sent ? sent.label : o.status === 'failed' ? 'Not sent' : 'Not sent (the server was offline)'
+  const tone = pulled || v.pulledBack ? 'muted' : sent?.tone === 'warning' ? 'warning' : o.status
   return (
     <div className={`outbox-mail ${tone}`} role="group" aria-label={`Outgoing email: ${o.subject ?? o.summary}`}>
       <div className="om-head">
@@ -69,8 +75,12 @@ export function OutboxCard({ o }: { o: Outbox }) {
         {v.sendNow && <button type="button" className="btn primary sm" disabled={busy} onClick={() => void sendNow()}>Send now</button>}
         {v.undo && <button type="button" className="btn sm" disabled={busy} onClick={() => void cancel()}>Undo</button>}
         {v.edit && <button type="button" className="btn sm" disabled={busy} onClick={() => void edit()}>Edit</button>}
-        {v.sentLink && isWidgetUrl(o.url) && <button type="button" className="btn sm" onClick={() => void window.desktop.openWidgetUrl(o.url!)}>Open in Gmail</button>}
+        {v.sentLink && isWidgetUrl(o.url) && <button type="button" className="btn sm" title={o.url} onClick={() => void window.desktop.openWidgetUrl(o.url!)}>Open in Gmail</button>}
       </div>
+      {sent && sent.diffs.length > 0 && (
+        <details className="om-notes-wrap"><summary className="om-note">What differs</summary><ul className="om-notes">{sent.diffs.map((d, i) => <li key={i}>{d}</li>)}</ul></details>
+      )}
+      {late && <div className="om-note" role="status">{late}</div>}
       {(v.failed || err) && <div className="error-text" role="alert">{err ?? `Could not send${o.error ? `: ${o.error}` : ''}`}</div>}
     </div>
   )

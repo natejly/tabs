@@ -95,7 +95,7 @@ const Draft: FC<WidgetProps> = ({ data: d, state, act }) => {
       <EmailComposer
         initial={initial} quoted={typeof d?.quoted === 'string' ? d.quoted : undefined} attachments={Array.isArray(d?.attachments) ? d.attachments : undefined}
         autosave={save} onDiscard={() => void act('discard')} autoFocusTo={!initial.to.length}
-        primary={{ label: 'Send', confirm: true, onClick: (_s, ctx) => { if (!blocked) void ctx.flush().then((ok) => ok && act('send')) } }}
+        primary={{ label: 'Send', confirm: true, onClick: (_s, ctx) => (blocked ? undefined : ctx.flush().then((ok) => ok && act('send'))) }}
       />
     </Card>
   )

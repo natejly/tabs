@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatSize, matchAccount, addRecipients, applyFormat, composeEdits, fromDraft, fromReview, harvestContacts, heldView, isValidEmail, plainAddress, recipientError, removesLast, shouldCommit, splitRecipients, suggest, toSaveInput } from '../renderer/src/lib/composer'
+import { formatSize, matchAccount, addRecipients, applyFormat, composeEdits, fromDraft, fromReview, harvestContacts, heldView, isSafeLink, isValidEmail, parseBody, parseInline, sentView, plainAddress, recipientError, removesLast, shouldCommit, splitRecipients, suggest, toSaveInput } from '../renderer/src/lib/composer'
 
 test('plainAddress and splitRecipients: paste forms', () => {
   assert.equal(plainAddress('Ann Lee <ann@x.co>'), 'ann@x.co')
@@ -86,4 +86,33 @@ test('misc helpers', () => {
   assert.equal(formatSize(500), '500 B'); assert.equal(formatSize(2048), '2 KB'); assert.equal(formatSize(3 * 1024 * 1024), '3.0 MB')
   const accs = [{ id: 'a1', email: 'Me@x.co', label: 'Work' }, { id: 'a2', email: 'o@x.co' }]
   assert.equal(matchAccount(accs, 'work')?.id, 'a1'); assert.equal(matchAccount(accs, 'ME@x.co')?.id, 'a1'); assert.equal(matchAccount(accs, 'a2')?.id, 'a2'); assert.equal(matchAccount(accs, 'zz'), undefined)
+})
+
+test('held card: controls only while the hold is running; nothing once settled', () => {
+  const none = (o: Parameters<typeof heldView>[0]) => { const v = heldView(o, 1000); return !v.sendNow && !v.undo && !v.edit }
+  assert.ok(none({ status: 'held', dueAt: 1000 })) // due: sending
+  assert.ok(none({ status: 'held', dueAt: 10 }))
+  for (const status of ['sent', 'cancelled', 'failed', 'stale']) assert.ok(none({ status, dueAt: 9e9 }), status)
+  assert.equal(heldView({ status: 'held', dueAt: 9000 }, 1000).countdown, true)
+  assert.equal(heldView({ status: 'stale', dueAt: 0 }, 1).stale, true)
+})
+
+test('sent label follows the read-back of Gmail Sent mail', () => {
+  assert.deepEqual(sentView({ state: 'ok' }), { label: 'Sent ✓', tone: 'ok', diffs: [] })
+  const d = sentView({ state: 'differs', diffs: ['Subject differs', 'Bcc missing'] })
+  assert.equal(d.label, 'Sent, but Gmail shows a difference'); assert.equal(d.tone, 'warning'); assert.deepEqual(d.diffs, ['Subject differs', 'Bcc missing'])
+  assert.equal(sentView({ state: 'differs' }).diffs.length, 0)
+  assert.equal(sentView({ state: 'unread' }).label, 'Sent (could not be verified)')
+  assert.equal(sentView(undefined).label, 'Sent')
+})
+
+test('markdown-light preview: tree from text, only http(s) links are links', () => {
+  assert.deepEqual(parseInline('a **b** *c*'), [{ t: 'text', v: 'a ' }, { t: 'b', c: [{ t: 'text', v: 'b' }] }, { t: 'text', v: ' ' }, { t: 'i', c: [{ t: 'text', v: 'c' }] }])
+  assert.deepEqual(parseInline('[hi](https://x.co/a)'), [{ t: 'a', href: 'https://x.co/a', v: 'hi' }])
+  for (const bad of ['javascript:alert', 'data:text/html,x', 'file:///etc/passwd', 'nope']) {
+    assert.deepEqual(parseInline(`[x](${bad})`), [{ t: 'text', v: `[x](${bad})` }]); assert.equal(isSafeLink(bad), false)
+  }
+  assert.deepEqual(parseInline('<img src=x onerror=1>'), [{ t: 'text', v: '<img src=x onerror=1>' }]) // HTML stays text
+  const b = parseBody('Hi\nthere\n\n- a\n- **b**\nend')
+  assert.deepEqual(b.map((x) => x.t), ['p', 'ul', 'p']); assert.equal((b[1] as { items: unknown[] }).items.length, 2)
 })

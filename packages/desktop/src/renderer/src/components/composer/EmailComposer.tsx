@@ -37,7 +37,7 @@ export interface EmailComposerProps {
   quoted?: string
   attachments?: { name: string; size: number }[]
   /** Omit inside an approval card: the card's own Approve/Deny buttons act, the composer only reports edits through `onChange`. */
-  primary?: { label: string; confirm?: boolean; busy?: boolean; onClick(s: ComposerState, ctx: SendCtx): void }
+  primary?: { label: string; confirm?: boolean; busy?: boolean; onClick(s: ComposerState, ctx: SendCtx): void | Promise<unknown> }
   /** Debounced save in the background (draft widget); also enables the Save draft button and the status text. */
   autosave?(s: ComposerState): Promise<boolean>
   onDiscard?(): void
@@ -78,15 +78,20 @@ function Inner({ initial, quoted, attachments, primary, autosave, onDiscard, onC
   const set = (patch: Partial<ComposerState>) => setS((x) => { const n = { ...x, ...patch }; onChange?.(n); return n })
   const dirty = !sameState(s, saved.current)
 
-  const runSave = async (): Promise<boolean> => {
-    clearTimeout(timer.current)
+  // Saves run one at a time (a Send flush or Save click waits for the save in flight, then saves the newest text), so an older save can never finish after a newer one.
+  const chain = useRef<Promise<boolean>>(Promise.resolve(true))
+  const doSave = async (): Promise<boolean> => {
     if (!autosave) return true
     const cur = latest.current
     if (sameState(cur, saved.current)) return true
     setSave('saving')
     const ok = await autosave(cur).catch((e) => { setSaveErr(e instanceof Error ? e.message : String(e)); return false })
-    if (ok) { saved.current = { ...cur, account: cur.account }; setSave(sameState(latest.current, cur) ? 'saved' : 'idle'); setSaveErr('') } else setSave('failed')
+    if (ok) { saved.current = cur; setSave(sameState(latest.current, cur) ? 'saved' : 'idle'); setSaveErr('') } else setSave('failed')
     return ok
+  }
+  const runSave = (): Promise<boolean> => {
+    clearTimeout(timer.current)
+    return (chain.current = chain.current.then(doSave, doSave))
   }
   useEffect(() => {
     if (!autosave || sameState(s, saved.current)) return
@@ -111,7 +116,12 @@ function Inner({ initial, quoted, attachments, primary, autosave, onDiscard, onC
     else if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setCollapsed(true) }
   }
   const ctx = (): SendCtx => ({ initial, dirty, flush: runSave })
-  const go = () => primary?.onClick(latest.current, ctx())
+  const going = useRef(false)
+  const go = () => {
+    if (!primary || going.current) return // a double click must not send twice
+    going.current = true
+    void Promise.resolve(primary.onClick(latest.current, ctx())).catch(() => {}).finally(() => { going.current = false })
+  }
 
   if (collapsed) {
     return (

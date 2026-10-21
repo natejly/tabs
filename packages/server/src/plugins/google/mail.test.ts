@@ -20,7 +20,7 @@ test('markdown-light renders safe HTML and readable text', () => {
   assert.match(html, /<em>you<\/em>/)
   assert.ok(!html.includes('<script>'))
   assert.match(html, /&lt;script&gt;/)
-  assert.match(html, /<ul><li>one &amp; two<\/li><li><a href="https:\/\/ex\.com\/a\?b=1&amp;c=2">site<\/a>/)
+  assert.match(html, /<ul><li>one &amp; two<\/li><li><a href="https:\/\/ex\.com\/a\?b=1&amp;c=2" title="https:\/\/ex\.com\/a\?b=1&amp;c=2">site<\/a>/)
   assert.ok(!/href="javascript/.test(html))
   assert.ok(!/onmouseover="/.test(html.replace(/&quot;/g, '')) || !/ onmouseover=/.test(html))
   assert.match(html, /last line<br>second/)
@@ -46,4 +46,25 @@ test('optRecipients: empty is none, bad address or header text throws', () => {
   assert.deepEqual(optRecipients('a@x.com, b@y.org', 'cc'), ['a@x.com', 'b@y.org'])
   assert.throws(() => optRecipients('a@x.com\r\nBcc: e@x.com', 'cc'), /plain email/)
   assert.throws(() => optRecipients('nope', 'bcc'), /"bcc"/)
+})
+
+test('mdToHtml: raw HTML, scripts, images, iframes and handlers are escaped; no unsafe or image markup is ever emitted', () => {
+  const md = '<script>alert(1)</script> <img src=x onerror=alert(1)> <iframe src="//evil"></iframe> <a href="x" onclick="y()">z</a>\n\n![x](https://tracker/p.gif)\n\n<b onmouseover=1>bold</b>'
+  const html = mdToHtml(md)
+  assert.ok(!/<(script|img|iframe|b)\b/i.test(html.replace(/<\/?(p|br|a|strong|em|ul|li)\b[^>]*>/g, '')), html) // only our own tags remain
+  assert.ok(!/<[^>]*\son\w+=/i.test(html), html)
+  assert.match(html, /&lt;script&gt;/)
+  assert.match(html, /&lt;iframe/)
+  assert.ok(!html.includes('<img'))
+  assert.ok(!/<a [^>]*onclick/i.test(html))
+})
+
+test('mdToHtml: only http(s) links become hrefs; each link carries its real URL in title; attributes are escaped', () => {
+  const html = mdToHtml('[a](javascript:alert(1)) [b](JaVaScRiPt:alert(1)) [c](data:text/html,x) [d](file:///etc/passwd) [e](vbscript:x) [f](//evil.com) [g](https://ok.com/p?q=1&r="x")')
+  assert.deepEqual([...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]), ['https://ok.com/p?q=1&amp;r=%22x%22'])
+  assert.ok(!/href="(javascript|data|file|vbscript)/i.test(html))
+  assert.match(html, /<a href="https:\/\/ok\.com\/p\?q=1&amp;r=%22x%22" title="https:\/\/ok\.com\/p\?q=1&amp;r=%22x%22">g<\/a>/)
+  const t = mdToHtml('[click here](https://real.example/a "b)')
+  assert.ok(!/title="[^"]*"[^>]*title=/.test(t))
+  assert.equal([...mdToHtml('[x](https://a.b/c)').matchAll(/title=/g)].length, 1)
 })

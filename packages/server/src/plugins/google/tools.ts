@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import type { Review } from '../../approvals.js'
+import { errMsg } from '../../util.js'
 import { S, str, type Target, type ToolCtx, type ToolDef } from '../../tools/types.js'
-import { pick, pickAll, pickConnected } from './accounts.js'
+import { allowedFor, pick, pickAll, pickConnected } from './accounts.js'
 import { calendars, dayEvents, eventReview, pick as pickCal, rangeEvents } from './calendar.js'
-import { type Account, type Call, g, refOf } from './client.js'
+import { type Account, type Call, g, refOf, relogin } from './client.js'
 import { mailReview } from './compose.js'
 import { optRecipients, recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
 import { isDateOnly, withZone } from './time.js'
+import { verdictText, verifyDraft, verifyEvent } from './verify.js'
 import { agendaCard, type EventData, drafts, draftCard, emailCard, eventCard, tasksCard, DRAFT_MAX, PREVIEW_MAX } from './widgets.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
@@ -46,13 +48,13 @@ const fromLine = (a?: Account): string => (a ? `From: ${a.email}\n` : '')
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length))) as T
 
 // ---- Gmail ----
-type Part = { mimeType?: string; filename?: string; body?: { data?: string; size?: number; attachmentId?: string }; parts?: Part[]; headers?: { name: string; value: string }[] }
-const header = (p: Part, n: string) => p.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
+export type Part = { mimeType?: string; filename?: string; body?: { data?: string; size?: number; attachmentId?: string }; parts?: Part[]; headers?: { name: string; value: string }[] }
+export const header = (p: Part, n: string) => p.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
 const decode = (d?: string) => (d ? Buffer.from(d, 'base64url').toString('utf8') : '')
 const strip = (h: string) =>
   h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n').replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim()
-function bodyOf(p: Part): string {
+export function bodyOf(p: Part): string {
   const found: { plain: string[]; html: string[] } = { plain: [], html: [] }
   const walk = (x: Part) => {
     if (x.mimeType === 'text/plain') found.plain.push(decode(x.body?.data))
@@ -134,7 +136,7 @@ const gmailTools: GTool[] = [
       const row = drafts(c.ctx).put({ id: String(d.id), agentId: c.t.agent.id, accountId: c.a.id, to, ...(cc.length ? { cc } : {}), ...(bcc.length ? { bcc } : {}), subject, body, ...(opt(i.threadId) ? { threadId: opt(i.threadId) } : {}) })
       const w = draftCard(row)
       card(c, 'google.draft', opt(i.threadId) ? { ...w, data: { ...w.data, ...(await threadContext(c.ctx, c.a.id, opt(i.threadId)!)) } } : w)
-      return out({ draftId: d.id, saved: true })
+      return out({ draftId: d.id, saved: true, verify: verdictText(await verifyDraft(c.ctx, c.a.id, d.id && String(d.id), { to, cc, bcc, subject, body })) })
     },
   },
   {
@@ -234,12 +236,10 @@ const calendarTools: GTool[] = [
     detail: (i, a) => `${fromLine(a)}${JSON.stringify(i, null, 2)}`,
     async run(i, c) {
       const attendees = strs(i.attendees).map((email) => ({ email }))
-      const e: Ev = await c.g(`${CAL}/calendars/${cal(i)}/events`, {
-        query: { sendUpdates: attendees.length ? 'all' : 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) },
-        body: clean({ summary: str(i.title, 'title'), start: when(c.ctx, str(i.start, 'start')), end: when(c.ctx, str(i.end, 'end')), attendees, location: opt(i.location), description: opt(i.description), ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}) }),
-      })
+      const body = clean({ summary: str(i.title, 'title'), start: when(c.ctx, str(i.start, 'start')), end: when(c.ctx, str(i.end, 'end')), attendees, location: opt(i.location), description: opt(i.description), ...(i.meet === true ? { conferenceData: { createRequest: { ...MEET.conferenceData.createRequest, requestId: randomUUID() } } } : {}) })
+      const e: Ev = await c.g(`${CAL}/calendars/${cal(i)}/events`, { query: { sendUpdates: attendees.length ? 'all' : 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) }, body })
       card(c, 'google.event', await eventWithDay(c, e, opt(i.calendarId) ?? 'primary'))
-      return out(evOut(e))
+      return out({ ...evOut(e), verify: verdictText(await verifyEvent(c.ctx, c.a.id, opt(i.calendarId) ?? 'primary', e.id, body)) })
     },
   },
   {
@@ -282,7 +282,7 @@ const calendarTools: GTool[] = [
       })
       const e: Ev = await c.g(`${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'PATCH', query: { sendUpdates: 'none', ...(i.meet === true ? { conferenceDataVersion: 1 } : {}) }, body })
       card(c, 'google.event', await eventWithDay(c, e, opt(i.calendarId) ?? 'primary'))
-      return out(evOut(e))
+      return out({ ...evOut(e), verify: verdictText(await verifyEvent(c.ctx, c.a.id, opt(i.calendarId) ?? 'primary', e.id ?? str(i.id, 'id'), body)) })
     },
   },
   {
@@ -524,15 +524,29 @@ function withAccount(d: GTool): ToolDef {
     } } : {}),
     async run(i, c) {
       if (all && typeof i.account === 'string' && i.account.trim().toLowerCase() === 'all') {
+        // One account failing (or signed out) must not hide the others: rows from the rest plus a per-account error list; all failing is an error.
         const rows: unknown[] = []
-        for (const a of pickAll(c.ctx, c.t.agent.id)) {
-          const part = JSON.parse(await d.run(i, bind(c, a))) as unknown
-          rows.push(...(Array.isArray(part) ? part : []).map((r) => ({ ...(r as object), account: a.email })))
+        const ok = pickAll(c.ctx, c.t.agent.id)
+        const errors = allowedFor(c.ctx, c.t.agent.id).filter((a) => a.invalid).map((a) => ({ account: a.email, error: relogin(a) }))
+        let failed = 0
+        for (const a of ok) {
+          try {
+            const part = JSON.parse(await d.run(i, bind(c, a))) as unknown
+            rows.push(...(Array.isArray(part) ? part : []).map((r) => ({ ...(r as object), account: a.email })))
+          } catch (e) { failed++; errors.push({ account: a.email, error: errMsg(e).slice(0, 300) }) }
         }
-        return out(rows)
+        if (failed === ok.length) throw new Error(`Every account failed: ${errors.map((x) => `${x.account}: ${x.error}`).join('; ')}`)
+        return out(errors.length ? { rows, errors } : rows)
       }
-      const edited = Array.isArray(c.trusted?.edited) && c.trusted.edited.includes('account') // set only by the loop when the owner changed From while approving
-      return d.run(i, bind(c, edited ? pickConnected(c.ctx, i.account) : pick(c.ctx, c.t.agent.id, i.account, write, c.trusted)))
+      const edited = !!review && Array.isArray(c.trusted?.edited) && c.trusted.edited.includes('account') // set only by the loop when the owner changed From while approving
+      if (edited) {
+        const chosen = pickConnected(c.ctx, i.account)
+        let had: string | undefined
+        try { had = pick(c.ctx, c.t.agent.id, undefined, false).email } catch { /* the Bot had no usable account */ }
+        c.ctx.audit.log('google_from_override', c.t.agent.id, { tool: d.name, from: chosen.email, botAccount: had })
+        return d.run(i, bind(c, chosen))
+      }
+      return d.run(i, bind(c, pick(c.ctx, c.t.agent.id, i.account, write, c.trusted)))
     },
   }
 }

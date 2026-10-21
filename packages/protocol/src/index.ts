@@ -555,6 +555,8 @@ export type EntryBody =
       holdMs?: number
       /** Link to the sent message (set once sent). */
       url?: string
+      /** Read-back after sending: the sent message was fetched from that account's Sent mail and compared with what was approved. 'unread' = it could not be fetched. */
+      verify?: { state: 'ok' | 'differs' | 'unread'; diffs?: string[] }
     }
   | {
       kind: 'widget'

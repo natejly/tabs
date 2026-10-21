@@ -1,6 +1,7 @@
 import type { TriggerDef } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
+import { allowedFor } from './accounts.js'
 import { type Account, accounts, g } from './client.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
@@ -31,12 +32,12 @@ const accountOf = (key?: string): string | undefined => (key && key.includes('@'
 
 /** The account ids some active routine waits on (every signed-in account when any routine's key names none). */
 export function watched(ctx: Ctx): Set<string> {
-  const keys = ctx.scheduler.list().flatMap((r) => (r.state === 'active' && r.trigger.kind === 'plugin' && r.trigger.pluginId === 'google' && r.trigger.event === EVENT ? [r.trigger.key] : []))
+  const routines = ctx.scheduler.list().filter((r) => r.state === 'active' && r.trigger.kind === 'plugin' && r.trigger.pluginId === 'google' && r.trigger.event === EVENT)
   const ids = new Set<string>()
-  for (const k of keys) {
-    const a = accountOf(k)
-    if (a) ids.add(a)
-    else accounts(ctx).list().forEach((x) => ids.add(x.id))
+  for (const r of routines) {
+    const mine = allowedFor(ctx, r.agentId).map((x) => x.id) // a routine only ever watches accounts its own Bot may use
+    const a = accountOf(r.trigger.kind === 'plugin' ? r.trigger.key : undefined)
+    if (a) { if (mine.includes(a)) ids.add(a) } else mine.forEach((id) => ids.add(id))
   }
   return ids
 }
@@ -98,7 +99,7 @@ async function pollAccount(ctx: Ctx, a: Account): Promise<number> {
   store.put({ id: a.id, historyId: latest }) // after the fetches: a transient error retries the same range next poll
   const n = messages.length
   const more = inbound.length - batch.length
-  if (n) ctx.triggers.forPlugin('google').fire(EVENT, { account: a.email, messages, ...(more > 0 ? { note: `and ${more} more` } : {}) }, [...labels, ...[...labels].map((l) => `${l}@${a.id}`), `@${a.id}`])
+  if (n) ctx.triggers.forPlugin('google').fire(EVENT, { account: a.email, messages, ...(more > 0 ? { note: `and ${more} more` } : {}) }, [...labels, ...[...labels].map((l) => `${l}@${a.id}`), `@${a.id}`], (agentId) => allowedFor(ctx, agentId).some((x) => x.id === a.id)) // a Bot not allowed to use this account is never woken by its mail
   return n
 }
 

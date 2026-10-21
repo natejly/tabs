@@ -109,8 +109,9 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
   }
   app.get('/api/apps/google/accounts', (c) => c.json(accounts(ctx).list().map(dto)))
   app.patch('/api/apps/google/accounts/:id', async (c) => {
-    const a = one(c.req.param('id'))
+    one(c.req.param('id'))
     const b = obj(await c.req.json().catch(() => null))
+    const a = one(c.req.param('id')) // re-read after the await: a sign-in or sweep may have changed the row (never put a stale one)
     let { label, color } = a
     if (b.label !== undefined) {
       if (b.label !== null && (typeof b.label !== 'string' || b.label.trim().length > 30)) throw new HttpError(400, 'label must be at most 30 characters')

@@ -38,7 +38,7 @@ export const mdToText = (md: string): string =>
 
 /** Safe HTML: everything is escaped first, then only the constructs above become tags; links are http(s) only. */
 export function mdToHtml(md: string): string {
-  const line = (l: string) => inline(l, (t) => EMPH(esc(t), ['<strong>', '</strong>'], ['<em>', '</em>']), (t, u) => `<a href="${esc(u)}">${esc(t)}</a>`)
+  const line = (l: string) => inline(l, (t) => EMPH(esc(t), ['<strong>', '</strong>'], ['<em>', '</em>']), (t, u) => `<a href="${esc(u)}" title="${esc(u)}">${esc(t)}</a>`)
   return md.split(/\n{2,}/).map((block) => {
     const lines = block.split('\n')
     const out: string[] = []

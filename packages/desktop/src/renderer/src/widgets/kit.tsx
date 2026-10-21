@@ -101,6 +101,6 @@ export function ActionButton({ label, onClick, confirm, disabled, primary, title
   )
 }
 export function OpenButton({ url }: { url?: string }) {
-  return isWidgetUrl(url) ? <ActionButton label="Open" onClick={() => openUrl(url)} /> : null
+  return isWidgetUrl(url) ? <ActionButton label="Open" title={url} onClick={() => openUrl(url)} /> : null
 }
 export const Done = ({ note }: { note?: string }) => <span className="wg-note"><Icon name="check" size={13} /> {note ?? 'Done'}</span>

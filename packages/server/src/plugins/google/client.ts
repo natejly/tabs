@@ -59,20 +59,25 @@ export function checkRedirect(uri: unknown): string {
   return u.toString()
 }
 
-export function startAuth(ctx: Ctx, redirectUri: unknown): string {
+const MAX_PENDING = 20
+/** `accountId` (Reconnect): that account's address becomes Google's login_hint so the owner lands on the right person. */
+export function startAuth(ctx: Ctx, redirectUri: unknown, accountId?: unknown): string {
   const c = creds()
   if (!c) throw new Error(NEED_CREDS)
   const uri = checkRedirect(redirectUri)
+  const hint = accountId === undefined || accountId === null || accountId === '' ? undefined : typeof accountId === 'string' ? accounts(ctx).get(accountId)?.email : undefined
+  if (accountId !== undefined && accountId !== null && accountId !== '' && !hint) throw new Error(GONE)
   const verifier = b64url(randomBytes(32))
   const state = b64url(randomBytes(16))
   const m = pending.get(ctx) ?? new Map()
   pending.set(ctx, m)
   const now = Date.now()
   for (const [k, v] of m) if (v.exp < now) m.delete(k)
+  while (m.size >= MAX_PENDING) m.delete(m.keys().next().value!) // oldest flow goes first
   m.set(state, { verifier, redirectUri: uri, exp: now + PKCE_TTL_MS })
   const q = new URLSearchParams({
     client_id: c.id, redirect_uri: uri, response_type: 'code', scope: SCOPES.join(' '), access_type: 'offline', prompt: 'consent',
-    code_challenge: b64url(createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', state,
+    code_challenge: b64url(createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', state, ...(hint ? { login_hint: hint } : {}),
   })
   return `${AUTH_URL}?${q}`
 }
@@ -133,12 +138,14 @@ export async function accessToken(ctx: Ctx, id: string, force = false): Promise<
     if (a.invalid) throw new Error(relogin(a))
     try {
       const j = await tokenRequest({ grant_type: 'refresh_token', refresh_token: open(ctx.cfg.dataRoot, a.refresh) })
-      remember(ctx, id, j.access_token!, j.expires_in ?? 3600)
+      if (accounts(ctx).get(id)?.refresh === a.refresh) remember(ctx, id, j.access_token!, j.expires_in ?? 3600) // a Reconnect meanwhile has its own token cached
       learnSub(ctx, a, j.access_token!)
       return j.access_token!
     } catch (err) {
       if ((err as { code?: string }).code === 'invalid_grant') {
-        accounts(ctx).put({ ...a, invalid: true })
+        const cur = accounts(ctx).get(id) // re-read: a Reconnect that landed during the refresh has a NEW token that must not be overwritten or marked invalid
+        if (!cur || cur.refresh !== a.refresh) throw new Error(cur ? `Google account ${a.email} was just reconnected: try again` : GONE)
+        accounts(ctx).put({ ...cur, invalid: true })
         e.token = undefined
         const main = ctx.agents.list().find((x) => x.isMain)
         if (main) ctx.tx.add(main.id, main.currentSessionId, { kind: 'notice', text: `Google needs you to sign in again for ${a.email} (Apps → Google Workspace).` })

@@ -262,7 +262,7 @@ test('PATCH label and color are validated; a label is unique', async () => {
   s.cleanup()
 })
 
-test('card actions run as the card account whatever the model or client says, even if the Bot excludes it; gone account fails clearly', async () => {
+test('card actions run as the card account whatever the model or client says, but only while the card\'s Bot may use it; gone account fails clearly', async () => {
   const s = mk()
   put(s, 'a', 'a@x.com'); put(s, 'b', 'b@x.com')
   await s.req('PUT', `/api/apps/google/bots/${s.main.id}`, { allowed: ['a'], default: 'a' })
@@ -275,7 +275,11 @@ test('card actions run as the card account whatever the model or client says, ev
   const got: { tool: string; input: any; trusted: any }[] = []
   const runTool = async (tool: string, input: any, trusted: any) => (got.push({ tool, input, trusted }), '')
   const data = { id: 'm1', threadId: 't1', from: { email: 'p@y.com' }, subject: 'S', snippet: '', date: 1, unread: false, account: { id: 'b', email: 'b@x.com', color: 'blue' } }
-  const w = { body: { data } } as any
+  const w = { agentId: s.main.id, sessionId: s.main.currentSessionId, body: { data } } as any
+  // the Bot excludes b: a stored card for b is refused (409), whatever the client sends
+  await assert.rejects(googleWidgets['google.email']!.actions.archive!.run!(s.ctx, w, { account: 'a' }, runTool), (e: any) => e.status === 409 && /This Bot is no longer allowed to use b@x\.com/.test(e.message))
+  assert.equal(got.length, 0)
+  await s.req('PUT', `/api/apps/google/bots/${s.main.id}`, { allowed: ['a', 'b'], default: 'a' })
   await googleWidgets['google.email']!.actions.archive!.run!(s.ctx, w, { account: 'a' }, runTool)
   assert.deepEqual([got[0]!.input.account, got[0]!.trusted], ['b@x.com', { account: 'b' }])
   accounts(s.ctx).del('b')
