@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, AuthorizedBy, Effort, ImageInput, Initiator, SendPromptRequest, SendPromptResponse, ToolStatus, TurnStats } from '@grokbot/protocol'
+import type { Agent, AgentStatus, AuthorizedBy, Effort, ImageInput, Initiator, SendPromptRequest, SendPromptResponse, ToolStatus, TurnStats, ViewingRef } from '@grokbot/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers } from './claude.js'
 import { describeApiError, isImageError } from './claude.js'
 import { checkImage } from './image.js'
@@ -42,6 +42,7 @@ interface Queued {
   why?: string
   /** Deliver `text` to the model wrapped as untrusted data under this name (H10). */
   wrapAs?: string
+  viewing?: ViewingRef
 }
 class Run {
   abort = new AbortController()
@@ -183,7 +184,7 @@ export class Loop {
     if (!this.allowWake(agent.id, initiator)) return { dispatched: true, mode: 'queued' }
     const q: Queued = {
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, initiator, at: Date.now(),
-      ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}),
+      ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
     }
     if (initiator !== 'heartbeat')
       ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), initiator }, undefined, q.messageId)
@@ -248,7 +249,7 @@ export class Loop {
       while (run.queue[0]?.initiator === 'user' && run.queue[0].at - prev.at < this.batchMs) {
         const n = run.queue.shift() as Queued
         const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
-        m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined }
+        m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined, viewing: n.viewing }
         prev = n
       }
     }
@@ -415,7 +416,7 @@ export class Loop {
   }
 
   /** `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). */
-  private async safeTurn(t: Target, m: { text: string; images?: ImageInput[]; wrapAs?: string } | undefined, run: Run, source: Initiator, why?: string): Promise<void> {
+  private async safeTurn(t: Target, m: { text: string; images?: ImageInput[]; wrapAs?: string; viewing?: ViewingRef } | undefined, run: Run, source: Initiator, why?: string): Promise<void> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
     try {
@@ -426,6 +427,7 @@ export class Loop {
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
         const content: Content = [
           { type: 'text', text: contextLine(ctx.settings.get().timezone) },
+          ...this.viewingNote(t.agent, m.viewing).map((n) => ({ type: 'text' as const, text: `<viewing>${n}</viewing>` })),
           ...notices.map((n) => ({ type: 'text' as const, text: `<notice>${n}</notice>` })),
           ...(m.images ?? []).map((i) => ({
             type: 'image' as const,
@@ -443,6 +445,16 @@ export class Loop {
     } finally {
       kvSet(ctx.db, inflight, '')
     }
+  }
+
+  /** Per-message "owner is viewing ..." notes from whichever plugin owns the item. */
+  private viewingNote(agent: Agent, ref?: ViewingRef): string[] {
+    if (!ref || agent.kind !== 'bot') return []
+    for (const p of this.ctx.plugins.list()) {
+      const n = p.viewing?.(this.ctx, agent, ref)
+      if (n) return [n]
+    }
+    return []
   }
 
   /** P6: what a tool that was in flight when the server died actually produced, per its transcript card. */

@@ -15,6 +15,10 @@ const canvas: PluginManifest = {
   collections: ['canvases', 'canvas_versions'],
   guide: CANVAS_GUIDE,
   migrate: migrateCanvas,
+  viewing: (ctx, agent, r) => {
+    const cv = r.kind === 'canvas' ? canvases(ctx).get(r.id) : undefined
+    return cv && cv.agentId === agent.id ? `owner is viewing canvas ${JSON.stringify(cv.title)} (${cv.id}) v${cv.version}` : undefined
+  },
   onAgentDelete: (ctx, id) => { for (const cv of canvases(ctx).list(id)) deleteCanvas(ctx, cv.id) },
   purgeSource: (ctx, src) => {
     let n = 0
