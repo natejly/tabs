@@ -223,14 +223,24 @@ export interface CanvasVersion {
   createdAt: number
   author: 'agent' | 'owner'
 }
+export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'image' | 'text'
+/** A composer attachment (id = attachments row id); never carries bytes. */
+export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
 /** A versioned text file attached to one Bot (files plugin). */
 export interface BotFile {
   id: string
   agentId: string
   name: string
-  kind: 'md' | 'txt' | 'csv' | 'json'
+  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image'
   version: number
+  /** Text kinds: the file. Binary kinds (pdf, docx, xlsx, image): text extracted from the original. */
   text: string
+  /** Binary kinds only: the original lives in the blob store. */
+  mediaType?: string
+  blobId?: string
+  size?: number
+  pages?: number
+  sheets?: string[]
   createdAt: number
   updatedAt: number
   /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
@@ -319,7 +329,7 @@ export interface TurnStats {
 
 /** Discriminated on `kind`. */
 export type EntryBody =
-  | { kind: 'user_message'; text: string; images?: ImageInput[]; initiator: Initiator }
+  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator }
   | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
@@ -386,7 +396,7 @@ export interface Entry {
 }
 
 // ---- 1.3 HTTP API shapes ----
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[] }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (max 10) */ attachments?: string[] }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' }
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }
