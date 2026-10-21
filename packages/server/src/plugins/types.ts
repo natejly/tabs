@@ -4,6 +4,24 @@ import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { ToolDef } from '../tools/types.js'
 
+/** One openable thing in the context index. */
+export interface IndexItem {
+  /** 'file' | 'canvas' | 'doc' | 'skill' | 'chat' | 'output'. */
+  kind: string
+  /** The id its open tool takes. */
+  id: string
+  title: string
+  /** Searchable content, also what the one-line summary is generated from and hashed on. */
+  text: string
+  updatedAt: number
+  /** Token estimate of the whole item when `text` is only a part of it. */
+  tokens?: number
+  /** Untrusted content: never summarized by a model, never quoted in the prompt, searching it taints the turn. */
+  untrusted?: { source?: string }
+  /** Summary shown until a model one exists (default: first line of text). */
+  fallback?: string
+}
+
 export type ContentBlock = Exclude<Msg['content'], string>[number]
 export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hint?: string } | { state: 'needs_review' } | { state: 'error'; error: string }
 
@@ -48,6 +66,13 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, chat?: Agent): string | string[] | undefined
   /** `context` applies to every Bot whether or not the plugin has tools or is enabled for it (pair with `hidden`). */
   ambient?: boolean
+  /** Order of this plugin's `context` blocks (default 0, lower first; ties keep registration order). A late value keeps volatile blocks at the end of the cached prefix. */
+  contextOrder?: number
+  /**
+   * Things a Bot can open on demand (files, canvases, docs...). Listed in the context index when the Bot has Context index on.
+   * Return everything the plugin holds for this Bot; the index decides what fits. Must not throw for an empty store.
+   */
+  index?(ctx: Ctx, agent: Agent): IndexItem[]
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */

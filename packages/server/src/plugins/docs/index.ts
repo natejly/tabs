@@ -50,6 +50,7 @@ const docs: PluginManifest = {
   collections: ['documents'],
   migrate: migrateDocuments,
   guide: `- write_document: write longer deliverables (reports, notes, pages). Markdown becomes one of your files, html a canvas; the owner opens it beside the chat and edits it with you using file_edit / canvas_edit.`,
+  index: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({ kind: 'doc', id: d.id, title: d.title, text: d.content, updatedAt: d.updatedAt, ...(d.source ? { untrusted: { source: d.source } } : {}) })),
   purgeSource: (ctx, src) => {
     const docs = ctx.store<LibraryDocument>('documents')
     let n = 0
