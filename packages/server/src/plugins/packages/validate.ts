@@ -159,7 +159,7 @@ export function mcpUrlProblem(raw: string): string | null {
   try { u = new URL(raw) } catch { return 'is not a valid URL' }
   if (u.protocol !== 'https:') return 'must start with https://'
   if (u.username || u.password) return 'must not contain credentials'
-  const h = u.hostname.toLowerCase()
+  const h = u.hostname.toLowerCase().replace(/\.+$/, '') // "localhost." is still localhost
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.startsWith('[') || /^[\d.]+$/.test(h)) return 'must be a public host name, not an IP address, localhost or .local'
   return null
 }
