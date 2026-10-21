@@ -1,7 +1,9 @@
 import type { Agent } from '@grokbot/protocol'
+import { useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
-import { Avatar, Kbd } from '../ui'
+import { Avatar } from '../ui'
 import { Icon, type IconName } from './icons'
 
 const NAV: { view: View; label: string; icon: IconName }[] = [
@@ -13,11 +15,35 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
+/** Icon tile with a fixed-position hover/focus tooltip (not clipped by the rail's overflow). */
+function Tile({ label, tip = label, active, className = '', onClick, children }: {
+  label: string; tip?: string; active?: boolean; className?: string; onClick(): void; children: ReactNode
+}) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  const ref = useRef<HTMLButtonElement>(null)
+  const show = () => { const r = ref.current!.getBoundingClientRect(); setPos({ x: r.right + 10, y: r.top + r.height / 2 }) }
+  return (
+    <>
+      <button
+        ref={ref}
+        className={`rail-tile ${className}${active ? ' active' : ''}`}
+        aria-label={label}
+        aria-current={active ? 'page' : undefined}
+        onClick={onClick}
+        onMouseEnter={show}
+        onMouseLeave={() => setPos(null)}
+        onFocus={(e) => e.currentTarget.matches(':focus-visible') && show()}
+        onBlur={() => setPos(null)}
+      >
+        {children}
+      </button>
+      {pos && createPortal(<div className="rail-tip" role="presentation" style={{ left: pos.x, top: pos.y }}>{tip}</div>, document.body)}
+    </>
+  )
+}
+
 export function Sidebar() {
-  const {
-    agents, tasks, selectedId, select, view, setView, setEditor, setSwitcherOpen, unread,
-    waitingCount, halted, showAvatars,
-  } = useApp()
+  const { agents, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, showAvatars, navigate } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const rooms = agents.filter((a) => a.kind === 'room')
   const runningTasks = tasks.filter((t) => t.status === 'running').length
@@ -26,73 +52,52 @@ export function Sidebar() {
   const item = (a: Agent) => {
     const active = view === 'chat' && selectedId === a.id
     const isUnread = unread.has(a.id) && !active
+    const state = a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)
     return (
-      <li key={a.id}>
-        <button
-          className={`side-item${active ? ' active' : ''}`}
-          aria-current={active ? 'page' : undefined}
-          onClick={() => select(a.id)}
-        >
-          {showAvatars ? <Avatar agent={a} size="sm" /> : <span className={`dot ${a.status}`} role="img" aria-label={agentStatusLabel(a.status)} />}
-          <span className="side-name truncate">{a.name}</span>
-          {isUnread && <span className="unread-dot" role="img" aria-label="Unread messages" />}
-        </button>
-      </li>
+      <Tile key={a.id} label={a.name} tip={`${a.name} · ${state}`} active={active} className="rail-bot" onClick={() => select(a.id)}>
+        {showAvatars ? <Avatar agent={a} size={38} /> : <span className={`dot ${a.status}`} />}
+        {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+      </Tile>
     )
   }
 
+  // ArrowUp/Down moves focus between tiles in the scroll list.
+  const arrows = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const t = [...e.currentTarget.querySelectorAll<HTMLElement>('.rail-tile')]
+    const i = t.indexOf(document.activeElement as HTMLElement)
+    t[i + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+    e.preventDefault()
+  }
+
   return (
-    <nav className="sidebar" aria-label="Main">
-      <div className="side-top">
-        <div className="brand">Boathouse</div>
-        <button className="btn sm primary" onClick={() => setEditor({ mode: 'bot' })}>
-          <Icon name="plus" size={13} /> New Bot
-        </button>
+    <nav className="rail" aria-label="Main">
+      <div className="rail-drag" />
+      <Tile label="Boathouse" className="rail-mark" onClick={() => navigate('chat')}>
+        <svg viewBox="0 0 100 100" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
+          <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
+          <path d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
+        </svg>
+      </Tile>
+      <hr className="rail-div" />
+      <div className="rail-scroll" onKeyDown={arrows}>
+        {bots.map(item)}
+        <Tile label="New bot" className="rail-add" onClick={() => setEditor({ mode: 'bot' })}><Icon name="plus" size={18} /></Tile>
+        <hr className="rail-div" />
+        {rooms.map(item)}
+        <Tile label="New group chat" className="rail-add" onClick={() => setEditor({ mode: 'room' })}><Icon name="plus" size={18} /></Tile>
       </div>
-      <button className="side-search" onClick={() => setSwitcherOpen(true)} aria-label="Search Bots and pages (Command K)">
-        <Icon name="search" size={14} />
-        <span className="grow">Search…</span>
-        <Kbd>⌘K</Kbd>
-      </button>
-
-      <div className="side-scroll">
-        <div className="side-section">Bots</div>
-        {bots.length === 0
-          ? <p className="side-empty">No Bots</p>
-          : <ul className="side-list">{bots.map(item)}</ul>}
-        <div className="side-section">
-          <span>Group chats</span>
-          <button className="btn ghost icon sm" onClick={() => setEditor({ mode: 'room' })} aria-label="New group chat" title="New group chat">
-            <Icon name="plus" size={13} />
-          </button>
-        </div>
-        {rooms.length > 0 && <ul className="side-list">{rooms.map(item)}</ul>}
-      </div>
-
-      {halted && (
-        <div className="side-stop">
-          <div className="side-halted" role="status"><span className="dot bad" /> Stopped</div>
-        </div>
-      )}
-
-      <ul className="side-list side-nav">
+      <div className="rail-nav">
         {NAV.map((n) => {
           const count = badge[n.view] ?? 0
           return (
-            <li key={n.view}>
-              <button
-                className={`side-item${view === n.view ? ' active' : ''}`}
-                aria-current={view === n.view ? 'page' : undefined}
-                onClick={() => setView(n.view)}
-              >
-                <Icon name={n.icon} />
-                <span className="side-name">{n.label}</span>
-                {count > 0 && <span className={`badge ${n.view === 'activity' ? 'warn' : 'info'}`} aria-label={`${count} ${n.view === 'activity' ? 'waiting' : 'running'}`}>{count}</span>}
-              </button>
-            </li>
+            <Tile key={n.view} label={n.label} active={view === n.view} onClick={() => setView(n.view)}>
+              <Icon name={n.icon} size={20} />
+              {count > 0 && <span className={`badge rail-badge ${n.view === 'activity' ? 'warn' : 'info'}`} aria-label={`${count} ${n.view === 'activity' ? 'waiting' : 'running'}`}>{count}</span>}
+            </Tile>
           )
         })}
-      </ul>
+      </div>
     </nav>
   )
 }
