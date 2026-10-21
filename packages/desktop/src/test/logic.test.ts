@@ -44,7 +44,7 @@ test('auto-review rule limits', () => {
 
 import {
   budgetBar, formatActiveHours, formatCountdown, formatRelative, formatTime12, formatTokens, formatUsd, intervalLabel,
-  isValidHHMM, summarizeUsage,
+  isValidHHMM, spendLabel, summarizeUsage,
 } from '../renderer/src/lib/format'
 import {
   agentStatusLabel, fuzzyMatch, groupEntries, isExpiring, rankAgents, summarizeTools,
@@ -177,6 +177,13 @@ test('summarizeUsage', () => {
   assert.equal(s.byBot[0].inputTokens, 200)
   assert.equal(s.byBot[0].cacheTokens, 20)
   assert.equal(summarizeUsage([]).totalUsd, 0)
+})
+
+test('unpriced usage shows a dash, mixed groups show the known cost', () => {
+  const row = (priced: boolean | undefined, usd: number): UsageRow => ({ day: 'd', agentId: 'a', source: 'user', model: 'm', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, usd, ...(priced === undefined ? {} : { priced }) })
+  assert.equal(spendLabel(summarizeUsage([row(false, 0)]).byBot[0]), '—')
+  assert.equal(spendLabel(summarizeUsage([row(false, 0), row(true, 1.5)]).byBot[0]), '$1.50')
+  assert.equal(spendLabel(summarizeUsage([row(undefined, 2)]).byBot[0]), '$2.00') // older server: no flag
 })
 
 test('audit helpers', () => {

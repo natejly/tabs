@@ -1,12 +1,13 @@
 import {
-  AUTO_REVIEW_LIMITS, DEFAULT_MODEL, MODES, REVIEWER_MODEL, SURFACES, SURFACE_TITLES,
-  type Effort, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
+  AUTO_REVIEW_LIMITS, MODES, SURFACES, SURFACE_TITLES,
+  type Effort, type Mode, type PermissionLevel, type ProviderInfo, type Settings as SettingsT, type Surface,
 } from '@grokbot/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
-import { errText } from '../api'
+import { api, errText } from '../api'
 import { useApp } from '../context'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
+import { ModelSelect, modelLine, useProviders } from '../components/ModelSelect'
 import { Banner, EmptyState, Field, Switch, useNow } from '../ui'
 import { Activity } from './Activity'
 import { Usage } from './Usage'
@@ -33,6 +34,7 @@ function Sec({ id, title, children }: { id: string; title: string; children: Rea
 export function Settings() {
   const { settings, patchSettings, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, anchor, setAnchor } = useApp()
   const [err, setErr] = useState<string | null>(null)
+  const providers = useProviders()
 
   // Deep link (e.g. navigate('usage')): scroll to the section once.
   useEffect(() => {
@@ -78,21 +80,76 @@ export function Settings() {
       {advancedMode && (
         <>
           <Sec id="model" title="Model">
-            <Field label="Model">
-              {(id) => (
-                <>
-                  <CommitInput id={id} list="models" value={settings.model} onCommit={(v) => save({ model: v })} />
-                  <datalist id="models"><option value={DEFAULT_MODEL} /><option value="claude-opus-5-5" /><option value={REVIEWER_MODEL} /></datalist>
-                </>
-              )}
-            </Field>
+            <ModelRows save={save} providers={providers} />
           </Sec>
+          <Sec id="providers" title="Providers"><ProvidersSection providers={providers} /></Sec>
           <Sec id="effort" title="Effort"><EffortSection save={save} /></Sec>
           <Sec id="approvals" title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>
           <Sec id="limits" title="Limits"><LimitsSection /></Sec>
           <Sec id="computers" title="Computers"><Computers /></Sec>
         </>
       )}
+    </div>
+  )
+}
+
+/** Global model and reviewer model: dropdowns grouped by connected provider (plain inputs if the server can't list models). */
+function ModelRows({ save, providers }: { save: Save; providers: ReturnType<typeof useProviders> }) {
+  const { settings } = useApp()
+  const { list } = providers
+  const row = (label: string, hint: string, key: 'model' | 'reviewerModel') => (
+    <Field label={label}>
+      {(id) => (
+        <>
+          {list
+            ? <ModelSelect id={id} list={list} value={settings[key]} onChange={(v) => save({ [key]: v })} />
+            : <CommitInput id={id} value={settings[key]} onCommit={(v) => save({ [key]: v })} />}
+          <span className="hint">{hint}{list ? ` ${modelLine(list, settings[key])}` : ''}</span>
+        </>
+      )}
+    </Field>
+  )
+  return (
+    <>
+      {row('Model', 'Choose which AI model Boathouse thinks with.', 'model')}
+      {row('Reviewer model', 'Checks risky actions before they run. If its provider has no key, those actions wait for you.', 'reviewerModel')}
+    </>
+  )
+}
+
+/** One row per provider: key field (masked once saved), status, Remove. The key goes to the server and is never shown again. */
+function ProvidersSection({ providers }: { providers: ReturnType<typeof useProviders> }) {
+  const { list, reload } = providers
+  if (!list) return <div className="hint">Providers aren't available from this server yet.</div>
+  return <>{list.map((p) => <ProviderRow key={p.id} p={p} reload={reload} />)}</>
+}
+
+function ProviderRow({ p, reload }: { p: ProviderInfo; reload(): Promise<unknown> }) {
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setErr(null)
+    try { await fn(); setKey(''); await reload() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+  }
+  const status = p.connected ? `✓ Connected · ${p.models.length} models` : p.error ? '✗ Not working' : 'Not connected'
+  return (
+    <div className="field">
+      <div className="row gap-3">
+        <span className="grow item-title">{p.name}</span>
+        <span className={`badge ${p.connected ? '' : p.error ? 'bad' : ''}`} role="status">{status}</span>
+      </div>
+      {p.error && <div className="error-text" role="alert">{p.error}</div>}
+      <div className="row gap-3">
+        <input
+          aria-label={`${p.name} API key`} type="password" autoComplete="off" className="grow"
+          placeholder={p.last4 ? `•••• ${p.last4}${p.source === 'env' ? ' (from server .env)' : ''}` : 'Paste API key'}
+          value={key} onChange={(e) => setKey(e.target.value)}
+        />
+        <button className="btn sm primary" disabled={busy || key.trim().length < 8} aria-busy={busy} onClick={() => run(() => api.setProviderKey(p.id, key.trim()))}>Save</button>
+        {p.source === 'settings' && <button className="btn sm ghost" disabled={busy} onClick={() => run(() => api.removeProvider(p.id))}>Remove</button>}
+      </div>
+      {err && <div className="error-text" role="alert">{err}</div>}
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { REVIEWER_MODEL, SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@grokbot/protocol'
+import { SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@grokbot/protocol'
 import type { ApprovalResolution, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
@@ -76,7 +76,7 @@ export async function autoReview(
     blockRules: blockInstructions,
   })
   try {
-    const r = (await ctx.claude.review({ model: REVIEWER_MODEL, system: REVIEW_SYSTEM, user, schema: REVIEW_SCHEMA, agentId: p.agentId })) as Partial<ReviewResult>
+    const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: REVIEW_SYSTEM, user, schema: REVIEW_SCHEMA, agentId: p.agentId })) as Partial<ReviewResult>
     if (r.verdict === 'allow' || r.verdict === 'block' || r.verdict === 'ask') return { verdict: r.verdict, reason: String(r.reason ?? '') }
     return { verdict: 'ask', reason: 'Reviewer gave an invalid answer' }
   } catch (e) {
