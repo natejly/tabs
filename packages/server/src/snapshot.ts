@@ -3,6 +3,7 @@ import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { serverToolName } from './plugins/types.js'
 import { systemBlocks } from './prompt.js'
+import { loadedTools, searchDef } from './toolsearch.js'
 import { errMsg } from './util.js'
 import type { ToolDef } from './tools/types.js'
 
@@ -25,6 +26,10 @@ export interface Snapshot {
   /** Tools whose results are untrusted: P5 taint sources. */
   untrusted: Set<string>
   deferred: number
+  /** Local tool search is on: `tool_search` is offered and the list grows as tools are loaded. */
+  local: boolean
+  /** Names not loaded yet (local search only): calling one is told to search first. */
+  unloaded: Set<string>
 }
 
 export interface SnapshotOpts {
@@ -33,6 +38,10 @@ export interface SnapshotOpts {
   only?: string[]
   /** The turn's model provider. Anything but Anthropic: no tool search, no strict, plugins swap in `forProvider` tools. */
   provider?: ProviderId
+  /** Message session: its loaded tools (local search) join the list. */
+  session?: string
+  /** Tools added to this one run only (the routine_report tool of a triggered run). */
+  extra?: ToolDef[]
 }
 
 /** Constraint keywords strict mode rejects; a tool using any stays non-strict. */
@@ -75,15 +84,22 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     for (const n of m.outbound) outbound.add(n)
     for (const n of m.untrusted ?? []) untrusted.add(n)
   }
+  for (const def of o.extra ?? []) entries.push({ plugin: 'routines', name: def.name, hot: true, def })
   // Stable order: plugin id, then tool name.
   entries.sort((a, b) => (a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
-  const mode = ctx.settings.get().loop.toolSearch
+  // native = Anthropic's server-side search; local = our own `tool_search` for the other providers (each ignores the other's mode).
+  const mode = ctx.settings.contextFor(agent).toolSearch
   const anth = !o.provider || o.provider === 'anthropic'
-  const search = anth && (mode === 'on' || (mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD))
-  const isDeferred = (e: Entry) => anth && (search || (mode !== 'off' && !!e.def?.inputSchema)) && !e.hot && !!e.def // raw-schema (third-party) tools are always deferred
-  const eager = entries.filter((e) => !isDeferred(e))
+  const many = mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD
+  const search = anth && (mode === 'native' || many || (mode === 'local' && entries.length > TOOL_SEARCH_THRESHOLD))
+  const local = !anth && (mode === 'local' || many)
+  const loaded = local && o.session ? loadedTools(ctx, o.session) : []
+  const isDeferred = (e: Entry) => !e.hot && !!e.def && (anth ? search || (mode !== 'off' && !!e.def.inputSchema) : local && !loaded.includes(e.name)) // raw-schema (third-party) tools are always deferred on Anthropic
   const lazy = entries.filter(isDeferred)
+  // Cache-friendly order: always-on tools first, then loaded tools in load order.
+  const eager = [...entries.filter((e) => !isDeferred(e) && !(local && loaded.includes(e.name))), ...loaded.flatMap((n) => entries.filter((e) => e.name === n))]
+  const searchTool = local && lazy.length ? searchDef(lazy.map((e) => ({ name: e.name, description: e.def!.description }))) : undefined
 
   // Strict only on the first MAX_STRICT_TOOLS eager client tools (snapshot order); deferred tools never.
   const closed = new Map(entries.filter((e) => e.def).map((e) => [e, e.def!.inputSchema ? { schema: e.def!.inputSchema, bad: true } : closeObjects({ type: 'object', properties: e.def!.properties, required: e.def!.required })]))
@@ -95,23 +111,24 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
       description: e.def!.description,
       ...(strictSet.has(e) ? { strict: true } : {}),
       input_schema: closed.get(e)!.schema,
-      ...(isDeferred(e) ? { defer_loading: true } : {}),
+      ...(anth && isDeferred(e) ? { defer_loading: true } : {}),
     } as ToolParam)
 
   const params: ToolParam[] = [
-    ...(lazy.length ? [{ type: 'tool_search_tool_bm25_20251119', name: TOOL_SEARCH_NAME } as ToolParam] : []),
+    ...(searchTool ? [{ name: searchTool.name, description: searchTool.description, input_schema: closeObjects({ type: 'object', properties: searchTool.properties, required: searchTool.required }).schema } as ToolParam] : []),
+    ...(anth && lazy.length ? [{ type: 'tool_search_tool_bm25_20251119', name: TOOL_SEARCH_NAME } as ToolParam] : []),
     ...eager.map(toParam),
-    ...lazy.map(toParam),
+    ...(anth ? lazy.map(toParam) : []),
   ]
   // L1: cache breakpoint on the last always-loaded tool (deferred definitions are not part of the cached prefix).
-  const last = params.length - lazy.length - 1
+  const last = params.length - lazy.length - 1 // anthropic only (below)
   if (anth && last >= 0) params[last] = { ...params[last], cache_control: { type: 'ephemeral' } } as ToolParam
 
   return {
-    defs: [...eager, ...lazy].flatMap((e) => (e.def ? [e.def] : [])),
+    defs: [...(searchTool ? [searchTool] : []), ...[...eager, ...(local ? [] : lazy)].flatMap((e) => (e.def ? [e.def] : []))],
     params,
-    owner: new Map(entries.map((e) => [e.name, e.plugin])),
-    outbound, untrusted, deferred: lazy.length,
+    owner: new Map([...entries.map((e) => [e.name, e.plugin] as [string, string]), ...(searchTool ? [[searchTool.name, 'core'] as [string, string]] : [])]),
+    outbound, untrusted, deferred: lazy.length, local, unloaded: new Set(local ? lazy.map((e) => e.name) : []),
   }
 }
 
@@ -119,12 +136,14 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
 export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, chat?: Agent) {
   const skills = (agent.skills ?? []).flatMap((n) => {
     const s = ctx.skills.verified(n)
-    return s ? [{ name: s.name, description: s.description }] : []
+    return s && ctx.plugins.skillOk(s) ? [{ name: s.name, description: s.description }] : []
   })
   const mods = ctx.plugins.list()
   const owners = new Set(snap.owner.values())
+  const active = new Set(ctx.plugins.activeFor(agent).map((m) => m.id))
   return systemBlocks(agent, {
-    guides: mods.flatMap((m) => (m.guide && owners.has(m.id) ? [m.guide] : [])),
+    // A tool-less plugin that opts in with `suggestable: true` (a package) speaks whenever the Bot has it.
+    guides: mods.flatMap((m) => (m.guide && (owners.has(m.id) || (m.suggestable === true && !m.tools.length && active.has(m.id))) ? [m.guide] : [])),
     context: mods.flatMap((m) => {
       if (!owners.has(m.id) && !m.ambient) return []
       try { return m.context?.(ctx, agent, (t) => snap.owner.has(t), chat) ?? [] } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`); return [] }

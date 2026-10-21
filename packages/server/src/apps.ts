@@ -9,13 +9,14 @@ import { errMsg, HttpError } from './util.js'
 
 const hidden = (m: PluginManifest) => m.hidden || m.suggestable === false
 
-function row(ctx: Ctx, m: PluginManifest): AppRow {
+export function row(ctx: Ctx, m: PluginManifest): AppRow {
   const st = ctx.plugins.status(m)
   let account: { label: string } | undefined
   try { account = m.account?.(ctx) } catch { /* shown without an account */ }
   const names = [...m.tools.map((t) => [t.name, t.description] as const), ...(m.serverTools ?? []).map((t) => [serverToolName(t), ''] as const)]
   return {
-    id: m.id, name: m.name, icon: m.icon, description: m.description, kind: kindOf(m),
+    id: m.id, name: m.name, icon: m.icon, description: m.description, kind: kindOf(m), version: m.version, enabledGlobally: !ctx.plugins.isOff(m.id),
+    ...(m.source ? { source: m.source } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
     state: st.state, ...(st.state === 'error' ? { error: st.error } : {}), ...(st.state === 'needs_connection' && st.hint ? { hint: st.hint } : {}), ...(account ? { account } : {}),
     usedBy: ctx.agents.list().filter((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes(m.id)).map((a) => a.id),
     tools: names.map(([name, description]) => ({ name, description, outbound: m.outbound.includes(name), policy: ctx.plugins.policy(m.id, name) })),
@@ -23,11 +24,13 @@ function row(ctx: Ctx, m: PluginManifest): AppRow {
   }
 }
 
+export const appRows = (ctx: Ctx): AppRow[] => ctx.plugins.list().filter((m) => !hidden(m)).map((m) => row(ctx, m))
+
 /** The Apps catalog, per-agent enable, global tool policy and the generic connect/disconnect routes. */
 export function appRoutes(app: Hono, ctx: Ctx): void {
   const plugin = (id: string): PluginManifest => ctx.plugins.get(id) ?? (() => { throw new HttpError(404, 'No such app') })()
 
-  app.get('/api/apps', (c) => c.json(ctx.plugins.list().filter((m) => !hidden(m)).map((m) => row(ctx, m))))
+  app.get('/api/apps', (c) => c.json(appRows(ctx)))
 
   app.put('/api/apps/:id/agents/:agentId', async (c) => {
     const { enabled } = z.object({ enabled: z.boolean() }).parse(await c.req.json())
@@ -36,8 +39,12 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     if (!a) throw new HttpError(404, 'No such agent')
     if (m.id === CORE_PLUGIN) throw new HttpError(400, 'Core cannot be turned off')
     if (a.kind !== 'bot') throw new HttpError(400, 'Only Bots have apps')
+    if (enabled && ctx.plugins.isOff(m.id)) throw new HttpError(400, `${m.name} is off in Settings. Turn it on in Settings > Plugins first.`)
     const cur = ctx.plugins.idsFor(a)
-    ctx.agents.update(a.id, { plugins: enabled ? [...new Set([...cur, m.id])] : cur.filter((i) => i !== m.id) })
+    const b = m.bundle?.(ctx) ?? {}
+    const ids = [m.id, ...(b.plugins ?? [])]
+    const skills = b.skills ? { skills: enabled ? [...new Set([...(a.skills ?? []), ...b.skills])] : (a.skills ?? []).filter((n) => !b.skills!.includes(n)) } : {}
+    ctx.agents.update(a.id, { plugins: enabled ? [...new Set([...cur, ...ids])] : cur.filter((i) => !ids.includes(i)), ...skills })
     ctx.audit.log('app_toggled', a.id, { pluginId: m.id, enabled })
     return c.json({ ok: true })
   })

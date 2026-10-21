@@ -95,11 +95,12 @@ export function listFiles(dir: string): string[] {
 
 /** K3: SHA-256 over relative paths + contents. */
 export function hashDir(dir: string): string {
+  return hashFiles(listFiles(dir).map((f) => [f, fs.readFileSync(path.join(dir, f))]))
+}
+/** The same digest for files held in memory (sorted by path first). */
+export function hashFiles(files: Iterable<readonly [string, Buffer]>): string {
   const h = crypto.createHash('sha256')
-  for (const f of listFiles(dir)) {
-    const data = fs.readFileSync(path.join(dir, f))
-    h.update(`${f}\0${data.length}\0`).update(data)
-  }
+  for (const [f, data] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) h.update(`${f}\0${data.length}\0`).update(data)
   return h.digest('hex')
 }
 
@@ -182,6 +183,23 @@ export class Skills {
     }
     if (real === this.root || real.startsWith(this.root + path.sep)) throw new HttpError(400, 'That folder is already inside the skills store')
     return this.place(real, folderName ?? path.basename(abs), source, replace)
+  }
+
+  /** Built-in skill pinned from a repo file: (re)installed when missing or different. Returns true when it wrote. */
+  ensureBuiltin(name: string, description: string, body: string): boolean {
+    const md = skillMd(name, description, body)
+    const f = path.join(this.dir(name), 'SKILL.md')
+    if (this.get(name)?.source === 'builtin' && this.verified(name) && fs.readFileSync(f, 'utf8') === md) return false
+    const tmp = fs.mkdtempSync(path.join(this.root, '.new-'))
+    try {
+      const folder = path.join(tmp, name)
+      fs.mkdirSync(folder, { mode: 0o700 })
+      fs.writeFileSync(path.join(folder, 'SKILL.md'), md, { mode: 0o600 })
+      this.place(folder, name, 'builtin', true)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+    return true
   }
 
   /** K5: an agent-authored skill the owner accepted. */

@@ -12,6 +12,9 @@ import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import type { Ctx } from './ctx.js'
+import { contextOverride } from './settings.js'
+import { hookRoutes } from './hooks.js'
+import { pub } from './plugins/routines/triggers.js'
 import { errMsg, HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
@@ -34,6 +37,7 @@ const agentPatch = z.object({
   sectionId: z.string().min(1).max(64).nullable(),
   hidden: z.boolean(),
   markedUnread: z.boolean(),
+  context: contextOverride,
   proactivity: z.object({
     heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
@@ -49,6 +53,7 @@ const sendPrompt = z.object({
   text: z.string(),
   images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
   viewing: z.object({ kind: z.string().max(20), id: z.string().max(100) }).optional(),
+  attachments: z.array(z.string().min(1)).max(10).optional(),
 })
 
 export function createApp(ctx: Ctx, token: string): Hono {
@@ -67,6 +72,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true }))
+  hookRoutes(app, ctx) // the only unauthenticated route besides /health; gated by its own secret and a Settings switch
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
 
   // H6: failures are audited with path only, never the presented token.
@@ -133,6 +139,12 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
     return c.json(contextReport(ctx, a))
   })
+  // Tweaker › Context live preview: the prompt's weight under unsaved settings.
+  app.post('/api/agents/:id/context/preview', async (c) => {
+    const a = ctx.agents.get(c.req.param('id'))
+    if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+    return c.json(contextReport(ctx, a, contextOverride.parse(await c.req.json())))
+  })
   app.get('/api/agents/:id/box', async (c) => {
     const id = c.req.param('id')
     const state = ctx.agents.get(id)?.kind === 'bot' ? await ctx.box.state(id) : 'absent'
@@ -187,8 +199,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
-    const { resolution } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']) }).parse(await c.req.json())
-    if (!ctx.approvals.resolve(c.req.param('id'), resolution)) throw new HttpError(404, 'No pending approval with that id')
+    const { resolution, proof } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']), proof: z.string().max(200).optional() }).parse(await c.req.json())
+    if (!ctx.approvals.resolve(c.req.param('id'), resolution, proof)) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
   })
 
@@ -196,10 +208,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
 
-  app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined)))
+  app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).map((r) => pub(ctx, r))))
   app.patch('/api/routines/:id', async (c) => {
     const { paused } = z.object({ paused: z.boolean() }).parse(await c.req.json())
-    return c.json(ctx.scheduler.update(c.req.param('id'), { paused }))
+    return c.json(pub(ctx, ctx.scheduler.update(c.req.param('id'), { paused }) as never))
   })
   app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
   app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
@@ -241,6 +253,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.delete('/api/skills/:name', (c) => {
     const name = c.req.param('name')
+    const src = ctx.skills.get(name)?.source
+    if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in Settings > Plugins instead.`)
     ctx.skills.remove(name)
     for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
     return c.json({ ok: true })

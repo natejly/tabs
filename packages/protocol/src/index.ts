@@ -68,13 +68,21 @@ export interface Settings {
   toolPolicy: Record<string, ToolPolicy>
   budget: Budget
   halted: boolean
+  /** Plugin ids the owner turned off for the whole app (`core` and `packages` cannot be). */
+  disabledPlugins: string[]
+  /** Plugin catalog source: `owner/repo[@ref][/path]` on GitHub; '' = none. */
+  pluginCatalog: string
+  /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). Off by default. */
+  allowWebhooks: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
+  /** How much of the prompt goes to memory, files and tools (Tweaker › Context). Per-Bot overrides: `Agent.context`. */
+  context: ContextSettings
 }
 export interface LoopSettings {
   thinkingDisplay: 'summarized' | 'omitted'
   maxRounds: number
-  toolSearch: 'auto' | 'on' | 'off'
+  toolSearch: ToolSearchMode
   /** Tool results longer than this are spilled to a file and replaced by head + tail (L3). */
   spillChars: number
   contextEditing: boolean
@@ -86,6 +94,42 @@ export interface LoopSettings {
   profile: string
 }
 export const PROFILE_MAX = 2000
+export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
+export const TOOL_SEARCH_MODES: ToolSearchMode[] = ['auto', 'native', 'local', 'off']
+/** The knobs of Tweaker › Context. The first seven live in `Settings.context`; the last three stay in `Settings.loop`. */
+export interface ContextSettings {
+  /** Lines of a Bot's own memory shown at wake. */
+  ownWakeLines: number
+  /** Lines of the shared owner memory shown at wake. */
+  sharedWakeLines: number
+  /** Token budget for Bot files inlined into the prompt. */
+  filesInlineTokens: number
+  /** Anthropic context editing: clear old tool results once the prompt passes this many tokens. */
+  clearTrigger: number
+  /** ...keeping this many of the latest tool uses. */
+  clearKeep: number
+  /** ...clearing at least this many tokens each time. */
+  clearAtLeast: number
+  /** Past exchanges a heartbeat run remembers. */
+  heartbeatExchanges: number
+}
+/** What a turn actually uses: global settings with the Bot's overrides on top. */
+export type ResolvedContext = ContextSettings & Pick<LoopSettings, 'toolSearch' | 'spillChars' | 'compaction'>
+export type ContextOverride = Partial<ResolvedContext>
+export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4 }
+/** Server-enforced [min, max] per field. */
+export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction'>, [number, number]> = {
+  ownWakeLines: [8, 400], sharedWakeLines: [4, 200], filesInlineTokens: [0, 100_000],
+  clearTrigger: [10_000, 1_000_000], clearKeep: [1, 50], clearAtLeast: [1_000, 200_000],
+  spillChars: [100, 1_000_000], heartbeatExchanges: [0, 20],
+}
+export type ContextPresetId = 'lean' | 'balanced' | 'generous'
+/** Balanced is exactly the built-in behaviour. */
+export const CONTEXT_PRESETS: Record<ContextPresetId, ResolvedContext> = {
+  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2 },
+  balanced: { ...DEFAULT_CONTEXT, toolSearch: 'auto', compaction: true, spillChars: 25_000 },
+  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8 },
+}
 export const DEFAULT_LOOP: LoopSettings = {
   thinkingDisplay: 'summarized',
   maxRounds: 40,
@@ -111,7 +155,11 @@ export const DEFAULT_SETTINGS: Settings = {
   toolPolicy: {},
   budget: DEFAULT_BUDGET,
   halted: false,
+  disabledPlugins: [],
+  pluginCatalog: '',
+  allowWebhooks: false,
   loop: DEFAULT_LOOP,
+  context: DEFAULT_CONTEXT,
 }
 
 // ---- 1.1 Agents ----
@@ -141,6 +189,8 @@ export interface Agent {
   hidden?: boolean
   /** Owner chose "Mark as unread"; cleared when the chat is opened. */
   markedUnread?: boolean
+  /** Tweaker › Context overrides for this Bot; missing field = the global setting. */
+  context?: ContextOverride
   createdAt: number
 }
 export interface Proactivity {
@@ -156,7 +206,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'hidden' | 'markedUnread'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread'>
 > & { /** null removes the Bot from its section. */ sectionId?: string | null }
 
 // ---- Sections (rail folders with shared context) ----
@@ -219,16 +269,42 @@ export interface Task {
   startedAt: number
   endedAt?: number
 }
+export type RoutineTrigger =
+  | { kind: 'cron'; cron: string }
+  | { kind: 'once'; at: number } // epoch ms, in the future at creation
+  | { kind: 'webhook' } // the secret lives server-side
+  | { kind: 'plugin'; pluginId: string; event: string; key?: string } // key narrows (e.g. a Gmail label)
+export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string }
 export interface Routine {
   id: string
   agentId: string
   name: string
   prompt: string
+  /** Mirror of `trigger.cron` for cron routines, '' otherwise (old clients). */
   cron: string
   timezone: string
+  /** `state !== 'active'` (old clients). */
   paused: boolean
   lastRunAt: number | null
   nextRunAt: number | null
+  trigger: RoutineTrigger
+  /** Watch: keep firing until the Bot reports done. */
+  until: boolean
+  state: 'active' | 'paused' | 'done'
+  lastResult: RoutineResult | null
+  /** "/hooks/<id>", never the secret. */
+  webhookUrlHint?: string
+  /** Why it cannot fire right now ("Needs Google", "Webhooks are off"). */
+  needs?: string
+}
+/** What a plugin can emit (manifest `triggers`). */
+export interface TriggerDef {
+  event: string
+  label: string
+  description: string
+  keyLabel?: string
+  /** A fixed set the owner picks the key from (never free text). */
+  keyOptions?: { value: string; label: string }[]
 }
 export interface Memory {
   id: string
@@ -276,16 +352,26 @@ export interface CanvasVersion {
   createdAt: number
   author: 'agent' | 'owner'
 }
+export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'image' | 'text'
+/** A composer attachment (id = attachments row id); never carries bytes. */
+export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
 /** A versioned text file attached to one Bot (files plugin). */
 export interface BotFile {
   id: string
   agentId: string
   name: string
-  kind: 'md' | 'txt' | 'csv' | 'json'
+  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image'
   /** `agentId` is a section id (sections plugin) when 'section'; absent = a Bot's file. */
   ownerKind?: 'section'
   version: number
+  /** Text kinds: the file. Binary kinds (pdf, docx, xlsx, image): text extracted from the original. */
   text: string
+  /** Binary kinds only: the original lives in the blob store. */
+  mediaType?: string
+  blobId?: string
+  size?: number
+  pages?: number
+  sheets?: string[]
   createdAt: number
   updatedAt: number
   /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
@@ -332,7 +418,7 @@ export const TOOL_NAMES = [
   'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
   'web_search', 'web_fetch',
   'memory_note', 'memory_nap', 'memory_recall', 'memory_zoom', 'memory_forget', 'conversation_search',
-  'routine_create', 'routine_update', 'routine_delete', 'routine_list',
+  'routine_create', 'routine_update', 'routine_delete', 'routine_list', 'routine_report',
   'spawn_subagent', 'write_document',
   'task', 'todo_write', 'output_read', 'suggest', 'skill', 'skill_file', 'skill_propose',
 ] as const
@@ -358,6 +444,8 @@ export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
+/** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
+export type ApprovalStrength = 'normal' | 'touchid'
 /** What the turn has used so far, stamped on its assistant text when that text is final (Tweaker-mode footer). usd is 0 when the model has no known price. */
 export interface TurnStats {
   model: string
@@ -372,9 +460,13 @@ export interface TurnStats {
   toolCalls: number
 }
 
+export type WidgetState = 'active' | 'done' | 'failed'
+export interface WidgetActionRequest { action: string; input?: Record<string, unknown> }
+export interface WidgetActionResponse { entry: Entry }
+
 /** Discriminated on `kind`. */
 export type EntryBody =
-  | { kind: 'user_message'; text: string; images?: ImageInput[]; initiator: Initiator }
+  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator }
   | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
@@ -402,12 +494,31 @@ export type EntryBody =
       reason?: string
       expiresAt?: number
       unattended?: boolean
+      strength?: ApprovalStrength
+      /** Challenge for a touchid approval (the proof is an HMAC of it with the Mac's enrolled key). */
+      nonce?: string
+      /** Vault: a use of secret `secret`, or (with `request`) the Bot asking the owner to save one. */
+      vault?: { secret: string; request?: { kind: string; note: string; tools: string[]; sites: string[] } }
     }
-  | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' }
+  | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
+  | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
   | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
   | { kind: 'outbox'; id: string; pluginId: string; summary: string; dueAt: number; status: 'held' | 'sent' | 'cancelled' | 'failed' | 'stale'; error?: string }
+  | {
+      kind: 'widget'
+      pluginId: string
+      /** Namespaced: 'google.email', 'core.confirm'. */
+      type: string
+      /** JSON, <= 16 KB, validated by the owning plugin. */
+      data: unknown
+      /** Plain text for non-desktop surfaces (<= 600 chars). */
+      fallback: string
+      state: WidgetState
+      note?: string
+      toolUseId?: string
+    }
   | { kind: 'error'; message: string; code?: string }
   | { kind: 'notice'; text: string }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
@@ -443,12 +554,12 @@ export interface Entry {
 // ---- 1.3 HTTP API shapes ----
 /** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
 export interface ViewingRef { kind: string; id: string }
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; viewing?: ViewingRef }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (max 10) */ attachments?: string[]; viewing?: ViewingRef }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' }
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
-export interface ResolveApprovalRequest { resolution: ApprovalResolution }
+export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string }
 export interface TranscriptResponse { entries: Entry[] }
 
 /** GET /api/agents/:id/context: how full the Bot's current session context is (breakdown = estimates). */
@@ -499,7 +610,8 @@ export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
-export type AuthorizedBy = 'approval' | 'standing' | 'auto-review'
+/** 'owner': a direct click on a widget. */
+export type AuthorizedBy = 'approval' | 'standing' | 'auto-review' | 'owner'
 
 export type RequestFrame =
   | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy }
@@ -570,8 +682,12 @@ export interface DesktopApi {
   setRemoteServer(s: ServerConnection | null): Promise<void>
   testRemoteServer(s: ServerConnection): Promise<{ ok: boolean; error?: string; warning?: string }>
   openExternal(url: string): Promise<void>
+  /** Open a link from a widget card: https on the Google web apps only (checked in main). */
+  openWidgetUrl(url: string): Promise<void>
   /** Native folder picker; the absolute path, or null when cancelled. */
   pickFolder(): Promise<string | null>
+  /** Native picker for a plugin package (folder or .zip); contents are read here so a remote server can stage them. */
+  pickPackage(): Promise<PickedPackage | null>
   /** Start a one-shot loopback listener on this machine; returns the redirect URI to give the server. */
   oauthListen(): Promise<{ redirectUri: string }>
   /** Open `url` in the system browser and resolve with the callback's code and state (rejects on error or after 5 minutes). */
@@ -579,6 +695,14 @@ export interface DesktopApi {
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
+  /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
+  touchid?: {
+    available(): Promise<boolean>
+    /** Prompt, then approve with a proof; the server verifies it. */
+    approve(approvalId: string, nonce: string, reason: string): Promise<void>
+    /** Prompt, then return the value (show it for 10 s at most). */
+    reveal(secretId: string, reason: string): Promise<string>
+  }
 }
 
 
@@ -597,6 +721,8 @@ export interface PluginManifestDto {
   tools: string[]
   hot: string[]
   outbound: string[]
+  /** Events this plugin can wake routines with. */
+  triggers?: TriggerDef[]
   skills?: SkillRef[]
   connection?: { provider: 'google' | 'mcp'; scopes?: string[] }
   /** Derived from `connection` by the registry. */
@@ -607,6 +733,8 @@ export interface PluginManifestDto {
   requires?: 'box' | 'mac'
   /** `core`: cannot be turned off. */
   alwaysOn?: boolean
+  /** The plugin that owns this one (e.g. `pkg:acme` for an MCP server a package declared). */
+  source?: string
 }
 /** One row of `GET /api/plugins?agentId=` (state is relative to that Bot; default the main Bot). */
 export interface PluginInfo extends PluginManifestDto {
@@ -632,7 +760,52 @@ export interface AppRow {
   usedBy: string[]
   tools: AppTool[]
   alwaysOn?: boolean
+  version: string
+  /** False = the owner turned it off in Settings > Plugins: no Bot gets it. */
+  enabledGlobally: boolean
+  /** Owning plugin (`pkg:<id>`) for package-declared MCP servers. */
+  source?: string
+  /** MCP server that still needs its first connection (and maybe a bearer token). */
+  connectFirst?: { auth: 'none' | 'bearer' }
+  /** Present on `GET /api/plugins/manage` rows of installed packages. */
+  package?: PackageInfo
 }
+export interface PackageInfo { origin: PackageOrigin; sha256: string; installedAt: number; needsReview?: boolean }
+export interface PackageOrigin { kind: 'url' | 'catalog' | 'local'; value: string }
+/** What the review dialog shows for a staged package (all text; nothing installed yet). */
+export interface PackagePreview {
+  id: string
+  name: string
+  version: string
+  description: string
+  icon: string
+  author?: string
+  homepage?: string
+  sha256: string
+  guide?: string
+  skills: { name: string; description: string; body: string; files: string[] }[]
+  mcp: { id: string; name: string; url: string; auth: 'none' | 'bearer' }[]
+  files: { path: string; size: number }[]
+}
+export interface PackageDiff {
+  added: string[]
+  removed: string[]
+  changed: { path: string; patch: string }[]
+  version?: { from: string; to: string }
+  guideChanged: boolean
+  skills: { added: string[]; removed: string[] }
+  mcp: { added: { id: string; url: string }[]; removed: { id: string; url: string }[]; changed: { id: string; from: string; to: string }[] }
+}
+/** `POST /api/pkgs/stage` and `/api/pkgs/:id/check`. `token` is absent when `upToDate`. */
+export interface StageResponse {
+  token?: string
+  preview: PackagePreview
+  update?: { upToDate: boolean; installedVersion: string; diff?: PackageDiff }
+}
+export interface CatalogEntry { id: string; name: string; version: string; description: string; icon?: string; url: string; sha256: string; homepage?: string }
+export interface CatalogResponse { repo: string; entries: CatalogEntry[]; fetchedAt: number }
+/** What the desktop's package picker returns (the server may not see this disk). */
+export type PickedPackage = { kind: 'folder'; name: string; files: Record<string, string> } | { kind: 'zip'; name: string; data: Uint8Array }
 /** Body and reply of `POST /api/apps/:id/connect` are plugin-defined (`{step, ...}`). */
 export type ConnectStep = { step?: string; [k: string]: unknown }
 
@@ -650,7 +823,8 @@ export interface Skill {
   /** SHA-256 over the folder, pinned at install. `changed` = the folder no longer matches: disabled until reviewed. */
   hash: string
   status: SkillStatus
-  source: 'folder' | 'claude' | 'agent'
+  /** `pkg:<id>` = installed by a plugin package (managed there). */
+  source: 'folder' | 'claude' | 'agent' | 'builtin' | `pkg:${string}`
   installedAt: number
 }
 /** `GET /api/skills/:name`: full text for review. */
@@ -690,3 +864,16 @@ export interface Suggestion {
   result?: Record<string, unknown>
 }
 export const MAX_OPEN_SUGGESTIONS = 2
+
+/** The one thing text surfaces (iMessage, Telegram, voice, notifications) call: a widget reads as its fallback. */
+export const entryText = (e: Entry): string | undefined => (e.body.kind === 'widget' ? e.body.fallback : 'text' in e.body && typeof e.body.text === 'string' ? e.body.text : undefined)
+
+const WIDGET_HOSTS = new Set(['mail.google.com', 'calendar.google.com', 'docs.google.com', 'drive.google.com'])
+/** The only links a widget may open: https on the Google web apps. */
+export function isWidgetUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'https:' && WIDGET_HOSTS.has(u.hostname) && !u.username && !u.password
+  } catch { return false }
+}

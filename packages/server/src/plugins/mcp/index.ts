@@ -60,7 +60,8 @@ const mcp: PluginManifest = {
   },
   // After boot: check each server against its pin in the background (never blocks startup).
   start(ctx) {
-    for (const r of servers(ctx).list()) void session(ctx, r.id).catch(() => {})
+    // never-connected package servers and servers of a package that is off are not contacted until the owner says so
+    for (const r of servers(ctx).list()) if (r.hash && !(r.source && ctx.plugins.isOff(r.source))) void session(ctx, r.id).catch(() => {})
     return () => void closeAll(ctx)
   },
 }

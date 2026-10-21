@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
 import { upsertById } from './lib/entries'
+import { isMock } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { SETTINGS_PAGES, settingsPage, type SettingsPage } from './lib/nav'
 import { useEvents } from './useEvents'
@@ -214,9 +215,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
-        const ev = b.kind === 'error' ? 'failed' : b.kind === 'assistant_text' && !b.streaming && !b.held ? 'finished' : null
+        const ev = b.kind === 'error' ? 'failed' : (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) ? 'finished' : null
         if (ev && e.createdAt >= startedAt.current - 10_000) setBotEvents((m) => ({ ...m, [e.agentId]: { event: ev, at: e.createdAt } }))
-        const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
+        const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
         const { view: v, selectedId: sel } = viewRef.current
         if (notable && e.createdAt >= startedAt.current && !(v === 'chat' && sel === e.agentId)) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
@@ -259,6 +260,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
   }), [agents, sections, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  // #mock only: lets the screenshot hook open each viewer fixture in the side panel
+  useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 
   if (error) {
     return (

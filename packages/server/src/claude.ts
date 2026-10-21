@@ -26,6 +26,8 @@ export interface TurnRequest {
   /** L4: beta context editing / compaction, each default on; the client also drops one if the API rejects it. */
   contextEditing?: boolean
   compaction?: boolean
+  /** Context-editing thresholds (default `CLEAR_TOOL_USES`). */
+  clear?: { trigger: number; keep: number; atLeast: number }
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -62,6 +64,9 @@ export const CLEAR_TOOL_USES = {
   clear_at_least: { type: 'input_tokens' as const, value: 20_000 },
   exclude_tools: ['todo_write'],
 }
+
+const clearEdit = (c?: TurnRequest['clear']) =>
+  c ? { ...CLEAR_TOOL_USES, trigger: { type: 'input_tokens' as const, value: c.trigger }, keep: { type: 'tool_uses' as const, value: c.keep }, clear_at_least: { type: 'input_tokens' as const, value: c.atLeast } } : CLEAR_TOOL_USES
 
 /** The API refused `strict` (e.g. a strict-tool limit): send plain tools, our own input validation still runs. */
 export function withoutStrict(tools: ToolParam[]): ToolParam[] {
@@ -107,7 +112,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       const useEdit = contextEditOn && req.contextEditing !== false
       const useCompact = compactOn && req.compaction !== false
       const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(useEdit ? [CONTEXT_EDIT_BETA] : []), ...(useCompact ? [COMPACT_BETA] : [])]
-      const edits = [...(useEdit ? [CLEAR_TOOL_USES] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
+      const edits = [...(useEdit ? [clearEdit(req.clear)] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
       try {
         const s = client.beta.messages.stream(
           {

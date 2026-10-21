@@ -12,7 +12,7 @@ export class FakeClaude implements ClaudeClient {
   calls: TurnRequest[] = []
   reviews: ReviewRequest[] = []
   constructor(
-    private script: Array<Block[] | ((req: TurnRequest) => Block[])>,
+    public script: Array<Block[] | ((req: TurnRequest) => Block[])>,
     public reviewer: (r: ReviewRequest) => unknown = () => ({ verdict: 'allow', reason: 'looks fine' }),
   ) {}
 
