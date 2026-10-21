@@ -47,7 +47,7 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   const now = useNow(60_000)
   return (
     <div className="quiet-card">
-      <span className="quiet-label"><Icon name={b.type === 'canvas' ? 'panel' : 'file'} size={13} /> {b.type === 'canvas' ? 'Canvas' : 'Document'}</span>
+      <span className="quiet-label"><Icon name={b.type === 'canvas' ? 'panel' : 'file'} size={13} /> {b.type === 'canvas' ? 'Canvas' : b.type === 'file' ? 'File' : 'Document'}</span>
       <strong className="truncate">{b.title}</strong>
       <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
       <span className="spacer" />

@@ -602,6 +602,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .list.compact .row { width: 100%; }
 .right-pane .list.compact .output { margin-top: var(--s-1); max-height: 120px; }
 .right-pane .pane-section { display: flex; flex-direction: column; gap: var(--s-3); }
+.right-pane .pane-section.drop-over { outline: 2px dashed var(--accent, currentColor); outline-offset: 2px; }
 
 .right-pane .empty-state { padding: var(--s-6) var(--s-3); }
 .pane-title { font-size: var(--fs-2); color: var(--text-2); font-weight: 500; }
