@@ -10,14 +10,13 @@ import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { describeModel, providerOf, splitModel } from './providers/models.js'
-import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { LOCAL_SEARCH_NAME } from './toolsearch.js'
+import { closeCall, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
-const ENTRY_OUTPUT_MAX = 20_000
 
 // P1: inbound turn priority; a higher one preempts a running lower one.
 const PRIORITY: Record<Initiator, number> = { user: 3, task: 2, routine: 1, heartbeat: 0 }
@@ -609,12 +608,8 @@ export class Loop {
     const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
     const outbound = snap.outbound.has(u.name) || (!!def?.outboundWhenTainted && softTaint)
     const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
-    const surface = def?.surface ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
-    const entry = ctx.tx.add(
-      t.tAgentId, t.tSessionId,
-      { kind: 'tool_call', toolUseId: u.id, name: u.name, ...(surface ? { surface } : {}), input, status: 'running', startedAt: Date.now() },
-      t.author,
-    )
+    const surface = surfaceOf(def, outbound, policy)
+    const entryId = openCall(ctx, t, { toolUseId: u.id, name: u.name, surface, input })
     let closed = false
     let used: string[] = []
     const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
@@ -625,8 +620,7 @@ export class Loop {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
-      ctx.tx.update(entry.entryId, { status: s, output: cap(output, ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now() })
-      ctx.audit.log('tool_call', t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, outputSize: output.length, source })
+      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, output, source })
       return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
     }
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
@@ -641,7 +635,7 @@ export class Loop {
         const force = tainted || policy === 'ask' // the owner's Ask overrides always-allow and auto-review
         if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
         const g = await ctx.approvals.gate({
-          t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entry.entryId, input,
+          t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input,
           summary: def.summary(input), detail: def.detail?.(input) ?? JSON.stringify(input, null, 2), signal, source, force,
         })
         if (!g.ok) return finish(signal.aborted ? 'cancelled' : 'denied', g.reason, true)
@@ -649,17 +643,18 @@ export class Loop {
       }
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
       // Secrets: the original (placeholder) input is what the transcript, audit and approvals saw; only `def.run` gets the real one.
-      const sealed = def.vault && ctx.vault ? await ctx.vault.resolve({ t, def, turn, input, toolUseId: u.id, toolEntryId: entry.entryId, signal, source, isChild: !!o.child }) : undefined
+      const sealed = def.vault && ctx.vault ? await ctx.vault.resolve({ t, def, turn, input, toolUseId: u.id, toolEntryId: entryId, signal, source, isChild: !!o.child }) : undefined
       used = sealed?.used ?? []
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
       status('working')
       let lastTail = 0
       const out = scrub(await def.run(sealed?.input ?? input, {
-        ctx, t, signal, authorizedBy, toolUseId: u.id, toolEntryId: entry.entryId, isChild: !!o.child, source, turn, vaultAllows: sealed?.allows,
+        ctx, t, signal, authorizedBy, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, vaultAllows: sealed?.allows,
+        widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return
           lastTail = Date.now()
-          ctx.tx.update(entry.entryId, { outputTail: scrub(s) })
+          ctx.tx.update(entryId, { outputTail: scrub(s) })
         },
       }))
       this.taint(snap, turn, u.name)
