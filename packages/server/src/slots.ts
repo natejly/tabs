@@ -1,5 +1,5 @@
 import { PLATFORMS, SLOT_IDS } from '@grokbot/protocol'
-import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, ProviderId, Side, SlotId } from '@grokbot/protocol'
+import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, ProviderId, Side, SlotId } from '@grokbot/protocol'
 import type { Hono, Context } from 'hono'
 import { z } from 'zod'
 import type { ToolParam } from './claude.js'
@@ -13,7 +13,7 @@ export const SLOTS: Record<SlotId, { label: string; side: Side; appWide?: true }
   sandbox: { label: "Bot's computer", side: 'server' }, browser: { label: 'Browser', side: 'server' }, memory: { label: 'Memory', side: 'server' },
   search: { label: 'Web search', side: 'server' }, transcriber: { label: 'Transcription', side: 'server' }, notify: { label: 'Phone notifications', side: 'server' },
   'credential-store': { label: 'Secret storage', side: 'server', appWide: true },
-  'local-exec': { label: "Owner's computer", side: 'agent' }, 'secure-approval': { label: 'Approval confirmation', side: 'client' }, 'audio-capture': { label: 'Meeting audio', side: 'client' },
+  'local-exec': { label: "Owner's computer", side: 'agent' }, 'browser-logins': { label: "Owner's browser logins", side: 'agent', appWide: true }, 'secure-approval': { label: 'Approval confirmation', side: 'client' }, 'audio-capture': { label: 'Meeting audio', side: 'client' },
 }
 
 // ---- sandbox ----
@@ -112,6 +112,15 @@ export interface LocalExec {
   ls(path: string, authorizedBy: AuthorizedBy): Promise<DirEntry[]>
   write(path: string, content: string, authorizedBy: AuthorizedBy): Promise<void>
 }
+/** Cookies of the browser on the owner's own computer (Chrome import). Reading values asks the OS for the browser's key, which the owner sees as a prompt. */
+export interface BrowserLogins {
+  /** "Chrome on macOS" */
+  label: string
+  /** The sites that browser has cookies for. No values, no OS prompt. */
+  origins(profile?: string): Promise<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>
+  /** Cookie values of the given sites only (as `origins` names them). Throws an Error with a `code` of no_daemon, timeout, refused or failed. */
+  cookies(sites: string[], profile?: string): Promise<{ cookies: ChromeCookie[]; skipped: Record<string, number> }>
+}
 export interface SecureApproval {
   /** Something the client must satisfy: a nonce to attest, a challenge, or a password prompt. */
   challenge(approvalId: string): Promise<{ method: string; nonce: string; expiresAt: number }>
@@ -121,7 +130,7 @@ export interface SecureApproval {
 
 export interface SlotImpl {
   sandbox: Sandbox; browser: Browser; memory: MemoryStore; search: SearchProvider; transcriber: Transcriber; notify: Notifier
-  'credential-store': CredentialStore; 'local-exec': LocalExec; 'secure-approval': SecureApproval
+  'credential-store': CredentialStore; 'local-exec': LocalExec; 'browser-logins': BrowserLogins; 'secure-approval': SecureApproval
   /** Runs entirely in the client; the server only arbitrates. */
   'audio-capture': undefined
 }

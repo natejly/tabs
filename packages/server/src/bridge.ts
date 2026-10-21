@@ -13,6 +13,10 @@ const PICKUP_MS = 30_000 // H8: a request the daemon has not picked up by then f
 const CRED_TTL_MS = 12 * 3600_000 // H11
 const REDELIVER_MS = 30_000
 export const OFFLINE_MESSAGE = 'Your computer is offline or not responding'
+/** The daemon took the request but did not answer in time (same message as offline, so callers that show it are unchanged). */
+export class BridgeTimeoutError extends Error {
+  constructor() { super(OFFLINE_MESSAGE) }
+}
 
 export interface BridgeOpts {
   /** H7: refuse requests while the kill switch is on. */
@@ -155,7 +159,7 @@ export class Bridge {
       const timer = setTimeout(() => {
         cancel()
         audit('bridge_expired', { reason: 'timeout', timeoutMs: o.timeoutMs })
-        done(() => reject(new Error(OFFLINE_MESSAGE)))
+        done(() => reject(new BridgeTimeoutError()))
       }, o.timeoutMs)
       // H8: the daemon never picked it up -> drop it from the queue and fail fast.
       const pickupTimer = setTimeout(() => {

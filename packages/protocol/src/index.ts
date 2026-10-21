@@ -867,6 +867,10 @@ export interface ChromeProfile { dir: string; name: string }
 export interface ChromeOrigin { site: string; cookies: number; /** ms since epoch; 0 = unknown. */ lastUsed: number; hosts: string[] }
 export interface ChromeCookie { host: string; name: string; value: string; path: string; secure: boolean; httpOnly: boolean; sameSite: 'Strict' | 'Lax' | 'None' | 'unspecified'; /** unix seconds; absent = session */ expires?: number }
 
+/** One site the owner imported into a Bot's browser. Site and counts only, never a cookie. `revoking`: removal waits for the Bot's browser to start. `missing`: the Bot's browser no longer has them (computer reset, or they expired). */
+export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing'; machine: string }
+export interface ChromeImportResult { imported: Record<string, number>; skipped: Record<string, number>; /** The Bot's screen actions were set to ask first. */ asking: boolean }
+
 // ---- iMessage (plugin `imessage`; daemon `imsg.ts` is the only code that touches chat.db or osascript) ----
 export type ImsgOp = 'status' | 'threads' | 'messages' | 'search' | 'contacts' | 'send'
 export type ImsgError = 'not_macos' | 'no_full_disk_access' | 'no_automation' | 'no_contacts_access' | 'not_found' | 'send_failed' | 'bad_args'
