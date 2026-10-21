@@ -40,7 +40,7 @@ export interface RunResult {
 
 export type DockerFn = (args: string[], o?: RunOpts) => Promise<RunResult>
 
-function docker(args: string[], o: RunOpts = {}): Promise<RunResult> {
+export function dockerCli(args: string[], o: RunOpts = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn('docker', args, { stdio: ['pipe', 'pipe', 'pipe'] })
     const out = new Capture(), err = new Capture(), both = new Capture()
@@ -91,7 +91,7 @@ export async function resolveImage(configured: string, run: DockerFn): Promise<s
 }
 
 export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn } = {}): Box {
-  const run: DockerFn = o.docker ?? docker
+  const run: DockerFn = o.docker ?? dockerCli
   const idleMs = o.idleMs ?? BOX_IDLE_MS
   const ensuring = new Map<string, Promise<void>>()
   const idle = new Map<string, NodeJS.Timeout>()

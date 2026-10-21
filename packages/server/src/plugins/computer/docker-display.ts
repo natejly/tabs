@@ -1,0 +1,116 @@
+/** The screen of a Docker box: the commands baked into the display image (`box-display`, `scrot`, `xdotool`, `socat`). The Docker half of the sandbox adapter. */
+import { spawn as nodeSpawn } from 'node:child_process'
+import type { Box, DockerFn } from '../../box.js'
+import type { DisplayAction, DisplayStream, SandboxDisplay } from './sandbox.js'
+
+export const SCREEN = { width: 1280, height: 800 }
+const ENV = ['env', 'DISPLAY=:1']
+const KEYS = /^[A-Za-z0-9_+\- ]{1,100}$/
+const BUTTON = { left: '1', middle: '2', right: '3' } as const
+const WHEEL = { up: '4', down: '5', left: '6', right: '7' } as const
+export const MAX_TYPE_CHARS = 2000
+
+type Spawn = (cmd: string, args: string[]) => ReturnType<typeof nodeSpawn>
+
+const int = (v: unknown, lo: number, hi: number, what: string): string => {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw new Error(`${what} must be a whole number from ${lo} to ${hi}`)
+  return String(v)
+}
+const point = (x: unknown, y: unknown): string[] => [int(x, 0, SCREEN.width - 1, 'x'), int(y, 0, SCREEN.height - 1, 'y')]
+
+/** One action as xdotool argv. Pure; user text is a single argv element after `--`, never interpolated into a shell. */
+export function xdotoolArgs(a: DisplayAction): string[] {
+  switch (a.type) {
+    case 'click': {
+      const count = a.count ?? 1
+      if (![1, 2, 3].includes(count)) throw new Error('count must be 1, 2 or 3')
+      return ['mousemove', ...point(a.x, a.y), 'click', '--repeat', String(count), '--delay', '60', BUTTON[a.button ?? 'left']]
+    }
+    case 'move': return ['mousemove', ...point(a.x, a.y)]
+    case 'drag': {
+      if (a.toX === undefined || a.toY === undefined) throw new Error('drag needs a destination')
+      return ['mousemove', ...point(a.x, a.y), 'mousedown', '1', 'mousemove', ...point(a.toX, a.toY), 'mouseup', '1']
+    }
+    case 'type':
+      if (typeof a.text !== 'string' || !a.text || a.text.length > MAX_TYPE_CHARS) throw new Error(`text must be 1 to ${MAX_TYPE_CHARS} characters`)
+      return ['type', '--delay', '12', '--clearmodifiers', '--', a.text]
+    case 'key':
+      if (typeof a.keys !== 'string' || !KEYS.test(a.keys)) throw new Error('keys must be xdotool key names such as "Return" or "ctrl+l"')
+      return ['key', '--clearmodifiers', '--', ...a.keys.trim().split(/\s+/)]
+    case 'scroll':
+      return ['mousemove', ...point(a.x, a.y), 'click', '--repeat', int(a.amount, 1, 50, 'amount'), WHEEL[a.dir]]
+  }
+}
+
+export function createDockerDisplay(o: { box: Box; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, port: number): Promise<DisplayStream> } {
+  const { box, run, name } = o
+  const spawn: Spawn = o.spawn ?? ((c, a) => nodeSpawn(c, a, { stdio: ['pipe', 'pipe', 'ignore'] }))
+  const ensuring = new Map<string, Promise<'ready' | 'unavailable'>>()
+  const streams = new Map<string, Set<DisplayStream>>()
+  /** Starts the box if needed and re-arms its idle stop (the box's own exec counts as activity). */
+  const awake = (id: string) => box.exec(id, ':')
+
+  async function start(id: string): Promise<'ready' | 'unavailable'> {
+    await awake(id)
+    const r = await run(['exec', name(id), 'box-display'])
+    if (r.code === 0) return 'ready'
+    if (r.code === 127 || /not found|executable file/i.test(r.stderr)) return 'unavailable'
+    throw new Error(`The screen did not start: ${r.stderr.trim() || `exit code ${r.code}`}`)
+  }
+
+  /** A raw byte pipe to 127.0.0.1:<port> inside the box (one `docker exec socat` per pipe). Not wrapped in busy(): a watching window must not keep an idle box awake. */
+  async function openPipe(id: string, port: number): Promise<DisplayStream> {
+    const child = spawn('docker', ['exec', '-i', name(id), 'socat', '-', `TCP:127.0.0.1:${int(port, 1, 65535, 'port')}`])
+    let closed = false
+    const closeCbs: (() => void)[] = []
+    const set = streams.get(id) ?? streams.set(id, new Set()).get(id)!
+    const stream: DisplayStream = {
+      send: (b) => void child.stdin?.write(b),
+      onData: (cb) => void child.stdout?.on('data', cb),
+      onClose: (cb) => void (closed ? cb() : closeCbs.push(cb)),
+      close: () => { child.kill(); fin() },
+    }
+    const fin = () => { if (closed) return; closed = true; set.delete(stream); closeCbs.splice(0).forEach((f) => f()) }
+    set.add(stream)
+    child.stdin?.on('error', () => {})
+    child.on('close', fin)
+    child.on('error', fin)
+    return stream
+  }
+
+  return {
+    size: SCREEN,
+    ensure(id) {
+      let p = ensuring.get(id)
+      if (!p) ensuring.set(id, (p = start(id).finally(() => ensuring.delete(id))))
+      return p
+    },
+    async isUp(id) {
+      if ((await box.state(id)) !== 'running') return false
+      const r = await run(['exec', name(id), ...ENV, 'xdotool', 'getdisplaygeometry']).catch(() => undefined)
+      return r?.code === 0
+    },
+    async screenshot(id, opt = {}) {
+      const w = Number(int(opt.maxWidth ?? SCREEN.width, 16, SCREEN.width, 'maxWidth'))
+      await awake(id)
+      const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'scrot -o /tmp/s.png && convert /tmp/s.png -resize "${1}x" -quality 70 jpg:- | base64 -w0', 'sh', String(w)])
+      const b64 = r.stdout.trim()
+      if (r.code !== 0 || !b64) throw new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`)
+      return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width) }
+    },
+    async input(id, a) {
+      const args = xdotoolArgs(a)
+      await awake(id)
+      const r = await run(['exec', name(id), ...ENV, 'xdotool', ...args])
+      if (r.code !== 0) throw new Error(`Input failed: ${r.stderr.trim() || `exit code ${r.code}`}`)
+    },
+    openPipe,
+    async view(id) {
+      return { kind: 'rfb', open: () => openPipe(id, 5900) }
+    },
+    /** Reset or delete of a Bot: end every viewer pipe. */
+    closeAll(id) {
+      for (const s of [...(streams.get(id) ?? [])]) s.close()
+    },
+  }
+}
