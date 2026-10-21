@@ -66,6 +66,7 @@ export function Settings() {
           )}
         </Field>
         <ShowAvatars />
+        <ServerSection />
         <LocalExecution />
         <KillSwitch />
       </section>
@@ -122,6 +123,47 @@ function ShowAvatars() {
         <Switch checked={showAvatars} label="Show avatars" onChange={(v) => { setErr(null); setShowAvatars(v).catch((e) => setErr(errText(e))) }} />
       </div>
       {err && <div className="error-text" role="alert">{err}</div>}
+    </div>
+  )
+}
+
+function ServerSection() {
+  const [remote, setRemote] = useState(false)
+  const [url, setUrl] = useState('')
+  const [token, setToken] = useState('')
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    window.desktop.getRemoteServer().then((r) => { if (r) { setRemote(true); setUrl(r.url); setToken(r.token) } }).catch((e) => setMsg({ kind: 'error', text: errText(e) }))
+  }, [])
+  const run = async (fn: () => Promise<{ kind: 'ok' | 'error'; text: string }>) => {
+    setBusy(true); setMsg(null)
+    try { setMsg(await fn()) } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
+  }
+  const test = () => run(async () => {
+    const r = await window.desktop.testRemoteServer({ url, token })
+    return r.ok ? { kind: 'ok', text: 'Connection OK' + (r.warning ? ` (warning: ${r.warning})` : '') } : { kind: 'error', text: r.error ?? 'Failed' }
+  })
+  const save = () => run(async () => {
+    await window.desktop.setRemoteServer(remote ? { url, token } : null)
+    return { kind: 'ok', text: 'Saved. Restart Boathouse to switch servers.' }
+  })
+  return (
+    <div className="field">
+      <span className="item-title">Server</span>
+      <label className="row gap-3"><input type="radio" name="server" checked={!remote} onChange={() => setRemote(false)} /> Local (this computer)</label>
+      <label className="row gap-3"><input type="radio" name="server" checked={remote} onChange={() => setRemote(true)} /> Remote</label>
+      {remote && (
+        <>
+          <input aria-label="Server URL" placeholder="https://host.tailnet.ts.net" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <input aria-label="Server token" type="password" placeholder="Owner token (server.json on the host)" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
+        </>
+      )}
+      <div className="row gap-3">
+        {remote && <button className="btn" disabled={busy || !url || !token} onClick={test}>Test connection</button>}
+        <button className="btn primary" disabled={busy || (remote && (!url || !token))} onClick={save}>Save</button>
+      </div>
+      {msg && <div className={msg.kind === 'error' ? 'error-text' : undefined} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
     </div>
   )
 }

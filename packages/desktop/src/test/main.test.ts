@@ -43,3 +43,25 @@ test('notificationFor', () => {
 test('daemonBackoffMs 2s -> 60s', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 10].map(daemonBackoffMs), [2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000])
 })
+
+import { normalizeServerUrl, pageCsp, resolveServer } from '../main/remote'
+
+test('normalizeServerUrl', () => {
+  assert.deepEqual(normalizeServerUrl(' https://h.t.ts.net/ '), { url: 'https://h.t.ts.net' })
+  assert.deepEqual(normalizeServerUrl('http://localhost:4000//?x=1#y'), { url: 'http://localhost:4000' })
+  assert.deepEqual(normalizeServerUrl('https://h/base/'), { url: 'https://h/base' })
+  assert.ok('warning' in normalizeServerUrl('http://100.64.0.1:4000'))
+  assert.ok(!('warning' in normalizeServerUrl('http://127.0.0.1:4000')))
+  for (const bad of ['', 'nope', 'ftp://h', 'file:///x']) assert.ok('error' in normalizeServerUrl(bad), bad)
+})
+
+test('resolveServer: local vs remote', () => {
+  assert.deepEqual(resolveServer(null, () => 'tok'), { url: 'http://localhost:4000', token: 'tok' })
+  const r = { url: 'https://h.ts.net', token: 'rt' }
+  assert.deepEqual(resolveServer(r, () => { throw new Error('must not read server.json') }), r)
+})
+
+test('pageCsp adds only the remote origin', () => {
+  assert.match(pageCsp(), /connect-src 'self' http:\/\/127\.0\.0\.1:4000 http:\/\/localhost:4000;/)
+  assert.match(pageCsp('https://h.ts.net/base'), /localhost:4000 https:\/\/h\.ts\.net;/)
+})
