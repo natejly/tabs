@@ -6,7 +6,7 @@ import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
 import { libraryRows, type LibraryRow } from '../lib/library'
 import { tabKey } from '../lib/panel'
-import { Avatar, EmptyState, SkeletonList, useNow } from '../ui'
+import { Avatar, EmptyState, MarkOnWater, SkeletonList, useNow } from '../ui'
 import { ErrorBanner } from './common'
 
 const KINDS = [['all', 'All'], ['canvas', 'Canvases'], ['file', 'Files'], ['doc', 'Docs']] as const
@@ -88,7 +88,7 @@ export function Library() {
         </div>
         <input className="input" type="search" placeholder="Search titles" aria-label="Search titles" value={q} onChange={(e) => setQ(e.target.value)} />
         {docs === null || canvases === null || files === null ? <SkeletonList rows={4} /> : rows.length === 0 ? (
-          !err && <EmptyState title="Nothing here" />
+          !err && <EmptyState icon={<MarkOnWater size={44} />} title="Nothing here" />
         ) : <ul className="list doc-list">{rows.map(row)}</ul>}
       </div>
     </div>

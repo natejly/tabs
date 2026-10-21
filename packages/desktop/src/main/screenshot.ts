@@ -144,20 +144,16 @@ async function botidStep(wc: BrowserWindow['webContents'], dir: string): Promise
   }
 }
 
-/** `#marks`: 6 captures ~150ms apart per theme (cropped to the gallery) so motion is visible across frames. */
+/** `#marks`: one capture per theme of the whole gallery; the animation strips are frozen frames (see MarkGallery), the live rows are single frames. */
 async function markStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
   await wc.executeJavaScript("location.hash = '#marks'")
   await sleep(800)
   for (const theme of ['light', 'dark']) {
     await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
     await sleep(600)
-    for (let i = 0; i < 6; i++) {
-      wc.invalidate()
-      const img = await wc.capturePage({ x: 0, y: 0, width: 460, height: 340 })
-      const file = join(dir, `mark-${theme}-${i}.png`)
-      writeFileSync(file, img.toPNG())
-      await sleep(150)
-    }
+    const r = await wc.executeJavaScript("(() => { const b = document.querySelector('.mark-page').getBoundingClientRect(); return { x: 0, y: 0, width: Math.ceil(b.width), height: Math.ceil(b.height) } })()")
+    wc.invalidate()
+    writeFileSync(join(dir, `mark-${theme}.png`), (await wc.capturePage(r)).toPNG())
     console.log(`mark ${theme}`)
   }
 }

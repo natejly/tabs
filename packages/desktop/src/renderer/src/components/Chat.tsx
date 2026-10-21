@@ -9,7 +9,7 @@ import { visibleEntry } from '../lib/visibility'
 import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
 import { BotLabel } from './BotId'
-import { Avatar, Banner, EmptyState, SkeletonList, Tip } from '../ui'
+import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
 import { ToolGroup } from './entries/ToolGroup'
@@ -179,7 +179,7 @@ export function Chat() {
             {!loaded && <SkeletonList rows={4} />}
             {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
             {loaded && !error && entries.length === 0 && (
-              <EmptyState icon={<Avatar agent={agent} size="xl" />} title={`Say hello to ${agent.name}`} />
+              <EmptyState icon={agent.isMain ? <MarkOnWater size={72} /> : <Avatar agent={agent} size="xl" />} title={`Say hello to ${agent.name}`} />
             )}
             {items.map((it) => it.type === 'tools'
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
