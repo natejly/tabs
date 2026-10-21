@@ -72,6 +72,8 @@ export const api = {
       agentId, messageId: crypto.randomUUID(), text, ...(images?.length ? { images } : {}),
     }),
   interrupt: (agentId: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId }),
+  acceptSuggestion: (id: string) => req<unknown>('POST', `/api/suggestions/${id}/accept`),
+  dismissSuggestion: (id: string) => req<unknown>('POST', `/api/suggestions/${id}/dismiss`),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution) =>
     req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution }),
   /** Fire-and-forget; at most once per 60 s per agent; never throws. */
