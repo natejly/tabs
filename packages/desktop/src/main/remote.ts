@@ -1,6 +1,7 @@
 // Pure helpers (no electron imports) so they can be unit-tested.
 export interface RemoteServer { url: string; token: string }
-export const LOCAL_URL = 'http://localhost:4000'
+/** PORT overrides the default so a test instance never collides with a running app on 4000. */
+export const LOCAL_URL = `http://localhost:${process.env.PORT ?? 4000}`
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
@@ -21,7 +22,7 @@ export function resolveServer(remote: RemoteServer | null, localToken: () => str
 
 /** Page CSP; connect-src varies (self + local + remote origin). In dev (devUrl) vite's inline refresh script and HMR websocket are allowed. */
 export function pageCsp(remoteUrl?: string, devUrl?: string): string {
-  const origins = ['http://127.0.0.1:4000', LOCAL_URL]
+  const origins = [LOCAL_URL.replace('localhost', '127.0.0.1'), LOCAL_URL]
   if (remoteUrl) origins.push(new URL(remoteUrl).origin)
   if (devUrl) origins.push(`ws://${new URL(devUrl).host}`)
   const inline = devUrl ? " 'unsafe-inline'" : ''

@@ -10,6 +10,7 @@ import { runScreenshots } from './screenshot'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
 import { createTray } from './tray'
+import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 
 let mainWindow: BrowserWindow | null = null
@@ -95,6 +96,7 @@ if (!app.requestSingleInstanceLock()) {
         .finally(() => { if (process.env.GROKBOT_SCREENSHOT_QUIT === '1') quit() })
     }
     app.on('activate', showMain)
+    startUpdater()
   })
 
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })

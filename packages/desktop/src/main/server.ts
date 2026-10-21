@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, openSync, readFileSync } from 'node:fs'
 import { getRemoteServer } from './local-settings'
 import { sseBackoffMs } from './logic'
-import { dataFile, logsDir, packageDir } from './paths'
+import { dataFile, launchSpec, logsDir } from './paths'
 import { LOCAL_URL, normalizeServerUrl, resolveServer, type RemoteServer } from './remote'
 import { lifecycle } from './state'
 
@@ -28,11 +28,8 @@ export async function ensureServer(): Promise<void> {
     throw new Error('Quit while waiting for the remote server')
   }
   const log = openSync(`${logsDir()}/server.log`, 'a')
-  const child = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
-    cwd: packageDir('server'),
-    stdio: ['ignore', log, log],
-    env: process.env,
-  })
+  const l = launchSpec('server')
+  const child = spawn(l.cmd, l.args, { cwd: l.cwd, stdio: ['ignore', log, log], env: { ...process.env, ...l.env } })
   spawned = child
   closeSync(log)
   let exited = false
