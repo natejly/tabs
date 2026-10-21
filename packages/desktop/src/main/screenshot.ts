@@ -11,26 +11,53 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await ready
   await sleep(2500)
-  for (const view of ['chat', 'library', 'settings']) {
-    wc.send('desktop:navigate', view)
-    await sleep(1500)
-    if (view === 'chat') { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1200) }
-    wc.invalidate()
-    await sleep(400)
-    const file = join(dir, `${view}.png`)
-    writeFileSync(file, (await wc.capturePage()).toPNG())
-    console.log(file)
+  for (const theme of ['light', 'dark'] as const) {
+    // Drive the real Theme <select> in Settings (saves the setting, applies data-theme, sets nativeTheme).
+    wc.send('desktop:navigate', 'settings')
+    await sleep(1200)
+    await wc.executeJavaScript(`[...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'General')?.click()`)
+    await sleep(500)
+    await wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${theme}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
+    await sleep(500)
+    for (const view of ['chat', 'library', 'settings']) {
+      wc.send('desktop:navigate', view)
+      await sleep(1500)
+      if (view === 'chat') { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1200) }
+      wc.invalidate()
+      await sleep(400)
+      const file = join(dir, `${view}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+    // extra states: side-panel tabs, slash popup, each Settings page
+    const shot = async (name: string) => {
+      wc.invalidate()
+      await sleep(500)
+      const file = join(dir, `${name}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+    const click = (label: string) => wc.executeJavaScript(`[...document.querySelectorAll('button,[role=tab]')].find((b) => b.textContent?.trim() === ${JSON.stringify(label)})?.click()`)
+    wc.send('desktop:navigate', 'chat')
+    await sleep(1000)
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab],.tabs')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    for (const tab of ['Context', 'Library', 'Computer']) { await click(tab); await sleep(700); await shot(`chat-${tab.toLowerCase()}`) }
+    await wc.executeJavaScript(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '/'); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus() })()`)
+    await shot('chat-slash')
+    wc.send('desktop:navigate', 'settings')
+    await sleep(800)
+    for (const page of ['About you', 'Plugins', 'Usage', 'Activity', 'Server', 'Model', 'Approvals & review', 'Limits', 'Computers']) { await click(page); await sleep(900); await shot(`settings-${page.split(' ')[0].toLowerCase()}`) }
+    // dev rower gallery (#rowers): two captures so motion differs between frames
+    await wc.executeJavaScript("location.hash = '#rowers'")
+    for (const n of [1, 2]) {
+      await sleep(n === 1 ? 1500 : 1100)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `rowers${n}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+    await wc.executeJavaScript("location.hash = ''")
   }
-  // dev rower gallery (#rowers): two captures so motion differs between frames
-  await wc.executeJavaScript("location.hash = '#rowers'")
-  for (const n of [1, 2]) {
-    await sleep(n === 1 ? 1500 : 1100)
-    wc.invalidate()
-    await sleep(300)
-    const file = join(dir, `rowers${n}.png`)
-    writeFileSync(file, (await wc.capturePage()).toPNG())
-    console.log(file)
-  }
-  await wc.executeJavaScript("location.hash = ''")
   console.log('screenshots done')
 }

@@ -8,6 +8,7 @@ const api: DesktopApi = {
   setLocalToolPermission: (p) => ipcRenderer.invoke('desktop:setLocalToolPermission', p),
   getShowAvatars: () => ipcRenderer.invoke('desktop:getShowAvatars'),
   setShowAvatars: (v) => ipcRenderer.invoke('desktop:setShowAvatars', v),
+  setTheme: (t) => ipcRenderer.invoke('desktop:setTheme', t),
   getAdvancedMode: () => ipcRenderer.invoke('desktop:getAdvancedMode'),
   setAdvancedMode: (v) => ipcRenderer.invoke('desktop:setAdvancedMode', v),
   getRemoteServer: () => ipcRenderer.invoke('desktop:getRemoteServer'),

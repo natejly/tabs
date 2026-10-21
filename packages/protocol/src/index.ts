@@ -42,7 +42,7 @@ export interface Settings {
   model: string
   effort: Effort
   timezone: string
-  theme: 'dark' | 'light'
+  theme: 'dark' | 'light' | 'system'
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   budget: Budget
@@ -441,6 +441,8 @@ export interface DesktopApi {
   setLocalToolPermission(p: PermissionLevel): Promise<void>
   getShowAvatars(): Promise<boolean>
   setShowAvatars(show: boolean): Promise<void>
+  /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS. */
+  setTheme(t: 'dark' | 'light' | 'system'): Promise<void>
   getAdvancedMode(): Promise<boolean>
   setAdvancedMode(on: boolean): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>

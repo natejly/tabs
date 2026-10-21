@@ -100,6 +100,7 @@ export function Settings() {
                   <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
                     <option value="dark">Dark</option>
                     <option value="light">Light</option>
+                    <option value="system">System</option>
                   </select>
                 )}
               </Field>

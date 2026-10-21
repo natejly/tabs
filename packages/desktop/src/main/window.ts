@@ -1,4 +1,4 @@
-import { BrowserWindow, session, shell } from 'electron'
+import { BrowserWindow, nativeTheme, session, shell } from 'electron'
 import { join } from 'node:path'
 import { parseCanvasUrl } from './canvas'
 import { pageCsp } from './remote'
@@ -32,13 +32,16 @@ export function lockDownSession(): void {
   })
 }
 
+/** Matches --bg in styles.css. */
+const windowBg = () => (nativeTheme.shouldUseDarkColors ? '#0e0f11' : '#ffffff')
+
 export function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
     height: 840,
     minWidth: 760,
     minHeight: 480,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: windowBg(),
     show: false,
     icon: join(__dirname, '../../build/icon.png'),
     ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 14 } }),
@@ -50,6 +53,9 @@ export function createWindow(): BrowserWindow {
       backgroundThrottling: !process.env.GROKBOT_SCREENSHOT,
     },
   })
+  const sync = () => win.setBackgroundColor(windowBg())
+  nativeTheme.on('updated', sync)
+  win.on('closed', () => nativeTheme.off('updated', sync))
   win.once('ready-to-show', () => win.show())
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
