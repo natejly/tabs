@@ -2,8 +2,9 @@ import type { Ctx } from '../../ctx.js'
 import { targetOf } from '../../toolpipeline.js'
 import { HttpError } from '../../util.js'
 import type { WidgetType } from '../types.js'
-import { type Account, accounts, type AcctRef, g, relogin } from './client.js'
-import { recipients, rfc822 } from './mail.js'
+import { type Account, accounts, type AcctRef, g, refOf, relogin } from './client.js'
+import { pickConnected } from './accounts.js'
+import { optRecipients, recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
@@ -12,7 +13,7 @@ const HOSTS = new Set(['mail.google.com', 'calendar.google.com', 'docs.google.co
 export const PREVIEW_MAX = 4096
 export const DRAFT_MAX = 20_000
 
-export interface Draft { id: string; agentId: string; /** Rows from before multiple accounts have none: 'main'. */ accountId?: string; to: string[]; subject: string; body: string; threadId?: string }
+export interface Draft { id: string; agentId: string; /** Rows from before multiple accounts have none: 'main'. */ accountId?: string; to: string[]; cc?: string[]; bcc?: string[]; subject: string; body: string; threadId?: string }
 export const drafts = (ctx: Ctx) => ctx.store<Draft>('google_drafts')
 
 // ---- small validators (no schema library) ----
@@ -51,7 +52,13 @@ const acct = (d: Record<string, unknown>): { account?: AcctRef } => {
 const url = (d: Record<string, unknown>) => ({ ...(safeUrl(d.url) ? { url: safeUrl(d.url) } : {}) })
 
 export interface EmailData { id: string; threadId: string; from: { name?: string; email: string }; subject: string; snippet: string; date: number; unread: boolean; url?: string; account?: AcctRef }
-export interface DraftData { draftId: string; to: string[]; subject: string; body: string; threadId?: string; replyToId?: string; account?: AcctRef }
+export interface DraftData {
+  draftId: string; to: string[]; cc?: string[]; bcc?: string[]; subject: string; body: string; threadId?: string; replyToId?: string; account?: AcctRef
+  /** Replies: the quoted thread as read-only plain text (at most 4 KB). */
+  quoted?: string
+  /** Replies: names of the attachments on the message being answered (nothing is re-attached). */
+  attachments?: { name: string; size: number }[]
+}
 export interface EventData {
   id: string; calendarId: string; title: string; start: string; end: string; allDay: boolean; location?: string
   attendees: { name?: string; email: string; status: string }[]; myResponse?: string; organizerIsMe: boolean; url?: string; account?: AcctRef
@@ -71,7 +78,10 @@ const parseThread = (v: unknown) => {
 }
 const parseDraft = (v: unknown): DraftData => {
   const d = rec(v)
-  return { draftId: t(d.draftId, 200, 'draftId'), to: list(d.to, 20, (x) => t(x, 200, 'to'), 'to'), subject: t(d.subject, 300, 'subject'), body: t(d.body ?? '', PREVIEW_MAX), ...(ot(d.threadId, 100) ? { threadId: ot(d.threadId, 100) } : {}), ...(ot(d.replyToId, 100) ? { replyToId: ot(d.replyToId, 100) } : {}), ...acct(d) }
+  return { draftId: t(d.draftId, 200, 'draftId'), to: list(d.to, 20, (x) => t(x, 200, 'to'), 'to'), ...(d.cc !== undefined ? { cc: list(d.cc, 20, (x) => t(x, 200, 'cc'), 'cc') } : {}), ...(d.bcc !== undefined ? { bcc: list(d.bcc, 20, (x) => t(x, 200, 'bcc'), 'bcc') } : {}), subject: t(d.subject, 300, 'subject'), body: t(d.body ?? '', PREVIEW_MAX), ...(ot(d.threadId, 100) ? { threadId: ot(d.threadId, 100) } : {}), ...(ot(d.replyToId, 100) ? { replyToId: ot(d.replyToId, 100) } : {}),
+    ...(ot(d.quoted, PREVIEW_MAX) ? { quoted: ot(d.quoted, PREVIEW_MAX) } : {}),
+    ...(d.attachments !== undefined ? { attachments: list(d.attachments, 20, (a) => ({ name: t(rec(a).name, 200, 'name'), size: num(rec(a).size, 'size') }), 'attachments') } : {}),
+    ...acct(d) }
 }
 const parseEvent = (v: unknown): EventData => {
   const d = rec(v)
@@ -164,23 +174,44 @@ export const googleWidgets: Record<string, WidgetType> = {
     parse: parseDraft,
     actions: {
       save: {
-        input: { to: { type: 'string', max: 2000 }, subject: { type: 'string', max: 300 }, ...BODY },
+        input: { to: { type: 'string', max: 2000 }, cc: { type: 'string', max: 2000 }, bcc: { type: 'string', max: 2000 }, account: { type: 'string', max: 200 }, subject: { type: 'string', max: 300 }, ...BODY },
         async run(ctx, w, input) {
           const d = w.body.data as DraftData
           const row = drafts(ctx).get(d.draftId)
           if (!row) throw new HttpError(409, 'That draft is gone')
-          let to: string[] | undefined
-          try { to = typeof input.to === 'string' ? recipients(input.to) : undefined } catch (e) { throw new HttpError(400, e instanceof Error ? e.message : 'Bad recipients') }
+          const bad = (f: () => string[]) => { try { return f() } catch (e) { throw new HttpError(400, e instanceof Error ? e.message : 'Bad recipients') } }
+          const to = typeof input.to === 'string' ? bad(() => recipients(input.to)) : undefined
+          const cc = typeof input.cc === 'string' ? bad(() => optRecipients(input.cc, 'cc')) : undefined
+          const bcc = typeof input.bcc === 'string' ? bad(() => optRecipients(input.bcc, 'bcc')) : undefined
+          // From: the owner may pick any connected, signed-in account (not limited by the Bot's list)
+          let from: Account | undefined
+          if (typeof input.account === 'string' && input.account.trim()) {
+            try { from = pickConnected(ctx, input.account) } catch (e) { throw new HttpError(400, e instanceof Error ? e.message : 'Bad account') }
+          }
           const next: Draft = {
             ...row,
             ...(to ? { to } : {}),
+            ...(cc ? { cc } : {}),
+            ...(bcc ? { bcc } : {}),
             ...(typeof input.subject === 'string' && input.subject.trim() ? { subject: input.subject } : {}),
             // an untouched 4 KB preview must not cut a longer stored body
             ...(typeof input.body === 'string' && !(row.body.length > PREVIEW_MAX && input.body === row.body.slice(0, PREVIEW_MAX)) ? { body: input.body } : {}),
           }
-          await g(ctx, `${GMAIL}/drafts/${enc(row.id)}`, { method: 'PUT', body: { message: { raw: rfc822(next.to, next.subject, next.body), ...(next.threadId ? { threadId: next.threadId } : {}) } } }, acctFor(ctx, row.accountId ?? 'main', d.account?.email).id)
+          if (!next.cc?.length) delete next.cc
+          if (!next.bcc?.length) delete next.bcc
+          const message = { raw: rfc822(next.to, next.subject, next.body, { cc: next.cc, bcc: next.bcc }), ...(next.threadId ? { threadId: next.threadId } : {}) }
+          const oldAcct = acctFor(ctx, row.accountId ?? 'main', d.account?.email)
+          const shown = { ...d, to: next.to, cc: next.cc ?? [], bcc: next.bcc ?? [], subject: next.subject, body: next.body.slice(0, PREVIEW_MAX) }
+          if (from && from.id !== oldAcct.id) {
+            // a draft lives in one mailbox: make it in the new account, then drop the old one
+            const made = (await g(ctx, `${GMAIL}/drafts`, { body: { message } }, from.id)) as { id?: string }
+            await dropDraft(ctx, row)
+            drafts(ctx).put({ ...next, id: String(made.id), accountId: from.id })
+            return { data: { ...shown, draftId: String(made.id), account: refOf(from) }, note: 'Saved' }
+          }
+          await g(ctx, `${GMAIL}/drafts/${enc(row.id)}`, { method: 'PUT', body: { message } }, oldAcct.id)
           drafts(ctx).put(next)
-          return { data: { ...d, to: next.to, subject: next.subject, body: next.body.slice(0, PREVIEW_MAX) }, note: 'Saved' }
+          return { data: shown, note: 'Saved' }
         },
       },
       send: {
@@ -190,9 +221,10 @@ export const googleWidgets: Record<string, WidgetType> = {
           if (ctx.settings.get().halted) throw new HttpError(403, 'Everything is halted')
           const row = drafts(ctx).get((w.body.data as DraftData).draftId)
           if (!row) throw new HttpError(409, 'That draft is gone')
-          holdSend({ ctx, t: targetOf(ctx, w) }, acctFor(ctx, row.accountId ?? 'main', (w.body.data as DraftData).account?.email), { to: row.to, subject: row.subject, body: row.body, threadId: row.threadId })
+          const a = acctFor(ctx, row.accountId ?? 'main', (w.body.data as DraftData).account?.email)
+          const r = await holdSend({ ctx, t: targetOf(ctx, w) }, a, { to: row.to, cc: row.cc, bcc: row.bcc, subject: row.subject, body: row.body, threadId: row.threadId })
           await dropDraft(ctx, row)
-          return { state: 'done', note: 'Queued, sends in 90 s' }
+          return { state: 'done', note: r.startsWith('Queued') ? `Queued, sends in ${(a.holdSeconds ?? 90)} s` : r }
         },
       },
       discard: {
@@ -260,7 +292,7 @@ export function emailCard(m: GMsg, from: string, subject: string, tz: string): {
   return { data, fallback: plain(`Email from ${f.name ?? f.email}: "${data.subject}" (${when(data.date, tz)})`) }
 }
 export const draftCard = (row: Draft): { data: DraftData; fallback: string } => ({
-  data: { draftId: row.id, to: row.to, subject: row.subject, body: row.body.slice(0, PREVIEW_MAX), ...(row.threadId ? { threadId: row.threadId } : {}) },
+  data: { draftId: row.id, to: row.to, ...(row.cc?.length ? { cc: row.cc } : {}), ...(row.bcc?.length ? { bcc: row.bcc } : {}), subject: row.subject, body: row.body.slice(0, PREVIEW_MAX), ...(row.threadId ? { threadId: row.threadId } : {}) },
   fallback: plain(`Draft to ${row.to.join(', ')}: "${row.subject}"`).slice(0, 500),
 })
 

@@ -1,11 +1,11 @@
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
-import { pick, pickAll } from './accounts.js'
+import { pick, pickAll, pickConnected } from './accounts.js'
 import { type Account, type Call, g, refOf } from './client.js'
-import { recipients, rfc822 } from './mail.js'
+import { optRecipients, recipients, rfc822 } from './mail.js'
 import { holdSend } from './outbox.js'
 import { isDateOnly, withZone } from './time.js'
-import { agendaCard, drafts, draftCard, emailCard, eventCard, tasksCard, DRAFT_MAX } from './widgets.js'
+import { agendaCard, drafts, draftCard, emailCard, eventCard, tasksCard, DRAFT_MAX, PREVIEW_MAX } from './widgets.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const CAL = 'https://www.googleapis.com/calendar/v3'
@@ -40,7 +40,7 @@ const fromLine = (a?: Account): string => (a ? `From: ${a.email}\n` : '')
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length))) as T
 
 // ---- Gmail ----
-type Part = { mimeType?: string; body?: { data?: string }; parts?: Part[]; headers?: { name: string; value: string }[] }
+type Part = { mimeType?: string; filename?: string; body?: { data?: string; size?: number; attachmentId?: string }; parts?: Part[]; headers?: { name: string; value: string }[] }
 const header = (p: Part, n: string) => p.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
 const decode = (d?: string) => (d ? Buffer.from(d, 'base64url').toString('utf8') : '')
 const strip = (h: string) =>
@@ -56,6 +56,33 @@ function bodyOf(p: Part): string {
   walk(p)
   return found.plain.join('\n').trim() || strip(found.html.join('\n'))
 }
+
+/** Replies: the last message of the thread as read-only plain text (4 KB) and its attachment names. Best effort: any failure gives nothing. */
+export async function threadContext(ctx: Ctx, accountId: string, threadId: string): Promise<{ quoted?: string; attachments?: { name: string; size: number }[] }> {
+  try {
+    const t = await g(ctx, `${GMAIL}/threads/${enc(threadId)}`, { query: { format: 'full' } }, accountId)
+    const p: Part | undefined = t?.messages?.at(-1)?.payload
+    if (!p) return {}
+    const quoted = bodyOf(p).slice(0, PREVIEW_MAX)
+    const attachments: { name: string; size: number }[] = []
+    const walk = (x: Part) => {
+      if (x.filename && x.body?.attachmentId) attachments.push({ name: x.filename.slice(0, 200), size: Number(x.body.size) || 0 })
+      x.parts?.forEach(walk)
+    }
+    walk(p)
+    return { ...(quoted ? { quoted } : {}), ...(attachments.length ? { attachments: attachments.slice(0, 20) } : {}) }
+  } catch { return {} }
+}
+
+/** The owner-edit check both mail tools share: plain addresses in to/cc/bcc. */
+const checkMail = (i: Record<string, unknown>): void => {
+  recipients(i.to)
+  optRecipients(i.cc, 'cc')
+  optRecipients(i.bcc, 'bcc')
+}
+const MAIL_PROPS = { to: S('Recipient address(es), comma separated'), cc: S('Cc address(es), comma separated (optional)'), bcc: S('Bcc address(es), comma separated (optional)'), subject: S('Subject') }
+const BODY_DOC = 'Body as light markdown: **bold**, *italic*, [text](https://link), "- " lists. Sent as both plain text and simple HTML.'
+const lines = (i: Record<string, unknown>) => `To: ${i.to}\n${opt(i.cc) ? `Cc: ${i.cc}\n` : ''}${opt(i.bcc) ? `Bcc: ${i.bcc}\n` : ''}Subject: ${i.subject}\n\n${i.body}`
 
 const gmailTools: GTool[] = [
   {
@@ -91,30 +118,35 @@ const gmailTools: GTool[] = [
   {
     name: 'gmail_draft',
     description: 'Save a draft email (nothing is sent). threadId makes it a reply.',
-    properties: { to: S('Recipient address(es), comma separated'), subject: S('Subject'), body: S('Plain-text body'), threadId: S('Thread to reply in') },
+    properties: { ...MAIL_PROPS, body: S(BODY_DOC), threadId: S('Thread to reply in') },
     required: ['to', 'subject', 'body'],
     write: true,
+    validate: checkMail,
     summary: (i, a) => `Draft email to ${i.to}${from(a)}`,
-    detail: (i, a) => `${fromLine(a)}To: ${i.to}\nSubject: ${i.subject}\n\n${i.body}`,
+    detail: (i, a) => `${fromLine(a)}${lines(i)}`,
     async run(i, c) {
       const to = recipients(i.to)
+      const cc = optRecipients(i.cc, 'cc')
+      const bcc = optRecipients(i.bcc, 'bcc')
       const subject = str(i.subject, 'subject')
       const body = str(i.body, 'body').slice(0, DRAFT_MAX)
-      const d = await c.g(`${GMAIL}/drafts`, { body: { message: clean({ raw: rfc822(to, subject, body), threadId: opt(i.threadId) }) } })
-      const row = drafts(c.ctx).put({ id: String(d.id), agentId: c.t.agent.id, accountId: c.a.id, to, subject, body, ...(opt(i.threadId) ? { threadId: opt(i.threadId) } : {}) })
-      card(c, 'google.draft', draftCard(row))
+      const d = await c.g(`${GMAIL}/drafts`, { body: { message: clean({ raw: rfc822(to, subject, body, { cc, bcc }), threadId: opt(i.threadId) }) } })
+      const row = drafts(c.ctx).put({ id: String(d.id), agentId: c.t.agent.id, accountId: c.a.id, to, ...(cc.length ? { cc } : {}), ...(bcc.length ? { bcc } : {}), subject, body, ...(opt(i.threadId) ? { threadId: opt(i.threadId) } : {}) })
+      const w = draftCard(row)
+      card(c, 'google.draft', opt(i.threadId) ? { ...w, data: { ...w.data, ...(await threadContext(c.ctx, c.a.id, opt(i.threadId)!)) } } : w)
       return out({ draftId: d.id, saved: true })
     },
   },
   {
     name: 'gmail_send',
-    description: 'Send an email. It is held for about 90 seconds (the owner can cancel from the chat) and then sent. Only send when the owner asked you to.',
-    properties: { to: S('Recipient address(es), comma separated'), subject: S('Subject'), body: S('Plain-text body'), threadId: S('Thread to reply in') },
+    description: 'Send an email. It is usually held for a short while (the owner can cancel from the chat) and then sent. Only send when the owner asked you to.',
+    properties: { ...MAIL_PROPS, body: S(BODY_DOC), threadId: S('Thread to reply in') },
     required: ['to', 'subject', 'body'],
+    validate: checkMail,
     summary: (i, a) => `Email ${i.to}: ${i.subject}${from(a)}`,
-    detail: (i, a) => `${fromLine(a)}To: ${i.to}\nSubject: ${i.subject}\n\n${i.body}`,
+    detail: (i, a) => `${fromLine(a)}${lines(i)}`,
     async run(i, c) {
-      return holdSend(c, c.a, { to: recipients(i.to), subject: str(i.subject, 'subject'), body: str(i.body, 'body'), threadId: opt(i.threadId) })
+      return holdSend(c, c.a, { to: recipients(i.to), cc: optRecipients(i.cc, 'cc'), bcc: optRecipients(i.bcc, 'bcc'), subject: str(i.subject, 'subject'), body: str(i.body, 'body'), threadId: opt(i.threadId) })
     },
   },
   {
@@ -441,13 +473,19 @@ const bind = (c: ToolCtx, a: Account): GC => ({ ...c, a, g: (url, o = {}) => g(c
 function withAccount(d: GTool): ToolDef {
   const write = !!d.write || OUTBOUND.has(d.name)
   const all = ALL.has(d.name)
-  const named = (x?: { ctx: Ctx; agent: { id: string } }, i: Record<string, unknown> = {}) => (write && x ? pick(x.ctx, x.agent.id, i.account, true) : undefined)
+  const named = (x?: { ctx: Ctx; agent: { id: string }; owner?: boolean }, i: Record<string, unknown> = {}) =>
+    write && x ? (x.owner && typeof i.account === 'string' && i.account.trim() ? pickConnected(x.ctx, i.account) : pick(x.ctx, x.agent.id, i.account, true)) : undefined
   const { summary, detail, ...rest } = d
   return {
     ...rest,
     properties: { ...d.properties, account: S(`Which Google account, by email or label (see your Google accounts list)${all ? '; "all" covers every account you may use and tags each row with its account' : ''}.${write ? ' Required when you have several accounts and no default.' : ''}`) },
     summary: (i, x) => summary(i, named(x, i)),
-    ...(detail ? { detail: (i: Record<string, unknown>, x?: { ctx: Ctx; agent: { id: string } }) => detail(i, named(x, i)) } : {}),
+    ...(detail ? { detail: (i: Record<string, unknown>, x?: { ctx: Ctx; agent: { id: string }; owner?: boolean }) => detail(i, named(x, i)) } : {}),
+    // An owner edit of From may name any connected, signed-in account (the model's input stays limited to the Bot's list).
+    validate(i, x) {
+      if (typeof i.account === 'string' && i.account.trim()) pickConnected(x.ctx, i.account)
+      d.validate?.(i, x)
+    },
     async run(i, c) {
       if (all && typeof i.account === 'string' && i.account.trim().toLowerCase() === 'all') {
         const rows: unknown[] = []
@@ -457,7 +495,8 @@ function withAccount(d: GTool): ToolDef {
         }
         return out(rows)
       }
-      return d.run(i, bind(c, pick(c.ctx, c.t.agent.id, i.account, write, c.trusted)))
+      const edited = Array.isArray(c.trusted?.edited) && c.trusted.edited.includes('account') // set only by the approval route when the owner changed From
+      return d.run(i, bind(c, edited ? pickConnected(c.ctx, i.account) : pick(c.ctx, c.t.agent.id, i.account, write, c.trusted)))
     },
   }
 }

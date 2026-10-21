@@ -459,7 +459,27 @@ export type EntryBody =
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
   | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
-  | { kind: 'outbox'; id: string; pluginId: string; summary: string; dueAt: number; status: 'held' | 'sent' | 'cancelled' | 'failed' | 'stale'; error?: string; /** The account it goes out from (email and its color name). */ from?: { email: string; color: string } }
+  | {
+      kind: 'outbox'
+      id: string
+      pluginId: string
+      summary: string
+      dueAt: number
+      status: 'held' | 'sent' | 'cancelled' | 'failed' | 'stale'
+      error?: string
+      /** The account it goes out from (email and its color name). */
+      from?: { email: string; color: string; label?: string }
+      to?: string[]
+      cc?: string[]
+      bcc?: string[]
+      subject?: string
+      /** First ~200 characters of the body as plain text. */
+      preview?: string
+      /** How long the hold was for this message (ms; 0 = sent at once, no hold). */
+      holdMs?: number
+      /** Link to the sent message (set once sent). */
+      url?: string
+    }
   | {
       kind: 'widget'
       pluginId: string
