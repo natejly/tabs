@@ -475,7 +475,7 @@ test('K: import from the Claude skills folder lists candidates and installs the 
 test('S: suggest creates a card; accept creates a Bot and a group chat (new:<name>), queues notices; limits, dedupe, dismiss', async () => {
   const script: Script = [
     [toolUse('a1', 'suggest', { kind: 'agent', name: 'Chef', instructions: 'You cook.', reason: 'You asked about recipes' })],
-    [toolUse('g1', 'suggest', { kind: 'group_chat', name: 'Kitchen', memberIds: ['new:Chef', 'MAIN'], reason: 'Plan meals together' })],
+    [toolUse('g1', 'suggest', { kind: 'crew', name: 'Kitchen', memberIds: ['new:Chef', 'MAIN'], reason: 'Plan meals together' })],
     [toolUse('i1', 'suggest', { kind: 'integration', pluginId: 'google', reason: 'Email would help' }), toolUse('d1', 'suggest', { kind: 'agent', name: 'chef', instructions: 'dup', reason: 'again' })],
     [text('proposed')],
     [text('after notices')],
@@ -485,7 +485,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
   try {
     const main = ctx.agents.ensureMain()
     // patch the real member id into the scripted input
-    script[1] = [toolUse('g1', 'suggest', { kind: 'group_chat', name: 'Kitchen', memberIds: ['new:Chef', main.id], reason: 'Plan meals together' })]
+    script[1] = [toolUse('g1', 'suggest', { kind: 'crew', name: 'Kitchen', memberIds: ['new:Chef', main.id], reason: 'Plan meals together' })]
     await run(ctx, main.id, 'm1', 'I want to cook more')
     const cards = entries(ctx, main.id, 'suggestion')
     // agent + group chat (travels with its agent card, not counted) + integration => 3 cards; the duplicate agent is rejected
@@ -493,7 +493,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
     assert.match(toolOut(ctx, main.id, 'd1')!.output ?? '', /already suggested/)
     const [agentCard, groupCard, intCard] = cards.map((c) => c.body as Extract<Entry['body'], { kind: 'suggestion' }>)
     assert.equal(agentCard.title, 'New Bot: Chef')
-    assert.equal(groupCard.title, 'New group chat: Kitchen')
+    assert.equal(groupCard.title, 'New crew: Kitchen')
     assert.equal(intCard.title, 'Add Google Workspace')
     assert.ok(cards.every((c) => (c.body as { status: string }).status === 'open'))
 
@@ -505,19 +505,19 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
 
     const app = createApp(ctx, 'tok'.repeat(20))
     const h = { Authorization: `Bearer ${'tok'.repeat(20)}`, 'Content-Type': 'application/json' }
-    const groupSug = sugg.find((s) => s.kind === 'group_chat')!
+    const groupSug = sugg.find((s) => s.kind === 'crew')!
     const r = await app.request(`/api/suggestions/${groupSug.id}/accept`, { method: 'POST', headers: h })
     assert.equal(r.status, 200)
-    const room = ctx.agents.list().find((a) => a.kind === 'room')!
+    const room = ctx.store<import('@grokbot/protocol').Crew>('crews').list().find((c) => c.name === 'Kitchen')!
     const chef = ctx.agents.list().find((a) => a.name === 'Chef')!
     assert.ok(chef && chef.kind === 'bot' && chef.plugins)
-    assert.deepEqual(room.memberAgentIds, [chef.id, main.id])
+    assert.deepEqual(room.memberIds, [chef.id, main.id])
     assert.equal(room.name, 'Kitchen')
     // both the group chat and the agent it needed are accepted; the card entries updated in place
     assert.equal(ctx.suggestions.list(main.id, 'accepted').length, 2)
     assert.equal((ctx.tx.get(groupSug.entryId)!.body as { status: string }).status, 'accepted')
     const notices = ctx.suggestions.pendingNotices(main.id)
-    assert.ok(notices.some((n) => /Owner accepted: New group chat: Kitchen/.test(n)))
+    assert.ok(notices.some((n) => /Owner accepted: New crew: Kitchen/.test(n)))
     assert.ok(notices.some((n) => /Owner accepted: New Bot: Chef/.test(n)))
     assert.equal((await app.request(`/api/suggestions/${groupSug.id}/accept`, { method: 'POST', headers: h })).status, 409)
 
@@ -530,7 +530,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
 
     // notices ride along with the Bot's next turn, then are cleared
     await run(ctx, main.id, 'm2', 'thanks')
-    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /<notice>Owner accepted: New group chat: Kitchen/)
+    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /<notice>Owner accepted: New crew: Kitchen/)
     assert.deepEqual(ctx.suggestions.pendingNotices(main.id), [])
   } finally {
     cleanup()

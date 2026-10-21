@@ -45,26 +45,22 @@ export class Agents {
   }
 
   create(input: AgentInput, isMain = false): Agent {
-    const kind = input.kind ?? 'bot'
-    const members = input.memberAgentIds ?? []
-    if (kind === 'room') this.checkMembers(members)
     const agent: Agent = {
       id: uid(),
-      name: input.name?.trim() || (kind === 'room' ? 'Group chat' : 'New Bot'),
-      emoji: input.emoji ?? (kind === 'room' ? '💬' : '🤖'),
+      name: input.name?.trim() || 'New Bot',
+      emoji: input.emoji ?? '🤖',
       color: input.color ?? '#8b8b8b',
       instructions: input.instructions ?? '',
       model: input.model || '', // '' = follow Settings.model
-      kind,
-      memberAgentIds: kind === 'room' ? members : [],
+      kind: 'bot',
       isMain,
       status: 'idle',
       currentSessionId: uid(),
       createdAt: Date.now(),
     }
-    if (kind === 'bot') agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
-    if (kind === 'bot' && input.skills) agent.skills = this.cleanSkills(input.skills)
-    if (kind === 'bot') agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
+    agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
+    if (input.skills) agent.skills = this.cleanSkills(input.skills)
+    agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
     if (input.homeCrewId) agent.homeCrewId = input.homeCrewId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     this.coll.put(agent)
@@ -86,13 +82,9 @@ export class Agents {
     if (patch.markedUnread !== undefined) patch.markedUnread ? (next.markedUnread = true) : delete next.markedUnread
     if (patch.context !== undefined) next.context = patch.context
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)
-    if (patch.proactivity !== undefined && a.kind === 'bot') next.proactivity = cleanProactivity(patch.proactivity)
-    if (patch.plugins !== undefined && a.kind === 'bot') next.plugins = this.cleanPlugins(patch.plugins)
-    if (patch.skills !== undefined && a.kind === 'bot') next.skills = this.cleanSkills(patch.skills)
-    if (patch.memberAgentIds !== undefined && a.kind === 'room') {
-      this.checkMembers(patch.memberAgentIds)
-      next.memberAgentIds = patch.memberAgentIds
-    }
+    if (patch.proactivity !== undefined) next.proactivity = cleanProactivity(patch.proactivity)
+    if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
+    if (patch.skills !== undefined) next.skills = this.cleanSkills(patch.skills)
     this.coll.put(next)
     this.hub.publish('agent', next)
     return next
@@ -143,7 +135,7 @@ export class Agents {
   /** P2: Bots from before plugins existed get exactly what they had (core + the built-ins). */
   migratePlugins(): void {
     for (const a of this.list()) {
-      if (a.kind !== 'bot' || a.plugins) continue
+      if (a.plugins) continue
       a.plugins = [...LEGACY_PLUGINS]
       this.coll.put(a)
     }
@@ -162,12 +154,6 @@ export class Agents {
     for (const a of this.list()) this.setStatus(a.id, 'idle')
   }
 
-  private checkMembers(ids: string[]): void {
-    for (const m of ids) {
-      const a = this.get(m)
-      if (!a || a.kind !== 'bot') throw new HttpError(400, `Room member ${m} is not a Bot`)
-    }
-  }
 
   private cleanModes(m: NonNullable<AgentInput['approvalModes']>): Agent['approvalModes'] {
     const out: NonNullable<Agent['approvalModes']> = {}

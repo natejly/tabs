@@ -18,7 +18,7 @@ function withCtx(fn: (x: { ctx: Ctx; main: string; app: ReturnType<typeof create
 }
 const sys = (ctx: Ctx, id: string, chat?: string) => {
   const a = ctx.agents.get(id)!
-  return buildSystem(ctx, a, buildSnapshot(ctx, a), chat ? ctx.agents.get(chat) : undefined).map((b) => b.text)
+  return buildSystem(ctx, a, buildSnapshot(ctx, a), chat).map((b) => b.text)
 }
 const call = (ctx: Ctx, agentId: string, name: string, input: Record<string, unknown>, chatId = agentId) =>
   ctx.plugins.get('files')!.tools.find((x) => x.name === name)!.run(input, { ctx, t: { agent: ctx.agents.get(agentId)!, tAgentId: chatId, tSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' } } as never) as Promise<string>

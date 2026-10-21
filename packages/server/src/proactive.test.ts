@@ -485,8 +485,6 @@ test('P8: prewarm uses the real prefix, is debounced, and skips busy or room Bot
     assert.deepEqual(warm[0].tools, claude.calls[0].tools)
     assert.equal(warm[0].model, claude.calls[0].model)
     assert.equal(warm[0].agentId, main.id)
-    const room = ctx.agents.create({ kind: 'room', memberAgentIds: [main.id] })
-    assert.deepEqual(await ctx.loop.prewarm(room.id), { warmed: false })
   } finally {
     cleanup()
   }
@@ -502,7 +500,6 @@ test('agents: proactivity defaults, validation and interval floor; interruptAll 
     const a = ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: true, everyMinutes: 5 }, activeHours: null, digestTime: null } })
     assert.equal(a.proactivity!.heartbeat.everyMinutes, 30)
     assert.throws(() => ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: true, everyMinutes: 60 }, activeHours: { start: '9am', end: '21:00' }, digestTime: null } }), /HH:MM/)
-    assert.equal(ctx.agents.create({ kind: 'room' }).proactivity, undefined)
 
     await send(ctx, main.id, 'u', 'go')
     await waitFor(() => claude.calls.length === 1)

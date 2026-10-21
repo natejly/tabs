@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, AttachmentRef, AuthorizedBy, Effort, ImageInput, Initiator, SendPromptRequest, SendPromptResponse, ToolStatus, TurnStats, ViewingRef } from '@grokbot/protocol'
+import type { Agent, AgentStatus, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, ToolStatus, TurnStats, ViewingRef } from '@grokbot/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers } from './claude.js'
 import { describeApiError, isImageError } from './claude.js'
 import { checkImage } from './image.js'
@@ -20,7 +20,7 @@ import { HttpError, cap, errMsg, uid } from './util.js'
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
 // P1: inbound turn priority; a higher one preempts a running lower one.
-const PRIORITY: Record<Initiator, number> = { user: 3, task: 2, routine: 1, heartbeat: 0 }
+const PRIORITY: Record<Initiator, number> = { user: 4, task: 3, agent: 2, routine: 1, heartbeat: 0 }
 const BATCH_MS = 1500 // P2
 // P4 wake limits
 const WAKE_GAP_MS = 30_000
@@ -46,6 +46,11 @@ interface Queued {
   /** Deliver `text` to the model wrapped as untrusted data under this name (H10). */
   wrapAs?: string
   viewing?: ViewingRef
+  /** Another Bot sent this (message_bot). */
+  from?: BotFrom
+  mentions?: MentionChip[]
+  /** Sources of the sending turn's untrusted content: the receiving turn starts tainted. */
+  inheritSources?: string[]
 }
 class Run {
   abort = new AbortController()
@@ -95,6 +100,12 @@ export interface ConversationOpts {
   extraTools?: ToolDef[]
   /** This turn's request sends `content` in place of the stored user message at index `at` (see `attachmentContent`). */
   native?: { at: number; content: Content }
+  /** Final text is handed here instead of being posted to the transcript (a driver posts it itself, in its own order). Thinking is not posted either. */
+  hold?: (text: string) => void
+  /** Called with the estimated USD of each model round (a driver's own spend brake). */
+  onUsage?: (usd: number) => void
+  /** Another thread than the Bot's own: plugins' `context` hooks get this id (a shared thread). */
+  thread?: string
 }
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
@@ -103,14 +114,14 @@ class BlockStreams implements StreamHandlers {
   turn?: TurnStats
   private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout }[] = []
   /** `pro` set = proactive turn: text is held back until final, NO_REPLY dropped, entries marked (P5). */
-  constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }) {}
+  constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }, private hold?: (text: string) => void) {}
 
   start(kind: 'text' | 'thinking'): void {
     this.blocks.push({ kind, buf: '', last: 0 })
   }
   delta(kind: 'text' | 'thinking', text: string): void {
     const b = this.blocks.at(-1)
-    if (this.quiet || !b || b.kind !== kind || (this.pro && kind === 'text')) return
+    if (this.quiet || this.hold || !b || b.kind !== kind || (this.pro && kind === 'text')) return
     b.buf += text
     if (!b.entryId) {
       if (b.buf.trim()) {
@@ -132,6 +143,10 @@ class BlockStreams implements StreamHandlers {
     content.filter((b) => b.type === 'text' || b.type === 'thinking').forEach((fb, i) => {
       const b = (this.blocks[i] ??= { kind: fb.type as 'text' | 'thinking', buf: '', last: 0 })
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
+      if (this.hold) {
+        if (b.kind === 'text' && b.buf.trim()) this.hold(b.buf)
+        return
+      }
       if (this.quiet) return
       if (this.pro && b.kind === 'text' && b.buf.trim() === 'NO_REPLY') {
         this.ctx.audit.log('no_reply', this.t.tAgentId, { source: this.pro.source, why: this.pro.why })
@@ -172,8 +187,10 @@ export class Loop {
   hasActiveRun = (agentId: string): boolean => this.runs.has(agentId)
 
   /** Start a turn, or queue the message behind the active run. Idempotent per messageId. */
-  async sendPrompt(req: SendPromptRequest & { initiator?: Initiator; why?: string; wrapAs?: string }): Promise<SendPromptResponse> {
+  async sendPrompt(req: SendPromptRequest & { initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; inheritSources?: string[] }): Promise<SendPromptResponse> {
     const { ctx } = this
+    const driver = ctx.plugins.threadDriver(req.agentId)
+    if (driver) return driver.threads!.send(ctx, req)
     const agent = ctx.agents.get(req.agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     req.images?.forEach(checkImage)
@@ -201,9 +218,10 @@ export class Loop {
     const q: Queued = {
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
+      ...(req.from ? { from: req.from } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}),
     }
     if (initiator !== 'heartbeat')
-      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator }, undefined, q.messageId)
+      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}) }, undefined, q.messageId)
     const active = this.runs.get(agent.id)
     const run = active ?? new Run()
     for (const c of [q, ...carry]) this.enqueue(agent.id, run, c)
@@ -229,14 +247,14 @@ export class Loop {
     const now = Date.now()
     const recent = (this.starts.get(agentId) ?? []).filter((t) => now - t < FLOOD_WINDOW_MS)
     // Subagent/shell results (task) are never dropped: the work is done and the result must reach the Bot.
-    const why = source === 'task' ? undefined : now < (this.floodUntil.get(agentId) ?? 0) ? 'flood' : now - (this.lastWake.get(agentId) ?? 0) < WAKE_GAP_MS ? 'gap' : undefined
+    const why = source === 'task' || source === 'agent' ? undefined : now < (this.floodUntil.get(agentId) ?? 0) ? 'flood' : now - (this.lastWake.get(agentId) ?? 0) < WAKE_GAP_MS ? 'gap' : undefined
     if (why) {
       this.ctx.audit.log('wake_dropped', agentId, { source, why })
       return false
     }
     recent.push(now)
     this.starts.set(agentId, recent)
-    if (source !== 'task') this.lastWake.set(agentId, now)
+    if (source !== 'task' && source !== 'agent') this.lastWake.set(agentId, now) // Bot-to-Bot wakes are limited by message_bot's own rates
     if (recent.length > FLOOD_MAX && now >= (this.floodUntil.get(agentId) ?? 0)) {
       this.floodUntil.set(agentId, now + FLOOD_PAUSE_MS)
       this.ctx.audit.log('wake_flood', agentId, { starts: recent.length, pausedMs: FLOOD_PAUSE_MS })
@@ -276,6 +294,8 @@ export class Loop {
 
   /** Abort the stream and running tools, drop queued messages. */
   interrupt(agentId: string): boolean {
+    const driver = this.ctx.plugins.threadDriver(agentId)
+    if (driver) return driver.threads!.interrupt(this.ctx, agentId)
     const run = this.runs.get(agentId)
     if (!run) return false
     run.queue.length = 0
@@ -287,6 +307,7 @@ export class Loop {
   /** H7 kill switch: stop every run. */
   interruptAll(): number {
     for (const a of this.isolated) a.abort()
+    for (const p of this.ctx.plugins.list()) p.threads?.interruptAll?.(this.ctx)
     return [...this.runs.keys()].filter((id) => this.interrupt(id)).length
   }
 
@@ -384,7 +405,7 @@ export class Loop {
         if (agent) {
           run.current = run.resume.source
           const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-          await this.safeTurn(t, undefined, run, run.resume.source)
+          await this.runTurn(t, undefined, run.abort.signal, run.resume.source)
           run.current = undefined
         }
       }
@@ -400,8 +421,7 @@ export class Loop {
         agent = this.sameProvider(agent)
         try {
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, run.abort.signal, m.why ?? 'Heartbeat check')
-          else if (agent.kind === 'room') await this.roomTurn(agent, m, run)
-          else await this.safeTurn({ agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, m, run, m.initiator, m.why)
+          else await this.runTurn({ agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, m, run.abort.signal, m.initiator, { why: m.why })
         } finally {
           run.current = undefined
         }
@@ -414,7 +434,7 @@ export class Loop {
   }
 
   /** True when `agent`'s effective provider differs from the one session `sid` began with (sessions that predate the record were Anthropic's). */
-  private switched(agent: Agent, sid: string): boolean {
+  providerSwitched(agent: Agent, sid: string): boolean {
     const { ctx } = this
     const now = providerOf(ctx.settings.modelFor(agent))
     const k = `sessionProvider:${sid}`
@@ -425,39 +445,21 @@ export class Loop {
 
   /** A Bot's effective provider changed since its session began: start a fresh session (Anthropic-only history blocks are never translated). */
   private sameProvider(agent: Agent): Agent {
-    if (agent.kind !== 'bot' || !this.switched(agent, agent.currentSessionId)) return agent
+    if (agent.kind !== 'bot' || !this.providerSwitched(agent, agent.currentSessionId)) return agent
     const model = this.ctx.settings.modelFor(agent)
     const fresh = this.ctx.agents.fresh(agent.id, `Switched to ${describeModel(providerOf(model), splitModel(model).id)?.label ?? splitModel(model).id}; started a fresh conversation.`)
-    this.switched(fresh, fresh.currentSessionId)
+    this.providerSwitched(fresh, fresh.currentSessionId)
     return fresh
   }
 
-  /** Each member of a room takes one turn in order, seeing what others said since its last turn. */
-  private async roomTurn(room: Agent, m: Queued, run: Run): Promise<void> {
-    const { ctx } = this
-    for (const id of room.memberAgentIds) {
-      const member = ctx.agents.get(id)
-      if (run.abort.signal.aborted) return
-      if (!member || member.kind !== 'bot') continue
-      const t: Target = { agent: member, tAgentId: room.id, tSessionId: room.currentSessionId, mSessionId: `${room.currentSessionId}:${member.id}`, author: member.id }
-      const key = `room-cursor:${t.mSessionId}`
-      if (this.switched(member, t.mSessionId)) { ctx.msgs.clear(t.mSessionId); kvSet(ctx.db, key, '0') } // provider changed: this member starts fresh
-      const fresh = ctx.tx.after(room.id, Number(kvGet(ctx.db, key) ?? 0))
-      kvSet(ctx.db, key, String(fresh.at(-1)?.seq ?? 0))
-      const lines = fresh.flatMap((e) => {
-        if (e.authorAgentId === member.id) return []
-        if (e.body.kind === 'user_message') return [`[Owner]: ${e.body.text}`]
-        if (e.body.kind === 'assistant_text') return [`[${ctx.agents.get(e.authorAgentId ?? '')?.name ?? 'Bot'}]: ${e.body.text}`]
-        return []
-      })
-      const text = `You are in the group chat "${room.name}". New messages since your last turn:\n\n${lines.join('\n')}\n\nReply to the group as ${member.name}. Keep it brief; other members take their turn after you.`
-      await this.safeTurn(t, { text, images: m.images, attachments: m.attachments }, run, m.initiator, m.why)
-      ctx.agents.setStatus(member.id, 'idle')
-    }
-  }
-
-  /** `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). */
-  private async safeTurn(t: Target, m: { text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef } | undefined, run: Run, source: Initiator, why?: string): Promise<void> {
+  /**
+   * One turn of a Bot over `t` (its own chat, or a thread a plugin drives): appends the message, runs the tool loop, posts an error card on failure.
+   * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
+   */
+  async runTurn(
+    t: Target, m: { text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; from?: BotFrom; inheritSources?: string[] } | undefined,
+    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'why' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort'> = {},
+  ): Promise<string> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
     let native: ConversationOpts['native']
@@ -465,7 +467,8 @@ export class Loop {
       ctx.msgs.repair(t.mSessionId, (id) => this.recorded(id), m ? undefined : 'Interrupted by restart')
       kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source }))
       if (m) {
-        const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : m.text // H10
+        const plain = m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text
+        const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.get().timezone) },
@@ -481,12 +484,14 @@ export class Loop {
         const att = await this.attachmentContent(t, m.attachments)
         ctx.msgs.append(t.mSessionId, { role: 'user', content: [...head, ...(att?.history ?? []), ...tail] })
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
-      } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return
-      await this.runConversation({ t, signal: run.abort.signal, source, why, native, untrusted: source === 'routine' }) // H10/P5: routine payloads are untrusted data
+      } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return ''
+      // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
+      return await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, ...o })
     } catch (e) {
-      if (run.abort.signal.aborted) return
+      if (signal.aborted) return ''
       const err = describeApiError(e)
       ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message: err.message, ...(err.code ? { code: err.code } : {}) }, t.author)
+      return ''
     } finally {
       kvSet(ctx.db, inflight, '')
     }
@@ -545,8 +550,8 @@ export class Loop {
     // L1: one tool snapshot for the whole turn (rebuilt next turn if the Bot's plugins changed).
     let snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools })
     if (o.child) this.snapshots.delete(t.mSessionId) // one-shot sessions need no memory of their snapshot
-    const system = buildSystem(ctx, t.agent, snap, t.tAgentId === t.agent.id ? undefined : ctx.agents.get(t.tAgentId))
-    const pro = !quiet && source !== 'user' && source !== 'heartbeat' ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
+    const system = buildSystem(ctx, t.agent, snap, o.thread)
+    const pro = !quiet && source !== 'user' && source !== 'agent' && source !== 'heartbeat' && !o.hold ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
       quiet, source, why: pro?.why ?? o.why,
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
@@ -569,7 +574,7 @@ export class Loop {
       const settings = ctx.settings.get()
       const cx = ctx.settings.contextFor(t.agent)
       const lastRound = round === maxRounds - 1 // L6: no tools on the last allowed round, so the turn ends with a summary
-      const streams = new BlockStreams(ctx, t, quiet, pro)
+      const streams = new BlockStreams(ctx, t, quiet, pro, o.hold)
       let msg: BetaMessage
       try {
         const call = () => {
@@ -602,7 +607,9 @@ export class Loop {
       if (used.input + used.output + used.cacheRead + used.cacheWrite > 0) {
         const model = ctx.settings.modelFor(t.agent)
         acc.input += used.input; acc.output += used.output; acc.cacheRead += used.cacheRead; acc.cacheWrite += used.cacheWrite
-        acc.usd += estimateUsd(model, used)
+        const usd = estimateUsd(model, used)
+        acc.usd += usd
+        o.onUsage?.(usd)
         acc.tools += msg.content.filter((b) => b.type === 'tool_use').length
         streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: isPriced(model), ms: Date.now() - turnStart, toolCalls: acc.tools }
       }
@@ -657,6 +664,11 @@ export class Loop {
       if (uses.length > 1) for (const u of uses) if (risky(u) && !snap.untrusted.has(u.name)) { turn.tainted = true; turn.sources.add(snap.owner.get(u.name) ?? u.name) }
       const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
       ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
+      // A tool that ends the turn (pass): keep the history alternating and stop without another model round.
+      if (uses.some((u) => snap.defs.find((d) => d.name === u.name)?.endsTurn && !results.find((r) => r.tool_use_id === u.id)?.is_error)) {
+        ctx.msgs.append(t.mSessionId, { role: 'assistant', content: [{ type: 'text', text: '(done)' }] as never })
+        return ''
+      }
       if (snap.local && uses.some((u) => u.name === LOCAL_SEARCH_NAME)) snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools }) // matches join the tool list from the next call
 
       // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.

@@ -29,8 +29,6 @@ const agentPatch = z.object({
   color: z.string().max(32),
   instructions: z.string().max(20_000),
   model: z.string().max(200),
-  kind: z.enum(['bot', 'room']),
-  memberAgentIds: z.array(z.string()).max(50),
   approvalModes: modes,
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),
@@ -130,7 +128,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.post('/api/agents/:id/fresh', (c) => c.json(ctx.agents.fresh(c.req.param('id'))))
   app.get('/api/agents/:id/transcript', (c) => {
     const id = c.req.param('id')
-    if (!ctx.agents.get(id)) throw new HttpError(404, 'No such agent')
+    if (!ctx.agents.get(id) && !ctx.plugins.threadDriver(id)) throw new HttpError(404, 'No such agent')
     const before = c.req.query('before')
     return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100, c.req.query('sessionId') || undefined) })
   })

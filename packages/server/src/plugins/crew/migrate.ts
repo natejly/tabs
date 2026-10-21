@@ -7,7 +7,7 @@ import { crews } from './store.js'
 
 /** Pre-crew shapes, read raw (the protocol types no longer carry them). */
 type LegacySection = { id: string; name: string; color: Crew['color']; collapsed?: boolean; instructions?: string; createdAt: number }
-type RawAgent = Agent & { sectionId?: string; kind: string; memberAgentIds?: string[] }
+type RawAgent = Omit<Agent, 'kind'> & { sectionId?: string; kind: string; memberAgentIds?: string[] }
 
 /**
  * Sections become crews (same id, members, instructions; their files keep working through the id), and group chats ("rooms") become

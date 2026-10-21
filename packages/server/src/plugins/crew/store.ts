@@ -1,6 +1,7 @@
 import { EMPTY_LAYOUT, normalizeLayout, type Agent, type Crew, type CrewLayout, type CrewsState } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { uid } from '../../util.js'
 
 const KEY = 'crew.layout'
 const LEGACY_KEY = 'sections.layout'
@@ -24,6 +25,19 @@ export function readLayout(ctx: Ctx): CrewLayout {
   try { return { ...EMPTY_LAYOUT, ...(JSON.parse(kvGet(ctx.db, KEY) ?? kvGet(ctx.db, LEGACY_KEY) ?? '{}') as Partial<CrewLayout>) } } catch { return EMPTY_LAYOUT }
 }
 export const writeLayout = (ctx: Ctx, l: CrewLayout): void => kvSet(ctx.db, KEY, JSON.stringify(l))
+
+/** A new crew with these members (they move into its folder). The crew takes the first member's place in the rail. */
+export function createCrew(ctx: Ctx, o: { name?: string; color?: Crew['color']; memberIds?: string[]; instructions?: string }): Crew {
+  const members = [...new Set(o.memberIds ?? [])]
+  const s: Crew = { id: uid(), name: o.name ?? 'New crew', color: o.color ?? 'blue', collapsed: false, memberIds: members, instructions: o.instructions ?? '', threadSessionId: uid(), createdAt: Date.now() }
+  const before = state(ctx).layout
+  crews(ctx).put(s)
+  for (const m of members) ctx.agents.update(m, { homeCrewId: s.id })
+  const first = members.find((m) => before.order.includes(m))
+  writeLayout(ctx, { ...before, order: before.order.map((id) => (id === first ? s.id : id)), members: { ...before.members, [s.id]: members } })
+  announce(ctx)
+  return s
+}
 
 export function state(ctx: Ctx): CrewsState {
   const cs = crews(ctx).list()

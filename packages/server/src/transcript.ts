@@ -58,7 +58,7 @@ export class Transcript {
     return rows.map(row).reverse()
   }
 
-  /** Entries of an agent after a seq, oldest first (room context). */
+  /** Entries of an agent after a seq, oldest first (thread context). */
   after(agentId: string, seq: number): Entry[] {
     return this.db.prepare('SELECT data FROM entries WHERE agent_id=? AND seq>? ORDER BY seq').all(agentId, seq).map(row)
   }
