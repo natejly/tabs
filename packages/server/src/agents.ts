@@ -65,6 +65,7 @@ export class Agents {
     if (kind === 'bot') agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
     if (kind === 'bot' && input.skills) agent.skills = this.cleanSkills(input.skills)
     if (kind === 'bot') agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
+    if (input.sectionId) agent.sectionId = input.sectionId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     this.coll.put(agent)
     this.hub.publish('agent', agent)
@@ -80,6 +81,9 @@ export class Agents {
     if (patch.color !== undefined) next.color = patch.color
     if (patch.instructions !== undefined) next.instructions = patch.instructions
     if (patch.model !== undefined) next.model = patch.model
+    if (patch.sectionId !== undefined) patch.sectionId === null ? delete next.sectionId : (next.sectionId = patch.sectionId)
+    if (patch.hidden !== undefined) patch.hidden ? (next.hidden = true) : delete next.hidden
+    if (patch.markedUnread !== undefined) patch.markedUnread ? (next.markedUnread = true) : delete next.markedUnread
     if (patch.context !== undefined) next.context = patch.context
     for (const k of ['blade', 'role', 'roleBy', 'roleFrom', 'badge'] as const) if (patch[k] !== undefined && a.kind === 'bot') (next as unknown as Record<string, unknown>)[k] = patch[k] // identity fields (plugins/agents/botid.ts)
     if (patch.badge === 'auto') delete next.badge

@@ -4,8 +4,9 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
+import { useSpeakReplies } from '../lib/useSpeakReplies'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
-import { visibleEntry } from '../lib/visibility'
+import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
 import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
 import { BotLabel } from './BotId'
@@ -150,8 +151,12 @@ export function Chat() {
 
   const items = useMemo(() => groupEntries(entries.filter((e) => visibleEntry(e, advancedMode))), [entries, advancedMode])
 
+  const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
+
+  useSpeakReplies(agentId, entries, loaded, !!agent && agent.status !== 'idle')
   if (!agent) return null
   const busy = agent.status !== 'idle'
+  const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const isRoom = agent.kind === 'room'
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
@@ -188,6 +193,13 @@ export function Chat() {
           </div>
         </div>
 
+        {totals && totals.turns > 0 && (
+          <div className="usage-total hint tnum" aria-label="Conversation token usage" title="This Bot's own turns. Helpers (subagents) and the live activity line are billed separately; see Usage.">
+            <span>Conversation · {totals.turns} turn{totals.turns === 1 ? '' : 's'}</span>
+            <span>{tokenParts(totals).join(' · ')}</span>
+            <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>
+          </div>
+        )}
         {confirming && (
           <div className="new-chat-confirm" role="group" aria-label="Confirm new chat">
             Start new chat?
@@ -195,7 +207,7 @@ export function Chat() {
             <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
           </div>
         )}
-        <Composer agentId={agentId} ctxTick={ctxTick} agentName={agent.name} busy={busy} halted={halted}
+        <Composer agentId={agentId} ctxTick={ctxTick} agentName={agent.name} busy={busy} waiting={waiting} halted={halted}
           onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
           onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
       </section>

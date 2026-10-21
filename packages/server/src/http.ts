@@ -34,6 +34,9 @@ const agentPatch = z.object({
   approvalModes: modes,
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),
+  sectionId: z.string().min(1).max(64).nullable(),
+  hidden: z.boolean(),
+  markedUnread: z.boolean(),
   context: contextOverride,
   blade: z.enum(BLADE_PATTERNS),
   role: z.string().max(ROLE_MAX),
@@ -54,7 +57,9 @@ const sendPrompt = z.object({
   messageId: z.string().min(1),
   text: z.string(),
   images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
+  viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional() }).optional(),
   attachments: z.array(z.string().min(1)).max(10).optional(),
+  queue: z.boolean().optional(),
 })
 
 export function createApp(ctx: Ctx, token: string): Hono {
@@ -94,11 +99,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/events', (c) => {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
+    const wantsActivity = c.req.query('activity') === '1' // simple chat only; Tweaker mode shows the real thinking instead
     return streamSSE(c, async (stream) => {
+      if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = (event: string, data: unknown) => void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
       // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
       const off = ctx.hub.subscribe((ch, p) => {
         if (ch === 'entry' && agentId && (p as Entry).agentId !== agentId) return
+        if (ch === 'activity' && !wantsActivity) return
         send(ch, p)
       })
       stream.onAbort(off)

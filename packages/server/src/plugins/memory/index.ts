@@ -5,6 +5,7 @@ import { HttpError } from '../../util.js'
 import { legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scopeKey, type Scope } from './optmem.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
+import { injected, opened } from '../manifest.js'
 
 const GUIDE = `- memory_note / memory_nap / memory_recall / memory_zoom / memory_forget: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. If memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_recall {regex} searches every memory word for word, memory_forget drops a bad summary. Subagents have no memory tools.
 - Two memories. Yours (default) is for your own work: tasks, what you learned doing them, project details. The shared owner memory ("What you know about the owner" block) is read by every Bot: put a lasting fact ABOUT THE OWNER there (name, location, family, work, stable preferences) with memory_note {text, shared: true}, never task details or one-offs. It is only accepted in a chat with the owner after you read nothing untrusted; otherwise the note lands in your own memory and the result says so. Shared lines and summaries use the same tools with shared: true.`
@@ -129,8 +130,18 @@ const memory: PluginManifest = {
   ],
   guide: GUIDE,
   // OptMem wake: only for turns that can read memory (never sub-agents); the nap request only if they can answer it.
+  // 0 lines (only a chat's scope can set it) leaves that block out.
   // Two blocks: shared owner memory first (changes rarely), then this Bot's own. Omitted while the shared log is empty.
-  context: (ctx, agent, has) => (has('memory_recall') ? [mem(ctx).wake(OWNER, has('memory_nap'), c(ctx, agent).sharedWakeLines), mem(ctx).wake(agent.id, has('memory_nap'), c(ctx, agent).ownWakeLines)].filter(Boolean) : undefined),
+  context: (ctx, agent, has) => (has('memory_recall') ? [c(ctx, agent).sharedWakeLines > 0 && mem(ctx).wake(OWNER, has('memory_nap'), c(ctx, agent).sharedWakeLines), c(ctx, agent).ownWakeLines > 0 && mem(ctx).wake(agent.id, has('memory_nap'), c(ctx, agent).ownWakeLines)].filter(Boolean) as string[] : undefined),
+  contextInfo: (b) => ({ label: b.startsWith('What you know about the owner') ? 'Shared memory' : 'Memory', group: 'memory' }),
+  // The newest lines are what wake shows verbatim; older ones are summaries, so only these are listed.
+  injected: (ctx, agent, has) => {
+    if (!has('memory_recall')) return []
+    const cx = c(ctx, agent)
+    const last = (key: string, n: number) => (n > 0 ? mem(ctx).list(key).slice(-Math.min(n, 8)) : []).map((m) => injected('memory', 'memory', m.id, m.text))
+    return [...last(OWNER, cx.sharedWakeLines), ...last(agent.id, cx.ownWakeLines)]
+  },
+  opened: (_ctx, _agent, tool, i) => (tool === 'memory_recall' ? [opened('memory', 'search', `memory:${String(i.regex)}`, `memory_recall ${String(i.regex)}`)] : []),
   migrate: migrateMemory,
   onAgentDelete: (ctx, id) => {
     legacy(ctx).delByAgent(id)
