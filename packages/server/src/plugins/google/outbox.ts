@@ -31,7 +31,7 @@ const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string): v
 }
 
 /** gmail_send: queue the message and show a card; the interval sends it when the hold ends. */
-export function holdSend(c: ToolCtx, m: { to: string[]; subject: string; body: string; threadId?: string }): string {
+export function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, m: { to: string[]; subject: string; body: string; threadId?: string }): string {
   const id = uid()
   const dueAt = Date.now() + HOLD_MS
   const entry = c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'outbox', id, pluginId: 'google', summary: `Email to ${m.to.join(', ')}: ${m.subject}`.slice(0, 200), dueAt, status: 'held' }, c.t.author)
