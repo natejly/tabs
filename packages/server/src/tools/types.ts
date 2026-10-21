@@ -30,6 +30,8 @@ export interface ToolCtx {
   t: Target
   signal: AbortSignal
   toolUseId: string
+  /** The transcript entry of this call. */
+  toolEntryId: string
   authorizedBy: AuthorizedBy
   /** Push live output (replaces the entry's outputTail). */
   tail(s: string): void
@@ -38,6 +40,18 @@ export interface ToolCtx {
   /** Subagent children may not spawn more subagents. */
   isChild: boolean
   turn: TurnState
+  /** Set when {{vault:...}} placeholders were filled in: may this host receive them (every redirect hop must pass)? */
+  vaultAllows?: (host: string) => boolean
+}
+
+/** What a vault-like plugin installs on `ctx.vault`; the loop calls it around tools that opted in with `ToolDef.vault`. */
+export interface VaultHooks {
+  /** Throws a normal tool error when a placeholder is not allowed. `used` are the secret names filled in. */
+  resolve(call: {
+    t: Target; def: ToolDef; turn: TurnState; input: Record<string, unknown>
+    toolUseId: string; toolEntryId: string; signal: AbortSignal; source: Initiator; isChild: boolean
+  }): Promise<{ input: Record<string, unknown>; used: string[]; allows: (host: string) => boolean }>
+  scrub(text: string, used: string[]): string
 }
 
 export interface ToolDef {
@@ -55,6 +69,8 @@ export interface ToolDef {
   outboundWhenTainted?: boolean
   /** Raw JSON schema passed to the model as is (MCP tools); `properties`/`required` are then ignored. Never strict. */
   inputSchema?: Record<string, unknown>
+  /** Opt in to `{{vault:name}}` substitution in this tool's input. `site` returns the host the call talks to (omit when it has none). */
+  vault?: { site?(input: Record<string, unknown>): string }
   /** One line for the approval card. */
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */
