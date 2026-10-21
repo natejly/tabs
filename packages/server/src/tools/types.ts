@@ -65,6 +65,8 @@ export interface ToolDef {
   required: string[]
   /** Gated through approvals when set. */
   surface?: Surface
+  /** Offered only while this returns true (default: always). */
+  when?(ctx: Ctx, agent: Agent): boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */

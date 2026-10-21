@@ -96,6 +96,21 @@ export class Transcript {
       .map((x) => x.e)
   }
 
+  /** Past conversations of an agent (every session but `except`): id, when it last moved, and its owner/assistant text in order. Newest `limit` sessions. */
+  sessions(agentId: string, except: string, limit = 30): { id: string; updatedAt: number; messages: { role: 'owner' | 'you'; at: number; text: string }[] }[] {
+    const ids = this.db
+      .prepare("SELECT session_id AS s FROM entries WHERE agent_id=? AND session_id<>? AND kind IN ('user_message','assistant_text') GROUP BY session_id ORDER BY MAX(seq) DESC LIMIT ?")
+      .all(agentId, except, limit) as { s: string }[]
+    return ids.map(({ s }) => {
+      const messages = this.db
+        .prepare("SELECT data FROM entries WHERE agent_id=? AND session_id=? AND kind IN ('user_message','assistant_text') ORDER BY seq")
+        .all(agentId, s)
+        .map(row)
+        .flatMap((e) => (e.body.kind === 'user_message' || (e.body.kind === 'assistant_text' && !e.body.streaming) ? [{ role: e.body.kind === 'user_message' ? ('owner' as const) : ('you' as const), at: e.createdAt, text: e.body.text }] : []))
+      return { id: s, updatedAt: messages.at(-1)?.at ?? 0, messages }
+    })
+  }
+
   removeAgent(agentId: string): void {
     this.db.prepare('DELETE FROM entries WHERE agent_id=?').run(agentId)
   }
