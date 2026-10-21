@@ -146,6 +146,8 @@ export const BADGES: { id: BadgeId; label: string; emoji: string; plugins: strin
   { id: 'files', label: 'Files', emoji: '📁', plugins: ['files'], keywords: /\b(files?|documents?|spreadsheets?|pdfs?)\b/i },
   { id: 'computer', label: 'Computer', emoji: '🖥️', plugins: ['computer', 'mac'], keywords: /\b(computer|terminal|shell)\b/i },
 ]
+/** Every badge id plus the two overrides, as a z.enum-ready tuple. */
+export const BADGE_CHOICES = [...BADGES.map((b) => b.id), 'none', 'auto'] as [BadgeId | 'none' | 'auto', ...(BadgeId | 'none' | 'auto')[]]
 /**
  * Badge for a Bot. Override wins ('none' -> null); rooms and the main Bot get none.
  * Otherwise three tiers, each scanned in BADGES order (money, meetings, imessage, mail, calendar, research, code, files, computer):
