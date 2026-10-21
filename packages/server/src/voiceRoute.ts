@@ -11,10 +11,16 @@ export function routeVoiceModel(o: { mode: VoiceModelMode; text: string; botMode
   const same = { model: o.botModel, fast: false }
   const fast = FAST[providerOf(o.botModel)]
   if (!fast || fast === o.botModel || o.mode === 'same') return same
-  if (o.mode === 'fast') return { model: fast, fast: true }
   const t = o.text.trim()
   const words = t.split(/\s+/).filter(Boolean).length
-  if (!t || words > 14 || t.length > 120) return same
+  // Fast forces the small model for any length, but an ask that smells of tools still goes to the Bot's own model (the loop also escalates if the small one reaches for a tool).
+  if (!t || (o.mode === 'auto' && (words > 14 || t.length > 120))) return same
   if (/https?:\/\/|www\.|\w+\.\w{2,}\/|[\\/~]\w/.test(t) || (t.match(/\d/g)?.length ?? 0) > 3 || NEEDS_TOOLS.test(t)) return same
   return { model: fast, fast: true }
+}
+
+/** The per-turn note after the owner cut a spoken reply short: only what was actually played, so the Bot does not assume the rest was heard. */
+export function heardNote(heard: string): string {
+  const h = heard.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(-600)
+  return `<heard>The owner interrupted your last spoken reply. ${h ? `They heard only up to: "${h}"` : 'They heard none of it'}. Do not assume they heard the rest.</heard>`
 }

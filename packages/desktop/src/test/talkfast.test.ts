@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { completeness, holdFor, MIN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
 import { createSegmenter } from '../renderer/src/lib/talk/vad'
 import { createBargeIn } from '../renderer/src/lib/talk/bargein'
-import { createFillerScheduler } from '../renderer/src/lib/talk/filler'
+import { fillerFor, createFillerScheduler } from '../renderer/src/lib/talk/filler'
 import { createLatencyTracker, fmtLatency } from '../renderer/src/lib/talk/latency'
 import { chunkSentences, createSentenceChunker } from '../renderer/src/lib/talk/chunk'
 
@@ -150,6 +150,12 @@ test('filler: a running tool is named, from the tool, never invented', () => {
   s.turnSent(); s.toolStarted('calendar_events'); advance(1200)
   assert.deepEqual(said, ['Checking your calendar'])
 })
+test('filler: tools that write or send are never named as checking something', () => {
+  assert.equal(fillerFor('calendar_create'), 'Working on that')
+  assert.equal(fillerFor('gmail_send'), 'Working on that')
+  assert.equal(fillerFor('memory_note'), 'Working on that')
+  assert.equal(fillerFor('gmail_search'), 'Checking your email')
+})
 test('filler: at most one per 4 s across turns', () => {
   const { s, said, advance } = fakeFiller()
   s.turnSent(); advance(1200)
@@ -163,6 +169,16 @@ test('filler: a new send re-arms rather than stacking', () => {
   s.turnSent(); advance(600); s.turnSent(); advance(1100)
   assert.deepEqual(said, [])
   advance(100); assert.equal(said.length, 1)
+})
+
+test('stt: partials are capped per call; stop() ends partials and speculation but a final still completes', async () => {
+  const { s, calls } = sttRig()
+  for (let i = 0; i < 6; i++) { s.progress(new Float32Array(i + 1)); calls.at(-1)!.res('x'); await tick() }
+  assert.equal(calls.length, 3) // maxPartials 3
+  const s2 = sttRig()
+  s2.s.stop(); s2.s.progress(new Float32Array(1)); s2.s.quiet(new Float32Array(1))
+  assert.equal(s2.calls.length, 0)
+  const fin = s2.s.final(new Float32Array(4), null); s2.calls[0]!.res('bye'); assert.equal(await fin, 'bye')
 })
 
 // ---- latency ----
@@ -203,8 +219,8 @@ test('chunker: only the first chunk is clause-split', () => {
 // ---- turn STT ----
 import { createTurnStt } from '../renderer/src/lib/talk/stt'
 function sttRig() {
-  const calls: { n: number; partial: boolean; res: (t: string) => void; rej: (e: unknown) => void }[] = []
-  const s = createTurnStt({ run: (pcm, partial) => new Promise<string>((res, rej) => { calls.push({ n: pcm.length, partial, res, rej }) }) })
+  const calls: { n: number; kind: string; partial: boolean; res: (t: string) => void; rej: (e: unknown) => void }[] = []
+  const s = createTurnStt({ maxPartials: 3, run: (pcm, kind) => new Promise<string>((res, rej) => { calls.push({ n: pcm.length, kind, partial: kind === 'partial', res, rej }) }) })
   return { s, calls }
 }
 const tick = () => new Promise((r) => setImmediate(r))
@@ -230,7 +246,7 @@ test('stt: speech resumed after quiet: transcribes everything fresh', async () =
   s.quiet(new Float32Array(100))
   const fin = s.final(new Float32Array(900), null)
   assert.equal(calls.length, 2)
-  assert.equal(calls[1]!.n, 900); assert.equal(calls[1]!.partial, false)
+  assert.equal(calls[1]!.n, 900); assert.equal(calls[1]!.kind, 'final'); assert.equal(calls[0]!.kind, 'spec')
   calls[1]!.res('the whole thing'); assert.equal(await fin, 'the whole thing')
 })
 test('stt: a failed speculative request falls back to a fresh one; stale partials are ignored', async () => {

@@ -86,14 +86,17 @@ test('transcribe: 415, 413, 503, 401', async () => {
   } finally { t.cleanup(); n.cleanup() }
 })
 
-test('transcribe: 31st request in a minute is 429 (shared with speak)', async () => {
+test('limits: finals have their own 30/min; speak (120/min) and partial/spec traffic can never starve a final', async () => {
   const t = mk()
   try {
-    for (let i = 0; i < 29; i++) assert.equal((await t.tr()).status, 200)
-    reply = () => new Response('mp3', { headers: { 'content-type': 'audio/mpeg' } })
-    assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 200)
+    reply = () => new Response('wav', { headers: { 'content-type': 'audio/wav' } })
+    for (let i = 0; i < 120; i++) assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 200)
+    assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 429) // speak exhausted...
+    reply = () => Response.json({ text: 'x' })
+    for (let i = 0; i < 120; i++) assert.equal((await t.tr(undefined, undefined, i % 2 ? '?partial=1' : '?fast=1&spec=1')).status, 200)
+    assert.equal((await t.tr(undefined, undefined, '?spec=1')).status, 429) // ...and so is the partial/spec bucket
+    for (let i = 0; i < 30; i++) assert.equal((await t.tr()).status, 200) // ...yet every final still goes through
     assert.equal((await t.tr()).status, 429)
-    assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 429)
   } finally { t.cleanup() }
 })
 

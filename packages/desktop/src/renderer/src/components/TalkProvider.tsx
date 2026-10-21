@@ -64,14 +64,19 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
 
   const lat = createLatencyTracker()
   const markLat = (m: Parameters<typeof lat.mark>[0]) => { const l = lat.mark(m); if (l) h.onLatency(l) }
-  const filler = createFillerScheduler({ after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t) }, say: (t) => queue.enqueue(t) })
+  // Spoken lines that are the reply, and which of them finished playing: what the owner actually heard if they cut in (told to the Bot on the next send).
+  const replyLines = new Set<string>(), played: string[] = []
+  let cutOff: string | null = null
+  const sttAbort = new AbortController() // partials and speculative transcripts stop with the call; a final never rides this signal
+  // Never a filler while an approval waits: that has its own line.
+  const filler = createFillerScheduler({ after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t) }, say: (t) => { if (!state.pending.length) queue.enqueue(t) } })
   const barge = createBargeIn({
     level: DEFAULT_TALK_CFG.bargeLevel,
     duck: () => { if (audio) audio.volume = DUCK_VOLUME },
     restore: () => { if (audio) audio.volume = 1 },
     cut: () => { bargeCut = true; dispatch({ type: 'speechStart', level: DEFAULT_TALK_CFG.bargeLevel, ttsPlaying: true }) },
   })
-  const stt = createTurnStt({ run: (pcm, partial) => transcribe(wavBlob(pcm, SAMPLE_RATE), { fast: true, partial }).then((t) => t.trim()) })
+  const stt = createTurnStt({ run: (pcm, kind) => transcribe(wavBlob(pcm, SAMPLE_RATE), { fast: true, partial: kind === 'partial', spec: kind === 'spec', ...(kind === 'final' ? {} : { signal: sttAbort.signal }) }).then((t) => t.trim()) })
 
   const play = (blob: Blob, signal: AbortSignal) => new Promise<void>((resolve) => {
     const url = URL.createObjectURL(blob)
@@ -84,11 +89,14 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
     a.play().catch(done)
   })
   const queue = createSpeechQueue({
-    speak: (text, signal) => {
-      if (engine === 'local') return window.desktop!.voice.say(text)
-      const p = prefetched.get(text) ?? speakBlob(text, settings.openaiVoice, signal)
-      prefetched.delete(text)
-      return p.then((b) => (signal.aborted ? undefined : play(b, signal)))
+    speak: async (text, signal) => {
+      if (engine === 'local') await window.desktop!.voice.say(text)
+      else {
+        const p = prefetched.get(text) ?? speakBlob(text, settings.openaiVoice, signal)
+        prefetched.delete(text)
+        await p.then((b) => (signal.aborted ? undefined : play(b, signal)))
+      }
+      if (!signal.aborted && replyLines.delete(text)) played.push(text) // played to the end (a cut chunk is not counted as heard)
     },
     prefetch: engine === 'openai' ? (text, signal) => { const p = speakBlob(text, settings.openaiVoice, signal); prefetched.set(text, p); p.catch(() => prefetched.delete(text)); return p } : undefined,
     onState: (playing) => { if (playing) { filler.audio(); if (engine === 'local') barge.playbackStarted(); markLat('audio') } else barge.playbackStopped(); dispatch({ type: 'tts', playing }) },
@@ -98,7 +106,7 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
   const teardown = () => {
     if (ended) return
     ended = true
-    clearInterval(ticker); filler.audio(); stt.reset()
+    clearInterval(ticker); filler.audio(); stt.stop(); sttAbort.abort()
     window.removeEventListener('beforeunload', hardStop)
     proc.onaudioprocess = null
     try { proc.disconnect(); src.disconnect() } catch { /* already disconnected */ }
@@ -113,11 +121,12 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
 
   function run(a: TalkAction) {
     switch (a.type) {
-      case 'stopSpeech': muteReply = true; filler.audio(); barge.playbackStopped(); chunker.flush(); queue.stop(); prefetched.clear(); audio?.pause(); void window.desktop!.voice.stopSaying(); break
+      case 'stopSpeech': muteReply = true; if (queue.speaking || replyLines.size) cutOff = played.join(' '); replyLines.clear(); filler.audio(); barge.playbackStopped(); chunker.flush(); queue.stop(); prefetched.clear(); audio?.pause(); void window.desktop!.voice.stopSaying(); break
       case 'interrupt': api.interrupt(agentId).catch(() => {}); break
       case 'send':
         muteReply = false; recordOwnSend(agentId); filler.turnSent()
-        api.sendPrompt(agentId, a.text, undefined, undefined, undefined, undefined, undefined, { model: settings.voiceModel }).catch((e) => { h.toast(e instanceof Error ? e.message : 'Could not send'); dispatch({ type: 'botBusy', busy: false }) })
+        { const heard = cutOff; cutOff = null; played.length = 0
+        api.sendPrompt(agentId, a.text, undefined, undefined, undefined, undefined, undefined, { model: settings.voiceModel, ...(heard !== null ? { heard } : {}) }).catch((e) => { h.toast(e instanceof Error ? e.message : 'Could not send'); dispatch({ type: 'botBusy', busy: false }) }) }
         break
       case 'say': queue.enqueue(a.text); break
       case 'end': reasonOf = a.reason; void Promise.race([queue.idle(), new Promise((r) => setTimeout(r, 4000))]).then(teardown); break
@@ -132,8 +141,9 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
 
   const speakDelta = (delta: string, final: boolean) => {
     if (muteReply) { if (final) chunker.flush(); return }
-    for (const s of chunker.push(delta)) { filler.audio(); queue.enqueue(s) }
-    if (final) for (const s of chunker.flush()) { filler.audio(); queue.enqueue(s) }
+    const say = (s: string) => { filler.audio(); replyLines.add(s); queue.enqueue(s) }
+    for (const s of chunker.push(delta)) say(s)
+    if (final) for (const s of chunker.flush()) say(s)
   }
 
   const seg = createSegmenter({
@@ -209,7 +219,7 @@ export function TalkProvider({ children }: { children: ReactNode }) {
       const info = await voiceInfo().catch(() => null)
       const hint = micHint({ dictation: info?.dictation ?? { available: true }, mic })
       if (hint && mic !== 'granted') return setToast(hint.text)
-      if (info && !info.dictation.available) return setToast(hint?.text ?? 'Talk mode needs an OpenAI key. Add one in Settings > Voice')
+      if (info && !info.dictation.available) return setToast('Talk mode needs an OpenAI key. Add one in Settings > Voice')
       const c = await openCall(agentId, { level, toast: setToast, onLatency: setLatency, onEnd: () => { callRef.current = null; setCall(null); setLatency(null) } })
       callRef.current = c
       setCall({ agentId, startedAt: c.startedAt })

@@ -9,7 +9,7 @@ import { wrapRoutinePayload } from './payload.js'
 import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
-import { routeVoiceModel } from './voiceRoute.js'
+import { heardNote, routeVoiceModel } from './voiceRoute.js'
 import { describeModel, providerOf, splitModel } from './providers/models.js'
 import { MAX_ATTACHMENTS } from './uploads/limits.js'
 import { pruneImages } from './transcript.js'
@@ -59,6 +59,8 @@ interface Queued {
   steer?: boolean
   /** A spoken turn routed to the fast model: it runs on this model, and only this turn. */
   turnModel?: string
+  /** What the owner heard of the previous spoken reply before interrupting it (the renderer's played chunks). */
+  heard?: string
   viewing?: ViewingRef
   /** Another Bot sent this (message_bot). */
   from?: BotFrom
@@ -246,6 +248,7 @@ export class Loop {
     const q: Queued = {
       ...(steer ? { steer: true } : {}),
       ...(fast?.fast ? { turnModel: fast.model } : {}),
+      ...(initiator === 'user' && req.voice?.heard !== undefined ? { heard: req.voice.heard } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
       ...(req.from ? { from: req.from } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}),
@@ -552,7 +555,7 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; from?: BotFrom; inheritSources?: string[] } | undefined,
+    t: Target, m: { text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; from?: BotFrom; inheritSources?: string[] } | undefined,
     signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'why' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
@@ -568,6 +571,7 @@ export class Loop {
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.get().timezone) },
           ...this.viewingNote(t.agent, m.viewing).map((n) => ({ type: 'text' as const, text: `<viewing>${n}</viewing>` })),
+          ...(m.heard !== undefined ? [{ type: 'text' as const, text: heardNote(m.heard) }] : []),
           ...notices.map((n) => ({ type: 'text' as const, text: `<notice>${n}</notice>` })),
           ...(m.images ?? []).map((i) => ({
             type: 'image' as const,
@@ -771,6 +775,15 @@ export class Loop {
         // The model ignored tool_choice none: answer its calls so the history stays valid, then give up.
         ctx.msgs.append(t.mSessionId, { role: 'user', content: uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Not run: out of tool rounds.' })) })
         break
+      }
+
+      // A spoken turn on the small fast model reached for a tool: nothing runs on it. The Bot's own model sees the same history and decides.
+      if (!o.child && !quiet && ctx.settings.dropTurnModel(t.agent.id)) {
+        const note = 'Not run: handed to the Bot\'s full model.'
+        for (const u of uses) { const e = openCall(ctx, t, { toolUseId: u.id, name: u.name, input: u.input }); closeCall(ctx, e, t.agent.id, { tool: u.name, input: u.input, source, status: 'cancelled', output: note }) }
+        ctx.msgs.append(t.mSessionId, { role: 'user', content: uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: note })) })
+        ctx.audit.log('voice.escalated', t.agent.id, { tools: uses.map((u) => u.name) })
+        continue
       }
 
       // The owner spoke while the model was deciding: its calls have not run, so they are not run blindly; it answers the owner first.
