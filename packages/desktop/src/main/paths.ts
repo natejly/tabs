@@ -32,9 +32,12 @@ export function launchSpec(name: 'server' | 'daemon'): { cmd: string; args: stri
  * BOATHOUSE_RESOURCES tells the server where docs/ and bin/ live. Output goes to logs/<name>.log.
  */
 export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Record<string, string>): UtilityProcess {
+  env = { ...env }
+  delete env.GROKBOT_FAKE_PROVIDER // test-harness switches never reach a packaged build
+  delete env.GROKBOT_NO_DAEMON
   const child = electron.utilityProcess.fork(join(process.resourcesPath, name, `${name}.mjs`), args, {
     cwd: process.resourcesPath,
-    env: { ...env, GROKBOT_FAKE_PROVIDER: undefined, GROKBOT_NO_DAEMON: undefined, BOATHOUSE_RESOURCES: process.resourcesPath }, // test-harness switches never reach a packaged build
+    env: { ...env, BOATHOUSE_RESOURCES: process.resourcesPath },
     stdio: 'pipe',
     serviceName: `boathouse-${name}`,
   })
