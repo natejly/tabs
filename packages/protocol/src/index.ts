@@ -173,8 +173,7 @@ export interface Agent {
   color: string
   instructions: string
   model: string
-  kind: 'bot' | 'room'
-  memberAgentIds: string[]
+  kind: 'bot'
   isMain: boolean
   status: AgentStatus
   currentSessionId: string
@@ -214,7 +213,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'kind' | 'memberAgentIds' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread' | 'archived'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'hidden' | 'markedUnread' | 'archived'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -452,7 +451,12 @@ export const TOOL_SURFACES: Partial<Record<ToolName, Surface>> = {
 }
 
 // ---- 1.2 Transcript entries ----
-export type Initiator = 'user' | 'routine' | 'task' | 'heartbeat'
+/** `agent`: another Bot sent the message (message_bot): a colleague's request, never an owner instruction. */
+export type Initiator = 'user' | 'routine' | 'task' | 'heartbeat' | 'agent'
+/** An @mention the owner picked in the composer (a Bot or a crew). The text carries the `@name`; this is the stored chip. */
+export interface MentionChip { type: 'mention'; id: string; name: string }
+/** Where a Bot-to-Bot message came from. */
+export interface BotFrom { agentId: string; name: string; /** Chain length so far (the first message is 1). */ hop: number; /** Ties the message, its reply and the sender's card together. */ exchangeId: string; /** The sender wants the reply delivered back to its chat. */ replyTo?: boolean }
 export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired'
@@ -479,7 +483,7 @@ export interface WidgetActionResponse { entry: Entry }
 
 /** Discriminated on `kind`. */
 export type EntryBody =
-  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator }
+  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom }
   | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
@@ -569,7 +573,7 @@ export interface Entry {
 // ---- 1.3 HTTP API shapes ----
 /** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
 export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number }
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (max 10) */ attachments?: string[]; viewing?: ViewingRef }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (max 10) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[] }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' }
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }
@@ -849,13 +853,14 @@ export interface InstallSkillRequest { path: string; replace?: boolean }
 export interface ImportClaudeSkillsRequest { names?: string[]; replace?: boolean }
 
 // ---- v3: suggestions (S) ----
-export type SuggestionKind = 'integration' | 'agent' | 'group_chat' | 'skill' | 'routine' | 'profile'
+export type SuggestionKind = 'integration' | 'agent' | 'group_chat' | 'crew' | 'skill' | 'routine' | 'profile'
 export type SuggestionStatus = 'open' | 'accepted' | 'dismissed'
 export type SuggestionPayload =
   | { kind: 'integration'; pluginId: string }
   | { kind: 'agent'; name: string; instructions: string; color?: string; plugins?: string[] }
   /** memberIds: existing Bot ids, or "new:<name>" naming an agent suggestion from the same Bot. */
-  | { kind: 'group_chat'; name: string; memberIds: string[] }
+  | { kind: 'group_chat'; name: string; memberIds: string[] } // the pre-crew name of 'crew', still read
+  | { kind: 'crew'; name: string; memberIds: string[] }
   | { kind: 'skill'; name: string; description: string; body: string }
   | { kind: 'routine'; name: string; prompt: string; cron: string }
   | { kind: 'profile'; text: string }

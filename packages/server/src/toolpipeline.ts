@@ -37,7 +37,7 @@ export function widgetPoster(ctx: Ctx, pluginId: string | undefined, t: Target, 
   }
 }
 
-/** Where a widget lives: the Target its tool calls run for (a room card runs as the member that posted it). */
+/** Where a widget lives: the Target its tool calls run for (a card in a shared thread runs as the Bot that posted it). */
 export function targetOf(ctx: Ctx, e: { agentId: string; sessionId: string; authorAgentId?: string }): Target {
   const agent = ctx.agents.get(e.authorAgentId ?? e.agentId)
   if (!agent) throw new HttpError(404, 'No such Bot')

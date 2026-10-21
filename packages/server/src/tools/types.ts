@@ -1,13 +1,13 @@
 import type { Agent, AuthorizedBy, Initiator, Surface } from '@grokbot/protocol'
 import type { Ctx } from '../ctx.js'
 
-/** Where a turn's output goes, and whose persona/box/memory it uses. For a room, entries land in the room's transcript. */
+/** Where a turn's output goes, and whose persona/box/memory it uses. For a thread a plugin drives, entries land in that thread's transcript. */
 export interface Target {
   agent: Agent // persona (box, memories, approval modes, instructions)
-  tAgentId: string // transcript owner (the Bot itself, or the room)
+  tAgentId: string // transcript owner (the Bot itself, or a plugin's thread)
   tSessionId: string
   mSessionId: string // Claude message history session
-  author?: string // authorAgentId on entries (room members)
+  author?: string // authorAgentId on entries (the Bot speaking in a shared thread)
 }
 
 /** Mutable per-turn state shared by every tool call of one runConversation. */
@@ -74,6 +74,8 @@ export interface ToolDef {
   surface?: Surface
   /** Offered only while this returns true (default: always). */
   when?(ctx: Ctx, agent: Agent): boolean
+  /** A successful call ends the turn right away: no further model round (`pass`). */
+  endsTurn?: boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */

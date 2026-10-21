@@ -82,6 +82,10 @@ export class Plugins {
   list(): PluginManifest[] {
     return [...this.map.values()]
   }
+  /** The plugin whose conversation driver owns thread `id`, if any. */
+  threadDriver(id: string): PluginManifest | undefined {
+    return this.list().find((p) => p.threads?.owns(this.ctx, id))
+  }
 
   /** Settings > Plugins: the owner turned this plugin off for the whole app. */
   isOff(id: string): boolean {

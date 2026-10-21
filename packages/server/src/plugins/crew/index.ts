@@ -1,10 +1,11 @@
 import { CREW_COLORS, MAX_CREW_INSTRUCTIONS, type Crew } from '@grokbot/protocol'
 import { z } from 'zod'
-import { HttpError, uid } from '../../util.js'
+import { HttpError } from '../../util.js'
 import { deleteFile, files } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
+import { crewThreads } from './driver.js'
 import { migrateCrews } from './migrate.js'
-import { announce, crews, crewsOf, state, writeLayout } from './store.js'
+import { announce, createCrew, crews, crewsOf, state, writeLayout } from './store.js'
 
 const color = z.enum(CREW_COLORS)
 const fields = {
@@ -35,6 +36,7 @@ const plugin: PluginManifest = {
     return blocks.length ? blocks : undefined
   },
   migrate: migrateCrews,
+  threads: crewThreads,
   onAgentDelete: (ctx, id) => {
     for (const c of crewsOf(ctx, id)) crews(ctx).put({ ...c, memberIds: c.memberIds.filter((m) => m !== id) })
     announce(ctx)
@@ -51,16 +53,8 @@ const plugin: PluginManifest = {
 
     app.post('/api/crews', async (c) => {
       const b = z.object({ ...fields, memberIds: ids }).partial().parse(await c.req.json())
-      const members = [...new Set(b.memberIds ?? [])]
-      checkBots(members)
-      const s: Crew = { id: uid(), name: b.name ?? 'New crew', color: b.color ?? 'blue', collapsed: false, memberIds: members, instructions: b.instructions ?? '', threadSessionId: uid(), createdAt: Date.now() }
-      const before = state(ctx).layout
-      crews(ctx).put(s)
-      for (const m of members) ctx.agents.update(m, { homeCrewId: s.id })
-      const first = members.find((m) => before.order.includes(m))
-      writeLayout(ctx, { ...before, order: before.order.map((id) => (id === first ? s.id : id)), members: { ...before.members, [s.id]: members } })
-      announce(ctx)
-      return c.json(s, 201)
+      checkBots(b.memberIds ?? [])
+      return c.json(createCrew(ctx, b), 201)
     })
 
     // Registered before /:id so "layout" is never read as an id.

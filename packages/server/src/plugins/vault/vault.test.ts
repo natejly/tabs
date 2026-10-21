@@ -129,9 +129,9 @@ test('resolve: every disallowed case fails with the secret named and no value', 
     // wrong Bot
     s.add({ name: 'mine', useWithoutAsking: true, tools: ['box_shell'], agents: ['someone-else'] })
     await assert.rejects(bad(box, { command: '{{vault:mine}}' }), /not allowed for this Bot/)
-    // room
-    const room = s.ctx.agents.create({ name: 'R', kind: 'room', memberAgentIds: [s.agent.id] } as never)
-    await assert.rejects(bad(box, { command: '{{vault:gh}}' }, { t: { ...s.t, tAgentId: room.id } }), /group chats/)
+    // crew thread
+    s.ctx.store('crews').put({ id: 'c1', name: 'R', color: 'blue', collapsed: false, memberIds: [s.agent.id], instructions: '', threadSessionId: 'x', createdAt: 1 })
+    await assert.rejects(bad(box, { command: '{{vault:gh}}' }, { t: { ...s.t, tAgentId: 'c1' } }), /crew threads/)
     // a call whose tool did not opt in: caller (loop) never calls resolve; placeholder stays literal
     assert.equal(webFetchTool.vault, undefined)
   } finally { s.cleanup() }

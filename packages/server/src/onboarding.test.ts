@@ -44,7 +44,7 @@ test('each condition alone hides it; a room does not count as a Bot', async () =
   assert.equal((await c.get()).show, false)
   c.cleanup()
   const d = mk()
-  d.ctx.agents.create({ name: 'Room', kind: 'room', memberAgentIds: [d.ctx.agents.ensureMain().id] })
+  d.ctx.store('crews').put({ id: 'c1', name: 'Crew', color: 'blue', collapsed: false, memberIds: [d.ctx.agents.ensureMain().id], instructions: '', threadSessionId: 's', createdAt: 1 })
   assert.equal((await d.get()).show, true)
   d.cleanup()
   const e = mk()

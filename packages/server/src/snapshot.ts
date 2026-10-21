@@ -142,7 +142,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
 }
 
 /** The persona system blocks for a Bot: instructions, skills index, not-connected index. */
-export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, chat?: Agent) {
+export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: string) {
   // Context index on: skills are listed in the index block, not the persona.
   const skills = ctx.settings.contextFor(agent).contextIndex ? [] : (agent.skills ?? []).flatMap((n) => {
     const s = ctx.skills.verified(n)
@@ -155,7 +155,7 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, chat?: Agent
     // A tool-less plugin that opts in with `suggestable: true` (a package) speaks whenever the Bot has it.
     guides: mods.flatMap((m) => (m.guide && (owners.has(m.id) || (m.suggestable === true && !m.tools.length && active.has(m.id))) ? [m.guide] : [])),
     context: mods.filter((m) => owners.has(m.id) || m.ambient).sort((a, b) => (a.contextOrder ?? 0) - (b.contextOrder ?? 0)).flatMap((m) => {
-      try { return m.context?.(ctx, agent, (t) => snap.owner.has(t), chat) ?? [] } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`); return [] }
+      try { return m.context?.(ctx, agent, (t) => snap.owner.has(t), thread) ?? [] } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`); return [] }
     }),
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),

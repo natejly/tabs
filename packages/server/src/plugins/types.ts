@@ -1,4 +1,4 @@
-import type { Agent, AttachmentRef, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
+import type { Agent, AttachmentRef, BotFrom, ConnectStep, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Msg, ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -62,8 +62,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   widgets?: Record<string, WidgetType>
   /** Persona text, only when the turn has one of this plugin's tools. */
   guide?: string
-  /** Own system block(s) after the persona (omit to add none). `chat` is the conversation when it is not the Bot's own (a group chat the Bot is taking a turn in). */
-  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, chat?: Agent): string | string[] | undefined
+  /** Own system block(s) after the persona (omit to add none). `thread` is the id of the conversation when it is not the Bot's own (a thread a plugin drives). */
+  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): string | string[] | undefined
   /** `context` applies to every Bot whether or not the plugin has tools or is enabled for it (pair with `hidden`). */
   ambient?: boolean
   /** Order of this plugin's `context` blocks (default 0, lower first; ties keep registration order). A late value keeps volatile blocks at the end of the cached prefix. */
@@ -73,6 +73,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
    * Return everything the plugin holds for this Bot; the index decides what fits. Must not throw for an empty store.
    */
   index?(ctx: Ctx, agent: Agent): IndexItem[]
+  /**
+   * Conversation driver: this plugin owns how a thread that is not one Bot's chat runs its turns.
+   * `sendPrompt` / `interrupt` for an id it `owns` go to the plugin; it runs Bot turns with `ctx.loop.runTurn`.
+   */
+  threads?: ThreadDriver
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
@@ -97,6 +102,17 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   account?(ctx: Ctx): { label: string } | undefined
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => void
+}
+
+export interface ThreadDriver {
+  /** Does this id name a thread this plugin runs? */
+  owns(ctx: Ctx, id: string): boolean
+  /** The owner (or another Bot) posts to the thread. */
+  send(ctx: Ctx, req: SendPromptRequest & { initiator?: Initiator; from?: BotFrom; inheritSources?: string[] }): Promise<SendPromptResponse>
+  /** Stop everything in flight in the thread; true when something was. */
+  interrupt(ctx: Ctx, id: string): boolean
+  /** Kill switch. */
+  interruptAll?(ctx: Ctx): void
 }
 
 export type WidgetEntry = Entry & { body: Extract<EntryBody, { kind: 'widget' }> }

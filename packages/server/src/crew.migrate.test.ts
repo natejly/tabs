@@ -15,9 +15,11 @@ function seed() {
   legacy.put({ id: 'sec1', name: 'Trip', color: 'green', collapsed: true, instructions: 'Lisbon', createdAt: 5 })
   legacy.put({ id: 'sec2', name: 'Work', color: 'blue', collapsed: false, instructions: '', createdAt: 6 })
   for (const x of [a, b]) raw.put({ ...raw.get(x.id)!, sectionId: 'sec1' })
-  ctx.store<BotFile>('files').put({ id: 'f1', agentId: 'sec1', name: 'plan.md', kind: 'text', ownerKind: 'section', version: 1, text: 'P', createdAt: 1, updatedAt: 1 } as BotFile)
-  const room = ctx.agents.create({ name: 'Standup', kind: 'room', memberAgentIds: [a.id, c.id] })
-  ctx.tx.add(room.id, room.currentSessionId, { kind: 'user_message', text: 'hello team' })
+  ctx.store<BotFile>('files').put({ id: 'f1', agentId: 'sec1', name: 'plan.md', kind: 'md', ownerKind: 'section', version: 1, text: 'P', createdAt: 1, updatedAt: 1 } as BotFile)
+  // a pre-crew group chat: an Agent row of kind 'room'
+  const room = { ...ctx.agents.create({ name: 'Standup' }), kind: 'room', memberAgentIds: [a.id, c.id] }
+  raw.put(room as never)
+  ctx.tx.add(room.id, room.currentSessionId, { kind: 'user_message', text: 'hello team', initiator: 'user' })
   ctx.tx.add(room.id, room.currentSessionId, { kind: 'assistant_text', text: 'hi', streaming: false }, a.id)
   kvSet(ctx.db, `room-cursor:${room.currentSessionId}:${a.id}`, '2')
   return { ctx, cleanup, a, b, c, room }
@@ -33,7 +35,7 @@ test('migration: sections become crews with the same id, members, instructions a
     assert.deepEqual(ctx.store<Crew>('crews').get('sec2')!.memberIds, [])
     assert.equal(ctx.store('sections').list().length, 0) // legacy rows consumed
     assert.equal(ctx.agents.get(a.id)!.homeCrewId, 'sec1')
-    assert.equal((ctx.agents.get(a.id) as Record<string, unknown>).sectionId, undefined)
+    assert.equal((ctx.agents.get(a.id) as unknown as Record<string, unknown>).sectionId, undefined)
     assert.equal(ctx.store<BotFile>('files').get('f1')!.agentId, 'sec1') // crew files keep working (compat read of 'section')
   } finally { cleanup() }
 })
@@ -50,7 +52,7 @@ test('migration: a room becomes a crew whose thread is the room transcript; the 
     assert.deepEqual(page.map((e) => e.body.kind), ['user_message', 'assistant_text'])
     assert.equal(page[1]!.authorAgentId, a.id)
     assert.equal(kvGet(ctx.db, `crew-cursor:${sid}:${a.id}`), '2')
-    assert.equal(ctx.agents.list().filter((x) => x.kind === 'room').length, 0)
+    assert.equal(ctx.agents.list().filter((x) => (x.kind as string) === 'room').length, 0)
   } finally { cleanup() }
 })
 

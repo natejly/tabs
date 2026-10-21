@@ -149,21 +149,3 @@ test('P5: on a non-Anthropic provider the local web_fetch is outbound once the t
   }
 })
 
-test('room member sessions start fresh when that member\'s provider changes', async () => {
-  const claude = new FakeClaude([[text('one')], [text('two')]])
-  const { ctx, cleanup } = makeCtx(claude)
-  try {
-    const main = ctx.agents.ensureMain()
-    const room = ctx.agents.create({ kind: 'room', memberAgentIds: [main.id] })
-    await send(ctx, room.id, 'hi'); await ctx.loop.idle(room.id)
-    const sid = `${room.currentSessionId}:${main.id}`
-    assert.ok(ctx.msgs.load(sid).length >= 2)
-    ctx.agents.update(main.id, { model: 'openai:gpt-5' })
-    await send(ctx, room.id, 'again'); await ctx.loop.idle(room.id)
-    assert.equal(claude.calls[1]!.model, 'openai:gpt-5')
-    assert.equal(claude.calls[1]!.messages.length, 1, 'member history is not carried across providers')
-    assert.match(JSON.stringify(claude.calls[1]!.messages), /hi/, 'room cursor reset: the member sees the whole room')
-  } finally {
-    cleanup()
-  }
-})
