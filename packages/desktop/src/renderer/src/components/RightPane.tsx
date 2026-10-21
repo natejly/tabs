@@ -34,7 +34,7 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
   const [tab, setTab] = useState<Tab>(() => loadTab(agent.id, TABS))
   useEffect(() => setTab(loadTab(agent.id, TABS)), [agent.id, advancedMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => { setTab(t); try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ } }, [agent.id])
-  useEffect(() => { if (request) pick(request.tab) }, [request, pick])
+  useEffect(() => { if (request && TABS.includes(request.tab)) pick(request.tab) }, [request, pick]) // eslint-disable-line react-hooks/exhaustive-deps
   const onKey = (e: React.KeyboardEvent) => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (!d && e.key !== 'Home' && e.key !== 'End') return

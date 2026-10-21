@@ -138,7 +138,7 @@ function ExactRequestView({ agentId, ready, turnKey }: { agentId: string; ready:
   const copy = async () => { const t = await whole(); try { await navigator.clipboard.writeText(t); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch (e) { setErr(e) } }
   const download = async () => {
     const url = URL.createObjectURL(new Blob([await whole()], { type: 'application/json' }))
-    const a = document.createElement('a'); a.href = url; a.download = `request-${agentId.slice(0, 8)}.json`; a.click(); URL.revokeObjectURL(url)
+    const a = document.createElement('a'); a.href = url; a.download = `request-${agentId.replace(/[^\w-]/g, '').slice(0, 8) || 'chat'}.json`; a.click(); URL.revokeObjectURL(url)
   }
   const block = (title: string, v: unknown, n?: number) => (
     <details className="cp-json"><summary>{title}{n !== undefined ? ` (${n})` : ''}</summary><pre>{JSON.stringify(v, null, 2)}</pre></details>
