@@ -1,6 +1,4 @@
 import type { Agent } from '@grokbot/protocol'
-import { useState } from 'react'
-import { errText } from '../api'
 import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { Avatar, Kbd } from '../ui'
@@ -18,20 +16,12 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
 export function Sidebar() {
   const {
     agents, tasks, selectedId, select, view, setView, setEditor, setSwitcherOpen, unread,
-    anyRunning, waitingCount, halted, stopAll, showAvatars,
+    waitingCount, halted, showAvatars,
   } = useApp()
-  const [stopping, setStopping] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
   const bots = agents.filter((a) => a.kind === 'bot')
   const rooms = agents.filter((a) => a.kind === 'room')
   const runningTasks = tasks.filter((t) => t.status === 'running').length
   const badge: Partial<Record<View, number>> = { tasks: runningTasks, activity: waitingCount }
-
-  const doStop = async () => {
-    setStopping(true)
-    setErr(null)
-    try { await stopAll() } catch (e) { setErr(errText(e)) } finally { setStopping(false) }
-  }
 
   const item = (a: Agent) => {
     const active = view === 'chat' && selectedId === a.id
@@ -79,16 +69,9 @@ export function Sidebar() {
         {rooms.length > 0 && <ul className="side-list">{rooms.map(item)}</ul>}
       </div>
 
-      {(halted || anyRunning || waitingCount > 0) && (
+      {halted && (
         <div className="side-stop">
-          {halted ? (
-            <div className="side-halted" role="status"><span className="dot bad" /> Stopped</div>
-          ) : (
-            <button className="btn danger sm block" onClick={doStop} aria-busy={stopping} disabled={stopping}>
-              <Icon name="stopall" size={14} /> Stop all
-            </button>
-          )}
-          {err && <div className="error-text" role="alert">{err}</div>}
+          <div className="side-halted" role="status"><span className="dot bad" /> Stopped</div>
         </div>
       )}
 

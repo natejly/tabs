@@ -25,7 +25,6 @@ const P = {
   tool: 'M10 3.5a3 3 0 0 0-3.5 4L2.5 11.5l2 2 4-4a3 3 0 0 0 4-3.5L11 8 9 6z',
   sparkle: 'M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z',
   info: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 7.2V11M8 5h.01',
-  stopall: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM6 6h4v4H6z',
 } as const
 export type IconName = keyof typeof P
 
