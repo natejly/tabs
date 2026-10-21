@@ -12,6 +12,39 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await ready
   await sleep(2500)
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'activity') {
+    // Simple chat (shimmering activity line) and Tweaker chat (thinking preview, per-turn + running usage), both themes.
+    for (const theme of ['light', 'dark']) {
+      wc.send('desktop:navigate', 'settings:general')
+      await sleep(1000)
+      await setTheme(theme)
+      await sleep(500)
+      for (const tweaker of [false, true]) {
+        await wc.executeJavaScript(`window.desktop.setAdvancedMode(${tweaker})`)
+        wc.reload()
+        await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+        await sleep(2500)
+        wc.send('desktop:navigate', 'chat')
+        await sleep(2500)
+        const snap = async (name: string) => {
+          wc.invalidate()
+          await sleep(400)
+          const file = join(dir, `${name}-${theme}.png`)
+          writeFileSync(file, (await wc.capturePage()).toPNG())
+          console.log(file)
+        }
+        await snap(tweaker ? 'chat-tweaker' : 'chat-simple')
+        if (tweaker) {
+          await wc.executeJavaScript(`document.querySelectorAll('.thinking-head')[0]?.click()`)
+          await sleep(400)
+          await snap('chat-tweaker-expanded')
+        }
+      }
+    }
+    await wc.executeJavaScript('window.desktop.setAdvancedMode(false)')
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
