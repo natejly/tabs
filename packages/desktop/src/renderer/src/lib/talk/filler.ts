@@ -27,3 +27,34 @@ export function createFillerGate(minGapMs = 4000, now: () => number = Date.now) 
   let last = -Infinity
   return { allow(): boolean { const t = now(); if (t - last < minGapMs) return false; last = t; return true } }
 }
+
+export interface FillerSchedulerOpts {
+  /** No audio this long after the owner's turn was sent: say something short. */
+  delayMs?: number
+  gapMs?: number
+  now?: () => number
+  after(ms: number, fn: () => void): () => void
+  say(text: string): void
+}
+/**
+ * The spoken "one sec". Armed when a turn is sent; any audio (or text about to become audio) cancels it. Names the running tool
+ * when there is one, else a generic line; never invents content, never more than one per gapMs.
+ */
+export function createFillerScheduler(o: FillerSchedulerOpts) {
+  const delay = o.delayMs ?? 1200
+  const gate = createFillerGate(o.gapMs ?? 4000, o.now)
+  let cancel: (() => void) | null = null, tool: string | null = null, toolInput: unknown
+  const stop = () => { cancel?.(); cancel = null }
+  return {
+    turnSent(): void {
+      stop(); tool = null
+      cancel = o.after(delay, () => {
+        cancel = null
+        if (gate.allow()) o.say(tool ? fillerFor(tool, toolInput) : 'One sec')
+      })
+    },
+    toolStarted(name: string, input?: unknown): void { tool = name; toolInput = input },
+    /** Audio exists or is on its way (a chunk was queued, playback began), or the turn ended or was interrupted. */
+    audio(): void { stop() },
+  }
+}

@@ -1,0 +1,45 @@
+/**
+ * Adaptive end-of-turn: how long to wait in silence before the turn is over.
+ * A short quiet threshold fires first (the caller starts transcribing then); the hold below decides when the turn is really done.
+ * Heuristic, not a model: punctuation of the latest partial transcript, a falling tail, then clamp to [minMs, maxMs].
+ * ponytail: Pipecat's Smart Turn (ONNX) needs onnxruntime-web wasm under the renderer CSP; swap it in here when that is worth it.
+ */
+export interface HoldInput {
+  /** Latest (partial or speculative) transcript of this turn; undefined while none has come back. */
+  text?: string
+  /** The owner's "longest pause" setting: the ceiling. */
+  maxMs: number
+  minMs?: number
+  /** Energy fell away at the end (the voice trailed off like a finished sentence). */
+  tailDrop?: boolean
+}
+
+export const MIN_HOLD_MS = 300
+export const QUIET_MS = 250
+
+// Words a sentence cannot end on: the speaker is mid-thought.
+const OPEN = new Set(['and', 'but', 'so', 'because', 'or', 'if', 'the', 'a', 'an', 'to', 'of', 'with', 'that', 'which', 'then', 'when', 'for', 'in', 'on', 'at', 'my', 'your', 'is', 'are', 'um', 'uh', 'like', 'also', 'plus', 'about'])
+
+export type Completeness = 'unknown' | 'complete' | 'open' | 'neutral'
+export function completeness(text?: string): Completeness {
+  const t = text?.trim()
+  if (!t) return 'unknown'
+  if (/(\.\.\.|…|[,;:—-])$/.test(t)) return 'open'
+  if (/[.!?]["')\]]*$/.test(t)) return 'complete'
+  const last = /([A-Za-z']+)$/.exec(t)?.[1]?.toLowerCase()
+  return last && OPEN.has(last) ? 'open' : 'neutral'
+}
+
+export function holdFor(o: HoldInput): number {
+  const min = o.minMs ?? MIN_HOLD_MS
+  const max = Math.max(min, o.maxMs)
+  const mid = Math.round((min + max) / 2)
+  let ms: number
+  switch (completeness(o.text)) {
+    case 'complete': ms = min; break
+    case 'open': ms = max; break
+    default: ms = mid
+  }
+  if (o.tailDrop && ms > min) ms -= 100
+  return Math.min(max, Math.max(min, ms))
+}
