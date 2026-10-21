@@ -915,7 +915,7 @@ export interface Suggestion {
   id: string
   /** The Bot that made the suggestion. */
   agentId: string
-  /** Transcript the card lives in (the Bot, or a group chat). */
+  /** Transcript the card lives in (the Bot, or a crew thread). */
   transcriptAgentId: string
   entryId: string
   kind: SuggestionKind
