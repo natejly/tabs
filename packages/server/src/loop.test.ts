@@ -7,9 +7,9 @@ const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: s
   ctxLike.loop.sendPrompt({ agentId, messageId: id, text: msg })
 const kinds = (es: Entry[]) => es.map((e) => e.body.kind)
 
-test('loop: memory_save tool round trip produces the expected entries and history', async () => {
+test('loop: memory_note tool round trip produces the expected entries and history', async () => {
   const claude = new FakeClaude([
-    [text('Sure, saving that.'), toolUse('tu_1', 'memory_save', { text: 'Favorite color is green' })],
+    [text('Sure, saving that.'), toolUse('tu_1', 'memory_note', { text: 'Favorite color is green' })],
     [text('Saved! Green it is.')],
   ])
   const { ctx, cleanup } = makeCtx(claude)
@@ -24,12 +24,12 @@ test('loop: memory_save tool round trip produces the expected entries and histor
     assert.equal(entries[0].entryId, 'm1')
     const [, a1, tool, a2] = entries.map((e) => e.body)
     assert.deepEqual(a1, { kind: 'assistant_text', text: 'Sure, saving that.', streaming: false })
-    assert.equal(tool.kind === 'tool_call' && tool.name, 'memory_save')
+    assert.equal(tool.kind === 'tool_call' && tool.name, 'memory_note')
     assert.equal(tool.kind === 'tool_call' && tool.status, 'done')
     assert.equal(tool.kind === 'tool_call' && tool.toolUseId, 'tu_1')
     assert.deepEqual(a2, { kind: 'assistant_text', text: 'Saved! Green it is.', streaming: false })
 
-    const mems = ctx.memories.list(main.id)
+    const mems = ctx.mem.list(main.id)
     assert.equal(mems.length, 1)
     assert.equal(mems[0].text, 'Favorite color is green')
     assert.equal(ctx.agents.get(main.id)!.status, 'idle')

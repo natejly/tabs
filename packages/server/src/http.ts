@@ -109,6 +109,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.loop.interrupt(id)
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
     ctx.memories.delByAgent(id)
+    ctx.mem.delByAgent(id)
     ctx.agents.remove(id)
     if (a.kind === 'bot') void ctx.box.reset(id).catch(() => {})
     return c.json({ ok: true })
@@ -191,9 +192,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
   app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
 
-  app.get('/api/memories', (c) => c.json(ctx.memories.list(c.req.query('agentId') || undefined)))
+  app.get('/api/memories', (c) => c.json(ctx.mem.list(c.req.query('agentId') || undefined)))
   app.delete('/api/memories/:id', (c) => {
-    if (!ctx.memories.del(c.req.param('id'))) throw new HttpError(404, 'No such memory')
+    if (!ctx.mem.remove(c.req.param('id'))) throw new HttpError(404, 'No such memory')
     return c.json({ ok: true })
   })
 

@@ -7,7 +7,7 @@ import { contextLine } from './prompt.js'
 import { errMsg } from './util.js'
 
 /** P3: idle-time proactivity is read-only. */
-export const HEARTBEAT_TOOLS = ['memory_search', 'routine_list', 'box_read_file', 'box_list_directory', 'web_search', 'web_fetch']
+export const HEARTBEAT_TOOLS = ['memory_recall', 'routine_list', 'box_read_file', 'box_list_directory', 'web_search', 'web_fetch']
 const KEEP_EXCHANGES = 4
 
 // ---- time windows (pure) ----

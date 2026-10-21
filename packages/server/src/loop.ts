@@ -280,7 +280,7 @@ export class Loop {
     try {
       await ctx.claude.prewarm({
         model: agent.model || settings.model,
-        system: buildSystem(ctx, agent),
+        system: buildSystem(ctx, agent, this.snapshotFor(agent, agent.currentSessionId)),
         messages: [{ role: 'user', content: 'warmup' }],
         tools: this.snapshotFor(agent, agent.currentSessionId).params,
         effort: settings.effort,
@@ -446,7 +446,7 @@ export class Loop {
     // L1: one tool snapshot for the whole turn (rebuilt next turn if the Bot's plugins changed).
     const snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools })
     if (o.child) this.snapshots.delete(t.mSessionId) // one-shot sessions need no memory of their snapshot
-    const system = buildSystem(ctx, t.agent)
+    const system = buildSystem(ctx, t.agent, snap)
     const pro = !quiet && source !== 'user' && source !== 'heartbeat' ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
       quiet, source, why: pro?.why ?? o.why,

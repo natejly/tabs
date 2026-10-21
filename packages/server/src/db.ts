@@ -13,6 +13,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS entries_seq ON entries(agent_id, seq);
 CREATE INDEX IF NOT EXISTS entries_upd ON entries(updated_seq);
 CREATE TABLE IF NOT EXISTS credentials(machine_id TEXT PRIMARY KEY, hash TEXT NOT NULL, label TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mem_log(agent_id TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, source TEXT, dead INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(agent_id, idx));
+CREATE TABLE IF NOT EXISTS mem_tree(agent_id TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(agent_id, lo, hi));
 `
 // agents, routines, tasks, memories, documents, machines, approvals: JSON docs via Coll.
 const COLLS = ['agents', 'routines', 'tasks', 'memories', 'documents', 'machines', 'approvals', 'skills', 'suggestions']

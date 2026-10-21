@@ -9,6 +9,7 @@ import { loadConfig, type Config } from './config.js'
 import { Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
 import { Loop } from './loop.js'
+import { migrateMemory, OptMem } from './memory.js'
 import { Outputs } from './outputs.js'
 import { Plugins } from './plugins/registry.js'
 import { Skills } from './skills.js'
@@ -41,7 +42,9 @@ export interface Ctx {
   skills: Skills
   outputs: Outputs
   suggestions: Suggestions
+  /** Legacy pre-OptMem memories; read only by the one-time migration and the P6 purge. */
   memories: Coll<Memory>
+  mem: OptMem
   docs: Coll<LibraryDocument>
 }
 
@@ -70,6 +73,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box }):
     box: o.box ?? createDockerBox(cfg.boxImage),
     bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
     memories: new Coll<Memory>(db, 'memories'),
+    mem: new OptMem(db),
     docs: new Coll<LibraryDocument>(db, 'documents'),
   } as Ctx
   ctx.plugins = new Plugins(ctx)
@@ -91,6 +95,7 @@ export function recover(ctx: Ctx): void {
   ctx.tasks.recover()
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
+  migrateMemory(ctx)
   ctx.agents.ensureMain()
   ctx.outputs.sweep() // L3: 7-day expiry
   ctx.scheduler.start()

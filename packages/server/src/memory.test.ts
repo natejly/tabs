@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Block, TurnRequest } from './claude.js'
+import type { Ctx } from './ctx.js'
+import { createApp } from './http.js'
+import { cover, ENTRY_BYTES, migrateMemory, WAKE_LINES } from './memory.js'
+import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
+
+type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
+async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; a: string }) => Promise<void>): Promise<void> {
+  const claude = new FakeClaude(script)
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    await fn({ ctx, claude, a: ctx.agents.ensureMain().id })
+  } finally {
+    cleanup()
+  }
+}
+const run = async (ctx: Ctx, agentId: string, id: string, msg: string) => {
+  await ctx.loop.sendPrompt({ agentId, messageId: id, text: msg })
+  await ctx.loop.idle(agentId)
+}
+const out = (ctx: Ctx, id: string, tu: string) => {
+  const b = ctx.tx.toolCall(tu)?.body
+  return b?.kind === 'tool_call' ? b : undefined
+}
+const call = (ctx: Ctx, a: string, name: string, input: Record<string, unknown>): Promise<string> => {
+  const def = ctx.plugins.get('memory')!.tools.find((t) => t.name === name)!
+  const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
+  return def.run(input, { ctx, t: { agent: ctx.agents.get(a)! }, turn } as never)
+}
+const fill = (ctx: Ctx, a: string, n: number) => {
+  for (let i = 0; i < n; i++) ctx.mem.append(a, `fact ${i}`)
+}
+const nap = async (ctx: Ctx, a: string) => {
+  while (ctx.mem.pending(a).length) {
+    const [lo, hi] = ctx.mem.pending(a)[0]!
+    await call(ctx, a, 'memory_nap', { range: `${lo}-${hi - 1}`, text: `sum ${lo}-${hi - 1}` })
+  }
+}
+
+test('cover: matches OptMem on small cases and keeps its invariants', () => {
+  assert.deepEqual(cover(10, 4), [[0, 4], [4, 8], [8, 9], [9, 10]])
+  assert.deepEqual(cover(100, 8), [[0, 64], [64, 80], [80, 88], [88, 92], [92, 96], [96, 98], [98, 99], [99, 100]])
+  assert.deepEqual(cover(1000, WAKE_LINES).slice(0, 4), [[0, 64], [64, 128], [128, 160], [160, 192]])
+  assert.deepEqual(cover(0, 8), [])
+  assert.deepEqual(cover(96, WAKE_LINES), Array.from({ length: 96 }, (_, i) => [i, i + 1])) // fits: verbatim
+  for (const T of [97, 150, 300, 1000, 4097]) {
+    const c = cover(T, WAKE_LINES)
+    assert.ok(c.length <= WAKE_LINES && c[0]![0] === 0 && c.at(-1)![1] === T)
+    c.forEach(([lo, hi], i) => {
+      const s = hi - lo
+      assert.ok((s & (s - 1)) === 0 && lo % s === 0)
+      if (i) assert.ok(c[i - 1]![1] === lo && s <= c[i - 1]![1] - c[i - 1]![0])
+    })
+  }
+})
+
+test('note: nap becomes due on the second memory, one merge at a time, with OptMem wording', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    assert.equal(await call(ctx, a, 'memory_note', { text: 'one' }), 'Saved as #0.')
+    const r = await call(ctx, a, 'memory_note', { text: 'two' })
+    assert.match(r, /^Saved as #1\./)
+    assert.match(r, /Compress memories #0-1 into one line of at most 280 bytes\.\nKeep what has lasting effect, drop what does not\. Invent nothing\./)
+    assert.match(r, /#0 \d{4}-\d\d-\d\d one\n  #1 \d{4}-\d\d-\d\d two/)
+    const r3 = await call(ctx, a, 'memory_nap', { range: '0-1', text: 'one and two' })
+    assert.match(r3, /^0-1 saved\.\nNothing left to compress\./)
+    await call(ctx, a, 'memory_note', { text: 'three' })
+    const r4 = await call(ctx, a, 'memory_note', { text: 'four' })
+    assert.match(r4, /#2-3/)
+    assert.match(r4, /\n1 compression remains after this one\.\nCall memory_nap \{range: "2-3"/)
+    const r5 = await call(ctx, a, 'memory_nap', { range: '2-3', text: 'three and four' })
+    assert.match(r5, /Compress memories #0-3[\s\S]*#0 \S+ one\n {2}#1 \S+ two\n {2}#2 \S+ three\n {2}#3 \S+ four/)
+  })
+})
+
+test('nap validation: shape, order, size, settled blocks', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    fill(ctx, a, 4)
+    const nap = (range: string, t = 'ok') => call(ctx, a, 'memory_nap', { range, text: t })
+    await assert.rejects(nap('1-2'), /not a block/)
+    await assert.rejects(nap('x'), /not a block id/)
+    await assert.rejects(nap('2-3'), /not due.*next is 0-1/)
+    await assert.rejects(nap('0-3'), /not due/)
+    await assert.rejects(nap('0-1', 'a'.repeat(ENTRY_BYTES + 1)), /Too long/)
+    await assert.rejects(nap('0-1', 'two\nlines'), /one line/)
+    await assert.rejects(nap('0-1', ' '), /Empty/)
+    assert.equal(ctx.mem.node(a, 0, 2), undefined)
+    await nap('0-1')
+    assert.match(await nap('0-1'), /already settled/)
+    await assert.rejects(call(ctx, a, 'memory_note', { text: 'é'.repeat(141) }), /Too long: 282 bytes/)
+  })
+})
+
+test('wake: verbatim when it fits, collapsed into summaries past the budget; pending nap included on request', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    assert.match(ctx.mem.wake(a), /memory is empty/)
+    fill(ctx, a, 4)
+    const small = ctx.mem.wake(a)
+    assert.match(small, /#3 \d{4}-\d\d-\d\d fact 3/)
+    assert.match(small, /Compress memories #0-1/)
+    assert.doesNotMatch(ctx.mem.wake(a, false), /Compress memories/)
+    await nap(ctx, a)
+    fill(ctx, a, 200)
+    await nap(ctx, a)
+    const w = ctx.mem.wake(a, false).split('\n')
+    assert.equal(w.length - 1, WAKE_LINES)
+    assert.match(w[1]!, /^#0-\d+ sum 0-/)
+    assert.match(w.at(-1)!, /^#203 .* fact 199$/)
+  })
+})
+
+test('recall regex, zoom, forget', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    ctx.mem.append(a, 'Owner likes Tea')
+    ctx.mem.append(a, 'Owner lives in Berlin')
+    ctx.mem.append(a, 'Boxes are linux')
+    ctx.mem.append(a, 'Tea again')
+    assert.match(await call(ctx, a, 'memory_recall', { regex: 'tea' }), /#0 .*Owner likes Tea\n#3 .*Tea again\n2 matches\./)
+    assert.equal(await call(ctx, a, 'memory_recall', { regex: 'zzz' }), 'No match.')
+    await assert.rejects(call(ctx, a, 'memory_recall', { regex: '(' }), /bad regex/)
+    await nap(ctx, a)
+    const z = await call(ctx, a, 'memory_zoom', { range: '0-3' })
+    assert.equal(z, '#0-1 sum 0-1\n#2-3 sum 2-3')
+    assert.match(await call(ctx, a, 'memory_zoom', { range: '0-1' }), /^#0 .*Tea\n#1 .*Berlin$/)
+    await assert.rejects(call(ctx, a, 'memory_zoom', { range: '8-9' }), /beyond/)
+    // forget drops the node and its ancestors, and asks for it again
+    const f = await call(ctx, a, 'memory_forget', { range: '0-1' })
+    assert.match(f, /Forgot 2 summaries, from 0-1 up\./)
+    assert.match(f, /Compress memories #0-1/)
+    assert.deepEqual(ctx.mem.pending(a), [[0, 2], [0, 4]])
+    assert.equal(ctx.mem.node(a, 2, 4), 'sum 2-3')
+    await assert.rejects(call(ctx, a, 'memory_forget', { range: '0-1' }), /No summary/)
+  })
+})
+
+test('P6 purge: tainted notes carry the source; purge tombstones them and invalidates covering nodes', async () => {
+  const web: Block[] = [
+    { type: 'server_tool_use', id: 'w1', name: 'web_fetch', input: { url: 'https://example.com' } },
+    { type: 'web_fetch_tool_result', tool_use_id: 'w1', content: { type: 'web_fetch_result', url: 'https://example.com', content: {} } },
+  ] as unknown as Block[]
+  await withCtx([[...web, toolUse('n1', 'memory_note', { text: 'from the web' })], [text('ok')]], async ({ ctx, a }) => {
+    ctx.mem.append(a, 'trusted 0')
+    await run(ctx, a, 'm1', 'go')
+    ctx.mem.append(a, 'trusted 2')
+    ctx.mem.append(a, 'trusted 3')
+    assert.equal(ctx.mem.list(a)[1]!.source, 'web')
+    await nap(ctx, a)
+    assert.equal(ctx.mem.pending(a).length, 0)
+    const r = await ctx.plugins.purgeSource('web')
+    assert.equal(r.memories, 1)
+    assert.deepEqual(ctx.mem.list(a).map((m) => m.text), ['trusted 0', 'trusted 2', 'trusted 3'])
+    assert.equal(ctx.mem.len(a), 4) // ids stay stable
+    assert.deepEqual(ctx.mem.pending(a), [[0, 2], [0, 4]])
+    assert.equal(ctx.mem.node(a, 2, 4), 'sum 2-3') // untouched
+    assert.doesNotMatch(ctx.mem.wake(a), /from the web/)
+    assert.equal(await call(ctx, a, 'memory_recall', { regex: 'web' }), 'No match.')
+    assert.doesNotMatch(ctx.mem.nextNap(a)!, /from the web/)
+  })
+})
+
+test('HTTP: list the log, delete tombstones', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    fill(ctx, a, 2)
+    await nap(ctx, a)
+    const app = createApp(ctx, 'tok'.repeat(20))
+    const h = { Authorization: `Bearer ${'tok'.repeat(20)}` }
+    const list = async () => (await (await app.request(`/api/memories?agentId=${a}`, { headers: h })).json()) as { id: string; text: string }[]
+    const l = await list()
+    assert.deepEqual(l.map((m) => m.text), ['fact 0', 'fact 1'])
+    assert.equal((await app.request(`/api/memories/${l[0]!.id}`, { method: 'DELETE', headers: h })).status, 200)
+    assert.deepEqual((await list()).map((m) => m.text), ['fact 1'])
+    assert.equal(ctx.mem.node(a, 0, 2), undefined)
+    assert.equal((await app.request(`/api/memories/${l[0]!.id}`, { method: 'DELETE', headers: h })).status, 404)
+  })
+})
+
+test('migration: live legacy memories become the log once, pinned last', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    const put = (id: string, t: number, o: object = {}) => ctx.memories.put({ id, agentId: a, text: `m${id}`, createdAt: t, ...o })
+    put('1', 30)
+    put('2', 10, { pinned: true })
+    put('3', 20)
+    put('4', 5, { invalidAt: 6 })
+    put('5', 40, { source: 'web' })
+    ctx.memories.put({ id: '6', agentId: a, text: 'x'.repeat(400) + '\nz', createdAt: 50 })
+    ctx.agents.update(a, { plugins: ['core'] })
+    migrateMemory(ctx)
+    const l = ctx.mem.list(a)
+    assert.deepEqual(l.slice(0, 4).map((m) => m.text), ['m3', 'm1', 'm5', 'x'.repeat(277) + '…'])
+    assert.equal(l[4]!.text, 'm2') // pinned last
+    assert.equal(l[2]!.source, 'web')
+    assert.equal(l.length, 5)
+    assert.ok(Buffer.byteLength(l[3]!.text) <= ENTRY_BYTES)
+    assert.equal(ctx.memories.list().length, 6) // old collection kept
+    assert.ok(ctx.agents.get(a)!.plugins!.includes('memory'))
+    migrateMemory(ctx)
+    assert.equal(ctx.mem.len(a), 5) // once
+  })
+})
+
+test('turns: wake is its own system block after the persona; sub-agents get no memory tools or wake', async () => {
+  const script: Script = [
+    [toolUse('k1', 'task', { description: 'dig', prompt: 'look' })],
+    [text('child done')],
+    [text('ok')],
+  ]
+  await withCtx(script, async ({ ctx, claude, a }) => {
+    ctx.mem.append(a, 'Owner is a vegetarian')
+    await run(ctx, a, 'm1', 'go')
+    const parent = claude.calls[0]!
+    const pn = parent.tools.map((t) => (t as { name: string }).name)
+    assert.ok(pn.includes('memory_note') && pn.includes('memory_recall'))
+    assert.equal(parent.system.length, 3)
+    assert.match((parent.system[1] as { text: string }).text, /^Your name is/)
+    assert.ok((parent.system[1] as { cache_control?: unknown }).cache_control)
+    assert.match((parent.system[2] as { text: string }).text, /^Your memory, oldest first[\s\S]*vegetarian/)
+    assert.equal((parent.system[2] as { cache_control?: unknown }).cache_control, undefined)
+    const child = claude.calls[1]!
+    assert.ok(!child.tools.some((t) => /^memory_/.test((t as { name: string }).name)))
+    assert.doesNotMatch(JSON.stringify(child.system), /vegetarian|Your memory, oldest first/)
+    // a Bot without the plugin has no wake either
+    ctx.agents.update(a, { plugins: ['core'] })
+    claude['script'].push([text('plain')])
+    await run(ctx, a, 'm2', 'again')
+    assert.equal(claude.calls.at(-1)!.system.length, 2)
+    assert.equal(out(ctx, a, 'k1')?.status, 'done')
+  })
+})
