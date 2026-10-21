@@ -108,8 +108,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (a.isMain) throw new HttpError(400, 'The main Bot cannot be deleted')
     ctx.loop.interrupt(id)
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
-    ctx.memories.delByAgent(id)
-    ctx.mem.delByAgent(id)
     for (const p of ctx.plugins.list()) {
       try { p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
     }
@@ -194,23 +192,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
   app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
-
-  app.get('/api/memories', (c) => c.json(ctx.mem.list(c.req.query('agentId') || undefined)))
-  app.delete('/api/memories/:id', (c) => {
-    if (!ctx.mem.remove(c.req.param('id'))) throw new HttpError(404, 'No such memory')
-    return c.json({ ok: true })
-  })
-
-  app.get('/api/documents', (c) => c.json(ctx.docs.list()))
-  app.get('/api/documents/:id', (c) => {
-    const d = ctx.docs.get(c.req.param('id'))
-    if (!d) throw new HttpError(404, 'No such document')
-    return c.json(d)
-  })
-  app.delete('/api/documents/:id', (c) => {
-    if (!ctx.docs.del(c.req.param('id'))) throw new HttpError(404, 'No such document')
-    return c.json({ ok: true })
-  })
 
   // ---- plugins (P3) / skills (K) / suggestions (S) ----
   app.get('/api/plugins', (c) => {

@@ -23,7 +23,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   suggestable?: boolean
   /** Runtime readiness. Default ready. `needs_connection` / `error` plugins contribute no tools. */
   status?(ctx: Ctx): PluginStatus
-  /** P6: drop anything this plugin stored when it is disconnected (its own stores; generic purge handles memories/docs/outputs). */
+  /** P6: drop anything this plugin stored when it is disconnected (its own stores; generic purge handles outputs; `purgeSource` handles the rest). */
   purge?(ctx: Ctx): void | Promise<void>
   /** Coll tables this plugin owns (`ctx.store(name)`). Duplicates across plugins fail at startup. */
   collections?: string[]

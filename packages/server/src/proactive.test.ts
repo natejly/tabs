@@ -4,6 +4,7 @@ import type { Agent, Entry } from '@grokbot/protocol'
 import type { BetaMessage, Block, ClaudeClient, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
+import { mem } from './plugins/memory/optmem.js'
 import { inActiveHours, localMinutes } from './heartbeat.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
@@ -160,7 +161,7 @@ test('P3: routine prompt reaches the model wrapped as data (H10) and the why nam
 test('P3: heartbeat is read-only, isolated, low effort; NO_REPLY shows nothing, a message is proactive', async () => {
   await withCtx([[text('NO_REPLY')], [text('Your 3pm call is in 20 minutes.')]], async ({ ctx, claude, main }) => {
     setPro(ctx, main.id, { heartbeat: { enabled: true, everyMinutes: 60 } })
-    ctx.mem.append(main.id, 'Owner is a vegetarian')
+    mem(ctx).append(main.id, 'Owner is a vegetarian')
     assert.equal(await ctx.loop.heartbeat(main.id), true)
     await ctx.loop.idle(main.id)
     const req = claude.calls[0]

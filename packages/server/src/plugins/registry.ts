@@ -122,23 +122,24 @@ export class Plugins {
   }
 
   /**
-   * P6: revocation. Drops memories, library documents and spilled outputs tagged `source: <pluginId>`, then lets the plugin
-   * clear its own stores. Phase 2 calls this when a provider/server is disconnected. The audit log keeps the record.
+   * P6: revocation. Drops spilled outputs tagged `source: <pluginId>`, lets that plugin clear its own stores, and calls
+   * every plugin's `purgeSource` (what came from that source). Phase 2 calls this when a provider/server is
+   * disconnected. The audit log keeps the record.
    */
-  async purgeSource(pluginId: string): Promise<{ memories: number; documents: number; outputs: number; plugins: Record<string, number> }> {
+  async purgeSource(pluginId: string): Promise<{ outputs: number; plugins: Record<string, number> }> {
     const { ctx } = this
-    let memories = 0
-    for (const m of ctx.memories.list()) if (m.source === pluginId) memories += ctx.memories.del(m.id) ? 1 : 0
-    memories += ctx.mem.purgeSource(pluginId)
-    let documents = 0
-    for (const d of ctx.docs.list()) if (d.source === pluginId) documents += ctx.docs.del(d.id) ? 1 : 0
+    const errors: string[] = []
+    const fail = (id: string, what: string, e: unknown) => {
+      errors.push(id)
+      console.error(`[plugin ${id}] ${what} failed: ${errMsg(e)}`)
+    }
     const outputs = ctx.outputs.purgeSource(pluginId)
-    await this.get(pluginId)?.purge?.(ctx)
+    try { await this.get(pluginId)?.purge?.(ctx) } catch (e) { fail(pluginId, 'purge', e) }
     const plugins: Record<string, number> = {}
     for (const p of this.list()) {
-      try { if (p.purgeSource) plugins[p.id] = p.purgeSource(ctx, pluginId) } catch (e) { console.error(`[plugin ${p.id}] purgeSource failed: ${errMsg(e)}`) }
+      try { if (p.purgeSource) plugins[p.id] = p.purgeSource(ctx, pluginId) } catch (e) { fail(p.id, 'purgeSource', e) }
     }
-    ctx.audit.log('plugin_purged', undefined, { pluginId, memories, documents, outputs, plugins })
-    return { memories, documents, outputs, plugins }
+    ctx.audit.log('plugin_purged', undefined, { pluginId, outputs, plugins, ...(errors.length ? { errors } : {}) })
+    return { outputs, plugins }
   }
 }

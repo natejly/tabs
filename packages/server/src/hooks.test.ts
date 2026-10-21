@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { test } from 'node:test'
 import { recover } from './ctx.js'
 import { createApp } from './http.js'
+import { mem } from './plugins/memory/optmem.js'
 import type { PluginManifest } from './plugins/types.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -12,6 +13,7 @@ const fake = (o: Partial<PluginManifest> = {}): PluginManifest => ({
   tools: [{ name: 'fake_tool', description: 'd', properties: {}, required: [], summary: () => 's', run: async () => 'ok' }],
   ...o,
 })
+const memAppend = (ctx: ReturnType<typeof mk>['ctx'], a: string) => mem(ctx).append(a, 'Owner is a vegetarian', undefined, 0)
 const mk = (...plugins: PluginManifest[]) => makeCtx(new FakeClaude([]), undefined, plugins)
 const system = (ctx: ReturnType<typeof mk>['ctx'], plugins: string[]) => {
   const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
@@ -101,7 +103,7 @@ test('bot delete calls onAgentDelete', async () => {
 test('purgeSource calls each plugin purgeSource', async () => {
   const { ctx, cleanup } = mk(fake({ purgeSource: (_c, src) => (src === 'web' ? 3 : 0) }))
   const r = await ctx.plugins.purgeSource('web')
-  assert.deepEqual(r.plugins, { canvas: 0, fake: 3 })
+  assert.deepEqual(r.plugins, { memory: 0, docs: 0, canvas: 0, fake: 3 })
   cleanup()
 })
 
@@ -117,7 +119,7 @@ test('a plugin table colliding with a core table throws naming the plugin', () =
 
 test('a throwing purgeSource / onAgentDelete is logged and does not stop the others', async () => {
   const boom = () => { throw new Error('boom') }
-  const { ctx, cleanup } = mk(fake({ purgeSource: boom, onAgentDelete: boom }), fake({ id: 'next', tools: [], purgeSource: () => 2 }))
+  const { ctx, cleanup } = mk(fake({ purge: boom, purgeSource: boom, onAgentDelete: boom }), fake({ id: 'next', tools: [], purgeSource: () => 2 }))
   const orig = console.error
   const logged: string[] = []
   console.error = (...a: unknown[]) => void logged.push(a.join(' '))
@@ -125,17 +127,49 @@ test('a throwing purgeSource / onAgentDelete is logged and does not stop the oth
     const r = await ctx.plugins.purgeSource('web')
     assert.equal(r.plugins.next, 2)
     assert.ok(!('fake' in r.plugins))
+    const audit = ctx.db.prepare("SELECT data FROM audit WHERE kind='plugin_purged'").all().map((x) => JSON.parse((x as { data: string }).data))
+    assert.deepEqual(audit[0].errors, ['fake'])
+    await ctx.plugins.purgeSource('fake') // its own purge throws too: still audited, not rejected
     const id = ctx.agents.create({ name: 'B' }).id
     assert.equal((await createApp(ctx, 'tok').request(`/api/agents/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })).status, 200)
   } finally { console.error = orig }
   assert.ok(logged.some((l) => l.includes('[plugin fake] purgeSource failed: boom')))
+  assert.ok(logged.some((l) => l.includes('[plugin fake] purge failed: boom')))
   assert.ok(logged.some((l) => l.includes('[plugin fake] onAgentDelete failed: boom')))
   cleanup()
 })
 
-test('core files carry no canvas references', () => {
+test('core files carry no canvas, memory or document references', () => {
   for (const f of ['http', 'db', 'prompt', 'snapshot', 'ctx', 'plugins/registry']) {
     const src = fs.readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8')
     assert.doesNotMatch(src, /canvas|Canvas|CANVAS/, f)
+    assert.doesNotMatch(src, /mem_|OptMem|wake|ctx\.mem|documents|ctx\.docs|migrateMemory/, f)
   }
+})
+
+const MEM_LINE = `- memory_note / memory_nap / memory_recall / memory_zoom / memory_forget: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. If memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_recall {regex} searches every memory word for word, memory_forget drops a bad summary. Subagents have no memory tools.`
+const DOC_LINE = `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library.`
+const count = (hay: string, needle: string) => hay.split(needle).length - 1
+
+test('buildSystem: block count, order and text are stable with memory, canvas and docs', () => {
+  const { ctx, cleanup } = mk()
+  const main = ctx.agents.ensureMain().id
+  memAppend(ctx, main)
+  const all = system(ctx, ['core', 'memory', 'docs', 'canvas'])
+  assert.equal(all.length, 3)
+  assert.ok(!(all[0] as { cache_control?: unknown }).cache_control)
+  assert.ok((all[1] as { cache_control?: unknown }).cache_control)
+  assert.equal(all[2]!.text, 'Your memory, oldest first (1 memories). "#a-b" lines are summaries of that range.\n#0 1970-01-01 Owner is a vegetarian')
+  assert.match(all[1]!.text, /^Your name is /)
+  assert.match(all[1]!.text, /Canvases: live html pages/)
+  const head = all[0]!.text + all[1]!.text
+  assert.equal(count(head, MEM_LINE), 1)
+  assert.equal(count(head, DOC_LINE), 1)
+  const none = system(ctx, ['core'])
+  assert.equal(none.length, 2)
+  assert.doesNotMatch(none[1]!.text, /Canvases:/)
+  // ruling: the memory and docs lines moved from the shared product prompt into plugin guides, so Bots without those plugins no longer carry them
+  assert.equal(count(none[0]!.text + none[1]!.text, MEM_LINE) + count(none[0]!.text + none[1]!.text, DOC_LINE), 0)
+  assert.doesNotMatch(none.map((b) => b.text).join('\n'), /Your memory, oldest first/)
+  cleanup()
 })

@@ -1,4 +1,3 @@
-import type { LibraryDocument, Memory } from '@grokbot/protocol'
 import { Agents } from './agents.js'
 import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
@@ -9,7 +8,6 @@ import { loadConfig, type Config } from './config.js'
 import { COLLS, Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
 import { Loop } from './loop.js'
-import { migrateMemory, OptMem } from './memory.js'
 import { Outputs } from './outputs.js'
 import { BUILTIN } from './plugins/builtin.js'
 import { checkDeclarations, Plugins } from './plugins/registry.js'
@@ -45,10 +43,6 @@ export interface Ctx {
   skills: Skills
   outputs: Outputs
   suggestions: Suggestions
-  /** Legacy pre-OptMem memories; read only by the one-time migration and the P6 purge. */
-  memories: Coll<Memory>
-  mem: OptMem
-  docs: Coll<LibraryDocument>
   /** A collection a plugin declared in `collections`; throws on any other name. */
   store<T extends object>(name: string): Coll<T>
 }
@@ -80,9 +74,6 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
     }),
     box: o.box ?? createDockerBox(cfg.boxImage),
     bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
-    memories: new Coll<Memory>(db, 'memories'),
-    mem: new OptMem(db),
-    docs: new Coll<LibraryDocument>(db, 'documents'),
     store: <T extends object>(name: string) => {
       if (!decl.colls.includes(name)) throw new Error(`undeclared collection ${name}`)
       let s = stores.get(name)
@@ -110,7 +101,6 @@ export function recover(ctx: Ctx): void {
   ctx.tasks.recover()
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
-  migrateMemory(ctx)
   for (const p of ctx.plugins.list()) {
     try {
       const r = p.migrate?.(ctx)
