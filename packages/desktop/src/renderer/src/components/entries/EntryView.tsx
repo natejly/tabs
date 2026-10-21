@@ -113,6 +113,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
               </div>
             )}
             {b.text && <div className="pre-wrap">{b.text}</div>}
+            {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
           </div>
         </div>
       )

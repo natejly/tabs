@@ -16,6 +16,7 @@ function badgeText(a: Approval, status: Approval['status']): string {
     case 'auto_approved': return 'Auto-approved'
     case 'auto_blocked': return 'Auto-blocked'
     case 'expired': return 'Expired'
+    case 'skipped': return 'Skipped. You replied in chat'
   }
 }
 
