@@ -125,7 +125,7 @@ export function widgetRoutes(app: Hono, ctx: Ctx): void {
       const input = cleanInput(act.input, b.input)
       const data = wt.parse(w.body.data)
       const t = targetOf(ctx, w)
-      const runTool = (tool: string, inp: Record<string, unknown>) => runOwnerTool(ctx, { t, plugin: m.id, tool, input: inp })
+      const runTool = (tool: string, inp: Record<string, unknown>, trusted?: Record<string, unknown>) => runOwnerTool(ctx, { t, plugin: m.id, tool, input: inp, trusted })
       let patch: { data?: unknown; state?: WidgetEntry['body']['state']; note?: string }
       if (act.run) patch = await act.run(ctx, { ...w, body: { ...w.body, data } }, input, runTool)
       else if (act.tool) {

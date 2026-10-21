@@ -104,7 +104,7 @@ export interface WidgetAction {
   /** Builds the tool input from the STORED data plus validated owner input. Never from raw client input. */
   toInput?(data: any, input: Record<string, unknown>): Record<string, unknown>
   /** Custom handler when no single tool fits. `runTool` is runOwnerTool for this plugin, so it never bypasses policy. Returns a patch for the entry. */
-  run?(ctx: Ctx, w: WidgetEntry, input: Record<string, unknown>, runTool: (tool: string, input: Record<string, unknown>) => Promise<string>): Promise<{ data?: unknown; state?: WidgetState; note?: string }>
+  run?(ctx: Ctx, w: WidgetEntry, input: Record<string, unknown>, runTool: (tool: string, input: Record<string, unknown>, trusted?: Record<string, unknown>) => Promise<string>): Promise<{ data?: unknown; state?: WidgetState; note?: string }>
   /** After a successful `tool`: the new state and note. */
   done?: { state: WidgetState; note: string }
   /** Destructive or external: the card asks for a second click. The server does not require it; the UI does. */

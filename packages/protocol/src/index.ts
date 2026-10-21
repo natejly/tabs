@@ -454,7 +454,7 @@ export type EntryBody =
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
   | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
-  | { kind: 'outbox'; id: string; pluginId: string; summary: string; dueAt: number; status: 'held' | 'sent' | 'cancelled' | 'failed' | 'stale'; error?: string }
+  | { kind: 'outbox'; id: string; pluginId: string; summary: string; dueAt: number; status: 'held' | 'sent' | 'cancelled' | 'failed' | 'stale'; error?: string; /** The account it goes out from (email and its color name). */ from?: { email: string; color: string } }
   | {
       kind: 'widget'
       pluginId: string
