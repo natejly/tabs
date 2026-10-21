@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
 import { mem } from './plugins/optmem/optmem.js'
+import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
 
 const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string) =>
@@ -188,6 +189,33 @@ test('loop: thinking text reaches the transcript; redacted/empty keeps a bare en
   }
 })
 
+test('delegation: after two inline tool rounds, work tools are refused and bookkeeping tools still run', async () => {
+  const claude = new FakeClaude([
+    [toolUse('a', 'box_shell', { command: 'echo 1' })],
+    [toolUse('b', 'box_shell', { command: 'echo 2' })],
+    [toolUse('c', 'box_shell', { command: 'echo 3' }), toolUse('d', 'memory_note', { text: 'kept' })],
+    [text('delegating')],
+  ])
+  const box = new FakeBox()
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'm', 'go')
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(box.commands, ['echo 1', 'echo 2'])
+    const calls = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'tool_call' ? [e.body] : []))
+    const c = calls.find((x) => x.toolUseId === 'c')!
+    assert.equal(c.status, 'error')
+    assert.match(c.output ?? '', /inline tool budget/)
+    assert.equal(calls.find((x) => x.toolUseId === 'd')!.status, 'done')
+    const last = ctx.tx.page(main.id).filter((e) => e.body.kind === 'assistant_text').at(-1)!.body
+    assert.equal(last.kind === 'assistant_text' && last.text, 'delegating')
+    assert.equal((ctx.db.prepare("SELECT 1 FROM audit WHERE kind='inline_budget'").all() as unknown[]).length, 1)
+  } finally {
+    cleanup()
+  }
+})
+
 test('loop: a spoken chit-chat turn runs on the fast model for that turn only; same never; an error clears it', async () => {
   const claude = new FakeClaude([[text('Hi!')], [text('Sure.')], [text('Fine.')]])
   const { ctx, cleanup } = makeCtx(claude)
@@ -234,6 +262,21 @@ test('loop: a fast spoken turn keeps the Bot (same system, tools, cache markers)
     const calls = ctx.tx.page(main.id).filter((e) => e.body.kind === 'tool_call')
     assert.deepEqual(calls.map((e) => e.body.kind === 'tool_call' && e.body.status), ['cancelled'])
     assert.equal(ctx.agents.get(main.id)!.currentSessionId, main.currentSessionId)
+  } finally {
+    cleanup()
+  }
+})
+
+test('delegation: a Bot without the agents plugin is not budgeted', async () => {
+  const claude = new FakeClaude([1, 2, 3].map((i) => [toolUse(`t${i}`, 'box_shell', { command: `echo ${i}` })]).concat([[text('done')]]))
+  const box = new FakeBox()
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents') })
+    await send(ctx, main.id, 'm', 'go')
+    await ctx.loop.idle(main.id)
+    assert.equal(box.commands.length, 3)
   } finally {
     cleanup()
   }

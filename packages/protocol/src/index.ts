@@ -166,7 +166,7 @@ export const DEFAULT_LOOP: LoopSettings = {
   contextEditing: true,
   compaction: true,
   codeMode: true,
-  subagentMaxConcurrent: 3,
+  subagentMaxConcurrent: 4,
   subagentMaxRounds: 15,
   profile: '',
 }
@@ -347,6 +347,8 @@ export interface Task {
   kind: TaskKind
   title: string
   status: TaskStatus
+  /** Workstream id for subagent tasks (the first task's own id; follow-ups carry the id of the task they continue). */
+  worker?: string
   result?: string
   startedAt: number
   endedAt?: number

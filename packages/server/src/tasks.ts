@@ -13,8 +13,9 @@ export class Tasks {
 
   list = (agentId?: string): Task[] => this.coll.list(agentId)
 
-  start(agentId: string, kind: TaskKind, title: string): { task: Task; signal: AbortSignal } {
+  start(agentId: string, kind: TaskKind, title: string, worker?: string): { task: Task; signal: AbortSignal } {
     const task: Task = { id: uid(), agentId, kind, title, status: 'running', startedAt: Date.now() }
+    if (kind === 'subagent') task.worker = worker ?? task.id
     this.coll.put(task)
     const ctrl = new AbortController()
     this.ctrls.set(task.id, ctrl)
@@ -36,7 +37,10 @@ export class Tasks {
     this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
     if (status !== 'cancelled' && notify) {
       // Hand the result back to the Bot as a new turn.
-      const text = `[Background ${task.kind} task "${task.title}" ${status === 'done' ? 'finished' : 'failed'}]\n${result ?? ''}`
+      const verb = status === 'done' ? 'finished' : 'failed'
+      const text = task.kind === 'subagent'
+        ? `[Background subagent task "${task.title}" ${verb} (worker ${task.worker})]\n${result ?? ''}\n\nTo follow up on this work: task {worker: "${task.worker}"}`
+        : `[Background ${task.kind} task "${task.title}" ${verb}]\n${result ?? ''}`
       const why = `${task.kind === 'subagent' ? 'Subagent' : 'Background command'} "${task.title}" ${status === 'done' ? 'finished' : 'failed'}`
       void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why }).catch(() => {})
     }
