@@ -24,7 +24,8 @@ async function serveCanvas(url: string): Promise<Response> {
       headers: { authorization: `Bearer ${readToken()}` },
     })
     if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
-    const { html } = (await res.json()) as { html: string }
+    const { html } = (await res.json()) as { html?: unknown }
+    if (typeof html !== 'string') return new Response('Bad canvas', { status: 502 })
     return new Response(html, {
       headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' },
     })
