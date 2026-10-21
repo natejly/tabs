@@ -1,6 +1,7 @@
 import type { Agent, ContextOverride, ContextResponse } from '@grokbot/protocol'
 import { providerOf } from './providers/models.js'
 import type { Ctx } from './ctx.js'
+import { withoutSummaries } from './plugins/core/ctxindex.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 
 /** Context window (tokens) per model family; first match wins. Extend here for new providers. */
@@ -17,7 +18,7 @@ export function contextReport(ctx: Ctx, base: Agent, preview?: ContextOverride):
   const model = last?.model || ctx.settings.modelFor(agent)
   const used = last?.used ?? 0
   const snap = buildSnapshot(ctx, agent, { provider: providerOf(model), session: agent.currentSessionId })
-  const sys = buildSystem(ctx, agent, snap)
+  const sys = withoutSummaries(() => buildSystem(ctx, agent, snap)) // a preview never starts a paid summary
   const owned = new Set(snap.owner.values())
   const memory = ctx.plugins.list().find((m) => m.id === 'memory' && owned.has(m.id))
   let mem = 0

@@ -97,11 +97,18 @@ test('zip: entry count, compressed size, corrupt data', () => {
 })
 
 test('zip: nothing is written anywhere while reading (pure in-memory)', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zipsafe-'))
-  const before = fs.readdirSync(os.tmpdir()).length
-  assert.throws(() => unzip(makeZip([{ name: '../escape.md', data: 'x' }])))
-  assert.equal(fs.readdirSync(tmp).length, 0)
-  assert.equal(fs.readdirSync(os.tmpdir()).length, before)
-  fs.rmSync(tmp, { recursive: true })
+  // A private TMPDIR: anything unzip wrote via os.tmpdir() would land here, and no other test can touch it.
+  const priv = fs.mkdtempSync(path.join(os.tmpdir(), 'zipsafe-'))
+  const prev = process.env.TMPDIR
+  process.env.TMPDIR = priv
+  try {
+    assert.equal(os.tmpdir(), priv)
+    assert.throws(() => unzip(makeZip([{ name: '../escape.md', data: 'x' }])))
+    assert.deepEqual(fs.readdirSync(priv), [])
+  } finally {
+    if (prev === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = prev
+    fs.rmSync(priv, { recursive: true })
+  }
   void LIMITS
 })

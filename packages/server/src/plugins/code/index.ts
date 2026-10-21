@@ -16,7 +16,7 @@ export function callable(ctx: Ctx, agent: Agent, isChild = false): Avail[] {
   const out: Avail[] = []
   for (const m of ctx.plugins.activeFor(agent)) {
     for (const def of m.tools) {
-      if (def.name === NAME || m.outbound.includes(def.name) || (isChild && def.parentOnly) || ctx.plugins.policy(m.id, def.name) === 'block') continue
+      if (def.name === NAME || m.outbound.includes(def.name) || (isChild && def.parentOnly) || def.when?.(ctx, agent) === false || ctx.plugins.policy(m.id, def.name) === 'block') continue
       out.push({ name: def.name, def, hot: m.hot.includes(def.name) })
     }
   }

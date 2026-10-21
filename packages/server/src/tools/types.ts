@@ -61,6 +61,8 @@ export interface VaultHooks {
     toolUseId: string; toolEntryId: string; signal: AbortSignal; source: Initiator; isChild: boolean
   }): Promise<{ input: Record<string, unknown>; used: string[]; allows: (host: string) => boolean }>
   scrub(text: string, used: string[]): string
+  /** Scrub every saved secret value from text that is not tied to one call (index lines, summaries). */
+  scrubAll?(text: string): string
 }
 
 export interface ToolDef {
@@ -70,6 +72,8 @@ export interface ToolDef {
   required: string[]
   /** Gated through approvals when set. */
   surface?: Surface
+  /** Offered only while this returns true (default: always). */
+  when?(ctx: Ctx, agent: Agent): boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */
