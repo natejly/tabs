@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import { Avatar } from '../ui'
+import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
 
 const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | string }[] = [
@@ -69,10 +70,10 @@ export function Switcher() {
         </div>
         <ul id={listId} className="palette-list" role="listbox" aria-label="Results">
           {ranked.map((a, i) => (
-            <li key={a.id} id={optId(i)} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
+            <li key={a.id} id={optId(i)} role="option" aria-selected={i === idx} className={`${i === idx ? 'sel' : ''}${a.role ? ' has-role' : ''}`}
               onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
               <Avatar agent={a} size="sm" />
-              <span className="truncate">{a.name}</span>
+              <BotLabel agent={a} />
               {a.kind === 'room' && <span className="badge">Group</span>}
               {a.hidden && <span className="badge">Hidden</span>}
               <span className="spacer" />

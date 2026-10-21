@@ -7,7 +7,7 @@ import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
 import { AUTHOR_OPTIONS, deletable, KIND_LABEL, KIND_OPTIONS, panelItemOf } from '../lib/library'
 import { fmtSize } from '../lib/uploads'
-import { Avatar, EmptyState, SkeletonList, useNow } from '../ui'
+import { Avatar, EmptyState, MarkOnWater, SkeletonList, useNow } from '../ui'
 import { ErrorBanner } from './common'
 
 const key = (i: LibraryItem) => `${i.pluginId}:${i.id}`
@@ -98,7 +98,7 @@ export function Library() {
         </div>
         <input className="input" type="search" placeholder="Search titles and contents" aria-label="Search titles and contents" value={q} onChange={(e) => setQ(e.target.value)} />
         {page === null ? <SkeletonList rows={4} /> : page.items.length === 0 ? (
-          !err && <EmptyState title="Nothing here" />
+          !err && <EmptyState icon={<MarkOnWater size={44} />} title="Nothing here" />
         ) : <ul className="list doc-list">{page.items.map(row)}</ul>}
         {page && page.total > page.items.length && <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
         {autoSave !== null && (
