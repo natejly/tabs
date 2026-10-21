@@ -30,6 +30,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   for (const view of ['chat', 'apps', ...['general', 'about', 'plugins', 'models', 'providers', 'server', 'approvals', 'limits', 'computers'].map((p) => `settings:${p}`)]) {
     wc.send('desktop:navigate', view)
     await sleep(1500)
+    if (view === 'chat') { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1200) }
     wc.invalidate()
     await sleep(400)
     const file = join(dir, `tweaker-${view.replace(':', '-')}.png`)

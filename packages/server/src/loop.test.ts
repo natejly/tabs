@@ -141,3 +141,27 @@ test('loop: interrupt aborts the run and marks the pending tool cancelled', asyn
     cleanup()
   }
 })
+
+test('loop: the final assistant text carries cumulative turn stats (tokens, cost, tool calls)', async () => {
+  const claude = new FakeClaude([
+    [text('Looking.'), toolUse('tu_1', 'memory_note', { text: 'x' })],
+    [text('Done.')],
+  ])
+  const stream = claude.stream.bind(claude)
+  claude.stream = async (req, h) => ({ ...(await stream(req, h)), usage: { input_tokens: 1_000_000, output_tokens: 100_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }) as never
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'm1', 'go')
+    await ctx.loop.idle(main.id)
+    const texts = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body] : []))
+    assert.equal(texts.length, 2)
+    const last = texts[1].turn!
+    assert.equal(last.inputTokens, 2_000_000)
+    assert.equal(last.outputTokens, 200_000)
+    assert.equal(last.toolCalls, 1)
+    assert.equal(last.priced, true)
+    assert.equal(last.usd, 6)
+    assert.equal(texts[0].turn!.toolCalls, 1)
+  } finally { cleanup() }
+})
