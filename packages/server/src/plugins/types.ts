@@ -1,6 +1,6 @@
-import type { Agent, AttachmentRef, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
+import type { Agent, AttachmentRef, ManifestItem, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
 import type { Hono } from 'hono'
-import type { Msg, ToolParam } from '../claude.js'
+import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { ToolDef } from '../tools/types.js'
 
@@ -22,6 +22,7 @@ export interface IndexItem {
   fallback?: string
 }
 
+export type ContextGroup = 'plugin' | 'memory' | 'files' | 'index'
 export type ContentBlock = Exclude<Msg['content'], string>[number]
 export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hint?: string } | { state: 'needs_review' } | { state: 'error'; error: string }
 
@@ -64,6 +65,16 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   guide?: string
   /** Own system block(s) after the persona (omit to add none). */
   context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | string[] | undefined
+  /** Names one of this plugin's `context` blocks for the context panel (default: the plugin's name, group 'plugin'). Metadata only. */
+  contextInfo?(block: string): { label: string; group: ContextGroup } | undefined
+  /** What this plugin's context blocks put into the prompt, for the turn manifest. Metadata only; must be cheap. */
+  injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): ManifestItem[]
+  /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */
+  opened?(ctx: Ctx, agent: Agent, tool: string, input: Record<string, unknown>, output: string): ManifestItem[]
+  /** Adjusts the Bot for one chat before a turn (per-chat overrides). Return the same object for no change. */
+  turnAgent?(ctx: Ctx, agent: Agent, sessionId: string): Agent
+  /** Called with every model request a chat turn sends (the exact request view). Must not throw or mutate. */
+  onRequest?(ctx: Ctx, info: { agentId: string; sessionId: string; request: TurnRequest }): void
   /** Order of this plugin's `context` blocks (default 0, lower first; ties keep registration order). A late value keeps volatile blocks at the end of the cached prefix. */
   contextOrder?: number
   /**

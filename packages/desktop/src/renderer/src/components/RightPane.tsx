@@ -8,6 +8,7 @@ import { libraryRows } from '../lib/library'
 import { formatRelative, formatTokens, formatUsd } from '../lib/format'
 import { formatMs, recentTurns } from '../lib/visibility'
 import { BotFiles } from './BotFiles'
+import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
 import { RoutineList, TaskList } from './Lists'
 
@@ -18,16 +19,20 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export const TABS = ['Details', 'Knowledge', 'Library', 'Computer'] as const
-export type Tab = (typeof TABS)[number]
+export const ALL_TABS = ['Details', 'Knowledge', 'Library', 'Computer', 'Context'] as const
+export type Tab = (typeof ALL_TABS)[number]
+/** The Context tab (what is in the prompt) is Tweaker mode only. */
+export const tabsFor = (tweaker: boolean): readonly Tab[] => (tweaker ? ALL_TABS : ALL_TABS.filter((t) => t !== 'Context'))
 const tabKey = (id: string) => `pane-tab:${id}`
-const loadTab = (id: string): Tab => {
-  try { const t = localStorage.getItem(tabKey(id)); return TABS.find((x) => x === t) ?? 'Details' } catch { return 'Details' }
+const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
+  try { const t = localStorage.getItem(tabKey(id)); return tabs.find((x) => x === t) ?? 'Details' } catch { return 'Details' }
 }
 
 export function RightPane({ agent, request }: { agent: Agent; request?: { tab: Tab; n: number } | null }) {
-  const [tab, setTab] = useState<Tab>(() => loadTab(agent.id))
-  useEffect(() => setTab(loadTab(agent.id)), [agent.id])
+  const { advancedMode } = useApp()
+  const TABS = tabsFor(advancedMode)
+  const [tab, setTab] = useState<Tab>(() => loadTab(agent.id, TABS))
+  useEffect(() => setTab(loadTab(agent.id, TABS)), [agent.id, advancedMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => { setTab(t); try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ } }, [agent.id])
   useEffect(() => { if (request) pick(request.tab) }, [request, pick])
   const onKey = (e: React.KeyboardEvent) => {
@@ -50,6 +55,7 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
         {tab === 'Knowledge' && <Knowledge agent={agent} />}
         {tab === 'Library' && <BotLibrary agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
+        {tab === 'Context' && advancedMode && <ContextPanel agent={agent} onTab={pick} />}
       </div>
     </aside>
   )

@@ -62,13 +62,19 @@ export const fileMeta = ({ text, ...m }: BotFile) => ({ ...m, size: bytes({ ...m
 const what = (f: BotFile) => (f.blobId ? ` · ${f.kind}${f.pages ? `, ${f.pages} pages` : ''}${f.sheets?.length ? `, sheets: ${f.sheets.join(', ')}` : ''}` : '')
 const line = (f: BotFile) => `${f.id} · ${f.name} · ${size(bytes(f))} · v${f.version}${what(f)}`
 
+/** The files filesContext pastes in full. */
+export function inlinedFiles(ctx: Ctx, agent: Agent): BotFile[] {
+  if (ctx.settings.contextFor(agent).contextIndex) return []
+  let budget = ctx.settings.contextFor(agent).filesInlineTokens * 4
+  return files(ctx).list(agent.id).filter((f) => !f.source && f.kind !== 'image').sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0 && (budget += 0, true))
+}
+
 /** One block: the list, then small clean files in full (smallest first, 4 chars/token). Sourced files are listed but never inlined (reading them must taint). */
 export function filesContext(ctx: Ctx, agent: Agent): string | undefined {
   if (ctx.settings.contextFor(agent).contextIndex) return undefined // listed in the context index instead
   const fs = files(ctx).list(agent.id)
   if (!fs.length) return undefined
-  let budget = ctx.settings.contextFor(agent).filesInlineTokens * 4
-  const inline = fs.filter((f) => !f.source && f.kind !== 'image').sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0 && (budget += 0, true))
+  const inline = inlinedFiles(ctx, agent)
   const shown = new Set(inline.map((f) => f.id))
   return [
     'Files of this Bot (id · name · size · version). Read with file_read, change with file_edit:',
