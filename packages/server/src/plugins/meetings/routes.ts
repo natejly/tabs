@@ -4,11 +4,13 @@ import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { account, creds, g } from '../google/client.js'
+import { deleteFile } from '../files/tools.js'
 import { mergeSegments } from './merge.js'
 import { captureSetup, getTranscriber } from './slots.js'
 import { env, meetings, pub, segments, segsOf, syncCard, type Rec } from './store.js'
 import { summarize } from './summarize.js'
 
+export const STALE_MS = 180_000
 const MAX_CHUNK = 5 * 1024 * 1024
 const TOO_BIG = 'Audio chunk is too large; max 5 MB'
 export const NO_KEY = 'Add an OpenAI key to record meetings'
@@ -17,6 +19,37 @@ const jobs = new Map<string, Promise<void>>()
 const hits = new Map<string, number[]>()
 /** The running summary job of a meeting, for tests. */
 export const jobOf = (id: string): Promise<void> | undefined => jobs.get(id)
+
+/** Read a request body, giving up past `max` bytes (a chunked upload has no Content-Length to check up front). Null = too big. */
+async function readCapped(req: Request, max: number): Promise<Buffer | null> {
+  if (!req.body) return Buffer.alloc(0)
+  const parts: Uint8Array[] = []
+  let n = 0
+  const r = req.body.getReader()
+  for (;;) {
+    const { done, value } = await r.read()
+    if (done) break
+    n += value.length
+    if (n > max) {
+      void r.cancel().catch(() => {})
+      return null
+    }
+    parts.push(value)
+  }
+  return Buffer.concat(parts)
+}
+
+/** A meeting still recording with no chunk for 3 minutes (the app died) is finalized with what exists. */
+export function recoverStale(ctx: Ctx): void {
+  for (const m of meetings(ctx).list()) {
+    if (m.state === 'recording' && env.now() - (m.lastChunkAt ?? m.startedAt) < STALE_MS) continue
+    if (m.state !== 'recording' && !(m.state === 'processing' && !jobs.has(m.id))) continue // processing with no running job: the server restarted mid-summary
+    const next = { ...m, state: 'processing' as const, endedAt: m.endedAt ?? m.lastChunkAt ?? env.now() }
+    meetings(ctx).put(next)
+    syncCard(ctx, next)
+    void finish(ctx, m.id, false)
+  }
+}
 
 /** Wait (up to env.endWaitMs) for chunks being transcribed, then summarize. Runs in the background; never rejects. */
 export function finish(ctx: Ctx, id: string, wait = true): Promise<void> {
@@ -73,6 +106,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     const agent = b.agentId ? ctx.agents.get(b.agentId) : ctx.agents.ensureMain()
     if (!agent) throw new HttpError(404, 'No such Bot')
     if (!getTranscriber(ctx)) throw new HttpError(400, NO_KEY)
+    recoverStale(ctx) // a dead app must not block the next meeting forever
     if (meetings(ctx).list().some((m) => m.state === 'recording')) throw new HttpError(409, 'A meeting is already being recorded')
     const m: Rec = {
       id: uid(), agentId: agent.id, title: b.title?.trim() || 'Meeting', state: 'recording', startedAt: env.now(), notes: '', tracks: { me: true, them: b.system === 'mic' ? 'none' : b.system },
@@ -87,8 +121,13 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/meetings/:id', (c) => c.json(pub(get(ctx, c.req.param('id')))))
   app.delete('/api/meetings/:id', (c) => {
     const m = get(ctx, c.req.param('id'))
+    if (m.state === 'recording') throw new HttpError(409, 'Stop the meeting before deleting it')
+    // Audio is never stored; this purges everything else: transcript, notes, the enhanced notes file and its versions.
     for (const s of segsOf(ctx, m.id)) segments(ctx).del(s.id)
+    if (m.fileId) deleteFile(ctx, m.fileId)
     meetings(ctx).del(m.id)
+    hits.delete(m.id)
+    inflight.delete(m.id)
     return c.json({ ok: true })
   })
 
@@ -114,8 +153,8 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     if ((track !== 'me' && track !== 'them') || seq === undefined || t0 === undefined) throw new HttpError(400, 'track (me|them), seq and t0 are required')
     const t = getTranscriber(ctx)
     if (!t) return c.json({ error: 'provider', message: NO_KEY }, 502)
-    const bytes = Buffer.from(await c.req.arrayBuffer())
-    if (bytes.length > MAX_CHUNK) return c.json({ error: TOO_BIG }, 413)
+    const bytes = await readCapped(c.req.raw, MAX_CHUNK)
+    if (!bytes) return c.json({ error: TOO_BIG }, 413)
     const tail = segsOf(ctx, m.id).filter((s) => s.track === track && s.seq < seq).sort((a, b) => a.seq - b.seq).map((s) => s.text).join(' ').slice(-200)
     meetings(ctx).put({ ...(meetings(ctx).get(m.id) ?? m), lastChunkAt: now })
     const run = t.transcribe({ bytes, mime: type }, { prompt: `${m.title}. ${tail}`.trim() })
@@ -123,9 +162,11 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     set.add(run)
     try {
       const text = (await run).text.trim()
+      if (!meetings(ctx).get(m.id)) throw new HttpError(404, 'No such meeting') // deleted while this chunk was being transcribed: keep nothing
       if (text) segments(ctx).put({ id: `${m.id}:${track}:${seq}`, meetingId: m.id, track, seq, t0, text })
       return c.json({ text })
     } catch (e) {
+      if (e instanceof HttpError) throw e
       return c.json({ error: 'provider', message: errMsg(e) }, 502)
     } finally {
       set.delete(run)

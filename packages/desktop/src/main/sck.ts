@@ -38,7 +38,7 @@ export function createSck(d: SckDeps) {
     if (child) throw new Error('System audio capture is already running.')
     const p = d.spawn(bin)
     child = p
-    const parser = new FrameParser((pcm) => d.onFrame({ sampleRate: SAMPLE_RATE, pcm }))
+    const parser = new FrameParser((pcm) => { if (pcm.length % 2 === 0) d.onFrame({ sampleRate: SAMPLE_RATE, pcm }) }) // s16 frames are even-sized; a torn one would throw in the renderer
     return new Promise<void>((resolve, reject) => {
       let ready = false
       let err = ''
@@ -83,6 +83,47 @@ export function createSck(d: SckDeps) {
   }
 
   return { start, stop, running: () => child !== null }
+}
+
+export interface BinDeps {
+  /** Prebuilt helper locations that exist, in order of preference. */
+  shipped: () => string | undefined
+  out: string
+  src: string
+  exists: (p: string) => boolean
+  hasSwiftc: () => Promise<boolean>
+  /** Runs swiftc src -> dest (an argv, never a shell string; with a timeout). */
+  compile: (src: string, dest: string) => Promise<void>
+  rename: (from: string, to: string) => void
+  mkdir: (dir: string) => void
+}
+const NOT_BUILT = 'System audio capture is not available: the helper is not built and swiftc was not found.'
+
+/**
+ * Finds the helper, or compiles the repo source ONCE into `out` (userData/bin). The compile goes to a temp name and is renamed,
+ * so a killed or failed build never leaves a half-written binary that later runs would trust. Concurrent callers share one build.
+ */
+export function createBinaryResolver(d: BinDeps) {
+  let building: Promise<string> | null = null
+  const built = () => d.shipped() ?? (d.exists(d.out) ? d.out : undefined)
+  const build = async (): Promise<string> => {
+    if (!d.exists(d.src) || !(await d.hasSwiftc())) throw new Error(NOT_BUILT)
+    d.mkdir(d.out.slice(0, d.out.lastIndexOf('/')))
+    const tmp = `${d.out}.building`
+    try { await d.compile(d.src, tmp) } catch { throw new Error('Could not build the system audio helper.') }
+    d.rename(tmp, d.out)
+    return d.out
+  }
+  return {
+    /** Cheap probe: never compiles. */
+    available: async () => !!built() || ((await d.hasSwiftc()) && d.exists(d.src)),
+    resolve: async (): Promise<string> => {
+      const b = built()
+      if (b) return b
+      building ??= build().finally(() => { building = null })
+      return building
+    },
+  }
 }
 
 /** While recording: hold a sleep blocker and ask before the window closes. `ask` resolves true to keep recording. */

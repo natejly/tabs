@@ -19,7 +19,7 @@ export interface RecState {
   error: string | null
   dialog: DialogInit | null
 }
-export interface StartOpts { agentId?: string; title?: string; calendarEventId?: string; attendees?: string[]; providerPick: Pick; micDeviceId?: string; systemDeviceId?: string }
+export interface StartOpts { /** The recording reminder was acknowledged (the dialog's "Got it"). */ consented: boolean; agentId?: string; title?: string; calendarEventId?: string; attendees?: string[]; providerPick: Pick; micDeviceId?: string; systemDeviceId?: string }
 interface Host { openBeside(item: PanelItem, agentId?: string): void; closeTab(key: string): void }
 
 const idle: RecState = { phase: 'idle', meeting: null, localStart: 0, notes: '', segments: [], hasThem: false, lostAudio: false, error: null, dialog: null }
@@ -77,6 +77,7 @@ export const recorder = {
 
   async start(o: StartOpts): Promise<void> {
     if (state.phase !== 'idle') throw new Error('A meeting is already recording')
+    if (!o.consented) throw new Error('Read the recording reminder and choose "Got it" first')
     set({ phase: 'starting', error: null })
     const release: Run['release'] = []
     const freeAll = () => Promise.allSettled(release.map((f) => f()))
@@ -88,7 +89,7 @@ export const recorder = {
       const mic = await micStream(o.micDeviceId)
       release.push(() => mic.getTracks().forEach((t) => t.stop()))
       let them: Source | null = null
-      if (provider !== 'mic') { them = await systemSources[provider](o.systemDeviceId); release.push(them.stop) }
+      if (provider !== 'mic') { them = await systemSources[provider](o.systemDeviceId, () => set({ lostAudio: true })); release.push(them.stop) }
       const meeting = await api.meetingStart({ agentId: o.agentId, title: o.title?.trim() || undefined, calendarEventId: o.calendarEventId, attendees: o.attendees, system: provider })
 
       const startedAt = Date.now()

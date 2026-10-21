@@ -100,3 +100,13 @@ test('recording guard: blocker, keep prevents close, stop releases', async () =>
   assert.equal(await g.onClose(), false)
   assert.deepEqual(log, ['block', 'stop', 'unblock7'])
 })
+
+test('meetings: a torn (odd-length) PCM frame is dropped, not delivered', async () => {
+  const { fake, sck, frames } = setup()
+  const p = sck.start()
+  await tick()
+  fake.stderr.emit('data', Buffer.from('READY\n'))
+  await p
+  fake.stdout.emit('data', Buffer.from([3, 0, 0, 0, 1, 2, 3, 2, 0, 0, 0, 5, 6]))
+  assert.deepEqual(frames.map((f) => [...f.pcm]), [[5, 6]])
+})

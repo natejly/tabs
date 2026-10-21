@@ -50,7 +50,7 @@ export function StartMeetingDialog({ init }: { init: DialogInit }) {
   const start = () => {
     setErr(null)
     prefs.set('meetings.defaultAgent', agentId); prefs.set('meetings.micDevice', mic); prefs.set('meetings.systemDevice', sys)
-    recorder.start({ agentId, title, calendarEventId: event.id, attendees: event.attendees, providerPick: pick, micDeviceId: mic || undefined, systemDeviceId: sys || undefined }).catch((e) => setErr(errText(e)))
+    recorder.start({ consented: consent, agentId, title, calendarEventId: event.id, attendees: event.attendees, providerPick: pick, micDeviceId: mic || undefined, systemDeviceId: sys || undefined }).catch((e) => setErr(errText(e)))
   }
   const gotIt = () => { prefs.set('meetings.consentSeen', '1'); setConsent(true) }
   const copy = () => { void navigator.clipboard.writeText(CONSENT_LINE).then(() => setCopied(true)).catch(() => {}) }
