@@ -4,6 +4,7 @@ import type {
   MemoryLine, ProviderId, ProviderInfo, Routine, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
+import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
 
 declare global {
   interface Window { desktop: DesktopApi }
@@ -126,6 +127,13 @@ export const api = {
   deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
   // apps
   apps: () => req<AppRow[]>('GET', '/api/apps'),
+  vault: () => req<SecretRow[]>('GET', '/api/vault'),
+  vaultTools: () => req<VaultTool[]>('GET', '/api/vault/tools'),
+  saveSecret: (b: SecretBody) => req<SecretRow>('POST', '/api/vault', b),
+  updateSecret: (id: string, b: Partial<SecretBody>) => req<SecretRow>('PATCH', `/api/vault/${id}`, b),
+  deleteSecret: (id: string) => req<unknown>('DELETE', `/api/vault/${id}`),
+  /** The owner's typed value for a Bot-initiated save; resolves the approval. */
+  answerVaultRequest: (approvalId: string, b: { value: string; tools?: string[]; sites?: string[]; note?: string }) => req<SecretRow>('POST', `/api/vault/requests/${approvalId}`, b),
   setAppAgent: (id: string, agentId: string, enabled: boolean) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/agents/${agentId}`, { enabled }),
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, { policy }),
   connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),

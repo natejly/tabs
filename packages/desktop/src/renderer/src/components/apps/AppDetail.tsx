@@ -8,6 +8,7 @@ import { ErrorBanner } from '../../pages/common'
 import { Avatar, Segmented, Switch } from '../../ui'
 import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
+import { appViews } from './views'
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
 
@@ -102,6 +103,8 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
           ))}
         </ul>
       </section>
+
+      {(() => { const V = appViews[row.id]; return V && row.state === 'ready' ? <V plugin={row} /> : null })()}
 
       <section className="sec" aria-label="What it can do">
         <h2 className="sec-title">What it can do</h2>
