@@ -199,3 +199,25 @@ test.describe('select-like controls', () => {
     await expectInside(page.locator('.ctx-pop'), page, 'context popover inside the window')
   })
 })
+
+test.describe('dialogs', () => {
+  test('Bot editor and section settings fit the window with their footer buttons reachable', async ({ page }) => {
+    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true)) // Tweaker mode adds the longest form
+    await page.reload()
+    await page.locator('.rail').waitFor()
+    await go(page, 'New Bot')
+    const modal = page.locator('.modal')
+    await expectInside(modal, page, 'Bot editor inside the window')
+    const foot = modal.locator('.modal-foot .btn').last()
+    await expectInside(foot, page, 'Bot editor footer button inside the window')
+    await modal.locator('.modal-body').evaluate((e) => e.scrollTo(0, e.scrollHeight))
+    await expectInside(modal.locator('.modal-body > *').last(), modal.locator('.modal-body'), 'last field reachable by scrolling')
+    await page.keyboard.press('Escape')
+    await page.locator('.rail-folder').first().click({ button: 'right' })
+    await page.getByRole('menuitem', { name: /Section settings/ }).click()
+    const m2 = page.locator('.modal')
+    await expectInside(m2, page, 'section settings inside the window')
+    await expectInside(m2.locator('.modal-foot .btn').last(), page, 'section settings footer inside the window')
+    await sweepSelects(page, m2)
+  })
+})
