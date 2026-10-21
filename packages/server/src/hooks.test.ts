@@ -217,9 +217,9 @@ test('profile migration adds the plugin to existing Bots once, rooms untouched',
   const room = ctx.agents.create({ kind: 'room', memberAgentIds: [a] })
   const before = ctx.agents.get(room.id)!.plugins
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'profile'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'profile'])
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'profile'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'profile'])
   assert.deepEqual(ctx.agents.get(room.id)!.plugins, before)
   cleanup()
 })
