@@ -141,3 +141,7 @@ Map component; owner editing of the spec; UI-triggered tool calls (`@Run`, `Muta
 
 ### Decided by Claude (owner may override)
 Subset-and-reimplement over importing `@openuidev/*`; plugin default off; `@ToAssistant` is the only outbound path; no chart library; no Map in v1.
+
+## Owner decision (2026-10-21): OpenUI-style
+
+Boathouse widgets map each tool to one fixed React component, so we keep widgets for known shapes (email, calendar, choices) and add `genui` for composed layouts. A component renders as soon as its input streams in (the `input-available` state), so cards appear before the tool finishes.
