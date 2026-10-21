@@ -25,6 +25,8 @@ const P = {
   tool: 'M10 3.5a3 3 0 0 0-3.5 4L2.5 11.5l2 2 4-4a3 3 0 0 0 4-3.5L11 8 9 6z',
   sparkle: 'M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z',
   apps: 'M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z',
+  lock: 'M4 7.5h8v6H4zM5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2',
+  fingerprint: 'M4.5 6.5a3.5 3.5 0 0 1 7 0v1.5M8 7v2.5c0 1.5.5 2.5 1.5 3.5M6 8.5c0 2 .5 3.5 1.5 4.5M10.5 9.5c0 1 .2 2 .8 3M3 10c0-1 .5-2 .5-3.5',
   info: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 7.2V11M8 5h.01',
 } as const
 export type IconName = keyof typeof P

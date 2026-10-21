@@ -528,6 +528,14 @@ export interface DesktopApi {
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
+  /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
+  touchid?: {
+    available(): Promise<boolean>
+    /** Prompt, then approve with a proof; the server verifies it. */
+    approve(approvalId: string, nonce: string, reason: string): Promise<void>
+    /** Prompt, then return the value (show it for 10 s at most). */
+    reveal(secretId: string, reason: string): Promise<string>
+  }
 }
 
 

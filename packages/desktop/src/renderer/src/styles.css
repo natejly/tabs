@@ -867,3 +867,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 .turn-foot { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-2); font-size: 12px; }
 .turn-foot > span + span::before { content: '·'; margin-right: var(--s-3); color: var(--text-3); }
+
+/* vault */
+.vault-row { flex-wrap: wrap; align-items: flex-start; }
+.vault-reveal { padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); overflow-wrap: anywhere; }
+.vault-tools { border: 0; padding: 0; margin: 0; }
+.vault-field { display: flex; gap: var(--s-2); }

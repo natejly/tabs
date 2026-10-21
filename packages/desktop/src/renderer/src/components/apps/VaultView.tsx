@@ -1,0 +1,154 @@
+import type { AppRow } from '@grokbot/protocol'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, errText } from '../../api'
+import { formatRelative } from '../../lib/format'
+import { askBadge, KIND_LABELS, parseSites, showFor, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from '../../lib/vault'
+import { ErrorBanner } from '../../pages/common'
+import { Banner, EmptyState, Field, Modal, Switch } from '../../ui'
+import { Icon } from '../icons'
+
+const KINDS = Object.keys(KIND_LABELS) as SecretKind[]
+const SLUG = /^[a-z0-9_-]{1,40}$/
+
+/** Add / edit. The value lives only in this component's state, is never shown back, and is dropped on submit and on unmount. */
+function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow; tools: VaultTool[]; onClose(): void; onSaved(): void }) {
+  const [name, setName] = useState(secret?.name ?? '')
+  const [kind, setKind] = useState<SecretKind>(secret?.kind ?? 'api_key')
+  const [value, setValue] = useState('')
+  const [replace, setReplace] = useState(!secret)
+  const [shown, setShown] = useState(false)
+  const [picked, setPicked] = useState<Set<string>>(new Set(secret?.tools ?? []))
+  const [sites, setSites] = useState(secret?.sites.join(', ') ?? '')
+  const [note, setNote] = useState(secret?.note ?? '')
+  const [free, setFree] = useState(secret?.useWithoutAsking ?? false)
+  const [fp, setFp] = useState(secret?.touchid ?? false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => () => setValue(''), [])
+
+  const card = kind === 'card'
+  const needTouch = card || fp
+  const toggle = (n: string) => setPicked((s) => { const x = new Set(s); x.has(n) ? x.delete(n) : x.add(n); return x })
+  const valid = SLUG.test(name) && (!replace || value.length > 0)
+
+  const save = async () => {
+    setBusy(true); setErr(null)
+    const body: SecretBody = { name, kind, tools: [...picked], sites: parseSites(sites), note, useWithoutAsking: needTouch ? false : free, touchid: needTouch, ...(replace ? { value } : {}) }
+    setValue('') // the value leaves React state before the request goes out
+    try {
+      await (secret ? api.updateSecret(secret.id, body) : api.saveSecret(body))
+      onSaved()
+    } catch (e) {
+      setErr(errText(e)) // the message comes from the server and never echoes the value
+      setReplace(true)
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <Modal title={secret ? `Edit ${secret.name}` : 'Add secret'} onClose={onClose} footer={
+      <><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !valid} aria-busy={busy} onClick={() => void save()}>Save</button></>
+    }>
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      <Field label="Name" error={name && !SLUG.test(name) ? 'Use a-z, 0-9, - or _ (up to 40)' : undefined}>
+        {(id) => <input id={id} className="input" value={name} placeholder="github" autoComplete="off" onChange={(e) => setName(e.target.value.toLowerCase())} />}
+      </Field>
+      <p className="hint">The Bot writes <span className="mono">{`{{vault:${name || 'name'}}}`}</span> where the secret goes.</p>
+      <Field label="Kind">
+        {(id) => <select id={id} className="select" value={kind} onChange={(e) => setKind(e.target.value as SecretKind)}>{KINDS.map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}</select>}
+      </Field>
+      <Field label="Value">
+        {(id) => replace ? (
+          <div className="row gap">
+            <input id={id} className="input grow mono" type={shown ? 'text' : 'password'} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
+            <button type="button" className="btn" onClick={() => setShown((v) => !v)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</button>
+          </div>
+        ) : (
+          <div className="row gap"><span id={id} className="hint grow">Unchanged {secret?.hint}</span><button type="button" className="btn" onClick={() => setReplace(true)}>Replace</button></div>
+        )}
+      </Field>
+      <fieldset className="stack vault-tools"><legend className="hint">Allowed tools</legend>
+        {tools.map((t) => (
+          <label key={t.name} className="check"><input type="checkbox" checked={picked.has(t.name)} onChange={() => toggle(t.name)} /><span className="mono">{t.name}</span>{!t.site && <span className="hint">no site check</span>}</label>
+        ))}
+        {!tools.length && <span className="hint">No tool can take secrets yet.</span>}
+        <span className="hint">None selected means no tool can use it yet.</span>
+      </fieldset>
+      <Field label="Allowed sites">
+        {(id) => <input id={id} className="input" value={sites} placeholder="api.github.com, *.example.com (empty = any)" autoComplete="off" spellCheck={false} onChange={(e) => setSites(e.target.value)} />}
+      </Field>
+      <Field label="Note for the Bot (optional)">
+        {(id) => <input id={id} className="input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}
+      </Field>
+      <div className="row gap"><Switch label="Use without asking" checked={needTouch ? false : free} disabled={needTouch} onChange={setFree} /><span>Use without asking</span></div>
+      <div className="row gap"><Switch label="Require Touch ID" checked={needTouch} disabled={card} onChange={setFp} /><span>Require Touch ID</span></div>
+      {card && <p className="hint">Cards always need Touch ID.</p>}
+    </Modal>
+  )
+}
+
+function Row({ s, canReveal, onEdit, onDeleted, onError }: { s: SecretRow; canReveal: boolean; onEdit(): void; onDeleted(): void; onError(e: unknown): void }) {
+  const [confirm, setConfirm] = useState(false)
+  const [value, setValue] = useState<string | null>(null)
+  const cancel = useRef<() => void>()
+  useEffect(() => () => cancel.current?.(), [])
+  const badge = askBadge(s)
+  const del = async () => {
+    if (!confirm) { setConfirm(true); return }
+    try { await api.deleteSecret(s.id); onDeleted() } catch (e) { onError(e) }
+  }
+  const reveal = async () => {
+    try { cancel.current = showFor(setValue, await window.desktop.touchid!.reveal(s.id, `Boathouse: show ${s.name}`)) } catch (e) { onError(e) }
+  }
+  return (
+    <li className="vault-row">
+      <Icon name="lock" size={16} />
+      <div className="grow stack">
+        <span className="row gap wrap"><strong>{s.name}</strong><span className="badge">{KIND_LABELS[s.kind]}</span>{s.hint && <span className="mono hint">{s.hint}</span>}
+          {badge === 'touchid' && <span className="badge warn"><Icon name="fingerprint" size={12} /> Touch ID</span>}
+          {badge === 'free' && <span className="badge ok">Use without asking</span>}
+          {badge === 'ask' && <span className="badge">Asks each time</span>}</span>
+        <span className="chip-row">
+          {s.tools.length === 0 && <span className="badge warn">no tools yet</span>}
+          {s.tools.map((t) => <span key={t} className="badge mono">{t}</span>)}
+          {s.sites.map((h) => <span key={h} className="badge mono">{h}</span>)}
+        </span>
+        <span className="hint">{s.lastUsedAt ? `Used ${formatRelative(s.lastUsedAt, Date.now())}` : 'Never used'}{s.note ? ` · ${s.note}` : ''}</span>
+        {value !== null && <span className="mono vault-reveal" role="status">{value}</span>}
+        {confirm && <span className="hint" role="status">Tasks that use {`{{vault:${s.name}}}`} will fail.</span>}
+      </div>
+      <div className="row gap">
+        {canReveal && <button className="btn ghost sm" aria-label={`Reveal ${s.name}`} onClick={() => void reveal()}><Icon name="fingerprint" size={14} /></button>}
+        <button className="btn sm" onClick={onEdit}>Edit</button>
+        {confirm
+          ? <><button className="btn danger primary sm" onClick={() => void del()}>Delete {s.name}</button><button className="btn sm" onClick={() => setConfirm(false)}>Keep</button></>
+          : <button className="btn danger sm" onClick={() => void del()}>Delete</button>}
+      </div>
+    </li>
+  )
+}
+
+export function VaultView(_: { plugin: AppRow }) {
+  const [rows, setRows] = useState<SecretRow[] | null>(null)
+  const [tools, setTools] = useState<VaultTool[]>([])
+  const [err, setErr] = useState<unknown>(null)
+  const [dlg, setDlg] = useState<'new' | SecretRow | null>(null)
+  const [touch, setTouch] = useState(false)
+  const load = useCallback(() => {
+    api.vault().then(setRows).catch((e) => { setErr(e); setRows((r) => r ?? []) })
+    api.vaultTools().then(setTools).catch(() => setTools([]))
+  }, [])
+  useEffect(load, [load])
+  useEffect(() => { window.desktop.touchid?.available().then(setTouch).catch(() => setTouch(false)) }, [])
+  return (
+    <section className="sec" aria-label="Secrets">
+      <div className="row gap"><h2 className="sec-title grow">Secrets</h2><button className="btn primary" onClick={() => setDlg('new')}><Icon name="plus" size={14} /> Add secret</button></div>
+      <p className="hint">The Bot can use these without ever seeing them. Turn Vault on for a Bot under "Used by".</p>
+      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+      {rows && rows.length === 0 && <EmptyState title="No secrets yet" />}
+      {rows && rows.length > 0 && (
+        <ul className="list">{rows.map((s) => <Row key={s.id} s={s} canReveal={touch} onEdit={() => setDlg(s)} onDeleted={load} onError={setErr} />)}</ul>
+      )}
+      {dlg && <SecretDialog secret={dlg === 'new' ? undefined : dlg} tools={tools} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); load() }} />}
+    </section>
+  )
+}
