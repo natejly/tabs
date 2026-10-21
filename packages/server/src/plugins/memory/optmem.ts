@@ -1,6 +1,6 @@
 import type { Memory, MemoryLine } from '@grokbot/protocol'
-import type { Ctx } from './ctx.js'
-import { kvGet, kvSet, type DB } from './db.js'
+import type { Ctx } from '../../ctx.js'
+import { kvGet, kvSet, type DB } from '../../db.js'
 
 /** OptMem (github.com/VictorTaelin/OptMem): per-Bot append-only log + binary merge tree of one-line summaries. */
 export const WAKE_LINES = 96
@@ -220,10 +220,16 @@ export class OptMem {
   }
 }
 
+const cache = new WeakMap<Ctx, OptMem>()
+/** The Bot memory store of this ctx. */
+export const mem = (ctx: Ctx): OptMem => cache.get(ctx) ?? (cache.set(ctx, new OptMem(ctx.db)), cache.get(ctx)!)
+/** Legacy pre-OptMem memories; read only by the one-time migration and the P6 purge. */
+export const legacy = (ctx: Ctx) => ctx.store<Memory>('memories')
+
 /** Boot: once, import legacy memories and give every Bot the `memory` plugin (it used to be part of the always-on core). */
 export function migrateMemory(ctx: Ctx): void {
   if (kvGet(ctx.db, 'memory.migrated')) return
-  ctx.mem.migrate(ctx.memories.list())
+  mem(ctx).migrate(legacy(ctx).list())
   for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('memory')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'memory'] })
   kvSet(ctx.db, 'memory.migrated', '1')
 }

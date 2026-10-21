@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
+import { mem } from './plugins/memory/optmem.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
 const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string) =>
@@ -29,7 +30,7 @@ test('loop: memory_note tool round trip produces the expected entries and histor
     assert.equal(tool.kind === 'tool_call' && tool.toolUseId, 'tu_1')
     assert.deepEqual(a2, { kind: 'assistant_text', text: 'Saved! Green it is.', streaming: false })
 
-    const mems = ctx.mem.list(main.id)
+    const mems = mem(ctx).list(main.id)
     assert.equal(mems.length, 1)
     assert.equal(mems[0].text, 'Favorite color is green')
     assert.equal(ctx.agents.get(main.id)!.status, 'idle')
