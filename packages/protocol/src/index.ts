@@ -739,7 +739,7 @@ export interface Entry {
 export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number }
 export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** A spoken turn (/talk): which model class answers it. */ voice?: { model: VoiceModelMode; /** Barge-in: what of the previous spoken reply was actually played ("" = none). */ heard?: string } }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface InterruptRequest { agentId: string }
 export interface InterruptResponse { hadActiveRun: boolean }
@@ -960,14 +960,20 @@ export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 export interface VoiceSettings {
   /** Electron accelerator for the global quick-entry window. */
   shortcut: string
+  /** Talk mode: read the Bot's replies aloud. */
+  talk: boolean
   engine: 'local' | 'openai'
   /** macOS `say` voice; absent = system default. */
   sayVoice?: string
   openaiVoice: string
   /** Silence that ends a spoken turn, 300..2000 ms. */
   vadSilenceMs: number
+  /** Which model answers a spoken turn: Auto = the fast model for short chit-chat, else the Bot's own. */
+  voiceModel: VoiceModelMode
 }
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700 }
+export type VoiceModelMode = 'auto' | 'same' | 'fast'
+export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto' }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }

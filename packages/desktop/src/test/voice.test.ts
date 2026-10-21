@@ -5,6 +5,11 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createQuickShortcut, createSpeaker, filterVoices, mediaAllowed, parseVoices, validateAccelerator, validateVoicePatch, voiceWithDefaults, type ExecFileFn, type SayChild } from '../main/voice'
 
+test('voice: voiceModel accepts auto/same/fast only', () => {
+  for (const m of ['auto', 'same', 'fast']) assert.deepEqual(validateVoicePatch({ voiceModel: m }), { patch: { voiceModel: m } })
+  for (const m of ['slow', '', 1, null]) assert.ok('error' in (validateVoicePatch({ voiceModel: m }) as object))
+})
+
 test('validateAccelerator', () => {
   for (const ok of ['Alt+Space', 'CommandOrControl+Shift+K', 'Option+Space', 'Ctrl+Alt+F5']) assert.equal(validateAccelerator(ok).ok, true, ok)
   for (const bad of ['Space', 'K', 'Shift+K', 'Alt', 'Alt+Shift', 'Alt+', '', 'Hyper+K']) assert.equal(validateAccelerator(bad).ok, false, bad)
@@ -155,10 +160,10 @@ test('say: stopSaying while the voice list is still loading means it never start
 })
 
 test('voice patch validation', () => {
-  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700 })
-  assert.equal(voiceWithDefaults({ vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 700)
-  assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300 }), { patch: { vadSilenceMs: 300 } })
-  for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: true }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])
+  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto' })
+  assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 700)
+  assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300, talk: true }), { patch: { vadSilenceMs: 300, talk: true } })
+  for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: 1 }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])
     assert.ok('error' in validateVoicePatch(bad), JSON.stringify(bad))
 })
 
@@ -169,12 +174,12 @@ test('local settings: defaults, 0600, invalid patch rejected, rejected shortcut 
   const bad = ls.setVoice({ vadSilenceMs: 10 })
   assert.equal(bad.ok, false)
   assert.equal(ls.getVoice().vadSilenceMs, 700)
-  const r = ls.setVoice({ sayVoice: 'Alex' })
-  assert.ok(r.ok && r.settings.sayVoice === 'Alex')
+  const r = ls.setVoice({ talk: true, sayVoice: 'Alex' })
+  assert.ok(r.ok && r.settings.talk && r.settings.sayVoice === 'Alex')
   assert.equal(statSync(join(process.env.GROKBOT_DATA_ROOT, 'settings.json')).mode & 0o777, 0o600)
-  const conflict = ls.setVoice({ shortcut: 'Alt+Q' }, () => ({ ok: false, error: 'in use' }))
+  const conflict = ls.setVoice({ shortcut: 'Alt+Q', talk: false }, () => ({ ok: false, error: 'in use' }))
   assert.deepEqual(conflict, { ok: false, error: 'That shortcut is in use' })
-  assert.equal(ls.getVoice().sayVoice, 'Alex')
+  assert.equal(ls.getVoice().talk, true)
   assert.equal(ls.getVoice().shortcut, 'Alt+Space')
   ls.setAdvancedMode(true)
   assert.equal(ls.getVoice().sayVoice, 'Alex', 'other writers keep voice')

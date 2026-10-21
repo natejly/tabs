@@ -55,7 +55,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 
 ## Voice
 
-Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for Talk mode: add one in Settings > Providers (or Settings > Voice). The microphone is used only when you ask for it, and macOS asks for permission the first time.
+Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for transcription (and, in Talk mode, for the natural voices): add one in Settings > Providers (or Settings > Voice). The microphone is used only when you ask for it, and macOS asks for permission the first time.
 
 - **Quick entry**: a global shortcut (default Option+Space, change it in Settings > Voice) opens a small floating box from any app. Type your message and it goes to your Bot.
 - **Voice**: Settings > Voice has dropdowns for the engine and voice used in Talk mode (your Mac's built-in voices, or OpenAI voices when a key is set), with a Play sample button.
@@ -65,8 +65,11 @@ Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for
 
 Type `/talk` in the composer to start a hands-free voice conversation with that Bot. Type `/talk` again, press the End button on the "Talking with ..." pill beside the left rail, or press Escape to end it.
 
-- Just speak. When you pause, your words are sent as a normal message and show up in the chat. The Bot's reply is read aloud as it is written, and short spoken lines like "Searching the web" cover the wait while it uses tools.
-- **Barge-in**: start talking while the Bot is speaking and it stops and listens (and stops its work if it was still going). Headphones work best; on speakers a loud echo can look like you talking.
+- Just speak. Boathouse decides you are done from how you sound and what you said: a finished sentence is sent after a very short pause, a trailing "and..." waits longer, never longer than Settings > Voice > "Longest pause before I'm done speaking". It starts turning your words into text while you are still talking, so the message is usually ready the moment you stop. It is sent as a normal message and shows up in the chat.
+- **Quick replies**: the Bot's reply is read aloud as it is written, starting with its first clause rather than waiting for a whole sentence. Settings > Voice > "Model for spoken turns" picks Auto, Same as the Bot, or Fast. Auto answers short, casual turns that need no tools (like "thanks" or "how are you") with a small fast model of the same provider, and anything else with the Bot's own model. It is the same Bot with the same memory and instructions; only the model differs. Only that turn uses it.
+- **Filler lines**: if nothing is ready to be said after about a second (a tool is running, say), the Bot says a short line such as "One sec" or "Checking your calendar", at most once every few seconds. The lines come from what is actually running; they never make up an answer.
+- **Barge-in**: start talking while the Bot is speaking and the audio drops out within a blink, and the Bot stops and listens (and stops its work if it was still going). A cough or a short noise only dips the volume for a moment and the Bot keeps going. Headphones work best; on speakers a loud echo can still look like you talking, though the first 150 ms of each spoken line is ignored for that reason.
+- **Latency readout** (Tweaker mode): the call pill shows, for the last turn, the time from the end of your speech to the transcript, to the Bot's first word, and to the first sound.
 - **Approvals stay on screen**: when the Bot needs your OK, it says so, but you can only approve with a click. Voice never approves anything.
 - The call stays with the Bot you started it with, even if you look at another one. It ends by itself after 5 minutes of silence, when you close the window, or when you quit.
 - Talk mode uses the microphone only while the pill is showing. If the microphone is blocked, Boathouse says so and does not start.
