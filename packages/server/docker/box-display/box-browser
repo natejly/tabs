@@ -1,0 +1,10 @@
+#!/bin/bash
+# Start Chromium on the screen if it is not already running. The DevTools port binds 127.0.0.1 inside the container only.
+export DISPLAY=:1
+box-display || exit 1
+if ! pgrep -f -- '--remote-debugging-port=9222' >/dev/null; then
+  nohup chromium --no-sandbox --no-first-run --user-data-dir=/home/box/.chrome-profile \
+    --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 "$@" >/tmp/chromium.log 2>&1 &
+fi
+for _ in $(seq 1 50); do curl -sf http://127.0.0.1:9222/json/version >/dev/null && exit 0; sleep 0.3; done
+echo "chromium did not start" >&2; exit 1

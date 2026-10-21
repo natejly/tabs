@@ -7,7 +7,8 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "test": "tsx --test src/*.test.ts src/*/*.test.ts src/plugins/*/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "box:build": "docker build -t grokbot-box-display:1 docker/box-display"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "latest",
