@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, getConnection } from '../api'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
-import { lastText, maskUrl, nextText, triggerChip, triggerLabels, webhookUrl } from '../lib/routines'
+import { maskUrl, statusLine, triggerChip, triggerLabels, webhookUrl } from '../lib/routines'
 import { ErrorBanner } from '../pages/common'
 import { ContextMenu, EmptyState, useNow, type MenuItem } from '../ui'
 
@@ -74,7 +74,7 @@ export function RoutineList({ routines, showAgent }: { routines: Routine[]; show
               <span className="badge accent">{triggerChip(r, labels)}</span>
               {r.trigger.kind === 'cron' && <> · <span className="mono">{r.cron}</span> · {r.timezone}</>}{showAgent ? ` · ${agentName(r.agentId)}` : ''}
             </div>
-            <div className="hint">Next {nextText(r, now)} · Last {lastText(r, now)}</div>
+            <div className="hint">{statusLine(r, now)}</div>
             {r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
             <div className="row gap">
               <button className="btn sm" onClick={() => run(api.runRoutine(r.id))}>Run now</button>

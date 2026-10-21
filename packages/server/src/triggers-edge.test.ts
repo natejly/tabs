@@ -300,3 +300,14 @@ test('plugin triggers: paused/done routines ignore events; several keys; fire co
     } finally { t2.cleanup() }
   } finally { t.cleanup() }
 })
+
+test('GET /api/plugins carries each plugin\'s declared triggers (the Add routine form and chips depend on it)', async () => {
+  const t = mk()
+  try {
+    const list = (await (await t.app.request('/api/plugins', { headers: H })).json()) as { id: string; triggers?: { event: string; label: string; keyOptions?: unknown[] }[] }[]
+    const g = list.find((p) => p.id === 'google')!
+    assert.equal(g.triggers?.[0]?.event, 'gmail.new_mail')
+    assert.ok(g.triggers![0]!.keyOptions!.length > 0)
+    assert.equal(list.find((p) => p.id === 'core')!.triggers, undefined)
+  } finally { t.cleanup() }
+})
