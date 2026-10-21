@@ -279,7 +279,7 @@ export class Loop {
     const settings = ctx.settings.get()
     try {
       await ctx.claude.prewarm({
-        model: agent.model || settings.model,
+        model: ctx.settings.modelFor(agent),
         system: buildSystem(ctx, agent, this.snapshotFor(agent, agent.currentSessionId)),
         messages: [{ role: 'user', content: 'warmup' }],
         tools: this.snapshotFor(agent, agent.currentSessionId).params,
@@ -473,7 +473,7 @@ export class Loop {
         const history = ctx.msgs.load(t.mSessionId)
         msg = await ctx.claude.stream(
           {
-            model: t.agent.model || settings.model, system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
+            model: ctx.settings.modelFor(t.agent), system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
             effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
             thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: settings.loop.compaction,
             ...(lastRound ? { toolChoice: 'none' as const } : {}),
