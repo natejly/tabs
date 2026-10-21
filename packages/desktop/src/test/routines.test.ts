@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PluginInfo, Routine } from '@grokbot/protocol'
-import { buildCron, humanCron, lastText, maskUrl, nextText, pluginEvents, triggerChip, triggerLabels, webhookUrl } from '../renderer/src/lib/routines'
+import { statusLine, buildCron, humanCron, lastText, maskUrl, nextText, pluginEvents, triggerChip, triggerLabels, webhookUrl } from '../renderer/src/lib/routines'
 
 const NOW = Date.parse('2026-10-22T12:00:00Z')
 const base: Routine = {
@@ -50,4 +50,12 @@ test('add form: cron is built from picks; plugin events come from the catalog', 
   assert.equal(buildCron('weekly', '18:15', '5'), '15 18 * * 5')
   assert.equal(buildCron('hourly', '00:20'), '20 * * * *')
   assert.deepEqual(pluginEvents([gmail, { id: 'x', name: 'X' } as PluginInfo]).map((e) => [e.value, e.label, e.keys.length]), [['google|gmail.new_mail', 'New email (Google Workspace)', 1]])
+})
+
+test('status line reads naturally for every state', () => {
+  assert.equal(statusLine(r({}), NOW), 'Runs on event · Never run')
+  assert.match(statusLine(r({ trigger: { kind: 'cron', cron: '0 9 * * *' }, nextRunAt: NOW + 7_200_000 }), NOW), /^Next .+ · Never run$/)
+  assert.equal(statusLine(r({ state: 'paused', lastRunAt: NOW - 60_000, lastResult: { at: NOW - 60_000, outcome: 'quiet' } }), NOW).startsWith('Paused · Last '), true)
+  assert.equal(statusLine(r({ needs: 'Needs Google' }), NOW), 'Needs Google · Never run')
+  assert.equal(statusLine(r({ state: 'done', lastResult: { at: NOW, outcome: 'reported', text: 'x' } }), NOW).startsWith('Done · Last '), true)
 })

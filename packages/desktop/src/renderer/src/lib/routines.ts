@@ -53,6 +53,13 @@ export function lastText(r: Routine, now: number): string {
   return `${formatRelative(l.at, now)} · ${what}`
 }
 
+/** `Next Wed 5:00 AM · Last 2h ago · Nothing to report`, or `Runs on event · Never run`. */
+export function statusLine(r: Routine, now: number): string {
+  const n = nextText(r, now)
+  const next = r.state === 'active' && !r.needs && r.nextRunAt ? `Next ${n}` : n === 'On event' ? 'Runs on event' : n
+  return `${next} · ${r.lastResult || r.lastRunAt ? `Last ${lastText(r, now)}` : lastText(r, now)}`
+}
+
 export const webhookUrl = (base: string, path: string): string => base.replace(/\/+$/, '') + path
 /** Hide the secret after `k=` until the owner reveals it. */
 export const maskUrl = (url: string): string => url.replace(/(\?k=).+$/, '$1••••••••••••')

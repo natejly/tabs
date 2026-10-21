@@ -47,7 +47,7 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
 
-  if (!open) return <div className="row"><button className="btn sm" onClick={() => setOpen(true)}>Add routine</button></div>
+  if (!open) return <div className="row add-routine-btn"><button className="btn sm" onClick={() => setOpen(true)}>Add routine</button></div>
   return (
     <form className="card stack add-routine" aria-label="Add routine" onSubmit={(e) => { e.preventDefault(); void submit() }}>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />

@@ -36,6 +36,7 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
   id: m.id, name: m.name, icon: m.icon, version: m.version, description: m.description,
   tools: [...m.tools.map((t) => t.name), ...(m.serverTools ?? []).map(serverToolName)],
   hot: m.hot, outbound: m.outbound,
+  ...(m.triggers?.length ? { triggers: m.triggers } : {}),
   ...(m.skills ? { skills: m.skills } : {}),
   ...(m.connection ? { connection: m.connection } : {}),
   kind: kindOf(m),
