@@ -494,6 +494,7 @@ test('steer: steering neither adds nor clears taint', async () => {
 test('steer: a message from another Bot never steers; it queues behind the turn and leaves the owner\'s pending card pending', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm x' })], [text('done A')], [text('answered the Bot')]])
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'a', 'do A')
