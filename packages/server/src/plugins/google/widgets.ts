@@ -38,7 +38,7 @@ export const safeUrl = (v: unknown): string | undefined => {
   if (typeof v !== 'string') return undefined
   try {
     const u = new URL(v)
-    return u.protocol === 'https:' && HOSTS.has(u.hostname) ? u.href.slice(0, 500) : undefined
+    return u.protocol === 'https:' && HOSTS.has(u.hostname) && !u.username && !u.password && !u.port ? u.href.slice(0, 500) : undefined
   } catch { return undefined }
 }
 const person = (v: unknown) => ({ ...(ot(rec(v).name, 100) ? { name: ot(rec(v).name, 100) } : {}), email: t(rec(v).email, 200, 'email') })
@@ -148,11 +148,14 @@ export const googleWidgets: Record<string, WidgetType> = {
           const d = w.body.data as DraftData
           const row = drafts(ctx).get(d.draftId)
           if (!row) throw new HttpError(409, 'That draft is gone')
+          let to: string[] | undefined
+          try { to = typeof input.to === 'string' ? recipients(input.to) : undefined } catch (e) { throw new HttpError(400, e instanceof Error ? e.message : 'Bad recipients') }
           const next: Draft = {
             ...row,
-            ...(typeof input.to === 'string' ? { to: recipients(input.to) } : {}),
+            ...(to ? { to } : {}),
             ...(typeof input.subject === 'string' && input.subject.trim() ? { subject: input.subject } : {}),
-            ...(typeof input.body === 'string' ? { body: input.body } : {}),
+            // an untouched 4 KB preview must not cut a longer stored body
+            ...(typeof input.body === 'string' && !(row.body.length > PREVIEW_MAX && input.body === row.body.slice(0, PREVIEW_MAX)) ? { body: input.body } : {}),
           }
           await g(ctx, `${GMAIL}/drafts/${enc(row.id)}`, { method: 'PUT', body: { message: { raw: rfc822(next.to, next.subject, next.body), ...(next.threadId ? { threadId: next.threadId } : {}) } } })
           drafts(ctx).put(next)

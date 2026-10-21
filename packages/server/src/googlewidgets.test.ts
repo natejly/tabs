@@ -128,7 +128,7 @@ test('draft: save updates the row and the Gmail draft; send queues the hold with
   assert.equal(drafts(s.ctx).get('D1')!.body, 'v2')
   assert.ok(calls.some((c) => c.method === 'PUT' && c.url.pathname.endsWith('/drafts/D1')))
   assert.equal((s.state(card).data as any).body, 'v2')
-  assert.equal((await s.act(card, 'save', { to: 'not an address' })).status, 500)
+  assert.equal((await s.act(card, 'save', { to: 'not an address' })).status, 400)
   const r = await s.act(card, 'send')
   assert.equal(r.status, 200)
   const [held] = outbox(s.ctx).list()
@@ -236,4 +236,165 @@ test('widget data is parsed: bad or hostile fields are trimmed, foreign links dr
   assert.equal((parse({ id: 'a', threadId: 't', from: { email: 'x@y.z' }, subject: 's', date: 1, url: 'https://evil.com/x' }) as any).url, undefined)
   assert.throws(() => parse({ id: 1 }))
   s.cleanup()
+})
+
+// ---- edge cases ----
+import { fromHeader, safeUrl, PREVIEW_MAX } from './plugins/google/widgets.js'
+
+const mkDraft = async (s: Awaited<ReturnType<typeof mk>>, body = 'v1') => {
+  handler = (r) => (r.url.pathname.includes('/drafts') ? { json: { id: 'D1' } } : { json: {} })
+  await s.run('gmail_draft', { to: 'a@b.co', subject: 'Hi', body })
+  return s.cards('google.draft').at(-1)!
+}
+
+test('draft save: a bad or empty recipient list is a 400 and changes nothing', async () => {
+  const s = await mk()
+  const card = await mkDraft(s)
+  calls = []
+  for (const to of ['not an address', '', ' , ', 'a@b.co, nope', 'x'.repeat(2001)]) {
+    const st = (await s.act(card, 'save', { to, body: 'v2' })).status
+    assert.equal(st, 400, `to=${to.slice(0, 20)}`)
+  }
+  assert.equal(drafts(s.ctx).get('D1')!.body, 'v1')
+  assert.ok(!calls.some((c) => c.method === 'PUT'))
+  assert.equal(s.state(card).state, 'active')
+  s.cleanup()
+})
+
+test('draft save: header injection in subject is folded, body over 20 KB is rejected', async () => {
+  const s = await mk()
+  const card = await mkDraft(s)
+  assert.equal((await s.act(card, 'save', { subject: 'Hi\r\nBcc: evil@x.com', body: 'ok' })).status, 200)
+  const put = calls.filter((c) => c.method === 'PUT').at(-1)!
+  const raw = Buffer.from(put.body.message.raw, 'base64url').toString()
+  assert.ok(!/^Bcc:/m.test(raw))
+  assert.equal((await s.act(card, 'save', { body: 'x'.repeat(20_001) })).status, 400)
+  s.cleanup()
+})
+
+test('draft save: an unedited 4 KB preview never overwrites a longer stored body', async () => {
+  const s = await mk()
+  const long = 'abcdefghij'.repeat(1000) // 10 KB
+  const card = await mkDraft(s, long)
+  assert.equal((s.state(card).data as any).body.length, PREVIEW_MAX)
+  assert.equal((await s.act(card, 'save', { body: (s.state(card).data as any).body, subject: 'New' })).status, 200)
+  assert.equal(drafts(s.ctx).get('D1')!.body, long)
+  assert.equal(drafts(s.ctx).get('D1')!.subject, 'New')
+  assert.equal((await s.act(card, 'save', { body: 'short' })).status, 200)
+  assert.equal(drafts(s.ctx).get('D1')!.body, 'short')
+  s.cleanup()
+})
+
+test('draft: send/save with the row gone is 409 and the card stays active; halted send is 403; Gmail delete failure still queues', async () => {
+  const s = await mk()
+  const card = await mkDraft(s)
+  s.ctx.settings.setHalted(true)
+  assert.equal((await s.act(card, 'send')).status, 403)
+  assert.equal(outbox(s.ctx).list().length, 0)
+  s.ctx.settings.setHalted(false)
+  handler = (r) => (r.method === 'DELETE' ? { status: 500, json: { error: { message: 'boom' } } } : { json: {} })
+  assert.equal((await s.act(card, 'send')).status, 200)
+  assert.equal(outbox(s.ctx).list().length, 1)
+  const c2 = await mkDraft(s)
+  drafts(s.ctx).del('D1')
+  assert.equal((await s.act(c2, 'send')).status, 409)
+  assert.equal((await s.act(c2, 'save', { body: 'x' })).status, 409)
+  assert.equal(s.state(c2).state, 'active')
+  assert.equal(outbox(s.ctx).list().length, 1)
+  s.cleanup()
+})
+
+test('draft: two concurrent sends queue exactly one message', async () => {
+  const s = await mk()
+  const card = await mkDraft(s)
+  const rs = await Promise.all([s.act(card, 'send'), s.act(card, 'send')])
+  assert.deepEqual(rs.map((r) => r.status).sort(), [200, 409])
+  assert.equal(outbox(s.ctx).list().length, 1)
+  s.cleanup()
+})
+
+test('draft: gmail_draft with a body over 20 KB is refused or capped, and the card preview is 4 KB', async () => {
+  const s = await mk()
+  handler = () => ({ json: { id: 'D9' } })
+  await s.run('gmail_draft', { to: 'a@b.co', subject: 'Big', body: 'z'.repeat(30_000) }).catch(() => {})
+  const row = drafts(s.ctx).get('D9')
+  if (row) assert.ok(row.body.length <= 20_000)
+  for (const c of s.cards('google.draft')) assert.ok(((c.body as any).data.body as string).length <= PREVIEW_MAX)
+  s.cleanup()
+})
+
+test('rsvp: missing or odd response is 400 and sends nothing; an event with no self attendee has no RSVP', async () => {
+  const s = await mk()
+  handler = () => ({ json: event() })
+  await s.run('calendar_create', { title: 'x', start: '2026-10-21T09:00', end: '2026-10-21T09:30' })
+  handler = () => ({ json: event({ attendees: [{ email: 'boss@x.com', responseStatus: 'accepted' }] }) })
+  await s.run('calendar_create', { title: 'y', start: '2026-10-21T09:00', end: '2026-10-21T09:30' })
+  const [a, b] = s.cards('google.event')
+  calls = []
+  for (const input of [undefined, {}, { response: 'YES' }, { response: 5 }, { response: 'accepted' }]) assert.equal((await s.act(a!, 'rsvp', input)).status, 400)
+  assert.equal((await s.act(b!, 'rsvp', { response: 'yes' })).status, 400)
+  assert.ok(!calls.some((c) => c.method === 'PATCH'))
+  s.cleanup()
+})
+
+test('tasks toggle: bad done type, missing taskId and a Google error leave the card unchanged', async () => {
+  const s = await mk()
+  handler = () => ({ json: { items: [{ id: 't1', title: 'Milk', status: 'needsAction' }] } })
+  await s.run('tasks_list', {})
+  const card = s.cards('google.tasks')[0]!
+  for (const input of [{ taskId: 't1' }, { taskId: 't1', done: 'yes' }, { done: true }, {}, undefined]) assert.equal((await s.act(card, 'toggle', input)).status, 400)
+  handler = (r) => (r.method === 'PATCH' ? { status: 500, json: { error: { message: 'down' } } } : { json: { items: [] } })
+  assert.ok((await s.act(card, 'toggle', { taskId: 't1', done: true })).status >= 500)
+  assert.deepEqual((s.state(card).data as any).tasks.map((k: any) => k.done), [false])
+  assert.equal(s.state(card).state, 'active')
+  s.cleanup()
+})
+
+test('agenda: 40 events keep 30, an empty day reads nothing scheduled, fallback is within 600 and has no tags', async () => {
+  const s = await mk()
+  handler = () => ({ json: { items: Array.from({ length: 40 }, (_, i) => event({ id: `e${i}`, summary: `<b>Meeting ${i}</b> ${'x'.repeat(50)}` })) } })
+  await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' })
+  const a = s.cards('google.agenda')[0]!.body as any
+  assert.equal(a.data.events.length, 30)
+  assert.ok(a.fallback.length <= 600 && !/[<>]/.test(a.fallback))
+  handler = () => ({ json: { items: [] } })
+  await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' })
+  assert.match((s.cards('google.agenda')[1]!.body as any).fallback, /nothing scheduled/)
+  s.cleanup()
+})
+
+test('tool-posted cards are skipped on quiet turns and the tool text is unchanged', async () => {
+  const s = await mk()
+  handler = () => ({ json: { items: [{ id: 't1', title: 'Milk', status: 'needsAction' }] } })
+  const t = { agent: s.ctx.agents.get(s.main.id)!, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }
+  const turn = { quiet: true, tainted: false, sources: new Set<string>(), source: 'heartbeat' as const }
+  const c = { ctx: s.ctx, t, signal: new AbortController().signal, toolUseId: 'q', authorizedBy: 'standing', tail() {}, source: 'heartbeat', isChild: false, turn, widget: widgetPoster(s.ctx, 'google', t, turn, 'q') } as ToolCtx
+  const out = await s.ctx.plugins.get('google')!.tools.find((x) => x.name === 'tasks_list')!.run({}, c)
+  assert.deepEqual(JSON.parse(out), [{ id: 't1', title: 'Milk', status: 'needsAction' }])
+  assert.equal(s.cards().length, 0)
+  s.cleanup()
+})
+
+test('thread card: reply goes to the last sender, archive uses every stored id', async () => {
+  const s = await mk()
+  handler = (r) => (r.url.pathname.endsWith('/drafts') ? { json: { id: 'DT' } } : { json: {} })
+  const t = { agent: s.ctx.agents.get(s.main.id)!, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }
+  const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
+  widgetPoster(s.ctx, 'google', t, turn, 'x')('google.thread', { threadId: 'T', subject: 'Plan', count: 2, messages: [{ id: 'm1', from: { email: 'a@x.co' }, date: 1, snippet: 's' }, { id: 'm2', from: { email: 'b@x.co' }, date: 2, snippet: 's' }] }, 'fb')
+  const card = s.cards('google.thread')[0]!
+  assert.equal((await s.act(card, 'reply', { body: 'hi' })).status, 200)
+  assert.deepEqual(drafts(s.ctx).get('DT')!.to, ['b@x.co'])
+  assert.equal((await s.act(card, 'archive')).status, 200)
+  assert.deepEqual(calls.find((c) => c.url.pathname.endsWith('batchModify'))!.body.ids, ['m1', 'm2'])
+  s.cleanup()
+})
+
+test('safeUrl and fromHeader edge cases', () => {
+  for (const u of ['http://mail.google.com/x', 'https://mail.google.com.evil.com/x', 'https://evil.com/?https://mail.google.com', 'https://user:pw@mail.google.com/x', 'https://mail.google.com:8443/x', 'javascript:alert(1)', 'data:text/html,hi', '//mail.google.com/x', '', 5, null]) assert.equal(safeUrl(u), undefined, String(u))
+  assert.ok(safeUrl('https://mail.google.com/mail/u/0/#inbox'))
+  assert.ok(safeUrl('https://docs.google.com/document/d/1'))
+  assert.deepEqual(fromHeader('sam@x.com'), { email: 'sam@x.com' })
+  assert.deepEqual(fromHeader('<sam@x.com>'), { email: 'sam@x.com' })
+  assert.deepEqual(fromHeader('"Lee, Sam" <sam@x.com>'), { name: 'Lee, Sam', email: 'sam@x.com' })
+  assert.deepEqual(fromHeader(''), { email: '' })
 })

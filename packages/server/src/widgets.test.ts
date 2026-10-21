@@ -216,3 +216,113 @@ test('core.choice rejects fewer than 2 or more than 6 options', () => {
   assert.throws(() => parse({ title: 't', options: Array.from({ length: 7 }, (_, i) => ({ id: String(i), label: 'x' })) }))
   s.cleanup()
 })
+
+// ---- edge cases ----
+import { cleanInput } from './plugins/core/widgets.js'
+
+test('route: garbage body and missing action are 4xx, never 500', async () => {
+  const s = mk()
+  const e = s.card()
+  const raw = (body: string) => s.app.request(`/api/widgets/${e.entryId}/action`, { method: 'POST', headers: H, body })
+  for (const b of ['not json', '{}', '{"action":""}', '{"action":5}', `{"action":"go","input":"str"}`]) {
+    const st = (await raw(b)).status
+    assert.ok(st >= 400 && st < 500, `${b} -> ${st}`)
+  }
+  assert.deepEqual(ran, [])
+  s.cleanup()
+})
+
+test('route: no auth is 401; failed state and a retry after an error behave', async () => {
+  const s = mk()
+  const e = s.card()
+  assert.equal((await s.app.request(`/api/widgets/${e.entryId}/action`, { method: 'POST', body: '{}' })).status, 401)
+  assert.equal((await s.post(e.entryId, 'boom')).status, 500)
+  assert.equal((await s.post(e.entryId, 'go')).status, 200) // busy was released and the card was still active
+  const f = s.card()
+  s.ctx.tx.update(f.entryId, { state: 'failed' })
+  assert.equal((await s.post(f.entryId, 'go')).status, 409)
+  s.cleanup()
+})
+
+test('route: corrupted stored data fails before the tool runs; halted is 403', async () => {
+  const s = mk()
+  const bad = s.card({ nope: 1 })
+  const r = await s.post(bad.entryId, 'go')
+  assert.ok(r.status >= 400)
+  assert.deepEqual(ran, [])
+  const e = s.card()
+  s.ctx.settings.setHalted(true)
+  assert.equal((await s.post(e.entryId, 'go')).status, 403)
+  assert.deepEqual(ran, [])
+  s.cleanup()
+})
+
+test('route: concurrent different actions on one card run only one', async () => {
+  const s = mk()
+  const e = s.card()
+  const rs = await Promise.all([s.post(e.entryId, 'slow'), s.post(e.entryId, 'go'), s.post(e.entryId, 'go')])
+  assert.equal(rs.filter((r) => r.status === 200).length, 1)
+  assert.ok(ran.length <= 1)
+  s.cleanup()
+})
+
+test('cleanInput: drops undeclared keys, checks type, enum, default max and booleans', () => {
+  const d = { s: { type: 'string' as const, max: 3 }, e: { type: 'string' as const, enum: ['a', 'b'] }, b: { type: 'boolean' as const }, d: { type: 'string' as const } }
+  assert.deepEqual(cleanInput(d, { s: 'abc', e: 'a', b: false, x: 1, __proto__: { y: 1 } } as never), { s: 'abc', e: 'a', b: false })
+  assert.throws(() => cleanInput(d, { s: 'abcd' }), /too long/)
+  assert.throws(() => cleanInput(d, { s: 5 }), /must be a string/)
+  assert.throws(() => cleanInput(d, { b: 'true' }), /must be a boolean/)
+  assert.throws(() => cleanInput(d, { e: 'c' }), /allowed/)
+  assert.throws(() => cleanInput(d, { d: 'x'.repeat(501) }), /too long/)
+  assert.deepEqual(cleanInput(undefined, { a: 1 }), {})
+  assert.deepEqual(cleanInput(d), {})
+})
+
+test('ToolCtx.widget: the 16 KB limit counts bytes, fallback is capped at 600', () => {
+  const s = mk()
+  const { turn } = s.toolCtx()
+  const w = widgetPoster(s.ctx, 'fake', s.t, turn, 'tu')
+  assert.equal(w('fake.card', { id: 'e', pad: '😀'.repeat(5000) }, 'fb'), '') // 5000 chars (10000 UTF-16 units) but 20 KB
+  const id = w('fake.card', { id: 'ok' }, 'y'.repeat(2000))
+  const b = s.ctx.tx.get(id)!.body
+  assert.ok(b.kind === 'widget' && b.fallback.length <= 600)
+  assert.throws(() => widgetPoster(s.ctx, undefined, s.t, turn, 'tu')('fake.card', { id: 'a' }, 'f'), /not declared/)
+  s.cleanup()
+})
+
+test('ask_owner: bad options throw to the model, a quiet turn does not claim it asked, confirm defaults to Yes', async () => {
+  const s = mk()
+  const { c, turn } = s.toolCtx()
+  const tool = s.ctx.plugins.get('core')!.tools.find((x) => x.name === 'ask_owner')!
+  const run = (i: Record<string, unknown>, quiet = false) => tool.run(i, { ...c, turn: { ...turn, quiet }, widget: widgetPoster(s.ctx, 'core', s.t, { ...turn, quiet }, 'tu') })
+  await assert.rejects(run({ title: 'x', options: [{ id: 'a', label: 'A' }] }), /2-6/)
+  await assert.rejects(run({ title: 'x', options: [{ id: 'a', label: 'A' }, { id: 'a', label: 'B' }] }), /unique/)
+  await assert.rejects(run({ title: '' }), /title/)
+  assert.doesNotMatch(await run({ title: 'x' }, true), /^Asked/)
+  assert.equal(s.ctx.tx.page(s.main.id).filter((x) => x.body.kind === 'widget').length, 0)
+  assert.match(await run({ title: 'Go on?' }), /^Asked/)
+  const w = s.ctx.tx.page(s.main.id).find((x) => x.body.kind === 'widget')!
+  assert.equal(entryText(w), 'Go on? (Yes / No). Reply to answer.')
+  s.cleanup()
+})
+
+test('answer: a label with quotes and newlines goes through as one prompt; a missing option is 400', async () => {
+  const s = mk()
+  const sent: string[] = []
+  s.ctx.loop.sendPrompt = (async (r: { text: string }) => (sent.push(r.text), { dispatched: true, mode: 'started' })) as never
+  const w = s.ctx.tx.add(s.main.id, s.main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.choice', data: { title: 'T "q"', options: [{ id: 'a', label: 'A\nB' }, { id: 'b', label: 'B' }] }, fallback: 'f', state: 'active' })
+  assert.equal((await s.post(w.entryId, 'answer')).status, 400)
+  assert.equal((await s.post(w.entryId, 'answer', { option: 'a' })).status, 200)
+  assert.deepEqual(sent, ['[Answered "T "q""] A\nB'])
+  s.cleanup()
+})
+
+test('answer: if sending the prompt throws, the card stays active with a note', async () => {
+  const s = mk()
+  s.ctx.loop.sendPrompt = (async () => { throw new Error('agent halted') }) as never
+  const w = s.ctx.tx.add(s.main.id, s.main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: { title: 'Go?', label: 'Yes' }, fallback: 'f', state: 'active' })
+  assert.ok((await s.post(w.entryId, 'confirm')).status >= 400)
+  const b = s.ctx.tx.get(w.entryId)!.body
+  assert.ok(b.kind === 'widget' && b.state === 'active' && /halted/.test(b.note ?? ''))
+  s.cleanup()
+})

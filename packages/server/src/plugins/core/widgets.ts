@@ -77,12 +77,11 @@ export const askOwner: ToolDef = {
   async run(i, c) {
     const base = { title: str(i.title, 'title'), ...(typeof i.body === 'string' && i.body ? { body: i.body } : {}) }
     const opts = Array.isArray(i.options) ? (i.options as { id: string; label: string }[]) : undefined
-    if (opts) {
-      c.widget('core.choice', { ...base, options: opts }, `${base.title}: ${opts.map((o) => o.label).join(' / ')}. Reply with your pick.`)
-    } else {
-      const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
-      c.widget('core.confirm', { ...base, label }, `${base.title} (${label} / No). Reply to answer.`)
-    }
+    const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
+    const posted = opts
+      ? c.widget('core.choice', { ...base, options: opts }, `${base.title}: ${opts.map((o) => o.label).join(' / ')}. Reply with your pick.`)
+      : c.widget('core.confirm', { ...base, label }, `${base.title} (${label} / No). Reply to answer.`)
+    if (!posted) return 'No card was shown (no owner view here). Ask in plain text instead.'
     return 'Asked; the answer arrives as the next message.'
   },
 }
