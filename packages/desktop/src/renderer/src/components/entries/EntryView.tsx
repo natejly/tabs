@@ -131,7 +131,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
     case 'artifact':
       return <ArtifactCard entry={entry} body={b} />
     case 'notice':
-      return <div className="notice"><span>{b.text}</span></div>
+      return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
     case 'error':
       return (
         <div className="error-entry" role="alert">

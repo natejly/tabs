@@ -1,6 +1,7 @@
 import { useEffect, useState, type Dispatch, type KeyboardEvent, type PointerEvent } from 'react'
 import { useApp } from '../context'
 import { tabKey, type PanelAction, type PanelState } from '../lib/panel'
+import { Tip } from '../ui'
 import { Icon } from './icons'
 import { Viewer } from './Viewer'
 
@@ -44,7 +45,7 @@ export function SidePanel({ state, dispatch }: { state: PanelState; dispatch: Di
                 <button role="tab" aria-selected={k === state.active} className="truncate" onClick={() => dispatch({ t: 'open', item: t })}>
                   <Icon name={t.type === 'canvas' ? 'panel' : 'file'} size={12} /> {t.title}
                 </button>
-                <button className="panel-tab-x" aria-label={`Close ${t.title}`} onClick={() => dispatch({ t: 'close', id: k })}><Icon name="x" size={10} /></button>
+                <Tip label="Close tab"><button className="panel-tab-x" aria-label={`Close ${t.title}`} onClick={() => dispatch({ t: 'close', id: k })}><Icon name="x" size={10} /></button></Tip>
               </div>
             )
           })}

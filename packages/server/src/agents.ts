@@ -122,7 +122,7 @@ export class Agents {
     if (!a) throw new HttpError(404, 'No such agent')
     a.currentSessionId = uid()
     this.coll.put(a)
-    this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: 'Started a fresh conversation' })
+    this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: 'New conversation' })
     this.hub.publish('agent', a)
     return a
   }
