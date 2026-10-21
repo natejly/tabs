@@ -87,6 +87,8 @@ export interface ToolDef {
   surface?: Surface | ((input: Record<string, unknown>) => Surface | undefined)
   /** Once the turn has read untrusted content, a gated call of this tool always asks the owner, whatever the mode (also inside code mode's bridged calls). */
   gateWhenTainted?: boolean
+  /** Stream the model's partial input JSON to the desktop while it writes it (a `tool_input` event); the call itself still runs on the finished input. */
+  streamInput?: true
   /** Offered only while this returns true (default: always). */
   when?(ctx: Ctx, agent: Agent): boolean
   /** A successful call ends the turn right away: no further model round (`pass`). */

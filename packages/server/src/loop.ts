@@ -135,7 +135,7 @@ export interface ConversationOpts {
 }
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
-class BlockStreams implements StreamHandlers {
+export class BlockStreams implements StreamHandlers {
   /** Set before finish(): stamped on final text blocks. */
   turn?: TurnStats
   private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout }[] = []
@@ -160,12 +160,35 @@ class BlockStreams implements StreamHandlers {
     if (wait <= 0) this.flush(b, true)
     else if (!b.timer) b.timer = setTimeout(() => this.flush(b, true), wait)
   }
+  private ins = new Map<string, { name: string; buf: string; last: number; timer?: NodeJS.Timeout }>()
+  /** A tool's partial input JSON, published transiently (never stored) at ~10 Hz; ended by `endInputs`. */
+  toolInput(id: string, name: string, delta: string): void {
+    if (this.quiet || this.hold || this.pro) return
+    const s = this.ins.get(id) ?? { name, buf: '', last: 0 }
+    this.ins.set(id, s)
+    s.buf += delta
+    const wait = FLUSH_MS - (Date.now() - s.last)
+    if (wait <= 0) this.pubInput(id, s)
+    else if (!s.timer) s.timer = setTimeout(() => this.pubInput(id, s), wait)
+  }
+  private pubInput(id: string, s: { name: string; buf: string; last: number; timer?: NodeJS.Timeout }, done?: true): void {
+    clearTimeout(s.timer)
+    s.timer = undefined
+    s.last = Date.now()
+    this.ctx.hub.publish('toolinput', { type: 'tool_input', agentId: this.t.tAgentId, sessionId: this.t.tSessionId, toolUseId: id, name: s.name, input: s.buf, ...(done ? { done } : {}) })
+  }
+  private endInputs(): void {
+    for (const [id, s] of this.ins) this.pubInput(id, s, true)
+    this.ins.clear()
+  }
   /** Stop streaming flags (error/abort path). */
   close(): void {
+    this.endInputs()
     for (const b of this.blocks) this.flush(b, false)
   }
   /** Replace streamed text with the authoritative final blocks; creates entries a non-streaming client never opened. */
   finish(content: Block[]): void {
+    this.endInputs()
     content.filter((b) => b.type === 'text' || b.type === 'thinking' || b.type === 'redacted_thinking').forEach((fb, i) => {
       const b = (this.blocks[i] ??= { kind: fb.type === 'text' ? 'text' : 'thinking', buf: '', last: 0 })
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
@@ -721,6 +744,7 @@ export class Loop {
               effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
               thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: cx.compaction, clear: { trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast },
               ...(lastRound ? { toolChoice: 'none' as const } : {}),
+              ...(snap.defs.some((d) => d.streamInput) ? { streamTools: snap.defs.filter((d) => d.streamInput).map((d) => d.name) } : {}),
           }
           if (!quiet && !o.child) notifyRequest(ctx, { agentId: t.agent.id, sessionId: t.tSessionId, request })
           return ctx.claude.stream(request, streams)

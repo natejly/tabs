@@ -852,6 +852,8 @@ export type InboxPublish = Omit<InboxItem, 'read' | 'archived' | 'createdAt'> & 
 export interface InboxList { items: InboxItem[]; unread: number }
 
 // ---- SSE channels (1.3) ----
+/** Transient (never stored): the partial input JSON of a streaming tool call (a tool with `streamInput`) while the model writes it. `input` is the text so far; `done` ends it (the finished call follows as a normal entry). */
+export interface ToolInputEvent { type: 'tool_input'; agentId: string; sessionId: string; toolUseId: string; name: string; input: string; done?: true }
 export interface SseChannelMap {
   entry: Entry
   agent: Agent
@@ -867,9 +869,11 @@ export interface SseChannelMap {
   exchange: BotExchange
   /** Transient (never stored): one line about what a working Bot is doing now; `line: null` = turn over. */
   activity: { agentId: string; line: string | null }
+  /** Transient: a streaming tool call's input so far. */
+  toolinput: ToolInputEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----

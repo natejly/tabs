@@ -24,6 +24,7 @@ export class FakeClaude implements ClaudeClient {
     const content = typeof next === 'function' ? next(req) : next
     for (const b of content) {
       if (b.type === 'text') (h.start('text'), h.delta('text', b.text))
+      else if (b.type === 'tool_use' && req.streamTools?.includes(b.name)) { const j = JSON.stringify(b.input); for (let i = 0; i < j.length; i += 4) h.toolInput?.(b.id, b.name, j.slice(i, i + 4)) }
       else if (b.type === 'thinking') (h.start('thinking'), b.thinking && h.delta('thinking', b.thinking))
       else if ((b.type as string) === 'redacted_thinking') h.start('thinking')
     }
