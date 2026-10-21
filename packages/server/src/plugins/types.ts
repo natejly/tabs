@@ -1,4 +1,5 @@
-import type { PluginManifestDto, Surface } from '@grokbot/protocol'
+import type { Agent, PluginManifestDto, Surface } from '@grokbot/protocol'
+import type { Hono } from 'hono'
 import type { ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { ToolDef } from '../tools/types.js'
@@ -24,6 +25,21 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   status?(ctx: Ctx): PluginStatus
   /** P6: drop anything this plugin stored when it is disconnected (its own stores; generic purge handles memories/docs/outputs). */
   purge?(ctx: Ctx): void | Promise<void>
+  /** Coll tables this plugin owns (`ctx.store(name)`). Duplicates across plugins fail at startup. */
+  collections?: string[]
+  /** Raw CREATE TABLE IF NOT EXISTS statements this plugin owns. */
+  schema?: string[]
+  /** Mounted after the core routes, always behind owner auth (even outside /api). */
+  routes?(app: Hono, ctx: Ctx): void
+  /** Persona text, only when the turn has one of this plugin's tools. */
+  guide?: string
+  /** Own system block after the persona (omit to add none). */
+  context?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean): string | undefined
+  /** Every boot, idempotent; errors are logged, not fatal. */
+  migrate?(ctx: Ctx): void | Promise<void>
+  onAgentDelete?(ctx: Ctx, agentId: string): void
+  /** Delete what came from `sourcePluginId`; return the count. */
+  purgeSource?(ctx: Ctx, sourcePluginId: string): number
 }
 
 /** Surface for outbound tools that declare none. */
