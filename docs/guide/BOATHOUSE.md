@@ -165,6 +165,17 @@ Vault keeps secrets (API keys, passwords, cards) that a Bot can use without ever
 - Sites are hostnames like `api.github.com` or `*.example.com` (no `https://`, paths or ports). Scrubbing also covers URL-encoded, base64 and JSON-escaped copies of the value.
 - Limits: 200 secrets, 4 KB each. Values are encrypted on disk with the same key file as Google tokens, so back up `secrets.key` with your data folder.
 
+## Code mode
+
+Code mode lets a Bot write a short TypeScript program that calls its tools, instead of making many separate tool calls. It is off by default: turn on "Code mode" on Apps for the Bots you want (it needs the Bot's computer).
+
+- **What it is for.** Jobs with three or more dependent steps, doing the same thing for many items at once, or filtering a big result so only the answer comes back. A single tool call is still made directly.
+- **How it runs.** The program runs in Deno inside the Bot's own computer with no permissions at all: no internet, no files, no environment variables, no imports. The only thing it can do is call the Bot's tools as `tools.name({...})`, plus `tools.list()` and `tools.search("words")` to find them. Deno is downloaded once into the Bot's computer, a pinned version whose SHA-256 is checked.
+- **Safety is unchanged.** Every tool call made by the program goes through the same approvals, activity log, secret handling (`{{vault:name}}` is filled in for the tool only, and results are scrubbed) and untrusted-content rules as if the Bot had made the call itself. Each call shows as its own card, and you can still be asked to approve it. Tools that send or publish (outbound) cannot be called from code; the Bot calls them directly.
+- **Limits.** 60 seconds of run time (time spent waiting for your approval does not count), 50 tool calls and 100 KB of output per run. The result is whatever the program prints plus the value it returns.
+
+Typical questions: "Why did the Bot run code instead of calling tools?" (the job had many steps), "Can code mode reach the internet?" (no; only through tools you approve), "Why can't it send an email from code?" (sending is outbound, so it is always a direct, visible call).
+
 ## Cards (widgets)
 
 When your Bot shows you something you can act on, such as an email, an event, a task list or a question, it appears as a small card in the chat instead of plain text. Tap a button on the card and it happens, with no typing.
@@ -251,3 +262,29 @@ You can attach or upload more than images. Boathouse reads the file for the Bot 
 - **Open it**: click a chip in the chat, or a file in Files, to open it beside the chat. The PDF viewer has page controls, zoom (Fit width, 100%, 150%) and Find. The spreadsheet viewer has sheet tabs, a sticky header and row numbers, and stays smooth on 50,000 rows. Images fit the pane; click for 100%. Every viewer has Download. A composer attachment has "Add to Files" to keep it with the Bot.
 - **Math and diagrams in replies**: LaTeX math between dollar signs, `\( \)` or `\[ \]` is typeset; a price like "$5 and $6" stays plain text. A mermaid code block turns into a diagram once it is complete, with a Source toggle, Copy and Open larger; a broken diagram shows its source and a one-line error.
 - **Privacy**: nothing in a file runs. PDFs are drawn to a canvas, sheets are plain text, diagrams are images. Files go only to the model provider you chose for the turn. The audit log records an upload's name, type, size and a fingerprint, never its contents.
+
+## Sections
+
+A section is a folder in the rail that holds Bots and group chats and gives all of them the same brief and files.
+
+- **Make one**: drag a Bot onto another Bot, or right-click a Bot, Move to, New section. Name it in the small box that appears. Click a section to open or close it; closed, it shows the first four members as one tile.
+- **Right-click a Bot or group chat**: Pin or Unpin, Move to (a section, New section, Remove from section), New chat, Edit, Mark as unread, Copy ID, Hide from sidebar. A hidden Bot is still in the switcher (Cmd+K); open it and its menu says Show in sidebar.
+- **Right-click a section**: Rename, Color, Section settings, New group chat here, New Bot here, Ungroup, Delete section. Delete asks twice and says how many section files go with it. Ungroup puts the members back in place and keeps the section files: they move to the main Bot, and a toast says so.
+- **Reorder**: drag tiles, or focus one and press Alt+Up or Alt+Down. Drop onto the pinned area at the top to pin; drag a pinned tile down to unpin.
+- **Shared brief**: in Section settings, the instructions (up to 8,000 characters) are added to the context of every Bot and group chat in the section, as their own block, so editing it does not disturb the Bot's own instructions.
+- **Shared files**: files in Section settings are visible to every member. Bots read and edit them like their own, and can create one with file_create scope "section". Moving a Bot out of the section removes them from its context; nothing is copied. A group chat brings its own section's brief and files to every member that takes a turn in it.
+
+The header no longer has New chat and Edit buttons: use the right-click menu, Cmd+N for a new chat, or Edit in Cmd+K.
+
+## Editing a file with the Bot
+
+Docs, canvases and files open beside the chat. Whatever is open is sent with each message you write as "owner is viewing <file> v<N>", so "shorten the second paragraph" works on the thing you are looking at. The Bot edits it with file_edit or canvas_edit and the panel refreshes to the new version. write_document now makes a Bot file (markdown) or a canvas (html); documents from before moved to the Bot that wrote them.
+
+## Editing files by hand
+
+Press Edit on a text or markdown file.
+
+- **Editor**: a real code editor with markdown highlighting (plain text for other files). Source, Preview and Split switch the layout; Preview never runs HTML.
+- **Saving**: it saves about a second and a half after you stop typing, and with Cmd+S. Each save is a new version; the corner says "Saving..." then "Saved, vN". Done or Esc saves what is pending and leaves.
+- **If the Bot writes while you edit**: when you have not typed in the last few seconds the editor just refreshes. If you have, a banner says the Bot changed the file and shows a diff of its version against yours. Keep mine saves your text on top of its version; Take theirs replaces yours. The Bot is told which version you are looking at.
+- **Keyboard**: focus goes into the editor, undo and redo work (Cmd+Z, Shift+Cmd+Z), and the editor is labelled for screen readers.

@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type Agent, type InboxItem, type Machine, type Routine, type Settings, type Task } from '@grokbot/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type InboxItem, type Machine, type Routine, type SectionsState, type Settings, type Task } from '@grokbot/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit } from './lib/bus'
@@ -12,10 +12,13 @@ import { useEvents } from './useEvents'
 export type { View }
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
 export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
-export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent }
+export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent; /** New Bot / group chat created inside this section. */ sectionId?: string }
 
 interface AppState {
   agents: Agent[]
+  /** Rail folders and order (sections plugin). `setSections` is the optimistic update. */
+  sections: SectionsState
+  setSections(s: SectionsState): void
   tasks: Task[]
   routines: Routine[]
   machines: Machine[]
@@ -72,7 +75,7 @@ interface AppState {
 }
 
 const Ctx = createContext<AppState | null>(null)
-/** The doc/canvas currently shown in this Bot's side panel (seam: the composer will send it as "owner is viewing X vN"). */
+/** The doc/canvas/file currently shown in this Bot's side panel; the composer sends it with each message as "owner is viewing X vN". */
 export const useActivePanelItem = (agentId: string): PanelItem | null => {
   const s = useApp().panels[agentId]
   return s?.tabs.find((t) => tabKey(t) === s.active) ?? null
@@ -87,6 +90,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const [agents, setAgents] = useState<Agent[]>([])
+  const [sections, setSections] = useState<SectionsState>({ sections: [], layout: EMPTY_LAYOUT })
   const [tasks, setTasks] = useState<Task[]>([])
   const [routines, setRoutines] = useState<Routine[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
@@ -116,7 +120,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   viewRef.current = { view, selectedId }
 
   const load = useCallback(async () => {
-    const [a, t, r, m, s] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings()])
+    const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.sections().catch(() => null)])
+    if (sec) setSections(sec)
     setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     api.inbox().then((r) => setInbox(r.items)).catch(() => {}) // older servers have no inbox
     setSelectedId((cur) => cur && a.some((x) => x.id === cur) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
@@ -164,6 +169,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const markRead = useCallback((id: string) => {
     setUnread((u) => { if (!u.has(id)) return u; const n = new Set(u); n.delete(id); return n })
+    if (agentsRef.current.find((a) => a.id === id)?.markedUnread) api.updateAgent(id, { markedUnread: false }).catch(() => {})
   }, [])
   const select = useCallback((id: string) => { setSelectedId(id); setView('chat'); markRead(id) }, [markRead])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
@@ -252,12 +258,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
       else if (m.channel === 'inbox') setInbox((l) => applyInbox(l, m.data))
+      else if (m.channel === 'sections') setSections(m.data)
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
   }, [ready])
 
   const value = useMemo<AppState>(() => ({
-    agents, tasks, routines, machines, settings,
+    agents, sections, setSections, tasks, routines, machines, settings,
     saveSettings: async (s) => { setSettings(s); setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(s)) }) },
     patchSettings: async (patch) => {
       const next = { ...settingsRef.current, ...patch }
@@ -285,7 +292,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, tasks, routines, machines, inbox, focusEntry, openHref, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, sections, tasks, routines, machines, inbox, focusEntry, openHref, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 
