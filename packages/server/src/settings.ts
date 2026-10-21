@@ -32,7 +32,7 @@ const patchSchema = z
       .object({
         thinkingDisplay: z.enum(['summarized', 'omitted']),
         maxRounds: z.number().int().min(1).max(200),
-        toolSearch: contextFields.shape.toolSearch,
+        toolSearch: z.preprocess((v) => (v === 'on' ? 'native' : v), contextFields.shape.toolSearch), // old clients PUT 'on'
         spillChars: contextFields.shape.spillChars,
         contextEditing: z.boolean(),
         compaction: z.boolean(),

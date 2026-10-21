@@ -9,11 +9,11 @@ export const SEARCH_RESULTS = 5
 const key = (session: string) => `toolsloaded:${session}`
 /** Tools this session has loaded, in load order. */
 export function loadedTools(ctx: Ctx, session: string): string[] {
-  try { return JSON.parse(kvGet(ctx.db, key(session)) ?? '[]') as string[] } catch { return [] }
+  try { const v: unknown = JSON.parse(kvGet(ctx.db, key(session)) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] }
 }
 export function markLoaded(ctx: Ctx, session: string, names: string[]): void {
   const have = loadedTools(ctx, session)
-  const add = names.filter((n) => !have.includes(n))
+  const add = [...new Set(names)].filter((n) => !have.includes(n))
   if (add.length) kvSet(ctx.db, key(session), JSON.stringify([...have, ...add]))
 }
 
