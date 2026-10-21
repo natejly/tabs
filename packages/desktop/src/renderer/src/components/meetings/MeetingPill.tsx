@@ -14,8 +14,7 @@ export function MeetingPill() {
   return (
     <Tip label={label} side="right">
       <button className="mt-pill" aria-label={label} onClick={() => openBeside({ type: 'meeting', id: r.meeting!.id, title: r.meeting!.title }, r.meeting!.agentId)}>
-        <span className="mt-dot" aria-hidden="true" />
-        <span className="mt-time tnum">{r.phase === 'processing' ? '…' : clock(now - r.localStart)}</span>
+        <span className="mt-top"><span className="mt-dot" aria-hidden="true" /><span className="mt-time tnum">{r.phase === 'processing' ? '…' : clock(now - r.localStart)}</span></span>
         <span className="mt-who">{r.hasThem ? 'Me + Them' : 'Me'}</span>
       </button>
     </Tip>

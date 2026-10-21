@@ -62,12 +62,12 @@ export function StartMeetingDialog({ init }: { init: DialogInit }) {
         <button className="btn primary" disabled={blocked || !setup || !consent || starting} aria-busy={starting} onClick={start}>Start</button>
       </>
     }>
-      <div className="stack mt-dialog">
+      <div className="mt-dialog">
         {blocked && <div className="banner warn" role="status"><div className="banner-text">{setup?.transcriber.hint || NO_KEY_HINT}</div></div>}
         {!consent && (
           <div className="mt-consent" role="note">
             <p>{CONSENT_TEXT}</p>
-            <div className="row gap-2">
+            <div className="mt-actions">
               <button className="btn sm" onClick={copy}>{copied ? 'Copied' : 'Copy a line to say'}</button>
               <button className="btn sm primary" onClick={gotIt}>Got it</button>
             </div>
