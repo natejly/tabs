@@ -128,8 +128,8 @@ class BlockStreams implements StreamHandlers {
   }
   /** Replace streamed text with the authoritative final blocks; creates entries a non-streaming client never opened. */
   finish(content: Block[]): void {
-    content.filter((b) => b.type === 'text' || b.type === 'thinking').forEach((fb, i) => {
-      const b = (this.blocks[i] ??= { kind: fb.type as 'text' | 'thinking', buf: '', last: 0 })
+    content.filter((b) => b.type === 'text' || b.type === 'thinking' || b.type === 'redacted_thinking').forEach((fb, i) => {
+      const b = (this.blocks[i] ??= { kind: fb.type === 'text' ? 'text' : 'thinking', buf: '', last: 0 })
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
       if (this.quiet) return
       if (this.pro && b.kind === 'text' && b.buf.trim() === 'NO_REPLY') {
@@ -137,7 +137,7 @@ class BlockStreams implements StreamHandlers {
         return
       }
       if (b.entryId) this.flush(b, false)
-      else if (b.buf.trim()) b.entryId = this.ctx.tx.add(this.t.tAgentId, this.t.tSessionId, this.body(b, false), this.t.author).entryId
+      else if (b.buf.trim() || b.kind === 'thinking') b.entryId = this.ctx.tx.add(this.t.tAgentId, this.t.tSessionId, this.body(b, false), this.t.author).entryId
     })
   }
   private flush(b: (typeof this.blocks)[number], streaming: boolean): void {
