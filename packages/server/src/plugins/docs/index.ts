@@ -50,8 +50,13 @@ const docs: PluginManifest = {
   defaultEnabled: true,
   collections: ['documents'],
   migrate: migrateDocuments,
-  guide: `- write_document: write longer deliverables (reports, notes, pages). Markdown becomes one of your files, html a canvas; the owner opens it beside the chat and edits it with you using file_edit / canvas_edit.`,
+  guide: `- write_document: write longer deliverables (reports, notes, pages). Markdown becomes one of your files, html a canvas; the owner opens it beside the chat and edits it with you using file_edit / canvas_edit. Files you make in your computer reach the owner with deliver.`,
   opened: (ctx, _a, tool, i) => (tool === 'document_read' ? [opened('docs', 'doc', String(i.id), ctx.store<LibraryDocument>('documents').get(String(i.id))?.title ?? String(i.id))] : []),
+  /** Documents migration could not move (it logs and leaves them): still the owner's, so still listed. */
+  library: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({
+    id: d.id, pluginId: 'docs', kind: 'doc' as const, title: d.title, mime: d.format === 'html' ? 'text/html' : 'text/markdown', size: Buffer.byteLength(d.content),
+    createdAt: d.createdAt, updatedAt: d.updatedAt, author: 'bot' as const, open: { type: 'doc' as const, id: d.id }, ...(d.source ? {} : { text: d.content }),
+  })),
   index: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({ kind: 'doc', id: d.id, title: d.title, text: d.content, updatedAt: d.updatedAt, ...(d.source ? { untrusted: { source: d.source } } : {}) })),
   purgeSource: (ctx, src) => {
     const docs = ctx.store<LibraryDocument>('documents')

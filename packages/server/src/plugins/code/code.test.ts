@@ -39,6 +39,7 @@ class ScriptBox implements Box {
   writeFile = async (_a: string, p: string, c: string) => { this.files.set(p, c) }
   readFile = async () => ''
   list = async () => ''
+  copyOut = async () => Buffer.alloc(0)
   reset = async () => {}
   async spawn(_a: string, argv: string[], o: BoxSpawnOpts) {
     const p = new FakeProc(o)

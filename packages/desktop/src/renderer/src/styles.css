@@ -546,6 +546,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .codeblock pre { margin: 0; padding: var(--s-3); overflow-x: auto; font: 13px/1.55 var(--mono); }
 .codeblock pre code { font-size: inherit; background: none; border: 0; padding: 0; }
 .md-table { overflow-x: auto; }
+.md-table-actions, .assistant-actions { display: flex; justify-content: flex-end; padding-top: var(--s-1); opacity: 0.75; }
+.assistant-actions { justify-content: flex-start; }
+.assistant:hover .assistant-actions, .md-table:hover .md-table-actions { opacity: 1; }
 .md table { border-collapse: collapse; font-size: var(--fs-1); width: max-content; min-width: 50%; }
 .md th, .md td { border: 1px solid var(--border); padding: var(--s-1) var(--s-3); text-align: left; }
 .md th { background: var(--surface); font-weight: 600; }
