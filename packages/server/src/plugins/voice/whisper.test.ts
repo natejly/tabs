@@ -6,7 +6,7 @@ import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { VoiceError } from './errors.js'
-import { downloadModel, localStatus, setTools, whisperTranscriber } from './whisper.js'
+import { downloadModel, localStatus, setModel, setTools, whisperTranscriber } from './whisper.js'
 
 beforeEach(() => { delete process.env.OPENAI_API_KEY; setTools({ whisper: '/fake/whisper-cli', brew: null, ffmpeg: '/fake/ffmpeg' }) })
 afterEach(() => { delete process.env.OPENAI_API_KEY; setTools(undefined) })
@@ -83,7 +83,7 @@ test('provision status hints and localStatus', () => {
     const s = localStatus(a.ctx)
     assert.equal(s.model, 'base.en')
     assert.equal(s.ready, true)
-    assert.deepEqual(s.models.map((m) => [m.id, m.ready]), [['tiny.en', false], ['base.en', true], ['small.en', false], ['medium.en', false], ['large-v3-turbo', false]])
+    assert.deepEqual(s.models.map((m) => [m.id, m.ready]), [['tiny.en', false], ['base.en', true], ['small.en', false], ['small.en-tdrz', false], ['medium.en', false], ['large-v3-turbo', false]])
   } finally { a.cleanup(); b.cleanup() }
 })
 
@@ -148,5 +148,30 @@ test('owner never chose + local not set up + OpenAI key: dictation falls back to
     const k = (await (await app.request('/api/voice', { headers: h })).json()) as { dictation: unknown }
     assert.deepEqual(k.dictation, { available: false, reason: 'not_installed' })
     assert.equal(ctx.plugins.get('voice')!.status!(ctx).state, 'needs_connection')
+  } finally { cleanup() }
+})
+
+test('tdrz model: -tdrz, English, speaker turns become newlines; prompt is passed; calls run one at a time', async () => {
+  const { ctx, root, cleanup } = mk()
+  try {
+    fs.writeFileSync(path.join(root, 'whisper', 'ggml-small.en-tdrz.bin'), 'x')
+    setModel(ctx, 'small.en-tdrz')
+    const f = fakeExec('hello [SPEAKER_TURN] world')
+    const t = whisperTranscriber(ctx, f)
+    assert.deepEqual(await t.transcribe(wav, { language: 'de', prompt: 'Standup. hi' }), { text: 'hello\nworld' })
+    const a = f.calls[0]!.args
+    assert.ok(a.includes('-tdrz'))
+    assert.equal(a[a.indexOf('-l') + 1], 'en')
+    assert.equal(a[a.indexOf('--prompt') + 1], 'Standup. hi')
+    const log: string[] = []
+    let open!: () => void
+    const gate = new Promise<void>((r) => (open = r))
+    const slow = whisperTranscriber(ctx, { execFile: async () => { log.push('start'); await gate; log.push('end'); return { stdout: 'x' } } })
+    const both = Promise.all([slow.transcribe(wav), slow.transcribe(wav)])
+    await new Promise((r) => setTimeout(r, 30))
+    assert.deepEqual(log, ['start'])
+    open()
+    await both
+    assert.deepEqual(log, ['start', 'end', 'start', 'end'])
   } finally { cleanup() }
 })
