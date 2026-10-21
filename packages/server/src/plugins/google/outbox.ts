@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
-import { g } from './client.js'
+import { type Account, g } from './client.js'
 import { rfc822 } from './mail.js'
 
 export const HOLD_MS = 90_000
@@ -16,6 +16,8 @@ export interface Held {
   agentId: string
   tAgentId: string
   entryId: string
+  /** The account it sends from (rows queued before multiple accounts have none: 'main'). */
+  accountId?: string
   to: string[]
   subject: string
   body: string
@@ -31,12 +33,12 @@ const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string): v
 }
 
 /** gmail_send: queue the message and show a card; the interval sends it when the hold ends. */
-export function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, m: { to: string[]; subject: string; body: string; threadId?: string }): string {
+export function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, a: Account, m: { to: string[]; subject: string; body: string; threadId?: string }): string {
   const id = uid()
   const dueAt = Date.now() + HOLD_MS
-  const entry = c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'outbox', id, pluginId: 'google', summary: `Email to ${m.to.join(', ')}: ${m.subject}`.slice(0, 200), dueAt, status: 'held' }, c.t.author)
-  outbox(c.ctx).put({ id, agentId: c.t.agent.id, tAgentId: c.t.tAgentId, entryId: entry.entryId, ...m, dueAt, status: 'held' })
-  c.ctx.audit.log('google_send_queued', c.t.agent.id, { id, to: m.to, subject: m.subject })
+  const entry = c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'outbox', id, pluginId: 'google', summary: `Email to ${m.to.join(', ')}: ${m.subject}`.slice(0, 200), dueAt, status: 'held', from: { email: a.email, color: a.color } }, c.t.author)
+  outbox(c.ctx).put({ id, agentId: c.t.agent.id, tAgentId: c.t.tAgentId, entryId: entry.entryId, accountId: a.id, ...m, dueAt, status: 'held' })
+  c.ctx.audit.log('google_send_queued', c.t.agent.id, { id, from: a.email, to: m.to, subject: m.subject })
   return 'Queued; sends in 90 s unless cancelled'
 }
 
@@ -56,7 +58,7 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
       if (now - h.dueAt > STALE_MS) { setStatus(ctx, h, 'stale'); continue }
       setStatus(ctx, h, 'sending')
       try {
-        await g(ctx, `${GMAIL}/messages/send`, { body: { raw: rfc822(h.to, h.subject, h.body), ...(h.threadId ? { threadId: h.threadId } : {}) } })
+        await g(ctx, `${GMAIL}/messages/send`, { body: { raw: rfc822(h.to, h.subject, h.body), ...(h.threadId ? { threadId: h.threadId } : {}) } }, h.accountId ?? 'main')
         setStatus(ctx, { ...h, status: 'sending' }, 'sent')
         ctx.audit.log('google_sent', h.agentId, { id: h.id, to: h.to, subject: h.subject })
       } catch (e) {
@@ -87,9 +89,9 @@ export function outboxRoutes(app: Hono, ctx: Ctx): void {
   })
 }
 
-/** Disconnect: held sends are cancelled and the queue is emptied. */
-export function clearOutbox(ctx: Ctx): void {
-  for (const h of outbox(ctx).list()) {
+/** Disconnect (or one account removed): its held sends are cancelled and its rows emptied. */
+export function clearOutbox(ctx: Ctx, accountId?: string): void {
+  for (const h of outbox(ctx).list().filter((x) => !accountId || (x.accountId ?? 'main') === accountId)) {
     if (h.status === 'held') setStatus(ctx, h, 'cancelled')
     outbox(ctx).del(h.id)
   }

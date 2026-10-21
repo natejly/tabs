@@ -1,7 +1,7 @@
 import type { TriggerDef } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
-import { account, g } from './client.js'
+import { type Account, accounts, g } from './client.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 export const POLL_MS = 60_000
@@ -16,27 +16,44 @@ export const gmailTriggers: TriggerDef[] = [{
   ],
 }]
 
-export const cursors = (ctx: Ctx) => ctx.store<{ id: 'main'; historyId: string }>('google_gmail_cursor')
+/** One saved position per account, keyed by account id (the legacy single account's 'main' row works as is). */
+export const cursors = (ctx: Ctx) => ctx.store<{ id: string; historyId: string }>('google_gmail_cursor')
 
 /** Is any active routine waiting for new mail? Polling only runs while this is true. */
 export const subscribed = (ctx: Ctx): boolean =>
   ctx.scheduler.list().some((r) => r.state === 'active' && r.trigger.kind === 'plugin' && r.trigger.pluginId === 'google' && r.trigger.event === EVENT)
+
+/**
+ * A routine's key picks what it watches: empty = all mail in every account; `LABEL` = that label in every account;
+ * `LABEL@ACCOUNTID` = that label in one account; `@ACCOUNTID` = all mail in one account (labels never contain '@').
+ */
+const accountOf = (key?: string): string | undefined => (key && key.includes('@') ? key.slice(key.indexOf('@') + 1) : undefined)
+
+/** The account ids some active routine waits on (every signed-in account when any routine's key names none). */
+export function watched(ctx: Ctx): Set<string> {
+  const keys = ctx.scheduler.list().flatMap((r) => (r.state === 'active' && r.trigger.kind === 'plugin' && r.trigger.pluginId === 'google' && r.trigger.event === EVENT ? [r.trigger.key] : []))
+  const ids = new Set<string>()
+  for (const k of keys) {
+    const a = accountOf(k)
+    if (a) ids.add(a)
+    else accounts(ctx).list().forEach((x) => ids.add(x.id))
+  }
+  return ids
+}
 
 type Added = { message?: { id: string; labelIds?: string[] } }
 const hdr = (m: { payload?: { headers?: { name: string; value: string }[] } }, n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
 
 /**
  * One poll via users.history.list (works under the gmail.modify scope). The first poll only records the starting historyId.
- * Emits one event per new inbound message (never the body), at most MAX_PER_POLL; returns how many were emitted.
+ * One event per account per poll with up to MAX_PER_POLL messages (never the body), so a burst on one account is never mixed with another's; returns how many messages were emitted.
  */
-export async function pollGmail(ctx: Ctx): Promise<number> {
-  const a = account(ctx)
-  if (!a || a.invalid) return 0
+async function pollAccount(ctx: Ctx, a: Account): Promise<number> {
   const store = cursors(ctx)
-  const cur = store.get('main')
+  const cur = store.get(a.id)
   if (!cur) {
-    const p = await g(ctx, `${GMAIL}/profile`)
-    if (p.historyId) store.put({ id: 'main', historyId: String(p.historyId) })
+    const p = await g(ctx, `${GMAIL}/profile`, {}, a.id)
+    if (p.historyId) store.put({ id: a.id, historyId: String(p.historyId) })
     return 0
   }
   const added: Added[] = []
@@ -44,14 +61,14 @@ export async function pollGmail(ctx: Ctx): Promise<number> {
   try {
     let page: string | undefined
     do {
-      const h = await g(ctx, `${GMAIL}/history`, { query: { startHistoryId: cur.historyId, historyTypes: 'messageAdded', pageToken: page } })
+      const h = await g(ctx, `${GMAIL}/history`, { query: { startHistoryId: cur.historyId, historyTypes: 'messageAdded', pageToken: page } }, a.id)
       for (const x of (h.history ?? []) as { messagesAdded?: Added[] }[]) added.push(...(x.messagesAdded ?? []))
       if (h.historyId) latest = String(h.historyId)
       page = h.nextPageToken
     } while (page)
   } catch (e) {
     if (!/Google API 404/.test(errMsg(e))) throw e
-    store.del('main') // the saved position expired: start again from now
+    store.del(a.id) // the saved position expired: start again from now
     return 0
   }
   const seen = new Set<string>()
@@ -67,7 +84,7 @@ export async function pollGmail(ctx: Ctx): Promise<number> {
   const labels = new Set<string>()
   for (const m of batch) {
     // A message deleted since (404) must not lose the rest of the batch.
-    const full = await g(ctx, `${GMAIL}/messages/${encodeURIComponent(m.id)}`, { query: { format: 'metadata' } }).catch((e) => {
+    const full = await g(ctx, `${GMAIL}/messages/${encodeURIComponent(m.id)}`, { query: { format: 'metadata' } }, a.id).catch((e) => {
       if (/Google API 404/.test(errMsg(e))) return undefined
       throw e
     })
@@ -76,12 +93,24 @@ export async function pollGmail(ctx: Ctx): Promise<number> {
     if (from.toLowerCase().includes(a.email.toLowerCase())) continue // the owner's own mail
     const ls: string[] = full.labelIds ?? m.labelIds ?? []
     ls.forEach((l) => labels.add(l))
-    messages.push({ id: m.id, threadId: full.threadId, from, subject: hdr(full, 'subject'), snippet: String(full.snippet ?? '').slice(0, 300), labels: ls })
+    messages.push({ account: a.email, id: m.id, threadId: full.threadId, from, subject: hdr(full, 'subject'), snippet: String(full.snippet ?? '').slice(0, 300), labels: ls })
   }
-  store.put({ id: 'main', historyId: latest }) // after the fetches: a transient error retries the same range next poll
+  store.put({ id: a.id, historyId: latest }) // after the fetches: a transient error retries the same range next poll
   const n = messages.length
   const more = inbound.length - batch.length
-  if (n) ctx.triggers.forPlugin('google').fire(EVENT, { messages, ...(more > 0 ? { note: `and ${more} more` } : {}) }, [...labels])
+  if (n) ctx.triggers.forPlugin('google').fire(EVENT, { account: a.email, messages, ...(more > 0 ? { note: `and ${more} more` } : {}) }, [...labels, ...[...labels].map((l) => `${l}@${a.id}`), `@${a.id}`])
+  return n
+}
+
+/** Poll the signed-in accounts (only `ids`, when given). One account failing does not stop the others; the first error is thrown at the end. */
+export async function pollGmail(ctx: Ctx, ids?: Set<string>): Promise<number> {
+  let n = 0
+  let err: unknown
+  for (const a of accounts(ctx).list()) {
+    if (a.invalid || (ids && !ids.has(a.id))) continue
+    try { n += await pollAccount(ctx, a) } catch (e) { err ??= e }
+  }
+  if (err) throw err
   return n
 }
 
@@ -90,9 +119,11 @@ export function startGmailTrigger(ctx: Ctx): () => void {
   let busy = false
   const t = setInterval(() => {
     if (busy) return
-    if (!subscribed(ctx)) return void cursors(ctx).del('main')
+    const w = watched(ctx)
+    for (const c of cursors(ctx).list()) if (!w.has(c.id)) cursors(ctx).del(c.id)
+    if (!w.size) return
     busy = true
-    pollGmail(ctx).catch((e) => console.error('[google] gmail trigger poll failed:', errMsg(e))).finally(() => (busy = false))
+    pollGmail(ctx, w).catch((e) => console.error('[google] gmail trigger poll failed:', errMsg(e))).finally(() => (busy = false))
   }, POLL_MS)
   t.unref()
   return () => clearInterval(t)
