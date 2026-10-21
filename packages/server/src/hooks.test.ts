@@ -4,8 +4,9 @@ import { test } from 'node:test'
 import { recover } from './ctx.js'
 import { createApp } from './http.js'
 import { Coll } from './db.js'
-import { mem, OWNER } from './plugins/memory/optmem.js'
+import { mem, OWNER } from './plugins/optmem/optmem.js'
 import memory from './plugins/memory/index.js'
+import optmem from './plugins/optmem/index.js'
 import type { PluginManifest } from './plugins/types.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -133,7 +134,7 @@ test('bot delete calls onAgentDelete', async () => {
 test('purgeSource calls each plugin purgeSource', async () => {
   const { ctx, cleanup } = mk(fake({ purgeSource: (_c, src) => (src === 'web' ? 3 : 0) }))
   const r = await ctx.plugins.purgeSource('web')
-  assert.deepEqual(r.plugins, { memory: 0, docs: 0, canvas: 0, files: 0, fake: 3 })
+  assert.deepEqual(r.plugins, { memory: 0, optmem: 0, docs: 0, canvas: 0, files: 0, fake: 3 })
   cleanup()
 })
 
@@ -188,7 +189,7 @@ test('core files other than the loop seam carry no vault references', () => {
   for (const f of ['http', 'db', 'prompt', 'snapshot', 'plugins/registry', 'approvals']) assert.doesNotMatch(fs.readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8'), /vault|Vault/, f)
 })
 
-const MEM_LINE = memory.guide!
+const MEM_LINES = [memory.guide!, optmem.guide!]
 const DOC_LINE = `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library.`
 const count = (hay: string, needle: string) => hay.split(needle).length - 1
 
@@ -204,7 +205,7 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
   assert.match(all[1]!.text, /^Your name is /)
   assert.match(all[1]!.text, /Canvases: live html pages/)
   const head = all[0]!.text + all[1]!.text
-  assert.equal(count(head, MEM_LINE), 1)
+  for (const l of MEM_LINES) assert.equal(count(head, l), 1)
   assert.equal(count(head, DOC_LINE), 1)
   // shared owner memory: its own block BEFORE the Bot's block, persona (cached block) untouched
   const persona = all[1]!.text
@@ -212,14 +213,14 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
   const withShared = await system(ctx, ['core', 'memory', 'docs', 'canvas'])
   assert.equal(withShared.length, 4)
   assert.equal(withShared[1]!.text, persona)
-  assert.equal(withShared[2]!.text, 'What you know about the owner, shared by all Bots, oldest first (1 notes; summaries need memory_zoom {shared: true}). "#a-b" lines are summaries of that range.\n#0 1970-01-01 Name: Ada')
+  assert.equal(withShared[2]!.text, 'What you know about the owner, shared by all Bots, oldest first (1 notes; summaries need memory_zoom {scope: "owner"}). "#a-b" lines are summaries of that range.\n#0 1970-01-01 Name: Ada')
   assert.equal(withShared[3]!.text, all[2]!.text)
   assert.doesNotMatch(persona, /About the owner/)
   const none = await system(ctx, ['core'])
   assert.equal(none.length, 2)
   assert.doesNotMatch(none[1]!.text, /Canvases:/)
   // ruling: the memory and docs lines moved from the shared product prompt into plugin guides, so Bots without those plugins no longer carry them
-  assert.equal(count(none[0]!.text + none[1]!.text, MEM_LINE) + count(none[0]!.text + none[1]!.text, DOC_LINE), 0)
+  assert.equal(MEM_LINES.reduce((n, l) => n + count(none[0]!.text + none[1]!.text, l), 0) + count(none[0]!.text + none[1]!.text, DOC_LINE), 0)
   assert.doesNotMatch(none.map((b) => b.text).join('\n'), /Your memory, oldest first/)
   cleanup()
 })

@@ -1,0 +1,137 @@
+import type { MemoryScope } from '@grokbot/protocol'
+import type { Ctx } from '../../ctx.js'
+import type { MemoryStore } from '../../slots.js'
+import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import type { PluginManifest } from '../types.js'
+import { legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scopeKey, type Scope } from './optmem.js'
+
+const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_forget drops a bad summary. Shared owner summaries use the same tools with scope: "owner".`
+
+const range = (i: Record<string, unknown>) => parseBlock(str(i.range, 'range'))
+const RANGE = S('Block id as shown in your memory, like 16-31 (inclusive)')
+const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner = the shared owner memory (facts about the owner, read by every Bot); default bot' }
+const idOf = (lo: number, hi: number) => `${lo}-${hi - 1}`
+
+/** Editing the shared summaries is trusted only in a clean turn the owner started. */
+const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
+const scopeOf = (i: Record<string, unknown>): Scope => (i.scope === 'owner' ? 'owner' : 'bot')
+const refusal = (c: ToolCtx) => (c.turn.tainted || c.turn.sources.size ? 'untrusted content was read this turn' : 'this turn was not started by the owner')
+
+const tools: ToolDef[] = [
+  {
+    name: 'memory_nap',
+    description: 'Answer a due compression: store the one-line summary (max 280 bytes) of a block, exactly as a memory_note result or your memory asked.',
+    properties: { range: RANGE, text: S('The summary, one line, max 280 bytes'), scope: SCOPE },
+    required: ['range', 'text'],
+    parentOnly: true,
+    summary: (i) => `Compress #${i.range}`,
+    async run(i, c) {
+      const m = mem(c.ctx), scope = scopeOf(i), a = scopeKey(scope, c.t.agent.id)
+      if (scope === 'owner' && !cleanOwnerTurn(c)) return `Skipped: the shared memory is only compressed in a chat with the owner (${refusal(c)}). Carry on.`
+      const [lo, hi] = range(i)
+      const first = m.pending(a)[0]
+      if (!first) return 'Nothing left to compress.'
+      if (first[0] !== lo || first[1] !== hi) {
+        if (m.node(a, lo, hi) !== undefined) return `${idOf(lo, hi)} is already settled.`
+        throw new Error(`Wrong block: ${idOf(lo, hi)} is not due. Blocks are built in order; the next is ${idOf(first[0], first[1])}.`)
+      }
+      m.putNode(a, lo, hi, oneLine(str(i.text, 'text')))
+      const nap = m.nextNap(a)
+      return `${idOf(lo, hi)} saved.${nap ? `\n\n${nap}` : '\nNothing left to compress.'}`
+    },
+  },
+  {
+    name: 'memory_zoom',
+    description: 'Open a summary node ("#a-b" line in your memory) into its two halves, down to the raw memories.',
+    properties: { range: RANGE, scope: SCOPE },
+    required: ['range'],
+    parentOnly: true,
+    summary: (i) => `Zoom #${i.range}`,
+    async run(i, c) {
+      return mem(c.ctx).zoom(scopeKey(scopeOf(i), c.t.agent.id), ...range(i))
+    },
+  },
+  {
+    name: 'memory_forget',
+    description: 'Drop a bad summary node (and the nodes built on it); it is re-requested at the next compression. The raw memories are never lost.',
+    properties: { range: RANGE, scope: SCOPE },
+    required: ['range'],
+    parentOnly: true,
+    summary: (i) => `Forget summary #${i.range}`,
+    async run(i, c) {
+      const m = mem(c.ctx), scope = scopeOf(i), a = scopeKey(scope, c.t.agent.id)
+      if (scope === 'owner' && !cleanOwnerTurn(c)) return `Skipped: the shared memory is only edited in a chat with the owner (${refusal(c)}).`
+      const [lo, hi] = range(i)
+      if (m.node(a, lo, hi) === undefined) throw new Error(`No summary at ${idOf(lo, hi)}.`)
+      const n = m.forget(a, lo, hi)
+      const nap = m.nextNap(a)
+      return `Forgot ${n} summar${n === 1 ? 'y' : 'ies'}, from ${idOf(lo, hi)} up.${nap ? `\n\n${nap}` : ''}`
+    },
+  },
+]
+
+/** OptMem behind the memory slot. */
+function store(ctx: Ctx): MemoryStore {
+  const m = mem(ctx)
+  const keyOf = (scope: MemoryScope | undefined, agentId: string) => scopeKey(scope ?? 'bot', agentId)
+  return {
+    async note(agentId, text, o = {}) {
+      const key = keyOf(o.scope, agentId), owner = o.scope === 'owner'
+      const n = m.append(key, text, o.source, o.at, owner ? agentId : undefined)
+      const nap = m.nextNap(key)
+      return `${owner ? 'Saved to shared owner memory as' : 'Saved as'} #${n}.${nap ? `\n\n${nap}` : ''}`
+    },
+    async recall(agentId, query, o = {}) {
+      const own = o.scope === 'owner' ? undefined : m.recall(agentId, query)
+      const shared = o.scope === 'bot' ? 'No match.' : m.recall(OWNER, query)
+      if (own === undefined) return shared
+      return shared === 'No match.' ? own : `Shared (owner):\n${shared}\n\nYours:\n${own}`
+    },
+    // Two blocks: shared owner memory first (changes rarely, so it caches), then this Bot's own. The owner block is omitted while empty.
+    async wake(agentId, has, o = {}) {
+      const c = ctx.settings.contextFor(o.agent ?? ctx.agents.get(agentId))
+      return [m.wake(OWNER, has('memory_nap'), c.sharedWakeLines), m.wake(agentId, has('memory_nap'), c.ownWakeLines)].filter(Boolean)
+    },
+    async list(o = {}) {
+      if (o.scope === 'owner') return m.list(OWNER)
+      const all = m.list(o.agentId)
+      return o.scope === 'bot' ? all.filter((l) => l.scope === 'bot') : all
+    },
+    async remove(id) { return m.remove(id) },
+    async purgeSource(src) {
+      let n = 0
+      for (const l of legacy(ctx).list()) if (l.source === src) n += legacy(ctx).del(l.id) ? 1 : 0
+      return n + m.purgeSource(src)
+    },
+    async onAgentDelete(id) {
+      legacy(ctx).delByAgent(id)
+      m.delByAgent(id)
+    },
+  }
+}
+
+const optmem: PluginManifest = {
+  id: 'optmem',
+  name: 'OptMem',
+  icon: 'brain',
+  version: '1.0.0',
+  description: 'Local memory: append-only log with a summary tree',
+  tools,
+  hot: [],
+  outbound: [],
+  hidden: true,
+  suggestable: false,
+  defaultEnabled: false,
+  collections: ['memories'],
+  schema: [
+    `CREATE TABLE IF NOT EXISTS mem_log(agent_id TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, source TEXT, dead INTEGER NOT NULL DEFAULT 0, by TEXT, PRIMARY KEY(agent_id, idx))`,
+    `CREATE TABLE IF NOT EXISTS mem_tree(agent_id TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(agent_id, lo, hi))`,
+  ],
+  guide: GUIDE,
+  migrate: migrateMemory,
+  provides: [{ slot: 'memory', id: 'optmem', label: 'OptMem (local)', description: 'Append-only log with summaries, stored on this computer', impl: store }],
+  // Its own data goes even while another provider is chosen (idempotent with the consumer's call).
+  onAgentDelete: (ctx, id) => store(ctx).onAgentDelete(id),
+  purgeSource: (ctx, src) => store(ctx).purgeSource(src),
+}
+export default optmem
