@@ -66,20 +66,25 @@ export function formatTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
 }
 
-export interface UsageTotals { usd: number; inputTokens: number; outputTokens: number; cacheTokens: number }
+/** `priced`/`unpriced` count rows by whether the server knew the model's price. */
+export interface UsageTotals { usd: number; inputTokens: number; outputTokens: number; cacheTokens: number; priced: number; unpriced: number }
 export interface UsageSummary {
   totalUsd: number
   byDay: (UsageTotals & { day: string })[]
   byBot: (UsageTotals & { agentId: string; name: string })[]
   bySource: (UsageTotals & { source: string })[]
 }
-const zero = (): UsageTotals => ({ usd: 0, inputTokens: 0, outputTokens: 0, cacheTokens: 0 })
+const zero = (): UsageTotals => ({ usd: 0, inputTokens: 0, outputTokens: 0, cacheTokens: 0, priced: 0, unpriced: 0 })
 const add = (t: UsageTotals, r: UsageRow) => {
   t.usd += r.usd ?? 0
   t.inputTokens += r.inputTokens ?? 0
   t.outputTokens += r.outputTokens ?? 0
   t.cacheTokens += (r.cacheReadTokens ?? 0) + (r.cacheWriteTokens ?? 0)
+  if (r.priced === false) t.unpriced++
+  else t.priced++
 }
+/** Cost text: "—" when nothing in the group has a known price. */
+export const spendLabel = (t: Pick<UsageTotals, 'usd' | 'priced' | 'unpriced'>): string => (t.unpriced > 0 && t.priced === 0 ? '—' : formatUsd(t.usd))
 /** Aggregates rows per day (ascending), per bot (spend desc) and per source (spend desc). */
 export function summarizeUsage(rows: UsageRow[], agents: Pick<Agent, 'id' | 'name'>[] = []): UsageSummary {
   const days = new Map<string, UsageTotals>()
