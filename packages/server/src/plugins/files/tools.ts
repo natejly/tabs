@@ -65,17 +65,20 @@ export const fileMeta = ({ text, ...m }: BotFile) => ({ ...m, size: bytes({ ...m
 const what = (f: BotFile) => (f.blobId ? ` · ${f.kind}${f.pages ? `, ${f.pages} pages` : ''}${f.sheets?.length ? `, sheets: ${f.sheets.join(', ')}` : ''}` : '')
 const line = (f: BotFile) => `${f.id} · ${dataTitle(f.name, 120)} · ${size(bytes(f))} · v${f.version}${what(f)}`
 
-/**
- * One block: the list, then small clean files in full (4 chars/token, one shared budget: the Bot's files first, then its
- * section's, each smallest first). Sourced files are listed but never inlined (reading them must taint).
- */
+/** The files filesContext pastes in full: one shared budget (4 chars/token), the Bot's files first, then its section's, each smallest first. */
+export function inlinedFiles(ctx: Ctx, agent: Agent, sectionId?: string): BotFile[] {
+  if (ctx.settings.contextFor(agent).contextIndex) return []
+  let budget = ctx.settings.contextFor(agent).filesInlineTokens * 4
+  return [files(ctx).list(agent.id), sectionId ? files(ctx).list(sectionId) : []].flatMap((fs) => fs.filter((f) => !f.source && f.kind !== 'image' && f.kind !== 'other').sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0))
+}
+
+/** One block: the list, then small clean files in full. Sourced files are listed but never inlined (reading them must taint). */
 export function filesContext(ctx: Ctx, agent: Agent, sectionId?: string): string | undefined {
   if (ctx.settings.contextFor(agent).contextIndex) return undefined // listed in the context index instead
   const own = files(ctx).list(agent.id)
   const shared = sectionId ? files(ctx).list(sectionId) : []
   if (!own.length && !shared.length) return undefined
-  let budget = ctx.settings.contextFor(agent).filesInlineTokens * 4
-  const inline = [own, shared].flatMap((fs) => fs.filter((f) => !f.source && f.kind !== 'image' && f.kind !== 'other').sort((a, b) => a.text.length - b.text.length).filter((f) => (budget -= f.text.length) >= 0))
+  const inline = inlinedFiles(ctx, agent, sectionId)
   const shown = new Set(inline.map((f) => f.id))
   const all = [...own, ...shared]
   return [

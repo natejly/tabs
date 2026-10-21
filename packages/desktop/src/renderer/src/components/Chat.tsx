@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
+import { useSpeakReplies } from '../lib/useSpeakReplies'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
 import { panelInit, type PanelAction } from '../lib/panel'
@@ -151,6 +152,7 @@ export function Chat() {
 
   const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
 
+  useSpeakReplies(agentId, entries, loaded, !!agent && agent.status !== 'idle')
   if (!agent) return null
   const busy = agent.status !== 'idle'
   const isRoom = agent.kind === 'room'

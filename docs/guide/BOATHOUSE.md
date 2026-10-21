@@ -25,18 +25,38 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/remember <text>`: save a memory for this Bot without a model turn.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
 - `/memory`: open the Details tab (memory, tasks, routines).
-- `/context`: open the Context tab (instructions and files).
+- `/knowledge`: open the Knowledge tab (instructions and files).
 - `/library`: open the Library tab (this Bot's canvases).
 - `/computer`: open the Computer tab (the Bot's computer).
 - `/edit`: edit this Bot.
 - `/model <model|default>`: set this Bot's model. Tweaker mode only.
 - `/meeting [title]`: start recording a meeting (opens the Start dialog with this Bot and the title filled in). `/meeting stop` stops it; a bare `/meeting` while recording shows the live notes. You do this, a Bot cannot.
+- `/talk`: start or end a hands-free voice conversation with this Bot (see Voice).
 - `/guide`: open this guide in the side panel.
 - `/help`: list commands. Pick "/guide" from the list to open this guide.
 
+## Voice
+
+Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for transcription: add one in Settings > Providers (or Settings > Voice). The microphone is used only when you ask for it, and macOS asks for permission the first time.
+
+- **Dictation**: the mic button in the composer. Tap it to start and tap again to stop, or hold it and release to stop. The words are put into the box for you to read and edit; nothing is sent until you press Enter.
+- **Quick entry**: a global shortcut (default Option+Space, change it in Settings > Voice) opens a small floating box from any app. Speak or type, and the message goes to your Bot.
+- **Read replies aloud**: Settings > Voice has a switch to have the Bot's replies spoken. Pick the engine (your Mac's built-in voices, or OpenAI voices when a key is set) and the voice from the dropdowns.
+- **Privacy**: audio goes only to your Boathouse server, which sends it to OpenAI to be turned into text (and, for OpenAI voices, sends the reply text to OpenAI to be spoken). The server keeps nothing: no audio and no recordings are stored. The key stays on the server and is never shown to the app or a Bot.
+
+### Talk mode
+
+Type `/talk` in the composer to start a hands-free voice conversation with that Bot. Type `/talk` again, press the End button on the "Talking with ..." pill beside the left rail, or press Escape to end it.
+
+- Just speak. When you pause, your words are sent as a normal message and show up in the chat. The Bot's reply is read aloud as it is written, and short spoken lines like "Searching the web" cover the wait while it uses tools.
+- **Barge-in**: start talking while the Bot is speaking and it stops and listens (and stops its work if it was still going). Headphones work best; on speakers a loud echo can look like you talking.
+- **Approvals stay on screen**: when the Bot needs your OK, it says so, but you can only approve with a click. Voice never approves anything.
+- The call stays with the Bot you started it with, even if you look at another one. It ends by itself after 5 minutes of silence, when you close the window, or when you quit.
+- Talk mode uses the microphone only while the pill is showing. If the microphone is blocked, Boathouse says so and does not start.
+
 ## The Bot pane tabs
 
-The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Context** (its instructions and files), **Library** (its canvases) and **Computer** (the state of its own computer). Switch with the mouse or the arrow keys, Home and End.
+The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Knowledge** (its instructions and files, what it always knows), **Library** (its canvases) and **Computer** (the state of its own computer). Switch with the mouse or the arrow keys, Home and End.
 
 ## Memory
 
@@ -49,7 +69,7 @@ Memory is permanent and kept as a log of one-line notes that older Bots compress
 
 ## Files, canvases and the Library
 
-- **Files**: text files attached to a Bot; it always knows about them and edits them with you. List them in the Context tab. Files have versions, history and restore.
+- **Files**: text files attached to a Bot; it always knows about them and edits them with you. List them in the Knowledge tab. Files have versions, history and restore.
 - **Canvases**: live HTML pages a Bot makes. They open beside the chat in the side panel, with versions, history, View source and Save .html.
 - **Docs**: documents and reports a Bot writes (Markdown or HTML).
 - **Library** (left rail): everything in one place. Plugins list what they hold (Bot files, docs, canvases, Google files a Bot made or edited), and the Library merges them, newest first. Filter by Kind (Docs, Canvases, Files, Code, Uploads, Google), by Author (Made by the Bot or Yours) and by Bot; search covers titles and, where the item has text, its contents. Open an item beside the chat; Google files open in your browser. Files a Bot handed over carry a Delivered badge.
@@ -96,7 +116,18 @@ Turn it on in Settings > General ("Tweaker mode"). It adds:
 - **Context bar**: how full the Bot's context window is.
 - **Model per Bot**: a Model field in Edit Bot and the `/model` command.
 - **Settings pages**: Models (default model, reviewer model, effort, per-Bot models), Providers (model providers and their API keys), Server (local or remote), Approvals & review, Limits (daily spending caps per Bot and total, with usage bars) and Computers (local execution and each Bot's computer).
+- **Context panel**: a fifth tab in the right pane (also `/context`). See below.
 - **Observability**: Settings > Usage and Settings > Activity (also visible outside Tweaker mode) show spending and a log of what happened.
+
+### Context panel
+
+The Context tab (Tweaker mode only) shows where this chat's context goes. The server does the counting; sizes are estimates of about 4 characters a token.
+
+- **Context window.** A stacked bar and legend of the next request, in prompt order: tools (always loaded, and those loaded by tool search), the system persona, each plugin's block by name (Shared memory, Memory, Files inlined, Context index and others), conversation, attachments, the latest message, and free space. Each line says whether it sits in the cached prefix (cached, partly, new); a mark shows a cache breakpoint. It also shows what the last request read from and wrote to the cache.
+- **Last reply: what went in.** The memories and files put in the prompt, and what the Bot opened: files, canvases, documents, skills, past chats, stored outputs, index search hits and tools loaded by search. Click an item to open it (files and canvases open beside the chat). It is a short list of names and ids saved with the turn; it is not added to the prompt.
+- **Exact request.** View, Copy or Download the last request (system blocks, tools, messages). Vault values stay as placeholders and secrets or tokens are removed. Long tool results are shortened in the view; "Show all" loads them. Copy and Download always include everything. The request is kept in memory only, so after a restart it is empty until the next message.
+- **Scope for this chat.** Switches for Memory, Shared memory, Files inline and Context index, and a Tool search selector. They change this chat only, from the next message; Reset returns to the Bot's settings.
+- **Compaction.** It is automatic (Anthropic), so there is no "Compact now" button.
 
 ## Settings pages
 
@@ -114,6 +145,8 @@ Use Cmd on Mac, Ctrl elsewhere.
 - Cmd+N: new conversation.
 - Cmd+, : Settings.
 - Cmd+. : stop the current run.
+- Option+Space: quick entry from any app (change it in Settings > Voice).
+- Escape: end a `/talk` call while one is running.
 
 ## Privacy and safety
 

@@ -44,8 +44,27 @@ const api: DesktopApi = {
     },
     setRecording: (on) => ipcRenderer.invoke('meetings:setRecording', on),
   },
+  voice: {
+    getSettings: () => ipcRenderer.invoke('voice:getSettings'),
+    setSettings: (patch) => ipcRenderer.invoke('voice:setSettings', patch),
+    micStatus: () => ipcRenderer.invoke('voice:micStatus'),
+    askMic: () => ipcRenderer.invoke('voice:askMic'),
+    openMicSettings: () => ipcRenderer.invoke('voice:openMicSettings'),
+    say: (text) => ipcRenderer.invoke('voice:say', text),
+    stopSaying: () => ipcRenderer.invoke('voice:stopSaying'),
+    listVoices: () => ipcRenderer.invoke('voice:listVoices'),
+    quickEntry: {
+      hide: () => ipcRenderer.invoke('quick:hide'),
+      openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),
+    },
+  },
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
+  },
+  onWindowHidden: (cb) => {
+    const h = () => cb()
+    ipcRenderer.on('desktop:windowHidden', h)
+    return () => { ipcRenderer.off('desktop:windowHidden', h) }
   },
 }
 contextBridge.exposeInMainWorld('desktop', api)
