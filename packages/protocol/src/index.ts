@@ -21,10 +21,10 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   host_shell: 'Run a command on your local computer',
   host_read: 'Read files on your local computer',
   host_write: 'Write files on your local computer',
-  box_shell: "Run a command on Grok Bot's computer",
+  box_shell: "Run a command on Boathouse's computer",
   automation_write: 'Create or change a routine',
   subagent: 'Start a subagent',
-  outbound: 'Send or share something outside Grok Bot',
+  outbound: 'Send or share something outside Boathouse',
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const

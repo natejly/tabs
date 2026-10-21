@@ -13,7 +13,7 @@ import type { Ctx } from './ctx.js'
 import { HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
-const HALTED_MESSAGE = 'Grok Bot is stopped. Resume in Settings.'
+const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
 const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))

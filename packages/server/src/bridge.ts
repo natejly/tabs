@@ -131,7 +131,7 @@ export class Bridge {
     frame: RequestFrame,
     o: { onFrame?: (f: ResponseFrame) => void; signal?: AbortSignal; timeoutMs: number },
   ): Promise<ResponseFrame> {
-    if (this.opts.halted?.()) return Promise.reject(new Error('Grok Bot is stopped. Resume in Settings.'))
+    if (this.opts.halted?.()) return Promise.reject(new Error('Boathouse is stopped. Resume in Settings.'))
     const machine = this.connectedMachine()
     if (!machine)
       return Promise.reject(new Error(this.machines.list().length ? OFFLINE_MESSAGE : 'No computer is connected. Open the desktop app.'))

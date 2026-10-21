@@ -15,7 +15,7 @@ export interface ExecutorOpts {
   audit?: AuditFn
   deny?: DenyCtx // injectable home/data root for tests
 }
-export const HALTED = 'Grok Bot is stopped on this computer'
+export const HALTED = 'Boathouse is stopped on this computer'
 const HALT_CHECK_MS = 1000
 
 const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file' } as const satisfies Record<string, LocalAction>

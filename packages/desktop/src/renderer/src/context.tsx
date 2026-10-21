@@ -220,7 +220,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return (
       <div className="splash" role="status" aria-busy="true">
         <span className="spinner" aria-hidden="true" />
-        <p>Starting Grok Bot…</p>
+        <p>Starting Boathouse…</p>
       </div>
     )
   }

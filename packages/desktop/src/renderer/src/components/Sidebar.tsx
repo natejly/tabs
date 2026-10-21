@@ -54,7 +54,7 @@ export function Sidebar() {
   return (
     <nav className="sidebar" aria-label="Main">
       <div className="side-top">
-        <div className="brand">Grok Bot</div>
+        <div className="brand">Boathouse</div>
         <button className="btn sm primary" onClick={() => setEditor({ mode: 'bot' })}>
           <Icon name="plus" size={13} /> New Bot
         </button>

@@ -220,7 +220,7 @@ export interface Guards {
 /** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
   const before = (agentId: string | undefined, source: string): void => {
-    if (g.settings().halted) throw new Error('Grok Bot is stopped. Resume in Settings.')
+    if (g.settings().halted) throw new Error('Boathouse is stopped. Resume in Settings.')
     const over = g.usage.check(agentId)
     if (!over) return
     g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope })

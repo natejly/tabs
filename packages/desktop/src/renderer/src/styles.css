@@ -1,5 +1,5 @@
 /*
- * Grok Bot design system.  Default theme is dark; [data-theme='light'] on <html> switches.
+ * Boathouse design system.  Default theme is dark; [data-theme='light'] on <html> switches.
  *
  * TOKENS (contract): --bg --surface --surface-2 --surface-hover --border --border-strong
  *   --text --text-2 --text-3 --accent --accent-hover --accent-fg --accent-soft
@@ -407,7 +407,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .chat-title { display: flex; flex-direction: column; min-width: 0; }
 .chat-title h1 { font-size: var(--fs-3); line-height: var(--lh-2); }
 .status { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 12px; line-height: 16px; }
-.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-5) var(--s-4); }
+.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-5); }
 .transcript-col { width: 100%; max-width: var(--col-w); margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-4); }
 .transcript-col > .empty-state { padding-top: 10vh; }
 .load-earlier { color: var(--text-3); }
@@ -477,80 +477,16 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .spinner.sm { width: 12px; height: 12px; border-width: 1.5px; }
 
 /* working indicator */
-.presence { display: grid; gap: var(--s-2); color: var(--text-3); font-size: var(--fs-1); transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }
+.presence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); color: var(--text-3); font-size: var(--fs-1); transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }
 .presence.out { opacity: 0; transform: translateY(6px); }
 .presence-text { min-width: 0; }
 .presence-link { all: unset; cursor: pointer; min-width: 0; color: var(--st-waiting); text-decoration: underline; text-underline-offset: 2px; }
 .presence-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.lane-cap { display: flex; gap: var(--s-2); align-items: center; min-width: 0; }
-.lane-cap b { font: 600 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); flex: none; }
-.lane-cap.w b { color: var(--st-waiting); }
+.presence-cap { display: flex; gap: var(--s-2); align-items: center; min-width: 0; }
+.presence-cap b { font: 600 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); flex: none; }
+.presence-cap.w b { color: var(--st-waiting); }
 @media (prefers-reduced-motion: reduce) { .presence { transition: none; } }
 
-/* the lane (ported from docs/branding/boathouse-bean-rowers.html): side view, bow points the way it's going */
-.lane { --buoy: #E8833A; position: relative; height: 120px; border-radius: var(--radius-lg); overflow: hidden; container-type: inline-size;
-  background: linear-gradient(to bottom, var(--sky) 0 54%, var(--water) 54%); border: 1px solid var(--border); }
-.lane::before { content: ""; position: absolute; left: 0; right: 0; top: 67px; height: 8px;
-  background: radial-gradient(circle, var(--buoy) 2.3px, transparent 2.8px) 0 0 / 30px 8px repeat-x; opacity: .8; }
-.lane::after { content: ""; position: absolute; left: 0; right: 0; top: 86px; height: 18px;
-  background: repeating-linear-gradient(90deg, var(--water-line) 0 12px, transparent 12px 34px) 0 0 / 34px 2px repeat-x,
-              repeating-linear-gradient(90deg, var(--water-line) 0 8px, transparent 8px 40px) 17px 12px / 40px 2px repeat-x; }
-.lane.l-working::before, .lane.l-working::after { animation: scroll 1.1s linear infinite; }
-.lane.l-thinking::after { animation: scroll 4s linear infinite; }
-@keyframes scroll { to { background-position-x: -30px, -23px; } }
-.ferry { position: absolute; left: 0; top: 0; width: 180px; }
-.ferry svg { display: block; width: 100%; overflow: visible; }
-.flip { transform-origin: 50% 50%; }
-.l-working .ferry { animation: travel 9s linear infinite; }
-.l-thinking .ferry { animation: loop 11s ease-in-out infinite; } .l-thinking .flip { animation: turn 11s ease-in-out infinite; }
-/* Hold water: keep the animation the boat was in and pause it, so it stops where it is. */
-.l-waiting.p-none .ferry { animation: travel 9s linear -3.6s infinite paused; }
-.l-waiting.p-working .ferry { animation: travel 9s linear infinite paused; }
-.l-waiting.p-working::before, .l-waiting.p-working::after { animation: scroll 1.1s linear infinite paused; }
-.l-waiting.p-thinking .ferry { animation: loop 11s ease-in-out infinite paused; } .l-waiting.p-thinking .flip { animation: turn 11s ease-in-out infinite paused; }
-.l-waiting.p-thinking::after { animation: scroll 4s linear infinite paused; }
-.l-done .ferry { translate: calc(50cqw - 90px) 0; animation: fadeout 2.4s ease-in forwards; }
-@keyframes travel { from { translate: -190px 0; } to { translate: 100cqw 0; } }
-@keyframes loop { 0% { translate: 10cqw 2px; scale: 1; } 46% { translate: calc(78cqw - 180px) 0; scale: .95; } 54% { translate: calc(80cqw - 180px) -6px; scale: .84; }
-  92% { translate: 12cqw -8px; scale: .8; } 100% { translate: 10cqw 2px; scale: 1; } }
-@keyframes turn { 0%, 45% { transform: scaleX(1); } 55%, 91% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
-@keyframes fadeout { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
-.sbody, .soar, .sfar { transform-box: view-box; }
-.sbody { transform-origin: 64px 46px; } .soar, .sfar { transform-origin: 72px 45px; }
-.sblade, .puddle, .sdrop, .spark { transform-box: fill-box; transform-origin: center; }
-.sfar { opacity: .5; }
-.s-working .sbody { animation: s-body 1.6s ease-in-out infinite; }
-.s-working .soar, .s-working .sfar { animation: s-oar 1.6s ease-in-out infinite; }
-.s-working .sblade { animation: s-feather 1.6s ease-in-out infinite; }
-.s-working .puddle { animation: puddle 1.6s ease-out infinite; opacity: 0; }
-.s-working .sdrop { animation: splash 1.6s ease-out infinite; opacity: 0; }
-.s-working .wake { animation: wake .8s ease-in-out infinite alternate; }
-@keyframes s-body { 0%, 100% { transform: translateX(-4px) rotate(-11deg); } 45% { transform: translateX(4px) rotate(13deg); } }
-@keyframes s-oar { 0%, 100% { transform: translateY(0) rotate(-28deg); } 45% { transform: translateY(0) rotate(28deg); } 53% { transform: translateY(-6px) rotate(25deg); } 92% { transform: translateY(-6px) rotate(-25deg); } }
-@keyframes s-feather { 0%, 46% { transform: scaleY(1); } 54%, 88% { transform: scaleY(.35); } 96%, 100% { transform: scaleY(1); } }
-@keyframes puddle { 0%, 44% { opacity: 0; transform: translateX(0) scale(.5); } 50% { opacity: .9; } 100% { opacity: 0; transform: translateX(-26px) scale(1.6); } }
-@keyframes wake { from { opacity: .5; } to { opacity: 1; } }
-.s-thinking .sbody { animation: s-body-l 2.6s ease-in-out infinite; }
-.s-thinking .soar, .s-thinking .sfar { animation: s-oar-l 2.6s ease-in-out infinite; }
-.s-thinking .look { animation: look 3.4s ease-in-out infinite; }
-.s-thinking .bub { animation: pop 3.4s ease-out infinite; transform: scale(0); }
-@keyframes s-body-l { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
-@keyframes s-oar-l { 0%, 100% { transform: translateY(0) rotate(-14deg); } 45% { transform: translateY(0) rotate(14deg); } 55%, 90% { transform: translateY(-4px) rotate(0deg); } }
-.s-waiting .soar, .s-waiting .sfar { transform: rotate(2deg); }
-.s-waiting .sbody { animation: hop 1.8s ease-in-out infinite; }
-.s-waiting .rip { animation: ripple 1.8s ease-out infinite; opacity: 0; }
-.s-waiting .rip.r2 { animation-delay: .9s; }
-.s-waiting .bang { animation: bang 1.8s ease-in-out infinite; }
-.s-done .soar, .s-done .sfar { transform: rotate(150deg); transition: transform .5s ease-out; }
-.s-done .sbody { animation: cheer .9s ease-in-out 2; }
-.s-done .spark { animation: sparkle 1.2s ease-out 2; opacity: 0; }
-@keyframes cheer { 50% { transform: translateY(-4px) scale(.97, 1.04); } }
-@keyframes sparkle { 0% { opacity: 0; transform: scale(.3); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.3) rotate(40deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .lane::before, .lane::after { animation: none !important; }
-  .l-working .ferry, .l-waiting .ferry, .l-thinking .ferry, .l-thinking .flip, .l-waiting .flip { animation: none !important; translate: calc(50cqw - 90px) 0; scale: 1; }
-  .s-thinking .bub { opacity: 1; transform: none; }
-}
 @keyframes bounce { 0%, 60%, 100% { opacity: 0.35; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
 
 /* approval */
@@ -705,7 +641,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 
 /* ===== bean rowers (ported from docs/branding/boathouse-bean-rowers.html) ===== */
-.rower, .av, .lane { --sky: var(--surface); --water: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); --water-line: color-mix(in srgb, var(--accent) 32%, var(--surface-2));
+.rower, .av { --sky: var(--surface); --water: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); --water-line: color-mix(in srgb, var(--accent) 32%, var(--surface-2));
   --edge: color-mix(in srgb, var(--text) 40%, transparent); --grip: var(--text-2); --hold: var(--st-waiting); --muted: var(--text-3); }
 .rower-scene { border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border); }
 .rower { display: block; width: 100%; height: auto; user-select: none; }

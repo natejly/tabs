@@ -21,7 +21,7 @@ let tray: Tray | null = null
 
 export function createTray(showWindow: () => void, quit: () => void): void {
   tray = new Tray(icon())
-  tray.setToolTip('Grok Bot')
+  tray.setToolTip('Boathouse')
   const refresh = () => {
     const label = statusLabel({ halted: state.halted, pending: state.approvals.size })
     tray?.setContextMenu(
@@ -29,7 +29,7 @@ export function createTray(showWindow: () => void, quit: () => void): void {
         { label, enabled: false },
         { label: 'Stop all agents', click: () => void stopAll() },
         { label: 'Resume', click: () => void resume() },
-        { label: 'Open Grok Bot', click: showWindow },
+        { label: 'Open Boathouse', click: showWindow },
         { type: 'separator' },
         { label: 'Quit', click: quit },
       ]),
