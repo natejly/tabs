@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { isWidgetUrl } from '@grokbot/protocol'
+import { renderers as core } from '../renderer/src/widgets/core'
+import { renderers as google } from '../renderer/src/widgets/google'
+import { confirmStep, CONFIRM_MS, createActor, type WidgetProps } from '../renderer/src/widgets/kit'
+import { WidgetFrame } from '../renderer/src/widgets/WidgetFrame'
+
+const all = { ...core, ...google }
+const calls: string[] = []
+const act = async (a: string) => (calls.push(a), true)
+const html = (type: string, data: unknown, state: WidgetProps['state'] = 'active') =>
+  renderToStaticMarkup(createElement(all[type]!, { data, state, createdAt: Date.now(), act }))
+
+const long = 'x'.repeat(5000)
+const rtl = 'مرحبا שלום 😀🎉'
+const evil = '<script>alert(1)</script>'
+const email = (o: object = {}) => ({ id: 'a', threadId: 't', from: { name: 'Sam', email: 's@x.co' }, subject: 'Hi', snippet: 'yo', date: 1, unread: true, url: 'https://mail.google.com/x', ...o })
+const fixtures: Record<string, unknown[]> = {
+  'core.choice': [{ title: 'Pick', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }, { title: long, options: [] }, { title: evil, body: rtl, options: [{ id: 'x', label: evil }] }],
+  'core.confirm': [{ title: 'Go?', label: 'Do it' }, { title: rtl, label: evil }],
+  'google.email': [email(), email({ subject: long, snippet: long, from: { email: long } }), email({ subject: evil, snippet: rtl, url: 'javascript:alert(1)' }), email({ snippet: '' })],
+  'google.thread': [{ threadId: 't', subject: 'S', count: 3, messages: [{ id: 'm', from: { email: 'a@b.c' }, date: 1, snippet: 'hey' }] }, { threadId: 't', subject: evil, count: 0, messages: [] }],
+  'google.draft': [{ draftId: 'd', to: ['a@b.c'], subject: 'S', body: 'hello' }, { draftId: 'd', to: [long], subject: evil, body: long }],
+  'google.event': [
+    { id: 'e', calendarId: 'primary', title: 'Standup', start: '2026-10-21T09:00:00Z', end: '2026-10-21T09:30:00Z', allDay: false, attendees: [], myResponse: 'needsAction', organizerIsMe: false, url: 'https://calendar.google.com/x' },
+    { id: 'e', calendarId: 'primary', title: evil + rtl, start: '2026-10-21', end: '2026-10-22', allDay: true, location: long, attendees: Array.from({ length: 10 }, (_, i) => ({ email: `p${i}@x.co`, status: 'accepted' })), organizerIsMe: true },
+  ],
+  'google.agenda': [{ date: '2026-10-21', events: [] }, { date: '2026-10-21', events: Array.from({ length: 30 }, (_, i) => ({ id: `e${i}`, title: i ? long : evil, start: '2026-10-21T09:00:00Z', end: '2026-10-21T10:00:00Z', allDay: false, url: 'https://calendar.google.com/x' })) }],
+  'google.tasks': [{ listId: 'l', title: 'Tasks', tasks: [] }, { listId: 'l', title: 'Tasks', tasks: Array.from({ length: 30 }, (_, i) => ({ id: `t${i}`, title: i % 2 ? long : evil + rtl, due: '2026-10-21', done: i % 3 === 0 })) }],
+}
+
+test('every renderer handles no data, an empty list, the maximum list, long strings and RTL/emoji', () => {
+  for (const type of Object.keys(all)) {
+    assert.ok(fixtures[type], `fixtures for ${type}`)
+    for (const f of [undefined, null, {}, ...fixtures[type]!]) assert.doesNotThrow(() => html(type, f), `${type} ${JSON.stringify(f)?.slice(0, 40)}`)
+  }
+})
+
+test('hostile strings render as text: no raw tags, no links, no javascript: urls', () => {
+  for (const [type, fs] of Object.entries(fixtures)) {
+    for (const f of fs) {
+      const out = html(type, f)
+      assert.ok(!out.includes('<script'), type)
+      assert.ok(!/<a[\s>]/.test(out), `${type} has a link`)
+      assert.ok(!/href=|javascript:/i.test(out), `${type} has href/javascript:`)
+    }
+  }
+  assert.match(html('google.email', email({ subject: evil })), /&lt;script&gt;/)
+})
+
+test('actions: email has Reply/Archive/Open; done and failed states hide them', () => {
+  const out = html('google.email', email())
+  assert.match(out, /Reply/); assert.match(out, /Archive/); assert.match(out, /Open/)
+  for (const st of ['done', 'failed'] as const) assert.doesNotMatch(html('google.email', email(), st), /<button/)
+  assert.doesNotMatch(html('google.email', email({ url: 'javascript:alert(1)' })), /Open/)
+})
+
+test('event: RSVP only for invitees who are not the organizer', () => {
+  const [mine, org] = fixtures['google.event']! as any[]
+  assert.match(html('google.event', mine), /Maybe/)
+  assert.doesNotMatch(html('google.event', org), /Maybe/)
+})
+
+test('tasks render checkboxes and a done row is struck through', () => {
+  const out = html('google.tasks', { listId: 'l', title: 'T', tasks: [{ id: '1', title: 'a', done: true }, { id: '2', title: 'b', done: false }] })
+  assert.equal(out.match(/type="checkbox"/g)?.length, 2)
+  assert.match(out, /wg-task done/)
+})
+
+test('confirm needs two activations and resets after 4 s', () => {
+  const a = confirmStep({}, 1000)
+  assert.equal(a.fire, false)
+  assert.equal(confirmStep(a.state, 1000 + CONFIRM_MS - 1).fire, true)
+  const late = confirmStep(a.state, 1000 + CONFIRM_MS)
+  assert.equal(late.fire, false)
+  assert.deepEqual(confirmStep(confirmStep(a.state, 1500).state, 1600).fire, false) // fired once, a third click re-arms
+})
+
+test('busy guard ignores a second activation while an action is running', async () => {
+  let n = 0
+  const states: boolean[] = []
+  const go = createActor(async () => { n++; await new Promise((r) => setTimeout(r, 20)) }, { busy: (b) => states.push(b), error: () => {} })
+  const [a, b] = await Promise.all([go('x'), go('x')])
+  assert.deepEqual([n, a, b], [1, true, false])
+  assert.deepEqual(states, [true, false])
+  const errs: (string | null)[] = []
+  const bad = createActor(async () => { throw new Error('nope') }, { busy: () => {}, error: (e) => errs.push(e) })
+  assert.equal(await bad('x'), false)
+  assert.deepEqual(errs, [null, 'nope'])
+})
+
+const entry = (type: string, state: 'active' | 'done' | 'failed', note?: string, createdAt = Date.now()) => ({ entryId: 'e1', createdAt, body: { type, data: email(), fallback: 'Email from Sam\nmore', state, note } })
+const frame = (e: ReturnType<typeof entry>, now?: number) => renderToStaticMarkup(createElement(WidgetFrame, { entry: e, renderers: all, post: async () => {}, now }))
+
+test('frame: unknown type renders the fallback as plain text; known types get a labelled group', () => {
+  const out = frame(entry('other.thing', 'active'))
+  assert.match(out, /Email from Sam/)
+  assert.match(out, /role="group"/)
+  assert.doesNotMatch(out, /<button/)
+  assert.match(frame(entry('google.email', 'active')), /aria-label="Email from Sam"/)
+  assert.doesNotMatch(frame(entry('toString', 'active')), /Reply/)
+})
+
+test('frame: done shows the note and no actions; failed shows the note as an alert; old cards say as of', () => {
+  const done = frame(entry('google.email', 'done', 'Archived'))
+  assert.match(done, /Archived/); assert.doesNotMatch(done, /<button/)
+  const failed = frame(entry('google.email', 'failed', 'Boom'))
+  assert.match(failed, /role="alert"[^>]*>Boom/)
+  const now = Date.now()
+  assert.match(frame(entry('google.email', 'active', undefined, now - 25 * 3600_000), now), /as of/)
+  assert.doesNotMatch(frame(entry('google.email', 'active', undefined, now - 3600_000), now), /as of/)
+})
+
+test('widget links: only https on the four Google web apps', () => {
+  for (const ok of ['https://mail.google.com/mail/u/0/#all/x', 'https://calendar.google.com/calendar/event?eid=1', 'https://docs.google.com/d/1', 'https://drive.google.com/f']) assert.equal(isWidgetUrl(ok), true, ok)
+  for (const bad of ['http://mail.google.com/', 'javascript:alert(1)', 'https://evil.com/', 'https://mail.google.com.evil.com/', 'https://u:p@mail.google.com/', 'file:///etc/passwd', 'mailto:a@b.c', '', 42, undefined]) assert.equal(isWidgetUrl(bad), false, String(bad))
+})
+
+test('widgets use theme tokens only: no hard-coded hex colours', () => {
+  const root = path.join(import.meta.dirname, '../renderer/src/widgets')
+  const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]))
+  const files = walk(root)
+  assert.ok(files.length > 5)
+  for (const f of files) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /#[0-9a-fA-F]{3,8}\b/, f)
+})
+
+test('registry glob loads every widgets/<plugin>/index file, tsx included (core renders JSX)', () => {
+  const root = path.join(import.meta.dirname, '../renderer/src/widgets')
+  const glob = /import\.meta\.glob<[^>]*>\('\.\/\*\/index\.\{([^}]*)\}'/.exec(fs.readFileSync(path.join(root, 'registry.ts'), 'utf8'))
+  assert.ok(glob, 'registry uses a ./*/index.{...} glob')
+  const exts = glob![1]!.split(',')
+  for (const d of fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory())) {
+    const idx = fs.readdirSync(path.join(root, d.name)).filter((f) => /^index\./.test(f))
+    assert.equal(idx.length, 1, d.name)
+    assert.ok(exts.includes(idx[0]!.split('.')[1]!), `${d.name}/${idx[0]} is picked up by the glob`)
+  }
+})
+
+test('tasks rows opt out of the global stacked-label rule (check class)', () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, '../renderer/src/widgets/google/cal.tsx'), 'utf8')
+  assert.match(src, /className=\{`check wg-task/)
+})

@@ -12,6 +12,7 @@ import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
+import { WidgetCard } from './WidgetCard'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
@@ -164,5 +165,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       return <DigestCard digest={b} />
     case 'outbox':
       return <OutboxCard o={b} />
+    case 'widget':
+      return <WidgetCard entry={{ ...entry, body: b }} />
   }
 }

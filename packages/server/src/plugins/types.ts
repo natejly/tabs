@@ -1,4 +1,4 @@
-import type { Agent, ConnectStep, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
+import type { Agent, ConnectStep, Entry, EntryBody, WidgetState, PluginManifestDto, ProviderId, Surface } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { ToolParam } from '../claude.js'
 import type { Ctx } from '../ctx.js'
@@ -39,6 +39,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   schema?: string[]
   /** Mounted after the core routes, always behind owner auth (even outside /api). */
   routes?(app: Hono, ctx: Ctx): void
+  /** Interactive cards this plugin can post (`ctx.widget`), by namespaced type ('google.email'). */
+  widgets?: Record<string, WidgetType>
   /** Persona text, only when the turn has one of this plugin's tools. */
   guide?: string
   /** Own system block(s) after the persona (omit to add none). */
@@ -58,6 +60,27 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools'> {
   account?(ctx: Ctx): { label: string } | undefined
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => void
+}
+
+export type WidgetEntry = Entry & { body: Extract<EntryBody, { kind: 'widget' }> }
+export interface WidgetAction {
+  /** The declared owner input; anything else the client sends is dropped. */
+  input?: Record<string, { type: 'string' | 'boolean'; max?: number; enum?: string[] }>
+  /** One of this plugin's tools. Policy, audit and the tool_call card apply (runOwnerTool). */
+  tool?: string
+  /** Builds the tool input from the STORED data plus validated owner input. Never from raw client input. */
+  toInput?(data: any, input: Record<string, unknown>): Record<string, unknown>
+  /** Custom handler when no single tool fits. `runTool` is runOwnerTool for this plugin, so it never bypasses policy. Returns a patch for the entry. */
+  run?(ctx: Ctx, w: WidgetEntry, input: Record<string, unknown>, runTool: (tool: string, input: Record<string, unknown>) => Promise<string>): Promise<{ data?: unknown; state?: WidgetState; note?: string }>
+  /** After a successful `tool`: the new state and note. */
+  done?: { state: WidgetState; note: string }
+  /** Destructive or external: the card asks for a second click. The server does not require it; the UI does. */
+  confirm?: boolean
+}
+export interface WidgetType {
+  /** Throws on bad data. Called on post and again on every action. */
+  parse(data: unknown): unknown
+  actions: Record<string, WidgetAction>
 }
 
 /** Surface for outbound tools that declare none. */

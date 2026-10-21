@@ -42,6 +42,8 @@ export interface ToolCtx {
   turn: TurnState
   /** Set when {{vault:...}} placeholders were filled in: may this host receive them (every redirect hop must pass)? */
   vaultAllows?: (host: string) => boolean
+  /** Post an interactive card for the owner (the plugin's declared widget type). Returns its entryId, or '' when skipped (quiet turn, over a limit, bad data). The tool's text result is unchanged. */
+  widget(type: string, data: unknown, fallback: string): string
 }
 
 /** What a vault-like plugin installs on `ctx.vault`; the loop calls it around tools that opted in with `ToolDef.vault`. */
