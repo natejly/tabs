@@ -146,7 +146,8 @@ function ServerSection() {
   })
   const save = () => run(async () => {
     await window.desktop.setRemoteServer(remote ? { url, token } : null)
-    return { kind: 'ok', text: 'Saved. Restart Boathouse to switch servers.' }
+    const warning = remote && /^http:\/\//i.test(url.trim()) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(url.trim()) ? ' Warning: plain http to a non-local host is not encrypted.' : ''
+    return { kind: 'ok', text: 'Saved. Restart Boathouse to switch servers.' + warning }
   })
   return (
     <div className="field">

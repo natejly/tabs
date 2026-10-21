@@ -1,7 +1,7 @@
 import { BrowserWindow, session, shell } from 'electron'
 import { join } from 'node:path'
-import { getRemoteServer } from './local-settings'
 import { pageCsp } from './remote'
+import { remoteServer } from './server'
 
 const OPEN_EXTERNALLY = new Set(['http:', 'https:', 'mailto:'])
 
@@ -21,10 +21,12 @@ export function lockDownSession(): void {
   s.setPermissionRequestHandler((_wc, permission, cb) => cb(allow(permission)))
   s.setPermissionCheckHandler((_wc, permission) => allow(permission))
   // CSP comes from here (not a <meta>) so connect-src can include the configured remote origin.
-  const csp = pageCsp(getRemoteServer()?.url)
   const devUrl = process.env['ELECTRON_RENDERER_URL']
+  const csp = pageCsp(remoteServer()?.url, devUrl)
+  const devOrigin = devUrl ? new URL(devUrl).origin : ''
+  // The window's CSP lives here; a second listener on defaultSession would replace this one.
   s.webRequest.onHeadersReceived((d, cb) => {
-    const own = d.resourceType === 'mainFrame' && (devUrl ? d.url.startsWith(new URL(devUrl).origin) : d.url.startsWith('file://'))
+    const own = d.resourceType === 'mainFrame' && (devUrl ? new URL(d.url).origin === devOrigin : d.url.startsWith('file://'))
     cb(own ? { responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': [csp] } } : {})
   })
 }
