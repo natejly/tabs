@@ -61,7 +61,10 @@ export function ScreenCard({ agent }: { agent: Agent }) {
         const wait = retryDelay(attempt.current++)
         if (wait === null || !alive.current) return setConn('failed')
         setConn('retrying')
-        retryTimer.current = setTimeout(() => { void refresh(); void connect() }, wait)
+        retryTimer.current = setTimeout(() => {
+          // Look first: reconnecting to a box that was stopped would wake it.
+          api.display(id).then((r) => { if (!alive.current) return; setD(r); if (r.display === 'ready') void connect(); else setConn('idle') }).catch(() => setConn('idle'))
+        }, wait)
       })
       rfb.current = r
     } catch (e) { setErr(e); setConn('failed') }

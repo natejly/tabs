@@ -64,6 +64,13 @@ test('cap: starting past the limit stops the idle box, not the busy one', async 
   assert.ok(f.calls.some((c) => c[0] === 'run'))
 })
 
+test('cap: more boxes than the limit evicts idle ones until under it', async () => {
+  const f = capDocker(['grokbot-box-x1', 'grokbot-box-x2', 'grokbot-box-x3'], [])
+  await createDockerBox('img', { docker: f.docker, maxRunning: 1 }).exec('a1', 'true')
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-x1'], ['stop', 'grokbot-box-x2'], ['stop', 'grokbot-box-x3']])
+  assert.ok(f.calls.some((c) => c[0] === 'run'))
+})
+
 test('cap: every other box busy rejects the start and runs nothing', async () => {
   const f = capDocker(['grokbot-box-x1', 'grokbot-box-x2'], ['grokbot-box-x1', 'grokbot-box-x2'])
   await assert.rejects(createDockerBox('img', { docker: f.docker, maxRunning: 2 }).exec('a1', 'true'), /desktops are running \(limit 2\)/)
