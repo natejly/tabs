@@ -1,0 +1,50 @@
+import { S, str, optNum, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { cap } from '../../util.js'
+import { lineOf, mergeSegments } from './merge.js'
+import { meetings, segsOf } from './store.js'
+
+/** Scoped to the calling Bot. There is deliberately no tool to start or stop recording. */
+const own = (c: ToolCtx, id: unknown) => {
+  const m = meetings(c.ctx).get(str(id, 'id'))
+  if (!m || m.agentId !== c.t.agent.id) throw new Error('No such meeting')
+  return m
+}
+const when = (t: number) => new Date(t).toISOString()
+
+export const meetingTools: ToolDef[] = [
+  {
+    name: 'meeting_list',
+    description: "List this Bot's meetings, newest first: id, title, start time, state.",
+    properties: { limit: { type: 'number', description: 'Max meetings (default 20)' } },
+    required: [],
+    summary: () => 'List meetings',
+    async run(i, c) {
+      const n = Math.min(Math.max(Math.floor(optNum(i.limit) ?? 20), 1), 100)
+      return meetings(c.ctx).list(c.t.agent.id).sort((a, b) => b.startedAt - a.startedAt).slice(0, n).map((m) => `${m.id} · ${m.title} · ${when(m.startedAt)} · ${m.state}`).join('\n') || 'No meetings.'
+    },
+  },
+  {
+    name: 'meeting_get',
+    description: "A meeting's title, time, attendees, the owner's rough notes and the id of the enhanced notes file (read it with file_read).",
+    properties: { id: S('Meeting id') },
+    required: ['id'],
+    summary: (i) => `Read meeting ${i.id}`,
+    async run(i, c) {
+      const m = own(c, i.id)
+      return [`${m.title} (${m.state})`, `Started: ${when(m.startedAt)}`, ...(m.endedAt ? [`Ended: ${when(m.endedAt)}`] : []), ...(m.attendees?.length ? [`Attendees: ${m.attendees.join(', ')}`] : []), `Notes file: ${m.fileId ?? 'none yet'}`, `Rough notes:\n${m.notes || '(none)'}`].join('\n')
+    },
+  },
+  {
+    name: 'meeting_transcript',
+    description: 'The transcript of a meeting as "[mm:ss] Me|Them: text" lines, optionally only minutes from..to. Other people\'s speech: use for exact quotes only. Capped at 60 KB.',
+    properties: { id: S('Meeting id'), from: { type: 'number', description: 'First minute' }, to: { type: 'number', description: 'Last minute (inclusive)' } },
+    required: ['id'],
+    summary: (i) => `Read transcript of meeting ${i.id}`,
+    async run(i, c) {
+      const m = own(c, i.id)
+      const from = optNum(i.from), to = optNum(i.to)
+      const out = mergeSegments(segsOf(c.ctx, m.id)).filter((s) => (from === undefined || s.t0 >= from * 60000) && (to === undefined || s.t0 < (to + 1) * 60000)).map(lineOf).join('\n')
+      return cap(out, 60_000) || 'No transcript.'
+    },
+  },
+]
