@@ -54,6 +54,8 @@ const cache = new Map<string, { at: number; key: string; models?: ModelInfo[]; e
 const cacheKey = (ctx: Ctx, p: ProviderId) => `${ctx.cfg.dataRoot}:${p}`
 
 /** Validate + list; models cached per provider for 10 minutes (failures for 30 seconds) and dropped when the key changes. */
+import { fakeModels } from './fake.js'
+
 export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): Promise<ProviderInfo> {
   const k = resolveKey(ctx, p)
   const base = { id: p, name: NAMES[p] }
@@ -61,7 +63,7 @@ export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): P
   const ck = cacheKey(ctx, p)
   let c = cache.get(ck)
   if (!c || c.key !== k.key || Date.now() - c.at > (c.error ? ERR_MS : OK_MS)) {
-    try { c = { at: Date.now(), key: k.key, models: await LIST[p](k.key, f) } } catch (e) { c = { at: Date.now(), key: k.key, error: keyProblem(p, e) } }
+    try { c = { at: Date.now(), key: k.key, models: process.env.GROKBOT_FAKE_PROVIDER === '1' ? fakeModels(p) : await LIST[p](k.key, f) } } catch (e) { c = { at: Date.now(), key: k.key, error: keyProblem(p, e) } }
     cache.set(ck, c)
   }
   return { ...base, connected: !c.error, source: k.source, last4: k.last4, ...(c.error ? { error: c.error } : {}), models: c.models ?? [] }

@@ -9,9 +9,11 @@ import { MeetingPill } from './meetings/MeetingPill'
 import { useRecorder } from './meetings/hooks'
 import { recorder } from '../lib/meetings/recorder'
 import { Icon, type IconName } from './icons'
+import { Splitter, usePane } from './Splitter'
 import { SectionSettings, COLOR_LABEL } from './SectionSettings'
 import { SECTION_COLORS } from '@grokbot/protocol'
 
+const RAIL_MAX = () => Math.min(200, Math.round(window.innerWidth * 0.25))
 const NAV: { view: View; label: string; icon: IconName }[] = [
   { view: 'library', label: 'Library', icon: 'library' },
   { view: 'apps', label: 'Apps', icon: 'apps' },
@@ -261,9 +263,11 @@ export function Sidebar() {
     ]
   }
 
+  const rail = usePane('boathouse.railWidth', 72, 72, RAIL_MAX)
   const renamingSection = st.sections.find((s) => s.id === renaming)
   return (
-    <nav className="rail" aria-label="Main">
+    <nav className="rail" aria-label="Main" style={{ width: rail.size }}>
+      <Splitter pane={rail} edge="right" label="Resize sidebar" />
       <div className="rail-drag" />
       <Tile
         label={home?.name ?? 'Boathouse'} tip={home ? state(home) : 'Boathouse'} className="rail-mark"

@@ -7,6 +7,7 @@ import { EmptyState, Skeleton, Tip, useNow } from '../ui'
 import { libraryRows } from '../lib/library'
 import { formatRelative, formatTokens, formatUsd } from '../lib/format'
 import { formatMs, recentTurns } from '../lib/visibility'
+import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
 import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
@@ -28,7 +29,10 @@ const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
   try { const t = localStorage.getItem(tabKey(id)); return tabs.find((x) => x === t) ?? 'Details' } catch { return 'Details' }
 }
 
+const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
+
 export function RightPane({ agent, request }: { agent: Agent; request?: { tab: Tab; n: number } | null }) {
+  const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
   const { advancedMode } = useApp()
   const TABS = tabsFor(advancedMode)
   const [tab, setTab] = useState<Tab>(() => loadTab(agent.id, TABS))
@@ -44,7 +48,9 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
     document.getElementById(`pane-tab-${TABS[i]}`)?.focus()
   }
   return (
-    <aside className="right-pane" aria-label="Bot panel">
+    <aside className="right-pane" aria-label="Bot panel" style={{ width: pane.size }}>
+      <Splitter pane={pane} edge="left" label="Resize Bot panel" />
+      <div className="right-pane-in">
       <div className="pane-tabs" role="tablist" aria-label="Bot panel" onKeyDown={onKey}>
         {TABS.map((t) => (
           <button key={t} id={`pane-tab-${t}`} role="tab" aria-selected={t === tab} aria-controls="pane-body" tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>{t}</button>
@@ -56,6 +62,7 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
         {tab === 'Library' && <BotLibrary agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
         {tab === 'Context' && advancedMode && <ContextPanel agent={agent} onTab={pick} />}
+      </div>
       </div>
     </aside>
   )
