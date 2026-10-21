@@ -17,6 +17,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') {
+    await calendarStep(wc, dir) // fast path: the #calendar mock gallery (day grid, week grid, create approval with a conflict), both themes
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -176,4 +181,23 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
       console.log(file)
     }
   }
+}
+
+/** Calendar day grid, week grid and a create approval with a conflict, from the `#calendar` mock gallery, light and dark. */
+async function calendarStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
+  await wc.executeJavaScript("location.hash = '#calendar'")
+  await sleep(1500)
+  for (const theme of ['light', 'dark']) {
+    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
+    for (const [id, name] of [['cal-day', 'calendar-day'], ['cal-week', 'calendar-week'], ['cal-approval', 'calendar-approval-conflict']] as const) {
+      await wc.executeJavaScript(`document.getElementById('${id}')?.scrollIntoView({ block: 'start' })`)
+      await sleep(500)
+      wc.invalidate()
+      await sleep(300)
+      const file = join(dir, `${name}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+  }
+  await wc.executeJavaScript("location.hash = ''")
 }

@@ -1,6 +1,6 @@
 // Pure calendar-grid logic (no DOM): zone-aware placement, overlap columns, conflicts, snapping. Tested in src/test/calgrid.test.ts.
 
-export interface GEvent { id: string; title: string; start: string; end: string; allDay: boolean; color?: string; calendarId?: string; location?: string; url?: string }
+export interface GEvent { id: string; title: string; start: string; end: string; allDay: boolean; color?: string; calendarId?: string; calendar?: string; location?: string; url?: string }
 /** One block in a day column, in wall-clock minutes of that day (0..1440). */
 export interface DayEv { id: string; title: string; startMin: number; endMin: number; color?: string; url?: string }
 export interface Span { startMin: number; endMin: number }
