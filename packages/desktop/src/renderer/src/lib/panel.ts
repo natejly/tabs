@@ -1,6 +1,6 @@
 // Side-panel tab state. Pure so it's unit-tested; the app context keeps one per Bot so tabs survive leaving the chat view.
 /** `kind` (files and attachments): the file's kind, when the opener knows it; the Viewer asks the server otherwise. */
-export type PanelItem = { type: 'canvas' | 'doc' | 'file' | 'attachment'; id: string; title: string; version?: number; kind?: string }
+export type PanelItem = { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'meeting'; id: string; title: string; version?: number; kind?: string }
 export interface PanelState { tabs: PanelItem[]; active: string | null; suppressed: boolean }
 export type PanelAction =
   | { t: 'open'; item: PanelItem }
