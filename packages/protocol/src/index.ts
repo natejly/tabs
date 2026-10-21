@@ -522,7 +522,7 @@ export interface ContextResponse {
   lastTurnAt: number | null
 }
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
-export interface BoxResponse { state: BoxState; containerName: string }
+export interface BoxResponse { state: BoxState; provider: string; label: string }
 export interface UsageRow {
   day: string
   agentId: string

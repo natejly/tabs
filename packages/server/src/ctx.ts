@@ -2,7 +2,6 @@ import { Agents } from './agents.js'
 import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
 import { Bridge } from './bridge.js'
-import { createDockerBox, type Box } from './box.js'
 import { withGuards, type ClaudeClient } from './claude.js'
 import { loadConfig, type Config } from './config.js'
 import { COLLS, Coll, openDb, type DB } from './db.js'
@@ -37,7 +36,6 @@ export interface Ctx {
   agents: Agents
   settings: SettingsStore
   claude: ClaudeClient
-  box: Box
   bridge: Bridge
   approvals: Approvals
   tasks: Tasks
@@ -56,7 +54,7 @@ export interface Ctx {
   store<T extends object>(name: string): Coll<T>
 }
 
-export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>> }): Ctx {
+export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>> }): Ctx {
   const cfg = o.cfg ?? loadConfig()
   const manifests = [...BUILTIN, ...(o.plugins ?? [])]
   const decl = checkDeclarations(manifests)
@@ -81,7 +79,6 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
         for (const r of ctx.scheduler.list(scope === 'total' ? undefined : agentId)) if (!r.paused) ctx.scheduler.update(r.id, { paused: true })
       },
     }),
-    box: o.box ?? createDockerBox(cfg.boxImage),
     bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
     store: <T extends object>(name: string) => {
       if (!decl.colls.includes(name)) throw new Error(`undeclared collection ${name}`)

@@ -1,25 +1,11 @@
 import { spawn } from 'node:child_process'
 import type { BoxState } from '@grokbot/protocol'
-import { Capture, errMsg } from './util.js'
+import type { ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
+import { Capture, errMsg } from '../../util.js'
 
-export interface BoxExecOpts {
-  timeoutSec?: number
-  signal?: AbortSignal
-  /** Called with each output chunk (for live outputTail). */
-  onChunk?: (s: string) => void
-}
-export interface BoxExecResult {
-  output: string
-  exitCode: number | null
-}
-/** A Bot's Docker container ("the Bot's computer"). Injectable for tests. */
-export interface Box {
-  state(agentId: string): Promise<BoxState>
-  exec(agentId: string, command: string, o?: BoxExecOpts): Promise<BoxExecResult>
-  readFile(agentId: string, path: string): Promise<string>
-  writeFile(agentId: string, path: string, content: string): Promise<void>
-  list(agentId: string, path: string): Promise<string>
-  reset(agentId: string): Promise<void>
+export interface BoxSpawnOpts {
+  onStdout(s: string): void
+  onStderr?(s: string): void
 }
 
 export const boxName = (agentId: string): string => `grokbot-box-${agentId}`
@@ -74,7 +60,7 @@ export const HARDENING_FLAGS = [
 ]
 export const BOX_IDLE_MS = 15 * 60_000
 
-export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn } = {}): Box {
+export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn } = {}): Sandbox {
   const run: DockerFn = o.docker ?? docker
   const idleMs = o.idleMs ?? BOX_IDLE_MS
   const ensuring = new Map<string, Promise<void>>()
@@ -135,9 +121,9 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     return p
   }
 
-  const exec = (agentId: string, command: string, o: BoxExecOpts = {}): Promise<BoxExecResult> => busy(agentId, () => exec1(agentId, command, o))
+  const exec = (agentId: string, command: string, o: ExecOpts = {}): Promise<ExecResult> => busy(agentId, () => exec1(agentId, command, o))
 
-  async function exec1(agentId: string, command: string, o: BoxExecOpts): Promise<BoxExecResult> {
+  async function exec1(agentId: string, command: string, o: ExecOpts): Promise<ExecResult> {
     await ensure(agentId)
     const sec = Math.max(1, Math.min(o.timeoutSec ?? 120, 3600))
     // `timeout` inside the container kills the command itself; the host-side kill is only a backstop.
@@ -158,9 +144,31 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       return r.stdout
     })
 
+  async function spawnProc(agentId: string, argv: string[], so: BoxSpawnOpts): Promise<SandboxProc> {
+    await ensure(agentId)
+    inflight.set(agentId, (inflight.get(agentId) ?? 0) + 1)
+    touch(agentId)
+    const child = spawn('docker', ['exec', '-i', boxName(agentId), ...argv], { stdio: ['pipe', 'pipe', 'pipe'] })
+    child.stdout.setEncoding('utf8').on('data', so.onStdout)
+    child.stderr.setEncoding('utf8').on('data', (s: string) => so.onStderr?.(s))
+    child.stdin.on('error', () => {})
+    const exited = new Promise<number | null>((resolve) => {
+      const done = (code: number | null) => {
+        inflight.set(agentId, Math.max(0, (inflight.get(agentId) ?? 1) - 1))
+        touch(agentId)
+        resolve(code)
+      }
+      child.on('error', () => done(null))
+      child.on('close', done)
+    })
+    return { write: (s) => void child.stdin.write(s), end: () => void child.stdin.end(), kill: () => void child.kill('SIGKILL'), exited }
+  }
+
   return {
     state,
+    label: boxName,
     exec,
+    spawn: spawnProc,
     readFile: (a, p) => mustRun(a, ['cat', '--', p]),
     writeFile: async (a, p, c) => {
       await mustRun(a, ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', p], c)
