@@ -46,7 +46,7 @@ test('multipart: auth, normal upload, bad types, fakes and size cap', () => with
   const big = await app.request('/api/files/upload', { method: 'POST', headers: { ...A, 'content-length': String(huge.length) }, body: huge })
   assert.equal(big.status, 413)
   assert.equal((await up(app, 'nope', 'x.md', Buffer.from('x'))).status, 404)
-}))
+}), { timeout: 60_000 }) // heavy fixtures; the default timed out under a loaded machine
 
 test('binary files: listed with kind, read by line, read-only, no versions, count toward the 50 cap', () => withCtx(async ({ ctx, a, app }) => {
   const f = await (await up(app, a, 'book.xlsx', xlsx(5))).json() as BotFile

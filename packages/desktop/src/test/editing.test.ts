@@ -72,3 +72,34 @@ test('lineDiff: theirs to mine', () => {
   assert.deepEqual(lineDiff('a', 'a').map((l) => l.op), ['same'])
   assert.deepEqual(lineDiff('', 'q').map((l) => l.op), ['del', 'add'])
 })
+
+test('autosave: dirty while a save is in flight, and a failed save keeps its text so a remote reload cannot eat it', async () => {
+  const f = fake()
+  let release!: () => void
+  const a = autosave(() => new Promise<void>((r) => { release = r }), 100, f.timers)
+  a.change('typed'); await f.tick(200)
+  assert.equal(a.dirty, true) // in flight
+  release(); await f.tick(0)
+  assert.equal(a.dirty, false)
+  let fail = true
+  const saved: string[] = []
+  const b = autosave(async (t) => { if (fail) throw new Error('409'); saved.push(t) }, 100, f.timers)
+  b.change('mine'); await f.tick(200)
+  assert.equal(b.dirty, true) // failed: still unsaved
+  fail = false
+  await b.flush() // exit retries it
+  assert.deepEqual(saved, ['mine'])
+  assert.equal(b.dirty, false)
+})
+
+test('autosave: Take theirs (cancel) drops only the unsaved text, even when a save was failing; never saves it later', async () => {
+  const f = fake(), saved: string[] = []
+  let rejectSave!: () => void
+  const a = autosave((t) => new Promise<void>((res, rej) => { rejectSave = () => rej(new Error('409')); saved.push(t) }), 100, f.timers)
+  a.change('stale local'); await f.tick(200)
+  a.cancel() // user clicked Take theirs while the save was still out
+  rejectSave(); await f.tick(0)
+  assert.equal(a.dirty, false)
+  await a.flush()
+  assert.deepEqual(saved, ['stale local']) // the one attempt only (the server refused it); nothing re-sent
+})

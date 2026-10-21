@@ -3,17 +3,22 @@
 export interface Timers { set(fn: () => void, ms: number): unknown; clear(h: unknown): void }
 const real: Timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }
 
-/** Debounced saver. Saves never overlap (each waits for the previous); `flush()` saves now and resolves when everything pending is saved. */
+/**
+ * Debounced saver. Saves never overlap (each waits for the previous); `flush()` saves now and resolves when everything pending is saved.
+ * `dirty` stays true while a save is in flight, and after a failed save (the text is kept, not dropped) until a later save succeeds or `cancel()`.
+ */
 export function autosave(save: (text: string) => Promise<void>, delay = 1500, timers: Timers = real) {
   let pending: string | null = null
   let handle: unknown
   let chain: Promise<void> = Promise.resolve()
+  let inflight = 0, gen = 0
   const run = (): Promise<void> => {
     handle = undefined
     if (pending !== null) {
-      const t = pending
+      const t = pending, g = gen
       pending = null
-      chain = chain.then(() => save(t)).catch(() => {})
+      inflight++
+      chain = chain.then(() => save(t)).catch(() => { if (pending === null && g === gen) pending = t }).finally(() => { inflight-- })
     }
     return chain
   }
@@ -21,8 +26,8 @@ export function autosave(save: (text: string) => Promise<void>, delay = 1500, ti
     change(text: string) { pending = text; if (handle !== undefined) timers.clear(handle); handle = timers.set(run, delay) },
     flush(): Promise<void> { if (handle !== undefined) timers.clear(handle); return run() },
     /** Drop unsaved text (Take theirs). */
-    cancel() { if (handle !== undefined) timers.clear(handle); handle = undefined; pending = null },
-    get dirty() { return pending !== null },
+    cancel() { if (handle !== undefined) timers.clear(handle); handle = undefined; pending = null; gen++ },
+    get dirty() { return pending !== null || inflight > 0 },
   }
 }
 

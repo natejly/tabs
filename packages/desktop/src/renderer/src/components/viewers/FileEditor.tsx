@@ -69,7 +69,10 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         // The server moved between our load and this save: show their version rather than overwrite it.
-        try { setTheirs(await api.file(fileRef.current.id)); setStatus({ k: 'error', msg: 'Not saved yet' }) } catch (e2) { setStatus({ k: 'error', msg: errText(e2) }) }
+        try {
+          const f2 = await api.file(fileRef.current.id)
+          if (f2.version > base.current) { setTheirs(f2); cb.current.onSeen(base.current); setStatus({ k: 'error', msg: 'Not saved yet' }) } // else: already resolved (Take theirs) while this save was in flight
+        } catch (e2) { setStatus({ k: 'error', msg: errText(e2) }) }
       } else setStatus({ k: 'error', msg: errText(e) })
     }
   }), [])
@@ -80,7 +83,13 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
     setText(body)
     if (v && v.state.doc.toString() !== body) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: body } })
   }
-  const exit = async () => { await saver.flush(); cb.current.onExit() }
+  const warned = useRef(false)
+  // Leaving flushes first. If that save fails (or the Bot's version is in the way) stay put once, so typed text is not lost silently.
+  const exit = async () => {
+    await saver.flush()
+    if (saver.dirty && !warned.current) { warned.current = true; setStatus({ k: 'error', msg: 'Not saved. Press Done again to discard your changes' }); return }
+    cb.current.onExit()
+  }
   const exitRef = useRef(exit)
   exitRef.current = exit
 
@@ -101,6 +110,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
         textRef.current = body
         typedAt.current = Date.now()
         setText(body)
+        warned.current = false
         saver.change(body)
         setStatus({ k: 'saving' })
       }),
@@ -128,7 +138,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
     setTheirs(null)
     cb.current.onSeen(undefined)
     if (choice === 'theirs') { saver.cancel(); setDoc(r.text); setStatus({ k: 'saved', v: r.base }) }
-    else if (r.save) { saver.change(r.text); void saver.flush() } else setStatus({ k: 'saved', v: r.base })
+    else if (r.save) { saver.change(r.text); void saver.flush() } else { saver.cancel(); setStatus({ k: 'saved', v: r.base }) }
   }
 
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])

@@ -1,7 +1,7 @@
 import type { BotFile, LibraryDocument } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
-import { writeVersion } from '../canvas/tools.js'
-import { writeFile } from '../files/tools.js'
+import { canvases, writeVersion } from '../canvas/tools.js'
+import { files, writeFile } from '../files/tools.js'
 import { documentTools, fileName } from '../../tools/documents.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -13,18 +13,26 @@ import type { PluginManifest } from '../types.js'
  */
 export function migrateDocuments(ctx: Ctx): void {
   const docs = ctx.store<LibraryDocument>('documents')
-  const owners = new Map<string, { agentId: string; entryId: string }>()
-  for (const r of ctx.db.prepare("SELECT entry_id, agent_id, data FROM entries WHERE kind='document'").all() as { entry_id: string; agent_id: string; data: string }[])
-    owners.set((JSON.parse(r.data) as { body: { documentId: string } }).body.documentId, { agentId: r.agent_id, entryId: r.entry_id })
+  const cards = new Map<string, { agentId: string; entryId: string }[]>()
+  for (const r of ctx.db.prepare("SELECT entry_id, agent_id, data FROM entries WHERE kind='document'").all() as { entry_id: string; agent_id: string; data: string }[]) {
+    const id = (JSON.parse(r.data) as { body: { documentId: string } }).body.documentId
+    cards.set(id, [...(cards.get(id) ?? []), { agentId: r.agent_id, entryId: r.entry_id }])
+  }
   for (const d of docs.list()) {
-    const o = owners.get(d.id)
-    const agentId = o && ctx.agents.get(o.agentId)?.kind === 'bot' ? o.agentId : ctx.agents.ensureMain().id
-    const base = { id: d.id, agentId, version: 0, createdAt: d.createdAt, updatedAt: d.updatedAt, ...(d.source ? { source: d.source } : {}) }
-    const made = d.format === 'html'
-      ? (() => { const cv = writeVersion(ctx, { ...base, title: d.title, html: d.content }, 'agent'); return { type: 'canvas' as const, id: cv.id, title: cv.title, version: cv.version } })()
-      : (() => { const f = writeFile(ctx, { ...base, name: fileName(d.title), kind: 'md', text: d.content } as BotFile, 'agent'); return { type: 'file' as const, id: f.id, title: f.name, version: f.version } })()
-    if (o) ctx.tx.update(o.entryId, { kind: 'artifact', ...made } as never)
-    docs.del(d.id)
+    try {
+      const os = cards.get(d.id) ?? []
+      // The authoring Bot: the first card's transcript if that Bot still exists; else (deleted Bot, group chat, no card) the main Bot.
+      const agentId = os.find((o) => ctx.agents.get(o.agentId)?.kind === 'bot')?.agentId ?? ctx.agents.ensureMain().id
+      const base = { id: d.id, agentId, version: 0, createdAt: d.createdAt, updatedAt: d.updatedAt, ...(d.source ? { source: d.source } : {}) }
+      // A crash after the write but before the delete leaves both: reuse what was written (never write twice, never clobber later edits).
+      const made = d.format === 'html'
+        ? (() => { const cv = canvases(ctx).get(d.id) ?? writeVersion(ctx, { ...base, title: d.title, html: d.content }, 'agent'); return { type: 'canvas' as const, id: cv.id, title: cv.title, version: cv.version } })()
+        : (() => { const f = files(ctx).get(d.id) ?? writeFile(ctx, { ...base, name: fileName(d.title), kind: 'md', text: d.content } as BotFile, 'agent'); return { type: 'file' as const, id: f.id, title: f.name, version: f.version } })()
+      for (const o of os) ctx.tx.update(o.entryId, { kind: 'artifact', ...made } as never)
+      docs.del(d.id) // last: until here the legacy document is still the source of truth
+    } catch (e) {
+      console.error(`[docs] could not migrate document ${d.id}, left as it was: ${(e as Error).message}`) // one bad document (too large, say) must not block the rest
+    }
   }
 }
 

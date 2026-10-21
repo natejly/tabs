@@ -85,7 +85,7 @@ test('hostile archives and corrupt files get a 400 message, and leave no row and
   assert.equal(ctx.store('files').list(a).length, 0)
   assert.equal(attachments(ctx).list(a).length, 0)
   assert.deepEqual(blobs(ctx), [])
-}))
+}), { timeout: 60_000 }) // heavy fixtures; the default timed out under a loaded machine
 
 test('a scanned pdf uploads with no text and says so in the attachment block', () => withCtx(async ({ ctx, a, app }) => {
   const f = await (await up(app, a, 'scan.pdf', pdf([null]))).json() as BotFile

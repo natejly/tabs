@@ -228,7 +228,8 @@ export const api = {
   sections: () => req<SectionsState>('GET', '/api/sections'),
   createSection: (input: Partial<Pick<Section, 'name' | 'color' | 'instructions'>> & { memberIds?: string[] }) => req<Section>('POST', '/api/sections', input),
   updateSection: (id: string, patch: Partial<Pick<Section, 'name' | 'color' | 'collapsed' | 'instructions'>>) => req<Section>('PATCH', `/api/sections/${id}`, patch),
-  deleteSection: (id: string) => req<{ ok: true; deletedFiles: number }>('DELETE', `/api/sections/${id}`),
+  /** Ungroup (default) moves the section's files to the main Bot; `deleteFiles` deletes them with the section. */
+  deleteSection: (id: string, deleteFiles = false) => req<{ ok: true; deletedFiles: number; movedFiles: number; movedTo?: { id: string; name: string } }>('DELETE', `/api/sections/${id}${deleteFiles ? '?files=delete' : ''}`),
   saveLayout: (layout: SectionLayout) => req<SectionsState>('PUT', '/api/sections/layout', layout),
   /** 409 = changed since baseVersion. */
   saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
