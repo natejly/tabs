@@ -36,7 +36,7 @@ export const routineTools: ToolDef[] = [
     async run(i, c) {
       const reminder = typeof i.reminder === 'string' && i.reminder.trim() ? i.reminder.trim().slice(0, 500) : undefined
       const r = c.ctx.scheduler.create(c.t.tAgentId, {
-        name: str(i.name, 'name'), prompt: reminder && typeof i.prompt !== 'string' ? reminder : str(i.prompt, 'prompt'), reminder, cron: typeof i.cron === 'string' ? i.cron : undefined,
+        name: str(i.name, 'name'), prompt: reminder ? 'Reminder' : str(i.prompt, 'prompt'), reminder, reminderUntrusted: reminder && c.turn.tainted ? true : undefined, cron: typeof i.cron === 'string' ? i.cron : undefined,
         trigger: trig(i.trigger), until: i.until === true, timezone: typeof i.timezone === 'string' ? i.timezone : undefined,
       })
       return `Created routine ${r.id}. ${r.nextRunAt ? `Next run: ${new Date(r.nextRunAt).toISOString()}` : 'It runs when its trigger fires.'}`
@@ -55,10 +55,11 @@ export const routineTools: ToolDef[] = [
     async run(i, c) {
       const mine = c.ctx.scheduler.get(str(i.id, 'id'))
       if (!mine || mine.agentId !== c.t.tAgentId) throw new Error('No such routine')
+      const reminder = typeof i.reminder === 'string' ? i.reminder.trim().slice(0, 500) || undefined : undefined
       const r = c.ctx.scheduler.update(mine.id, {
         name: typeof i.name === 'string' ? i.name : undefined,
         prompt: typeof i.prompt === 'string' ? i.prompt : undefined,
-        reminder: typeof i.reminder === 'string' ? i.reminder.trim().slice(0, 500) || undefined : undefined,
+        reminder, reminderUntrusted: reminder ? c.turn.tainted : undefined,
         cron: typeof i.cron === 'string' ? i.cron : undefined,
         timezone: typeof i.timezone === 'string' ? i.timezone : undefined,
         paused: typeof i.paused === 'boolean' ? i.paused : undefined,
