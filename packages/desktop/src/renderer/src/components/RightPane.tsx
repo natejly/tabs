@@ -16,17 +16,18 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-const TABS = ['Details', 'Context', 'Library', 'Computer'] as const
-type Tab = (typeof TABS)[number]
+export const TABS = ['Details', 'Context', 'Library', 'Computer'] as const
+export type Tab = (typeof TABS)[number]
 const tabKey = (id: string) => `pane-tab:${id}`
 const loadTab = (id: string): Tab => {
   try { const t = localStorage.getItem(tabKey(id)); return TABS.find((x) => x === t) ?? 'Details' } catch { return 'Details' }
 }
 
-export function RightPane({ agent }: { agent: Agent }) {
+export function RightPane({ agent, request }: { agent: Agent; request?: { tab: Tab; n: number } | null }) {
   const [tab, setTab] = useState<Tab>(() => loadTab(agent.id))
   useEffect(() => setTab(loadTab(agent.id)), [agent.id])
-  const pick = (t: Tab) => { setTab(t); try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ } }
+  const pick = useCallback((t: Tab) => { setTab(t); try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ } }, [agent.id])
+  useEffect(() => { if (request) pick(request.tab) }, [request, pick])
   const onKey = (e: React.KeyboardEvent) => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (!d && e.key !== 'Home' && e.key !== 'End') return

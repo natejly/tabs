@@ -175,6 +175,20 @@ test('HTTP: list the log, delete tombstones', async () => {
   })
 })
 
+test('HTTP: owner POST appends one line, validates like memory_note', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    const app = createApp(ctx, 'tok'.repeat(20))
+    const h = { Authorization: `Bearer ${'tok'.repeat(20)}` }
+    const post = (agentId: string, text: string) => app.request('/api/memories', { method: 'POST', headers: h, body: JSON.stringify({ agentId, text }) })
+    assert.equal((await post(a, 'likes tea')).status, 201)
+    assert.equal((await post(a, 'a\nb')).status, 400)
+    assert.equal((await post(a, 'x'.repeat(ENTRY_BYTES + 1))).status, 400)
+    assert.equal((await post('nope', 'hi')).status, 404)
+    const l = (await (await app.request(`/api/memories?agentId=${a}`, { headers: h })).json()) as { text: string; source?: string }[]
+    assert.deepEqual(l.map((m) => [m.text, m.source]), [['likes tea', 'owner']])
+  })
+})
+
 test('migration: live legacy memories become the log once, pinned last', async () => {
   await withCtx([], async ({ ctx, a }) => {
     const put = (id: string, t: number, o: object = {}) => legacy(ctx).put({ id, agentId: a, text: `m${id}`, createdAt: t, ...o })

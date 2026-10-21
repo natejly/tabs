@@ -108,6 +108,7 @@ export const api = {
   deleteRoutine: (id: string) => req<void>('DELETE', `/api/routines/${id}`),
   runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
   memories: async (agentId?: string) => list<MemoryLine>(await req('GET', `/api/memories${q({ agentId })}`), 'memories'),
+  remember: (agentId: string, text: string) => req<unknown>('POST', '/api/memories', { agentId, text }),
   deleteMemory: (id: string) => req<void>('DELETE', `/api/memories/${id}`),
   // library
   documents: async () => list<LibraryDocument>(await req('GET', '/api/documents'), 'documents'),

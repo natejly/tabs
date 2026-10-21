@@ -13,6 +13,7 @@ import { EntryView } from './entries/EntryView'
 import { ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { Icon } from './icons'
+import type { PaneTab } from '../lib/commands'
 import { RightPane } from './RightPane'
 import { SidePanel } from './SidePanel'
 
@@ -25,6 +26,7 @@ export function Chat() {
   const [loaded, setLoaded] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const [paneOpen, setPaneOpen] = useState(false)
+  const [paneReq, setPaneReq] = useState<{ tab: PaneTab; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
@@ -163,9 +165,11 @@ export function Chat() {
           </div>
         </div>
 
-        <Composer agentId={agentId} agentName={agent.name} busy={busy} halted={halted} />
+        <Composer agentId={agentId} agentName={agent.name} busy={busy} halted={halted}
+          onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
+          onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
       </section>
-      {panel.tabs.length > 0 ? <SidePanel state={panel} dispatch={dispatch} /> : paneOpen && <RightPane agent={agent} />}
+      {panel.tabs.length > 0 ? <SidePanel state={panel} dispatch={dispatch} /> : paneOpen && <RightPane agent={agent} request={paneReq} />}
     </div>
   )
 }
