@@ -138,6 +138,18 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
   })
 })
 
+test('strict: at most 20 strict tools, only on non-deferred client tools', async () => {
+  await withCtx([[text('a')], [text('b')]], async ({ ctx, claude, main }) => {
+    await run(ctx, main.id, 'm1', 'x')
+    const strictOf = (i: number) => (claude.calls[i].tools as (ToolParam & { strict?: boolean; defer_loading?: boolean })[]).filter((t) => t.strict)
+    assert.ok(strictOf(0).length > 0 && strictOf(0).length <= 20)
+    assert.ok(strictOf(0).every((t) => !t.defer_loading))
+    ctx.settings.put({ loop: { toolSearch: 'off' } }) // everything eager: still capped
+    await run(ctx, main.id, 'm2', 'y')
+    assert.equal(strictOf(1).length, 20)
+  })
+})
+
 test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch setting overrides', async () => {
   await withCtx([[text('a')], [text('b')], [text('c')], [text('d')]], async ({ ctx, claude, main }) => {
     await run(ctx, main.id, 'm1', 'x')

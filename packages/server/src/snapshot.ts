@@ -10,6 +10,8 @@ import type { ToolDef } from './tools/types.js'
 const CHILD_EXCLUDED = new Set(['agents', 'mac', 'routines'])
 export const TOOL_SEARCH_THRESHOLD = 15
 export const TOOL_SEARCH_NAME = 'tool_search_tool_bm25'
+/** API limit on `strict` tools per request. */
+export const MAX_STRICT_TOOLS = 20
 
 /** L1: the tool list of a session, computed once per turn boundary and reused byte-for-byte for every request until the plugin set changes. */
 export interface Snapshot {
@@ -60,12 +62,14 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const eager = entries.filter((e) => !isDeferred(e))
   const lazy = entries.filter(isDeferred)
 
+  // Strict only on the first MAX_STRICT_TOOLS eager client tools (snapshot order); deferred tools never.
+  const strictSet = new Set(eager.filter((e) => e.def).slice(0, MAX_STRICT_TOOLS))
   const toParam = (e: Entry): ToolParam =>
     e.param ??
     ({
       name: e.def!.name,
       description: e.def!.description,
-      strict: true,
+      ...(strictSet.has(e) ? { strict: true } : {}),
       input_schema: { type: 'object', properties: e.def!.properties, required: e.def!.required, additionalProperties: false },
       ...(isDeferred(e) ? { defer_loading: true } : {}),
     } as ToolParam)
