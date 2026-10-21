@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { settingsAnchor } from '../renderer/src/lib/nav'
+import { settingsPage } from '../renderer/src/lib/nav'
 
-test('usage and activity map to settings anchors', () => {
-  assert.equal(settingsAnchor('usage'), 'usage')
-  assert.equal(settingsAnchor('activity'), 'activity')
-  assert.equal(settingsAnchor('library'), null)
+test('deep links map to settings pages', () => {
+  assert.equal(settingsPage('usage'), 'usage')
+  assert.equal(settingsPage('activity'), 'activity')
+  assert.equal(settingsPage('settings:server'), 'server')
+  assert.equal(settingsPage('settings:nope'), null)
+  assert.equal(settingsPage('settings'), null)
+  assert.equal(settingsPage('library'), null)
+  assert.equal(settingsPage('server'), null)
 })

@@ -2,13 +2,16 @@ import {
   AUTO_REVIEW_LIMITS, DEFAULT_MODEL, PROFILE_MAX, MODES, REVIEWER_MODEL, SURFACES, SURFACE_TITLES,
   type Effort, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@grokbot/protocol'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { errText } from '../api'
 import { useApp } from '../context'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, EmptyState, Field, Switch, useNow } from '../ui'
+import { Icon, type IconName } from '../components/icons'
+import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import { Activity } from './Activity'
+import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
 
 const MODE_LABEL: Record<Mode, string> = {
@@ -21,25 +24,33 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 type Save = (patch: Partial<SettingsT>) => Promise<void>
 
-function Sec({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Sec({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section id={id} className="sec" aria-label={title}>
+    <section className="sec" aria-label={title}>
       <h2 className="sec-title">{title}</h2>
       {children}
     </section>
   )
 }
 
-export function Settings() {
-  const { settings, patchSettings, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, anchor, setAnchor } = useApp()
-  const [err, setErr] = useState<string | null>(null)
+const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
+  { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'about', label: 'About you', icon: 'info' },
+  { id: 'plugins', label: 'Plugins', icon: 'tool' },
+  { id: 'usage', label: 'Usage', icon: 'usage' },
+  { id: 'activity', label: 'Activity', icon: 'activity' },
+  { id: 'server', label: 'Server', icon: 'globe' },
+  { id: 'model', label: 'Model', icon: 'sparkle' },
+  { id: 'approvals', label: 'Approvals & review', icon: 'check' },
+  { id: 'limits', label: 'Limits', icon: 'ban' },
+  { id: 'computers', label: 'Computers', icon: 'terminal' },
+]
 
-  // Deep link (e.g. navigate('usage')): scroll to the section once.
-  useEffect(() => {
-    if (!anchor) return
-    document.getElementById(anchor)?.scrollIntoView()
-    setAnchor(null)
-  }, [anchor, setAnchor])
+export function Settings() {
+  const { settings, patchSettings, showAvatars, setShowAvatars, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
+  const [err, setErr] = useState<string | null>(null)
+  const pages = PAGES.filter((p) => advancedMode || !ADVANCED_PAGES.includes(p.id))
+  const cur = pages.some((p) => p.id === page) ? page : 'general'
 
   /** Optimistic save (context applies it immediately); on failure show the error and roll back. */
   const save: Save = async (patch) => {
@@ -51,49 +62,75 @@ export function Settings() {
     }
   }
 
+  // ArrowUp/Down moves focus between pages; Enter / click selects.
+  const arrows = (e: KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const t = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')]
+    t[t.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+    e.preventDefault()
+  }
+  const tab = (p: (typeof PAGES)[number]) => (
+    <button key={p.id} role="tab" aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
+      <Icon name={p.icon} size={15} />
+      <span className="grow">{p.label}</span>
+      {p.id === 'activity' && waitingCount > 0 && <span className="rail-dot set-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
+    </button>
+  )
+  const main = pages.filter((p) => !ADVANCED_PAGES.includes(p.id))
+  const adv = pages.filter((p) => ADVANCED_PAGES.includes(p.id))
+
   return (
-    <div className="page">
-      <div className="page-head"><div><h1 className="page-title">Settings</h1></div></div>
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <Sec id="general" title="General">
-        <Field label="Theme">
-          {(id) => (
-            <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
-            </select>
+    <div className="settings">
+      <div className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Settings pages" onKeyDown={arrows}>
+        {main.map(tab)}
+        {adv.length > 0 && <div className="set-group" role="presentation">Advanced</div>}
+        {adv.map(tab)}
+      </div>
+      <div className="settings-body">
+        <div className="settings-page">
+          <select className="set-select" aria-label="Settings page" value={cur} onChange={(e) => setPage(e.target.value as SettingsPage)}>
+            {main.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            {adv.length > 0 && <optgroup label="Advanced">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
+          </select>
+          {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+          {cur === 'general' && (
+            <Sec title="General">
+              <Field label="Theme">
+                {(id) => (
+                  <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
+                    <option value="dark">Dark</option>
+                    <option value="light">Light</option>
+                  </select>
+                )}
+              </Field>
+              <LocalSwitch label="Show avatars" checked={showAvatars} set={setShowAvatars} />
+              <TimezoneSection save={save} />
+              <LocalSwitch label="Advanced mode" hint="Show models and approval controls" checked={advancedMode} set={setAdvancedMode} />
+            </Sec>
           )}
-        </Field>
-        <LocalSwitch label="Show avatars" checked={showAvatars} set={setShowAvatars} />
-        <TimezoneSection save={save} />
-        <ProfileSection save={save} />
-        <LocalSwitch label="Advanced mode" hint="Show models and approval controls" checked={advancedMode} set={setAdvancedMode} />
-      </Sec>
-      <Usage />
-      <Activity />
-      <Sec id="server" title="Server">
-        <ServerSection />
-        <LocalExecution />
-        <KillSwitch />
-      </Sec>
-      {advancedMode && (
-        <>
-          <Sec id="model" title="Model">
-            <Field label="Model">
-              {(id) => (
-                <>
-                  <CommitInput id={id} list="models" value={settings.model} onCommit={(v) => save({ model: v })} />
-                  <datalist id="models"><option value={DEFAULT_MODEL} /><option value="claude-opus-5-5" /><option value={REVIEWER_MODEL} /></datalist>
-                </>
-              )}
-            </Field>
-          </Sec>
-          <Sec id="effort" title="Effort"><EffortSection save={save} /></Sec>
-          <Sec id="approvals" title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>
-          <Sec id="limits" title="Limits"><LimitsSection /></Sec>
-          <Sec id="computers" title="Computers"><Computers /></Sec>
-        </>
-      )}
+          {cur === 'about' && <Sec title="About you"><ProfileSection save={save} /></Sec>}
+          {cur === 'plugins' && <SettingsPluginsPage />}
+          {cur === 'usage' && <Usage />}
+          {cur === 'activity' && <Activity />}
+          {cur === 'server' && <Sec title="Server"><ServerSection /><LocalExecution /><KillSwitch /></Sec>}
+          {cur === 'model' && (
+            <Sec title="Model">
+              <Field label="Model">
+                {(id) => (
+                  <>
+                    <CommitInput id={id} list="models" value={settings.model} onCommit={(v) => save({ model: v })} />
+                    <datalist id="models"><option value={DEFAULT_MODEL} /><option value="claude-opus-5-5" /><option value={REVIEWER_MODEL} /></datalist>
+                  </>
+                )}
+              </Field>
+              <Field label="Effort">{(id) => <EffortSection id={id} save={save} />}</Field>
+            </Sec>
+          )}
+          {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
+          {cur === 'limits' && <Sec title="Limits"><LimitsSection /></Sec>}
+          {cur === 'computers' && <Sec title="Computers"><Computers /></Sec>}
+        </div>
+      </div>
     </div>
   )
 }
@@ -106,10 +143,10 @@ function CommitInput({ value, onCommit, ...rest }: { value: string; onCommit(v: 
   return <input {...rest} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
 }
 
-function EffortSection({ save }: { save: Save }) {
+function EffortSection({ id, save }: { id: string; save: Save }) {
   const { settings } = useApp()
   return (
-    <select aria-label="Effort" value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
+    <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
       {(['low', 'medium', 'high'] as Effort[]).map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
     </select>
   )

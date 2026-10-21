@@ -44,7 +44,7 @@ export function Usage() {
   const maxDay = Math.max(0.0001, ...summary.byDay.map((d) => d.usd))
 
   return (
-    <section id="usage" className="sec">
+    <section className="sec">
       <div className="page-head">
         <h2 className="sec-title">Usage</h2>
         <div className="page-actions">
