@@ -5,6 +5,7 @@ import { files, writeFile } from '../files/tools.js'
 import { documentTools, fileName } from '../../tools/documents.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { opened } from '../manifest.js'
 
 /**
  * Every boot, idempotent: legacy Library documents become the authoring Bot's files (markdown) or canvases (html),
@@ -50,6 +51,7 @@ const docs: PluginManifest = {
   collections: ['documents'],
   migrate: migrateDocuments,
   guide: `- write_document: write longer deliverables (reports, notes, pages). Markdown becomes one of your files, html a canvas; the owner opens it beside the chat and edits it with you using file_edit / canvas_edit.`,
+  opened: (ctx, _a, tool, i) => (tool === 'document_read' ? [opened('docs', 'doc', String(i.id), ctx.store<LibraryDocument>('documents').get(String(i.id))?.title ?? String(i.id))] : []),
   index: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({ kind: 'doc', id: d.id, title: d.title, text: d.content, updatedAt: d.updatedAt, ...(d.source ? { untrusted: { source: d.source } } : {}) })),
   purgeSource: (ctx, src) => {
     const docs = ctx.store<LibraryDocument>('documents')

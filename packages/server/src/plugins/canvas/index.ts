@@ -1,5 +1,6 @@
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { opened } from '../manifest.js'
 import { dataTitle } from '../versioned.js'
 import { canvases, canvasRoutes, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas } from './tools.js'
 
@@ -15,6 +16,7 @@ const canvas: PluginManifest = {
   defaultEnabled: true,
   collections: ['canvases', 'canvas_versions'],
   guide: CANVAS_GUIDE,
+  opened: (ctx, _a, tool, i) => (tool === 'canvas_read' ? [opened('canvas', 'canvas', String(i.id), canvases(ctx).get(String(i.id))?.title ?? String(i.id))] : []),
   index: (ctx, agent) => canvases(ctx).list(agent.id).map((c) => ({ kind: 'canvas', id: c.id, title: c.title, text: c.html, updatedAt: c.updatedAt, ...(c.source ? { untrusted: { source: c.source } } : {}) })),
   migrate: migrateCanvas,
   viewing: (ctx, agent, r) => {
