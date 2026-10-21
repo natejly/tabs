@@ -335,7 +335,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </div>
       </form>
       {waiting && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
-      {advancedMode && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+      {advancedMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
     </div>
   )
 }
