@@ -120,7 +120,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const id = c.req.param('id')
     if (!ctx.agents.get(id)) throw new HttpError(404, 'No such agent')
     const before = c.req.query('before')
-    return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100) })
+    return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100, c.req.query('sessionId') || undefined) })
   })
   app.get('/api/agents/:id/box', async (c) => {
     const id = c.req.param('id')
