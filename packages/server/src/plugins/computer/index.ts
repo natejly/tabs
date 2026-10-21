@@ -1,4 +1,6 @@
 import type { BoxResponse } from '@grokbot/protocol'
+import { accessSync, constants } from 'node:fs'
+import { delimiter, join } from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { Browser } from '../../slots.js'
@@ -12,6 +14,17 @@ import { computerWidgets, plainName } from './widgets.js'
 
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
 const docker = (ctx: Ctx) => createDockerBox(ctx.cfg.boxImage, { mounts: (id) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } }) })
+
+/** Is the docker CLI on PATH? Status is read on every render and turn, so the answer is cached for 30 s. */
+let dockerSeen: { at: number; path: string; ok: boolean } | null = null
+export const dockerInstalled = (): boolean => {
+  const path = process.env.PATH ?? ''
+  if (dockerSeen && dockerSeen.path === path && Date.now() - dockerSeen.at < 30_000) return dockerSeen.ok
+  const exe = process.platform === 'win32' ? 'docker.exe' : 'docker'
+  const ok = path.split(delimiter).some((d) => { try { accessSync(join(d, exe), constants.X_OK); return true } catch { return false } })
+  dockerSeen = { at: Date.now(), path, ok }
+  return ok
+}
 
 /** Stub until the box browser lands. */
 const boxBrowser: Browser = { ensure: async () => 'unavailable', cdp: async () => null, onStart: () => () => {} }
@@ -35,8 +48,10 @@ const computer: PluginManifest = {
   requires: 'box',
   consumes: ['sandbox'],
   provides: [
-    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: docker },
-    { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: boxBrowser },
+    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: docker,
+      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: 'Install Docker to give Bots their own computer' }) },
+    { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: boxBrowser,
+      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: "Runs in the Bot's computer, which needs Docker" }) },
   ],
   // ponytail: resets the Bot's chosen sandbox only; a box left on another provider after a switch is not reaped.
   onAgentDelete: (ctx, id) => {
