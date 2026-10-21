@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
 import { mem } from './plugins/optmem/optmem.js'
-import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { addMac, FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
 const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string) =>
   ctxLike.loop.sendPrompt({ agentId, messageId: id, text: msg })
@@ -124,6 +124,7 @@ test('loop: messages sent during a run are queued and delivered after it', async
 test('loop: interrupt aborts the run and marks the pending tool cancelled', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'sleep 100' })]])
   const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'a', 'go') // host_shell defaults to needs-approval -> waits

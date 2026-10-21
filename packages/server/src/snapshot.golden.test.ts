@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { providerOf } from './providers/models.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
-import { FakeClaude, makeCtx } from './testutil.js'
+import { addMac, FakeClaude, makeCtx } from './testutil.js'
 
 /**
  * Golden: the exact tool params and system blocks a legacy-plugin Bot sends, per model provider. Refactors that must not change
@@ -18,6 +18,7 @@ test('snapshot golden: params and system blocks per model provider', async () =>
   const brave = process.env.BRAVE_API_KEY
   delete process.env.BRAVE_API_KEY
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  addMac(ctx) // host tools need a computer online
   try {
     const out: Record<string, unknown> = {}
     for (const [name, model] of Object.entries(MODELS)) {

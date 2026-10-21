@@ -563,7 +563,7 @@ export const SSE_HEARTBEAT_MS = 15_000
 export type AuthorizedBy = 'approval' | 'standing' | 'auto-review' | 'owner'
 
 export type RequestFrame =
-  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy }
+  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy; /** Which shell to run it with; absent = the daemon's own. */ shell?: 'zsh' | 'bash' | 'powershell' }
   | { type: 'read'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'ls'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'upload'; requestId: string; path: string; contentBase64: string; authorizedBy: AuthorizedBy }

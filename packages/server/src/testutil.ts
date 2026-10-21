@@ -73,3 +73,8 @@ export async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
     await new Promise((r) => setTimeout(r, 10))
   }
 }
+
+/** Puts an online macOS daemon on the bridge, so `mac`'s local-exec slot is available (no frames are answered). */
+export function addMac(ctx: Ctx, id = 'm1'): void {
+  ctx.bridge.hello(id, { label: 'Mac', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' })
+}
