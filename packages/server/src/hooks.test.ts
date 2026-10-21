@@ -210,3 +210,16 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
   assert.doesNotMatch(none.map((b) => b.text).join('\n'), /Your memory, oldest first/)
   cleanup()
 })
+
+test('profile migration adds the plugin to existing Bots once, rooms untouched', async () => {
+  const { ctx, cleanup } = mk()
+  const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core'] }).id
+  const room = ctx.agents.create({ kind: 'room', memberAgentIds: [a] })
+  const before = ctx.agents.get(room.id)!.plugins
+  await recover(ctx)
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'profile'])
+  await recover(ctx)
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'profile'])
+  assert.deepEqual(ctx.agents.get(room.id)!.plugins, before)
+  cleanup()
+})
