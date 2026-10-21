@@ -4,8 +4,10 @@ import { api, ApiError, errText } from '../../api'
 import { canvasUrl } from '../../lib/canvasUrl'
 import { formatRelative } from '../../lib/format'
 import type { PanelItem } from '../../lib/panel'
+import { useApp } from '../../context'
 import { Skeleton, useNow } from '../../ui'
 import { Markdown } from '../Markdown'
+import { FileEditor } from './FileEditor'
 
 type Versions = Pick<CanvasVersion, 'version' | 'createdAt' | 'author'>[]
 
@@ -14,10 +16,8 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
-  const [draft, setDraft] = useState<string | null>(null) // non-null = editing a file
-  const [base, setBase] = useState(0) // version the draft started from
-  const [conflict, setConflict] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const { panelDispatch, selectedId } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
   const [mode, setMode] = useState<'view' | 'source' | 'history'>('view')
@@ -35,7 +35,7 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
     return (isCanvas ? api.canvas(item.id).then(setCanvas) : isFile ? api.file(item.id).then(setFile) : (item.id === 'guide' ? api.guide() : api.document(item.id)).then(setDoc)).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
   }, [isCanvas, isFile, item.id])
   useEffect(() => { void load() }, [load, item.version])
-  useEffect(() => { setMode('view'); setCanvas(null); setDoc(null); setFile(null); setDraft(null); setConflict(false) }, [item.id])
+  useEffect(() => { setMode('view'); setCanvas(null); setDoc(null); setFile(null); setEditing(false) }, [item.id])
   useEffect(() => {
     if (mode === 'history' && (isCanvas || isFile)) (isFile ? api.fileVersions : api.canvasVersions)(item.id).then(setVersions).catch((e) => setErr(errText(e)))
   }, [mode, isCanvas, isFile, item.id, canvas?.version, file?.version])
@@ -44,6 +44,7 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
   const text = isCanvas ? canvas?.html : isFile ? file?.text : doc?.content
   const title = (isCanvas ? canvas?.title : isFile ? file?.name : doc?.title) ?? item.title
   const curVersion = isCanvas ? canvas?.version : file?.version
+  const onSeen = (version?: number) => { if (selectedId) panelDispatch(selectedId, { t: 'seen', id: item.id, version }) }
   const toggle = (m: 'source' | 'history') => setMode((cur) => (cur === m ? 'view' : m))
 
   const save = () => {
@@ -62,14 +63,6 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
     try { await (isFile ? api.restoreFile : api.restoreCanvas)(item.id, v); await load(); setMode('view') } catch (e) { setErr(errText(e)) }
   }
 
-  const edit = () => { if (!file) return; setDraft(file.text); setBase(file.version); setConflict(false); setMode('view') }
-  const saveDraft = async () => {
-    if (draft === null) return
-    setSaving(true)
-    try { setFile(await api.saveFile(item.id, base, draft)); setDraft(null) } catch (e) { e instanceof ApiError && e.status === 409 ? setConflict(true) : setErr(errText(e)) } finally { setSaving(false) }
-  }
-  const reloadDraft = () => api.file(item.id).then((f) => { setFile(f); setDraft(f.text); setBase(f.version); setConflict(false) }).catch((e) => setErr(errText(e)))
-
   return (
     <div className="viewer">
       <header className="viewer-head">
@@ -77,7 +70,7 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
         <span className="badge">{isCanvas ? 'Canvas' : isFile ? 'File' : 'Doc'}</span>
         {curVersion !== undefined && <span className="badge tnum">v{curVersion}</span>}
         <button className="btn sm ghost" onClick={() => { setNonce((n) => n + 1); void load() }}>Reload</button>
-        {isFile && file && <button className="btn sm ghost" aria-pressed={draft !== null} onClick={() => (draft === null ? edit() : setDraft(null))}>Edit</button>}
+        {isFile && file && <button className="btn sm ghost" aria-pressed={editing} onClick={() => { setEditing(true); setMode('view') }} disabled={editing}>Edit</button>}
         {(isCanvas || isFile) && <button className="btn sm ghost" aria-pressed={mode === 'history'} onClick={() => toggle('history')}>History</button>}
         {text !== undefined && !isFile && <button className="btn sm ghost" aria-pressed={mode === 'source'} onClick={() => toggle('source')}>View source</button>}
         {isCanvas
@@ -88,12 +81,8 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
       </header>
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-body">
-        {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : draft !== null && mode === 'view' ? (
-          <div className="viewer-edit stack gap">
-            {conflict && <div className="error-text" role="alert">Changed since you opened it. <button className="btn sm" onClick={reloadDraft}>Reload</button></div>}
-            <textarea className="input mono viewer-source" aria-label={`Edit ${title}`} style={{ width: '100%', minHeight: '60vh', fontFamily: 'var(--mono, monospace)' }} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)} />
-            <div className="row gap"><button className="btn sm" disabled={saving || conflict || draft === file?.text} aria-busy={saving} onClick={saveDraft}>Save</button><button className="btn sm ghost" onClick={() => setDraft(null)}>Cancel</button></div>
-          </div>
+        {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : editing && file && mode === 'view' ? (
+          <FileEditor key={file.id} file={file} title={title} onSaved={setFile} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} />
         ) : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
           : mode === 'history' ? (
             <ul className="list viewer-history">

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
 import { mem } from './plugins/memory/optmem.js'
-import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
 
 const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string) =>
   ctxLike.loop.sendPrompt({ agentId, messageId: id, text: msg })
@@ -164,4 +164,25 @@ test('loop: the final assistant text carries cumulative turn stats (tokens, cost
     assert.equal(last.usd, 6)
     assert.equal(texts[0].turn!.toolCalls, 1)
   } finally { cleanup() }
+})
+
+test('loop: thinking text reaches the transcript; redacted/empty keeps a bare entry; blocks and signatures replay next turn', async () => {
+  const claude = new FakeClaude([
+    [thinking('Plan: check memory\nthen answer', 'sigA'), redacted(), thinking(''), text('Hi'), toolUse('tu_9', 'memory_note', { text: 'x' })],
+    [text('done')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'm1', 'hello')
+    await ctx.loop.idle(main.id)
+    const bodies = ctx.tx.page(main.id).map((e) => e.body)
+    const th = bodies.filter((b) => b.kind === 'thinking') as { summary: string; streaming: boolean }[]
+    assert.deepEqual(th.map((b) => [b.summary, b.streaming]), [['Plan: check memory\nthen answer', false], ['', false], ['', false]])
+    const replay = JSON.stringify(claude.calls[1].messages[1].content)
+    assert.match(replay, /"signature":"sigA"/)
+    assert.match(replay, /redacted_thinking/)
+  } finally {
+    cleanup()
+  }
 })

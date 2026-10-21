@@ -16,12 +16,13 @@ const limit = bodyLimit({ maxSize: MAX_REQUEST_BYTES, onError: (c) => c.json({ e
 
 /** Uploads, the blob route, grids and the composer's attachments. Mounted by the files plugin. */
 export function uploadRoutes(app: Hono, ctx: Ctx): void {
-  const form = async (c: Context) => {
+  const form = async (c: Context, sectionOk = false) => {
     const b = await c.req.parseBody()
     const agentId = typeof b.agentId === 'string' ? b.agentId : ''
-    if (!ctx.agents.get(agentId)) throw new HttpError(404, 'No such Bot')
+    const ownerKind = sectionOk && b.ownerKind === 'section' ? ('section' as const) : undefined
+    if (ownerKind ? !ctx.store('sections').get(agentId) : !ctx.agents.get(agentId)) throw new HttpError(404, ownerKind ? 'No such section' : 'No such Bot')
     if (!(b.file instanceof File)) throw new HttpError(400, 'No file in the upload')
-    return { agentId, name: b.file.name, bytes: Buffer.from(await b.file.arrayBuffer()) }
+    return { agentId, ownerKind, name: b.file.name, bytes: Buffer.from(await b.file.arrayBuffer()) }
   }
   const file = (id: string) => files(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such file') })()
   const att = (id: string) => attachments(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such attachment') })()
@@ -36,8 +37,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   app.use('/api/files/upload', limit)
   app.use('/api/attachments', limit)
   app.post('/api/files/upload', async (c) => {
-    const { agentId, name, bytes } = await form(c)
-    return c.json(fileMeta(await serial(async () => { const p = await prepare(ctx, agentId, name, bytes); return guard(ctx, () => uploadFile(ctx, agentId, p)) })))
+    const { agentId, ownerKind, name, bytes } = await form(c, true)
+    return c.json(fileMeta(await serial(async () => { const p = await prepare(ctx, agentId, name, bytes); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind)) })))
   })
   app.get('/api/files/:id/blob', (c) => {
     const f = file(c.req.param('id'))
@@ -90,11 +91,11 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const row = files(ctx).list().find((f) => f.blobId === id) ?? attachments(ctx).list().find((a) => a.blobId === id)
     const name = cleanName(c.req.query('name') ?? row?.name ?? 'file')
     // Only PDFs and the four image types may render in the frame; html, svg and everything else is a download with no active type.
-    const inline = !!row?.mediaType && /^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(row.mediaType)
+    const mediaType = row?.mediaType && /^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(row.mediaType) ? row.mediaType : undefined
     return new Response(new Uint8Array(bytes), {
       headers: {
-        'content-type': inline ? row!.mediaType : 'application/octet-stream',
-        'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+        'content-type': mediaType ?? 'application/octet-stream',
+        'content-disposition': `${mediaType ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
         'x-content-type-options': 'nosniff',
         'content-security-policy': 'sandbox',
         'cache-control': 'private, max-age=3600',

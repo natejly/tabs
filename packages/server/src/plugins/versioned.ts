@@ -5,6 +5,8 @@ import { str } from '../tools/types.js'
 import { HttpError } from '../util.js'
 
 export const MAX_OPS = 50, KEEP_VERSIONS = 50, MAX_TITLE = 200
+/** A title that may come from a tainted turn, made safe to show the model: no angle brackets or line breaks, capped. Always present it as data. */
+export const dataTitle = (t: string, max = 80) => t.replace(/[<>\u0000-\u001f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 export type Op = Record<string, unknown> & { op: string }
 export interface VItem { id: string; agentId: string; version: number; createdAt: number; updatedAt: number; source?: string }
 export interface VSpec {

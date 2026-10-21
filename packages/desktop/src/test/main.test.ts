@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@grokbot/protocol'
 import { scrubEnv } from '../main/env'
-import { daemonBackoffMs, notificationFor, parseSse, statusLabel } from '../main/logic'
+import { daemonBackoffMs, notificationFor, parseSse, redactToken, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
   const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', GROKBOT_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
@@ -76,4 +76,25 @@ test('pageCsp dev variant allows inline scripts and the HMR websocket', () => {
 test('pageCsp allows only canvas: frames', () => {
   assert.match(pageCsp(), /frame-src canvas:$/)
   assert.match(pageCsp('https://h.ts.net', 'http://localhost:5173'), /frame-src canvas:$/)
+})
+
+test('redactToken masks every occurrence and tolerates an empty token', () => {
+  assert.equal(redactToken('a ghp_x b ghp_x', 'ghp_x'), 'a *** b ***')
+  assert.equal(redactToken('plain', ''), 'plain')
+})
+
+test('privacyPaneUrl maps only IMSG_PANES to fixed Settings URLs', async () => {
+  const { privacyPaneUrl } = await import('../main/privacy')
+  assert.equal(privacyPaneUrl('files'), 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
+  assert.equal(privacyPaneUrl('automation'), 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation')
+  assert.equal(privacyPaneUrl('contacts'), 'x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts')
+  for (const bad of ['', 'Files', 'camera', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera', 'https://evil.example', '__proto__', 'constructor', null, undefined, 5, {}])
+    assert.equal(privacyPaneUrl(bad), null, String(bad))
+})
+
+test('the external-open allowlist still rejects x-apple.systempreferences: and other schemes', async () => {
+  const { isOpenableExternally } = await import('../main/external')
+  for (const u of ['x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles', 'file:///etc/passwd', 'javascript:alert(1)', 'not a url'])
+    assert.equal(isOpenableExternally(u), false, u)
+  assert.equal(isOpenableExternally('https://example.com'), true)
 })

@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, shell, nativeTheme, safeStorage, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
@@ -11,10 +11,12 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import path from 'node:path'
 import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@grokbot/protocol'
+import { privacyPaneUrl } from './privacy'
 import { openExternalSafe } from './window'
+import { registerMeetings } from './meetings'
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
-export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>): void {
+export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>): { onClose: () => Promise<boolean> } {
   const handle = (channel: string, fn: (...args: any[]) => unknown) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()
@@ -109,7 +111,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
+  // Fixed macOS Settings URLs only; opened directly so the OPEN_EXTERNALLY allowlist in window.ts stays narrow.
+  handle('desktop:openPrivacyPane', async (pane) => {
+    const url = privacyPaneUrl(pane)
+    if (!url) throw new Error('Unsupported pane')
+    await shell.openExternal(url)
+  })
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
+  return registerMeetings(handle, getWindow)
 }

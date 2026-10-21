@@ -1,0 +1,64 @@
+import type { UpcomingMeeting } from '@grokbot/protocol'
+import { useEffect, useState } from 'react'
+import { api } from '../../api'
+import { useApp } from '../../context'
+import { isMock } from '../../lib/mock'
+import { MOCK_MEETING, MOCK_SEGMENTS } from '../../lib/meetings/mock'
+import { prefs } from '../../lib/meetings/prefs'
+import { recorder } from '../../lib/meetings/recorder'
+import { bannerText, pollUpcoming, POLL_MS } from '../../lib/meetings/upcoming'
+import { Banner } from '../../ui'
+import { useRecorder } from './hooks'
+import { StartMeetingDialog } from './StartMeetingDialog'
+
+const dismissed = new Set<string>() // for this app session; dismissing starts nothing
+
+/** Mounted once in the shell: gives the recorder its pane hooks, polls the calendar suggestion, shows the Start dialog. */
+export function MeetingHost() {
+  const { openBeside, panelDispatch, agents } = useApp()
+  const r = useRecorder()
+  const [pick, setPick] = useState<UpcomingMeeting | null>(null)
+  const idle = r.phase === 'idle'
+
+  useEffect(() => recorder.attach({
+    openBeside,
+    closeTab: (key) => { for (const a of agents) panelDispatch(a.id, { t: 'close', id: key }) },
+  }), [openBeside, panelDispatch, agents])
+
+  // Poll only while the app is open and nothing is recording.
+  useEffect(() => {
+    if (!idle || isMock()) { setPick(null); return }
+    let live = true
+    const tick = () => { pollUpcoming({ suggest: prefs.suggest, fetch: api.meetingsUpcoming, now: Date.now, dismissed }).then((m) => live && setPick(m)).catch(() => live && setPick(null)) }
+    tick()
+    const t = setInterval(tick, POLL_MS)
+    return () => { live = false; clearInterval(t) }
+  }, [idle])
+
+  // #mock only: canned states for screenshots.
+  useEffect(() => {
+    if (!isMock()) return
+    const main = agents.find((a) => a.isMain) ?? agents[0]
+    ;(window as unknown as { __meetings?: unknown }).__meetings = {
+      dialog: () => recorder.openDialog({ agentId: main?.id, title: 'Weekly sync' }),
+      close: () => recorder.closeDialog(),
+      recording: () => {
+        recorder._dev({ phase: 'recording', meeting: { ...MOCK_MEETING, agentId: main?.id ?? '' }, localStart: MOCK_MEETING.startedAt, notes: MOCK_MEETING.notes, segments: MOCK_SEGMENTS, hasThem: true, dialog: null })
+        openBeside({ type: 'meeting', id: MOCK_MEETING.id, title: MOCK_MEETING.title }, main?.id)
+      },
+      micOnly: () => recorder._dev({ meeting: { ...MOCK_MEETING, agentId: main?.id ?? '', tracks: { me: true, them: 'none' } }, hasThem: false }),
+    }
+  }, [agents, openBeside])
+
+  return (
+    <>
+      {pick && idle && !r.dialog && (
+        <Banner onDismiss={() => { dismissed.add(pick.id); setPick(null) }}>
+          {bannerText(pick, Date.now())}{' '}
+          <button className="btn sm primary" onClick={() => { dismissed.add(pick.id); setPick(null); recorder.openDialog({ title: pick.title, calendarEventId: pick.id, attendees: pick.attendees }) }}>Take notes</button>
+        </Banner>
+      )}
+      {r.dialog && <StartMeetingDialog init={r.dialog} />}
+    </>
+  )
+}
