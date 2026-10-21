@@ -9,6 +9,7 @@ import { wrapRoutinePayload } from './payload.js'
 import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
+import { cachedModels } from './providers/keys.js'
 import { heardNote, routeVoiceModel } from './voiceRoute.js'
 import { describeModel, providerOf, splitModel } from './providers/models.js'
 import { pruneImages } from './transcript.js'
@@ -247,7 +248,7 @@ export class Loop {
     // Steering: an owner message into a running owner turn is delivered at its next boundary (Alt+Enter / `queue` waits instead). Other initiators queue.
     const live = this.runs.get(agent.id)
     const steer = initiator === 'user' && !req.queue && agent.kind === 'bot' && live?.current === 'user' && !live.abort.signal.aborted
-    const fast = initiator === 'user' && req.voice && agent.kind === 'bot' && !live && !steer ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel: ctx.settings.modelFor(agent) }) : undefined
+    const fast = initiator === 'user' && req.voice && agent.kind === 'bot' && !live && !steer ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel: ctx.settings.modelFor(agent), known: cachedModels(ctx, providerOf(ctx.settings.modelFor(agent))) }) : undefined
     const q: Queued = {
       ...(steer ? { steer: true } : {}),
       ...(fast?.fast ? { turnModel: fast.model } : {}),

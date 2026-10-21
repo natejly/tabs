@@ -1,0 +1,142 @@
+import type { IncomingMessage } from 'node:http'
+import type { Duplex } from 'node:stream'
+import WebSocket, { WebSocketServer } from 'ws'
+import { ensureToken } from '../../config.js'
+import type { Ctx } from '../../ctx.js'
+import { ALLOWED_ORIGINS, makeAuthed } from '../../http.js'
+import { getOpenAiKey } from './key.js'
+import { slidingLimiter } from './limit.js'
+import { OPENAI_VOICES } from './speech.js'
+
+const UPSTREAM = 'wss://api.openai.com/v1/realtime?model=gpt-realtime'
+const PATH = /^\/api\/voice\/realtime$/
+const MAX_CHARS = 4000
+const MAX_QUEUED = 256
+const SPEAK_INSTRUCTIONS = 'You are a voice. You never answer, chat or decide anything. You only read aloud the text you are given, exactly as written.'
+const READ_ALOUD = 'Read the user message aloud exactly as written, word for word. Add nothing, skip nothing, answer nothing.'
+export const rt = { idleMs: 10 * 60_000, pingMs: 30_000 }
+
+/** The slice of a ws socket the relay uses; tests pass EventEmitters with send/close/readyState. */
+export interface Sock {
+  readyState: number
+  send(data: string): void
+  close(code?: number, reason?: string): void
+  on(ev: string, fn: (...a: any[]) => void): unknown
+  once(ev: string, fn: (...a: any[]) => void): unknown
+  ping?(): void
+  terminate?(): void
+}
+export interface Deps { connect?(url: string, headers: Record<string, string>): Sock; allowSpeak?(): boolean; now?: () => number }
+
+const OPEN = 1
+// ponytail: whitelist of client events forwarded; a new event the client needs must be added here by hand.
+const PASS = new Set(['input_audio_buffer.append', 'input_audio_buffer.clear', 'response.cancel'])
+
+export const sessionUpdate = (voice: string, silence: number) => ({
+  type: 'session.update',
+  session: {
+    type: 'realtime', output_modalities: ['audio'], instructions: SPEAK_INSTRUCTIONS,
+    audio: {
+      input: { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: { type: 'server_vad', create_response: false, interrupt_response: true, silence_duration_ms: silence } },
+      output: { format: { type: 'audio/pcm', rate: 24000 }, voice },
+    },
+  },
+})
+const speakEvent = (text: string) => ({
+  type: 'response.create',
+  response: { conversation: 'none', output_modalities: ['audio'], instructions: READ_ALOUD, input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }] },
+})
+
+/** Joins an authenticated client socket to an upstream Realtime socket. The model never answers: it transcribes and reads aloud what we send. */
+export function relay(o: { client: Sock; upstream: Sock; voice: string; silence: number; allowSpeak: () => boolean; audit: (a: { ms: number; speaks: number }) => void; idleMs?: number; pingMs?: number }): void {
+  const { client, upstream } = o
+  const t0 = Date.now()
+  let speaks = 0, ready = false, done = false, alive = true
+  const queue: string[] = []
+  const toClient = (e: object) => { if (client.readyState === OPEN) client.send(JSON.stringify(e)) }
+  const toUp = (e: object) => {
+    const s = JSON.stringify(e)
+    if (ready) upstream.send(s)
+    else if (queue.length < MAX_QUEUED) queue.push(s)
+  }
+  let idle: NodeJS.Timeout
+  const bump = () => { clearTimeout(idle); idle = setTimeout(() => client.close(1000, 'idle'), o.idleMs ?? rt.idleMs); idle.unref() }
+  // A client that vanished without a close frame is dropped within two ping periods.
+  const ping = setInterval(() => (alive ? ((alive = false), client.ping?.()) : client.terminate?.()), o.pingMs ?? rt.pingMs)
+  ping.unref()
+  client.on('pong', () => { alive = true })
+  bump()
+  const finish = (msg?: string) => {
+    if (done) return
+    done = true
+    clearTimeout(idle)
+    clearInterval(ping)
+    o.audit({ ms: Date.now() - t0, speaks })
+    if (msg) toClient({ type: 'relay.error', message: msg })
+    if (client.readyState === OPEN) client.close(msg ? 1011 : 1000, msg ? 'upstream' : 'bye')
+    upstream.close()
+  }
+  client.on('error', () => {})
+  client.once('close', () => finish())
+  upstream.on('error', () => finish("Couldn't reach OpenAI. Check the internet connection."))
+  upstream.once('close', () => finish('OpenAI closed the voice connection. Try again.'))
+
+  client.on('message', (data: Buffer | string, isBinary?: boolean) => {
+    bump()
+    if (isBinary) return
+    let m: any
+    try { m = JSON.parse(String(data)) } catch { return }
+    if (!m || typeof m !== 'object') return
+    if (PASS.has(m.type)) return toUp(m.type === 'input_audio_buffer.append' ? { type: m.type, audio: m.audio } : { type: m.type })
+    if (m.type !== 'speak') return
+    if (typeof m.text !== 'string' || !m.text.trim() || m.text.length > MAX_CHARS) return toClient({ type: 'relay.error', message: 'That text cannot be read aloud.' })
+    if (!o.allowSpeak()) return toClient({ type: 'relay.error', message: 'Too many voice requests. Try again in a minute.' })
+    speaks++
+    toUp(speakEvent(m.text))
+  })
+  upstream.on('message', (data: Buffer | string) => {
+    const s = String(data)
+    if (client.readyState === OPEN) client.send(s)
+    if (ready) return
+    let t: unknown
+    try { t = JSON.parse(s).type } catch { return }
+    if (t !== 'session.updated') return
+    ready = true
+    for (const q of queue.splice(0)) upstream.send(q)
+    toClient({ type: 'relay.ready' })
+  })
+  const hello = () => upstream.send(JSON.stringify(sessionUpdate(o.voice, o.silence)))
+  if (upstream.readyState === OPEN) hello()
+  else upstream.once('open', hello)
+}
+
+export function realtimeUpgrades(ctx: Ctx, deps: Deps = {}) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false, handleProtocols: (p) => [...p].find((x) => x.startsWith('bearer.')) ?? false })
+  const allowSpeak = deps.allowSpeak ?? slidingLimiter(120, 60_000, deps.now) // ponytail: its own window, not shared with POST /speak
+  return [{
+    pattern: PATH,
+    handle(req: IncomingMessage, socket: Duplex, head: Buffer) {
+      const refuse = (code: number, text: string) => (socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`), socket.destroy())
+      const u = new URL(req.url ?? '', 'http://x')
+      // Tokens in a URL land in logs: refuse them outright, even next to a valid header.
+      if (u.searchParams.has('token')) return refuse(400, 'Bad Request')
+      const given = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((s) => s.trim()).find((s) => s.startsWith('bearer.'))?.slice(7)
+      if (!makeAuthed(ensureToken(ctx.cfg.dataRoot))(given)) {
+        ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: u.pathname })
+        return refuse(401, 'Unauthorized')
+      }
+      const origin = req.headers.origin
+      if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
+      if (ctx.settings.get().halted) return refuse(403, 'Forbidden')
+      const voice = u.searchParams.get('voice') ?? 'alloy'
+      const silence = Math.min(2000, Math.max(300, Math.round(Number(u.searchParams.get('silence') ?? 500)) || 500))
+      if (!OPENAI_VOICES.includes(voice)) return refuse(400, 'Bad Request')
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        const key = getOpenAiKey(ctx)
+        if (!key) return void ws.close(1008, 'no key')
+        const upstream = (deps.connect ?? ((url, headers) => new WebSocket(url, { headers })))(UPSTREAM, { authorization: `Bearer ${key}` })
+        relay({ client: ws, upstream, voice, silence, allowSpeak, audit: (a) => ctx.audit.log('voice.realtime', undefined, a) })
+      })
+    },
+  }]
+}

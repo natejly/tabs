@@ -49,8 +49,11 @@ test('status: no key needs_connection; env or stored key ready', () => {
 test('GET /api/voice reflects key presence; 401 without auth', async () => {
   const a = mk(false), b = mk(true)
   try {
-    assert.deepEqual(await (await a.app.request('/api/voice', { headers: a.auth })).json(), { dictation: { available: false, reason: 'no_key' }, openaiVoices: [] })
-    assert.deepEqual(await (await b.app.request('/api/voice', { headers: b.auth })).json(), { dictation: { available: true }, openaiVoices: OPENAI_VOICES })
+    // the default engine is now local: with no key and no whisper there is no dictation; a key alone works through the fallback
+    const ja = (await (await a.app.request('/api/voice', { headers: a.auth })).json()) as Record<string, unknown>
+    const jb = (await (await b.app.request('/api/voice', { headers: b.auth })).json()) as Record<string, unknown>
+    assert.deepEqual([ja.dictation, ja.openaiVoices], [{ available: false, reason: 'not_installed' }, []])
+    assert.deepEqual([jb.dictation, jb.openaiVoices], [{ available: true }, OPENAI_VOICES])
     assert.equal((await b.app.request('/api/voice')).status, 401)
   } finally { a.cleanup(); b.cleanup() }
 })
@@ -122,6 +125,7 @@ test('partial: a model-access 404 does not flip the fallback; whisper-1 only onc
   assert.equal(model(calls.at(-1)!), 'gpt-4o-transcribe') // still not sticky
   const t = mk()
   try {
+    t.ctx.settings.put({ capabilities: { transcriber: 'openai' } }) // the default is local now; pin the engine this test mutates
     const slot = t.ctx.slots.get('transcriber')
     const seen: unknown[] = []
     const orig = slot.partial
