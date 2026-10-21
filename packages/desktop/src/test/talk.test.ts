@@ -194,6 +194,22 @@ test('machine: approval announced once per id', () => {
   assert.deepEqual(r.actions, ['say', 'say'])
 })
 
+test('machine: a pending approval pauses the call (nothing sent) until it resolves or the turn ends', () => {
+  let r = run(createTalkState(0), { type: 'botBusy', busy: true }, { type: 'approvalPending', id: 'a1' })
+  assert.deepEqual(r.actions, ['say'])
+  assert.equal(r.s.phase, 'waiting')
+  r = run(r.s, { type: 'utterance', text: 'yes, approve it' })
+  assert.deepEqual(r.actions, [], 'voice never answers an approval and does not interrupt the turn')
+  assert.equal(r.s.phase, 'waiting')
+  r = run(r.s, { type: 'approvalResolved', id: 'a1' })
+  assert.equal(r.s.phase, 'thinking')
+  assert.deepEqual(run(r.s, { type: 'utterance', text: 'hello' }).actions, ['interrupt', 'send'])
+  // the turn ending clears a stale approval (expired / denied elsewhere)
+  r = run(createTalkState(0), { type: 'botBusy', busy: true }, { type: 'approvalPending', id: 'a2' }, { type: 'botBusy', busy: false })
+  assert.equal(r.s.phase, 'listening')
+  assert.deepEqual(run(r.s, { type: 'utterance', text: 'hi' }).actions, ['send'])
+})
+
 test('machine: filler rate limited via state time', () => {
   const r = run(createTalkState(0), { type: 'toolStart', name: 'calendar_events' }, { type: 'toolStart', name: 'web_search' }, { type: 'tick', nowMs: 5000 }, { type: 'toolStart', name: 'web_search' })
   assert.deepEqual(r.actions, ['say', 'say'])
@@ -251,7 +267,7 @@ const ent = (entryId: string, body: EntryBody, o: Partial<Entry> = {}): Entry =>
 const at = (text: string, streaming: boolean): EntryBody => ({ kind: 'assistant_text', text, streaming })
 
 test('replies: growing assistant text is diffed into deltas, final flagged', () => {
-  const r = createReplyAdapter('a', 500)
+  const r = createReplyAdapter('a', 0)
   assert.equal(r.feed(ent('e1', at('Hello ', true))).delta, 'Hello ')
   const f = r.feed(ent('e1', at('Hello there.', false)))
   assert.deepEqual([f.delta, f.final], ['there.', true])
@@ -260,10 +276,12 @@ test('replies: growing assistant text is diffed into deltas, final flagged', () 
 
 test('replies: ignores replays, other Bots, sub-agents, proactive output', () => {
   const r = createReplyAdapter('a', 500)
-  assert.equal(r.feed(ent('e', at('old', false), { createdAt: 100 })).delta, '')
-  assert.equal(r.feed(ent('e', at('x', false), { agentId: 'b' })).delta, '')
-  assert.equal(r.feed(ent('e', at('x', false), { authorAgentId: 'c' })).delta, '')
-  assert.equal(r.feed(ent('e', { kind: 'assistant_text', text: 'x', streaming: false, proactive: { source: 'routine', why: 'w' } })).delta, '')
+  assert.equal(r.feed(ent('e', at('old', false), { seq: 500 })).delta, '') // at or below the floor: before the call
+  assert.equal(r.feed(ent('e', at('old', false), { seq: 3, createdAt: 9e12 })).delta, '') // a future-skewed clock changes nothing
+  assert.equal(r.feed(ent('n', at('new', false), { seq: 501, createdAt: 1 })).delta, 'new') // a past-skewed clock changes nothing
+  assert.equal(r.feed(ent('e', at('x', false), { agentId: 'b', seq: 600 })).delta, '')
+  assert.equal(r.feed(ent('e', at('x', false), { authorAgentId: 'c', seq: 600 })).delta, '')
+  assert.equal(r.feed(ent('e', { kind: 'assistant_text', text: 'x', streaming: false, proactive: { source: 'routine', why: 'w' } }, { seq: 600 })).delta, '')
 })
 
 test('replies: toolStart once per running tool call; approvalPending when pending', () => {
@@ -274,4 +292,6 @@ test('replies: toolStart once per running tool call; approvalPending when pendin
   assert.deepEqual(r.feed(ent('t', tool('done'))).events, [])
   const ap = r.feed(ent('p', { kind: 'approval', approvalId: 'ap1', toolUseId: 't', surface: 'box_shell', title: '', summary: '', detail: '', status: 'pending' } as EntryBody))
   assert.deepEqual(ap.events, [{ type: 'approvalPending', id: 'ap1' }])
+  const done = r.feed(ent('p', { kind: 'approval', approvalId: 'ap1', toolUseId: 't', surface: 'box_shell', title: '', summary: '', detail: '', status: 'allowed' } as unknown as EntryBody))
+  assert.deepEqual(done.events, [{ type: 'approvalResolved', id: 'ap1' }])
 })

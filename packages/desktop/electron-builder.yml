@@ -1,8 +1,0 @@
-# Minimal packaging config. No build script is wired to it yet; it exists so the microphone prompt and entitlement are declared.
-appId: com.boathouse.desktop
-productName: Boathouse
-mac:
-  entitlements: build/entitlements.mac.plist
-  entitlementsInherit: build/entitlements.mac.plist
-  extendInfo:
-    NSMicrophoneUsageDescription: Boathouse uses the microphone only while you dictate.

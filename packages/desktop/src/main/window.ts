@@ -1,6 +1,7 @@
 import { BrowserWindow, nativeTheme, session, shell } from 'electron'
 import { join } from 'node:path'
 import { parseCanvasUrl } from './canvas'
+import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
 import { mediaAllowed } from './voice'
@@ -22,13 +23,11 @@ const micWindows = new Set<number>()
 
 export function lockDownSession(): void {
   const s = session.defaultSession
-  s.setPermissionRequestHandler((wc, permission, cb, details) =>
-    cb(mediaAllowed(permission, wc?.id, (details as { mediaTypes?: string[] }).mediaTypes, micWindows)))
-  // The check handler must allow audio too, or getUserMedia/enumerateDevices fail.
-  s.setPermissionCheckHandler((wc, permission, _origin, details) =>
-    mediaAllowed(permission, wc?.id, [(details as { mediaType?: string }).mediaType ?? ''], micWindows))
-  // CSP comes from here (not a <meta>) so connect-src can include the configured remote origin.
   const devUrl = process.env['ELECTRON_RENDERER_URL']
+  s.setPermissionRequestHandler((wc, permission, cb, details) => cb(mediaAllowed(permission, wc?.id, details as PermDetails, micWindows, devUrl)))
+  // The check handler must allow audio too, or getUserMedia/enumerateDevices fail.
+  s.setPermissionCheckHandler((wc, permission, _origin, details) => mediaAllowed(permission, wc?.id, details as PermDetails, micWindows, devUrl))
+  // CSP comes from here (not a <meta>) so connect-src can include the configured remote origin.
   const csp = pageCsp(remoteServer()?.url, devUrl)
   const devOrigin = devUrl ? new URL(devUrl).origin : ''
   // The window's CSP lives here; a second listener on defaultSession would replace this one.

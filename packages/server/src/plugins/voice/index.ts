@@ -46,7 +46,7 @@ export function makeVoice(deps: Deps & { now?: () => number } = {}): PluginManif
         if (!bytes.length) return c.json({ error: 'empty', message: 'No audio received.' }, 400)
         const t0 = Date.now()
         try {
-          const { text } = await transcriberFor(ctx, deps).transcribe({ bytes, mime: c.req.header('content-type')! }, { fast: c.req.query('fast') === '1', language: c.req.query('language') || undefined })
+          const { text } = await transcriberFor(ctx, deps).transcribe({ bytes, mime: c.req.header('content-type')! }, { fast: c.req.query('fast') === '1', language: /^[a-z]{2,3}$/i.test(c.req.query('language') ?? '') ? c.req.query('language') : undefined })
           ctx.audit.log('voice.transcribe', undefined, { bytes: bytes.length, ms: Date.now() - t0, ok: true })
           return c.json({ text })
         } catch (e) {
@@ -56,6 +56,7 @@ export function makeVoice(deps: Deps & { now?: () => number } = {}): PluginManif
         }
       })
 
+      app.use('/api/voice/speak', bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: 'too_large', message: 'That text is too long to read aloud.' }, 413) }))
       app.post('/api/voice/speak', async (c) => {
         const b = (await c.req.json().catch(() => ({}))) as { text?: unknown; voice?: unknown }
         if (typeof b.text !== 'string' || !b.text.trim()) return c.json({ error: 'empty', message: 'Nothing to say.' }, 400)

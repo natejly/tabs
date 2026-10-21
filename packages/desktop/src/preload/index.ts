@@ -42,5 +42,10 @@ const api: DesktopApi = {
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
+  onWindowHidden: (cb) => {
+    const h = () => cb()
+    ipcRenderer.on('desktop:windowHidden', h)
+    return () => { ipcRenderer.off('desktop:windowHidden', h) }
+  },
 }
 contextBridge.exposeInMainWorld('desktop', api)

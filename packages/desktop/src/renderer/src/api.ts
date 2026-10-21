@@ -61,8 +61,8 @@ export async function transcribe(blob: Blob, o: { fast?: boolean; language?: str
   const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob }))
   return ((await res.json()) as { text: string }).text
 }
-export async function speakBlob(text: string, voice: string): Promise<Blob> {
-  const res = await rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice }) }))
+export async function speakBlob(text: string, voice: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice }), signal }))
   return res.blob()
 }
 

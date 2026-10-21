@@ -14,6 +14,8 @@ const EXT: Record<string, string> = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 
 let fallback = false
 export const resetTranscriberFallback = (): void => { fallback = false }
 
+const modelProblem = async (res: Response): Promise<boolean> => { try { return /model/i.test(await res.clone().text()) } catch { return false } }
+
 export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof fetch }): Transcriber {
   const call = async (key: string, model: string, a: { bytes: Buffer; mime: string }, x: { prompt?: string; language?: string }) => {
     const mime = a.mime.split(';')[0]!.trim().toLowerCase()
@@ -30,7 +32,8 @@ export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof 
       if (!key) throw new VoiceError(503, 'no_key', 'Dictation needs an OpenAI key.')
       let model = fallback ? 'whisper-1' : opt.fast ? 'gpt-4o-mini-transcribe' : 'gpt-4o-transcribe'
       let res = await call(key, model, audio, opt)
-      if ((res.status === 400 || res.status === 404) && model !== 'whisper-1') {
+      // Only a "no such model / no access" answer switches models for good; a 400 about the audio must not.
+      if ((res.status === 400 || res.status === 404) && model !== 'whisper-1' && (res.status === 404 || (await modelProblem(res)))) {
         fallback = true
         model = 'whisper-1'
         res = await call(key, model, audio, opt)

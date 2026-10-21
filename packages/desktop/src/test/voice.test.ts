@@ -43,18 +43,26 @@ test('quick shortcut: success, conflict keeps previous, change unregisters only 
   assert.deepEqual([...gs.bound.keys()], ['CommandOrControl+Alt+Shift+.'])
 })
 
-test('mediaAllowed: audio only, trusted windows only, clipboard stays', () => {
+test('mediaAllowed: audio only, own windows, main frame at the app origin, clipboard stays', () => {
   const ids = new Set([1, 2])
-  assert.equal(mediaAllowed('media', 1, ['audio'], ids), true)
-  assert.equal(mediaAllowed('media', 2, ['audio'], ids), true)
-  assert.equal(mediaAllowed('media', 1, ['video'], ids), false)
-  assert.equal(mediaAllowed('media', 1, ['audio', 'video'], ids), false)
-  assert.equal(mediaAllowed('media', 1, [], ids), false)
-  assert.equal(mediaAllowed('media', 1, undefined, ids), false)
-  assert.equal(mediaAllowed('media', 9, ['audio'], ids), false)
-  assert.equal(mediaAllowed('media', null, ['audio'], ids), false)
+  const req = (mediaTypes: string[] | undefined, extra: object = {}) => ({ mediaTypes, requestingUrl: 'file:///app/index.html', isMainFrame: true, ...extra })
+  assert.equal(mediaAllowed('media', 1, req(['audio']), ids), true)
+  assert.equal(mediaAllowed('media', 2, req(['audio']), ids), true)
+  assert.equal(mediaAllowed('media', 1, { mediaType: 'audio', requestingUrl: 'file:///app/index.html', isMainFrame: true }, ids), true) // check handler shape
+  assert.equal(mediaAllowed('media', 1, req(['video']), ids), false)
+  assert.equal(mediaAllowed('media', 1, req(['audio', 'video']), ids), false)
+  assert.equal(mediaAllowed('media', 1, req([]), ids), false)
+  assert.equal(mediaAllowed('media', 1, req(undefined), ids), false)
+  assert.equal(mediaAllowed('media', 9, req(['audio']), ids), false)
+  assert.equal(mediaAllowed('media', null, req(['audio']), ids), false)
+  // canvas: frames, sub-frames and remote content in our window never get the mic
+  assert.equal(mediaAllowed('media', 1, req(['audio'], { requestingUrl: 'canvas://c/abc/1', isMainFrame: false }), ids), false)
+  assert.equal(mediaAllowed('media', 1, req(['audio'], { isMainFrame: false }), ids), false)
+  assert.equal(mediaAllowed('media', 1, req(['audio'], { requestingUrl: 'https://evil.example/' }), ids), false)
+  assert.equal(mediaAllowed('media', 1, req(['audio'], { requestingUrl: 'http://localhost:5173/' }), ids, 'http://localhost:5173'), true)
+  assert.equal(mediaAllowed('media', 1, req(['audio'], { requestingUrl: 'http://localhost:9999/' }), ids, 'http://localhost:5173'), false)
   assert.equal(mediaAllowed('clipboard-sanitized-write', null, undefined, ids), true)
-  for (const p of ['geolocation', 'notifications', 'display-capture', 'clipboard-read', 'midi']) assert.equal(mediaAllowed(p, 1, ['audio'], ids), false, p)
+  for (const p of ['geolocation', 'notifications', 'display-capture', 'clipboard-read', 'midi']) assert.equal(mediaAllowed(p, 1, req(['audio']), ids), false, p)
 })
 
 const VOICE_LIST = `Alex                en_US    # Most people recognize me by my voice.
@@ -134,6 +142,16 @@ test('say: exec failure still resolves; non-darwin is a no-op', async () => {
   await off.say('x')
   assert.deepEqual(await off.listVoices(), [])
   assert.equal(calls.length, 1)
+})
+
+test('say: stopSaying while the voice list is still loading means it never starts', async () => {
+  const calls: Call[] = []
+  const s = speaker(calls, 'Alex')
+  const p = s.say('hello') // awaits the voice list
+  s.stop() // barge-in lands before the process exists
+  await p
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(calls.length, 0)
 })
 
 test('voice patch validation', () => {
