@@ -1,5 +1,6 @@
 import { BrowserWindow, session, shell } from 'electron'
 import { join } from 'node:path'
+import { parseCanvasUrl } from './canvas'
 
 const OPEN_EXTERNALLY = new Set(['http:', 'https:', 'mailto:'])
 
@@ -42,8 +43,13 @@ export function createWindow(): BrowserWindow {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   const appOrigin = devUrl ? new URL(devUrl).origin : 'file://'
   win.webContents.setWindowOpenHandler(({ url }) => {
-    openExternalSafe(url)
+    // Also covers canvas frames (details carry no frame): only web links leave, via the system browser.
+    if (/^https?:/i.test(url)) openExternalSafe(url)
     return { action: 'deny' }
+  })
+  // Sandboxed canvas iframes may only load canvas://c/<id>/<version>; no sub-frame can go anywhere else.
+  win.webContents.on('will-frame-navigate', (e) => {
+    if (!e.isMainFrame && !parseCanvasUrl(e.url)) e.preventDefault()
   })
   win.webContents.on('will-navigate', (e, url) => {
     let origin = ''
