@@ -39,7 +39,7 @@ async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null)
   const credential = await mintCredential(id, hostname())
   writeSupervisor()
   const msg: CredentialIpcMessage = { type: 'grokbot-local-exec-credential', credential, machineId: id }
-  const env = { ...scrubEnv(process.env), GROKBOT_SERVER_URL: serverUrl() }
+  const env = { ...scrubEnv(process.env), GROKBOT_SERVER_URL: serverUrl(), BOATHOUSE_HOST_APP: app.getName() }
   if (app.isPackaged) {
     const child = forkPackaged('daemon', ['--supervised'], env)
     current = child

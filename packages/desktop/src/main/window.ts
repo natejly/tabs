@@ -1,17 +1,12 @@
 import { BrowserWindow, nativeTheme, session, shell } from 'electron'
 import { join } from 'node:path'
+import { isOpenableExternally } from './external'
 import { parseCanvasUrl } from './canvas'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
 
-const OPEN_EXTERNALLY = new Set(['http:', 'https:', 'mailto:'])
-
 export function openExternalSafe(raw: string): boolean {
-  try {
-    if (!OPEN_EXTERNALLY.has(new URL(raw).protocol)) return false
-  } catch {
-    return false
-  }
+  if (!isOpenableExternally(raw)) return false
   void shell.openExternal(raw)
   return true
 }

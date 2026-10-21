@@ -14,6 +14,7 @@ const api: DesktopApi = {
   testRemoteServer: (s) => ipcRenderer.invoke('desktop:testRemoteServer', s),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
+  openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),
   pickPackage: () => ipcRenderer.invoke('desktop:pickPackage'),
   oauthListen: () => ipcRenderer.invoke('desktop:oauthListen'),
