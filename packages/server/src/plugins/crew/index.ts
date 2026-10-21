@@ -4,6 +4,7 @@ import { HttpError } from '../../util.js'
 import { deleteFile, files } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 import { crewThreads, floorOf } from './driver.js'
+import { inviteFromTurn } from './invite.js'
 import { migrateCrews } from './migrate.js'
 import { announce, createCrew, crews, crewsOf, state, writeLayout } from './store.js'
 
@@ -37,6 +38,7 @@ const plugin: PluginManifest = {
   },
   migrate: migrateCrews,
   threads: crewThreads,
+  turnDone: inviteFromTurn,
   onAgentDelete: (ctx, id) => {
     for (const c of crewsOf(ctx, id)) crews(ctx).put({ ...c, memberIds: c.memberIds.filter((m) => m !== id) })
     announce(ctx)
