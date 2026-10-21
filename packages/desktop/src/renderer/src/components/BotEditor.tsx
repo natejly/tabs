@@ -1,20 +1,22 @@
-import { DEFAULT_PROACTIVITY, type Proactivity } from '@grokbot/protocol'
+import { DEFAULT_PROACTIVITY, type Proactivity, type ResolvedContext } from '@grokbot/protocol'
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Avatar, Field, Modal, Switch } from '../ui'
 import { ModelField } from './ModelSelect'
+import { overrideOf } from '../lib/context'
+import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
 
 const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
 const MIN_INTERVAL = 30
 
 export function BotEditor() {
-  const { editor, setEditor, agents, advancedMode, refreshAgents, select, removeAgent } = useApp()
+  const { editor, setEditor, agents, advancedMode, refreshAgents, select, removeAgent, settings } = useApp()
   const existing = editor?.agent
   const isRoom = editor?.mode === 'room'
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
-  const [tab, setTab] = useState<'general' | 'proactivity'>('general')
+  const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>('general')
   const [name, setName] = useState(existing?.name ?? '')
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')
@@ -26,6 +28,9 @@ export function BotEditor() {
   const [ahEnd, setAhEnd] = useState(initialPro.activeHours?.end ?? DEFAULT_PROACTIVITY.activeHours!.end)
   const [dgOn, setDgOn] = useState(initialPro.digestTime !== null)
   const [dgTime, setDgTime] = useState(initialPro.digestTime ?? DEFAULT_PROACTIVITY.digestTime!)
+  const global = resolvedGlobal(settings)
+  const [ctxOn, setCtxOn] = useState(Object.keys(existing?.context ?? {}).length > 0)
+  const [ctxVal, setCtxVal] = useState<ResolvedContext>({ ...global, ...existing?.context })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -39,6 +44,8 @@ export function BotEditor() {
     activeHours: ahOn ? { start: ahStart, end: ahEnd } : null,
     digestTime: dgOn ? dgTime : null,
   }
+  const ctxOverride = ctxOn ? overrideOf(ctxVal, global) : {}
+  const ctxChanged = JSON.stringify(ctxOverride) !== JSON.stringify(existing?.context ?? {})
   const proChanged = JSON.stringify(pro) !== JSON.stringify(initialPro)
   const proError = (): string | null => {
     if (!(hbMin >= MIN_INTERVAL)) return `Heartbeat interval must be at least ${MIN_INTERVAL} minutes`
@@ -60,7 +67,7 @@ export function BotEditor() {
         ...(isRoom ? { kind: 'room' as const, memberAgentIds: members } : {}),
       }
       let saved
-      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(!isRoom && proChanged ? { proactivity: pro } : {}) })
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(!isRoom && proChanged ? { proactivity: pro } : {}), ...(!isRoom && advancedMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
         saved = await api.createAgent({ kind: editor.mode, ...input })
         if (!isRoom && proChanged) {
@@ -105,9 +112,9 @@ export function BotEditor() {
       <form id="bot-editor" className="stack gap-4" onSubmit={submit}>
         {!isRoom && (
           <div className="tabs" role="tablist">
-            {(['general', 'proactivity'] as const).map((t) => (
+            {(['general', 'proactivity', ...(advancedMode && existing ? (['context'] as const) : [])] as const).map((t) => (
               <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-                {t === 'general' ? 'General' : 'Proactivity'}
+                {t === 'general' ? 'General' : t === 'proactivity' ? 'Proactivity' : 'Context'}
               </button>
             ))}
           </div>
@@ -175,6 +182,20 @@ export function BotEditor() {
               <Switch checked={dgOn} onChange={setDgOn} label="Daily digest" />
             </div>
             {dgOn && <Field label="Digest time">{(id) => <input id={id} type="time" value={dgTime} aria-invalid={!isValidHHMM(dgTime)} onChange={(e) => setDgTime(e.target.value)} />}</Field>}
+          </>
+        )}
+
+        {tab === 'context' && !isRoom && existing && (
+          <>
+            <div className="pro-row">
+              <div className="grow stack">
+                <span className="item-title">Custom context for this Bot</span>
+                <span className="hint">Off: follows Settings › Context.</span>
+              </div>
+              <Switch checked={ctxOn} onChange={(v) => { setCtxOn(v); if (!v) setCtxVal(global) }} label="Custom context for this Bot" />
+            </div>
+            {ctxOn && <ContextFields value={ctxVal} onChange={setCtxVal} />}
+            <ContextPreview agentId={existing.id} value={ctxOn ? ctxVal : global} />
           </>
         )}
 

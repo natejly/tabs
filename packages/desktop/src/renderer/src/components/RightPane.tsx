@@ -8,6 +8,7 @@ import { libraryRows } from '../lib/library'
 import { formatRelative, formatTokens, formatUsd } from '../lib/format'
 import { formatMs, recentTurns } from '../lib/visibility'
 import { BotFiles } from './BotFiles'
+import { AddRoutine } from './AddRoutine'
 import { RoutineList, TaskList } from './Lists'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
@@ -126,6 +127,7 @@ function Details({ agent }: { agent: Agent }) {
       <section className="pane-section">
         <h3 className="pane-title">Routines</h3>
         <RoutineList routines={routines.filter((r) => r.agentId === agent.id)} />
+        <AddRoutine agentId={agent.id} />
       </section>
       <section className="pane-section">
         <h3 className="pane-title">Memory</h3>

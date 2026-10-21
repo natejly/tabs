@@ -9,6 +9,8 @@ export class ProviderError extends Error {
 export interface Caps {
   promptCache: boolean; toolSearch: boolean; contextEditing: boolean
   serverWebSearch: boolean; thinkingSummary: boolean; strictTools: boolean; images: boolean
+  /** Reads PDFs natively as `document` blocks (Anthropic only). */
+  documents: boolean
 }
 
 export const IMAGE_NOTE = "(image omitted: this model can't read images)"

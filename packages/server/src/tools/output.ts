@@ -8,7 +8,7 @@ export const outputTools: ToolDef[] = [
     required: ['id'],
     summary: (i) => `Read output ${i.id}`,
     async run(i, c) {
-      const max = c.ctx.settings.get().loop.spillChars
+      const max = c.ctx.settings.contextFor(c.t.agent).spillChars
       const offset = Math.max(0, Math.floor(optNum(i.offset) ?? 0))
       const limit = Math.min(Math.max(1, Math.floor(optNum(i.limit) ?? 8000)), max)
       const r = c.ctx.outputs.read(c.t.agent.id, str(i.id, 'id'), offset, limit)

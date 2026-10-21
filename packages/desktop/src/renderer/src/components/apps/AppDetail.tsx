@@ -8,6 +8,9 @@ import { ErrorBanner } from '../../pages/common'
 import { Avatar, Segmented, Switch } from '../../ui'
 import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
+import { ConnectMcpDialog } from './ConnectMcpDialog'
+import { appViews } from './views'
+import { NotifySetup } from './NotifySetup'
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
 
@@ -26,7 +29,8 @@ async function signIn(id: string) {
 }
 
 export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): void; onChanged(): void }) {
-  const { agents } = useApp()
+  const { agents, navigate } = useApp()
+  const [connecting, setConnecting] = useState(false)
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -49,6 +53,7 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
   }
   const what = row.kind === 'mcp' ? `Removes ${row.name} and everything Boathouse saved from it.` : `Signs out of ${row.name} and deletes what Boathouse saved from it (memories, documents).`
   const connected = row.state === 'ready' || row.state === 'needs_review'
+  const managed = row.source ?? (row.id.startsWith('pkg:') ? row.id : undefined) // owned by a plugin package
 
   return (
     <div className="page app-detail">
@@ -67,11 +72,18 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
           {row.kind === 'account' && (connected || !!row.account) && (confirming
             ? <><button className="btn danger primary" disabled={busy} onClick={disconnect}>Confirm disconnect</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
             : <button className="btn danger" disabled={busy} onClick={disconnect}>Disconnect</button>)}
-          {row.kind === 'mcp' && (confirming
+          {row.kind === 'mcp' && row.connectFirst && row.enabledGlobally && <button className="btn primary" disabled={busy} onClick={() => setConnecting(true)}>Connect</button>}
+          {row.kind === 'mcp' && !managed && (confirming
             ? <><button className="btn danger primary" disabled={busy} onClick={disconnect}>Confirm remove</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
             : <button className="btn danger" disabled={busy} onClick={disconnect}>Remove</button>)}
+          {row.kind === 'mcp' && managed && <button className="btn danger" disabled title="Remove the package in Settings">Remove</button>}
         </div>
       </div>
+      {managed && (
+        <p className="hint">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package in Settings.` : 'Installed as a plugin package.'}{' '}
+          <button type="button" className="btn ghost sm" onClick={() => navigate('settings:plugins')}>Manage in Settings &gt; Plugins</button></p>
+      )}
+      {!row.enabledGlobally && <p className="hint" role="status">Off in Settings. Turn it on in Settings &gt; Plugins before a Bot can use it.</p>}
       {confirming && <p className="hint" role="status">{what}</p>}
       {row.state === 'needs_connection' && row.account && <p className="hint">Google sign-in expired. Sign in again to keep using it.</p>}
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />
@@ -93,15 +105,19 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
         </section>
       )}
 
+      {row.id === 'notify' && <NotifySetup onChanged={onChanged} />}
+
       <section className="sec" aria-label="Used by">
         <h2 className="sec-title">Used by</h2>
         <ul className="list">
           {bots.map((a) => (
             <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
-              <Switch label={`${a.name} can use ${row.name}`} checked={row.usedBy.includes(a.id)} disabled={row.alwaysOn || busy} onChange={(v) => act(() => api.setAppAgent(row.id, a.id, v))} /></li>
+              <Switch label={`${a.name} can use ${row.name}`} checked={row.usedBy.includes(a.id)} disabled={row.alwaysOn || busy || (!row.enabledGlobally && !row.usedBy.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(row.id, a.id, v))} /></li>
           ))}
         </ul>
       </section>
+
+      {(() => { const V = appViews[row.id]; return V && row.state === 'ready' ? <V plugin={row} /> : null })()}
 
       <section className="sec" aria-label="What it can do">
         <h2 className="sec-title">What it can do</h2>
@@ -116,6 +132,7 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
           </ul>
         )}
       </section>
+      {connecting && <ConnectMcpDialog row={row} onClose={() => setConnecting(false)} onDone={() => { setConnecting(false); onChanged() }} />}
     </div>
   )
 }
