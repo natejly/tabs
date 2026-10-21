@@ -22,7 +22,7 @@ export function MeetingsSettings() {
     </select>
   )
   return (
-    <Sec title="Meetings">
+    <Sec title="Preferences">
       <Field label="Default Bot for meeting notes">
         {(id) => <select id={id} value={agent} onChange={(e) => { setAgent(e.target.value); prefs.set('meetings.defaultAgent', e.target.value) }}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
       </Field>
@@ -38,7 +38,7 @@ export function MeetingsSettings() {
           <Switch checked={suggest} label="Suggest taking notes" onChange={(v) => { setSuggest(v); prefs.setSuggest(v) }} />
         </div>
       </div>
-      <p className="hint">Audio goes to the transcription service you set up (OpenAI) and transcripts are stored on the server host.</p>
+      <p className="hint">Audio goes to the transcription engine chosen in Settings (local whisper.cpp by default, OpenAI if you pick it) and transcripts are stored on the server host.</p>
     </Sec>
   )
 }

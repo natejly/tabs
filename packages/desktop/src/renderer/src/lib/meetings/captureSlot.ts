@@ -26,7 +26,7 @@ export function providerRows(setup: MeetingSetup | null, local: Local, client: s
     if (p.platforms && !p.platforms.includes(client)) return row(false, p.reason ?? 'Not supported on this computer')
     if (!p.available) return row(false, p.reason ?? 'Unavailable')
     if (id === 'sck' && !local.sck) return row(false, p.reason ?? 'The macOS audio helper is not ready')
-    if (id === 'device' && !local.deviceChosen) return row(false, 'Pick a system audio device in Settings > Meetings')
+    if (id === 'device' && !local.deviceChosen) return row(false, 'Pick a system audio device in Apps > Meetings')
     return row(true)
   })
 }
@@ -77,7 +77,7 @@ async function startSck(onLost?: () => void): Promise<Source> {
 }
 
 async function startDevice(deviceId?: string, onLost?: () => void): Promise<Source> {
-  if (!deviceId) throw new Error('Pick a system audio device in Settings > Meetings')
+  if (!deviceId) throw new Error('Pick a system audio device in Apps > Meetings')
   // Raw capture: processing would treat the other side's voice as noise.
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
   stream.getTracks().forEach((t) => t.addEventListener('ended', () => onLost?.())) // device unplugged

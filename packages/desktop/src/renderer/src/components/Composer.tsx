@@ -13,6 +13,7 @@ import { ContextBar } from './ContextBar'
 import { useProviders } from './ModelSelect'
 import { Icon } from './icons'
 import { runMeetingCommand } from './meetings/command'
+import { meetingsOn } from '../lib/meetings/prefs'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -38,7 +39,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, advancedMode, setEditor, openBeside } = useApp()
+  const { agents, crews, advancedMode, setEditor, openBeside, settings } = useApp()
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   const viewing = useActivePanelItem(agentId)
   const [text, setText] = useState('')
@@ -104,7 +105,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     try {
       await c.run(args, {
         newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
-        meeting: (a) => runMeetingCommand(a, agentId, setToast, openBeside),
+        meeting: (a) => meetingsOn(settings) ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Plugins'),
         toggleTalk: () => emit('talk:toggle', agentId),
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
