@@ -42,6 +42,8 @@ export interface SnapshotOpts {
   session?: string
   /** Tools added to this one run only (the routine_report tool of a triggered run). */
   extra?: ToolDef[]
+  /** Everything eager: nothing deferred or hidden behind search (for tools that call other tools on the model's behalf). */
+  all?: boolean
 }
 
 /** Constraint keywords strict mode rejects; a tool using any stays non-strict. */
@@ -63,6 +65,12 @@ export function closeObjects(node: unknown, st = { bad: false }): { schema: unkn
   return { schema: go(node), bad: st.bad }
 }
 
+/** A tool whose description depends on the Bot (`describe`) gets it filled in once per snapshot. */
+const described = (ctx: Ctx, agent: Agent, def: ToolDef, session?: string): ToolDef => {
+  if (!def.describe) return def
+  try { return { ...def, description: def.describe(ctx, agent, { session }) } } catch (e) { console.error(`[tool ${def.name}] describe failed: ${errMsg(e)}`); return def }
+}
+
 interface Entry { plugin: string; name: string; hot: boolean; def?: ToolDef; param?: ToolParam }
 
 export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Snapshot {
@@ -75,7 +83,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     const v = o.provider && o.provider !== 'anthropic' ? m.forProvider?.(o.provider, ctx) : undefined
     for (const def of v?.tools ?? m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name)) continue
-      entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name), def })
+      entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name), def: described(ctx, agent, def, o.session) })
     }
     for (const param of v?.serverTools ?? m.serverTools ?? []) {
       const name = serverToolName(param)
@@ -91,11 +99,11 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   // native = Anthropic's server-side search; local = our own `tool_search` for the other providers (each ignores the other's mode).
   const mode = ctx.settings.contextFor(agent).toolSearch
   const anth = !o.provider || o.provider === 'anthropic'
-  const many = mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD
-  const search = anth && (mode === 'native' || many || (mode === 'local' && entries.length > TOOL_SEARCH_THRESHOLD))
-  const local = !anth && (mode === 'local' || many)
+  const many = !o.all && mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD
+  const search = anth && !o.all && (mode === 'native' || many || (mode === 'local' && entries.length > TOOL_SEARCH_THRESHOLD))
+  const local = !anth && !o.all && (mode === 'local' || many)
   const loaded = local && o.session ? loadedTools(ctx, o.session) : []
-  const isDeferred = (e: Entry) => !e.hot && !!e.def && (anth ? search || (mode !== 'off' && !!e.def.inputSchema) : local && !loaded.includes(e.name)) // raw-schema (third-party) tools are always deferred on Anthropic
+  const isDeferred = (e: Entry) => !o.all && !e.hot && !!e.def && (anth ? search || (mode !== 'off' && !!e.def.inputSchema) : local && !loaded.includes(e.name)) // raw-schema (third-party) tools are always deferred on Anthropic
   const lazy = entries.filter(isDeferred)
   // Cache-friendly order: always-on tools first, then loaded tools in load order.
   const eager = [...entries.filter((e) => !isDeferred(e) && !(local && loaded.includes(e.name))), ...loaded.flatMap((n) => entries.filter((e) => e.name === n))]
