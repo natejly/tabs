@@ -119,12 +119,14 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
 export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
   const skills = (agent.skills ?? []).flatMap((n) => {
     const s = ctx.skills.verified(n)
-    return s ? [{ name: s.name, description: s.description }] : []
+    return s && ctx.plugins.skillOk(s) ? [{ name: s.name, description: s.description }] : []
   })
   const mods = ctx.plugins.list()
   const owners = new Set(snap.owner.values())
+  const active = new Set(ctx.plugins.activeFor(agent).map((m) => m.id))
   return systemBlocks(agent, {
-    guides: mods.flatMap((m) => (m.guide && owners.has(m.id) ? [m.guide] : [])),
+    // A tool-less plugin that opts in with `suggestable: true` (a package) speaks whenever the Bot has it.
+    guides: mods.flatMap((m) => (m.guide && (owners.has(m.id) || (m.suggestable === true && !m.tools.length && active.has(m.id))) ? [m.guide] : [])),
     context: mods.flatMap((m) => {
       if (!owners.has(m.id)) return []
       try { return m.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? [] } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`); return [] }

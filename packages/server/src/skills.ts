@@ -95,11 +95,12 @@ export function listFiles(dir: string): string[] {
 
 /** K3: SHA-256 over relative paths + contents. */
 export function hashDir(dir: string): string {
+  return hashFiles(listFiles(dir).map((f) => [f, fs.readFileSync(path.join(dir, f))]))
+}
+/** The same digest for files held in memory (sorted by path first). */
+export function hashFiles(files: Iterable<readonly [string, Buffer]>): string {
   const h = crypto.createHash('sha256')
-  for (const f of listFiles(dir)) {
-    const data = fs.readFileSync(path.join(dir, f))
-    h.update(`${f}\0${data.length}\0`).update(data)
-  }
+  for (const [f, data] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) h.update(`${f}\0${data.length}\0`).update(data)
   return h.digest('hex')
 }
 

@@ -8,6 +8,7 @@ export const groupApps = (rows: AppRow[]) => ({
 
 export type Tone = 'ok' | 'warn' | 'bad' | ''
 export function pillOf(r: AppRow): { label: string; tone: Tone } {
+  if (!r.enabledGlobally) return { label: 'Off in Settings', tone: '' }
   if (r.state === 'error') return { label: 'Error', tone: 'bad' }
   if (r.state === 'needs_connection') return { label: 'Needs sign-in', tone: 'warn' }
   if (r.state === 'needs_review') return { label: 'Review changes', tone: 'warn' }
