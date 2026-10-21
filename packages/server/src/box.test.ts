@@ -31,3 +31,25 @@ test('H9: run flags are hardened, no env/host mounts; idle stop after inactivity
   await new Promise((r) => setTimeout(r, 120))
   assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-a1']])
 })
+
+test('files folder: a new box mounts the Bot folder at ~/files; an older box without the mount is replaced once, its volume kept', async () => {
+  const calls: string[][] = []
+  let mounts = '/home/box ', exists = true
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'No such object', code: 1 }
+    if (args[0] === 'inspect') return { ...ok, stdout: mounts }
+    if (args[0] === 'rm') exists = false
+    if (args[0] === 'run') { exists = true; mounts = '/home/box /home/box/files ' }
+    return ok
+  }
+  const box = createDockerBox('img', { docker, filesDir: (id) => `/data/bots/${id}/files` })
+  await box.exec('a1', 'ls')
+  const run = calls.find((c) => c[0] === 'run')!
+  assert.deepEqual(run.filter((_, i) => run[i - 1] === '-v'), ['grokbot-box-a1:/home/box', '/data/bots/a1/files:/home/box/files'])
+  assert.ok(calls.some((c) => c[0] === 'rm' && c.includes('grokbot-box-a1')) && !calls.some((c) => c[0] === 'volume'), 'the old box goes, the volume stays')
+  const runs = calls.filter((c) => c[0] === 'run').length
+  await box.exec('a1', 'ls')
+  assert.equal(calls.filter((c) => c[0] === 'run').length, runs, 'checked once per run, not on every call')
+})

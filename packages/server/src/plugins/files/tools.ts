@@ -49,6 +49,7 @@ export function createFile(ctx: Ctx, agentId: string, name: string, text: string
   const rel = cleanRel(name)
   const kind = extra.kind ?? kindOf(baseName(rel))
   const store = files(ctx), ref = { id: agentId, shared: !!ownerKind }
+  store.reconcile(ref, { author: author === 'agent' ? 'bot' : 'owner', ...(source ? { source } : {}) }) // a file already sitting at that path is adopted first, never overwritten
   if (store.count(ref) >= caps.files) throw new Error(`At most ${caps.files} files per ${ownerKind ? 'section' : 'Bot'}`)
   if (store.byPath(ref, rel)) throw new Error(`"${rel}" already exists. Change it with file_edit, or pick another name.`)
   const now = Date.now()
@@ -86,8 +87,10 @@ export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: '
 /** Owner save from the Viewer. Returns undefined when the base is stale. */
 export function saveFile(ctx: Ctx, f: BotFile, baseVersion: number, text: string): BotFile | undefined {
   if (f.blobId || f.kind === 'other') throw new Error(READ_ONLY)
-  if (baseVersion !== f.version) return undefined
-  return writeFile(ctx, { ...f, text: textOk(text) }, 'owner')
+  files(ctx).reconcile(refOf(f)) // an edit made in an editor a moment ago counts: the base is stale then
+  const cur = files(ctx).get(f.id)
+  if (!cur || baseVersion !== cur.version) return undefined
+  return writeFile(ctx, { ...cur, text: textOk(text) }, 'owner')
 }
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
@@ -138,6 +141,11 @@ function ownerOf(c: ToolCtx, p: string): { ref: OwnerRef; rel: string } {
 }
 /** A file by `id` (as before) or by `path`. */
 const find = (c: ToolCtx, i: Record<string, unknown>): BotFile => {
+  const s = scopeIds(c)
+  // Whatever the Bot's shell wrote since the last look is the Bot's, with this turn's taint.
+  const by = { author: 'bot' as const, ...([...c.turn.sources][0] ? { source: [...c.turn.sources][0] } : {}) }
+  files(c.ctx).reconcile({ id: s.own, shared: false }, by)
+  if (s.section) files(c.ctx).reconcile({ id: s.section, shared: true }, by)
   if (i.id !== undefined || i.path === undefined) {
     const f = files(c.ctx).get(str(i.id, 'id'))
     if (!f || !canTouch(f, scopeIds(c))) throw new Error('No such file')

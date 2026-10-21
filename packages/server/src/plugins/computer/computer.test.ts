@@ -15,6 +15,7 @@ import { zipFiles } from '../../uploads/zip.js'
 import { deliverTool, readExpanded, uniqueNames } from './deliver.js'
 import { impliesDeliverable, keep, offer, parseScan, scanScript } from './detect.js'
 import computer from './index.js'
+import { diskFiles } from '../files/disk.js'
 
 // ---- path validation ----
 test('boxPath: home and /tmp only, relative and ~ resolve, traversal and NUL rejected', () => {
@@ -135,7 +136,7 @@ function setup() {
     deliverTool.run(input, { ctx: m.ctx, t, turn: tu, authorizedBy, signal: new AbortController().signal, widget: (type: string, data: unknown) => (cards.push({ type, data: data as any }), 'e1') } as unknown as ToolCtx)
   /** The turn ran a box tool (only such turns are scanned at the end). */
   const usedBox = (tu: TurnState) => computer.tools.find((x) => x.name === 'box_list_directory')!.run({ path: '/home/box' }, { ctx: m.ctx, t, turn: tu } as unknown as ToolCtx)
-  const rows = () => m.ctx.store<BotFile>('files').list(main.id)
+  const rows = () => diskFiles(m.ctx).list(main.id)
   return { ...m, box, main, t, turn, run, cards, rows, usedBox }
 }
 test('deliver: text becomes a versioned Bot file; pdf and png keep their original with the right kind; zip is an other blob; a Delivered card lists them', async () => {

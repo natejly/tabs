@@ -6,6 +6,14 @@ import { errMsg } from '../../util.js'
 export const KINDS: LibraryKind[] = ['doc', 'canvas', 'file', 'upload', 'code', 'google']
 export interface LibraryQuery { kind?: string; agentId?: string; author?: string; q?: string; limit?: number; offset?: number }
 
+/** The line of `text` holding the first match, trimmed: what the Library shows under a row found by its content. */
+const snippet = (text: string, q: string): string => {
+  const at = text.toLowerCase().indexOf(q)
+  const start = text.lastIndexOf('\n', at) + 1, end = text.indexOf('\n', at)
+  const line = text.slice(start, end < 0 ? undefined : end).trim()
+  return line.length > 200 ? `${line.slice(0, 200)}…` : line
+}
+
 /** Every active plugin's `library` items in one list, filtered and newest first. Search matches the title and, where a plugin offers it, the text. */
 export function mergeLibrary(ctx: Ctx, f: LibraryQuery): LibraryPage {
   const q = f.q?.trim().toLowerCase()
@@ -19,7 +27,7 @@ export function mergeLibrary(ctx: Ctx, f: LibraryQuery): LibraryPage {
         if (f.agentId && !item.agentId) continue
         if (f.author && item.author !== f.author) continue
         if (q && !item.title.toLowerCase().includes(q) && !text?.toLowerCase().includes(q)) continue
-        all.push(item)
+        all.push(q && !item.title.toLowerCase().includes(q) ? { ...item, match: snippet(text!, q) } : item)
       }
     } catch (e) {
       console.error(`[plugin ${m.id}] library failed: ${errMsg(e)}`)

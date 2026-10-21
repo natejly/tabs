@@ -142,17 +142,21 @@ function docker(args: string[], o: RunOpts = {}): Promise<RunResult> {
   })
 }
 
-/** H9: container hardening flags. No host mounts (only the named volume) and no env passthrough (no -e). */
+/** Where the Bot's files folder appears in its box (the host side is the Bot's `files/` folder, see plugins/files/paths.ts). */
+export const BOX_FILES = `${BOX_HOME}/files`
+
+/** H9: container hardening flags. The only host mount is the Bot's own files folder (see `filesDir`), and no env passthrough (no -e). */
 export const HARDENING_FLAGS = [
   '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'grokbot.clone=1',
 ]
 export const BOX_IDLE_MS = 15 * 60_000
 
-export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn } = {}): Box {
+export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Host folder to mount read-write at ~/files (and create if needed) for a Bot. */ filesDir?: (agentId: string) => string | undefined } = {}): Box {
   const run: DockerFn = o.docker ?? docker
   const bin: DockerBinFn = o.dockerBin ?? dockerBin
   const idleMs = o.idleMs ?? BOX_IDLE_MS
   const ensuring = new Map<string, Promise<void>>()
+  const mounted = new Set<string>()
   const idle = new Map<string, NodeJS.Timeout>()
   const inflight = new Map<string, number>()
 
@@ -190,13 +194,20 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
 
   async function start(agentId: string): Promise<void> {
     const name = boxName(agentId)
-    const s = await state(agentId)
-    if (s === 'running') return
+    let s = await state(agentId)
     if (s === 'unavailable') throw new Error('Docker is not available (is Docker running?). The box cannot start.')
+    const files = o.filesDir?.(agentId)
+    // A box made before files lived in a folder has no mount: once per run, replace it (its home volume, and so its data, stays).
+    if (files && s !== 'absent' && !mounted.has(agentId)) {
+      const m = await run(['inspect', '-f', '{{range .Mounts}}{{.Destination}} {{end}}', name])
+      if (m.code === 0 && !m.stdout.split(' ').includes(BOX_FILES)) { await run(['rm', '-f', name]); s = 'absent' }
+    }
+    mounted.add(agentId)
+    if (s === 'running') return
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, '-w', '/home/box', '--memory', '2g', '--cpus', '2', ...HARDENING_FLAGS, image, 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, ...(files ? ['-v', `${files}:${BOX_FILES}`] : []), '-w', '/home/box', '--memory', '2g', '--cpus', '2', ...HARDENING_FLAGS, image, 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 

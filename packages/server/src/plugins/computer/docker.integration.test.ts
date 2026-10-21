@@ -9,6 +9,7 @@ import { hello, png } from '../../uploads/fixtures/make-fixtures.js'
 import { readBlob } from '../../uploads/blobs.js'
 import { deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
+import { diskFiles } from '../files/disk.js'
 
 // Needs a running Docker and the image: GROKBOT_DOCKER_TESTS=1 [GROKBOT_BOX_IMAGE=node:20-bookworm] pnpm test
 test('real Docker box: a PDF and a PNG made in the box are delivered byte for byte; symlinks and outside paths are refused; the scan sees new files', { skip: !process.env.GROKBOT_DOCKER_TESTS, timeout: 180_000 }, async () => {
@@ -34,7 +35,7 @@ test('real Docker box: a PDF and a PNG made in the box are delivered byte for by
 
     const r = await run({ paths: ['out/report.pdf', '/tmp/outputs/chart.png'] })
     assert.match(r, /Delivered to the owner: report\.pdf.*chart\.png/)
-    const rows = Object.fromEntries(ctx.store<BotFile>('files').list(main.id).map((f) => [f.name, f]))
+    const rows = Object.fromEntries(diskFiles(ctx).list(main.id).map((f) => [f.name, f]))
     assert.equal(rows['report.pdf']!.kind, 'pdf')
     assert.equal(rows['chart.png']!.kind, 'image')
     assert.deepEqual(readBlob(ctx.cfg.dataRoot, rows['report.pdf']!.blobId!), hello())
@@ -46,8 +47,8 @@ test('real Docker box: a PDF and a PNG made in the box are delivered byte for by
     await assert.rejects(run({ paths: ['/etc/hostname'] }), /outside the box home/)
     await assert.rejects(run({ paths: ['nope.pdf'] }), /does not exist/)
     await run({ paths: ['real'], zip: true })
-    assert.equal(rows['report.pdf']!.id, ctx.store<BotFile>('files').list(main.id).find((f) => f.name === 'report.pdf')!.id)
-    assert.ok(ctx.store<BotFile>('files').list(main.id).some((f) => f.name === 'real.zip' && f.kind === 'other'))
+    assert.equal(rows['report.pdf']!.id, diskFiles(ctx).list(main.id).find((f) => f.name === 'report.pdf')!.id)
+    assert.ok(diskFiles(ctx).list(main.id).some((f) => f.name === 'real.zip' && f.kind === 'other'))
   } finally {
     await box.reset(main.id)
     cleanup()
