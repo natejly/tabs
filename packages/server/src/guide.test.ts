@@ -49,3 +49,26 @@ test('persona hints at the guide skill; GET /api/guide serves the guide behind a
   assert.equal(r.content, guideText())
   cleanup()
 })
+
+test('migrateGuide is idempotent and survives corrupt bookkeeping', async () => {
+  const { kvSet } = await import('./db.js')
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const a = ctx.agents.create({ name: 'A' })
+  migrateGuide(ctx)
+  migrateGuide(ctx)
+  assert.equal(ctx.agents.get(a.id)!.skills!.filter((s) => s === GUIDE_SKILL).length, 1)
+  kvSet(ctx.db, 'guide.granted', '{not json')
+  assert.doesNotThrow(() => migrateGuide(ctx))
+  kvSet(ctx.db, 'guide.granted', '"str"')
+  assert.doesNotThrow(() => migrateGuide(ctx))
+  cleanup()
+})
+
+test('guide API rejects wrong tokens; guide uses Tweaker mode wording', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const app = createApp(ctx, 'tok')
+  assert.equal((await app.request('/api/guide', { headers: { authorization: 'Bearer nope' } })).status, 401)
+  assert.doesNotMatch(guideText(), /advanced mode/i)
+  assert.ok(guideText().trim().length > 500)
+  cleanup()
+})
