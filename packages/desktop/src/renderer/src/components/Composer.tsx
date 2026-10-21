@@ -52,7 +52,7 @@ export function Composer({ agentId, ctxTick, agentName, busy, halted, onNewChat,
     try {
       await c.run(args, {
         newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'),
-        remember: (t) => api.remember(agentId, t), notify: setToast,
+        remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
       })

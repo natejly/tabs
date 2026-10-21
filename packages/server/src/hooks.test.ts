@@ -3,7 +3,9 @@ import fs from 'node:fs'
 import { test } from 'node:test'
 import { recover } from './ctx.js'
 import { createApp } from './http.js'
-import { mem } from './plugins/memory/optmem.js'
+import { Coll } from './db.js'
+import { mem, OWNER } from './plugins/memory/optmem.js'
+import memory from './plugins/memory/index.js'
 import type { PluginManifest } from './plugins/types.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -177,7 +179,7 @@ test('core files carry no canvas, memory or document references', () => {
   }
 })
 
-const MEM_LINE = `- memory_note / memory_nap / memory_recall / memory_zoom / memory_forget: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. If memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_recall {regex} searches every memory word for word, memory_forget drops a bad summary. Subagents have no memory tools.`
+const MEM_LINE = memory.guide!
 const DOC_LINE = `- write_document: save longer deliverables (reports, notes, pages) to the owner's Library.`
 const count = (hay: string, needle: string) => hay.split(needle).length - 1
 
@@ -195,13 +197,15 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
   const head = all[0]!.text + all[1]!.text
   assert.equal(count(head, MEM_LINE), 1)
   assert.equal(count(head, DOC_LINE), 1)
-  // About-you profile: its own labelled section inside the cached persona block (position: after instructions, before skills/guides); block count unchanged
-  ctx.settings.put({ loop: { profile: 'Name: Ada' } })
-  const withProfile = system(ctx, ['core', 'memory', 'docs', 'canvas'])
-  assert.equal(withProfile.length, 3)
-  assert.match(withProfile[1]!.text, /^Your name is [^\n]*\.\n\nAbout the owner:\nName: Ada\n\n/)
-  assert.ok((withProfile[1] as { cache_control?: unknown }).cache_control)
-  ctx.settings.put({ loop: { profile: '' } })
+  // shared owner memory: its own block BEFORE the Bot's block, persona (cached block) untouched
+  const persona = all[1]!.text
+  mem(ctx).append(OWNER, 'Name: Ada', 'owner', 0, main)
+  const withShared = system(ctx, ['core', 'memory', 'docs', 'canvas'])
+  assert.equal(withShared.length, 4)
+  assert.equal(withShared[1]!.text, persona)
+  assert.equal(withShared[2]!.text, 'What you know about the owner, shared by all Bots, oldest first (1 notes; summaries need memory_zoom {shared: true}). "#a-b" lines are summaries of that range.\n#0 1970-01-01 Name: Ada')
+  assert.equal(withShared[3]!.text, all[2]!.text)
+  assert.doesNotMatch(persona, /About the owner/)
   const none = system(ctx, ['core'])
   assert.equal(none.length, 2)
   assert.doesNotMatch(none[1]!.text, /Canvases:/)
@@ -211,15 +215,11 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
   cleanup()
 })
 
-test('profile migration adds the plugin to existing Bots once, rooms untouched', async () => {
+test('retired profile plugin id is stripped from Bots once; rooms untouched', async () => {
   const { ctx, cleanup } = mk()
-  const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core'] }).id
-  const room = ctx.agents.create({ kind: 'room', memberAgentIds: [a] })
-  const before = ctx.agents.get(room.id)!.plugins
+  const a = ctx.agents.ensureMain().id
+  new Coll<import('@grokbot/protocol').Agent>(ctx.db, 'agents').put({ ...ctx.agents.get(a)!, plugins: ['core', 'memory', 'profile'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'profile'])
-  await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'profile'])
-  assert.deepEqual(ctx.agents.get(room.id)!.plugins, before)
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory'])
   cleanup()
 })

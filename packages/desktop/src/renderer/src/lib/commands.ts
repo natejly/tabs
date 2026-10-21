@@ -5,7 +5,7 @@ export type PaneTab = 'Details' | 'Context' | 'Library' | 'Computer'
 export interface CommandEnv {
   newChat(): void
   stop(): Promise<unknown>
-  remember(text: string): Promise<unknown>
+  remember(text: string, shared?: boolean): Promise<unknown>
   openPane(tab: PaneTab): void
   edit(): void
   setModel(model: string): Promise<unknown>
@@ -32,6 +32,13 @@ export const COMMANDS: Command[] = [
     async run(a, e) {
       if (!a.trim()) throw new Error('Usage: /remember <text>')
       await e.remember(a.trim()); e.notify('Remembered')
+    },
+  },
+  {
+    name: 'remember-all', args: '<text>', description: 'Tell every Bot something about you, without a model turn',
+    async run(a, e) {
+      if (!a.trim()) throw new Error('Usage: /remember-all <text>')
+      await e.remember(a.trim(), true); e.notify('Remembered for all Bots')
     },
   },
   pane('memory', 'Details', 'Show memory'),
