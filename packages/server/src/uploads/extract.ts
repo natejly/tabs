@@ -5,8 +5,10 @@ import { ExtractError, type Extracted, type Grid } from './parse.js'
 
 export { ExtractError, type Extracted, type Grid }
 
-const BOOT = new URL('./boot.mjs', import.meta.url)
-const ENTRY = new URL('./extract.worker.ts', import.meta.url).href
+// Bundled (packaged app): extract.worker.mjs sits next to the server bundle and needs no tsx. Source: boot.mjs registers tsx first.
+const bundled = !import.meta.url.endsWith('.ts')
+const BOOT = new URL(bundled ? './extract.worker.mjs' : './boot.mjs', import.meta.url)
+const ENTRY = bundled ? undefined : new URL('./extract.worker.ts', import.meta.url).href
 
 /**
  * Run a worker file with `data`; resolves with its `{ok}` message. A hostile file can't block the event loop (own thread),

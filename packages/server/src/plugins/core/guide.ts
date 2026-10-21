@@ -1,10 +1,10 @@
 import fs from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { kvGet, kvSet } from '../../db.js'
 import type { Ctx } from '../../ctx.js'
+import { resourcePath } from '../../resources.js'
 
 export const GUIDE_SKILL = 'boathouse-guide'
-export const GUIDE_FILE = fileURLToPath(new URL('../../../../../docs/guide/BOATHOUSE.md', import.meta.url))
+export const GUIDE_FILE = resourcePath('docs', 'guide', 'BOATHOUSE.md')
 const DESCRIPTION = 'How Boathouse works: features, settings, commands — read when the owner asks how to do something in this app or what a feature does'
 export const CORE_GUIDE = "If the owner asks about this app's features or settings, read the boathouse-guide skill."
 

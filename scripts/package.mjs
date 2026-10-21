@@ -1,0 +1,41 @@
+// pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (unsigned unless CSC_* set).
+import { build } from 'esbuild'
+import { execFileSync } from 'node:child_process'
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '..')
+const stage = resolve(root, '.stage')
+const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', cwd: root, ...opts })
+rmSync(stage, { recursive: true, force: true })
+
+// CJS deps inside an ESM bundle need require(); import.meta.dirname-style reads must not be used (use resourcePath()).
+const banner = { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" }
+const common = { bundle: true, platform: 'node', target: 'node20', format: 'esm', banner, logLevel: 'warning', external: ['better-sqlite3'] }
+await build({ ...common, entryPoints: { server: 'packages/server/src/main.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
+await build({ ...common, entryPoints: { 'extract.worker': 'packages/server/src/uploads/extract.worker.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
+await build({ ...common, entryPoints: { daemon: 'packages/daemon/src/main.ts' }, outdir: `${stage}/daemon`, outExtension: { '.js': '.mjs' } })
+
+// better-sqlite3 is the only native module. The packaged server runs on Electron's Node (ABI differs from the dev Node), so fetch
+// its prebuilt Electron binary into the staged copy only; the workspace copy used by `pnpm dev`/tests is untouched.
+const electronVersion = createRequire(resolve(root, 'packages/desktop/package.json'))('electron/package.json').version
+const bsqlDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('better-sqlite3/package.json'), '..')
+const bsqlVersion = JSON.parse(readFileSync(resolve(bsqlDir, 'package.json'), 'utf8')).version
+mkdirSync(`${stage}/server`, { recursive: true })
+writeFileSync(`${stage}/server/package.json`, '{"private":true,"type":"module"}')
+run('npm', ['install', `better-sqlite3@${bsqlVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
+run('npx', ['--yes', 'prebuild-install', '-r', 'electron', '-t', electronVersion, '--arch', 'arm64', '--platform', 'darwin'], { cwd: `${stage}/server/node_modules/better-sqlite3` })
+rmSync(`${stage}/server/node_modules/better-sqlite3/deps`, { recursive: true, force: true }) // sqlite sources: not needed at runtime
+rmSync(`${stage}/server/node_modules/better-sqlite3/src`, { recursive: true, force: true })
+
+// pdf.js loads its own worker module by path relative to the bundle it was bundled into.
+const pdfjs = createRequire(createRequire(resolve(root, 'packages/server/package.json')).resolve('unpdf'))
+cpSync(resolve(pdfjs.resolve('pdfjs-dist/package.json'), '../legacy/build/pdf.worker.mjs'), `${stage}/server/pdf.worker.mjs`)
+cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
+mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
+
+run('pnpm', ['--filter', '@grokbot/desktop', 'build'])
+const env = { ...process.env }
+if (!env.CSC_LINK && !env.CSC_NAME) env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })

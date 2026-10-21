@@ -5,7 +5,7 @@ import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'no
 import { hostname } from 'node:os'
 import { scrubEnv } from './env'
 import { daemonBackoffMs } from './logic'
-import { dataFile, logsDir, packageDir } from './paths'
+import { dataFile, launchSpec, logsDir } from './paths'
 import { mintCredential, serverUrl } from './server'
 import { lifecycle } from './state'
 
@@ -32,11 +32,12 @@ async function spawnOnce(): Promise<ChildProcess> {
   const credential = await mintCredential(id, hostname())
   writeSupervisor()
   const log = openSync(`${logsDir()}/daemon.log`, 'a')
-  const child = spawn('node', ['--import', 'tsx', 'src/main.ts', '--supervised'], {
-    cwd: packageDir('daemon'),
+  const l = launchSpec('daemon')
+  const child = spawn(l.cmd, [...l.args, '--supervised'], {
+    cwd: l.cwd,
     detached: true,
     stdio: ['ignore', log, log, 'ipc'],
-    env: { ...scrubEnv(process.env), GROKBOT_SERVER_URL: serverUrl() },
+    env: { ...scrubEnv(process.env), ...l.env, GROKBOT_SERVER_URL: serverUrl() },
   })
   closeSync(log)
   const msg: CredentialIpcMessage = { type: 'grokbot-local-exec-credential', credential, machineId: id }
