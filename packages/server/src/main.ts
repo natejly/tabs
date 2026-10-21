@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server'
+import { rememberEnvSecrets } from './redact.js'
 import { ensureToken, envPaths, loadConfig, loadEnvFiles } from './config.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
 import { resolveKey } from './providers/keys.js'
@@ -8,6 +9,7 @@ import { upgradeListener } from './upgrade.js'
 import { createFakeClaude } from './providers/fake.js'
 
 loadEnvFiles()
+rememberEnvSecrets()
 const cfg = loadConfig()
 // Keys come from Settings (encrypted) or the server's .env, looked up per call.
 let ctx!: Ctx
