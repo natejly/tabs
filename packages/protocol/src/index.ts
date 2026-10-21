@@ -468,6 +468,19 @@ export interface TurnStats {
   /** Wall time since the turn started. */
   ms: number
   toolCalls: number
+  /** What went into this turn (injected or opened). Metadata only; never prompt text. */
+  manifest?: ManifestItem[]
+}
+
+/** One thing that went into a turn: injected into the prompt, or opened by the Bot. */
+export interface ManifestItem {
+  /** 'memory' | 'file' | 'canvas' | 'doc' | 'skill' | 'chat' | 'output' | 'index' | 'tool' | 'search' | ... (the plugin picks). */
+  kind: string
+  id: string
+  label: string
+  how: 'injected' | 'opened'
+  /** Owning plugin id. */
+  plugin?: string
 }
 
 export type WidgetState = 'active' | 'done' | 'failed'
@@ -582,6 +595,44 @@ export interface ContextResponse {
   cachedPct: number
   breakdown: { label: string; tokens: number }[]
   lastTurnAt: number | null
+  /** Per-source estimates in request order (tools, system, messages), with how much of each the last request read from cache. */
+  sources?: ContextSource[]
+  /** Ids of sources that end an explicit cache breakpoint. */
+  breakpoints?: string[]
+  /** Estimated tokens of the whole next request, and what is left of the window. */
+  estimated?: number
+  free?: number
+  /** The last request's real usage. */
+  lastTurn?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  /** Tools announced but not loaded (deferred), not counted above. */
+  deferredTools?: number
+}
+export interface ContextSource {
+  id: string
+  label: string
+  group: 'system' | 'plugin' | 'memory' | 'files' | 'index' | 'tools' | 'conversation' | 'attachments' | 'message'
+  tokens: number
+  /** Tokens of this source inside the prefix the last request read from cache. */
+  cachedTokens: number
+  plugin?: string
+}
+/** GET /api/agents/:id/ctxpanel: the panel's other data. */
+export interface CtxPanelResponse {
+  manifest: ManifestItem[]
+  /** Latest assistant entry that carries a manifest. */
+  hasRequest: boolean
+  /** This chat's overrides of the Bot's context settings, and the values in effect. */
+  scope: ContextOverride
+  effective: ResolvedContext
+}
+export interface ExactRequest {
+  model: string
+  system: unknown[]
+  tools: unknown[]
+  messages: unknown[]
+  /** Tool results cut for display. */
+  truncated: number
+  at: number
 }
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
 export interface BoxResponse { state: BoxState; containerName: string }

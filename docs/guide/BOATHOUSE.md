@@ -25,7 +25,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/remember <text>`: save a memory for this Bot without a model turn.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
 - `/memory`: open the Details tab (memory, tasks, routines).
-- `/context`: open the Context tab (instructions and files).
+- `/knowledge`: open the Knowledge tab (instructions and files).
 - `/library`: open the Library tab (this Bot's canvases).
 - `/computer`: open the Computer tab (the Bot's computer).
 - `/edit`: edit this Bot.
@@ -56,7 +56,7 @@ Type `/talk` in the composer to start a hands-free voice conversation with that 
 
 ## The Bot pane tabs
 
-The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Context** (its instructions and files), **Library** (its canvases) and **Computer** (the state of its own computer). Switch with the mouse or the arrow keys, Home and End.
+The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Knowledge** (its instructions and files, what it always knows), **Library** (its canvases) and **Computer** (the state of its own computer). Switch with the mouse or the arrow keys, Home and End.
 
 ## Memory
 
@@ -69,7 +69,7 @@ Memory is permanent and kept as a log of one-line notes that older Bots compress
 
 ## Files, canvases and the Library
 
-- **Files**: text files attached to a Bot; it always knows about them and edits them with you. List them in the Context tab. Files have versions, history and restore.
+- **Files**: text files attached to a Bot; it always knows about them and edits them with you. List them in the Knowledge tab. Files have versions, history and restore.
 - **Canvases**: live HTML pages a Bot makes. They open beside the chat in the side panel, with versions, history, View source and Save .html.
 - **Docs**: documents and reports a Bot writes (Markdown or HTML).
 - **Library** (left rail): everything in one place, filterable by All, Canvases, Files and Docs, by Bot, and with search. Open any item beside the chat.
@@ -114,7 +114,18 @@ Turn it on in Settings > General ("Tweaker mode"). It adds:
 - **Context bar**: how full the Bot's context window is.
 - **Model per Bot**: a Model field in Edit Bot and the `/model` command.
 - **Settings pages**: Models (default model, reviewer model, effort, per-Bot models), Providers (model providers and their API keys), Server (local or remote), Approvals & review, Limits (daily spending caps per Bot and total, with usage bars) and Computers (local execution and each Bot's computer).
+- **Context panel**: a fifth tab in the right pane (also `/context`). See below.
 - **Observability**: Settings > Usage and Settings > Activity (also visible outside Tweaker mode) show spending and a log of what happened.
+
+### Context panel
+
+The Context tab (Tweaker mode only) shows where this chat's context goes. The server does the counting; sizes are estimates of about 4 characters a token.
+
+- **Context window.** A stacked bar and legend of the next request, in prompt order: tools (always loaded, and those loaded by tool search), the system persona, each plugin's block by name (Shared memory, Memory, Files inlined, Context index and others), conversation, attachments, the latest message, and free space. Each line says whether it sits in the cached prefix (cached, partly, new); a mark shows a cache breakpoint. It also shows what the last request read from and wrote to the cache.
+- **Last reply: what went in.** The memories and files put in the prompt, and what the Bot opened: files, canvases, documents, skills, past chats, stored outputs, index search hits and tools loaded by search. Click an item to open it (files and canvases open beside the chat). It is a short list of names and ids saved with the turn; it is not added to the prompt.
+- **Exact request.** View, Copy or Download the last request (system blocks, tools, messages). Vault values stay as placeholders and secrets or tokens are removed. Long tool results are shortened in the view; "Show all" loads them. Copy and Download always include everything. The request is kept in memory only, so after a restart it is empty until the next message.
+- **Scope for this chat.** Switches for Memory, Shared memory, Files inline and Context index, and a Tool search selector. They change this chat only, from the next message; Reset returns to the Bot's settings.
+- **Compaction.** It is automatic (Anthropic), so there is no "Compact now" button.
 
 ## Settings pages
 
