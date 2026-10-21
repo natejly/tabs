@@ -44,6 +44,11 @@ export interface ToolCtx {
   vaultAllows?: (host: string) => boolean
   /** Post an interactive card for the owner (the plugin's declared widget type). Returns its entryId, or '' when skipped (quiet turn, over a limit, bad data). The tool's text result is unchanged. */
   widget(type: string, data: unknown, fallback: string): string
+  /**
+   * Run another enabled tool of this turn through the full pipeline (policy, approval gate, taint, vault, audit, a tool_call card).
+   * Resolves with the tool's full text (not spilled) and whether it failed. Absent for owner-clicked runs.
+   */
+  callTool?(name: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }>
   /** Set only inside an isolated triggered-routine run; the tool takes the routine id from here, never from model input. */
   routine?: { id: string; runId: string }
 }
@@ -75,6 +80,8 @@ export interface ToolDef {
   inputSchema?: Record<string, unknown>
   /** Opt in to `{{vault:name}}` substitution in this tool's input. `site` returns the host the call talks to (omit when it has none). */
   vault?: { site?(input: Record<string, unknown>): string }
+  /** Builds the description per Bot/session at snapshot time (replaces `description`); must be deterministic for a given tool set. */
+  describe?(ctx: Ctx, agent: Agent, o: { session?: string }): string
   /** One line for the approval card. */
   summary(input: Record<string, unknown>): string
   /** Full detail for the approval card (defaults to pretty JSON). */
