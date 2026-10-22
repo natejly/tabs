@@ -37,10 +37,9 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'activity', label: 'Activity', icon: 'activity' },
   { id: 'models', label: 'Models', icon: 'sparkle' },
   { id: 'context', label: 'Context', icon: 'brain' },
-  { id: 'server', label: 'Server', icon: 'globe' },
   { id: 'approvals', label: 'Approvals & review', icon: 'check' },
   { id: 'limits', label: 'Limits', icon: 'ban' },
-  { id: 'computers', label: 'Computers', icon: 'terminal' },
+  { id: 'system', label: 'System', icon: 'globe' },
 ]
 
 const NAV_MAX = () => 320
@@ -139,10 +138,9 @@ export function Settings() {
           {cur === 'activity' && <Activity />}
           {cur === 'models' && <ModelsPage save={save} />}
           {cur === 'context' && <ContextPage save={save} />}
-          {cur === 'server' && <Sec title="Server"><ServerSection /><KillSwitch /></Sec>}
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
           {cur === 'limits' && <LimitsPage save={save} />}
-          {cur === 'computers' && <Sec title="Computers"><LocalExecution /><span className="item-title">Bot computers</span><BotBoxes /></Sec>}
+          {cur === 'system' && <Sec title="System"><ServerSection /><KillSwitch /><LocalExecution /><BotComputers /></Sec>}
         </div>
       </div>
     </div>
@@ -183,6 +181,11 @@ function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: stri
       {err && <div className="error-text" role="alert">{err}</div>}
     </div>
   )
+}
+
+function BotComputers() {
+  const n = useApp().agents.filter((a) => a.kind === 'bot').length
+  return <details><summary className="item-title">Bot computers ({n})</summary><BotBoxes /></details>
 }
 
 function KillSwitch() {
