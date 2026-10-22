@@ -1,21 +1,25 @@
 import type { UpcomingMeeting } from '@grokbot/protocol'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
 import { isMock } from '../../lib/mock'
 import { MOCK_MEETING, MOCK_SEGMENTS } from '../../lib/meetings/mock'
-import { prefs } from '../../lib/meetings/prefs'
+import { meetingsOn, prefs } from '../../lib/meetings/prefs'
 import { recorder } from '../../lib/meetings/recorder'
+import { clearSession, registerSession, updateSession } from '../../lib/dock'
+import { pillLabel, writingLabel } from '../../lib/meetings/text'
 import { bannerText, pollUpcoming, POLL_MS } from '../../lib/meetings/upcoming'
 import { Banner } from '../../ui'
 import { useRecorder } from './hooks'
+import { MeetingsSettings } from './MeetingsSettings'
 import { StartMeetingDialog } from './StartMeetingDialog'
 
 const dismissed = new Set<string>() // for this app session; dismissing starts nothing
 
 /** Mounted once in the shell: gives the recorder its pane hooks, polls the calendar suggestion, shows the Start dialog. */
 export function MeetingHost() {
-  const { openBeside, panelDispatch, agents } = useApp()
+  const { openBeside, panelDispatch, agents, settings } = useApp()
+  const on = meetingsOn(settings)
   const r = useRecorder()
   const [pick, setPick] = useState<UpcomingMeeting | null>(null)
   const idle = r.phase === 'idle'
@@ -25,15 +29,40 @@ export function MeetingHost() {
     closeTab: (key) => { for (const a of agents) panelDispatch(a.id, { t: 'close', id: key }) },
   }), [openBeside, panelDispatch, agents])
 
+  // One dock session per live meeting. Registered when it starts, patched as phase/title change, cleared when it ends.
+  const m = r.meeting, phase = r.phase
+  const live = !!m && (phase === 'recording' || phase === 'processing')
+  const sid = useRef<string | null>(null)
+  useEffect(() => {
+    if (!live || !m) return
+    const id = `meetings:${m.id}`
+    const rec = phase === 'recording'
+    const patch = {
+      label: m.title, tone: rec ? 'rec' as const : 'busy' as const,
+      status: rec ? (now: number) => pillLabel(now - r.localStart, r.hasThem) : writingLabel(m.pending),
+      controls: [
+        { id: 'open', label: 'Open', run: () => openBeside({ type: 'meeting', id: m.id, title: m.title }, m.agentId) },
+        ...(rec ? [{ id: 'stop', label: 'Stop', danger: true, run: () => void recorder.stop() }] : []),
+      ],
+    }
+    if (sid.current === id) updateSession(id, patch)
+    else { sid.current = id; registerSession({ id, plugin: 'meetings', icon: 'mic', Settings: MeetingsSettings, ...patch }) }
+  }, [live, m, phase, r.localStart, r.hasThem, openBeside])
+  useEffect(() => {
+    if (live || !sid.current) return
+    clearSession(sid.current); sid.current = null
+  }, [live])
+  useEffect(() => () => { if (sid.current) clearSession(sid.current) }, [])
+
   // Poll only while the app is open and nothing is recording.
   useEffect(() => {
-    if (!idle || isMock()) { setPick(null); return }
+    if (!on || !idle || isMock()) { setPick(null); return }
     let live = true
     const tick = () => { pollUpcoming({ suggest: prefs.suggest, fetch: api.meetingsUpcoming, now: Date.now, dismissed }).then((m) => live && setPick(m)).catch(() => live && setPick(null)) }
     tick()
     const t = setInterval(tick, POLL_MS)
     return () => { live = false; clearInterval(t) }
-  }, [idle])
+  }, [on, idle])
 
   // #mock only: canned states for screenshots.
   useEffect(() => {
@@ -50,6 +79,7 @@ export function MeetingHost() {
     }
   }, [agents, openBeside])
 
+  if (!on) return null
   return (
     <>
       {pick && idle && !r.dialog && (

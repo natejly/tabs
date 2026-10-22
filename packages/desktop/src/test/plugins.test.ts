@@ -1,20 +1,28 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppRow, PackageDiff, PackagePreview } from '@grokbot/protocol'
-import { formatSize, groupPlugins, kindLabel, originLabel, reviewWarnings, summarizeDiff } from '../renderer/src/lib/plugins'
+import { formatSize, groupPlugins, groupSettingsApps, kindLabel, originLabel, reviewWarnings, summarizeDiff } from '../renderer/src/lib/plugins'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
 const diff = (o: Partial<PackageDiff> = {}): PackageDiff => ({ added: [], removed: [], changed: [], guideChanged: false, skills: { added: [], removed: [] }, mcp: { added: [], removed: [], changed: [] }, ...o })
 const preview = (o: Partial<PackagePreview> = {}): PackagePreview => ({ id: 'a', name: 'A', version: '1.0.0', description: '', icon: 'plug', sha256: 'f'.repeat(64), skills: [], mcp: [], files: [], ...o })
 
-test('groupPlugins: built in (incl. accounts), packages, MCP; search by name, description or id', () => {
+test('groupPlugins: built in (no accounts or MCP) and packages; search by name, description or id', () => {
   const rows = [row({ id: 'core', name: 'Core' }), row({ id: 'google', kind: 'account', name: 'Google' }), row({ id: 'pkg:acme', name: 'Acme', description: 'Paper tools' }), row({ id: 'mcp:acme-papers', kind: 'mcp', name: 'Papers' })]
   const g = groupPlugins(rows)
-  assert.deepEqual([g.builtin, g.packages, g.mcp].map((l) => l.map((r) => r.id)), [['core', 'google'], ['pkg:acme'], ['mcp:acme-papers']])
+  assert.deepEqual([g.builtin, g.packages].map((l) => l.map((r) => r.id)), [['core'], ['pkg:acme']])
   assert.deepEqual(groupPlugins(rows, 'paper').packages.map((r) => r.id), ['pkg:acme'])
-  assert.deepEqual(groupPlugins(rows, 'PAPERS').mcp.map((r) => r.id), ['mcp:acme-papers'])
+  assert.equal(groupPlugins(rows, 'PAPERS').builtin.length, 0)
   assert.equal(groupPlugins(rows, 'nothing').builtin.length, 0)
   assert.deepEqual([kindLabel(rows[0]!), kindLabel(rows[2]!), kindLabel(rows[3]!)], ['Built in', 'Package', 'MCP'])
+})
+
+test('groupSettingsApps: accounts vs MCP servers, packages excluded, search', () => {
+  const rows = [row({ id: 'core' }), row({ id: 'google', kind: 'account', name: 'Google' }), row({ id: 'pkg:acme', name: 'Acme' }), row({ id: 'mcp:acme-papers', kind: 'mcp', name: 'Papers' })]
+  const g = groupSettingsApps(rows)
+  assert.deepEqual([g.accounts, g.mcp].map((l) => l.map((r) => r.id)), [['google'], ['mcp:acme-papers']])
+  assert.deepEqual(groupSettingsApps(rows, 'PAPERS').mcp.map((r) => r.id), ['mcp:acme-papers'])
+  assert.equal(groupSettingsApps(rows, 'PAPERS').accounts.length, 0)
 })
 
 test('summarizeDiff: callouts first (version, MCP URLs, skills, guide), then a file count', () => {

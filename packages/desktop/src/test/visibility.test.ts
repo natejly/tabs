@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody, TurnStats } from '@grokbot/protocol'
-import { errorView, recentTurns, visibleEntry } from '../renderer/src/lib/visibility'
+import { errorView, recentTurns, routineChrome, routineMeta, visibleEntry } from '../renderer/src/lib/visibility'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
 const turn = (usd: number): TurnStats => ({ model: 'm', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, usd, priced: true, ms: 5, toolCalls: 0 })
@@ -43,6 +43,15 @@ test('recentTurns keeps the last stamped reply of each turn, newest first', () =
     e({ kind: 'assistant_text', text: 'three', streaming: false, turn: turn(3) }, 5),
   ]
   assert.deepEqual(recentTurns(es).map((t) => t.turn.usd), [3, 2])
+})
+
+test('routine chrome (Routine badge, Held, Watch finished) is Tweaker-only, as one meta row', () => {
+  const pro = { source: 'routine', why: 'Reminder "x"' }
+  assert.equal(routineChrome(pro, false), false)
+  assert.equal(routineChrome(pro, true), true)
+  assert.equal(routineChrome({ source: 'heartbeat', why: '' }, false), true)
+  assert.deepEqual(routineMeta({ proactive: pro, held: true, done: true }, 'routine_report'), { text: 'Routine · Held · Watch finished', why: 'Reminder "x"' })
+  assert.equal(routineMeta({ proactive: { source: 'heartbeat', why: '' } }, 'assistant_text'), null)
 })
 
 test('conversation totals sum the last stamped reply of each owner turn; unpriced is labelled', async () => {

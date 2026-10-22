@@ -1,6 +1,7 @@
 import type { InboxAction, InboxItem, InboxPublish } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
+import { redactSecrets } from './redact.js'
 import { HttpError } from './util.js'
 
 /**
@@ -38,8 +39,8 @@ export class Inbox {
     const crewId = p.crewId ?? this.crewOf(p)
     const item: InboxItem = {
       ...p,
-      title: clean(p.title, 120),
-      summary: clean(p.summary, 300),
+      title: clean(redactSecrets(p.title), 120),
+      summary: clean(redactSecrets(p.summary), 300),
       href: HREF.test(p.href) ? p.href : `chat/${p.agentId}`,
       ...(p.actions ? { actions: p.actions.slice(0, 6).map((a) => ({ ...a, label: clean(a.label, 40) })) } : {}),
       ...(crewId ? { crewId } : {}),

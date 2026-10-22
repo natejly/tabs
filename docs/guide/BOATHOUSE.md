@@ -155,6 +155,7 @@ Turn it on in Settings > General ("Tweaker mode"). It adds:
 - **Context bar**: how full the Bot's context window is.
 - **Model per Bot**: a Model field in Edit Bot and the `/model` command.
 - **Settings pages**: Models (default model, reviewer model, effort, per-Bot models), Providers (model providers and their API keys), Server (local or remote), Approvals & review, Limits (daily spending caps per Bot and total, with usage bars), Crew (the cost cap for a crew thread and the main Bot's routing: Off, Suggest only or Auto) and Computers (local execution and each Bot's computer).
+- **OpenAI models.** The picker lists the GPT-6 family under "Latest" (GPT-6 Astra: most capable, $10/$50 per 1M tokens in/out; GPT-6.1 Sol: balanced and the default, $2/$10; GPT-6 Sol, $2/$10; GPT-6 Luna: cheapest, $0.10/$0.50) and the GPT-5 family under "Older" (kept so existing Bots keep working). Tweaker mode adds the price to each label. Only these models are offered; GPT-4.1, GPT-4o and the o-series are gone. The GPT-6 models have a 1.05M-token window. Background work on OpenAI (the live activity line, spoken quick replies) uses GPT-6 Luna. On startup, a Bot or the default model on a removed OpenAI model moves to GPT-6.1 Sol, and an old small model saved as the reviewer or activity-line model moves to GPT-6 Luna; Bots on a model that is still listed are left alone. Fireworks and Anthropic are unchanged.
 - **Engines**: Settings > Plugins gains an Engines list (one engine per capability), and Edit Bot gains a per-Bot Engines override. See Engines below.
 - **Context panel**: a fifth tab in the right pane (also `/context`). See below.
 - **Observability**: Settings > Usage and Settings > Activity (also visible outside Tweaker mode) show spending and a log of what happened.
@@ -176,6 +177,12 @@ General (theme: dark, light or system; timezone; Tweaker mode), Plugins, Usage a
 ## Remote server and Tailscale
 
 By default Boathouse runs its own server on this computer. To run the server on another machine, start it there, expose it with `tailscale serve --bg 4000`, copy the owner token from `server.json` on the host, then in Settings > Server choose Remote, enter the https URL and the token, Test connection, Save and restart Boathouse. Choose Local to go back. Use the https Tailscale URL, not plain http, over a network.
+
+## Devices and the agent box
+
+The computer that runs your server is the home device; all chats, memory and secrets live there and never leave it. Other computers and phones pair with it in Settings > Devices. On the home computer, turn on tailnet access (`tailscale serve --bg 4000`), choose Show pairing code, and scan the QR code or enter the six-digit code (valid for 5 minutes) on the other device. Boathouse refuses to pair while Tailscale Funnel is on. A paired device gets its own token; Revoke removes it at any time.
+
+The agent box is the device where Bots run their tools. By default it is the home device. Pick another online computer with Set as agent box, or override it for one Bot in the Bot editor (Tweaker mode > Agent box). If the chosen device is offline, Bots fall back to the home device and say so in the chat. Tool calls show which device they ran on.
 
 ## Keyboard shortcuts
 
@@ -323,7 +330,9 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 
 **Watch**: turn on "Keep watching until done" (or ask the Bot: "tell me when my package arrives"). The routine keeps running on its trigger until the Bot says the thing has happened, then it stops itself. A watch also stops after 30 days or 200 runs, so a forgotten one cannot run forever.
 
-**Quiet by default**: a triggered run happens in the background and adds nothing to your chat unless the Bot decides you should know. When it does, you get one report card in the chat (with a "Watch finished" label at the end of a watch) and, if the Bot asks for it, a push on your phone. The routine's row in the Bot's Details tab shows the trigger, the next run (or "On event" / "Done"), and the last result: "Reported: ...", "Nothing to report", or an error. Five errors in a row pause the routine.
+**Reminders**: "remind me to X at T" makes a plain reminder. The Bot writes the reminder text when it creates the routine, and at the time it just sends that text as a normal message (small "Reminder" tag and time) and the same text to your phone, titled with the Bot's name. No model run happens, and quiet hours never delay it. Older routines that only remind are converted automatically.
+
+**Quiet by default**: a triggered run happens in the background and adds nothing to your chat unless the Bot decides you should know. When it does, you get one normal message from the Bot, tagged with the routine's name (for example "Morning inbox check"), and, if the Bot asks for it, a push on your phone titled with the routine's name. No "Routine", "Held" or "Watch finished" labels in the simple chat: with Tweaker mode on, they show as one small row above the message. The routine's row in the Bot's Details tab shows the trigger, the next run (or "On event" / "Done"), and the last result: "Reported: ...", "Nothing to report", or an error. Five errors in a row pause the routine.
 
 **Where to manage them**: Routines page, or a Bot's Details tab. Each routine can Run now, Pause or Resume, and be deleted. "Add routine" lets you make one yourself; asking the Bot in chat works too, and shows an approval card first.
 
@@ -490,11 +499,11 @@ Press Edit on a text or markdown file.
 
 Boathouse can listen to a call, let you type rough notes, and then write enhanced notes: your lines kept word for word, detail filled in from what was said, then Decisions and Action items. The result is a Bot file in the Library (it opens beside the chat and keeps versions).
 
-- **Start**: the Start meeting button in the left rail, `/meeting`, or the banner that appears a couple of minutes before a Google Calendar meeting with other people. The banner only offers; nothing records until you click Start. You pick the Bot that owns the notes (default Main) and a title.
-- **Needs**: an OpenAI key (Settings, Providers) for transcription. Without it Start is disabled and says so.
-- **What is recorded**: your microphone ("Me") and, where possible, the computer's audio ("Them"). Each is its own track, so there is no voice guessing. Audio goes to the transcription service and is kept only in memory; it is not saved to disk.
+- **Start**: the Meetings card on the Apps page, `/meeting`, or the banner that appears a couple of minutes before a Google Calendar meeting with other people. The banner only offers; nothing records until you click Start. You pick the Bot that owns the notes (default Main) and a title.
+- **Needs**: the Meetings plugin on (Settings > Plugins) and a transcription engine, chosen in Settings: local whisper.cpp by default (no key needed) or OpenAI if you pick it. Without one Start is disabled and says so.
+- **What is recorded**: your microphone ("Me") and, where possible, the computer's audio ("Them"). Each is its own track, so there is no voice guessing. Audio goes to the transcription engine and is kept only in memory; it is not saved to disk.
 - **System audio source** (Start dialog, Auto by default; Tweaker mode shows the details): on a Mac, Boathouse runs a small built-in helper (ScreenCaptureKit) that needs the Screen Recording permission in System Settings, Privacy & Security. Other choices: a virtual audio device you installed and routed your output through (BlackHole, Loopback), or microphone only. Windows (loopback) and Linux (PipeWire) are listed but not built yet. Microphone only means others are heard only if your speakers are audible to the mic.
-- **While recording**: a red "Recording 12:03" pill stays in the rail on every page. Type notes in the meeting page; they save as you go. A Live transcript drawer fills about every 30 seconds. Stop ends it and writes the notes; Regenerate rewrites them after you edit.
+- **While recording**: a banner at the top of the main pane shows "Recording 12:03" with Open and Stop buttons. Type notes in the meeting page; they save as you go. A Live transcript drawer fills about every 30 seconds. Stop ends it and writes the notes; Regenerate rewrites them after you edit.
 - **Consent**: tell the people on the call you are recording and transcribing; the law in many places requires everyone's consent. The first Start shows a reminder with a line you can copy.
 - **The Bot can use it**: it can list your meetings, read the notes, and fetch the transcript for exact quotes, then draft a follow-up or add tasks with the tools it already has. Reading a transcript counts as untrusted content (it is other people's speech), so sending anything afterwards asks you first. A Bot cannot start or stop a recording.
 - **Privacy**: transcripts and notes are stored on the server. With a remote server, audio passes through that machine on its way to the transcription service.

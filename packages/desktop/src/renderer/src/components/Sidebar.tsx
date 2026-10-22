@@ -8,10 +8,6 @@ import { Avatar, BoathouseMark, ContextMenu, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
-import { CodePill } from './code/CodePill'
-import { MeetingPill } from './meetings/MeetingPill'
-import { useRecorder } from './meetings/hooks'
-import { recorder } from '../lib/meetings/recorder'
 import { Icon, type IconName } from './icons'
 import { Splitter, usePane } from './Splitter'
 
@@ -119,7 +115,6 @@ export function Sidebar() {
   const layout = normalizeLayout(st.layout, railAgents, crewIds)
   const now = Date.now()
   const model = railModel(railAgents, st, { keep: view === 'chat' ? selectedId : null, now, unread })
-  const meeting = useRecorder()
   const runningTasks = tasks.filter((t) => t.status === 'running').length
   const badge: Partial<Record<View, number>> = { tasks: runningTasks }
   const isOpen = (g: Group) => !collapsed.includes(g)
@@ -355,10 +350,6 @@ export function Sidebar() {
         <Tile id="new-crew" label="New crew" className="rail-add" onClick={() => setNaming({ anchor: 'new-crew', memberIds: [] })}><Icon name="folder" size={18} /></Tile>
       </div>
       <div className="rail-nav">
-        {meeting.phase === 'idle' || meeting.phase === 'starting'
-          ? <Tile label="Start meeting" onClick={() => recorder.openDialog({ title: '' })}><Icon name="mic" size={20} /></Tile>
-          : <MeetingPill />}
-        <CodePill />
         {NAV.map((n) => {
           const count = badge[n.view] ?? 0
           return (
