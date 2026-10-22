@@ -296,7 +296,7 @@ export const googleWidgets: Record<string, WidgetType> = {
           if (ctx.plugins.policy('google', 'calendar_events') === 'block') throw new HttpError(403, 'Blocked in Apps')
           if (ctx.settings.get().halted) throw new HttpError(403, 'Everything is halted')
           const d = w.body.data as { date: string; calendarId?: string; account?: AcctRef }
-          const z = ctx.settings.get().timezone
+          const z = ctx.settings.timezone()
           const [y, m, dd] = d.date.slice(0, 10).split('-').map(Number)
           const dow = new Date(Date.UTC(y!, m! - 1, dd!)).getUTCDay()
           const days = Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(y!, m! - 1, dd! - ((dow + 6) % 7) + i)).toISOString().slice(0, 10))

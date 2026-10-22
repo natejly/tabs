@@ -9,7 +9,7 @@ export const segsOf = (ctx: Ctx, meetingId: string): MeetingSegment[] => segment
 export const pub = ({ cardId: _c, lastChunkAt: _l, ...m }: Rec): Meeting => m
 
 /** Test seam: the clock and the wait for in-flight chunks. */
-export const env = { now: () => Date.now(), endWaitMs: 90_000 }
+export const env = { now: () => Date.now(), endWaitMs: 600_000 }
 
 const cardState = (m: Meeting): MeetingCardData['state'] => (m.state === 'recording' ? 'live' : m.state)
 export const cardData = (m: Meeting): MeetingCardData => ({ meetingId: m.id, title: m.title, state: cardState(m), startedAt: m.startedAt, ...(m.endedAt ? { endedAt: m.endedAt } : {}), hasThem: m.tracks.them !== 'none', ...(m.fileId ? { fileId: m.fileId } : {}) })

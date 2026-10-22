@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AuditEvent } from '@grokbot/protocol'
 import type { DB } from './db.js'
+import { redactSecrets } from './redact.js'
 import { uid } from './util.js'
 
 // Never write these into the audit log, whatever the caller passes.
@@ -12,7 +13,7 @@ function scrub(v: unknown, depth = 0): unknown {
   if (Array.isArray(v)) return v.map((x) => scrub(x, depth + 1))
   if (v && typeof v === 'object')
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET_KEY.test(k) ? '[redacted]' : scrub(x, depth + 1)]))
-  return typeof v === 'string' && v.length > 20_000 ? `${v.slice(0, 20_000)}...[truncated]` : v
+  return typeof v === 'string' && v.length > 20_000 ? redactSecrets(`${v.slice(0, 20_000)}...[truncated]`) : typeof v === 'string' ? redactSecrets(v) : v
 }
 
 /** H6: append-only JSONL (0600) in the data root plus the same rows in the `audit` table. */

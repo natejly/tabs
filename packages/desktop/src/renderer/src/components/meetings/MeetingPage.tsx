@@ -2,7 +2,7 @@ import type { Meeting } from '@grokbot/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
-import { clock, LOST_AUDIO, MIC_ONLY_NOTE, pillLabel } from '../../lib/meetings/text'
+import { clock, LOST_AUDIO, MIC_ONLY_NOTE, pillLabel, writingLabel } from '../../lib/meetings/text'
 import { recorder } from '../../lib/meetings/recorder'
 import type { PanelItem } from '../../lib/panel'
 import { Spinner, useNow } from '../../ui'
@@ -44,7 +44,7 @@ function Live() {
       <footer className="mt-foot">
         {recording
           ? <button className="btn danger" onClick={() => void recorder.stop()}>Stop</button>
-          : <span className="row gap-2"><Spinner label="Writing your notes" /><span>Writing your notes…</span></span>}
+          : <span className="row gap-2"><Spinner label="Writing your notes" /><span>{writingLabel(m.pending)}</span></span>}
       </footer>
     </div>
   )

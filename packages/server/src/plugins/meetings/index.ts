@@ -1,7 +1,7 @@
 import type { MeetingCardData } from '@grokbot/protocol'
 import type { PluginManifest } from '../types.js'
-import { meetingRoutes, NO_KEY, recoverStale } from './routes.js'
-import { getTranscriber } from './slots.js'
+import { meetingRoutes, recoverStale } from './routes.js'
+import { getTranscriber, transcriberHint } from './slots.js'
 import { meetings, segments, segsOf } from './store.js'
 import { meetingTools } from './tools.js'
 
@@ -26,13 +26,12 @@ const plugin: PluginManifest = {
   hot: ['meeting_get'],
   outbound: [],
   untrusted: ['meeting_transcript'],
-  suggestable: false,
   defaultEnabled: true,
   collections: ['meetings', 'meeting_segments'],
   guide: GUIDE,
   widgets: { 'meetings.card': { parse: parseCard, actions: {} } },
-  status: (ctx) => (getTranscriber(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: NO_KEY }),
-  migrate: (ctx) => recoverStale(ctx),
+  status: (ctx) => (getTranscriber(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: transcriberHint(ctx) }),
+  migrate: (ctx) => { if (!ctx.plugins.isOff('meetings')) recoverStale(ctx) },
   onAgentDelete: (ctx, agentId) => {
     for (const m of meetings(ctx).list(agentId)) for (const s of segsOf(ctx, m.id)) segments(ctx).del(s.id)
     meetings(ctx).delByAgent(agentId)

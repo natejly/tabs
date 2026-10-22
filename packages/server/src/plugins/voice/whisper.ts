@@ -26,7 +26,7 @@ type Exec = (file: string, args: string[], o?: { timeout?: number; maxBuffer?: n
 export interface WhisperDeps { fetch?: typeof fetch; execFile?: Exec }
 
 export const MODELS = [
-  { id: 'tiny.en', label: 'Tiny (English)', mb: 75 }, { id: 'base.en', label: 'Base (English)', mb: 142 }, { id: 'small.en', label: 'Small (English)', mb: 466 },
+  { id: 'tiny.en', label: 'Tiny (English)', mb: 75 }, { id: 'base.en', label: 'Base (English)', mb: 142 }, { id: 'small.en', label: 'Small (English)', mb: 466 }, { id: 'small.en-tdrz', label: 'Small (English, speaker turns)', mb: 488 },
   { id: 'medium.en', label: 'Medium (English)', mb: 1500 }, { id: 'large-v3-turbo', label: 'Large v3 turbo (multilingual)', mb: 1600 },
 ]
 const KV = 'voice.whisperModel'
@@ -102,11 +102,15 @@ export async function downloadModel(ctx: Ctx, id: string, deps: WhisperDeps = {}
   } finally { download = undefined }
 }
 
+// ponytail: one whisper-cli at a time per process; add a worker pool if a Mac with many cores needs it
+let chain: Promise<unknown> = Promise.resolve()
+const serial = <T>(f: () => Promise<T>): Promise<T> => { const r = chain.then(f, f); chain = r.catch(() => {}); return r }
+
 const EXT: Record<string, string> = { 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/flac': 'flac', 'audio/webm': 'webm', 'audio/mp4': 'mp4' }
 
 export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcriber {
   const exec = deps.execFile ?? defaultExec
-  const run = async (a: { bytes: Buffer; mime: string }, language: string | undefined, greedy: boolean) => {
+  const run = async (a: { bytes: Buffer; mime: string }, language: string | undefined, greedy: boolean, prompt?: string) => {
     const bin = findBinary(), id = chosenModel(ctx), model = modelFile(ctx, id)
     if (!bin || !fs.existsSync(model)) throw new VoiceError(503, 'no_key', NOT_SET_UP)
     const ext = EXT[a.mime.split(';')[0]!.trim().toLowerCase()] ?? 'wav'
@@ -123,14 +127,15 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
         await exec(ff, ['-y', '-i', input, '-ar', '16000', '-ac', '1', '-f', 'wav', out], { timeout: 60_000, maxBuffer: 1024 * 1024 })
         input = out
       }
-      const lang = id.endsWith('.en') ? 'en' : (language ?? 'en') // the .en models refuse other languages
-      const { stdout } = await exec(bin, ['-m', model, '-f', input, '-nt', '-np', '-l', lang, '-t', '4', ...(greedy ? ['-bo', '1', '-bs', '1'] : [])], { timeout: 60_000, maxBuffer: 1024 * 1024 })
-      return { text: stdout.split('\n').join(' ').replace(/\s+/g, ' ').trim() }
+      const lang = /\.en(-|$)/.test(id) ? 'en' : (language ?? 'en') // the .en models refuse other languages
+      const args = ['-m', model, '-f', input, '-nt', '-np', '-l', lang, '-t', '4', ...(greedy ? ['-bo', '1', '-bs', '1'] : []), ...(id.endsWith('-tdrz') ? ['-tdrz'] : []), ...(prompt ? ['--prompt', prompt] : [])]
+      const { stdout } = await serial(() => exec(bin, args, { timeout: greedy ? 60_000 : 600_000, maxBuffer: 1024 * 1024 }))
+      return { text: stdout.split('\n').join(' ').replace(/\s+/g, ' ').replace(/ ?\[SPEAKER_TURN\] ?/g, '\n').trim() }
     } catch (e) {
       throw e instanceof VoiceError ? e : new VoiceError(502, 'provider', 'Local dictation failed. Try again.')
     } finally { for (const f of made) fs.rmSync(f, { force: true }) }
   }
-  return { partial: (a, o = {}) => run(a, o.language, true), transcribe: (a, o = {}) => run(a, o.language, false) }
+  return { partial: (a, o = {}) => run(a, o.language, true), transcribe: (a, o = {}) => run(a, o.language, false, o.prompt) }
 }
 
 export const localProvision = (deps: WhisperDeps): Provision<'transcriber'> => ({

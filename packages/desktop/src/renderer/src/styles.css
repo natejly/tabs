@@ -445,6 +445,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .byline { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-1); font-weight: 500; color: var(--text-2); margin-bottom: var(--s-1); }
 .assistant { overflow-wrap: anywhere; font-size: var(--fs-3); line-height: var(--lh-4); }
 .assistant.held { opacity: 0.6; }
+.msg-tag { color: var(--text-3); font-size: var(--fs-1); margin-bottom: var(--s-1); }
+.meta-row { color: var(--text-3); font-size: 12px; margin-bottom: var(--s-1); }
 .sysline { text-align: center; color: var(--text-3); font-size: var(--fs-1); }
 .sysline details { display: inline; }
 .sysline details > summary { display: inline; list-style: none; cursor: pointer; }
@@ -1381,11 +1383,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
   .bubble.incoming { max-width: 94%; }
 }
 /* ===== meetings ===== */
-.mt-pill { -webkit-app-region: no-drag; width: 60px; padding: var(--s-1) 0; display: grid; justify-items: center; gap: 1px; border: 1px solid color-mix(in srgb, var(--bad) 55%, var(--border)); border-radius: var(--radius-lg); background: var(--bad-soft); color: var(--text); cursor: pointer; position: relative; }
-.mt-pill:hover { background: color-mix(in srgb, var(--bad) 22%, transparent); }
-.mt-top { display: inline-flex; align-items: center; gap: 5px; }
 .mt-time { font-size: var(--fs-1); font-weight: 600; }
-.mt-who { font-size: 10px; color: var(--text-2); white-space: nowrap; }
 .mt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; animation: mt-pulse 1.6s ease-in-out infinite; }
 @keyframes mt-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .mt-dot { animation: none; } }

@@ -11,20 +11,24 @@ async function go(page: Page, label: string) {
 
 /** Every native <select> on screen: scrolls to it, checks it sits inside the window, picks the last option, then restores the original. */
 async function sweepSelects(page: Page, scope: Locator = page.locator('body')) {
-  const sels = scope.locator('select:not([disabled])')
-  const n = await sels.count()
+  // Tag the selects up front: sections such as Voice load their data late and insert selects mid-sweep, which would shift an nth() index onto a different control.
+  const tag = `sw${Date.now()}`
+  const n = await scope.locator('select:not([disabled])').evaluateAll((els, t) => els.forEach((e, i) => e.setAttribute('data-sweep', `${t}-${i}`)), tag).then(() => scope.locator(`select[data-sweep^="${tag}-"]`).count())
   for (let i = 0; i < n; i++) {
-    const s = sels.nth(i)
+    const s = scope.locator(`select[data-sweep="${tag}-${i}"]`)
     if (!(await s.isVisible())) continue
     const name = (await s.getAttribute('aria-label')) ?? (await s.evaluate((e) => (e as HTMLSelectElement).labels?.[0]?.textContent ?? e.id)) ?? `#${i}`
     await s.scrollIntoViewIfNeeded()
     await expectInside(s, page, `select "${name}" inside the window`)
+    if (name === 'Model size') continue // picking an undownloaded whisper model starts a real multi-hundred-MB download and locks the select
     const vals = await s.evaluate((e) => [...(e as HTMLSelectElement).options].filter((o) => !o.disabled).map((o) => o.value))
     const orig = await s.inputValue()
     if (vals.length < 2) continue
     const last = vals[vals.length - 1]!
     await s.selectOption(last)
     await expect(s, `select "${name}" took its last option`).toHaveValue(last) // saves are async: the value settles after the round trip
+    // Some engines can't be picked again once left (Transcription: "Local (whisper.cpp) - not set up" turns disabled): the control is right to refuse, so there is nothing to restore.
+    if (await s.locator('option').evaluateAll((os, v) => os.some((o) => (o as HTMLOptionElement).value === v && (o as HTMLOptionElement).disabled), orig)) continue
     await s.selectOption(orig, { timeout: 3000 }).catch(() => { throw new Error(`select "${name}" lost its original option ${orig} after changing`) })
     await expect(s).toHaveValue(orig)
   }
@@ -114,6 +118,7 @@ test.describe('select-like controls', () => {
     let selects = 0
     for (let i = 0; i < count; i++) {
       await tabs.nth(i).click()
+      await expect(page.getByText('Talk mode: checking')).toHaveCount(0) // Voice fills in late; sweeping while it grows moves every control
       selects += await sweepSelects(page, page.locator('.settings-body'))
     }
     expect(selects, 'found selects to sweep').toBeGreaterThan(5)
