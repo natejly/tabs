@@ -27,6 +27,10 @@ export interface TurnState {
   /** Source of the run (suggestions are held for proactive turns, S3). */
   source: Initiator
   why?: string
+  /** Set by `reply_to`: the entry this turn's remaining text replies to (default: the message the turn answers). */
+  replyTo?: string
+  /** The owner message this turn answers (`react` defaults to it). */
+  messageId?: string
 }
 
 export interface ToolCtx {
@@ -87,6 +91,8 @@ export interface ToolDef {
   surface?: Surface | ((input: Record<string, unknown>) => Surface | undefined)
   /** Once the turn has read untrusted content, a gated call of this tool always asks the owner, whatever the mode (also inside code mode's bridged calls). */
   gateWhenTainted?: boolean
+  /** Stream the model's partial input JSON to the desktop while it writes it (a `tool_input` event); the call itself still runs on the finished input. */
+  streamInput?: true
   /** Offered only while this returns true (default: always). */
   when?(ctx: Ctx, agent: Agent): boolean
   /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */

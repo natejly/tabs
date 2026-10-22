@@ -284,8 +284,18 @@ function failNow(ctx: Ctx, s: Rec, msg: string): void {
   setState(ctx, s, 'failed')
 }
 
+/** The budget hard stop, before any SDK query: throws 429 naming the limit; audited like withGuards' refusals. */
+function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
+  const over = ctx.usage.check(s.agentId, { source: 'claude-code', model })
+  if (!over) return
+  ctx.audit.log('budget_refusal', s.agentId, { source: 'claude-code', message: over.message, scope: over.scope, key: over.key })
+  throw new HttpError(429, over.message)
+}
+
+/** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
 function spawn(ctx: Ctx, s: Rec, first: string): void {
   const c = config(ctx)
+  budgetGate(ctx, s, s.model ?? c.model)
   if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
   let sdkEnv: Record<string, string | undefined>
   try { sdkEnv = buildEnv(ctx, c.auth) } catch (e) { return failNow(ctx, s, errMsg(e)) }
@@ -316,7 +326,7 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
 /** Persist the record and spawn the SDK query. The caller has already passed `admit`. */
 export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
   sessions(ctx).put(rec)
-  spawn(ctx, rec, rec.prompt)
+  try { spawn(ctx, rec, rec.prompt) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
 }
 
 const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'

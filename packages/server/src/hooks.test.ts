@@ -48,10 +48,10 @@ test('routes answer behind auth', async () => {
 })
 
 test('a route outside /api is still behind auth', async () => {
-  const { ctx, cleanup } = mk(fake({ routes: (app) => void app.get('/open', (c) => c.text('x')) }))
+  const { ctx, cleanup } = mk(fake({ routes: (app) => void app.get('/fake-outside', (c) => c.text('x')) }))
   const app = createApp(ctx, 'tok')
-  assert.equal((await app.request('/open')).status, 401)
-  assert.equal((await app.request('/open', { headers: { authorization: 'Bearer tok' } })).status, 200)
+  assert.equal((await app.request('/fake-outside')).status, 401)
+  assert.equal((await app.request('/fake-outside', { headers: { authorization: 'Bearer tok' } })).status, 200)
   cleanup()
 })
 
@@ -134,7 +134,7 @@ test('bot delete calls onAgentDelete', async () => {
 test('purgeSource calls each plugin purgeSource', async () => {
   const { ctx, cleanup } = mk(fake({ purgeSource: (_c, src) => (src === 'web' ? 3 : 0) }))
   const r = await ctx.plugins.purgeSource('web')
-  assert.deepEqual(r.plugins, { memory: 0, optmem: 0, docs: 0, canvas: 0, files: 0, fake: 3 })
+  assert.deepEqual(r.plugins, { memory: 0, optmem: 0, retrieval: 0, docs: 0, canvas: 0, genui: 0, files: 0, fake: 3 })
   cleanup()
 })
 

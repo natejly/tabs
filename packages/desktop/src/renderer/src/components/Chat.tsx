@@ -1,5 +1,5 @@
 import type { Entry } from '@grokbot/protocol'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
@@ -15,6 +15,9 @@ import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../u
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
 import { BubbleWrap } from './entries/BubbleWrap'
+import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
+import { ChatEntries } from './entries/reactions'
+import { stoppable } from '../lib/replies'
 import { ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { Icon } from './icons'
@@ -40,6 +43,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const [paneOpen, setPaneOpen] = useState(false)
   const [paneReq, setPaneReq] = useState<{ tab: PaneTab; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [live, setLive] = useState<Live[]>([])
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
   const agentId = (crew ?? agent)!.id
@@ -48,6 +52,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   // Only the current session plus any the user revealed; replayed/updated entries of other sessions are ignored.
   const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
+  useEffect(() => setLive([]), [agentId, sessionId])
   const shown = useRef(new Set<string>())
   const add = useCallback((incoming: Entry[]) => setEntries((cur) => mergeEntries(cur, incoming.filter((e) => shown.current.has(e.sessionId)))), [])
   // Scroll anchor for prepends: keep the same content under the viewport.
@@ -103,9 +108,11 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
       agentId,
       getSince: () => maxUpdatedSeq(entriesRef.current),
       onMessage: (m) => {
+        if (m.channel === 'toolinput') { if (m.data.agentId === agentId && m.data.sessionId === sessionId) setLive((l) => liveReduce(l, { t: 'input', ev: m.data })); return }
         if (m.channel !== 'entry' || m.data.agentId !== agentId) return
         add([m.data])
         const b = m.data.body
+        if (b.kind === 'artifact' || (b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setLive((l) => liveReduce(l, { t: 'clear' }))
         if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
         // Turn boundary: an owner message clears "don't auto-open". Replays of old entries must not reopen anything.
         if (m.data.createdAt < mountedAt.current - 10_000) return
@@ -113,10 +120,11 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         else if (b.kind === 'artifact') dispatch({ t: 'artifact', item: { type: b.type, id: b.id, title: b.title, version: b.version } })
       },
     },
-    [agentId, loaded, dispatch],
+    [agentId, loaded, dispatch, sessionId],
   )
 
 
+  useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
   useEffect(() => {
     const offNew = on('new-conversation', startFresh)
     const offStop = on('stop-run', () => { (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
@@ -166,6 +174,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const bubbles = bubblesOn(settings?.messageBubbles, advancedMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
 
+  const shared = useMemo(() => ({ entries, stopIds: stoppable(entries) }), [entries])
   const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
 
   // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
@@ -206,6 +215,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const body = (
     <>
       <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
+        <ChatEntries.Provider value={shared}>
         <div className="transcript-col">
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
@@ -224,9 +234,11 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             const r = runs[i]
             return bubbles && r.side ? <BubbleWrap key={it.entry.entryId} side={r.side} tail={r.tail} at={it.entry.createdAt}>{view}</BubbleWrap> : view
           })}
+          {live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && <Presence agent={agent} />}
           {thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
+        </ChatEntries.Provider>
       </div>
 
       {totals && totals.turns > 0 && (
