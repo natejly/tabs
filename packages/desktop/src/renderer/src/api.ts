@@ -142,6 +142,8 @@ async function bytes(path: string): Promise<ArrayBuffer> {
   if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'The original file is gone.' : `Could not load the file (${res.status})`)
   return res.arrayBuffer()
 }
+export interface GenUiMeta { id: string; agentId: string; title: string; version: number; createdAt: number; updatedAt: number; fallback: string; sessionId: string; tainted?: boolean; source?: string }
+export type GenUiItem = GenUiMeta & { spec: string; data?: unknown }
 export interface Grid { sheets: string[]; rows: string[][]; truncated?: boolean }
 export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]; mediaType: string; blobId?: string }
 
@@ -244,6 +246,16 @@ export const api = {
   canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string }>('GET', `/api/canvases/${id}/versions/${v}`),
   restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${id}/restore`, { version }),
   deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
+  // generative UI (the `genui` plugin)
+  genuis: (agentId?: string) => req<GenUiMeta[]>('GET', `/api/genui${q({ agentId })}`),
+  genui: (id: string) => req<GenUiItem>('GET', `/api/genui/${id}`),
+  genuiState: async (id: string) => (await req<{ state: Record<string, unknown> }>('GET', `/api/genui/${id}/state`)).state,
+  saveGenuiState: (id: string, state: Record<string, unknown>) => req<{ state: Record<string, unknown> }>('PUT', `/api/genui/${id}/state`, { state }),
+  sendGenui: (id: string, label: string, state?: Record<string, unknown>) => req<{ ok: true }>('POST', `/api/genui/${id}/send`, { label, ...(state ? { state } : {}) }),
+  genuiVersions: (id: string) => req<{ version: number; createdAt: number; author: string; title: string }[]>('GET', `/api/genui/${id}/versions`),
+  genuiVersion: (id: string, v: number) => req<{ version: number; spec: string; title: string }>('GET', `/api/genui/${id}/versions/${v}`),
+  restoreGenui: (id: string, version: number) => req<unknown>('POST', `/api/genui/${id}/restore`, { version }),
+  deleteGenui: (id: string) => req<void>('DELETE', `/api/genui/${id}`),
   // onboarding
   onboarding: () => req<{ show: boolean; done: boolean }>('GET', '/api/onboarding'),
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),

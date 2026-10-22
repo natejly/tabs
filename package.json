@@ -9,6 +9,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "box:build": "pnpm --filter @grokbot/server box:build",
     "package": "node scripts/package.mjs",
+    "genui:bench": "pnpm --filter @grokbot/protocol exec tsx --test ../../scripts/genui-bench/gate.test.ts",
     "e2e": "pnpm --filter @grokbot/desktop e2e"
   },
   "devDependencies": {

@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import type { BetaMessage, ClaudeClient, Msg } from '../claude.js'
 
 const lastUserText = (ms: Msg[]): string => {
@@ -6,10 +7,47 @@ const lastUserText = (ms: Msg[]): string => {
   return typeof m.content === 'string' ? m.content : (m.content as any[]).map((b) => (b.type === 'text' ? b.text : '')).join(' ')
 }
 
+type ScriptEntry = { match: string; tool: string; input: Record<string, unknown> }
+/** GROKBOT_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
+function loadScript(): [string, ScriptEntry][] {
+  const f = process.env.GROKBOT_FAKE_SCRIPT
+  if (!f) return []
+  const j = JSON.parse(fs.readFileSync(f, 'utf8')) as Record<string, ScriptEntry> | ScriptEntry[]
+  return Object.entries(j)
+}
+const hasToolResult = (ms: Msg[]): boolean => {
+  const m = [...ms].reverse().find((x) => x.role === 'user')
+  return !!m && Array.isArray(m.content) && (m.content as any[]).some((b) => b.type === 'tool_result')
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const msg = (req: { model: string }, content: unknown[], stop_reason: string, out: number) =>
+  ({
+    id: 'msg_fake', type: 'message', role: 'assistant', model: req.model, stop_reason, content,
+    usage: { input_tokens: 10, output_tokens: out, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+  }) as unknown as BetaMessage
+
 /** Offline stand-in for the model (GROKBOT_FAKE_PROVIDER=1, used by the e2e harness): echoes the last user text in a few streamed chunks. */
 export function createFakeClaude(): ClaudeClient {
   return {
     async stream(req, h) {
+      const script = loadScript()
+      if (script.length) {
+        if (hasToolResult(req.messages)) {
+          h.start('text'); h.delta('text', 'Done.')
+          return msg(req, [{ type: 'text', text: 'Done.', citations: null }], 'end_turn', 1)
+        }
+        const said = lastUserText(req.messages).toLowerCase()
+        const hit = script.find(([, e]) => e.match && said.includes(e.match.toLowerCase()))
+        if (hit) {
+          const [key, e] = hit
+          const id = `toolu_fake_${key.replace(/\W/g, '').slice(0, 24)}_${req.messages.length}`
+          if (req.streamTools?.includes(e.tool)) {
+            const j = JSON.stringify(e.input), step = Math.ceil(j.length / 4)
+            for (let i = 0; i < j.length; i += step) { h.toolInput?.(id, e.tool, j.slice(i, i + step)); await sleep(30) }
+          }
+          return msg(req, [{ type: 'tool_use', id, name: e.tool, input: e.input }], 'tool_use', 50)
+        }
+      }
       const words = `Mock reply: ${lastUserText(req.messages).trim().slice(0, 200)}`.split(' ')
       h.start('text')
       for (const w of words) {

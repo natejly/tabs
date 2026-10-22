@@ -19,6 +19,8 @@ import { MentionText, useMentionNames } from './MentionText'
 import { DigestCard } from './DigestCard'
 import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
+import { CanvasCard } from './CanvasCard'
+import { UiCard } from '../genui/UiCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
 import { WidgetCard } from './WidgetCard'
@@ -70,9 +72,11 @@ export function Thinking({ summary, streaming }: { summary: string; streaming: b
 function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }> }) {
   const { openBeside } = useApp()
   const now = useNow(60_000)
+  if (b.type === 'ui') return <UiCard agentId={entry.agentId} id={b.id} title={b.title} version={b.version} />
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openBeside({ type: 'canvas', id: b.id, title: b.title, version: b.version }, entry.agentId)} />
   return (
     <div className="quiet-card">
-      <span className="quiet-label"><Icon name={b.type === 'canvas' ? 'panel' : 'file'} size={13} /> {b.type === 'canvas' ? 'Canvas' : b.type === 'file' ? 'File' : 'Document'}</span>
+      <span className="quiet-label"><Icon name="file" size={13} /> {b.type === 'file' ? 'File' : 'Document'}</span>
       <strong className="truncate">{b.title}</strong>
       <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
       <span className="spacer" />
