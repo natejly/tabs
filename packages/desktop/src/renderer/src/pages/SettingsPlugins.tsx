@@ -154,6 +154,7 @@ function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; reload()
                 </select>
                 {shown && <span className={`badge ${providerPill(shown).tone}`}>{providerPill(shown).label}</span>}</span>
               {shown?.description && <span className="hint">{shown.description}</span>}
+              {shown?.state === 'needs_connection' && shown.hint && <span className="hint" role="status">{shown.hint}</span>}
               {pending && (
                 <span className="row gap wrap" role="status"><span className="hint">{confirmText(s.id, s.providers.find((p) => p.id === s.global)?.label ?? s.global, s.providers.find((p) => p.id === pending.to)?.label ?? pending.to)}</span>
                   <button type="button" className="btn primary sm" onClick={() => set(s, pending.to)}>Switch</button>

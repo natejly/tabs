@@ -8,25 +8,27 @@ import type { PluginManifest, PluginStatus } from '../types.js'
 import { chunkKindOf } from './chunk.js'
 import type { Embedder } from './embedder.js'
 import { FireworksEmbedder, NO_KEY } from './fireworks.js'
-import { embedServer, LlamaEmbedder, llamaPath, NO_LLAMA } from './llama.js'
+import { embedServer, LlamaEmbedder, llamaInfo, noLlamaHint } from './llama.js'
+import { NO_KEY as NO_OPENAI_KEY, OpenAIEmbedder } from './openai.js'
 import { notes } from './notes.js'
 import { PowerWatch } from './power.js'
 import { IndexQueue } from './queue.js'
 import { RAG_SCHEMA, RagStore } from './store.js'
 
-type Engine = 'local' | 'fireworks' | 'keyword'
+type Engine = 'local' | 'fireworks' | 'openai' | 'keyword'
 const IDLE_STOP_MS = 15 * 60_000
 
 interface State { watch: PowerWatch; queue: IndexQueue; stores: Map<Engine, RagStore>; lastEmbed: number; last?: Engine }
 const states = new WeakMap<Ctx, State>()
 
 /** The engine the owner chose (Settings, app-wide); anything unknown reads as keyword-only. */
-const chosen = (ctx: Ctx): Engine => { const c = ctx.slots.chosen('retrieval'); return c === 'fireworks' || c === 'keyword' ? c : 'local' }
+const chosen = (ctx: Ctx): Engine => { const c = ctx.slots.chosen('retrieval'); return c === 'fireworks' || c === 'openai' || c === 'keyword' ? c : 'local' }
 
 function statusOf(ctx: Ctx, id: Engine): PluginStatus {
   if (id === 'fireworks') return resolveKey(ctx, 'fireworks') ? { state: 'ready' } : { state: 'needs_connection', hint: NO_KEY }
+  if (id === 'openai') return resolveKey(ctx, 'openai') ? { state: 'ready' } : { state: 'needs_connection', hint: NO_OPENAI_KEY }
   if (id === 'local') {
-    if (!llamaPath()) return { state: 'needs_connection', hint: NO_LLAMA }
+    if (!llamaInfo()) return { state: 'needs_connection', hint: noLlamaHint() }
     if (embedServer.state() === 'failed') return { state: 'error', error: embedServer.error ?? 'llama-server failed' }
   }
   return { state: 'ready' }
@@ -34,6 +36,7 @@ function statusOf(ctx: Ctx, id: Engine): PluginStatus {
 
 const embedderFor = (ctx: Ctx, id: Engine, s: State): Embedder | undefined => {
   if (id === 'fireworks') return new FireworksEmbedder(() => resolveKey(ctx, 'fireworks')?.key)
+  if (id === 'openai') return new OpenAIEmbedder(() => resolveKey(ctx, 'openai')?.key)
   if (id !== 'local') return undefined
   const e = new LlamaEmbedder()
   return { id: e.id, dims: e.dims, minSim: e.minSim, ready: () => e.ready(), embed: (t, k, o) => { s.lastEmbed = Date.now(); return e.embed(t, k, o) } }
@@ -55,11 +58,11 @@ function state(ctx: Ctx): State {
   return s
 }
 
-/** One RagStore per (ctx, engine). The first use after the chosen engine changed re-queues documents embedded by another one. */
+/** One RagStore per (ctx, engine); only the chosen one reads or writes vectors. The first use after the chosen engine changed drops the other indexes and re-queues. */
 function store(ctx: Ctx, id: Engine): RagStore {
   const s = state(ctx)
   let st = s.stores.get(id)
-  if (!st) { st = new RagStore(ctx.db, embedderFor(ctx, id, s)); s.stores.set(id, st) }
+  if (!st) { st = new RagStore(ctx.db, embedderFor(ctx, id, s), () => chosen(ctx) === id); s.stores.set(id, st) }
   if (s.last !== id) { s.last = id; if (st.reembed()) s.queue.kick() }
   return st
 }
@@ -132,6 +135,7 @@ const retrieval: PluginManifest = {
   provides: [
     provision('local', 'EmbeddingGemma 2 (local)', 'Hybrid keyword + meaning search; the model runs on this computer'),
     provision('fireworks', 'Qwen3 Embedding (Fireworks)', 'Hybrid search; sends file text to Fireworks for embedding'),
+    provision('openai', 'OpenAI text-embedding-3-small', 'Hybrid search; sends file text to OpenAI for embedding'),
     provision('keyword', 'Keyword only', 'Full-text search, no model'),
   ],
   notes: (ctx, agent, m) => notes(ctx, agent, m),
@@ -147,7 +151,8 @@ const retrieval: PluginManifest = {
   routes: (app, ctx) => {
     app.get('/api/retrieval/status', (c) => {
       const id = chosen(ctx), e = wrap(ctx, id)
-      return c.json({ provider: id, mode: e.mode, ...e.stats(), engine: embedServer.state(), ...(embedServer.state() === 'failed' && embedServer.error ? { error: embedServer.error } : {}) })
+      const llama = llamaInfo()
+      return c.json({ provider: id, mode: e.mode, ...e.stats(), engine: embedServer.state(), ...(llama ? { llama } : {}), ...(embedServer.state() === 'failed' && embedServer.error ? { error: embedServer.error } : {}) })
     })
   },
   start: (ctx) => {
