@@ -3,8 +3,10 @@ import type { Entry } from '@grokbot/protocol'
 /** One-line quote of the entry a message replies to; undefined when it is not loaded or has no text. */
 export function quoteOf(entries: Entry[], id: string | undefined, max = 120): string | undefined {
   const b = entries.find((e) => e.entryId === id)?.body
-  if (!b || (b.kind !== 'user_message' && b.kind !== 'assistant_text')) return undefined
-  const t = b.text.replace(/\s+/g, ' ').trim()
+  // A question card (ask_owner) is quoted by its title.
+  const raw = b?.kind === 'user_message' || b?.kind === 'assistant_text' ? b.text : b?.kind === 'widget' ? (b.data as { title?: unknown } | null)?.title : undefined
+  if (typeof raw !== 'string') return undefined
+  const t = raw.replace(/\s+/g, ' ').trim()
   return t ? (t.length > max ? `${t.slice(0, max - 1)}…` : t) : undefined
 }
 

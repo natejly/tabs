@@ -32,6 +32,15 @@ When an owner message arrives and at least one **owner turn is live** (the main 
 
 The verdict is audited (`triage`, with verdict + whether the model was asked).
 
+### Bursts: coalescing, corrections, quick vs long
+
+- **Window.** `Loop.batchMs` (1.5 s, tests shrink it) is reset by every owner message; a burst is read together for at most `BATCH_CAP_MS` (5 s) after its first message.
+- **Idle Bot.** The first message waits out the window (P2); all burst messages then run as ONE turn whose input is the messages joined in arrival order.
+- **Mid-turn.** Messages arriving while an owner turn runs wait out the same window (`Loop.bursts`), then the whole burst gets ONE triage call (its input text is the messages joined) and one verdict, one burst at a time per Bot.
+- **Corrections** ("actually make it 3pm") get a `steer` verdict (cue shortcut or `replyTo`): every message of the burst folds into the running turn at its next boundary. No new turn starts.
+- **Separate asks.** A burst is not split per message. If triage says `parallel`/`both`, the burst becomes ONE side turn whose `<parallel>` note tells the model to answer each separate ask under its own clear answer. Chosen over one side turn per ask to keep the cap (3 live turns) and the history merge simple.
+- **Quick vs long.** Triage may add `"long": true` for a new ask that is research, multi-step or tool-heavy. Its side turn is then told to hand the work to a background worker (`task {background: true}`) and reply briefly, so quick asks in the same chat are answered right away. Quick asks arriving during a long main turn already run as side turns. Gap: a burst to an idle Bot is one turn, with no triage, so a long ask in it relies on the model's inline tool budget to delegate.
+
 ### Side turns
 
 - A side turn runs on its own model session `"<sessionId>~p<n>"`, seeded with a copy of the main history **up to the start of the in-flight main turn** (`Run.turnStartLen`, the msgs length before the turn appended its user message). That prefix is always well-formed (ends with an assistant message), so the copy never carries a dangling `tool_use`. Then a note `<parallel>Other requests are being worked on right now: "<text>" … Don't do that work; answer only this message.</parallel>` and the new message.

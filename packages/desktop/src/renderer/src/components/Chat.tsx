@@ -117,6 +117,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   )
 
 
+  useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
   useEffect(() => {
     const offNew = on('new-conversation', startFresh)
     const offStop = on('stop-run', () => { (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
