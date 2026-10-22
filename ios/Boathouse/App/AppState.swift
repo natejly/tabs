@@ -21,6 +21,7 @@ final class AppState {
     var creds: Credentials?
     var agents: [Agent] = []
     var crews = CrewsState()
+    var crewFloors: [String: CrewFloor] = [:]
     var entries: [String: [Entry]] = [:]
     var activity: [String: String] = [:]
     var halted = false
@@ -184,7 +185,7 @@ final class AppState {
         Keychain.delete()
         cache.clear()
         Task { for i in await outboxStore.items() { await outboxStore.remove(messageId: i.messageId) } }
-        creds = nil; api = nil; agents = []; crews = CrewsState(); entries = [:]; activity = [:]; outbox = []
+        creds = nil; api = nil; agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []
         unauthorized = false; healthOK = nil; hostReachable = nil; maxSeq = 0; sinceSnapshot = 0
         path = []
         recomputeBanner()
@@ -276,6 +277,8 @@ final class AppState {
             }
         case "crews":
             if let c = try? dec.decode(CrewsState.self, from: d) { crews = c; cache.saveCrews(c) }
+        case "crewfloor":
+            if let f = try? dec.decode(CrewFloor.self, from: d) { crewFloors[f.crewId] = f }
         case "inbox":
             Task { if let l = try? await api?.inbox() { applyInbox(l) } }
         default: break
@@ -326,6 +329,14 @@ final class AppState {
 
     func interrupt(_ agentId: String) async {
         do { _ = try await api?.interrupt(agentId: agentId) } catch { show(error.localizedDescription) }
+    }
+
+    func loadFloor(_ crewId: String) async {
+        if let f = try? await api?.crewFloor(crewId) { crewFloors[crewId] = f }
+    }
+
+    func stopCrew(_ crewId: String) async {
+        do { _ = try await api?.stopCrew(crewId); show("Crew stopped.") } catch { show(error.localizedDescription) }
     }
 
     func stopAll() async {

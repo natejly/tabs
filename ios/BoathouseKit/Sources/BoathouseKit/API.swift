@@ -189,15 +189,19 @@ public final class BoathouseAPI: @unchecked Sendable {
 
     // MARK: inbox, tasks, routines, library, apps, usage (generic enough for the parity views)
 
-    public func inbox() async throws -> InboxList { try await call("GET", "/api/inbox") }
+    public func inbox(includeArchived: Bool = false) async throws -> InboxList { try await call("GET", "/api/inbox", query: ["includeArchived": includeArchived ? "1" : nil]) }
     public func inboxReadAll() async throws { let _: Empty = try await call("POST", "/api/inbox/read-all") }
     public func inboxAction(_ id: String, action: String) async throws -> JSONValue { try await call("POST", "/api/inbox/\(id)/action", body: ["action": action]) }
     public func tasks(agentId: String? = nil) async throws -> [TaskItem] { try await call("GET", "/api/tasks", query: ["agentId": agentId]) }
     public func cancelTask(_ id: String) async throws { let _: Empty = try await call("POST", "/api/tasks/\(id)/cancel") }
     public func routines(agentId: String? = nil) async throws -> [Routine] { try await call("GET", "/api/routines", query: ["agentId": agentId]) }
-    public func library() async throws -> LibraryPage { try await call("GET", "/api/library") }
+    public func library(kind: String? = nil, author: String? = nil, agentId: String? = nil, q: String? = nil, limit: Int = 100) async throws -> LibraryPage {
+        try await call("GET", "/api/library", query: ["kind": kind, "author": author, "agentId": agentId, "q": q, "limit": String(limit)])
+    }
     public func usage(days: Int = 7) async throws -> UsageResponse { try await call("GET", "/api/usage", query: ["days": String(days)]) }
-    public func audit(limit: Int = 200) async throws -> [AuditEvent] { try await call("GET", "/api/audit", query: ["limit": String(limit)]) }
+    public func audit(agentId: String? = nil, limit: Int = 200, before: String? = nil) async throws -> [AuditEvent] {
+        try await call("GET", "/api/audit", query: ["agentId": agentId, "limit": String(limit), "before": before])
+    }
     /// Escape hatch for routes without a typed wrapper yet.
     public func json(_ method: String, _ path: String, query: [String: String?] = [:], body: (any Encodable)? = nil) async throws -> JSONValue {
         try await call(method, path, query: query, body: body)
