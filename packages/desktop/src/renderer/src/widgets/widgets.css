@@ -131,4 +131,3 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .wg-head .wg-slot { min-width: 0; flex: 0 1 auto; }
 .wg-head .acc-email { display: none; }
 .wg-head .acc-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wg-check { display: inline-flex; flex-direction: row; align-items: center; gap: var(--s-2); cursor: pointer; }
