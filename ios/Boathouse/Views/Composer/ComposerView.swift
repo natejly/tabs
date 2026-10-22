@@ -1,0 +1,137 @@
+import BoathouseKit
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ComposerView: View {
+    @Environment(AppState.self) private var state
+    let agentId: String
+    var isCrew = false
+
+    @State private var text = ""
+    @State private var images: [(ImageInput, UIImage)] = []
+    @State private var files: [PendingFile] = []
+    @State private var picks: [PhotosPickerItem] = []
+    @State private var showCamera = false
+    @State private var showImporter = false
+    @FocusState private var focused: Bool
+
+    private var agent: Agent? { state.agent(agentId) }
+    private var busy: Bool { isCrew ? state.crewFloors[agentId]?.running == true : (agent?.status ?? .idle) != .idle }
+    private var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty }
+    private var pendingApproval: Bool {
+        (state.entries[agentId] ?? []).contains { if case .approval(let a) = $0.body { return a.status == .pending }; return false }
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if state.halted {
+                Text("Boathouse is stopped. Resume on your Mac.").font(.footnote.weight(.medium)).foregroundStyle(Theme.bad)
+                    .frame(maxWidth: .infinity).padding(8).background(Theme.bad.opacity(0.14))
+            }
+            if !images.isEmpty || !files.isEmpty { chips }
+            if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
+            HStack(alignment: .bottom, spacing: 8) {
+                attachMenu
+                TextField(state.halted ? "Stopped" : "Message", text: $text, axis: .vertical)
+                    .lineLimit(1...6).focused($focused)
+                    .padding(.horizontal, 12).padding(.vertical, 9).card(Theme.surface, radius: 18)
+                    .disabled(state.halted)
+                actionButton
+            }
+            .padding(.horizontal, 10)
+        }
+        .padding(.vertical, 6)
+        .background(Theme.bg)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 0.5) }
+        .onChange(of: picks) { _, items in Task { await loadPicks(items) } }
+        .sheet(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.types, allowsMultipleSelection: true) { r in
+            if case .success(let urls) = r { for u in urls { importFile(u) } }
+        }
+    }
+
+    private static let types: [UTType] = [.pdf, .plainText, .commaSeparatedText, .json, .data].compactMap { $0 } + ["md", "docx", "xlsx"].compactMap { UTType(filenameExtension: $0) }
+
+    @ViewBuilder private var attachMenu: some View {
+        Menu {
+            PhotosPicker(selection: $picks, maxSelectionCount: max(1, ImageProcessing.maxImages - images.count), matching: .images) { Label("Photo library", systemImage: "photo") }
+            if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { showCamera = true } label: { Label("Camera", systemImage: "camera") } }
+            Button { showImporter = true } label: { Label("Document", systemImage: "doc") }
+        } label: {
+            Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 36, height: 36).foregroundStyle(Theme.text2)
+        }
+        .disabled(state.halted)
+    }
+
+    @ViewBuilder private var actionButton: some View {
+        if busy && !hasContent {
+            Button { Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } } } label: { circle("stop.fill", Theme.bad) }
+                .accessibilityLabel("Stop")
+        } else if busy {
+            // Tap steers; long-press offers "Queue for after" (queue: true).
+            Menu {
+                Button("Queue for after") { submit(.queue) }
+            } label: { circle("arrow.turn.down.right", Theme.accent) } primaryAction: { submit(.steer) }
+            .disabled(state.halted)
+            .accessibilityLabel("Steer")
+        } else {
+            Button { submit(.send) } label: { circle("arrow.up", Theme.accent) }
+                .disabled(!hasContent || state.halted)
+                .opacity(hasContent && !state.halted ? 1 : 0.4)
+                .accessibilityLabel("Send")
+        }
+    }
+
+    private func circle(_ icon: String, _ c: Color) -> some View {
+        Image(systemName: icon).font(.subheadline.weight(.bold)).foregroundStyle(Theme.accentFg).frame(width: 36, height: 36).background(c, in: Circle())
+    }
+
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(images.enumerated()), id: \.offset) { i, pair in
+                    Image(uiImage: pair.1).resizable().scaledToFill().frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(alignment: .topTrailing) { removeX { images.remove(at: i) } }
+                }
+                ForEach(files) { f in
+                    Label(f.name, systemImage: "doc").font(.caption).lineLimit(1).padding(8).card(Theme.surface2, radius: 8)
+                        .overlay(alignment: .topTrailing) { removeX { files.removeAll { $0.id == f.id } } }
+                }
+            }.padding(.horizontal, 12)
+        }
+    }
+
+    private func removeX(_ f: @escaping () -> Void) -> some View {
+        Button(action: f) { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.text2, Theme.bg) }.offset(x: 4, y: -4)
+    }
+
+    private func submit(_ mode: SendPromptRequest.Mode) {
+        guard hasContent else { return }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let imgs = images.map(\.0), fs = files
+        text = ""; images = []; files = []
+        Task { await state.send(agentId: agentId, text: t, images: imgs, files: fs, mode: mode) }
+    }
+
+    private func add(_ ui: UIImage) {
+        guard images.count < ImageProcessing.maxImages, let i = ImageProcessing.imageInput(from: ui) else { return }
+        images.append((i, ui))
+    }
+
+    private func loadPicks(_ items: [PhotosPickerItem]) async {
+        for it in items {
+            if let d = try? await it.loadTransferable(type: Data.self), let ui = UIImage(data: d) { add(ui) }
+        }
+        picks = []
+    }
+
+    private func importFile(_ url: URL) {
+        let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
+        guard (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { state.show("Could not read that file."); return }
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        files.append(PendingFile(name: url.lastPathComponent, mime: mime, url: dest))
+    }
+}
