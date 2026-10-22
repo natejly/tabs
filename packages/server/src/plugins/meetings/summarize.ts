@@ -2,7 +2,7 @@ import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { createFile, files, freePath, saveFile } from '../files/tools.js'
 import { lineOf, mergeSegments } from './merge.js'
-import { env, meetings, segsOf, syncCard, type Rec } from './store.js'
+import { env, meetings, segsOf, speakerNames, syncCard, type Rec } from './store.js'
 
 /** Transcripts over `slice` chars are condensed in slices (and the digests again, until they fit), then merged. Mutable for tests. */
 export const limits = { slice: 100_000 }
@@ -62,7 +62,7 @@ export async function summarize(ctx: Ctx, id: string): Promise<void> {
   let m = meetings(ctx).get(id)
   if (!m) return
   try {
-    const lines = mergeSegments(segsOf(ctx, id)).map(lineOf)
+    const lines = (() => { const names = speakerNames(ctx, id); return mergeSegments(segsOf(ctx, id)).map((s) => lineOf(s, names)) })()
     let transcript = lines.join('\n')
     if (transcript.length > limits.slice) transcript = await condense(ctx, m.agentId, lines)
     const user = [`Title: ${m.title}`, `Date: ${day(ctx, m.startedAt)}`, m.attendees?.length ? `Attendees: ${m.attendees.join(', ')}` : '', `\nOwner's notes:\n${m.notes || '(none)'}`, `\nTranscript:\n${data(transcript || '(empty)')}`].filter(Boolean).join('\n')

@@ -1304,7 +1304,10 @@ export interface Meeting {
   /** Chunks still being transcribed (GET one meeting and POST end only; the local engine can lag a long recording). */
   pending?: number
 }
-export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string }
+/** `speaker` is a `MeetingSpeaker` id (`them` track only); `t1` is the end in ms when the engine gave timestamps. */
+export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string; speaker?: string; t1?: number }
+/** A voice remembered across meetings. `print` is the voiceprint (server-internal; stripped from API responses). */
+export interface MeetingSpeaker { id: string; name: string; print: number[]; meetings: number; updatedAt: number }
 /** `data` of the `meetings.card` widget. */
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 export interface UpcomingMeeting { id: string; title: string; startsAt: number; attendees: string[]; link?: string }
