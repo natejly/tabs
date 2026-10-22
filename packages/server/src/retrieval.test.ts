@@ -59,13 +59,15 @@ test('a registered retrieval slot provider is used and mapped', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' })
   try {
     const a = ctx.agents.ensureMain().id
-    ctx.slots.get('retrieval').upsert({ id: 'file:f1', owner: a, kind: 'file', ref: 'f1', title: 'notes/pricing.md', text: 'The enterprise pricing tier costs more.', updatedAt: Date.now() })
+    const f = createFile(ctx, a, 'notes/pricing.md', 'x', 'owner')
+    ctx.slots.get('retrieval').upsert({ id: 'file:gone', owner: a, kind: 'file', ref: 'gone', title: 'gone.md', text: 'The enterprise pricing tier is deleted.', updatedAt: Date.now() })
+    ctx.slots.get('retrieval').upsert({ id: 'file:f1', owner: a, kind: 'file', ref: f.id, title: 'notes/pricing.md', text: 'The enterprise pricing tier costs more.', updatedAt: Date.now() })
     await ctx.slots.get('retrieval').idle()
     const hits = await getRetrieval(ctx).search('enterprise pricing tier', { agentId: a })
     assert.equal(hits.length, 1)
     assert.equal(hits[0]!.title, 'pricing.md')
     assert.equal(hits[0]!.path, 'notes/pricing.md')
-    assert.equal(hits[0]!.fileId, 'f1')
+    assert.equal(hits[0]!.fileId, f.id)
     assert.equal(hits[0]!.agentId, a)
     assert.equal(typeof hits[0]!.strong, 'boolean')
     assert.match(hits[0]!.snippet, /enterprise pricing/)
