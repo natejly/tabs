@@ -42,7 +42,7 @@ export class Scheduler {
     const { ctx } = this
     if (ctx.settings.get().halted) return
     ctx.triggers.tickOnce(now.getTime())
-    const tz = ctx.settings.get().timezone
+    const tz = ctx.settings.timezone()
     for (const a of ctx.agents.list()) {
       if (a.kind !== 'bot') continue
       const p = proactivityOf(a)
@@ -60,7 +60,7 @@ export class Scheduler {
   }
 
   create(agentId: string, i: RoutineInput): Routine {
-    const timezone = i.timezone || this.ctx.settings.get().timezone
+    const timezone = i.timezone || this.ctx.settings.timezone()
     const trigger: RoutineTrigger = i.trigger ?? { kind: 'cron', cron: i.cron ?? '' }
     checkTrigger(this.ctx, trigger, timezone)
     const r: Stored = {

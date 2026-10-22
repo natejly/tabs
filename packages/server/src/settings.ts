@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
 import type { Agent, Mode, ResolvedContext, Settings, Surface, ToolSearchMode } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel } from './providers/models.js'
@@ -20,7 +20,7 @@ const patchSchema = z
     agentBox: z.string().max(200).nullable(),
     reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
-    timezone: z.string().min(1),
+    timezone: z.string().max(100), // '' = follow the system zone
     theme: z.enum(['dark', 'light', 'system']),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
@@ -57,7 +57,20 @@ const patchSchema = z
   .strict()
 
 export class SettingsStore {
-  constructor(private db: DB) {}
+  constructor(private db: DB) {
+    // 'UTC' was the stuck legacy default (computed once, then persisted by whole-object PUTs), never a choice: reset it once so the system zone is followed.
+    if (!kvGet(db, 'settings_tz_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.timezone === 'UTC') kvSet(db, 'settings', JSON.stringify({ ...s, timezone: '' }))
+      }
+      kvSet(db, 'settings_tz_migrated', '1')
+    }
+  }
+
+  /** The effective IANA zone: the owner's choice, else the system's. */
+  timezone(): string { return resolveTimezone(this.get().timezone) }
 
   get(): Settings {
     const raw = kvGet(this.db, 'settings')

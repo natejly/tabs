@@ -65,6 +65,7 @@ export interface Settings {
   /** Model for the approval reviewer; if its provider has no key, approvals need the owner. */
   reviewerModel: string
   effort: Effort
+  /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: 'dark' | 'light' | 'system'
   autoReview: AutoReviewSettings
@@ -174,12 +175,17 @@ export const DEFAULT_LOOP: LoopSettings = {
 }
 export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
 export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
+/** The host's current IANA zone, read at call time. */
+export const systemTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+/** The effective zone for a Settings.timezone value ('' follows the system). */
+export const resolveTimezone = (tz: string | undefined): string => tz || systemTimezone()
+
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
   agentBox: null,
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  timezone: '',
   theme: 'dark',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
