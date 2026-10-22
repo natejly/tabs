@@ -1,5 +1,6 @@
 import type { AppRow } from '@grokbot/protocol'
 import type { ComponentType } from 'react'
+import { CodeAppView } from './CodeAppView'
 import { GoogleAccounts } from './GoogleAccounts'
 import { MeetingsView } from './MeetingsView'
 import { MessagesView } from './MessagesView'
@@ -11,6 +12,7 @@ export const appViews: Record<string, ComponentType<{ plugin: AppRow; onChanged(
   vault: VaultView,
   imessage: MessagesView,
   google: GoogleAccounts,
+  'claude-code': CodeAppView,
   meetings: MeetingsView,
 }
 

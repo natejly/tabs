@@ -1,0 +1,508 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Ctx } from '../../ctx.js'
+import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
+import { mem } from './memory.js'
+import { assertSafe, buildEnv, create, interrupt, PushQueue, recoverSessions, resume, startSession, steer, stepOf, stop, tick } from './runner.js'
+import { config, env as clock, events, sessions, type Rec } from './store.js'
+
+interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
+
+/** One test with a temp ctx, a scripted SDK, a fake clock and a fake memory level. */
+function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (x: H) => Promise<void>, cfg: Parameters<typeof setup>[2] = {}, key = true): void {
+  test(name, async () => {
+    const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+    setup(ctx, root, cfg, key)
+    const fake = installFake(typeof scripts === 'function' ? scripts(root) : scripts)
+    const origLevel = mem.level
+    const origNow = clock.now
+    const h = { level: 50, now: 1_000_000 }
+    mem.level = () => h.level
+    clock.now = () => h.now
+    const agentId = ctx.agents.ensureMain().id
+    try {
+      await fn({
+        ctx, root, agentId, fakes: fake.fakes, h,
+        start: async (over = {}) => { const r = newRec(agentId, root, over); await startSession(ctx, r); return r.id },
+        get: (id) => sessions(ctx).get(id)!,
+        kinds: (id) => events(ctx, id, 0, 1000).map((e) => e.kind),
+      })
+    } finally {
+      for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {})
+      fake.restore()
+      mem.level = origLevel
+      clock.now = origNow
+      cleanup()
+    }
+  })
+}
+const idle = (x: H, id: string) => waitFor(() => x.get(id).state === 'idle')
+
+t('start posts a card, follows the script, collects files and cost', (root) => [[
+  init('sdk-1', 'claude-sonnet-4-5'), say('Hello there'), toolUse('t1', 'Edit', { file_path: `${root}/src/a.ts` }),
+  toolResult('t1', 'edited', { structured: { filePath: `${root}/src/b.ts` } }), toolUse('t2', 'Write', { file_path: 'src/c.ts' }), toolUse('t3', 'Read', { file_path: 'src/z.ts' }),
+  done({ cost: 0.5, turns: 2, models: { 'claude-sonnet-4-5': usage(1000, 200, 50, 10) } }),
+]], async (x) => {
+  const id = await x.start()
+  const card = x.get(id).cardId
+  assert.ok(card, 'card posted at start')
+  assert.equal(x.ctx.tx.get(card!)!.body.kind, 'widget')
+  await idle(x, id)
+  const s = x.get(id)
+  assert.equal(s.sdkSessionId, 'sdk-1')
+  assert.equal(s.model, 'claude-sonnet-4-5')
+  assert.equal(s.startedAt, 1_000_000)
+  assert.equal(s.live, true)
+  assert.equal(s.costUsd, 0.5)
+  assert.equal(s.turns, 2)
+  assert.deepEqual(s.tokens, { input: 1000, output: 200, cacheRead: 50, cacheWrite: 10 })
+  assert.equal(s.lastText, 'Hello there')
+  assert.equal(s.step, undefined)
+  assert.deepEqual(x.kinds(id), ['status', 'text', 'tool_use', 'tool_result', 'tool_use', 'tool_use', 'result', 'status'])
+  assert.deepEqual(s.files, ['src/a.ts', 'src/b.ts', 'src/c.ts']) // Read does not count
+  assert.equal((x.ctx.tx.get(card!)!.body as unknown as { data: { costUsd: number } }).data.costUsd, 0.5)
+  const rows = x.ctx.db.prepare("SELECT agent_id, model, input, output, cache_read, cache_write FROM usage WHERE source='claude-code'").all()
+  assert.deepEqual(rows, [{ agent_id: x.agentId, model: 'claude-sonnet-4-5', input: 1000, output: 200, cache_read: 50, cache_write: 10 }])
+})
+
+t('files: relative to the cwd, deduped, paths outside the cwd stay absolute, notebooks count', (root) => [[
+  init(), toolUse('t1', 'Edit', { file_path: `${root}/src/a.ts` }), toolUse('t2', 'Edit', { file_path: `${root}/src/a.ts` }), toolUse('t3', 'Read', { file_path: `${root}/r.ts` }),
+  toolUse('t4', 'NotebookEdit', { notebook_path: `${root}/n.ipynb` }), toolUse('t5', 'Write', { file_path: '/elsewhere/x.txt' }), toolResult('t1', 'ok', { structured: { filePath: `${root}/src/b.ts` } }), done(),
+]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  assert.deepEqual(x.get(id).files, ['src/a.ts', 'n.ipynb', '/elsewhere/x.txt', 'src/b.ts'])
+})
+
+t('step labels', [[]], async () => {
+  assert.equal(stepOf('/w', 'Bash', { command: 'x'.repeat(100) }), `Running ${'x'.repeat(60)}`)
+  assert.equal(stepOf('/w', 'Edit', { file_path: '/w/src/a.ts' }), 'Editing src/a.ts')
+  assert.equal(stepOf('/w', 'Write', { file_path: 'b.ts' }), 'Editing b.ts')
+  assert.equal(stepOf('/w', 'Read', { file_path: '/w/c.ts' }), 'Reading c.ts')
+  assert.equal(stepOf('/w', 'Grep', {}), 'Searching')
+  assert.equal(stepOf('/w', 'Glob', {}), 'Searching')
+  assert.equal(stepOf('/w', 'Task', {}), 'Delegating')
+  assert.equal(stepOf('/w', 'WebFetch', {}), 'WebFetch')
+})
+
+t('cumulative cost and per-model usage deltas are recorded once', [[
+  init(), done({ cost: 0.5, turns: 1, models: { 'claude-sonnet-4-5': usage(1000, 200) } }),
+  done({ cost: 0.8, turns: 1, models: { 'claude-sonnet-4-5': usage(1500, 300), 'claude-haiku-4-5': usage(50, 5) } }),
+]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).turns === 2)
+  const s = x.get(id)
+  assert.equal(s.costUsd, 0.8)
+  assert.deepEqual(s.tokens, { input: 1550, output: 305, cacheRead: 0, cacheWrite: 0 })
+  const rows = x.ctx.db.prepare("SELECT model, input, output FROM usage WHERE source='claude-code' ORDER BY model").all()
+  assert.deepEqual(rows, [{ model: 'claude-haiku-4-5', input: 50, output: 5 }, { model: 'claude-sonnet-4-5', input: 1500, output: 300 }])
+})
+
+t('tool progress suffixes the step; tool_result events keep a 2 KB tail', [[
+  init(), toolUse('t1', 'Bash', { command: 'pnpm test' }), progress('t1', 'Bash', 12), { wait: new Gate().promise },
+]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).step === 'Running pnpm test · 12s')
+  assert.equal(x.get(id).state, 'running')
+})
+
+const gate = new Gate()
+t('result errors are noted, the session stays idle and open; the next success clears it', [[
+  init(), done({ subtype: 'error_max_budget_usd', cost: 10 }), { wait: gate.promise }, say('again'), done({ cost: 10.2 }),
+]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).error === 'Budget of $10 reached')
+  assert.equal(x.get(id).state, 'idle')
+  assert.equal(x.get(id).live, true)
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text.includes('Budget of $10 reached')))
+  gate.open()
+  await waitFor(() => x.get(id).error === undefined && x.get(id).costUsd === 10.2)
+})
+
+t('lastText is capped at 2 KB', [[init(), say('y'.repeat(5000)), done()]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  assert.equal(x.get(id).lastText!.length, 2048)
+})
+
+t('steer pushes a user message with priority; steering an idle session runs it again', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  await steer(x.ctx, id, 'go left')
+  await steer(x.ctx, id, 'then later', 'next')
+  const p = x.fakes[0]!.pushed
+  await waitFor(() => p.length === 3)
+  assert.equal(p[0]!.message.content, 'do it')
+  assert.equal(p[1]!.message.content, 'go left')
+  assert.equal(p[1]!.priority, 'now')
+  assert.equal(p[1]!.parent_tool_use_id, null)
+  assert.equal(p[2]!.priority, 'next')
+  assert.equal(x.get(id).state, 'running')
+  assert.equal(x.get(id).step, 'Thinking')
+  await assert.rejects(steer(x.ctx, id, '  '), /Nothing to send/)
+})
+
+t('steering a session that is not live is a 409', [[init(), done()]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  await stop(x.ctx, id)
+  await assert.rejects(steer(x.ctx, id, 'hi'), (e: { status?: number }) => e.status === 409)
+  await assert.rejects(steer(x.ctx, 'nope', 'hi'), (e: { status?: number }) => e.status === 404)
+})
+
+t('interrupt calls the query and returns to idle without recording the aborted turn as an error', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  await interrupt(x.ctx, id)
+  assert.equal(x.fakes[0]!.interrupts, 1)
+  assert.equal(x.get(id).state, 'idle')
+  assert.equal(x.get(id).step, undefined)
+  assert.equal(x.get(id).live, true)
+})
+
+t('stop aborts, closes the query and marks stopped', [[init()]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  const opts = x.fakes[0]!.options
+  await stop(x.ctx, id)
+  assert.equal(opts.abortController!.signal.aborted, true)
+  assert.equal(x.fakes[0]!.closed, true)
+  const s = x.get(id)
+  assert.equal(s.state, 'stopped')
+  assert.equal(s.live, false)
+  assert.equal(s.endedAt, 1_000_000)
+  await new Promise((r) => setTimeout(r, 30)) // the generator ending must not turn it into failed
+  assert.equal(x.get(id).state, 'stopped')
+})
+
+t('resume passes the sdk session id and the same cwd; the first message is Continue.', [[init('sdk-9'), done()], [init('sdk-9')], [init('sdk-9')]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  await assert.rejects(resume(x.ctx, id), (e: { status?: number }) => e.status === 409)
+  await stop(x.ctx, id)
+  await resume(x.ctx, id)
+  const f = x.fakes[1]!
+  assert.equal(f.options.resume, 'sdk-9')
+  assert.equal(f.options.cwd, x.root)
+  await waitFor(() => f.pushed.length === 1)
+  assert.equal(f.pushed[0]!.message.content, 'Continue.')
+  assert.equal(x.get(id).live, true)
+  assert.equal(x.get(id).state, 'running')
+  await stop(x.ctx, id)
+  await resume(x.ctx, id, 'carry on with tests')
+  await waitFor(() => x.fakes[2]!.pushed.length === 1)
+  assert.equal(x.fakes[2]!.pushed[0]!.message.content, 'carry on with tests')
+  assert.equal(x.fakes[0]!.options.resume, undefined)
+})
+
+t('a thrown error fails the session with the stderr tail', [[init(), { stderr: 'boom: bad thing\n' }, { throw: new Error('process exited with code 1') }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).state === 'failed')
+  const s = x.get(id)
+  assert.equal(s.live, false)
+  assert.match(s.error!, /process exited with code 1/)
+  assert.match(s.error!, /boom: bad thing/)
+  assert.ok(s.endedAt)
+})
+
+t('the generator ending on its own is a failure; the stderr tail keeps 4 KB', [[{ stderr: 'a'.repeat(6000) }, { end: true }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).state === 'failed')
+  assert.match(x.get(id).error!, /ended unexpectedly/)
+})
+
+t('a missing cwd fails before spawning', [[]], async (x) => {
+  const id = await x.start({ cwd: '/nonexistent/path/xyz' })
+  assert.equal(x.get(id).state, 'failed')
+  assert.match(x.get(id).error!, /Folder not found/)
+  assert.equal(x.fakes.length, 0)
+})
+
+t('options: default permission mode, never bypass, no allowedTools; the runner refuses them', [[init()]], async (x) => {
+  const id = await x.start({ model: 'claude-opus-4-1' })
+  const o = x.fakes[0]!.options as Record<string, unknown>
+  assert.equal(o.permissionMode, 'default')
+  assert.equal(o.includePartialMessages, false)
+  assert.equal(o.maxBudgetUsd, 10)
+  assert.equal(o.cwd, x.root)
+  assert.equal(o.model, 'claude-opus-4-1')
+  assert.deepEqual(o.settingSources, ['user', 'project', 'local'])
+  assert.equal(typeof o.canUseTool, 'function')
+  assert.ok(o.abortController instanceof AbortController)
+  for (const k of ['allowDangerouslySkipPermissions', 'allowedTools', 'resume']) assert.equal(k in o, false, k)
+  assert.throws(() => assertSafe({ permissionMode: 'bypassPermissions' }), /bypassPermissions/)
+  assert.throws(() => assertSafe({ allowDangerouslySkipPermissions: false }), /allowDangerouslySkipPermissions/)
+  assert.throws(() => assertSafe({ allowedTools: [] }), /allowedTools/)
+  assert.doesNotThrow(() => assertSafe({ permissionMode: 'default' }))
+  assert.ok(id)
+})
+
+test('auth: apiKey sets the key, cli strips it; other variables pass through', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const saved = { a: process.env.ANTHROPIC_API_KEY, c: process.env.CLAUDE_KEY }
+  process.env.ANTHROPIC_API_KEY = 'leaked-from-server'
+  process.env.CLAUDE_KEY = 'leaked-too'
+  try {
+    setup(ctx, '/tmp')
+    const k = buildEnv(ctx, 'apiKey')
+    assert.equal(k.ANTHROPIC_API_KEY, 'sk-ant-test-1234')
+    assert.equal(k.CLAUDE_KEY, undefined)
+    assert.equal(k.PATH, process.env.PATH)
+    const c = buildEnv(ctx, 'cli')
+    assert.equal(c.ANTHROPIC_API_KEY, undefined)
+    assert.equal(c.CLAUDE_KEY, undefined)
+    assert.equal(c.PATH, process.env.PATH)
+  } finally {
+    if (saved.a === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved.a
+    if (saved.c === undefined) delete process.env.CLAUDE_KEY; else process.env.CLAUDE_KEY = saved.c
+    cleanup()
+  }
+})
+
+t('auth apiKey (the optional alternative): the SDK gets the stored key', [[init()], [init()]], async (x) => {
+  await x.start()
+  assert.equal((x.fakes[0]!.options.env as Record<string, string>).ANTHROPIC_API_KEY, 'sk-ant-test-1234')
+}, { auth: 'apiKey' })
+t('auth cli: the SDK gets no key variables', [[init()]], async (x) => {
+  const saved = process.env.ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_API_KEY = 'leaked-from-server'
+  try {
+    await x.start()
+    assert.equal((x.fakes[0]!.options.env as Record<string, string>).ANTHROPIC_API_KEY, undefined)
+  } finally { if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved }
+}, { auth: 'cli' })
+
+t('apiKey auth without a key fails with a hint', [[]], async (x) => {
+  const saved = { a: process.env.ANTHROPIC_API_KEY, c: process.env.CLAUDE_KEY }
+  delete process.env.ANTHROPIC_API_KEY
+  delete process.env.CLAUDE_KEY
+  try {
+    const id = await x.start()
+    assert.equal(x.get(id).state, 'failed')
+    assert.match(x.get(id).error!, /Anthropic key/)
+  } finally {
+    if (saved.a !== undefined) process.env.ANTHROPIC_API_KEY = saved.a
+    if (saved.c !== undefined) process.env.CLAUDE_KEY = saved.c
+  }
+}, { auth: 'apiKey' }, false)
+
+// ---- auth default ----
+t('the default config uses the Claude CLI login: no key reaches the SDK even when one is stored', [[init()]], async (x) => {
+  assert.equal(config(x.ctx).auth, 'cli')
+  const saved = process.env.ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_API_KEY = 'leaked-from-server'
+  try {
+    await x.start()
+    const e = x.fakes[0]!.options.env as Record<string, string | undefined>
+    assert.equal(e.ANTHROPIC_API_KEY, undefined)
+    assert.equal(e.CLAUDE_KEY, undefined)
+  } finally { if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved }
+})
+
+// ---- memory confirmation and no session cap ----
+t('resume below 20% free asks first; with confirm it starts; at 20% it starts with no prompt', [[init('sdk-m')], [init('sdk-m')], [init('sdk-m')]], async (x) => {
+  const id = await x.start()
+  await stop(x.ctx, id)
+  x.h.level = 12.4
+  assert.deepEqual(await resume(x.ctx, id), { needsConfirmation: true, freeMemoryPct: 12 })
+  assert.equal(x.fakes.length, 1)
+  assert.equal(x.get(id).live, false)
+  assert.equal(await resume(x.ctx, id, undefined, true), undefined)
+  assert.equal(x.fakes.length, 2)
+  assert.equal(x.get(id).live, true)
+  await stop(x.ctx, id)
+  x.h.level = 20
+  assert.equal(await resume(x.ctx, id), undefined)
+  assert.equal(x.fakes.length, 3)
+})
+
+t('there is no concurrent-session cap', [[init()], [init()], [init()], [init()], [init()], [init()]], async (x) => {
+  for (let i = 0; i < 6; i++) await x.start({ prompt: `p${i}` })
+  assert.equal(x.fakes.length, 6)
+  assert.equal(sessions(x.ctx).list().filter((s) => s.live).length, 6)
+})
+
+t('when the plugin is off nothing starts and the tick stops live sessions', [[init()], [init()]], async (x) => {
+  const id = await x.start()
+  await stop(x.ctx, id)
+  const live = await x.start()
+  x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
+  await assert.rejects(resume(x.ctx, id), /off in Settings/)
+  await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'x' }), /off in Settings/)
+  assert.equal(x.fakes.length, 2)
+  tick(x.ctx)
+  assert.equal(x.get(live).live, false)
+  assert.equal(x.get(live).state, 'stopped')
+  assert.equal(x.fakes[1]!.closed, true)
+})
+
+t('the idle closer closes after idleCloseMin and resume reopens', [[init('sdk-5'), done()], [init('sdk-5')]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  x.h.now += 29 * 60_000
+  tick(x.ctx)
+  assert.equal(x.get(id).live, true)
+  x.h.now += 2 * 60_000
+  tick(x.ctx)
+  const s = x.get(id)
+  assert.equal(s.live, false)
+  assert.equal(s.state, 'idle')
+  assert.equal(x.fakes[0]!.closed, true)
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Closed after 30 min idle; Resume continues it'))
+  await resume(x.ctx, id)
+  assert.equal(x.fakes[1]!.options.resume, 'sdk-5')
+  assert.equal(x.get(id).live, true)
+})
+
+t('a running session is never idle-closed', [[init(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  x.h.now += 3 * 3600_000
+  tick(x.ctx)
+  assert.equal(x.get(id).live, true)
+})
+
+t('boot recovery: live sessions become idle and not live with a note', [[]], async (x) => {
+  const r = newRec(x.agentId, x.root, { state: 'running', live: true, step: 'Thinking' })
+  const q = newRec(x.agentId, x.root, { state: 'queued' })
+  const f = newRec(x.agentId, x.root, { state: 'failed' })
+  for (const s of [r, q, f]) sessions(x.ctx).put(s)
+  recoverSessions(x.ctx)
+  assert.equal(x.get(r.id).state, 'idle')
+  assert.equal(x.get(r.id).live, false)
+  assert.equal(x.get(r.id).step, undefined)
+  assert.ok(events(x.ctx, r.id).some((e) => e.kind === 'note' && e.text === 'Server restarted; Resume continues it'))
+  assert.equal(x.get(q.id).state, 'queued')
+  assert.equal(x.get(f.id).state, 'failed')
+})
+
+t('card sync is throttled to 500 ms per session and the final state flushes', [[
+  init(), ...Array.from({ length: 10 }, (_, i) => toolUse(`t${i}`, 'Edit', { file_path: `${'/'}x/f${i}.ts` })), done({ cost: 1.25 }),
+]], async (x) => {
+  let updates = 0
+  const orig = x.ctx.tx.update.bind(x.ctx.tx)
+  x.ctx.tx.update = ((...a: Parameters<typeof orig>) => (updates++, orig(...a))) as never
+  const id = await x.start()
+  await idle(x, id)
+  assert.ok(updates <= 3, `updates=${updates}`)
+  const data = (x.ctx.tx.get(x.get(id).cardId!)!.body as unknown as { data: { costUsd: number; filesCount: number } }).data
+  assert.equal(data.costUsd, 1.25)
+  assert.equal(data.filesCount, 10)
+})
+
+t('the assistant message type is handled for subagent text and unknown messages are ignored', [[init(), assistant({ type: 'thinking', thinking: 'hmm' }), { ...done(), type: 'rate_limit_event' } as never, say('fine'), done()]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  assert.equal(x.get(id).lastText, 'fine')
+})
+
+test('PushQueue blocks until pushed and ends on close', async () => {
+  const q = new PushQueue<number>()
+  const it = q[Symbol.asyncIterator]()
+  let got: number | undefined
+  const p = it.next().then((r) => (got = r.value))
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(got, undefined)
+  q.push(1)
+  await p
+  assert.equal(got, 1)
+  q.push(2)
+  q.close()
+  assert.equal((await it.next()).value, 2)
+  assert.equal((await it.next()).done, true)
+  assert.equal(q.push(3), false)
+})
+
+test('buildEnv drops credential-named variables but keeps PATH/HOME and the key we set', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const names = ['GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'DB_PASSWORD', 'MY_PASSWD', 'openai_api_key']
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]))
+  for (const n of names) process.env[n] = 'x'
+  try {
+    setup(ctx, '/tmp')
+    for (const auth of ['apiKey', 'cli'] as const) {
+      const e = buildEnv(ctx, auth)
+      for (const n of names) assert.equal(e[n], undefined, n)
+      assert.equal(e.PATH, process.env.PATH)
+      assert.equal(e.HOME, process.env.HOME)
+    }
+    assert.equal(buildEnv(ctx, 'apiKey').ANTHROPIC_API_KEY, 'sk-ant-test-1234')
+  } finally {
+    for (const n of names) if (saved[n] === undefined) delete process.env[n]; else process.env[n] = saved[n]
+    cleanup()
+  }
+})
+
+t('a zeroed result (cost 0, turns 0) marks idle but leaves cost, turns and usage baseline alone; cost never decreases', [[
+  init(), done({ cost: 0.5, turns: 1 }), done({ cost: 0, turns: 0, models: {} }), done({ cost: 0.3, turns: 1 }),
+]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.kinds(id).filter((k) => k === 'result').length === 3)
+  const s = x.get(id)
+  assert.equal(s.state, 'idle')
+  assert.equal(s.costUsd, 0.5)
+  assert.equal(s.turns, 2)
+  assert.equal((x.ctx.db.prepare("SELECT SUM(input) n FROM usage WHERE source='claude-code'").get() as { n: number }).n, 1000)
+})
+
+t('stop while waiting denies the pending approval and retracts its inbox item', [[init()]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  const can = x.fakes[0]!.options.canUseTool!
+  const p = can('Bash', { command: 'ls' }, { signal: new AbortController().signal, toolUseID: 'tu1', title: 'Run ls', displayName: 'Bash' } as never)
+  await waitFor(() => !!x.get(id).waiting)
+  const approvalId = x.get(id).waiting!.approvalId
+  assert.ok(x.ctx.inbox.get(`approval:${approvalId}`))
+  await stop(x.ctx, id)
+  const card = x.ctx.tx.page(x.agentId, undefined, 100).find((e) => e.body.kind === 'approval') as unknown as { body: { status: string } }
+  assert.equal(card.body.status, 'denied')
+  assert.equal(x.ctx.inbox.get(`approval:${approvalId}`), undefined)
+  assert.equal(x.get(id).waiting, undefined)
+  assert.equal(((await p) as { behavior: string }).behavior, 'deny')
+})
+
+// ---- budget hard stop ----
+const overspend = (x: H, source = 'claude-code') => x.ctx.usage.record({ agentId: x.agentId, source, model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) // ~$30
+const budgetRefusals = (x: H) => x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal')
+
+t('budget: a reached claude-code feature limit refuses start and resume; no SDK query, no record, audited', [[init(), done()]], async (x) => {
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } })
+  const id = await x.start()
+  await idle(x, id)
+  assert.equal(x.fakes.length, 1)
+  overspend(x)
+  const refused = (e: unknown) => (e as { status?: number }).status === 429 && /Daily claude-code spend limit reached .*Settings → Usage/.test((e as Error).message)
+  await assert.rejects(x.start(), refused)
+  assert.equal(sessions(x.ctx).list().length, 1, 'no record left behind')
+  await stop(x.ctx, id)
+  await assert.rejects(resume(x.ctx, id), refused)
+  assert.equal(x.fakes.length, 1, 'the SDK was never invoked again')
+  assert.equal(x.get(id).state, 'stopped')
+  const r = budgetRefusals(x)
+  assert.equal(r.length, 2)
+  assert.ok(r.every((e) => e.agentId === x.agentId && e.data.scope === 'feature' && e.data.key === 'feature:claude-code' && e.data.source === 'claude-code'))
+})
+
+t('budget: the total limit refuses a start', [[init(), done()]], async (x) => {
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 5, ntfy: false } })
+  overspend(x, 'user')
+  await assert.rejects(x.start(), (e: { status?: number }) => e.status === 429)
+  assert.equal(x.fakes.length, 0)
+  assert.equal(budgetRefusals(x)[0]!.data.scope, 'total')
+})
+
+t('budget: hardStop off or under the limit starts normally', [[init(), done()], [init(), done()]], async (x) => {
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 50 }, ntfy: false } })
+  const a = await x.start()
+  await idle(x, a)
+  overspend(x) // ~$30 of $50: under
+  const b = await x.start()
+  await idle(x, b)
+  overspend(x) // over
+  x.ctx.settings.put({ budget: { hardStop: false } })
+  await stop(x.ctx, a)
+  await resume(x.ctx, a)
+  assert.equal(x.fakes.length, 3)
+  assert.equal(budgetRefusals(x).length, 0)
+})

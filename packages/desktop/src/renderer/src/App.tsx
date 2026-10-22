@@ -1,5 +1,7 @@
 import { BotEditor } from './components/BotEditor'
 import { Chat } from './components/Chat'
+import { CodeDockHost } from './components/code/CodeDockHost'
+import { Dock } from './components/Dock'
 import { CrewView } from './components/CrewView'
 import { MeetingHost } from './components/meetings/MeetingHost'
 import { Onboarding } from './components/onboarding/Onboarding'
@@ -24,6 +26,7 @@ function Shell() {
       <main className="main">
         <HaltedBanner />
         <MeetingHost />
+        <CodeDockHost />
         {view === 'chat' && (selectedCrew
           ? <CrewView key={selectedCrew.id} />
           : selected
@@ -42,6 +45,7 @@ function Shell() {
         {view === 'apps' && <Apps />}
         {view === 'settings' && <Settings />}
       </main>
+      <Dock />
       {editor && <BotEditor key={editor.agent?.id ?? 'new'} />}
       <Switcher />
       <Onboarding />

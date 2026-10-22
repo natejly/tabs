@@ -1,6 +1,7 @@
 /** App-wide event bus. Events: 'new-conversation' (⌘N), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay): the welcome tour listens. */
 export const bus = new EventTarget()
-export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'open-computer' | 'talk:toggle'
+export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'open-computer' | 'talk:toggle' | 'meeting:open' | 'meeting:seek'
+/** 'meeting:open' / 'meeting:seek' carry { id, t } (a transcript link: open the meeting, then scroll to t ms). */
 /** 'talk:toggle' carries the agentId as its detail (the /talk provider listens). */
 export const emit = (name: BusEvent, detail?: unknown): void => { bus.dispatchEvent(new CustomEvent(name, { detail })) }
 /** Subscribe; returns an unsubscribe function (use in useEffect cleanup). */

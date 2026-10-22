@@ -6,6 +6,7 @@ import { withGuards, type ClaudeClient } from './claude.js'
 import { loadConfig, type Config } from './config.js'
 import { COLLS, Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
+import { wireBudgetAlerts } from './budget.js'
 import { Inbox } from './inbox.js'
 import { Loop } from './loop.js'
 import { Outputs } from './outputs.js'
@@ -96,6 +97,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   ctx.outputs = new Outputs(cfg.dataRoot)
   ctx.suggestions = new Suggestions(ctx)
   ctx.inbox = new Inbox(ctx)
+  wireBudgetAlerts(ctx)
   ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)

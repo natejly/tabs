@@ -1,15 +1,18 @@
 import type { UpcomingMeeting } from '@grokbot/protocol'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
+import { emit, on as bus_on } from '../../lib/bus'
 import { isMock } from '../../lib/mock'
 import { MOCK_MEETING, MOCK_SEGMENTS } from '../../lib/meetings/mock'
 import { meetingsOn, prefs } from '../../lib/meetings/prefs'
-import { recorder } from '../../lib/meetings/recorder'
+import { recorder, setOverlayVisible } from '../../lib/meetings/recorder'
+import { clearSession, registerSession, updateSession } from '../../lib/dock'
+import { pillLabel, writingLabel } from '../../lib/meetings/text'
 import { bannerText, pollUpcoming, POLL_MS } from '../../lib/meetings/upcoming'
 import { Banner } from '../../ui'
 import { useRecorder } from './hooks'
-import { LiveStatus } from './LiveStatus'
+import { MeetingsSettings } from './MeetingsSettings'
 import { StartMeetingDialog } from './StartMeetingDialog'
 
 const dismissed = new Set<string>() // for this app session; dismissing starts nothing
@@ -26,6 +29,49 @@ export function MeetingHost() {
     openBeside,
     closeTab: (key) => { for (const a of agents) panelDispatch(a.id, { t: 'close', id: key }) },
   }), [openBeside, panelDispatch, agents])
+
+  // The assist overlay's visibility drives the recorder's fast chunking and the dock toggle.
+  const [overlayOn, setOverlayOn] = useState(false)
+  useEffect(() => {
+    const ov = window.desktop?.meetings?.overlay
+    if (!ov) return
+    void ov.isVisible().then((v) => { setOverlayOn(v); setOverlayVisible(v) }).catch(() => {})
+    return ov.onVisible((v) => { setOverlayOn(v); setOverlayVisible(v) })
+  }, [])
+
+  // One dock session per live meeting. Registered when it starts, patched as phase/title change, cleared when it ends.
+  const m = r.meeting, phase = r.phase
+  const live = !!m && (phase === 'recording' || phase === 'processing')
+  const sid = useRef<string | null>(null)
+  useEffect(() => {
+    if (!live || !m) return
+    const id = `meetings:${m.id}`
+    const rec = phase === 'recording'
+    const patch = {
+      label: m.title, tone: rec ? 'rec' as const : 'busy' as const,
+      status: rec ? (now: number) => pillLabel(now - r.localStart, r.hasThem) : writingLabel(m.pending),
+      controls: [
+        { id: 'open', label: 'Open', run: () => openBeside({ type: 'meeting', id: m.id, title: m.title }, m.agentId) },
+        ...(rec ? [{ id: 'assist', label: 'Assist', pressed: overlayOn, run: () => void window.desktop?.meetings?.overlay.toggle() }] : []),
+        ...(rec ? [{ id: 'stop', label: 'Stop', danger: true, run: () => void recorder.stop() }] : []),
+      ],
+    }
+    if (sid.current === id) updateSession(id, patch)
+    else { sid.current = id; registerSession({ id, plugin: 'meetings', icon: 'mic', Settings: MeetingsSettings, ...patch }) }
+  }, [live, m, phase, r.localStart, r.hasThem, openBeside, overlayOn])
+  useEffect(() => {
+    if (live || !sid.current) return
+    clearSession(sid.current); sid.current = null
+  }, [live])
+  useEffect(() => () => { if (sid.current) clearSession(sid.current) }, [])
+
+  // A transcript link in any markdown: open the meeting, then seek once its page has mounted.
+  // ponytail: fixed 300 ms wait for the page to mount; a pending-seek slot if it ever misses.
+  useEffect(() => bus_on('meeting:open', (d) => {
+    const { id, t } = d as { id: string; t: number }
+    openBeside({ type: 'meeting', id, title: 'Meeting' })
+    setTimeout(() => emit('meeting:seek', { id, t }), 300)
+  }), [openBeside])
 
   // Poll only while the app is open and nothing is recording.
   useEffect(() => {
@@ -55,7 +101,6 @@ export function MeetingHost() {
   if (!on) return null
   return (
     <>
-      {!idle && r.phase !== 'starting' && <Banner kind="warn"><LiveStatus /></Banner>}
       {pick && idle && !r.dialog && (
         <Banner onDismiss={() => { dismissed.add(pick.id); setPick(null) }}>
           {bannerText(pick, Date.now())}{' '}
