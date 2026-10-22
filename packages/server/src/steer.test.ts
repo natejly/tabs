@@ -241,7 +241,7 @@ test('steer: several messages in a row arrive together, in order, once', async (
 })
 
 test('steer: messages during a pending card are all delivered; later ones after the note', async () => {
-  const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'x' })], [text('ok')]])
+  const { claude, release } = slowClaude([[toolUse('t1', 'host_shell', { command: 'x' })], [text('ok')], [text('done')]], 1)
   const { ctx, cleanup } = makeCtx(claude)
   addMac(ctx)
   try {
@@ -249,11 +249,14 @@ test('steer: messages during a pending card are all delivered; later ones after 
     await send(ctx, main.id, 'a', 'go')
     await waitFor(() => pendingApprovals(ctx, main.id).length === 1)
     await send(ctx, main.id, 's1', 'first')
-    await send(ctx, main.id, 's2', 'second')
+    await send(ctx, main.id, 's2', 'second') // triage handles a burst in arrival order; the model step after the card is held until both are in
+    await new Promise((r) => setTimeout(r, 50))
+    release()
     await ctx.loop.idle(main.id)
     const blocks = lastUser(claude.calls[1]) as unknown as { type: string; content?: string; text?: string }[]
     assert.equal(blocks[0].content, NOTE('first'))
-    assert.deepEqual(blocks.slice(1), [{ type: 'text', text: 'second' }]) // 'first' was already in the note
+    assert.deepEqual(blocks.slice(1), []) // 'first' was already in the note
+    assert.deepEqual(lastUser(claude.calls[2]), [{ type: 'text', text: 'second' }]) // 'second' rode in at the end of the reply, same turn
   } finally {
     cleanup()
   }

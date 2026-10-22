@@ -217,8 +217,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ entry: updated })
   })
   app.post('/api/interrupt', async (c) => {
-    const { agentId } = z.object({ agentId: z.string() }).parse(await c.req.json())
-    return c.json({ hadActiveRun: ctx.loop.interrupt(agentId) })
+    const { agentId, messageId } = z.object({ agentId: z.string(), messageId: z.string().optional() }).parse(await c.req.json())
+    return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId) })
   })
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
