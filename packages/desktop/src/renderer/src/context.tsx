@@ -311,7 +311,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
     saveSettings: async (s) => { setSettings(s); setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(s)) }) },
     patchSettings: async (patch) => {
-      const next = { ...settingsRef.current, ...patch }
+      const cur = settingsRef.current
+      const next = { ...cur, ...patch, ...(patch.budget ? { budget: { ...cur.budget, ...patch.budget } } : {}) } // budget callers may send just the changed keys
       setSettings(next)
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },

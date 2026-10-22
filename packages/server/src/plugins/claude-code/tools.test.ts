@@ -279,3 +279,17 @@ t('routes: mergeInto must be a checkout of the same repo (a worktree is fine)', 
     fs.rmSync(foreign, { recursive: true, force: true })
   }
 })
+
+t('budget: claude_code_start returns the limit error and never starts the SDK when the hard stop is hit', hold, async (x) => {
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } })
+  x.ctx.usage.record({ agentId: x.agentId, source: 'claude-code', model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
+  await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: 'none' }), /Daily claude-code spend limit reached/)
+  const r = await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'p', worktree: 'none' })
+  assert.equal(r.status, 429)
+  assert.match(((await r.json()) as { error: string }).error, /Daily claude-code spend limit reached/)
+  assert.equal(x.fakes.length, 0)
+  assert.equal(sessions(x.ctx).list().length, 0)
+  assert.equal(x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal').length, 2)
+  x.ctx.settings.put({ budget: { hardStop: false } })
+  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: 'none' }), /Started session/)
+})

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "box:build": "docker build -t grokbot-box-display:2 docker/box-display",
     "eval:ctxindex": "tsx src/eval/ctxindex.ts",
+    "eval:replay": "tsx src/eval/replay-cli.ts",
     "eval:rag": "tsx src/eval/rag.ts"
   },
   "dependencies": {
