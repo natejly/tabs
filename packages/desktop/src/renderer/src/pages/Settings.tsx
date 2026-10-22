@@ -18,6 +18,7 @@ import { Sec, type Save } from './common'
 import { BotBoxes, CrewPage, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { VoiceSection } from './SettingsVoice'
+import { SettingsAppsPage } from './SettingsApps'
 import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
 import { DevicesPage } from './SettingsDevices'
@@ -33,6 +34,7 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'devices', label: 'Devices', icon: 'computer' },
+  { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'plugins', label: 'Plugins', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
@@ -129,6 +131,7 @@ export function Settings() {
             </>
           )}
           {cur === 'devices' && <DevicesPage />}
+          {cur === 'apps' && <SettingsAppsPage />}
           {cur === 'plugins' && <SettingsPluginsPage />}
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}

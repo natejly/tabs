@@ -14,19 +14,16 @@ import { ErrorBanner } from './common'
 const TONE: Record<ToolPolicy, string> = { allow: 'ok', ask: 'warn', block: 'bad' }
 
 function Row({ r, onOpen, onToggle, busy }: { r: AppRow; onOpen(): void; onToggle(on: boolean): void; busy: boolean }) {
-  const { navigate } = useApp()
-  const mcp = kindLabel(r) === 'MCP'
   return (
     <li className="plug-row">
       <AppIcon icon={r.icon} name={r.name} size={36} />
-      <button type="button" className="plug-main" onClick={mcp ? () => navigate('apps') : onOpen}>
+      <button type="button" className="plug-main" onClick={onOpen}>
         <span className="row gap wrap"><strong className="truncate">{r.name}</strong><span className="hint">v{r.version}</span>
           <span className="badge">{kindLabel(r)}</span>
           {(r.state === 'needs_review' || r.package?.needsReview) && <span className="badge warn">Review changes</span>}</span>
         <span className="hint truncate">{r.package ? `From ${originLabel(r.package.origin)}` : r.source ? `From ${r.source.replace(/^pkg:/, '')}` : r.description}</span>
       </button>
-      {mcp ? <button type="button" className="btn sm" onClick={() => navigate('apps')}>Open in Apps</button>
-        : r.alwaysOn ? <span className="hint">Always on</span>
+      {r.alwaysOn ? <span className="hint">Always on</span>
         : <Switch label={`${r.name} on for the whole app`} checked={r.enabledGlobally} disabled={busy} onChange={onToggle} />}
     </li>
   )
@@ -254,7 +251,7 @@ export function SettingsPluginsPage() {
       {cur ? <Detail r={cur} onBack={() => setOpen(null)} reload={load} onStage={setReview} /> : (
         <section className="sec" aria-label="Plugins">
           <h2 className="sec-title">Plugins</h2>
-          <p className="hint">Turn a plugin off here and no Bot gets its tools or guide. Choose which Bots use each one, and set tool permissions, on the Apps page.{advancedMode ? ' Packages are pinned by SHA-256; an update shows a diff first.' : ''}</p>
+          <p className="hint">Boathouse features and extensions: meetings, voice, desktops, Claude Code, memory and installed packages. Turn one off and no Bot gets its tools or guide; per-Bot use and tool permissions are on the Apps page.{advancedMode ? ' Packages are pinned by SHA-256; an update shows a diff first.' : ''}</p>
           <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
           <input className="input" type="search" aria-label="Search plugins" placeholder="Search plugins" value={q} onChange={(e) => setQ(e.target.value)} />
           {rows === null ? <SkeletonList rows={4} /> : (
@@ -262,8 +259,7 @@ export function SettingsPluginsPage() {
               {advancedMode && visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
               {group('Built in', g.builtin)}
               {group('Packages', g.packages, q ? undefined : 'No packages installed yet.')}
-              {group('MCP servers', g.mcp)}
-              {q && !g.builtin.length && !g.packages.length && !g.mcp.length && <EmptyState title="No plugin matches" />}
+              {q && !g.builtin.length && !g.packages.length && <EmptyState title="No plugin matches" />}
             </>
           )}
           <section className="stack gap" aria-label="Get more plugins">
