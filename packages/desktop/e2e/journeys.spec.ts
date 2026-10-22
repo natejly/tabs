@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page, TestInfo } from '@playwright/test'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
-import { expect, test } from './fixtures'
+import { boxOf, expect, test } from './fixtures'
 
 /**
  * First-time-user journeys. Each step saves a screenshot to <repo>/e2e/artifacts/<journey>/<NN-step>-<size>-<theme>.png
@@ -95,6 +95,13 @@ const echoed = async (page: Page, text: string) => {
   await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
 }
 
+/** Drag the sidebar's right edge by dx px. */
+const dragRail = async (page: Page, dx: number) => {
+  const b = await boxOf(page.getByRole('separator', { name: 'Resize sidebar' }))
+  const x = b.x + b.width / 2, y = b.y + b.height / 2
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx / 2, y); await page.mouse.move(x + dx, y); await page.mouse.up()
+}
+
 test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page }, info) => {
   const shot = shooter(page, 'sidebar', info)
   await openBot(page, 'Bot 01')
@@ -111,7 +118,7 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await shot('newbot-collapsed')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click()
+  await dragRail(page, 264 - 72)
   await expect(sh(page)).toHaveClass(/wide/)
   await expect(sh(page).locator('.rail-row').first()).toBeVisible()
   await shot('expanded')
@@ -124,7 +131,7 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await expect(page.getByRole('dialog')).toBeVisible()
   await shot('newbot-expanded')
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+  await dragRail(page, -400)
   await expect(sh(page)).not.toHaveClass(/wide/)
 })
 

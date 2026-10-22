@@ -12,9 +12,10 @@ import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { Icon, type IconName } from './icons'
 import { Splitter, usePane } from './Splitter'
 
-const RAIL_MAX = () => Math.min(200, Math.round(window.innerWidth * 0.25))
+const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
+const RAIL_MIN = 72
+const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
 const NAV: { view: View; label: string; icon: IconName }[] = [
-  { view: 'library', label: 'Library', icon: 'library' },
   { view: 'apps', label: 'Apps', icon: 'apps' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
@@ -86,9 +87,9 @@ function loadCollapsed(): Group[] {
 }
 function saveCollapsed(l: Group[]) { try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(l)) } catch { /* storage unavailable */ } }
 
-const WIDE_KEY = 'rail-expanded'
 const WIDE_W = 264
-function loadWide(): boolean { try { return localStorage.getItem(WIDE_KEY) === '1' } catch { return false } }
+/** Default width: the old expand toggle ('rail-expanded') seeds wide for users who never dragged. */
+function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
 
 /** Folder-grid cells: up to 4 avatars, or 3 and "+N" when there are more than 4 members. */
 function folderCells(memberIds: string[]): { ids: string[]; more: number } {
@@ -105,8 +106,6 @@ export function Sidebar() {
   /** A new crew being named: the tile it hangs off and the Bots it starts with. */
   const [naming, setNaming] = useState<{ anchor: string; memberIds: string[] } | null>(null)
   const [collapsed, setCollapsed] = useState<Group[]>(loadCollapsed)
-  const [wide, setWide] = useState(loadWide)
-  const toggleWide = () => setWide((w) => { try { localStorage.setItem(WIDE_KEY, w ? '0' : '1') } catch { /* storage unavailable */ } return !w })
   const [benchOpen, setBenchOpen] = useState(false)
   const [dialog, setDialog] = useState<{ kind: 'archive' | 'merge'; agent: Agent } | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
@@ -333,13 +332,19 @@ export function Sidebar() {
     ]
   }
 
-  const rail = usePane('boathouse.railWidth', 72, 72, RAIL_MAX)
+  const rail = usePane('boathouse.railWidth', defaultWidth(), RAIL_MIN, RAIL_MAX, RAIL_SNAP)
+  const wide = rail.size >= RAIL_SNAP
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
+  const top = [
+    { label: 'Search', tip: `Search · ${/Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'}`, icon: 'search' as IconName, active: switcherOpen, onClick: () => setSwitcherOpen(true) },
+    { label: 'Library', tip: 'Library', icon: 'library' as IconName, active: view === 'library', onClick: () => setView('library') },
+    { label: 'New Bot', tip: 'New Bot', icon: 'newchat' as IconName, active: false, onClick: () => setEditor({}) },
+  ]
   const shownPins = model.pinned.length > 0 || !!dragId
   return (
-    <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: wide ? WIDE_W : rail.size }}>
-      {!wide && <Splitter pane={rail} edge="right" label="Resize sidebar" />}
+    <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: rail.size }}>
+      <Splitter pane={rail} edge="right" label="Resize sidebar" />
       <div className="rail-drag" />
       <Tile label="Agent inbox" tip={inboxUnread > 0 ? `Agent inbox · ${inboxUnread} unread` : 'Agent inbox'} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}>
         <Icon name="bell" size={20} />
@@ -354,6 +359,11 @@ export function Sidebar() {
         {home?.status === 'waiting' && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
       </Tile>
       <hr className="rail-div" />
+      <div className="rail-top">
+        {top.map((t) => wide
+          ? <button key={t.label} className={`rail-row${t.active ? ' active' : ''}`} aria-current={t.active ? 'page' : undefined} onClick={t.onClick}><Icon name={t.icon} size={20} />{t.label}</button>
+          : <Tile key={t.label} label={t.label} tip={t.tip} active={t.active} onClick={t.onClick}><Icon name={t.icon} size={20} /></Tile>)}
+      </div>
       {wide ? (
         <div className="rail-scroll rail-rows">
           {railSections(model, railAgents, view === 'chat' ? selectedId : null).map((sec) => (
@@ -391,18 +401,15 @@ export function Sidebar() {
       </div>
       )}
       <div className="rail-nav">
-        <Tile label={wide ? 'Collapse sidebar' : 'Expand sidebar'} onClick={toggleWide}><Icon name="panel" size={20} /></Tile>
-        <Tile label="Search" tip={`Search · ${/Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} /></Tile>
-        <Tile label="New Bot" onClick={() => setEditor({})}><Icon name="newchat" size={20} /></Tile>
         {NAV.map((n) => {
           const count = badge[n.view] ?? 0
-          return (
-            <Tile key={n.view} label={n.label} active={view === n.view} onClick={() => setView(n.view)}>
-              <Icon name={n.icon} size={20} />
-              {count > 0 && <span className="badge rail-badge info" aria-label={`${count} running`}>{count}</span>}
-              {n.view === 'settings' && waitingCount > 0 && <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
-            </Tile>
-          )
+          const dots = <>
+            {count > 0 && <span className="badge rail-badge info" aria-label={`${count} running`}>{count}</span>}
+            {n.view === 'settings' && waitingCount > 0 && <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
+          </>
+          return wide
+            ? <button key={n.view} className={`rail-row rail-row-nav${view === n.view ? ' active' : ''}`} aria-current={view === n.view ? 'page' : undefined} onClick={() => setView(n.view)}><Icon name={n.icon} size={20} />{n.label}{dots}</button>
+            : <Tile key={n.view} label={n.label} active={view === n.view} onClick={() => setView(n.view)}><Icon name={n.icon} size={20} />{dots}</Tile>
         })}
       </div>
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
