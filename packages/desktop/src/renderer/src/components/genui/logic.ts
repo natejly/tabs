@@ -1,4 +1,4 @@
-import { isWidgetUrl, MAX_TABLE_ROWS } from '@grokbot/protocol'
+import { MAX_TABLE_ROWS, partialJsonString, type ToolInputEvent } from '@grokbot/protocol'
 // Pure logic for the genui renderer (no React, no DOM): state seeding, binding coercion, send payloads, data hygiene.
 export type Vars = Record<string, unknown>
 
@@ -240,11 +240,46 @@ export function drawMath(katex: { render(tex: string, el: HTMLElement, o: object
 
 // ======================= links and images =======================
 
-/** The only URLs a UI may open: https on the allowlisted hosts (the widget rule). Anything else is shown as text. */
-export const safeLink = (url: unknown): string | null => (isWidgetUrl(url) ? url : null)
+export const MAX_URL = 2048
+/**
+ * The only URLs a UI may open: plain https (no http, mailto, javascript, data, file; no user:pass@), at most 2048 chars.
+ * Returns the normalised URL, or null. Opening still needs an explicit click and main's openExternalSafe.
+ */
+export function safeLink(url: unknown): string | null {
+  if (typeof url !== 'string' || url.length > MAX_URL) return null
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && u.hostname !== '' && !u.username && !u.password ? u.href : null
+  } catch { return null }
+}
+export const linkHost = (url: string): string => new URL(url).hostname
 
 /** File-store ids only (no URL, scheme, slash, dot or path). */
 export const FILE_ID = /^[A-Za-z0-9_-]{1,64}$/
 export const isFileId = (v: unknown): v is string => typeof v === 'string' && FILE_ID.test(v)
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const
 export const isImageType = (t: unknown): boolean => typeof t === 'string' && (IMAGE_TYPES as readonly string[]).includes(t)
+
+// ======================= live streaming card =======================
+export interface Live { toolUseId: string; name: string; input: string; done?: boolean }
+export type LiveAction = { t: 'input'; ev: ToolInputEvent } | { t: 'clear' }
+/**
+ * In-flight ui_render inputs. A new tool use replaces an older one of the same name (a retry). `done` only flags the entry:
+ * the card stays until the final artifact arrives or the turn ends ('clear'), so there is no gap between the two cards.
+ */
+export function liveReduce(s: Live[], a: LiveAction): Live[] {
+  if (a.t === 'clear') return s.length ? [] : s
+  const e = a.ev
+  if (e.name !== 'ui_render') return s
+  const cur = s.find((x) => x.toolUseId === e.toolUseId)
+  if (cur && cur.input.length > e.input.length && !e.done) return s // an out-of-order older chunk
+  const next: Live = { toolUseId: e.toolUseId, name: e.name, input: e.input, ...(e.done ? { done: true } : {}) }
+  return [...s.filter((x) => x.name !== e.name), next]
+}
+/** What the card can draw from the partial ui_render input so far. Never throws; `spec` only ever grows. */
+export function liveUi(input: string): { title?: string; spec: string; data: unknown } {
+  const title = partialJsonString(input, 'title'), spec = partialJsonString(input, 'spec') ?? ''
+  let data: unknown = null
+  try { const j = JSON.parse(input) as unknown; if (j && typeof j === 'object' && Object.hasOwn(j, 'data')) data = (j as { data: unknown }).data } catch { /* still streaming */ }
+  return { title, spec, data }
+}

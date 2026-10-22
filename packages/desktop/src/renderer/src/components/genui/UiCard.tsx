@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../context'
 import type { GenUiItem } from '../../api'
 import { Icon } from '../icons'
+import { GenUi } from './GenUi'
 import { GenUiHost } from './GenUiHost'
+import { liveUi } from './logic'
 
 /** Chat card for a `{kind:'artifact', type:'ui'}` entry: the UI inline (scrolls inside), loaded when first scrolled near. */
 export function UiCard({ agentId, id, title, version }: { agentId: string; id: string; title: string; version?: number }) {
@@ -26,6 +28,17 @@ export function UiCard({ agentId, id, title, version }: { agentId: string; id: s
       </div>
       {item?.tainted && <span className="gu-note">Built from untrusted content</span>}
       <div className="gu-card-body">{seen && <GenUiHost id={id} version={version} onItem={setItem} />}</div>
+    </div>
+  )
+}
+
+/** The card for a ui_render call that is still being written: same chrome as UiCard, so the final card replaces it without a jump. */
+export function LiveUiCard({ input }: { input: string }) {
+  const { title, spec, data } = liveUi(input)
+  return (
+    <div className="gu-card-chat" aria-busy="true">
+      <div className="gu-card-head"><Icon name="panel" size={13} /> <strong className="truncate grow">{title || 'Drawing…'}</strong></div>
+      <div className="gu-card-body"><GenUi streaming spec={spec} data={data} /></div>
     </div>
   )
 }

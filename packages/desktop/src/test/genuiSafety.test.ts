@@ -17,19 +17,24 @@ root = Stack([Heading(data.h), Text(data.t), Tag(data.t), Stat(data.t, data.t, d
   assert.match(out, /&lt;img src=x onerror=alert\(1\)&gt;/)
 })
 
-test('Link and OpenUrl accept only allowlisted https URLs', () => {
-  for (const bad of ['javascript:alert(1)', 'data:text/html,<b>', 'file:///etc/passwd', 'http://mail.google.com/', 'https://evil.example/', 'https://mail.google.com.evil.example/', 'https://u:p@mail.google.com/', '', 5, null]) {
+test('Link and OpenUrl accept only plain https URLs', () => {
+  for (const bad of ['javascript:alert(1)', 'data:text/html,<b>', 'file:///etc/passwd', 'http://mail.google.com/', 'mailto:a@b.c', 'ftp://x.example/', 'https://u:p@example.com/', 'https://u@example.com/', 'https:///', 'not a url', '', 5, null, `https://example.com/${'a'.repeat(2048)}`]) {
     assert.equal(safeLink(bad), null, String(bad))
   }
   assert.equal(safeLink('https://mail.google.com/mail/u/0/#inbox'), 'https://mail.google.com/mail/u/0/#inbox')
+  assert.equal(safeLink('https://www.kayak.com/flights?a=1'), 'https://www.kayak.com/flights?a=1')
 })
 
-test('Link renders a button for an allowed URL and visible text for anything else', () => {
-  const ok = html('root = Link("Inbox", "https://mail.google.com/mail")')
-  assert.match(ok, /<button[^>]*class="gu-link"/)
-  const bad = html('root = Link("Click me", data.u)', { u: 'javascript:alert(1)' })
-  assert.doesNotMatch(bad, /<button|<a |href/)
-  assert.match(bad, /Click me \(javascript:alert\(1\)\)/)
+test('Link renders a button with its host for an https URL and visible text for anything else', () => {
+  const ok = html('root = Link("Book", "https://www.kayak.com/flights")')
+  assert.match(ok, /<button[^>]*class="gu-link"[^>]*title="https:\/\/www\.kayak\.com\/flights"/)
+  assert.match(ok, /gu-host">www\.kayak\.com</)
+  for (const u of ['javascript:alert(1)', 'http://example.com', 'https://u:p@example.com/']) {
+    const bad = html('root = Link("Click me", data.u)', { u })
+    assert.doesNotMatch(bad, /<button|<a |href/)
+    assert.match(bad, /Click me/)
+    assert.ok(bad.includes(u.replace(/&/g, '&amp;')), u)
+  }
 })
 
 test('image ids: file-store ids only', () => {

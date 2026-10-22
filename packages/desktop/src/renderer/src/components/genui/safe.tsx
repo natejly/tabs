@@ -1,20 +1,20 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import type { CP } from './GenUi'
-import { isFileId, isImageType, safeLink, show } from './logic'
+import { isFileId, isImageType, linkHost, safeLink, show } from './logic'
 
 /** Opens a UI link in the system browser through the same preload bridge widgets use. Returns false when the URL is not allowed. */
 export function openSafe(url: unknown): boolean {
   const u = safeLink(url)
   if (!u) return false
-  void window.desktop?.openWidgetUrl(u).catch(() => {})
+  void window.desktop?.openExternal(u).catch(() => {})
   return true
 }
 
 export function Link({ p }: CP) {
   const label = show(p.label), url = safeLink(p.url)
   if (!url) return <span className="gu-text">{label}{p.url ? ` (${show(p.url)})` : ''}</span>
-  return <button type="button" className="gu-link" title={url} onClick={() => openSafe(url)}>{label}</button>
+  return <span className="gu-linkwrap"><button type="button" className="gu-link" title={url} onClick={() => openSafe(url)}>{label}</button> <span className="gu-host">{linkHost(url)}</span></span>
 }
 
 /** Only file-store images, fetched with the app's credentials and shown from an object URL; anything else is the alt text. */
