@@ -2,7 +2,7 @@ import { REVIEWER_MODEL, type VoiceModelMode } from '@grokbot/protocol'
 import { providerOf } from './providers/models.js'
 
 /** The small model of each provider. Never another provider's: that would reset the Bot's session. */
-const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: 'openai:gpt-5-mini', fireworks: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' }
+export const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: 'openai:gpt-5-mini', fireworks: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' }
 
 // ponytail: keyword screen, not a classifier; anything unsure goes to the Bot's own model. Upgrade to a tiny router model if it misroutes.
 const NEEDS_TOOLS = /\b(calendar|email|e-mail|mail|inbox|schedule|meeting|search|google|find|look\s?up|check|remind|reminder|send|write|draft|read|open|file|folder|run|remember|recall|save|note|weather|news|price|stock|score|today|tomorrow|tonight|yesterday|this (week|morning|afternoon)|next (week|month)|what'?s on|what is on|how much|how many|download|install|create|make|delete|book|order|buy|call|text|message|summari[sz]e|translate|research|code|build|fix|debug|task|todo|list)\b/i

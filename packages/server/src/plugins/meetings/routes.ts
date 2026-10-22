@@ -1,11 +1,13 @@
 import type { Meeting, MeetingSegment, MeetingSpeaker, UpcomingMeeting } from '@grokbot/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
+import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { accounts, creds, g } from '../google/client.js'
 import { deleteFile } from '../files/tools.js'
 import { askMeetings } from './ask.js'
+import { assist, clearAssist } from './assist.js'
 import { clearSpeakers, diarizeChunk, diarizeOn } from './diarize.js'
 import { expandNotes } from './expand.js'
 import { clearHints, delHints, hints, maybeHint } from './hints.js'
@@ -65,7 +67,7 @@ export function finish(ctx: Ctx, id: string, wait = true): Promise<void> {
       await Promise.race([Promise.allSettled(pending), new Promise((r) => (t = setTimeout(r, env.endWaitMs)))]).finally(() => clearTimeout(t))
     }
     await summarize(ctx, id)
-  })().catch((e) => console.error('[meetings] summary job failed:', errMsg(e))).finally(() => { jobs.delete(id); clearSpeakers(id); clearHints(id) })
+  })().catch((e) => console.error('[meetings] summary job failed:', errMsg(e))).finally(() => { jobs.delete(id); clearSpeakers(id); clearHints(id); clearAssist(id) })
   jobs.set(id, job)
   return job
 }
@@ -155,6 +157,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     hits.delete(m.id)
     clearSpeakers(m.id)
     clearHints(m.id)
+    clearAssist(m.id)
     delHints(ctx, m.id)
     inflight.delete(m.id)
     return c.json({ ok: true })
@@ -217,6 +220,18 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/meetings/:id/hints', (c) => {
     const after = Number(c.req.query('after') ?? -1) || -1, id = get(ctx, c.req.param('id')).id
     return c.json(hints(ctx).list().filter((h) => h.meetingId === id && h.createdAt > after).sort((a, b) => a.createdAt - b.createdAt))
+  })
+  app.post('/api/meetings/:id/assist', async (c) => {
+    const b = z.object({ kind: z.enum(['question', 'say', 'screen']), q: z.string().trim().max(1000).optional(), image: z.object({ mediaType: z.enum(['image/jpeg', 'image/png']), data: z.string().max(4_000_000) }).optional() })
+      .refine((v) => v.kind !== 'question' || v.q, { message: 'q is required for a question' }).refine((v) => v.kind !== 'screen' || v.image, { message: 'image is required for screen' })
+      .parse(await c.req.json().catch(() => ({})))
+    const m = get(ctx, c.req.param('id'))
+    if (m.state !== 'recording') throw new HttpError(409, 'This meeting is not recording')
+    return streamSSE(c, async (stream) => {
+      const ac = new AbortController()
+      stream.onAbort(() => ac.abort())
+      await assist(ctx, m, b, (ev) => stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {}), ac.signal)
+    })
   })
   app.post('/api/meetings/:id/lookup', async (c) => {
     const { q } = z.object({ q: z.string().trim().min(1).max(500) }).parse(await c.req.json().catch(() => ({})))
