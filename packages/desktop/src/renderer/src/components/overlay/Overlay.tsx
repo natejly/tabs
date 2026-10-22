@@ -1,7 +1,7 @@
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingPrefs, type MeetingSegment } from '@grokbot/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
-import { firstLine, newQuestions, parseSse, questionText, rateLimiter } from '../../lib/overlay/feed'
+import { firstLine, newQuestions, parseSse, questionText, rateLimiter, shareNote } from '../../lib/overlay/feed'
 import { Spinner } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
@@ -21,6 +21,7 @@ export function Overlay() {
   const [compact, setCompact] = useState(false)
   const [screenErr, setScreenErr] = useState<{ message: string; denied: boolean } | null>(null)
   const [q, setQ] = useState('')
+  const [hidden, setHidden] = useState(false)
   const mRef = useRef<Meeting | null>(null)
   const prefsRef = useRef(prefs)
   prefsRef.current = prefs
@@ -73,6 +74,8 @@ export function Overlay() {
     document.body.style.background = 'transparent' // the window is transparent; .ov paints the glass
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) void ow().hide() }
     window.addEventListener('keydown', esc)
+    ow().getSettings().then((s) => setHidden(s.hideFromShare)).catch(() => {})
+    const offSettings = ow().onSettings((s) => setHidden(s.hideFromShare))
     const off = ow().onCommand((cmd) => {
       if (cmd === 'say') void ask({ kind: 'say' }, 'What should I say')
       else screen()
@@ -110,7 +113,7 @@ export function Overlay() {
     const t = setInterval(() => void tick(), POLL_MS)
     const vis = () => { if (document.visibilityState === 'visible') { listAt = 0; void tick() } }
     document.addEventListener('visibilitychange', vis)
-    return () => { dark.removeEventListener('change', theme); window.removeEventListener('keydown', esc); document.removeEventListener('visibilitychange', vis); clearInterval(t); off(); ctl.current?.abort() }
+    return () => { dark.removeEventListener('change', theme); window.removeEventListener('keydown', esc); document.removeEventListener('visibilitychange', vis); clearInterval(t); off(); offSettings(); ctl.current?.abort() }
   }, [ask, screen])
 
   const toggleCompact = async () => {
@@ -161,7 +164,7 @@ export function Overlay() {
           </div>
         </>
       )}
-      <div className="ov-foot hint">Visible in screen shares.</div>
+      <div className="ov-foot hint">{shareNote(hidden)}</div>
     </div>
   )
 }

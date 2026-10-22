@@ -23,7 +23,7 @@ const MIC_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privac
 // The quick-entry window shares the renderer bundle but may only call these.
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain'])
 
-const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain'])
+const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
 
 export interface IpcDeps { quick: QuickEntry; overlay: Overlay; openMain: (agentId: string) => void }
 
@@ -182,6 +182,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('overlay:setSettings', (patch) => {
     const cur = getOverlay()
     const r = setOverlay(patch, (k, accel) => deps.overlay.setShortcut(k, accel))
+    if (r.ok) deps.overlay.applySettings(r.settings)
     return r.ok ? { ok: true, settings: r.settings } : { ok: false, error: r.error, settings: cur }
   })
   app.on('before-quit', () => speaker.stop())

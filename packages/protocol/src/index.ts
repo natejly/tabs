@@ -1001,9 +1001,10 @@ export interface VoiceSettings {
   /** Talk mode engine: the standard call, or OpenAI Realtime (audio streams to OpenAI both ways, relayed by the server). */
   talkMode: 'standard' | 'realtime'
 }
-/** Electron accelerators for the meeting assist overlay. */
-export interface OverlaySettings { toggle: string; say: string; screen: string }
-export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.' }
+/** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
+export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
+export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
+export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard' }
@@ -1381,6 +1382,8 @@ export interface MeetingsDesktopApi {
     openScreenSettings(): Promise<void>
     openMain(): Promise<void>
     onCommand(cb: (cmd: 'say' | 'screen') => void): () => void
+    getSettings(): Promise<OverlaySettings>
+    onSettings(cb: (s: OverlaySettings) => void): () => void
   }
 }
 export { isPublicSuffix, registrableDomain } from './psl.js'

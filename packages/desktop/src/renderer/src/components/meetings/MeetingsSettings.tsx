@@ -1,4 +1,4 @@
-import { DEFAULT_MEETING_PREFS, DEFAULT_OVERLAY_SETTINGS, type MeetingPrefs, type OverlaySettings, type VoiceInfo } from '@grokbot/protocol'
+import { DEFAULT_MEETING_PREFS, DEFAULT_OVERLAY_SETTINGS, type MeetingPrefs, type OverlaySettings, type OverlayShortcutKey, type VoiceInfo } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo } from '../../api'
 import { useApp } from '../../context'
@@ -17,7 +17,7 @@ const SWITCHES: { key: 'summary' | 'liveExpand' | 'liveAnswers' | 'diarize' | 'a
   { key: 'diarize', label: 'Label speakers', hint: 'Needs the Small (English, speaker turns) whisper model.' },
   { key: 'autoAnswer', label: 'Answer questions automatically', hint: 'The assist overlay answers questions it hears from the other side.' },
 ]
-const SHORTCUTS: { key: keyof OverlaySettings; label: string }[] = [
+const SHORTCUTS: { key: OverlayShortcutKey; label: string }[] = [
   { key: 'toggle', label: 'Show overlay' }, { key: 'say', label: 'What should I say' }, { key: 'screen', label: 'Ask about my screen' },
 ]
 
@@ -45,11 +45,12 @@ export function MeetingsSettings() {
   const [os, setOs] = useState<OverlaySettings | null>(null)
   const [oerr, setOerr] = useState<string | null>(null)
   useEffect(() => { ov?.getSettings().then(setOs).catch(() => {}) }, [ov])
-  const saveShortcut = async (key: keyof OverlaySettings, accel: string) => {
+  const saveOverlay = async (patch: Partial<OverlaySettings>) => {
     setOerr(null)
-    const r = await ov!.setSettings({ [key]: accel }).catch((e) => ({ ok: false as const, error: errText(e) }))
+    const r = await ov!.setSettings(patch).catch((e) => ({ ok: false as const, error: errText(e) }))
     if (r.ok) setOs(r.settings); else setOerr(r.error)
   }
+  const saveShortcut = (key: OverlayShortcutKey, accel: string) => saveOverlay({ [key]: accel })
   const dev = (value: string, set: (v: string) => void, key: 'meetings.micDevice' | 'meetings.systemDevice', none: string) => (id: string) => (
     <select id={id} value={value} onChange={(e) => { set(e.target.value); prefs.set(key, e.target.value) }}>
       <option value="">{none}</option>
@@ -84,7 +85,17 @@ export function MeetingsSettings() {
           {(id) => <ShortcutField id={id} value={os[s.key]} defaultValue={DEFAULT_OVERLAY_SETTINGS[s.key]} ariaLabel={`${s.label} shortcut`} onChange={(a) => void saveShortcut(s.key, a)} />}
         </Field>
       ))}
-      <p className="hint">The overlay is a normal window: it shows up in screen shares and recordings.</p>
+      {os && (
+        <div className="field">
+          <div className="row gap-3">
+            <div className="grow stack">
+              <span className="item-title">Hide overlay from screen share</span>
+              <span className="hint">Off: the overlay is a normal window and shows up in screen shares and recordings. Don't use this in interviews or exams that ban AI help. Some capture tools can still see it.</span>
+            </div>
+            <Switch checked={os.hideFromShare} label="Hide overlay from screen share" onChange={(v) => void saveOverlay({ hideFromShare: v })} />
+          </div>
+        </div>
+      )}
       <Field label="Microphone">{dev(mic, setMic, 'meetings.micDevice', 'Default microphone')}</Field>
       <Field label="System audio device">{dev(sys, setSys, 'meetings.systemDevice', 'None')}</Field>
       <p className="hint">To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Boathouse installs nothing.</p>

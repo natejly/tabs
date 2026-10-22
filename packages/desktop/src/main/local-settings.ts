@@ -1,4 +1,4 @@
-import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type OverlaySettings, type VoiceSettings } from '@grokbot/protocol'
+import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings } from '@grokbot/protocol'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
@@ -75,13 +75,13 @@ export function setVoice(patch: unknown, applyShortcut: (accel: string) => { ok:
 export const getOverlay = (): OverlaySettings => overlayWithDefaults(read().overlay)
 
 /** Like setVoice: apply each changed shortcut, persist only if all registered (earlier ones are rolled back on a later failure). */
-export function setOverlay(patch: unknown, apply: (key: keyof OverlaySettings, accel: string) => { ok: boolean; error?: string }): { ok: true; settings: OverlaySettings } | { ok: false; error: string } {
+export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, accel: string) => { ok: boolean; error?: string }): { ok: true; settings: OverlaySettings } | { ok: false; error: string } {
   const v = validateOverlayPatch(patch)
   if ('error' in v) return { ok: false, error: v.error }
   const cur = getOverlay()
-  const done: (keyof OverlaySettings)[] = []
-  for (const [k, accel] of Object.entries(v.patch) as [keyof OverlaySettings, string][]) {
-    if (accel === cur[k]) continue
+  const done: OverlayShortcutKey[] = []
+  for (const [k, accel] of Object.entries(v.patch) as [OverlayShortcutKey | 'hideFromShare', string | boolean][]) {
+    if (k === 'hideFromShare' || typeof accel !== 'string' || accel === cur[k]) continue
     const r = apply(k, accel)
     if (!r.ok) {
       done.forEach((d) => apply(d, cur[d]))

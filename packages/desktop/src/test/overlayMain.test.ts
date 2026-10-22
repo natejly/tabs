@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEFAULT_OVERLAY_SETTINGS } from '@grokbot/protocol'
-import { keepBottomRight, overlayBounds, overlayWithDefaults, validateOverlayPatch } from '../main/overlayLogic'
+import { keepBottomRight, overlayBounds, overlayWithDefaults, protectionFor, validateOverlayPatch } from '../main/overlayLogic'
 
 const wa = { x: 0, y: 25, width: 1440, height: 875 }
 test('overlayBounds is bottom-right with margin and clamps to a small work area', () => {
@@ -22,4 +22,14 @@ test('overlay settings fall back per key and patches validate', () => {
   assert.ok('error' in validateOverlayPatch({ say: 'X' }))
   assert.ok('error' in validateOverlayPatch({ bogus: 'Alt+X' }))
   assert.ok('error' in validateOverlayPatch(null))
+})
+test('hideFromShare is off by default, persists only when true, and drives content protection', () => {
+  assert.equal(DEFAULT_OVERLAY_SETTINGS.hideFromShare, false)
+  assert.equal(overlayWithDefaults(undefined).hideFromShare, false)
+  assert.equal(overlayWithDefaults({ hideFromShare: 'yes' }).hideFromShare, false)
+  assert.equal(overlayWithDefaults({ hideFromShare: true }).hideFromShare, true)
+  assert.deepEqual(validateOverlayPatch({ hideFromShare: true }), { patch: { hideFromShare: true } })
+  assert.ok('error' in validateOverlayPatch({ hideFromShare: 'on' }))
+  assert.equal(protectionFor(overlayWithDefaults(undefined)), false)
+  assert.equal(protectionFor({ hideFromShare: true }), true)
 })
