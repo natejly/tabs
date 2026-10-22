@@ -13,3 +13,4 @@ export function makePrefs(store: () => Pick<Storage, 'getItem' | 'setItem'> = ()
   }
 }
 export const prefs = makePrefs()
+export const meetingsOn = (s: { disabledPlugins: string[] }) => !s.disabledPlugins.includes('meetings')

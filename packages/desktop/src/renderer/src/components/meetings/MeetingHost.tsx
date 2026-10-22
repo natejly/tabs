@@ -4,18 +4,20 @@ import { api } from '../../api'
 import { useApp } from '../../context'
 import { isMock } from '../../lib/mock'
 import { MOCK_MEETING, MOCK_SEGMENTS } from '../../lib/meetings/mock'
-import { prefs } from '../../lib/meetings/prefs'
+import { meetingsOn, prefs } from '../../lib/meetings/prefs'
 import { recorder } from '../../lib/meetings/recorder'
 import { bannerText, pollUpcoming, POLL_MS } from '../../lib/meetings/upcoming'
 import { Banner } from '../../ui'
 import { useRecorder } from './hooks'
+import { LiveStatus } from './LiveStatus'
 import { StartMeetingDialog } from './StartMeetingDialog'
 
 const dismissed = new Set<string>() // for this app session; dismissing starts nothing
 
 /** Mounted once in the shell: gives the recorder its pane hooks, polls the calendar suggestion, shows the Start dialog. */
 export function MeetingHost() {
-  const { openBeside, panelDispatch, agents } = useApp()
+  const { openBeside, panelDispatch, agents, settings } = useApp()
+  const on = meetingsOn(settings)
   const r = useRecorder()
   const [pick, setPick] = useState<UpcomingMeeting | null>(null)
   const idle = r.phase === 'idle'
@@ -27,13 +29,13 @@ export function MeetingHost() {
 
   // Poll only while the app is open and nothing is recording.
   useEffect(() => {
-    if (!idle || isMock()) { setPick(null); return }
+    if (!on || !idle || isMock()) { setPick(null); return }
     let live = true
     const tick = () => { pollUpcoming({ suggest: prefs.suggest, fetch: api.meetingsUpcoming, now: Date.now, dismissed }).then((m) => live && setPick(m)).catch(() => live && setPick(null)) }
     tick()
     const t = setInterval(tick, POLL_MS)
     return () => { live = false; clearInterval(t) }
-  }, [idle])
+  }, [on, idle])
 
   // #mock only: canned states for screenshots.
   useEffect(() => {
@@ -50,8 +52,10 @@ export function MeetingHost() {
     }
   }, [agents, openBeside])
 
+  if (!on) return null
   return (
     <>
+      {!idle && r.phase !== 'starting' && <Banner kind="warn"><LiveStatus /></Banner>}
       {pick && idle && !r.dialog && (
         <Banner onDismiss={() => { dismissed.add(pick.id); setPick(null) }}>
           {bannerText(pick, Date.now())}{' '}
