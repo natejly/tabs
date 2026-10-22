@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type Reac
 import { api, errText } from '../api'
 import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
-import { dropOn, moveToCrew, nudge, pin, railModel, removeFromCrew, unpin, type DropTarget, type Zone } from '../lib/rail'
+import { previewText } from '../lib/preview'
+import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin, type DropTarget, type Zone } from '../lib/rail'
 import { Avatar, BoathouseMark, ContextMenu, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
@@ -85,13 +86,17 @@ function loadCollapsed(): Group[] {
 }
 function saveCollapsed(l: Group[]) { try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(l)) } catch { /* storage unavailable */ } }
 
+const WIDE_KEY = 'rail-expanded'
+const WIDE_W = 264
+function loadWide(): boolean { try { return localStorage.getItem(WIDE_KEY) === '1' } catch { return false } }
+
 /** Folder-grid cells: up to 4 avatars, or 3 and "+N" when there are more than 4 members. */
 function folderCells(memberIds: string[]): { ids: string[]; more: number } {
   return memberIds.length > 4 ? { ids: memberIds.slice(0, 3), more: memberIds.length - 3 } : { ids: memberIds, more: 0 }
 }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, tasks, selectedId, select, view, setView, setEditor, unread, waitingCount, navigate, refreshAgents, inboxUnread } = useApp()
+  const { agents, crews: st, setCrews, tasks, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -100,6 +105,8 @@ export function Sidebar() {
   /** A new crew being named: the tile it hangs off and the Bots it starts with. */
   const [naming, setNaming] = useState<{ anchor: string; memberIds: string[] } | null>(null)
   const [collapsed, setCollapsed] = useState<Group[]>(loadCollapsed)
+  const [wide, setWide] = useState(loadWide)
+  const toggleWide = () => setWide((w) => { try { localStorage.setItem(WIDE_KEY, w ? '0' : '1') } catch { /* storage unavailable */ } return !w })
   const [benchOpen, setBenchOpen] = useState(false)
   const [dialog, setDialog] = useState<{ kind: 'archive' | 'merge'; agent: Agent } | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
@@ -196,6 +203,27 @@ export function Sidebar() {
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
       </Tile>
+    )
+  }
+  // Expanded rows: avatar, bold name, one-line preview. Drag-drop stays icon-rail only (use the context menu's Move to crew).
+  const row = (id: string) => {
+    const a = byId.get(id)
+    if (!a) return null
+    const active = view === 'chat' && selectedId === a.id
+    const isUnread = (unread.has(a.id) || a.markedUnread) && !active
+    return (
+      <button key={a.id} data-id={a.id} className={`rail-row${active ? ' active' : ''}${a.hidden ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
+        onClick={() => select(a.id)} onContextMenu={ctx(a)}>
+        <span className="rail-row-av">
+          <Avatar agent={a} size={38} />
+          {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+          {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
+        </span>
+        <span className="rail-row-txt">
+          <b className="truncate">{a.name}</b>
+          <span className="rail-row-prev truncate">{a.status === 'waiting' ? 'Needs your OK' : previewText(previews[a.id] ?? '')}</span>
+        </span>
+      </button>
     )
   }
   const crewTile = (c: Crew, memberIds: string[]) => {
@@ -310,8 +338,8 @@ export function Sidebar() {
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
   const shownPins = model.pinned.length > 0 || !!dragId
   return (
-    <nav className="rail" aria-label="Main" style={{ width: rail.size }}>
-      <Splitter pane={rail} edge="right" label="Resize sidebar" />
+    <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: wide ? WIDE_W : rail.size }}>
+      {!wide && <Splitter pane={rail} edge="right" label="Resize sidebar" />}
       <div className="rail-drag" />
       <Tile label="Agent inbox" tip={inboxUnread > 0 ? `Agent inbox · ${inboxUnread} unread` : 'Agent inbox'} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}>
         <Icon name="bell" size={20} />
@@ -326,6 +354,20 @@ export function Sidebar() {
         {home?.status === 'waiting' && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
       </Tile>
       <hr className="rail-div" />
+      {wide ? (
+        <div className="rail-scroll rail-rows">
+          {railSections(model, railAgents, view === 'chat' ? selectedId : null).map((sec) => (
+            <section key={sec.crew?.id ?? 'unassigned'} className="rail-sec">
+              {sec.crew
+                ? <button className="rail-sec-head" onClick={() => select(sec.crew!.id)} onContextMenu={crewCtx(sec.crew)}>{sec.crew.name}</button>
+                : <span className="rail-sec-head">Unassigned</span>}
+              {sec.ids.map(row)}
+            </section>
+          ))}
+          <button className="rail-row rail-row-add" onClick={() => setEditor({})}><Icon name="plus" size={16} />New Bot</button>
+          <button className="rail-row rail-row-add" onClick={() => setNaming({ anchor: 'new-crew', memberIds: [] })}><Icon name="folder" size={16} />New crew</button>
+        </div>
+      ) : (
       <div className="rail-scroll" onKeyDown={arrows}>
         {shownPins && head('pinned', model.pinned.length)}
         {shownPins && (isOpen('pinned') || !!dragId) && (
@@ -349,7 +391,9 @@ export function Sidebar() {
         <Tile label="New Bot" className="rail-add" onClick={() => setEditor({})}><Icon name="plus" size={18} /></Tile>
         <Tile id="new-crew" label="New crew" className="rail-add" onClick={() => setNaming({ anchor: 'new-crew', memberIds: [] })}><Icon name="folder" size={18} /></Tile>
       </div>
+      )}
       <div className="rail-nav">
+        <Tile label={wide ? 'Collapse sidebar' : 'Expand sidebar'} onClick={toggleWide}><Icon name="panel" size={20} /></Tile>
         {NAV.map((n) => {
           const count = badge[n.view] ?? 0
           return (
