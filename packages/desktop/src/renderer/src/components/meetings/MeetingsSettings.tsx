@@ -17,6 +17,7 @@ const SWITCHES: { key: 'summary' | 'liveExpand' | 'liveAnswers' | 'diarize' | 'a
   { key: 'diarize', label: 'Label speakers', hint: 'Needs the Small (English, speaker turns) whisper model.' },
   { key: 'autoAnswer', label: 'Answer questions automatically', hint: 'The assist overlay answers questions it hears from the other side.' },
 ]
+const PAUSES = [400, 500, 600, 700, 800, 1000]
 const SHORTCUTS: { key: OverlayShortcutKey; label: string }[] = [
   { key: 'toggle', label: 'Show overlay' }, { key: 'say', label: 'What should I say' }, { key: 'screen', label: 'Ask about my screen' },
 ]
@@ -77,6 +78,14 @@ export function MeetingsSettings() {
           </div>
         </div>
       ))}
+      <Field label="Overlay pause before answering">
+        {(id) => (
+          <>
+            <select id={id} value={mp.fastSilenceMs} onChange={(e) => void savePrefs({ fastSilenceMs: Number(e.target.value) })}>{PAUSES.map((n) => <option key={n} value={n}>{n} ms</option>)}</select>
+            <span className="hint">How long the other side must pause before the overlay hears a question. Lower is faster but cuts more mid-sentence. Applies from the next meeting.</span>
+          </>
+        )}
+      </Field>
       <Field label="Answer model">
         {(id) => <ModelField id={id} value={mp.assistModel} none="Fastest" onChange={(v) => void savePrefs({ assistModel: v })} />}
       </Field>

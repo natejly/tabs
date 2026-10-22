@@ -6,7 +6,7 @@ import { providerOf } from '../../providers/models.js'
 import { FAST } from '../../voiceRoute.js'
 
 const KEY = 'meetings.prefs'
-const Shape = { notesModel: z.string().max(100), summary: z.boolean(), liveExpand: z.boolean(), liveAnswers: z.boolean(), diarize: z.boolean(), assistModel: z.string().max(100), autoAnswer: z.boolean() }
+const Shape = { notesModel: z.string().max(100), summary: z.boolean(), liveExpand: z.boolean(), liveAnswers: z.boolean(), diarize: z.boolean(), assistModel: z.string().max(100), autoAnswer: z.boolean(), fastSilenceMs: z.number().int().min(300).max(2000) }
 const Patch = z.object(Shape).partial()
 
 /** Stored prefs merged over the defaults; unknown or mistyped keys are dropped. */

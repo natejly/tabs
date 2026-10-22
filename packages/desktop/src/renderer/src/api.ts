@@ -386,8 +386,10 @@ export const api = {
   meeting: (id: string) => req<Meeting>('GET', `/api/meetings/${id}`),
   meetingStart: (b: { agentId?: string; title?: string; calendarEventId?: string; attendees?: string[]; system: ThemTrack | 'mic' }) => req<Meeting>('POST', '/api/meetings', b),
   meetingNotes: (id: string, text: string) => req<unknown>('PUT', `/api/meetings/${id}/notes`, { text }),
-  meetingChunk: (id: string, track: 'me' | 'them', seq: number, t0: number, blob: Blob) =>
-    req<{ text: string }>('POST', `/api/meetings/${id}/chunks${q({ track, seq, t0: Math.round(t0) })}`, undefined, { type: 'audio/webm', data: blob }),
+  meetingChunk: (id: string, track: 'me' | 'them', seq: number, t0: number, blob: Blob, o: { fast?: boolean; end?: number } = {}) =>
+    req<{ text: string }>('POST', `/api/meetings/${id}/chunks${q({ track, seq, t0: Math.round(t0), fast: o.fast ? 1 : undefined, end: o.end ? Math.round(o.end) : undefined })}`, undefined, { type: blob.type || 'audio/webm', data: blob }),
+  /** SSE: the merged segment list now, then again whenever one is stored. */
+  meetingSegmentStream: async (id: string, signal: AbortSignal) => rawOk(await rawFetch(`/api/meetings/${id}/segments/stream`, { headers: { accept: 'text/event-stream' }, signal })),
   meetingSegments: async (id: string) => list<MeetingSegment>(await req('GET', `/api/meetings/${id}/segments`), 'segments'),
   meetingEnd: (id: string) => req<unknown>('POST', `/api/meetings/${id}/end`),
   meetingSummarize: (id: string) => req<unknown>('POST', `/api/meetings/${id}/summarize`),
@@ -398,7 +400,7 @@ export const api = {
   meetingExpand: (id: string) => req<{ markdown: string }>('POST', `/api/meetings/${id}/expand`),
   meetingHints: async (id: string, after?: number) => (isMock() ? [] : list<MeetingHint>(await req('GET', `/api/meetings/${id}/hints${q({ after })}`), 'hints')),
   meetingLookup: (id: string, query: string) => req<{ hits: RetrievalHit[] }>('POST', `/api/meetings/${id}/lookup`, { q: query }),
-  meetingAssist: async (id: string, body: { kind: MeetingAssistKind; q?: string; image?: { mediaType: 'image/jpeg' | 'image/png'; data: string } }, signal: AbortSignal) =>
+  meetingAssist: async (id: string, body: { kind: MeetingAssistKind; q?: string; segId?: string; image?: { mediaType: 'image/jpeg' | 'image/png'; data: string } }, signal: AbortSignal) =>
     rawOk(await rawFetch(`/api/meetings/${id}/assist`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })),
   meetingAsk: (b: { q: string; meetingIds?: string[]; agentId?: string }) => req<{ answer: string; meetings: { id: string; title: string }[] }>('POST', '/api/meetings/ask', b),
 }
