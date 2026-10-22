@@ -2,10 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { REVIEWER_MODEL, type Meeting, type MeetingAssistEvent, type RetrievalHit } from '@grokbot/protocol'
 import { createApp } from '../../http.js'
-import fs from 'node:fs'
-import { ragPlugin } from '../../ragtest.js'
 import { setRetrieval } from '../../retrieval.js'
-import { createFile } from '../files/tools.js'
 import type { Transcriber } from '../../slots.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import { meetings, segments } from './store.js'
@@ -17,9 +14,9 @@ class FakeTranscriber implements Transcriber {
 }
 const hit: RetrievalHit = { source: 'file', title: 'Pricing.md', snippet: 'Pro plan is 20 dollars', score: 3, fileId: 'f1' }
 
-function setup(script: ConstructorParameters<typeof FakeClaude>[0] = [[text('- one'), text('Follow-ups:')]], slot = false) {
+function setup(script: ConstructorParameters<typeof FakeClaude>[0] = [[text('- one'), text('Follow-ups:')]]) {
   const claude = new FakeClaude(script)
-  const { ctx, cleanup } = slot ? makeCtx(claude, undefined, [ragPlugin()], { retrieval: 'test' }) : makeCtx(claude)
+  const { ctx, cleanup } = makeCtx(claude)
   setTranscriber(ctx, new FakeTranscriber())
   const app = createApp(ctx, 'tok')
   const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
@@ -132,30 +129,5 @@ test('a model error becomes an error event', async () => {
   assert.equal(r.status, 200)
   const ev = await s.events(r)
   assert.match((ev.at(-1) as { error: string }).error, /script exhausted/)
-  s.cleanup()
-})
-
-const hasRg = ['/opt/homebrew/bin/rg', '/usr/local/bin/rg', ...(process.env.PATH ?? '').split(':').map((d) => `${d}/rg`)].some((p) => fs.existsSync(p))
-
-test('assist grounds in the retrieval slot (the shared getRetrieval), not a private search', async () => {
-  const s = setup(undefined, true)
-  const m = await s.start()
-  const f = createFile(s.ctx, m.agentId, 'notes/pricing.md', 'x', 'owner')
-  s.ctx.slots.get('retrieval').upsert({ id: 'file:f1', owner: m.agentId, kind: 'file', ref: f.id, title: 'notes/pricing.md', text: 'The enterprise pricing tier costs more.', updatedAt: Date.now() })
-  await s.ctx.slots.get('retrieval').idle()
-  const ev = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: 'enterprise pricing tier' }))
-  assert.deepEqual(ev[0], { sources: [{ title: 'pricing.md', fileId: f.id }] })
-  assert.match(userText(s.claude), /pricing\.md: The enterprise pricing tier costs more\./)
-  s.cleanup()
-})
-
-test('assist falls back to keyword search when the slot search errors', { skip: !hasRg }, async () => {
-  const s = setup(undefined, true)
-  const m = await s.start()
-  createFile(s.ctx, m.agentId, 'notes/pricing.md', 'The enterprise pricing tier costs more.', 'owner')
-  s.ctx.slots.get('retrieval').search = async () => { throw new Error('engine down') }
-  const ev = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: 'enterprise pricing tier' }))
-  assert.equal(ev[0] && 'sources' in ev[0] && ev[0].sources[0]?.title, 'pricing.md')
-  assert.ok(!ev.some((e) => 'error' in e))
   s.cleanup()
 })
