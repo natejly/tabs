@@ -23,7 +23,8 @@ const bodies = (ctx: Ctx, id: string) => ctx.tx.page(id).map((e: Entry) => e.bod
 test('reminder: fires with no model run, one tagged Bot message, same text as the push, even outside active hours', async () => {
   await withCtx([], async ({ ctx, claude, main, pushes }) => {
     const pro = proactivityOf(ctx.agents.get(main)!)
-    const h = new Date().getUTCHours()
+    const { localMinutes } = await import('./heartbeat.js')
+    const h = Math.floor(localMinutes(new Date(), ctx.settings.get().timezone) / 60) // the owner's local hour, whatever zone the machine is in
     const pad = (n: number) => String(n % 24).padStart(2, '0')
     ctx.agents.update(main, { proactivity: { ...pro, activeHours: { start: `${pad(h + 2)}:00`, end: `${pad(h + 3)}:00` } } })
     const r = ctx.scheduler.create(main, { name: 'Find jobs', prompt: 'unused', reminder: 'Time to look for jobs.', trigger: { kind: 'once', at: Date.now() + HOUR } })
