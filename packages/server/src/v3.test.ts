@@ -406,7 +406,7 @@ test('P6: purgeSource removes memories, documents and spilled outputs tagged wit
     ctx.store<LibraryDocument>('documents').put({ id: 'd1', title: 't', format: 'markdown', content: 'c', createdAt: 1, updatedAt: 1, source: 'mcp:acme' })
     ctx.outputs.put(main.id, 'big', 'mcp:acme')
     ctx.outputs.put(main.id, 'other', 'web')
-    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, optmem: 0, docs: 1, canvas: 0, files: 0 } })
+    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, optmem: 0, docs: 1, canvas: 0, genui: 0, files: 0 } })
     assert.deepEqual(legacy(ctx).list().map((m) => m.id), ['m2'])
     assert.equal(ctx.store<LibraryDocument>('documents').list().length, 0)
     assert.equal(purged, 1)
