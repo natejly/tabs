@@ -10,7 +10,7 @@ import { changeField, unavailable } from './change.js'
 import { sweep, type Prepared } from './attach.js'
 import { caps, diskFiles, MAX_TEXT, type FileStore } from './disk.js'
 import { baseName, cleanRel, SHARED_PREFIX, type OwnerRef } from './paths.js'
-import { searchFiles, showHits } from './search.js'
+import { searchFiles, searchHybrid, showHits } from './search.js'
 import { dataTitle, MAX_OPS, versioned, type CollLike, type Op } from '../versioned.js'
 
 export { MAX_TEXT }
@@ -291,8 +291,8 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_search',
-    description: 'Search the text of this Bot\'s files (and the crew\'s, and the text of uploaded PDF/DOCX/XLSX) for a string, any case. Returns matching lines with a [n] citation, the path and the id.',
-    properties: { q: S('Text to find'), folder: S('Only search inside this folder') },
+    description: 'Search the text of this Bot\'s files (and the crew\'s, and the text of uploaded PDF/DOCX/XLSX) by meaning and by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches the literal string instead.',
+    properties: { q: S('What to find'), folder: S('Only search inside this folder'), exact: { type: 'boolean', description: 'true for a literal string match, e.g. an id or a phone number' } },
     required: ['q'],
     summary: (i) => `Search files for "${String(i.q ?? '').slice(0, 40)}"`,
     async present(_ctx, i) {
@@ -300,7 +300,9 @@ export const fileTools: ToolDef[] = [
     },
     async run(i, c) {
       const s = scopeIds(c)
-      const hits = await searchFiles(c.ctx, [{ id: s.own, shared: false }, ...s.crews.map((id) => ({ id, shared: true }))], str(i.q, 'q'), typeof i.folder === 'string' && i.folder.trim() ? i.folder : undefined)
+      const owners = [{ id: s.own, shared: false }, ...s.crews.map((id) => ({ id, shared: true }))], q = str(i.q, 'q'), folder = typeof i.folder === 'string' && i.folder.trim() ? i.folder : undefined
+      const found = i.exact === true ? undefined : await searchHybrid(c.ctx, owners, q, folder)
+      const hits = found?.length ? found : await searchFiles(c.ctx, owners, q, folder)
       for (const h of hits) taint(c, h.source)
       return showHits(hits)
     },
