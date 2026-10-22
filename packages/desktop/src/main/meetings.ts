@@ -41,7 +41,7 @@ export function registerMeetings(handle: (channel: string, fn: (...a: any[]) => 
   app.on('before-quit', () => void sck.stop())
   app.on('will-quit', () => void sck.stop())
   handle('meetings:sck:available', async () => process.platform === 'darwin' && bins.available())
-  // A reload, crash or close of the renderer ends its tracks and its pill; the helper and sleep blocker must not outlive them.
+  // A reload, crash or close of the renderer ends its tracks and its banner; the helper and sleep blocker must not outlive them.
   const watched = new WeakSet<object>()
   const watch = () => {
     const wc = getWindow()?.webContents

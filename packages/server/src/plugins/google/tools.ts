@@ -32,7 +32,7 @@ const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 const cap = (n: unknown, d = 20): number => Math.min(Math.max(Math.floor(Number(n)) || d, 1), LIST_CAP)
 const text = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}\n[truncated: ${s.length} chars]` : s)
 const out = (v: unknown): string => JSON.stringify(v)
-const tz = (ctx: Ctx): string => ctx.settings.get().timezone
+const tz = (ctx: Ctx): string => ctx.settings.timezone()
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [])
 /** What every tool body gets: the call context, the account it runs as, and `g` already bound to it. */
 type GC = ToolCtx & { a: Account; g: (url: string, o?: Call) => Promise<any> }

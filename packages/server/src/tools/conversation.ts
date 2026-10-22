@@ -12,7 +12,7 @@ export const conversationTools: ToolDef[] = [
       const days = optNum(i.days)
       const hits = c.ctx.tx.search(c.t.tAgentId, str(i.query, 'query'), days ? Date.now() - days * 86_400_000 : 0)
       if (!hits.length) return 'No matching conversation history.'
-      const tz = c.ctx.settings.get().timezone
+      const tz = c.ctx.settings.timezone()
       const when = (ms: number) => {
         try {
           return new Date(ms).toLocaleString('sv-SE', { timeZone: tz }).slice(0, 16)

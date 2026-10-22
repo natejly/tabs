@@ -89,6 +89,8 @@ export interface ToolDef {
   gateWhenTainted?: boolean
   /** Offered only while this returns true (default: always). */
   when?(ctx: Ctx, agent: Agent): boolean
+  /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */
+  plugin?: string
   /** A successful call ends the turn right away: no further model round (`pass`). */
   endsTurn?: boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */

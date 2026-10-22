@@ -1,6 +1,7 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
+import { isLoopback } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { makeHooks } from './resolve.js'
@@ -13,13 +14,6 @@ const body = z.object({
   tools: z.array(z.string()).optional(), sites: z.array(z.string()).optional(), note: z.string().optional(),
   useWithoutAsking: z.boolean().optional(), touchid: z.boolean().optional(), agents: z.array(z.string()).optional(),
 })
-
-/** Only the owner's own Mac, directly: not through a proxy (Tailscale serve and friends add forwarding headers). */
-export function isLoopback(c: { req: { header(n: string): string | undefined }; env?: unknown }): boolean {
-  const addr = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
-  if (!addr || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr)) return false
-  return !c.req.header('x-forwarded-for') && !c.req.header('forwarded') && !c.req.header('tailscale-user-login')
-}
 
 function routes(app: Hono, ctx: Ctx): void {
   const find = (id: string) => secrets(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such secret') })()

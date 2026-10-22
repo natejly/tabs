@@ -1,19 +1,18 @@
 import type { Meeting, UpcomingMeeting } from '@grokbot/protocol'
-import type { Hono } from 'hono'
+import type { Hono, MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { accounts, creds, g } from '../google/client.js'
 import { deleteFile } from '../files/tools.js'
 import { mergeSegments } from './merge.js'
-import { captureSetup, getTranscriber } from './slots.js'
+import { captureSetup, getTranscriber, transcriberHint } from './slots.js'
 import { env, meetings, pub, segments, segsOf, syncCard, type Rec } from './store.js'
 import { summarize } from './summarize.js'
 
 export const STALE_MS = 180_000
 const MAX_CHUNK = 5 * 1024 * 1024
 const TOO_BIG = 'Audio chunk is too large; max 5 MB'
-export const NO_KEY = 'Add an OpenAI key to record meetings'
 const inflight = new Map<string, Set<Promise<unknown>>>()
 const jobs = new Map<string, Promise<void>>()
 const hits = new Map<string, number[]>()
@@ -83,7 +82,7 @@ export function pickUpcoming(items: Ev[], now: number): UpcomingMeeting[] {
 }
 
 async function upcoming(ctx: Ctx): Promise<UpcomingMeeting[]> {
-  if (!creds()) return []
+  if (!creds(ctx)) return []
   const now = env.now()
   const found = await Promise.all(accounts(ctx).list().filter((a) => !a.invalid).map(async (a) => { // every signed-in Google account's main calendar
     try {
@@ -97,17 +96,20 @@ async function upcoming(ctx: Ctx): Promise<UpcomingMeeting[]> {
 }
 
 export function meetingRoutes(app: Hono, ctx: Ctx): void {
+  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('meetings') ? c.json({ error: 'off', message: 'Meetings is off in Settings > Plugins' }, 404) : next()
+  app.use('/api/meetings', guard)
+  app.use('/api/meetings/*', guard)
   app.get('/api/meetings/upcoming', async (c) => c.json(await upcoming(ctx)))
   app.get('/api/meetings/setup', (c) => {
     const t = getTranscriber(ctx)
-    return c.json({ transcriber: t ? { ready: true } : { ready: false, hint: NO_KEY }, ...captureSetup(c.req.query('client') || undefined) })
+    return c.json({ transcriber: t ? { ready: true } : { ready: false, hint: transcriberHint(ctx) }, ...captureSetup(c.req.query('client') || undefined) })
   })
 
   app.post('/api/meetings', async (c) => {
     const b = z.object({ agentId: z.string().optional(), title: z.string().max(200).optional(), calendarEventId: z.string().max(300).optional(), attendees: z.array(z.string().max(320)).max(100).optional(), system: z.enum(['sck', 'loopback', 'pipewire', 'device', 'mic', 'none']).default('none') }).parse(await c.req.json().catch(() => ({})))
     const agent = b.agentId ? ctx.agents.get(b.agentId) : ctx.agents.ensureMain()
     if (!agent) throw new HttpError(404, 'No such Bot')
-    if (!getTranscriber(ctx)) throw new HttpError(400, NO_KEY)
+    if (!getTranscriber(ctx)) throw new HttpError(400, transcriberHint(ctx))
     recoverStale(ctx) // a dead app must not block the next meeting forever
     if (meetings(ctx).list().some((m) => m.state === 'recording')) throw new HttpError(409, 'A meeting is already being recorded')
     const m: Rec = {
@@ -120,7 +122,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
   })
 
   app.get('/api/meetings', (c) => c.json(meetings(ctx).list().map(pub).sort((a: Meeting, b: Meeting) => b.startedAt - a.startedAt)))
-  app.get('/api/meetings/:id', (c) => c.json(pub(get(ctx, c.req.param('id')))))
+  app.get('/api/meetings/:id', (c) => c.json({ ...pub(get(ctx, c.req.param('id'))), pending: inflight.get(c.req.param('id'))?.size ?? 0 }))
   app.delete('/api/meetings/:id', (c) => {
     const m = get(ctx, c.req.param('id'))
     if (m.state === 'recording') throw new HttpError(409, 'Stop the meeting before deleting it')
@@ -154,7 +156,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     const track = c.req.query('track'), seq = sec(c.req.query('seq')), t0 = sec(c.req.query('t0'))
     if ((track !== 'me' && track !== 'them') || seq === undefined || t0 === undefined) throw new HttpError(400, 'track (me|them), seq and t0 are required')
     const t = getTranscriber(ctx)
-    if (!t) return c.json({ error: 'provider', message: NO_KEY }, 502)
+    if (!t) return c.json({ error: 'provider', message: transcriberHint(ctx) }, 502)
     const bytes = await readCapped(c.req.raw, MAX_CHUNK)
     if (!bytes) return c.json({ error: TOO_BIG }, 413)
     const tail = segsOf(ctx, m.id).filter((s) => s.track === track && s.seq < seq).sort((a, b) => a.seq - b.seq).map((s) => s.text).join(' ').slice(-200)
@@ -187,7 +189,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
   }
   app.post('/api/meetings/:id/end', (c) => {
     const m = get(ctx, c.req.param('id'))
-    return c.json(pub(m.state === 'recording' ? start(m.id, true) : m))
+    return c.json({ ...pub(m.state === 'recording' ? start(m.id, true) : m), pending: inflight.get(m.id)?.size ?? 0 })
   })
   app.post('/api/meetings/:id/summarize', (c) => {
     const m = get(ctx, c.req.param('id'))

@@ -8,7 +8,9 @@ import { jobOf, pickUpcoming } from './plugins/meetings/routes.js'
 import { captureSetup, getTranscriber, setTranscriber } from './plugins/meetings/slots.js'
 import { env, meetings, segments } from './plugins/meetings/store.js'
 import { limits } from './plugins/meetings/summarize.js'
-import { openAiTranscriber, type Transcriber } from './plugins/meetings/transcriber.js'
+import { openAiTranscriber } from './plugins/voice/transcriber.js'
+import { setTools } from './plugins/voice/whisper.js'
+import type { Transcriber } from './slots.js'
 import { buildSnapshot } from './snapshot.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { ReviewRequest } from './claude.js'
@@ -19,7 +21,7 @@ class FakeTranscriber implements Transcriber {
   prompts: (string | undefined)[] = []
   script: Array<string | Error | undefined> = []
   gate?: Promise<void>
-  async transcribe(_a: unknown, o: { prompt?: string }) {
+  async transcribe(_a: unknown, o: { prompt?: string } = {}) {
     this.prompts.push(o.prompt)
     await this.gate
     const s = this.script.shift()
@@ -75,23 +77,14 @@ test('chunks: 413 over 5 MB, 415 bad type, 429 over 60/min, 502 without the key'
   // a real OpenAI transcriber whose upstream echoes the key in its error body
   const s2 = setup()
   const m2 = await s2.start()
-  setTranscriber(s2.ctx, openAiTranscriber('sk-secret-123', async () => new Response('bad key sk-secret-123', { status: 500 })))
+  const oa = openAiTranscriber({ key: () => 'sk-secret-123', fetch: async () => new Response('bad key sk-secret-123', { status: 500 }) })
+  setTranscriber(s2.ctx, { id: 'openai', transcribe: (a, o) => oa.transcribe(a, o) })
   const r = await s2.chunk(m2.id, 'me', 0)
   assert.equal(r.status, 502)
   const body = await r.text()
   assert.match(body, /"error":"provider"/)
   assert.doesNotMatch(body, /sk-secret|bad key/)
   s.cleanup(); s2.cleanup()
-})
-
-test('openAiTranscriber falls back to whisper-1 on a 4xx model error', async () => {
-  const models: string[] = []
-  const t = openAiTranscriber('k', async (_u, init) => {
-    models.push(((init!.body as FormData).get('model')) as string)
-    return models.length === 1 ? new Response('no', { status: 404 }) : Response.json({ text: 'hi' })
-  })
-  assert.deepEqual(await t.transcribe({ bytes: Buffer.from('x'), mime: 'audio/webm' }, {}), { text: 'hi' })
-  assert.deepEqual(models, ['gpt-4o-transcribe', 'whisper-1'])
 })
 
 test('merge: ordering and echo dedupe', () => {
@@ -200,7 +193,7 @@ test('end waits for in-flight chunks, then times out', async () => {
     await s.req(`/${m2.id}/end`, 'POST')
     await s.done(m2.id)
     assert.equal(meetings(s.ctx).get(m2.id)!.state, 'ended')
-  } finally { env.endWaitMs = 90_000 }
+  } finally { env.endWaitMs = 600_000 }
   s.cleanup()
 })
 
@@ -224,12 +217,15 @@ test('status is needs_connection without a key, ready with one', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const saved = process.env.OPENAI_API_KEY
   delete process.env.OPENAI_API_KEY
+  setTools({ whisper: null })
   try {
     const p = ctx.plugins.get('meetings')!
-    assert.deepEqual(p.status!(ctx), { state: 'needs_connection', hint: 'Add an OpenAI key to record meetings' })
+    const st = p.status!(ctx)
+    assert.equal(st.state, 'needs_connection')
+    assert.match((st as { hint: string }).hint, /^Transcription: Local \(whisper\.cpp\) — Install whisper\.cpp/)
     setTranscriber(ctx, new FakeTranscriber())
     assert.deepEqual(p.status!(ctx), { state: 'ready' })
-  } finally { if (saved) process.env.OPENAI_API_KEY = saved; cleanup() }
+  } finally { setTools(undefined); if (saved) process.env.OPENAI_API_KEY = saved; cleanup() }
 })
 
 test('routes: notes cap, segments, list/get/delete, upcoming empty, setup', async () => {
@@ -363,6 +359,7 @@ test('meetings: delete purges transcript, notes file and versions; a chunk landi
   fresh.tr.script = ['late words']
   const pending = fresh.chunk(live.id, 'me', 0)
   await waitFor(() => fresh.tr.prompts.length === 1)
+  assert.equal(((await (await fresh.req(`/${live.id}`)).json()) as Meeting).pending, 1)
   meetings(fresh.ctx).put({ ...meetings(fresh.ctx).get(live.id)!, state: 'ended' })
   assert.equal((await fresh.req(`/${live.id}`, 'DELETE')).status, 200)
   release()
@@ -478,4 +475,15 @@ test('slots: unpinned, the meetings transcriber is whatever the transcriber slot
   ctx.settings.put({ capabilities: { transcriber: 'nope' } })
   assert.equal(getTranscriber(ctx), undefined) // fails closed: never another provider
   cleanup()
+})
+
+test('off in Settings > Plugins: every /api/meetings route is 404, back on when cleared', async () => {
+  const s = setup()
+  s.ctx.settings.put({ disabledPlugins: ['meetings'] })
+  assert.equal((await s.req('')).status, 404)
+  assert.equal((await s.req('/setup')).status, 404)
+  s.ctx.settings.put({ disabledPlugins: [] })
+  assert.equal((await s.req('')).status, 200)
+  assert.equal((await s.req('/setup')).status, 200)
+  s.cleanup()
 })
