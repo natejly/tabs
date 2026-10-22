@@ -17,24 +17,43 @@ export const providerOf = (m: string): ProviderId => splitModel(m).provider
 export interface Price { in: number; out: number; cr: number; cw: number }
 const A = (i: number, o: number): Price => ({ in: i, out: o, cr: 0.1, cw: 1.25 })
 const O = (i: number, o: number, cr = 0.1): Price => ({ in: i, out: o, cr, cw: 1 })
-const OPENAI_PRICES: [RegExp, Price][] = [
-  [/^gpt-5-nano/, O(0.05, 0.4)],
-  [/^gpt-5-mini/, O(0.25, 2)],
-  [/^gpt-5/, O(1.25, 10)],
-  [/^gpt-4\.1-nano/, O(0.1, 0.4, 0.25)],
-  [/^gpt-4\.1-mini/, O(0.4, 1.6, 0.25)],
-  [/^gpt-4\.1/, O(2, 8, 0.25)],
-  [/^gpt-4o-mini/, O(0.15, 0.6, 0.5)],
-  [/^gpt-4o/, O(2.5, 10, 0.5)],
-  [/^o4-mini/, O(1.1, 4.4, 0.25)],
-  [/^o3/, O(2, 8, 0.25)],
+/**
+ * The OpenAI catalog (developers.openai.com pricing + models, 2026-10-21). Only these ids are offered; order = picker order.
+ * ctx = context window in tokens (documented for astra / 6.1-sol / luna; gpt-6-sol and the 5.x rows keep the 5.x default).
+ * ponytail: verify gpt-6-sol's and the 5.x windows, and PDF input (not documented, so `documents` stays false in openaiCaps).
+ */
+interface OpenAiModel { id: string; label: string; hint?: string; in: number; out: number; latest: boolean; ctx?: number }
+const M1 = 1_050_000
+export const OPENAI_MODELS: OpenAiModel[] = [
+  { id: 'gpt-6-astra', label: 'GPT-6 Astra', hint: 'Most capable', in: 10, out: 50, latest: true, ctx: M1 },
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', hint: 'Balanced', in: 2, out: 10, latest: true, ctx: M1 },
+  { id: 'gpt-6-sol', label: 'GPT-6 Sol', in: 2, out: 10, latest: true, ctx: M1 },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna', hint: 'Cheapest', in: 0.1, out: 0.5, latest: true, ctx: M1 },
+  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', in: 4, out: 20, latest: false },
+  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', in: 2, out: 12, latest: false },
+  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', in: 0.2, out: 1.2, latest: false },
+  { id: 'gpt-5.5', label: 'GPT-5.5', in: 5, out: 30, latest: false },
+  { id: 'gpt-5.4', label: 'GPT-5.4', in: 2.5, out: 15, latest: false },
+  { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini', in: 0.75, out: 4.5, latest: false },
+  { id: 'gpt-5.4-nano', label: 'GPT-5.4 nano', in: 0.2, out: 1.25, latest: false },
+  { id: 'gpt-5.2', label: 'GPT-5.2', in: 1.75, out: 14, latest: false },
+  { id: 'gpt-5.1', label: 'GPT-5.1', in: 1.25, out: 10, latest: false },
+  { id: 'gpt-5', label: 'GPT-5', in: 1.25, out: 10, latest: false },
+  { id: 'gpt-5-mini', label: 'GPT-5 mini', in: 0.25, out: 2, latest: false },
+  { id: 'gpt-5-nano', label: 'GPT-5 nano', in: 0.05, out: 0.4, latest: false },
 ]
+export const OPENAI_DEFAULT = 'openai:gpt-6.1-sol'
+/** The cheap model for background work (activity line, summaries, role refinement, fast spoken turns). */
+export const OPENAI_CHEAP = 'openai:gpt-6-luna'
+const openAiModel = (id: string) => OPENAI_MODELS.find((m) => m.id === id)
+const money = (n: number) => `$${n}`
+const priceHint = (m: OpenAiModel) => `${money(m.in)} / ${money(m.out)} per 1M`
 
 /** Known price, or undefined (cost then counts as $0 and Usage shows "—"). Fireworks has no table: always unpriced. */
 export function priceOf(model: string): Price | undefined {
   const { provider, id } = splitModel(model)
   if (provider === 'anthropic') return /opus/i.test(id) ? A(4, 20) : /haiku/i.test(id) ? A(0.1, 0.5) : A(2, 10)
-  if (provider === 'openai') return OPENAI_PRICES.find(([re]) => re.test(id))?.[1]
+  if (provider === 'openai') { const m = openAiModel(id); return m && O(m.in, m.out) }
   return undefined
 }
 
@@ -43,24 +62,31 @@ const KNOWN: [RegExp, string, string?][] = [
   [/^claude-opus/, 'Claude Opus', 'Best'],
   [/^claude-sonnet/, 'Claude Sonnet'],
   [/^claude-haiku/, 'Claude Haiku', 'Fast'],
-  [/^gpt-5-nano/, 'GPT-5 nano', 'Cheapest'],
-  [/^gpt-5-mini/, 'GPT-5 mini', 'Fast'],
-  [/^gpt-5/, 'GPT-5', 'Best'],
-  [/^gpt-4\.1-nano/, 'GPT-4.1 nano', 'Cheapest'],
-  [/^gpt-4\.1-mini/, 'GPT-4.1 mini', 'Fast'],
-  [/^gpt-4\.1/, 'GPT-4.1'],
-  [/^o3/, 'o3'],
-  [/^o4-mini/, 'o4-mini', 'Fast'],
 ]
 const SKIP = /embed|whisper|tts|audio|realtime|transcribe|dall-e|image|moderation|davinci|babbage|computer-use|search-preview/i
 
 /** `id` is the bare provider id; the caller prefixes it. Returns undefined for models that are not chat models. */
 export function describeModel(provider: ProviderId, id: string, contextWindow?: number): ModelInfo | undefined {
   if (SKIP.test(id)) return undefined
-  if (provider === 'openai' && !/^(gpt-|o\d|chatgpt)/.test(id)) return undefined
+  if (provider === 'openai') {
+    const m = openAiModel(id)
+    return m && { id: `openai:${id}`, label: m.label, ...(m.ctx ? { contextWindow: m.ctx } : {}), ...(m.hint ? { hint: m.hint } : {}), group: m.latest ? 'latest' : 'older', price: priceHint(m) }
+  }
   const k = KNOWN.find(([re]) => re.test(id))
   const c = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-|$)/.exec(id)
   const short = provider === 'fireworks' ? id.replace(/^accounts\/[^/]+\/models\//, '') : id
   const label = c ? `Claude ${c[1]![0]!.toUpperCase()}${c[1]!.slice(1)} ${c[2]}${c[3] ? '.' + c[3] : ''}` : k?.[1] ?? short
   return { id: `${provider}:${id}`, label, ...(contextWindow ? { contextWindow } : {}), ...(k?.[2] ? { hint: k[2] } : {}) }
+}
+
+/**
+ * Boot-time, idempotent: an OpenAI id that is no longer offered becomes gpt-6.1-sol; `cheap` slots (reviewer, activity line)
+ * holding an old small-model id become gpt-6-luna. Other providers and still-listed ids pass through.
+ */
+const OLD_CHEAP = /^(gpt-5(\.\d)?-(nano|mini)|gpt-4\.1-(nano|mini)|gpt-4o-mini|o\d-mini)/
+export function migrateOpenAi(m: string, cheap = false): string {
+  const { provider, id } = splitModel(m)
+  if (provider !== 'openai') return m
+  if (cheap && OLD_CHEAP.test(id)) return OPENAI_CHEAP
+  return openAiModel(id) ? m : OPENAI_DEFAULT
 }

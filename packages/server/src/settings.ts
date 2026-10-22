@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { AUTO_REVIEW_LIMITS, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
 import type { Agent, Mode, ResolvedContext, Settings, Surface, ToolSearchMode } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
-import { normModel } from './providers/models.js'
+import { migrateOpenAi, normModel } from './providers/models.js'
 import { HttpError } from './util.js'
 
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
@@ -77,6 +77,18 @@ export class SettingsStore {
       crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
       activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
     }
+  }
+
+  /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to gpt-6.1-sol; old cheap picks (reviewer, activity line) to gpt-6-luna. */
+  migrateOpenAiModels(): void {
+    const raw = kvGet(this.db, 'settings')
+    if (!raw) return
+    const s = JSON.parse(raw) as Partial<Settings>
+    const next = { ...s }
+    if (s.model) next.model = migrateOpenAi(normModel(s.model))
+    if (s.reviewerModel) next.reviewerModel = migrateOpenAi(normModel(s.reviewerModel), true)
+    if (s.activity?.model) next.activity = { ...s.activity, model: migrateOpenAi(normModel(s.activity.model), true) }
+    if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
 
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
