@@ -34,6 +34,8 @@ export class ApiError extends Error {
 export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: { added: string[]; removed: string[]; changed: string[] } }
 /** `GET /api/apps/google/accounts` (holdSeconds arrives with a later server; missing means 90) */
 export interface GoogleAccount { id: string; email: string; label?: string; color: string; invalid: boolean; connectedAt: number; holdSeconds?: number }
+/** `GET /api/apps/google/client`: the OAuth client Google sign-in uses (the secret is never returned) */
+export interface GoogleClientInfo { configured: boolean; source: 'settings' | 'env' | null; clientId?: string }
 export interface GoogleBotPrefs { allowed: string[] | null; default: string | null }
 /** `GET /api/apps/notify` (the topic is masked) */
 export interface NotifyView { configured: boolean; provider: string; server: string; topic?: string }
@@ -257,6 +259,9 @@ export const api = {
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, { policy }),
   connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),
   disconnectApp: (id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(id)}/disconnect`),
+  googleClient: () => req<GoogleClientInfo>('GET', '/api/apps/google/client'),
+  setGoogleClient: (body: { clientId: string; clientSecret: string }) => req<GoogleClientInfo>('PUT', '/api/apps/google/client', body),
+  removeGoogleClient: () => req<GoogleClientInfo>('DELETE', '/api/apps/google/client'),
   googleAccounts: () => req<GoogleAccount[]>('GET', '/api/apps/google/accounts'),
   patchGoogleAccount: (id: string, body: { label?: string | null; color?: string; holdSeconds?: number }) => req<GoogleAccount>('PATCH', `/api/apps/google/accounts/${encodeURIComponent(id)}`, body),
   removeGoogleAccount: (id: string) => req<unknown>('DELETE', `/api/apps/google/accounts/${encodeURIComponent(id)}`),
