@@ -370,6 +370,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rail-scroll { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: 0 0 var(--s-2); scrollbar-width: none; }
 .rail-scroll::-webkit-scrollbar { display: none; }
 .rail-scroll > .rail-div { margin: 0; }
+.rail-top { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); flex: none; width: 100%; }
 .rail-nav { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: var(--s-2) 0 var(--s-3); flex: none; border-top: 1px solid var(--border); width: 100%; }
 .rail-tile { -webkit-app-region: no-drag; position: relative; flex: none; width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: var(--radius-lg); background: none; color: var(--text-3); transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
 .rail-tile:hover { background: var(--surface-2); color: var(--text); }
@@ -1065,8 +1066,11 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rail.wide { align-items: stretch; }
 .rail.wide .rail-mark { margin-left: var(--s-2); }
 .rail.wide .rail-bell { margin-left: 6px; width: 40px; } /* icons line up with the row avatars (x = 16) */
-.rail.wide .rail-nav { flex-direction: row; justify-content: space-between; padding-inline: 6px; gap: 0; } /* six tiles must fit 264px */
-.rail.wide .rail-nav .rail-tile { width: 40px; }
+.rail.wide .rail-nav { align-items: stretch; padding-inline: var(--s-2); }
+.rail.wide .rail-top { align-items: stretch; padding-inline: var(--s-2); }
+.rail-row-nav { position: relative; }
+.rail-row .rail-badge { position: static; margin-left: auto; }
+.rail-row .rail-dot { margin-left: auto; position: static; }
 .rail.wide .rail-div { align-self: center; width: calc(100% - var(--s-4)); }
 .rail-rows { align-items: stretch; gap: 0; padding: 0 var(--s-2) var(--s-2); overflow-y: auto; }
 .rail-sec { display: flex; flex-direction: column; }
