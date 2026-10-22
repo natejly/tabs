@@ -79,3 +79,4 @@ h2.gu-heading { font-size: var(--fs-5); } h3.gu-heading { font-size: var(--fs-4)
 .gu-img { max-width: 100%; height: auto; border-radius: var(--radius-md); display: block; }
 .gu-img-ph { display: inline-block; padding: var(--s-2) var(--s-3); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); color: var(--text-3); font-size: var(--fs-1); overflow-wrap: anywhere; }
 .gu input[type='range'] { width: 100%; margin: 0; accent-color: var(--accent); }
+.gu-confirm { display: inline-flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; margin-left: var(--s-2); padding: var(--s-1) var(--s-2); border: 1px solid var(--border); border-radius: var(--r-2, 6px); background: var(--surface-2); font-size: var(--fs-1); overflow-wrap: anywhere; }

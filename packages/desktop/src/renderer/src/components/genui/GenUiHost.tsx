@@ -20,7 +20,7 @@ export function GenUiHost({ id, version, onItem, onError }: { id: string; versio
   if (!got) return <Skeleton lines={4} />
   const { item, state } = got
   return (
-    <GenUi key={`${item.id}:${item.version}`} spec={item.spec} data={item.data} initialState={state} agentId={item.agentId}
+    <GenUi key={`${item.id}:${item.version}`} spec={item.spec} data={item.data} initialState={state} agentId={item.agentId} tainted={!!item.tainted}
       onState={(s) => { void api.saveGenuiState(item.id, s).catch(() => {}) }}
       onSend={(label, st) => api.sendGenui(item.id, label, st)} />
   )

@@ -40,7 +40,7 @@ test('send payload carries only the context the button named', () => {
   const p = sendPayload({ label: 'Pick', context: { flight: 'UA 212' } })
   assert.deepEqual({ label: p.label, state: { ...p.state } }, { label: 'Pick', state: { flight: 'UA 212' } })
   assert.equal(sendPayload({ label: 'Hi', context: null }).state, undefined)
-  assert.equal(sendPayload({ label: 'x'.repeat(5000), context: null }).label.length, 2048)
+  assert.equal(sendPayload({ label: 'x'.repeat(5000), context: null }).label.length, 500)
   assert.deepEqual({ ...sendPayload({ label: 'a', context: 7 }).state }, { value: 7 })
 })
 

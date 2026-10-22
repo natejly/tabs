@@ -1,7 +1,7 @@
 import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@grokbot/protocol'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import { Combobox, Switch } from '../../ui'
-import { Image, Link, openSafe } from './safe'
+import { Image, Link, useOpen } from './safe'
 import { Chart, Code, Diagram, MathBlock, Stat, Table } from './data'
 import { bag, cleanData, coerceBind, seedState, sendPayload, show, type BindKind, type Vars } from './logic'
 
@@ -17,6 +17,8 @@ export interface GenUiProps {
   onSend?(label: string, state?: Vars): Promise<unknown> | void
   streaming?: boolean
   agentId?: string
+  /** Built in a turn that read untrusted content: links ask "Open <host>?" first. */
+  tainted?: boolean
 }
 
 type P = Record<string, unknown>
@@ -26,6 +28,7 @@ interface Ctx {
   data: unknown
   streaming: boolean
   agentId?: string
+  tainted?: boolean
   set(sets: Vars, resets: string[]): void
   send(label: string, state?: Vars): Promise<unknown> | void
   /** Elements this render pass may still create (shared by every node; Each can fan out without bound otherwise). */
@@ -182,6 +185,7 @@ function Button({ el, p, ctx }: CP) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const alive = useRef(true)
+  const o = useOpen(ctx)
   useEffect(() => () => { alive.current = false }, [])
   const click = async () => {
     setErr(null)
@@ -189,7 +193,7 @@ function Button({ el, p, ctx }: CP) {
     let r
     try { r = evalAction(el.props.action, env(ctx)) } catch (e) { return setErr(e instanceof TooHeavy ? 'Too heavy to draw' : 'Could not run this') }
     ctx.set(r.sets, r.resets)
-    if (r.open !== undefined && !openSafe(r.open)) setErr(`Link not allowed: ${r.open.slice(0, 200)}`)
+    if (r.open !== undefined && !o.ask(r.open)) setErr(`Link not allowed: ${r.open.slice(0, 200)}`)
     if (r.send) {
       const { label, state } = sendPayload(r.send)
       setBusy(true)
@@ -201,6 +205,7 @@ function Button({ el, p, ctx }: CP) {
     <span className="gu-button">
       <button type="button" className={`btn${v}`} aria-busy={busy} disabled={busy} onClick={() => void click()}>{show(p.label)}</button>
       {err && <span className="gu-err" role="alert">{err}</span>}
+      {o.confirm}
     </span>
   )
 }
@@ -214,7 +219,7 @@ const IMPL: Record<string, ComponentType<CP>> = {
 const SAVE_MS = 600
 
 /** Draws a BUI spec. Holds `$var` state; evaluation never throws except "Too heavy to draw" for the affected subtree. */
-export function GenUi({ spec, data, initialState, onState, onSend, streaming = false, agentId }: GenUiProps) {
+export function GenUi({ spec, data, initialState, onState, onSend, streaming = false, agentId, tainted = false }: GenUiProps) {
   const parse = useMemo(() => parseBui(spec, { complete: !streaming }), [spec, streaming])
   const clean = useMemo(() => cleanData(data), [data])
   const [vars, setVars] = useState<Vars>(() => cleanData(initialState ?? {}) as Vars)
@@ -230,7 +235,7 @@ export function GenUi({ spec, data, initialState, onState, onSend, streaming = f
   }, [vars, streaming])
 
   const ctx: Ctx = {
-    state, data: clean, streaming, agentId,
+    state, data: clean, streaming, agentId, tainted,
     set: (sets, resets) => setVars((cur) => {
       const n = bag()
       for (const k of Object.keys(cur)) if (!resets.includes(k)) n[k] = cur[k]

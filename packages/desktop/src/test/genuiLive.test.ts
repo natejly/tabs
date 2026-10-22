@@ -3,7 +3,10 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ToolInputEvent } from '@grokbot/protocol'
-import { liveReduce, liveUi, type Live } from '../renderer/src/components/genui/logic'
+import { liveUi } from '../renderer/src/components/genui/logic'
+import { liveReduce, registerLiveTool, type Live } from '../renderer/src/lib/liveTools'
+
+registerLiveTool('ui_render', () => null)
 
 const ev = (id: string, input: string, done?: true, name = 'ui_render'): ToolInputEvent => ({ type: 'tool_input', agentId: 'a', sessionId: 's', toolUseId: id, name, input, ...(done ? { done } : {}) })
 const SAMPLE = JSON.stringify({ title: 'Trip "budget" é\n', spec: '$n = 3\nroot = Card("Hi \\"there\\"", [Text("a\\nb"), NumberInput("N", $n, 1, 9)])', data: { rows: [1, 2, { x: '"}' }] } })
