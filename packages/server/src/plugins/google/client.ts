@@ -7,7 +7,8 @@ import { assertRoom, stageBuffer, stageStream, type Staged } from '../../uploads
 /** Injectable network: tests replace `net.fetch` with a fake Google. */
 export const net = { fetch: (input: string | URL, init?: RequestInit): Promise<Response> => globalThis.fetch(input, init) }
 
-export const SCOPES = [
+/** What every account was granted before per-account permissions; migrate() stamps it on rows that have no `granted`. */
+export const LEGACY_SCOPES = [
   'openid',
   'https://www.googleapis.com/auth/userinfo.email',
   'https://www.googleapis.com/auth/gmail.modify',
@@ -18,6 +19,44 @@ export const SCOPES = [
   'https://www.googleapis.com/auth/documents',
   'https://www.googleapis.com/auth/spreadsheets',
 ]
+const GA = 'https://www.googleapis.com/auth/'
+export type Service = 'gmail' | 'calendar' | 'drive'
+/** Ordered; Gmail offers all four, Calendar (+Tasks) and Drive (+Docs, Sheets) skip `draft`. */
+export type Level = 'off' | 'read' | 'draft' | 'full'
+export type Perms = Record<Service, Level>
+export const LEVELS: Level[] = ['off', 'read', 'draft', 'full']
+export const SERVICES: Service[] = ['gmail', 'calendar', 'drive']
+export const OFFERED: Record<Service, Level[]> = { gmail: LEVELS, calendar: ['off', 'read', 'full'], drive: ['off', 'read', 'full'] }
+export const SERVICE_NAME: Record<Service, string> = { gmail: 'Gmail', calendar: 'Calendar', drive: 'Drive' }
+export const LEVEL_NAME: Record<Level, string> = { off: 'Off', read: 'Read', draft: 'Read+draft', full: 'Full' }
+export const READ_PERMS: Perms = { gmail: 'read', calendar: 'read', drive: 'read' }
+export const FULL_PERMS: Perms = { gmail: 'full', calendar: 'full', drive: 'full' }
+/** Scopes a level needs. Google has no draft-but-not-send scope, so Gmail draft and full share gmail.modify (the tool gate tells them apart). */
+const SCOPE_TABLE: Record<Service, Partial<Record<Level, string[]>>> = {
+  gmail: { read: [`${GA}gmail.readonly`], draft: [`${GA}gmail.modify`], full: [`${GA}gmail.modify`] },
+  calendar: { read: [`${GA}calendar.readonly`, `${GA}tasks.readonly`], full: [`${GA}calendar`, `${GA}tasks`] },
+  drive: { read: [`${GA}drive.readonly`], full: [`${GA}drive.readonly`, `${GA}drive.file`, `${GA}documents`, `${GA}spreadsheets`] },
+}
+const SUPER: Record<string, string> = { [`${GA}gmail.readonly`]: `${GA}gmail.modify`, [`${GA}calendar.readonly`]: `${GA}calendar`, [`${GA}tasks.readonly`]: `${GA}tasks` }
+const scopesOf = (s: Service, l: Level): string[] => SCOPE_TABLE[s][l] ?? []
+/** The scopes sign-in requests for these levels. */
+export const scopesFor = (p: Perms): string[] => [...new Set(['openid', `${GA}userinfo.email`, ...SERVICES.flatMap((s) => scopesOf(s, p[s]))])]
+/** A row without `perms` (not yet migrated) has the access it always had. */
+export const permsOf = (a: Account): Perms => a.perms ?? FULL_PERMS
+const granted = (a: Account, scope: string): boolean => { const g = a.granted ?? LEGACY_SCOPES; return g.includes(scope) || g.includes(SUPER[scope] ?? '') }
+/** Saved levels that need scopes Google has not granted yet: the row shows "Grant access in Google". */
+export const needsGrant = (a: Account): boolean => scopesFor(permsOf(a)).some((s) => !granted(a, s))
+/** Throws a tool error unless the account allows `level` for `service` and Google has granted the scopes it needs. */
+export function assertAllowed(a: Account, service: Service, level: Level): void {
+  const have = permsOf(a)[service]
+  if (LEVELS.indexOf(have) < LEVELS.indexOf(level)) throw new Error(`Google account ${a.email} allows ${LEVEL_NAME[have]} for ${SERVICE_NAME[service]}; the owner can change it in Apps → Google Workspace.`)
+  if (!scopesOf(service, level).every((s) => granted(a, s))) throw new Error(`Google account ${a.email} has not been granted ${LEVEL_NAME[level]} access to ${SERVICE_NAME[service]} in Google yet: the owner can grant access in Apps → Google Workspace.`)
+}
+/** Which service a Google API URL belongs to (undefined: not one of ours). */
+const serviceOf = (u: URL): Service | undefined =>
+  u.hostname === 'gmail.googleapis.com' ? 'gmail' : u.hostname === 'tasks.googleapis.com' || (u.hostname === 'www.googleapis.com' && u.pathname.startsWith('/calendar')) ? 'calendar'
+    : ['docs.googleapis.com', 'sheets.googleapis.com'].includes(u.hostname) || (u.hostname === 'www.googleapis.com' && u.pathname.startsWith('/drive')) ? 'drive' : undefined
+
 export const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 export const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
@@ -31,7 +70,7 @@ export const PALETTE = ['blue', 'green', 'orange', 'purple', 'pink', 'teal', 're
 /** id = Google `sub` (the legacy single account keeps the id 'main'); the id is only a key. */
 export const HOLD_CHOICES = [0, 10, 30, 90] as const
 export type HoldSeconds = (typeof HOLD_CHOICES)[number]
-export interface Account { id: string; sub?: string; email: string; label?: string; color: string; refresh: string; connectedAt: number; invalid?: boolean; /** How long a sent email waits so the owner can undo (seconds; default 90). */ holdSeconds?: HoldSeconds }
+export interface Account { id: string; sub?: string; email: string; label?: string; color: string; refresh: string; connectedAt: number; invalid?: boolean; /** How long a sent email waits so the owner can undo (seconds; default 90). */ holdSeconds?: HoldSeconds; /** Access level per service (missing: Full, the legacy behavior). */ perms?: Perms; /** Scopes Google granted, from the token response. */ granted?: string[] }
 export const accounts = (ctx: Ctx) => ctx.store<Account>('google_account')
 /** The small public view stamped on cards and outbox entries. */
 export interface AcctRef { id: string; email: string; label?: string; color: string }
@@ -81,7 +120,8 @@ export function startAuth(ctx: Ctx, redirectUri: unknown, accountId?: unknown): 
   const c = creds(ctx)
   if (!c) throw new Error(NEED_CREDS)
   const uri = checkRedirect(redirectUri)
-  const hint = accountId === undefined || accountId === null || accountId === '' ? undefined : typeof accountId === 'string' ? accounts(ctx).get(accountId)?.email : undefined
+  const acct = accountId === undefined || accountId === null || accountId === '' ? undefined : typeof accountId === 'string' ? accounts(ctx).get(accountId) : undefined
+  const hint = acct?.email
   if (accountId !== undefined && accountId !== null && accountId !== '' && !hint) throw new Error(GONE)
   const verifier = b64url(randomBytes(32))
   const state = b64url(randomBytes(16))
@@ -92,7 +132,7 @@ export function startAuth(ctx: Ctx, redirectUri: unknown, accountId?: unknown): 
   while (m.size >= MAX_PENDING) m.delete(m.keys().next().value!) // oldest flow goes first
   m.set(state, { verifier, redirectUri: uri, exp: now + PKCE_TTL_MS })
   const q = new URLSearchParams({
-    client_id: c.id, redirect_uri: uri, response_type: 'code', scope: SCOPES.join(' '), access_type: 'offline', prompt: hint ? 'consent' : 'consent select_account',
+    client_id: c.id, redirect_uri: uri, response_type: 'code', scope: scopesFor(acct ? permsOf(acct) : READ_PERMS).join(' '), include_granted_scopes: 'true', access_type: 'offline', prompt: hint ? 'consent' : 'consent select_account',
     code_challenge: b64url(createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', state, ...(hint ? { login_hint: hint } : {}),
   })
   return `${AUTH_URL}?${q}`
@@ -107,7 +147,7 @@ export function takeAuth(ctx: Ctx, state: unknown): { verifier: string; redirect
 }
 
 // ---- tokens ----
-interface TokenResp { access_token?: string; expires_in?: number; refresh_token?: string; error?: string; error_description?: string }
+interface TokenResp { access_token?: string; expires_in?: number; refresh_token?: string; scope?: string; error?: string; error_description?: string }
 type Tok = { token?: string; exp: number; inflight?: Promise<string> }
 const cache = new WeakMap<Ctx, Map<string, Tok>>()
 const slot = (ctx: Ctx, id: string): Tok => {
@@ -178,16 +218,16 @@ export async function accessToken(ctx: Ctx, id: string, force = false): Promise<
  * Store a signed-in account. The same person signing in again (by `sub`, else by email, case-insensitive; this includes the legacy
  * 'main' row) updates that row with the new refresh token and clears `invalid`; anyone else is added with the next free color.
  */
-export function saveAccount(ctx: Ctx, p: { sub?: string; email: string; refresh: string }): Account {
+export function saveAccount(ctx: Ctx, p: { sub?: string; email: string; refresh: string; granted?: string[] }): Account {
   const rows = accounts(ctx).list()
   const em = p.email.toLowerCase()
   const hit = (p.sub ? rows.find((a) => a.sub === p.sub) : undefined) ?? rows.find((a) => a.email.toLowerCase() === em && (!a.sub || !p.sub || a.sub === p.sub))
   const sealed = sealRefresh(ctx, p.refresh)
   if (hit) {
     const { invalid: _i, ...rest } = hit
-    return accounts(ctx).put({ ...rest, ...(p.sub ? { sub: p.sub } : {}), email: p.email, refresh: sealed, connectedAt: Date.now(), color: hit.color ?? nextColor(ctx) })
+    return accounts(ctx).put({ ...rest, ...(p.sub ? { sub: p.sub } : {}), email: p.email, refresh: sealed, connectedAt: Date.now(), color: hit.color ?? nextColor(ctx), ...(p.granted ? { granted: p.granted } : {}) })
   }
-  return accounts(ctx).put({ id: p.sub ?? p.email, ...(p.sub ? { sub: p.sub } : {}), email: p.email, color: nextColor(ctx), refresh: sealed, connectedAt: Date.now() })
+  return accounts(ctx).put({ id: p.sub ?? p.email, ...(p.sub ? { sub: p.sub } : {}), email: p.email, color: nextColor(ctx), refresh: sealed, connectedAt: Date.now(), perms: READ_PERMS, ...(p.granted ? { granted: p.granted } : {}) })
 }
 
 export const sealRefresh = (ctx: Ctx, t: string): string => seal(ctx.cfg.dataRoot, t)
@@ -226,6 +266,12 @@ const toFile = async (ctx: Ctx, r: Response, o: Call): Promise<Staged> => {
 export async function g(ctx: Ctx, url: string, o: Call, accountId: string): Promise<any> {
   const u = new URL(url)
   for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined) u.searchParams.set(k, String(v))
+  // Backstop for non-tool callers (widgets, outbox, Gmail trigger): an Off service is refused, and a send needs Full.
+  const acct = accounts(ctx).get(accountId), svc = serviceOf(u)
+  if (acct && svc) {
+    const have = permsOf(acct)[svc]
+    if (have === 'off' || (svc === 'gmail' && /\/(messages|drafts)\/send$/.test(u.pathname) && have !== 'full')) throw new Error(`Google account ${acct.email} allows ${LEVEL_NAME[have]} for ${SERVICE_NAME[svc]}; the owner can change it in Apps → Google Workspace.`)
+  }
   const go = async (force: boolean) => {
     const token = await accessToken(ctx, accountId, force)
     return net.fetch(u, { method: o.method ?? (o.body === undefined ? 'GET' : 'POST'), headers: { authorization: `Bearer ${token}`, ...(o.body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: o.body === undefined ? undefined : JSON.stringify(o.body) })

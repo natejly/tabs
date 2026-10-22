@@ -279,7 +279,8 @@ export interface Agent {
   createdAt: number
 }
 export interface Proactivity {
-  heartbeat: { enabled: boolean; everyMinutes: number }
+  /** decisionsGate (opt-in): an OpenAI Decisions check skips the full turn when nothing looks worth it; sends the heartbeat summary to OpenAI. */
+  heartbeat: { enabled: boolean; everyMinutes: number; decisionsGate?: boolean }
   activeHours: { start: string; end: string } | null
   digestTime: string | null
 }
@@ -1395,14 +1396,18 @@ export interface MeetingPrefs {
   assistModel: string
   /** Answer questions heard in the meeting in the overlay without a keypress. */
   autoAnswer: boolean
+  /** Pause (ms) after the other side stops talking before the overlay chunk is cut: lower = faster answers, more mid-sentence cuts. */
+  fastSilenceMs: number
+  /** Second look at a heard question before the overlay answers it. 'local': embedding check on this Mac (also catches indirect asks); 'openai': sends the question line and the line before it to OpenAI Decisions (needs a key). */
+  questionCheck: 'off' | 'local' | 'openai'
 }
-export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true, assistModel: '', autoAnswer: true }
+export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true, assistModel: '', autoAnswer: true, fastSilenceMs: 700, questionCheck: 'local' }
 const QUESTION_START = /^(who|what|when|where|why|how|which|do we|did we|can we|could we|should we|what about|remind me|any update)\b/i
 /** Does this transcript line sound like a question? */
 export const looksLikeQuestion = (text: string): boolean => text.includes('?') || QUESTION_START.test(text.trim())
 export type MeetingAssistKind = 'question' | 'say' | 'screen'
 /** Stream events of an overlay assist answer. */
-export type MeetingAssistEvent = { sources: { title: string; fileId?: string }[] } | { t: string } | { done: true; model: string } | { error: string }
+export type MeetingAssistEvent = { sources: { title: string; fileId?: string }[] } | { t: string } | { done: true; model: string } | { error: string } | { veto: true }
 /** `data` of the `meetings.card` widget. */
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 

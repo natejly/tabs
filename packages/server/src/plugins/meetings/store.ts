@@ -1,4 +1,5 @@
 import type { Meeting, MeetingCardData, MeetingSegment, MeetingSpeaker } from '@grokbot/protocol'
+import { EventEmitter } from 'node:events'
 import type { Ctx } from '../../ctx.js'
 
 /** The stored record: a Meeting plus private bookkeeping that never leaves the server. */
@@ -6,6 +7,8 @@ export type Rec = Meeting & { cardId?: string; lastChunkAt?: number }
 export const meetings = (ctx: Ctx) => ctx.store<Rec>('meetings')
 export const segments = (ctx: Ctx) => ctx.store<MeetingSegment>('meeting_segments')
 export const segsOf = (ctx: Ctx, meetingId: string): MeetingSegment[] => segments(ctx).list().filter((s) => s.meetingId === meetingId)
+/** In-process: emits the meeting id whenever segments were stored for it (the overlay's SSE stream listens). */
+export const segBus = new EventEmitter().setMaxListeners(50)
 export const speakers = (ctx: Ctx) => ctx.store<MeetingSpeaker>('meeting_speakers')
 /** speaker id -> name for the speakers heard in a meeting. */
 export const speakerNames = (ctx: Ctx, meetingId: string): Record<string, string> => {

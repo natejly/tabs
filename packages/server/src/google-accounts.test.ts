@@ -72,7 +72,7 @@ test('two sign-ins make two accounts with distinct colors; the list never shows 
   const l = await s.list()
   assert.deepEqual(l.map((a) => a.id), ['sa', 'sb'])
   assert.equal(new Set(l.map((a) => a.color)).size, 2)
-  assert.deepEqual(Object.keys(l[0]).sort(), ['color', 'connectedAt', 'email', 'holdSeconds', 'id', 'invalid'])
+  assert.deepEqual(Object.keys(l[0]).sort(), ['color', 'connectedAt', 'email', 'holdSeconds', 'id', 'invalid', 'needsGrant', 'perms'])
   assert.ok(!JSON.stringify(l).includes('ref-'))
   assert.equal(google.account!(s.ctx)!.label, 'a@x.com, B@x.com')
   assert.deepEqual(google.status!(s.ctx), { state: 'ready' })
@@ -254,7 +254,7 @@ test('removing one account revokes only its token and purges only its rows', asy
 test('PATCH label and color are validated; a label is unique', async () => {
   const s = mk()
   put(s, 'a', 'a@x.com'); put(s, 'b', 'b@x.com')
-  assert.deepEqual(await (await s.req('PATCH', '/api/apps/google/accounts/a', { label: 'Work', color: 'teal' })).json(), { id: 'a', email: 'a@x.com', label: 'Work', color: 'teal', invalid: false, connectedAt: 1, holdSeconds: 90 })
+  assert.deepEqual(await (await s.req('PATCH', '/api/apps/google/accounts/a', { label: 'Work', color: 'teal' })).json(), { id: 'a', email: 'a@x.com', label: 'Work', color: 'teal', invalid: false, connectedAt: 1, holdSeconds: 90, perms: { gmail: 'full', calendar: 'full', drive: 'full' }, needsGrant: false })
   assert.equal((await s.req('PATCH', '/api/apps/google/accounts/a', { label: 'x'.repeat(31) })).status, 400)
   assert.equal((await s.req('PATCH', '/api/apps/google/accounts/a', { color: '#fff' })).status, 400)
   assert.equal((await s.req('PATCH', '/api/apps/google/accounts/b', { label: 'work' })).status, 409)
@@ -296,12 +296,12 @@ test('context block lists only this Bot\'s signed-in accounts, sorted, stable, o
   put(s, 'z', 'z@x.com'); put(s, 'a', 'a@x.com', { label: 'Work' }); put(s, 'k', 'k@x.com', { invalid: true })
   const has = (n: string) => n === 'gmail_search'
   const ctxBlock = () => google.context!(s.ctx, s.main, has)
-  assert.equal(ctxBlock(), 'Google accounts you may use (pass one as `account`):\n- a@x.com (Work)\n- z@x.com')
+  assert.equal(ctxBlock(), 'Google accounts you may use (pass one as `account`):\n- a@x.com (Work) (Gmail: full, Calendar: full, Drive: full)\n- z@x.com (Gmail: full, Calendar: full, Drive: full)')
   assert.equal(ctxBlock(), ctxBlock())
   assert.equal(google.context!(s.ctx, s.main, () => false), undefined)
   accounts(s.ctx).put({ ...accounts(s.ctx).get('z')!, label: 'Home' })
   await s.req('PUT', `/api/apps/google/bots/${s.main.id}`, { allowed: ['z'], default: 'z' })
-  assert.equal(ctxBlock(), 'Google accounts you may use (pass one as `account`):\n- z@x.com (Home) [default]')
+  assert.equal(ctxBlock(), 'Google accounts you may use (pass one as `account`):\n- z@x.com (Home) [default] (Gmail: full, Calendar: full, Drive: full)')
   s.cleanup()
 })
 

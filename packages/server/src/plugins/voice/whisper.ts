@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { Provision, Transcriber } from '../../slots.js'
+import { LlamaServer } from '../retrieval/llama.js'
 import { VoiceError } from './errors.js'
 
 /** Mirrors protocol's `LocalWhisperStatus` (slice C adds it there). */
@@ -23,7 +24,7 @@ export interface LocalWhisperStatus {
   error?: string
 }
 type Exec = (file: string, args: string[], o?: { timeout?: number; maxBuffer?: number }) => Promise<{ stdout: string; stderr?: string }>
-export interface WhisperDeps { fetch?: typeof fetch; execFile?: Exec }
+export interface WhisperDeps { fetch?: typeof fetch; execFile?: Exec; /** Test seam: the warm server for a model file. */ server?: (model: string) => { ensure(): Promise<{ port: number }> } }
 
 export const MODELS = [
   { id: 'tiny.en', label: 'Tiny (English)', mb: 75 }, { id: 'base.en', label: 'Base (English)', mb: 142 }, { id: 'small.en', label: 'Small (English)', mb: 466 }, { id: 'small.en-tdrz', label: 'Small (English, speaker turns)', mb: 488 },
@@ -40,7 +41,7 @@ let installing = false
 let download: { model: string; received: number; total: number | null } | undefined
 let lastError: string | undefined
 
-type Tool = 'whisper' | 'brew' | 'ffmpeg'
+type Tool = 'whisper' | 'brew' | 'ffmpeg' | 'server'
 let forced: Partial<Record<Tool, string | null>> | undefined
 /** Test hook: pin the tool lookups (null = not installed); undefined clears. */
 export const setTools = (t: typeof forced): void => { forced = t }
@@ -55,6 +56,20 @@ const pick = (k: Tool, names: string[]): string | null => (forced && k in forced
 export const findBinary = (): string | null => pick('whisper', ['whisper-cli', 'whisper-cpp'])
 export const findBrew = (): string | null => pick('brew', ['brew'])
 export const findFfmpeg = (): string | null => pick('ffmpeg', ['ffmpeg'])
+// Not via pick(): under setTools a missing 'server' means none, so tests never reach the machine's real whisper-server.
+export const findServer = (): string | null => (forced ? forced.server ?? null : find(['whisper-server']))
+
+// ponytail: one warm model at a time; a model switch stops the old server. The fast path is greedy `-nt` only, so no tdrz turns.
+let warm: { model: string; srv: LlamaServer } | undefined
+const warmServer = (model: string): LlamaServer => {
+  if (warm?.model === model) return warm.srv
+  warm?.srv.stop()
+  const srv = new LlamaServer(() => ['-m', model, '-t', '4', '-bo', '1', '-bs', '1', '-nt', '-l', 'en'], 30_000, { name: 'whisper-server', bin: findServer, fixed: (p) => ['--host', '127.0.0.1', '--port', String(p)], health: '/', missing: 'no whisper-server' })
+  warm = { model, srv }
+  return srv
+}
+/** Stop the warm whisper-server (tests, shutdown). */
+export const stopWarm = (): void => { warm?.srv.stop(); warm = undefined }
 
 const modelDir = (ctx: Ctx) => path.join(ctx.cfg.dataRoot, 'whisper')
 const modelFile = (ctx: Ctx, id: string) => path.join(modelDir(ctx), `ggml-${id}.bin`)
@@ -128,6 +143,17 @@ const EXT: Record<string, string> = { 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'a
 
 export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcriber {
   const exec = deps.execFile ?? defaultExec
+  const viaServer = async (input: string, model: string, lang: string, prompt?: string): Promise<string> => {
+    const { port } = await (deps.server ?? warmServer)(model).ensure()
+    const form = new FormData()
+    form.set('file', new Blob([fs.readFileSync(input)], { type: 'audio/wav' }), 'a.wav')
+    form.set('response_format', 'json'); form.set('temperature', '0.0'); form.set('language', lang)
+    if (prompt) form.set('prompt', prompt)
+    const res = await (deps.fetch ?? ((u, i) => globalThis.fetch(u, i)))(`http://127.0.0.1:${port}/inference`, { method: 'POST', body: form, signal: AbortSignal.timeout(60_000) })
+    const j = (await res.json()) as { text?: string; error?: string }
+    if (!res.ok || typeof j.text !== 'string') throw new Error(j.error ?? `whisper-server ${res.status}`)
+    return j.text.replace(/\s+/g, ' ').trim()
+  }
   const run = async (a: { bytes: Buffer; mime: string }, language: string | undefined, greedy: boolean, prompt?: string) => {
     const bin = findBinary(), id = chosenModel(ctx), model = modelFile(ctx, id)
     if (!bin || !fs.existsSync(model)) throw new VoiceError(503, 'no_key', NOT_SET_UP)
@@ -146,17 +172,20 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
         input = out
       }
       const lang = /\.en(-|$)/.test(id) ? 'en' : (language ?? 'en') // the .en models refuse other languages
+      if (greedy && (deps.server || findServer())) {
+        try { return { text: await viaServer(input, model, lang, prompt), engine: 'server' as const } } catch { /* fall back to whisper-cli below, silently */ }
+      }
       const tdrz = id.endsWith('-tdrz') && !greedy // timestamps stay on so the turns can be told apart
       const args = ['-m', model, '-f', input, ...(tdrz ? [] : ['-nt']), '-np', '-l', lang, '-t', '4', ...(greedy ? ['-bo', '1', '-bs', '1'] : []), ...(id.endsWith('-tdrz') ? ['-tdrz'] : []), ...(prompt ? ['--prompt', prompt] : [])]
       const { stdout } = await serial(() => exec(bin, args, { timeout: greedy ? 60_000 : 600_000, maxBuffer: 1024 * 1024 }))
       const turns = tdrz ? parseTdrz(stdout) : []
-      if (turns.length) return { text: turns.map((t) => t.text).join('\n'), turns, wav: fs.readFileSync(input) }
-      return { text: stdout.replace(/^\[\d+:\d+:\d+[.,]\d+ --> [^\]]*\]/gm, '').split('\n').join(' ').replace(/\s+/g, ' ').replace(/ ?\[SPEAKER_TURN\] ?/g, '\n').trim() }
+      if (turns.length) return { text: turns.map((t) => t.text).join('\n'), turns, wav: fs.readFileSync(input), engine: 'cli' as const }
+      return { engine: 'cli' as const, text: stdout.replace(/^\[\d+:\d+:\d+[.,]\d+ --> [^\]]*\]/gm, '').split('\n').join(' ').replace(/\s+/g, ' ').replace(/ ?\[SPEAKER_TURN\] ?/g, '\n').trim() }
     } catch (e) {
       throw e instanceof VoiceError ? e : new VoiceError(502, 'provider', 'Local dictation failed. Try again.')
     } finally { for (const f of made) fs.rmSync(f, { force: true }) }
   }
-  return { partial: (a, o = {}) => run(a, o.language, true), transcribe: (a, o = {}) => run(a, o.language, false, o.prompt) }
+  return { partial: (a, o = {}) => run(a, o.language, true), transcribe: (a, o = {}) => run(a, o.language, !!o.fast, o.prompt) }
 }
 
 export const localProvision = (deps: WhisperDeps): Provision<'transcriber'> => ({
