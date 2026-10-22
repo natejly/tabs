@@ -2721,8 +2721,16 @@
         ]
       },
       "Devices": {
-        "count": 5,
+        "count": 7,
         "controls": [
+          {
+            "kind": "button",
+            "label": "Turn on tailnet access"
+          },
+          {
+            "kind": "button",
+            "label": "Check again"
+          },
           {
             "kind": "select",
             "label": "Send captures to"
