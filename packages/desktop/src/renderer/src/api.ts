@@ -32,8 +32,10 @@ export class ApiError extends Error {
 
 /** `GET /api/apps/mcp/servers/:id` */
 export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: { added: string[]; removed: string[]; changed: string[] } }
+export type GoogleLevel = 'off' | 'read' | 'draft' | 'full'
+export type GooglePerms = Record<'gmail' | 'calendar' | 'drive', GoogleLevel>
 /** `GET /api/apps/google/accounts` (holdSeconds arrives with a later server; missing means 90) */
-export interface GoogleAccount { id: string; email: string; label?: string; color: string; invalid: boolean; connectedAt: number; holdSeconds?: number }
+export interface GoogleAccount { id: string; email: string; label?: string; color: string; invalid: boolean; connectedAt: number; holdSeconds?: number; perms?: GooglePerms; needsGrant?: boolean }
 /** `GET /api/apps/google/client`: the OAuth client Google sign-in uses (the secret is never returned) */
 export interface GoogleClientInfo { configured: boolean; source: 'settings' | 'env' | null; clientId?: string }
 /** `GET /api/apps/google/accounts/:id/calendars`: `included` is what Boathouse reads (the owner's override, else Google's own flag) */
@@ -266,7 +268,8 @@ export const api = {
   setGoogleClient: (body: { clientId: string; clientSecret: string }) => req<GoogleClientInfo>('PUT', '/api/apps/google/client', body),
   removeGoogleClient: () => req<GoogleClientInfo>('DELETE', '/api/apps/google/client'),
   googleAccounts: () => req<GoogleAccount[]>('GET', '/api/apps/google/accounts'),
-  patchGoogleAccount: (id: string, body: { label?: string | null; color?: string; holdSeconds?: number }) => req<GoogleAccount>('PATCH', `/api/apps/google/accounts/${encodeURIComponent(id)}`, body),
+  patchGoogleAccount: (id: string, body: { label?: string | null; color?: string; holdSeconds?: number; perms?: Partial<GooglePerms> }) => req<GoogleAccount>('PATCH', `/api/apps/google/accounts/${encodeURIComponent(id)}`, body),
+  setGoogleAccountBots: (id: string, bots: string[]) => req<{ bots: string[] }>('PUT', `/api/apps/google/accounts/${encodeURIComponent(id)}/bots`, { bots }),
   googleCalendars: (id: string) => req<GoogleCalendar[]>('GET', `/api/apps/google/accounts/${encodeURIComponent(id)}/calendars`),
   setGoogleCalendar: (id: string, calendarId: string, included: boolean | null) => req<unknown>('PUT', `/api/apps/google/accounts/${encodeURIComponent(id)}/calendars`, { calendarId, included }),
   removeGoogleAccount: (id: string) => req<unknown>('DELETE', `/api/apps/google/accounts/${encodeURIComponent(id)}`),
@@ -358,6 +361,11 @@ export const api = {
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
   pairStart: (url: string) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url }),
   revokeDevice: (id: string) => req<void>('DELETE', `/api/devices/${id}`),
+  // Browser & Mac capture (plugin capture)
+  captureStatus: () => req<{ paired: boolean; createdAt: number | null; targetAgentId: string | null }>('GET', '/api/capture/status'),
+  captureToken: () => req<{ token: string }>('POST', '/api/capture/token'),
+  revokeCapture: () => req<void>('DELETE', '/api/capture/token'),
+  setCaptureTarget: (targetAgentId: string) => req<unknown>('PUT', '/api/capture/settings', { targetAgentId }),
   box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${agentId}/box`),
   stopBox: (agentId: string) => req<BoxResponse>('POST', `/api/agents/${agentId}/box/stop`),
   resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${agentId}/box/reset`),

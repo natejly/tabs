@@ -1,5 +1,6 @@
 import type { MeetingAssistEvent, MeetingAssistKind } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
+import { NO_DASHES } from '../../prompt.js'
 import { getRetrieval } from '../../retrieval.js'
 import { errMsg } from '../../util.js'
 import { lineOf, mergeSegments } from './merge.js'
@@ -39,7 +40,7 @@ export async function assist(ctx: Ctx, m: Rec, b: AssistBody, write: (ev: Meetin
       ? [{ type: 'image' as const, source: { type: 'base64' as const, media_type: b.image.mediaType, data: b.image.data } }, { type: 'text' as const, text }]
       : text
     const model = assistModel(ctx, m.agentId)
-    await ctx.claude.stream({ model, system: [{ type: 'text', text: SYSTEM + (b.kind === 'say' ? SAY : '') }], messages: [{ role: 'user', content }], tools: [], effort: 'low', thinkingDisplay: 'omitted', agentId: m.agentId, source: 'user', signal: ac.signal }, { start() {}, delta(kind, t) { if (kind === 'text' && !ac.signal.aborted) write({ t }) } })
+    await ctx.claude.stream({ model, system: [{ type: 'text', text: `${SYSTEM}\n${NO_DASHES}` + (b.kind === 'say' ? SAY : '') }], messages: [{ role: 'user', content }], tools: [], effort: 'low', thinkingDisplay: 'omitted', agentId: m.agentId, source: 'user', signal: ac.signal }, { start() {}, delta(kind, t) { if (kind === 'text' && !ac.signal.aborted) write({ t }) } })
     if (!ac.signal.aborted) await write({ done: true, model })
   } catch (e) {
     if (!ac.signal.aborted) await write({ error: errMsg(e) }) // an abort (newer request, client gone) just ends
