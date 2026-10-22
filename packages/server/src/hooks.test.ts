@@ -48,10 +48,10 @@ test('routes answer behind auth', async () => {
 })
 
 test('a route outside /api is still behind auth', async () => {
-  const { ctx, cleanup } = mk(fake({ routes: (app) => void app.get('/open', (c) => c.text('x')) }))
+  const { ctx, cleanup } = mk(fake({ routes: (app) => void app.get('/fake-outside', (c) => c.text('x')) }))
   const app = createApp(ctx, 'tok')
-  assert.equal((await app.request('/open')).status, 401)
-  assert.equal((await app.request('/open', { headers: { authorization: 'Bearer tok' } })).status, 200)
+  assert.equal((await app.request('/fake-outside')).status, 401)
+  assert.equal((await app.request('/fake-outside', { headers: { authorization: 'Bearer tok' } })).status, 200)
   cleanup()
 })
 
