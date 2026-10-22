@@ -3,6 +3,8 @@ import { api } from '../api'
 import { isBinaryFile } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { Skeleton } from '../ui'
+import { CodePanel } from './code/CodePanel'
+import { CodeSessionPage } from './code/CodeSessionPage'
 import { MeetingPage } from './meetings/MeetingPage'
 import { DocCanvasView } from './viewers/DocCanvasView'
 
@@ -17,6 +19,7 @@ const loading = <div className="viewer-body"><p className="hint pad">Loading vie
 export function Viewer(props: Props) {
   const { item } = props
   if (item.type === 'meeting') return <MeetingPage item={item} />
+  if (item.type === 'code') return item.id === 'home' ? <CodePanel /> : <CodeSessionPage id={item.id} />
   if (item.type === 'attachment') return <Suspense fallback={loading}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
   return <DocCanvasView {...props} />
