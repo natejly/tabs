@@ -778,6 +778,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .day-fill.warn { background: var(--warn); } .day-fill.bad { background: var(--bad); }
 .day-val, .day-label { font-size: 11px; color: var(--text-3); white-space: nowrap; }
 .budget-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
+.budget-grid.cols-4 { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 
 /* settings */
 
