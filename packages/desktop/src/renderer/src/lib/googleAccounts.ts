@@ -36,6 +36,18 @@ export function toggleAllowed(allIds: string[], allowed: string[] | null, id: st
 /** Account ids a Bot's default may be chosen from. */
 export const defaultChoices = (allIds: string[], allowed: string[] | null): string[] => (allowed ? allIds.filter((i) => allowed.includes(i)) : allIds)
 
+/** Access levels each service offers (same as the server's OFFERED); Calendar covers Tasks, Drive covers Docs and Sheets. */
+const LV = { off: 'Off', read: 'Read', draft: 'Read+draft', full: 'Full' } as const
+export const ACCESS = [
+  { service: 'gmail', label: 'Gmail', levels: ['off', 'read', 'draft', 'full'] },
+  { service: 'calendar', label: 'Calendar & Tasks', levels: ['off', 'read', 'full'] },
+  { service: 'drive', label: 'Drive, Docs & Sheets', levels: ['off', 'read', 'full'] },
+] as const
+export const levelLabel = (l: keyof typeof LV): string => LV[l]
+/** Ids of the Bots whose allowed list includes this account (null = every account). */
+export const botsUsing = (botIds: string[], prefs: Record<string, { allowed: string[] | null } | undefined>, accountId: string): string[] =>
+  botIds.filter((b) => { const al = prefs[b]?.allowed ?? null; return al === null || al.includes(accountId) })
+
 /** Header button labels per app id (the generic Connect/Disconnect become account-aware for Google). */
 export const connectLabels: Record<string, { connect: string; disconnect: string; disconnectWhat: string }> = {
   google: { connect: 'Add account', disconnect: 'Remove all accounts', disconnectWhat: 'Revokes Boathouse\'s access to every Google account and deletes their queued emails, drafts and Gmail watch positions.' },
