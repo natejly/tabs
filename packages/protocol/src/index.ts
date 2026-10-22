@@ -467,7 +467,10 @@ export interface Canvas {
   agentId: string
   title: string
   version: number
+  /** The body: html for a legacy canvas, TSX source when format is 'tsx'. */
   html: string
+  /** Missing = 'html'. */
+  format?: 'html' | 'tsx'
   createdAt: number
   updatedAt: number
   /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
@@ -479,6 +482,7 @@ export interface CanvasVersion {
   canvasId: string
   version: number
   html: string
+  format?: 'html' | 'tsx'
   title: string
   createdAt: number
   author: 'agent' | 'owner'

@@ -1,23 +1,24 @@
+import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { opened } from '../manifest.js'
 import { dataTitle } from '../versioned.js'
-import { canvases, canvasRoutes, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas } from './tools.js'
+import { canvases, canvasRoutes, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas, STATE_MAX } from './tools.js'
 
 const canvas: PluginManifest = {
   id: 'canvas',
   name: 'Canvas',
   icon: 'layout',
   version: '1.0.0',
-  description: 'Make live HTML pages the owner can open beside the chat',
+  description: 'Make live React pages the owner can open beside the chat',
   tools: canvasTools,
   hot: ['canvas_create', 'canvas_edit'],
   outbound: [],
   defaultEnabled: true,
-  collections: ['canvases', 'canvas_versions'],
+  collections: ['canvases', 'canvas_versions', 'canvas_state'],
   guide: CANVAS_GUIDE,
   library: (ctx, q) => canvases(ctx).list(q.agentId).map((c) => ({
-    id: c.id, pluginId: 'canvas', agentId: c.agentId, kind: 'canvas' as const, title: c.title, mime: 'text/html', size: Buffer.byteLength(c.html),
+    id: c.id, pluginId: 'canvas', agentId: c.agentId, kind: 'canvas' as const, title: c.title, mime: c.format === 'tsx' ? 'text/typescript' : 'text/html', size: Buffer.byteLength(c.html),
     createdAt: c.createdAt, updatedAt: c.updatedAt, author: 'bot' as const, open: { type: 'canvas' as const, id: c.id, version: c.version },
   })),
   opened: (ctx, _a, tool, i) => (tool === 'canvas_read' ? [opened('canvas', 'canvas', String(i.id), canvases(ctx).get(String(i.id))?.title ?? String(i.id))] : []),
@@ -37,6 +38,16 @@ const canvas: PluginManifest = {
     const canvas = (id: string) => canvases(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such canvas') })()
     app.get('/api/canvases', (c) => c.json(canvases(ctx).list(c.req.query('agentId') || undefined).map(({ html: _h, ...m }) => m).sort((a, b) => b.updatedAt - a.updatedAt)))
     app.get('/api/canvases/:id', (c) => c.json(canvas(c.req.param('id'))))
+    // Per-canvas persisted state for the runtime's useCanvasState / stateful kit components.
+    const states = ctx.store<{ id: string; agentId: string; state: Record<string, unknown> }>('canvas_state')
+    app.get('/api/canvases/:id/state', (c) => c.json({ state: states.get(canvas(c.req.param('id')).id)?.state ?? {} }))
+    app.put('/api/canvases/:id/state', async (c) => {
+      const id = canvas(c.req.param('id')).id
+      const { state } = z.object({ state: z.record(z.unknown()) }).parse(await c.req.json())
+      if (JSON.stringify(state).length > STATE_MAX) throw new HttpError(413, `State is too large (max ${STATE_MAX} bytes)`)
+      states.put({ id, agentId: id, state })
+      return c.json({ ok: true })
+    })
     canvasRoutes(app, ctx, '/api/canvases')
   },
 }

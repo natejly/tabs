@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CANVAS_CSP, canvasUrl, parseCanvasUrl } from '../main/canvas'
+import { CANVAS_CSP, canvasUrl, isKitUrl, KIT_URL, parseCanvasUrl, TSX_CSP, tsxShell } from '../main/canvas'
+import { parseCanvasMsg } from '../renderer/src/lib/canvasState'
 
 test('parseCanvasUrl accepts only canvas://c/<id>/<version>', () => {
   assert.deepEqual(parseCanvasUrl('canvas://c/abc_1/3'), { id: 'abc_1', version: 3 })
@@ -18,4 +19,29 @@ test('CANVAS_CSP locks egress', () => {
 
 test('canvasUrl round-trips', () => {
   assert.deepEqual(parseCanvasUrl(canvasUrl('a-b_9', 12)), { id: 'a-b_9', version: 12 })
+})
+
+test('kit URL is one exact string; canvas ids can never address it', () => {
+  assert.ok(isKitUrl(KIT_URL))
+  for (const bad of ['canvas://kit/runtime.js/', 'canvas://kit/runtime.js?x=1', 'canvas://kit/../runtime.js', 'canvas://kit/other.js', 'CANVAS://kit/runtime.js', 'canvas://c/kit/1']) assert.ok(!isKitUrl(bad), bad)
+  assert.equal(parseCanvasUrl(KIT_URL), null)
+})
+
+test('TSX_CSP has no remote origins and no network', () => {
+  for (const d of ["default-src 'none'", "connect-src 'none'", "frame-src 'none'", "form-action 'none'", "base-uri 'none'"]) assert.ok(TSX_CSP.includes(d), d)
+  assert.ok(!/https?:/.test(TSX_CSP) && !TSX_CSP.includes("'self'"))
+})
+
+test('tsxShell embeds the module as inert JSON and loads the kit', () => {
+  const html = tsxShell('x = "</script><script>alert(1)</script>"')
+  assert.equal(html.match(/<script/g)!.length, 2)
+  assert.ok(html.endsWith(`<script src="${KIT_URL}"></script>`))
+  const m = /<script id="cv-js" type="application\/json">(.*?)<\/script>/.exec(html)!
+  assert.equal(JSON.parse(m[1]!), 'x = "</script><script>alert(1)</script>"')
+})
+
+test('parseCanvasMsg validates frame messages', () => {
+  assert.deepEqual(parseCanvasMsg({ t: 'canvas-ready' }), { t: 'canvas-ready' })
+  assert.deepEqual(parseCanvasMsg({ t: 'canvas-set', key: 'k', value: [1] }), { t: 'canvas-set', key: 'k', value: [1] })
+  for (const bad of [null, 'x', {}, { t: 'canvas-set' }, { t: 'canvas-set', key: '', value: 1 }, { t: 'canvas-set', key: 'a'.repeat(201), value: 1 }, { t: 'canvas-set', key: 5, value: 1 }, { t: 'nope' }]) assert.equal(parseCanvasMsg(bad), null)
 })

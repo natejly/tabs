@@ -1,7 +1,8 @@
 import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@grokbot/protocol'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { canvasUrl } from '../../lib/canvasUrl'
+import { useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
 import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
@@ -25,8 +26,10 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
   const [nonce, setNonce] = useState(0)
   const [copied, setCopied] = useState(false)
   const now = useNow(60_000)
+  const frame = useRef<HTMLIFrameElement>(null)
   const isCanvas = item.type === 'canvas'
   const isFile = item.type === 'file'
+  useCanvasHost(frame, item.id, isCanvas)
 
   // Refetch when the tab's version changes (live update) so the frame URL, source and header stay coherent.
   const load = useCallback(() => {
@@ -49,9 +52,10 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
 
   const save = () => {
     if (html === undefined) return
+    const ext = canvas?.format === 'tsx' ? 'tsx' : 'html'
     const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-    a.download = `${title.replace(/[^\w.-]+/g, '_') || 'canvas'}.html`
+    a.href = URL.createObjectURL(new Blob([html], { type: ext === 'tsx' ? 'text/plain' : 'text/html' }))
+    a.download = `${title.replace(/[^\w.-]+/g, '_') || 'canvas'}.${ext}`
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
@@ -74,7 +78,7 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
         {(isCanvas || isFile) && <button className="btn sm ghost" aria-pressed={mode === 'history'} onClick={() => toggle('history')}>History</button>}
         {text !== undefined && !isFile && <button className="btn sm ghost" aria-pressed={mode === 'source'} onClick={() => toggle('source')}>View source</button>}
         {isCanvas
-          ? <button className="btn sm ghost" disabled={html === undefined} onClick={save}>Save .html</button>
+          ? <button className="btn sm ghost" disabled={html === undefined} onClick={save}>Save .{canvas?.format === 'tsx' ? 'tsx' : 'html'}</button>
           : <button className="btn sm ghost" disabled={text === undefined} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>}
         {actions}
         {onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}
@@ -98,7 +102,7 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
             </ul>
           )
           : isCanvas ? (canvas
-            ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
+            ? <iframe ref={frame} key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
             : !err && <Skeleton lines={6} />)
           : isFile ? (file ? (file.kind === 'md' ? <div className="viewer-doc"><Markdown text={file.text} /></div> : <pre className="viewer-source">{file.text}</pre>) : !err && <Skeleton lines={6} />)
           : doc ? (doc.format === 'html'
