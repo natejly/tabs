@@ -254,7 +254,8 @@ export interface Agent {
   createdAt: number
 }
 export interface Proactivity {
-  heartbeat: { enabled: boolean; everyMinutes: number }
+  /** decisionsGate (opt-in): an OpenAI Decisions check skips the full turn when nothing looks worth it; sends the heartbeat summary to OpenAI. */
+  heartbeat: { enabled: boolean; everyMinutes: number; decisionsGate?: boolean }
   activeHours: { start: string; end: string } | null
   digestTime: string | null
 }

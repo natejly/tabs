@@ -44,7 +44,7 @@ const agentPatch = z.object({
   roleFrom: z.string().max(2000),
   badge: z.enum(BADGE_CHOICES),
   proactivity: z.object({
-    heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
+    heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440), decisionsGate: z.boolean().optional() }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
     digestTime: hhmm.nullable(),
   }),
