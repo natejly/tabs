@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ADVANCED_PAGES, VIEWS, settingsPage, viewTarget } from '../renderer/src/lib/nav'
+import { ADVANCED_PAGES, VIEWS, resolvePage, settingsPage, viewTarget } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
   assert.equal(settingsPage('activity'), 'activity')
-  assert.equal(settingsPage('settings:server'), 'server')
+  assert.equal(settingsPage('settings:system'), 'system')
   assert.equal(settingsPage('settings:apps'), null)
   assert.equal(viewTarget('settings:apps'), 'apps')
   assert.equal(settingsPage('settings:plugins'), 'plugins')
@@ -13,6 +13,15 @@ test('deep links map to settings pages', () => {
   assert.equal(settingsPage('settings'), null)
   assert.equal(settingsPage('library'), null)
   assert.equal(settingsPage('server'), null)
+})
+
+test('retired page ids alias to their new home', () => {
+  for (const [old, now] of [['providers', 'models'], ['crew', 'limits'], ['server', 'system'], ['computers', 'system']] as const) {
+    assert.equal(settingsPage(`settings:${old}`), now)
+    assert.equal(resolvePage(old), now)
+  }
+  assert.equal(resolvePage('apps'), null)
+  assert.deepEqual([...ADVANCED_PAGES], ['models', 'context', 'approvals', 'limits', 'system'])
 })
 
 test('inbox is a navigable view', () => {
