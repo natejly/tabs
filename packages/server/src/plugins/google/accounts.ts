@@ -3,6 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { open } from '../../secrets.js'
 import { HttpError } from '../../util.js'
 import { type Account, accounts, choice, creds, forget, GONE, HOLD_CHOICES, type HoldSeconds, net, PALETTE, relogin, removeClient, REVOKE_URL, storeClient } from './client.js'
+import { calendars, calPrefs, dropCalendars } from './calendar.js'
 import { cursors } from './gmail-trigger.js'
 import { clearOutbox } from './outbox.js'
 import { drafts } from './widgets.js'
@@ -84,6 +85,8 @@ export async function removeAccount(ctx: Ctx, a: Account): Promise<void> {
   clearOutbox(ctx, a.id)
   drafts(ctx).list().filter((d) => (d.accountId ?? 'main') === a.id).forEach((d) => drafts(ctx).del(d.id))
   cursors(ctx).del(a.id)
+  calPrefs(ctx).list().filter((p) => p.id.startsWith(`${a.id}:`)).forEach((p) => calPrefs(ctx).del(p.id))
+  dropCalendars(ctx, a.id)
   for (const p of prefs(ctx).list()) {
     if (p.allowed?.includes(a.id) || p.default === a.id) prefs(ctx).put({ ...p, allowed: p.allowed && p.allowed.filter((x) => x !== a.id), default: p.default === a.id ? null : p.default })
   }
@@ -148,6 +151,23 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
   })
   app.delete('/api/apps/google/accounts/:id', async (c) => {
     await removeAccount(ctx, one(c.req.param('id')))
+    return c.json({ ok: true })
+  })
+
+  /** The account's calendars and whether Boathouse reads each (`included`: the owner's override, else Google's own flag). */
+  app.get('/api/apps/google/accounts/:id/calendars', async (c) => {
+    const a = one(c.req.param('id'))
+    return c.json((await calendars(ctx, a.id)).map((x) => ({ id: x.id, name: x.name, ...(x.color ? { color: x.color } : {}), googleSelected: !!x.googleSelected && !x.hidden, included: x.selected })))
+  })
+  app.put('/api/apps/google/accounts/:id/calendars', async (c) => {
+    const a = one(c.req.param('id'))
+    const b = obj(await c.req.json().catch(() => null))
+    if (typeof b.calendarId !== 'string' || !b.calendarId || b.calendarId.length > 300) throw new HttpError(400, 'calendarId is required')
+    if (b.included !== null && typeof b.included !== 'boolean') throw new HttpError(400, "included must be true, false or null (back to Google's setting)")
+    const id = `${a.id}:${b.calendarId}`
+    if (b.included === null) calPrefs(ctx).del(id)
+    else calPrefs(ctx).put({ id, included: b.included })
+    dropCalendars(ctx, a.id)
     return c.json({ ok: true })
   })
 
