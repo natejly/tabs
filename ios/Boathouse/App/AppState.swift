@@ -1,0 +1,364 @@
+import BoathouseKit
+import Foundation
+import Network
+import Observation
+import UIKit
+
+struct PendingFile: Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var mime: String
+    var url: URL
+}
+
+@MainActor
+@Observable
+final class AppState {
+    enum Phase { case unpaired, ready }
+
+    // MARK: state the views read
+    var phase: Phase = .unpaired
+    var creds: Credentials?
+    var agents: [Agent] = []
+    var crews = CrewsState()
+    var entries: [String: [Entry]] = [:]
+    var activity: [String: String] = [:]
+    var halted = false
+    var inboxUnread = 0
+    var unreadAgents: Set<String> = []
+    var banner: ConnectionBanner = .none
+    var outbox: [OutboxItem] = []
+    var toast: String?
+    var locked = false
+    var path: [NavDestination] = []
+    /// Set by a deep link; the chat scrolls to this entry once it is on screen.
+    var focusEntry: String?
+    var loadingOlder = Set<String>()
+
+    var lockEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: "lockEnabled") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "lockEnabled") }
+    }
+
+    // MARK: plumbing
+    private(set) var api: BoathouseAPI?
+    private let cache: Cache
+    private let outboxStore: Outbox
+    private var stream: EventStream?
+    private var healthTask: Task<Void, Never>?
+    private var saveTask: Task<Void, Never>?
+    private var dirty = Set<String>()
+    private let monitor = NWPathMonitor()
+    private var pathOK = true
+    private var hostReachable: Bool?
+    private var healthOK: Bool?
+    private var unauthorized = false
+    private var streamConnected = false
+    private var maxSeq = 0
+
+    init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Boathouse", isDirectory: true)
+        cache = Cache(directory: base.appendingPathComponent("cache"))
+        outboxStore = Outbox(directory: base.appendingPathComponent("outbox"))
+        if let c = Keychain.load() {
+            creds = c
+            phase = .ready
+            locked = lockEnabled
+            api = BoathouseAPI(baseURL: c.url, token: c.token)
+        }
+    }
+
+    // MARK: lifecycle
+
+    func launch() {
+        monitor.pathUpdateHandler = { [weak self] p in
+            Task { @MainActor in
+                guard let self else { return }
+                let ok = p.status == .satisfied
+                let was = self.pathOK
+                self.pathOK = ok
+                self.recomputeBanner()
+                if ok && !was { self.foreground() }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "boathouse.path"))
+        guard phase == .ready else { return }
+        agents = cache.agents()
+        if let c = cache.crews() { crews = c }
+        for a in agents { let e = cache.entries(agentId: a.id); if !e.isEmpty { entries[a.id] = e; maxSeq = max(maxSeq, e.map(\.updatedSeq).max() ?? 0) } }
+        sinceSnapshot = maxSeq
+        Task { outbox = await outboxStore.items() }
+        foreground()
+    }
+
+    func foreground() {
+        guard let api, phase == .ready else { return }
+        Task {
+            // Validate the token first: a revoked phone gets a clear message instead of an empty app.
+            do { _ = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true }
+            catch APIError.unauthorized { unauthorized = true }
+            catch { noteFailure(error) }
+            recomputeBanner()
+            if !unauthorized { await refresh(); startStream(); await replayOutbox() }
+        }
+        startHealthLoop()
+    }
+
+    func background() {
+        stream?.stop(); stream = nil; streamConnected = false
+        healthTask?.cancel(); healthTask = nil
+        flushSaves()
+    }
+
+    private func startStream() {
+        guard let api, stream == nil else { return }
+        let s = EventStream(api: api, since: { [weak self] in self?.sinceSnapshot ?? 0 },
+                            onEvent: { [weak self] e in Task { @MainActor in self?.handle(e) } },
+                            onState: { [weak self] st in Task { @MainActor in self?.streamState(st) } })
+        stream = s
+        s.start()
+    }
+
+    // The closure above runs off the main actor; keep a plain copy it can read.
+    @ObservationIgnored nonisolated(unsafe) private var sinceSnapshot = 0
+
+    private func streamState(_ s: EventStream.State) {
+        switch s {
+        case .connected: streamConnected = true; healthOK = true; hostReachable = true; unauthorized = false
+            Task { await replayOutbox() }
+        case .unauthorized: streamConnected = false; unauthorized = true
+        case .connecting, .disconnected: streamConnected = false; if s == .disconnected { Task { await probe() } }
+        }
+        recomputeBanner()
+    }
+
+    private func startHealthLoop() {
+        healthTask?.cancel()
+        healthTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard let self else { return }
+                if self.banner != .none || !self.streamConnected { await self.probe() }
+            }
+        }
+    }
+
+    /// GET /health: tells "host unreachable" (tailnet down) from "server down" (proxy answers with an error).
+    func probe() async {
+        guard let api else { return }
+        do {
+            try await api.health()
+            let wasDown = healthOK == false
+            healthOK = true; hostReachable = true
+            recomputeBanner()
+            if wasDown { foreground() }
+        } catch { noteFailure(error); recomputeBanner() }
+    }
+
+    private func noteFailure(_ e: Error) {
+        hostReachable = Connection.hostReachable(afterHealthFailure: e)
+        healthOK = false
+    }
+
+    private func recomputeBanner() {
+        banner = Connection.banner(pathOK: pathOK, hostReachable: hostReachable, healthOK: healthOK, unauthorized: unauthorized)
+    }
+
+    // MARK: pairing
+
+    func pair(url: URL, code: String) async throws {
+        let label = UIDevice.current.name
+        let r = try await BoathouseAPI.pairComplete(baseURL: url, code: code.trimmingCharacters(in: .whitespacesAndNewlines), label: label)
+        let c = Credentials(url: url, token: r.deviceToken)
+        guard Keychain.save(c) else { throw APIError.transport("Could not save the pairing to the Keychain.") }
+        creds = c
+        api = BoathouseAPI(baseURL: url, token: r.deviceToken)
+        phase = .ready
+        locked = false
+        unauthorized = false
+        launch()
+    }
+
+    func unpair() {
+        background()
+        Keychain.delete()
+        cache.clear()
+        Task { for i in await outboxStore.items() { await outboxStore.remove(messageId: i.messageId) } }
+        creds = nil; api = nil; agents = []; crews = CrewsState(); entries = [:]; activity = [:]; outbox = []
+        unauthorized = false; healthOK = nil; hostReachable = nil; maxSeq = 0; sinceSnapshot = 0
+        path = []
+        recomputeBanner()
+        phase = .unpaired
+    }
+
+    func handle(_ url: URL) {
+        guard let link = DeepLink.parse(url) else { return }
+        switch link {
+        case .chat(let id, let entry): open(agentId: id, entry: entry)
+        case .pair(let u, let code):
+            if phase == .unpaired { pendingPair = (u, code) }
+        }
+    }
+    /// A pairing QR/link received while unpaired; PairingView picks it up.
+    var pendingPair: (URL, String)?
+
+    func open(agentId: String, entry: String? = nil) {
+        focusEntry = entry
+        path = [.chat(agentId)]
+    }
+
+    // MARK: data
+
+    func refresh() async {
+        guard let api else { return }
+        do {
+            async let a = api.agents()
+            async let c = api.crews()
+            async let s = api.settings()
+            let (agents, crews, settings) = try await (a, c, s)
+            self.agents = agents; self.crews = crews
+            halted = settings["halted"]?.boolValue ?? false
+            cache.saveAgents(agents); cache.saveCrews(crews)
+            if let inbox = try? await api.inbox() { applyInbox(inbox) }
+            healthOK = true; hostReachable = true; unauthorized = false
+        } catch APIError.unauthorized { unauthorized = true }
+        catch { noteFailure(error) }
+        recomputeBanner()
+    }
+
+    private func applyInbox(_ l: InboxList) {
+        inboxUnread = l.unread
+        unreadAgents = Set(l.items.filter { !$0.read && !$0.archived }.map(\.agentId))
+    }
+
+    func loadTranscript(_ id: String) async {
+        if entries[id] == nil { entries[id] = cache.entries(agentId: id) }
+        guard let api else { return }
+        do {
+            let page = try await api.transcript(id, limit: 100)
+            merge(page, into: id)
+            dirty.insert(id); scheduleSave()
+        } catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
+        catch {}
+    }
+
+    func loadOlder(_ id: String) async {
+        guard let api, !loadingOlder.contains(id), let first = entries[id]?.first?.seq else { return }
+        loadingOlder.insert(id); defer { loadingOlder.remove(id) }
+        if let page = try? await api.transcript(id, before: first, limit: 100) { merge(page, into: id) }
+    }
+
+    private func merge(_ new: [Entry], into id: String) {
+        entries[id] = upsertEntries(entries[id] ?? [], new)
+        bump(new)
+    }
+
+    private func bump(_ new: [Entry]) {
+        let m = new.map(\.updatedSeq).max() ?? 0
+        if m > maxSeq { maxSeq = m; sinceSnapshot = m }
+    }
+
+    private func handle(_ e: SSEEvent) {
+        let d = Data(e.data.utf8)
+        let dec = JSONDecoder()
+        switch e.event {
+        case "entry":
+            guard let en = try? dec.decode(Entry.self, from: d) else { return }
+            merge([en], into: en.agentId)
+            dirty.insert(en.agentId); scheduleSave()
+        case "agent":
+            guard let a = try? dec.decode(Agent.self, from: d) else { return }
+            if let i = agents.firstIndex(where: { $0.id == a.id }) { agents[i] = a } else { agents.append(a) }
+            cache.saveAgents(agents)
+        case "activity":
+            if let o = try? dec.decode(JSONValue.self, from: d), let id = o["agentId"]?.stringValue {
+                activity[id] = o["line"]?.stringValue
+            }
+        case "crews":
+            if let c = try? dec.decode(CrewsState.self, from: d) { crews = c; cache.saveCrews(c) }
+        case "inbox":
+            Task { if let l = try? await api?.inbox() { applyInbox(l) } }
+        default: break
+        }
+    }
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if !Task.isCancelled { self?.flushSaves() }
+        }
+    }
+
+    func flushSaves() {
+        for id in dirty { cache.saveEntries(entries[id] ?? [], agentId: id) }
+        dirty.removeAll()
+    }
+
+    // MARK: sending
+
+    /// Online: upload documents, then sendPrompt. Offline or a dropped connection: the message goes to the outbox.
+    func send(agentId: String, text: String, images: [ImageInput], files: [PendingFile], mode: SendPromptRequest.Mode) async {
+        let messageId = UUID().uuidString
+        if let api, banner.canWrite {
+            do {
+                var ids: [String] = []
+                for f in files { ids.append(try await api.uploadAttachment(agentId: agentId, fileURL: f.url, name: f.name, mime: f.mime).id) }
+                try await api.sendPrompt(SendPromptRequest(agentId: agentId, messageId: messageId, text: text, images: images, attachments: ids, mode: mode))
+                return
+            } catch let e as APIError where !e.isTransient {
+                if e == .unauthorized { unauthorized = true; recomputeBanner() }
+                show(e.localizedDescription)
+                return
+            } catch { /* fall through to the outbox */ }
+        }
+        await outboxStore.add(agentId: agentId, text: text, images: images, files: files.map { ($0.name, $0.mime, $0.url) }, messageId: messageId)
+        outbox = await outboxStore.items()
+    }
+
+    func replayOutbox() async {
+        guard let api else { return }
+        _ = await outboxStore.replay(using: api)
+        outbox = await outboxStore.items()
+    }
+    func retryOutbox(_ id: String) async { await outboxStore.retry(messageId: id); await replayOutbox() }
+    func deleteOutbox(_ id: String) async { await outboxStore.remove(messageId: id); outbox = await outboxStore.items() }
+
+    func interrupt(_ agentId: String) async {
+        do { _ = try await api?.interrupt(agentId: agentId) } catch { show(error.localizedDescription) }
+    }
+
+    func stopAll() async {
+        do { _ = try await api?.stopAll(); halted = true; show("Everything is stopped. Resume on your Mac.") } catch { show(error.localizedDescription) }
+    }
+
+    func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
+        guard let api else { return }
+        do { try await api.resolveApproval(a.approvalId, r) }
+        catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
+        catch { show(error.localizedDescription) }
+    }
+
+    func makeRule(_ a: ApprovalBody, agentId: String) async {
+        guard let api else { return }
+        do { _ = try await api.makeRule(approvalId: a.approvalId); show("Rule saved."); await loadTranscript(agentId) }
+        catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
+        catch { show(error.localizedDescription) }
+    }
+
+    func show(_ message: String) {
+        toast = message
+        Task { try? await Task.sleep(nanoseconds: 3_000_000_000); if toast == message { toast = nil } }
+    }
+
+    // MARK: lookups
+
+    func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
+    func crew(_ id: String) -> Crew? { crews.crews.first { $0.id == id } }
+    func name(of id: String) -> String { agent(id)?.name ?? crew(id)?.name ?? "Bot" }
+    /// Shown entries only (simple mode).
+    func shown(_ id: String) -> [Entry] { (entries[id] ?? []).filter(Visibility.isShown) }
+    func pendingApprovals() -> Int {
+        entries.values.reduce(0) { n, l in n + l.filter { if case .approval(let a) = $0.body { return a.status == .pending }; return false }.count }
+    }
+}
