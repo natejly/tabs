@@ -1,6 +1,7 @@
 import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@grokbot/protocol'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { Combobox, Switch } from '../../ui'
+import { Chart, Code, Diagram, MathBlock, Stat, Table } from './data'
 import { bag, cleanData, coerceBind, seedState, sendPayload, show, type BindKind, type Vars } from './logic'
 
 export interface GenUiProps {
@@ -27,7 +28,7 @@ interface Ctx {
   set(sets: Vars, resets: string[]): void
   send(label: string, state?: Vars): Promise<unknown> | void
 }
-interface CP { el: ElNode; p: P; items: Item[]; ctx: Ctx; depth: number }
+export interface CP { el: ElNode; p: P; items: Item[]; ctx: Ctx; depth: number }
 
 const env = (ctx: Ctx) => makeEnv(ctx.state, ctx.data)
 const isNode = (v: unknown): v is ElNode =>
@@ -200,7 +201,7 @@ const Placeholder = ({ el }: CP) => <div className="gu-ph">{el.name}</div>
 const IMPL: Record<string, ComponentType<CP>> = {
   Stack, Row, Grid, Card, Tabs, Tab, Accordion, Divider, Heading, Text, Tag, Progress,
   Input, NumberInput, Select, Slider, Checkbox, Switch: SwitchC, DatePicker, Button,
-  Table: Placeholder, Chart: Placeholder, Stat: Placeholder, Math: Placeholder, Diagram: Placeholder, Code: Placeholder, Link: Placeholder, Image: Placeholder,
+  Table, Chart, Stat, Math: MathBlock, Diagram, Code, Link: Placeholder, Image: Placeholder,
 }
 
 const SAVE_MS = 600
