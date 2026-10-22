@@ -4,7 +4,8 @@ import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
-import { accounts, creds, g } from '../google/client.js'
+import { calendars, rangeEvents, visible } from '../google/calendar.js'
+import { accounts, creds } from '../google/client.js'
 import { deleteFile } from '../files/tools.js'
 import { askMeetings } from './ask.js'
 import { assist, clearAssist } from './assist.js'
@@ -93,15 +94,15 @@ export function pickUpcoming(items: Ev[], now: number): UpcomingMeeting[] {
 async function upcoming(ctx: Ctx): Promise<UpcomingMeeting[]> {
   if (!creds(ctx)) return []
   const now = env.now()
-  const found = await Promise.all(accounts(ctx).list().filter((a) => !a.invalid).map(async (a) => { // every signed-in Google account's main calendar
+  const found = await Promise.all(accounts(ctx).list().filter((a) => !a.invalid).map(async (a) => { // every signed-in account, every calendar it shows
     try {
-      const r = await g(ctx, 'https://www.googleapis.com/calendar/v3/calendars/primary/events', { query: { timeMin: new Date(now).toISOString(), timeMax: new Date(now + 600_000).toISOString(), singleEvents: true, orderBy: 'startTime', maxResults: 10 } }, a.id)
-      return (r.items ?? []) as Ev[]
+      return await rangeEvents(ctx, a.id, new Date(now).toISOString(), new Date(now + 600_000).toISOString(), 'UTC', visible(await calendars(ctx, a.id)), 10)
     } catch {
       return []
     }
   }))
-  return pickUpcoming(found.flat(), now)
+  const seen = new Set<string>() // one meeting on two accounts shows once
+  return pickUpcoming(found.flat().filter((e) => { const k = `${e.iCalUID ?? e.id}|${e.start?.dateTime}`; return !seen.has(k) && !!seen.add(k) }), now)
 }
 
 export function meetingRoutes(app: Hono, ctx: Ctx): void {
