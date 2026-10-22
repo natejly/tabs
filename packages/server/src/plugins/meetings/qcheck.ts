@@ -1,6 +1,6 @@
 import type { Embedder } from '../retrieval/embedder.js'
 import { looksLikeQuestion } from '@grokbot/protocol'
-import { LlamaEmbedder, NO_LLAMA, embedServer, llamaPath } from '../retrieval/llama.js'
+import { LlamaEmbedder, embedServer, noLlamaHint, llamaPath } from '../retrieval/llama.js'
 
 /** Score below VETO drops a regex hit; above CATCH, a line the regex missed counts as a question. Tuned on src/eval/qcheck.eval.test.ts. */
 // ponytail: EmbeddingGemma 2 scores span only about +-0.1, hence the tiny thresholds; the eval set is small and hand-written, so they are a guess. Veto is conservative, catch favours precision.
@@ -52,7 +52,7 @@ export async function isQuestion(text: string, o: { signal?: AbortSignal } = {})
 
 /** For Settings: is the local classifier usable, or are we on the regex fallback and why. */
 export function classifierStatus(): { active: boolean; message: string } {
-  if (!llamaPath()) return { active: false, message: `Using regex fallback: ${NO_LLAMA}` }
+  if (!llamaPath()) return { active: false, message: `Using regex fallback: ${noLlamaHint()}` }
   if (embedServer.state() === 'failed' || embedServer.error) return { active: false, message: `Using regex fallback: ${embedServer.error ?? 'llama-server failed'}` }
   return { active: true, message: embedServer.state() === 'ready' ? 'Local classifier: active' : 'Local classifier: warming up (regex until ready)' }
 }
