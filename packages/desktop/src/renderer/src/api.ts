@@ -36,6 +36,8 @@ export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: {
 export interface GoogleAccount { id: string; email: string; label?: string; color: string; invalid: boolean; connectedAt: number; holdSeconds?: number }
 /** `GET /api/apps/google/client`: the OAuth client Google sign-in uses (the secret is never returned) */
 export interface GoogleClientInfo { configured: boolean; source: 'settings' | 'env' | null; clientId?: string }
+/** `GET /api/apps/google/accounts/:id/calendars`: `included` is what Boathouse reads (the owner's override, else Google's own flag) */
+export interface GoogleCalendar { id: string; name: string; color?: string; googleSelected: boolean; included: boolean }
 export interface GoogleBotPrefs { allowed: string[] | null; default: string | null }
 /** `GET /api/apps/notify` (the topic is masked) */
 export interface NotifyView { configured: boolean; provider: string; server: string; topic?: string }
@@ -265,6 +267,8 @@ export const api = {
   removeGoogleClient: () => req<GoogleClientInfo>('DELETE', '/api/apps/google/client'),
   googleAccounts: () => req<GoogleAccount[]>('GET', '/api/apps/google/accounts'),
   patchGoogleAccount: (id: string, body: { label?: string | null; color?: string; holdSeconds?: number }) => req<GoogleAccount>('PATCH', `/api/apps/google/accounts/${encodeURIComponent(id)}`, body),
+  googleCalendars: (id: string) => req<GoogleCalendar[]>('GET', `/api/apps/google/accounts/${encodeURIComponent(id)}/calendars`),
+  setGoogleCalendar: (id: string, calendarId: string, included: boolean | null) => req<unknown>('PUT', `/api/apps/google/accounts/${encodeURIComponent(id)}/calendars`, { calendarId, included }),
   removeGoogleAccount: (id: string) => req<unknown>('DELETE', `/api/apps/google/accounts/${encodeURIComponent(id)}`),
   googleBot: (agentId: string) => req<GoogleBotPrefs>('GET', `/api/apps/google/bots/${encodeURIComponent(agentId)}`),
   setGoogleBot: (agentId: string, body: GoogleBotPrefs) => req<GoogleBotPrefs>('PUT', `/api/apps/google/bots/${encodeURIComponent(agentId)}`, body),
