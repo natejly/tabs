@@ -7,7 +7,7 @@ import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
-import { SETTINGS_PAGES, VIEWS, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
+import { VIEWS, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
 import { BoathouseMark } from './ui'
 import { useEvents } from './useEvents'
 
@@ -132,7 +132,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [activity, setActivity] = useState<Record<string, string>>({})
   const [advancedMode, setAdvancedModeState] = useState(false)
   const [page, setPageState] = useState<SettingsPage>(() => {
-    try { return SETTINGS_PAGES.find((p) => p === localStorage.getItem('settings-page')) ?? 'general' } catch { return 'general' }
+    try { return resolvePage(localStorage.getItem('settings-page') ?? '') ?? 'general' } catch { return 'general' }
   })
   const setPage = useCallback((p: SettingsPage) => { setPageState(p); try { localStorage.setItem('settings-page', p) } catch { /* private mode */ } }, [])
   const startedAt = useRef(Date.now())

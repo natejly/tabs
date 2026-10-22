@@ -1123,8 +1123,7 @@ button.rail-sec-head:hover { color: var(--text); }
 .diff-pre .diff { display: block; }
 .settings-page details > summary { cursor: pointer; font-weight: 500; color: var(--text); }
 .settings-page details[open] > summary { margin-bottom: var(--s-2); }
-.set-advanced { display: flex; flex-direction: column; gap: var(--s-3); }
-.set-advanced > summary { margin-bottom: 0; }
+.set-advanced > :not(summary) { margin-top: var(--s-3); }
 details.card > summary { cursor: pointer; }
 details.card[open] > summary { margin-bottom: var(--s-2); }
 /* vault */
