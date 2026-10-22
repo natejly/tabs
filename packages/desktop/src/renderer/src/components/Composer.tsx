@@ -65,6 +65,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
   const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
   useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); area.current?.focus() } }), [agentId])
+  useEffect(() => on('quote-text', (d) => {
+    const r = d as { agentId: string; text: string }
+    if (r.agentId !== agentId) return
+    const q = `${r.text.trim().split('\n').map((l) => `> ${l}`).join('\n')}\n\n`
+    const next = (area.current?.value ?? '').replace(/\s+$/, '')
+    const t = next ? `${next}\n\n${q}` : q
+    pendingCaret.current = t.length; setText(t); area.current?.focus()
+  }), [agentId])
   useEffect(() => setReply(null), [agentId])
 
   useEffect(() => { area.current?.focus() }, [agentId])

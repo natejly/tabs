@@ -1584,10 +1584,13 @@ button.reaction-pill { cursor: pointer; }
 .reaction-pill.mine { background: var(--accent-soft); border-color: var(--accent); }
 .reaction-mark { font-size: 10px; }
 .reaction-bar { position: absolute; top: -14px; right: var(--s-2); z-index: 2; display: flex; align-items: center; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); opacity: 0; pointer-events: none; transition: opacity var(--dur-1) var(--ease); }
-.msg:hover > .reaction-bar, .msg:focus-within > .reaction-bar { opacity: 1; pointer-events: auto; }
-.reaction-bar button { padding: 0 var(--s-1); border: 0; border-radius: var(--radius-md); background: none; color: var(--text); font: inherit; font-size: var(--fs-2); line-height: 22px; cursor: pointer; }
-.reaction-bar button:hover:not(:disabled), .reaction-bar button[aria-pressed="true"] { background: var(--accent-soft); }
-.reaction-bar .reply-btn { font-size: var(--fs-1); color: var(--text-2); padding: 0 var(--s-2); }
+.msg:hover > .reaction-bar, .msg:focus-within > .reaction-bar, .reaction-bar.open { opacity: 1; pointer-events: auto; }
+.reaction-bar button { display: inline-flex; align-items: center; padding: 0 var(--s-1); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-2); line-height: 22px; cursor: pointer; }
+.reaction-bar button:hover:not(:disabled), .reaction-bar button[aria-pressed="true"], .reaction-bar button[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
+.bar-pop { position: absolute; top: 100%; right: 0; margin-top: 2px; display: flex; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.15)); }
+.bar-pop.menu { flex-direction: column; min-width: 96px; }
+.bar-pop.menu button { justify-content: flex-start; padding: 0 var(--s-2); font-size: var(--fs-1); color: var(--text); }
+.selection-quote { position: fixed; z-index: 50; transform: translate(-50%, calc(-100% - 6px)); box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.15)); }
 .turn-stop { position: absolute; top: 0; right: 0; }
 /* bubbles: the bar floats above the shell, pills straddle its bottom edge, the quote reads as a reply header */
 .bubbles .msg-user { max-width: 100%; }
@@ -1595,3 +1598,10 @@ button.reaction-pill { cursor: pointer; }
 .bubbles .msg:has(.reaction-pills) { margin-bottom: var(--s-4); }
 .bubbles .assistant > .reaction-pills { position: absolute; left: var(--s-3); bottom: -12px; margin: 0; }
 .bubbles .msg-user .reaction-pills { position: absolute; right: var(--s-3); bottom: -12px; margin: 0; }
+/* bubbles: the toolbar sits beside the bubble (left of the owner's, right of the Bot's) */
+.bubbles .msg-user { width: fit-content; margin-left: auto; }
+.bubbles .msg > .reaction-bar { top: 50%; transform: translateY(-50%); }
+.bubbles .msg-user > .reaction-bar { right: calc(100% + var(--s-1)); }
+.bubbles .assistant.msg > .reaction-bar { right: auto; left: calc(100% + var(--s-1)); }
+.bubbles .msg-user > .reaction-bar .bar-pop { right: 0; }
+.bubbles .assistant.msg > .reaction-bar .bar-pop { right: auto; left: 0; }
