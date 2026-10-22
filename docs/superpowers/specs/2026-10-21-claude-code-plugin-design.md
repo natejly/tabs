@@ -2,7 +2,7 @@
 
 Status: design, 2026-10-21. Builds on the plugin hooks (`plugins/types.ts`), the approval gate (`approvals.ts`), the widgets registry, the notify plugin, the meetings plugin as the house pattern for a long-running job with a chat card, and the iOS spec (`2026-10-21-ios-app-design.md`) for what the phone can show.
 
-Size: large, about 28 files and 3.5-4k lines including tests (server ~1.4k, protocol ~80, renderer ~1.3k, tests ~900). Three sonnet-sized tasks plus a review pass: (1) protocol types + server plugin (runner, permissions, memory hold, tools, routes), (2) server git + QA-and-merge queue, (3) desktop renderer (card, panel, session page, pill, command, Apps view). Hard parts: the SDK's streaming-input contract (steering a live turn) and keeping the merge worker honest about git state.
+Size: large, about 28 files and 3.5-4k lines including tests (server ~1.4k, protocol ~80, renderer ~1.3k, tests ~900). Three sonnet-sized tasks plus a review pass: (1) protocol types + server plugin (runner, permissions, low-memory check, tools, routes), (2) server git + QA-and-merge queue, (3) desktop renderer (card, panel, session page, pill, command, Apps view). Hard parts: the SDK's streaming-input contract (steering a live turn) and keeping the merge worker honest about git state.
 
 ## Why
 
@@ -52,7 +52,7 @@ Nate runs several Claude Code sessions a day from terminals. Boathouse already h
 
 ### Server: `plugins/claude-code/`
 
-Files: `index.ts` (manifest), `store.ts` (records, card sync, config), `runner.ts` (SDK sessions), `perms.ts` (permission routing), `memory.ts` (the hold), `git.ts` (allowlisted git), `merge.ts` (QA-and-merge worker), `tools.ts`, `routes.ts`, tests beside them.
+Files: `index.ts` (manifest), `store.ts` (records, card sync, config), `runner.ts` (SDK sessions), `perms.ts` (permission routing), `memory.ts` (the low-memory probe), `git.ts` (allowlisted git), `merge.ts` (QA-and-merge worker), `tools.ts`, `routes.ts`, tests beside them.
 
 **Manifest.** `id: 'claude-code'`, `name: 'Claude Code'`, `icon: 'code'` (builder picks an existing icon), `defaultEnabled: true`, `suggestable: false`, `hot: ['claude_code_status']`, `outbound: []`, `collections: ['claude_code_sessions', 'claude_code_merges', 'claude_code_config']`, `schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))']`. `status(ctx)`: `ready` when at least one repo is configured, else `needs_connection` with hint "Add a repo in the Claude Code panel". `widgets: { 'claude-code.session': {...} }`. `migrate` = crash recovery. `start` = the queue tick and idle closer, returns the stop function. `onAgentDelete` stops and deletes that Bot's sessions (worktrees stay). `inbox.act` handles the merge Push action. `guide` text for Bots: "Sessions run on the owner's Mac in a repo they chose. Start one for a task with a clear brief; check status before steering; queue a merge only when the session says it is done and tests pass. Never claim a merge or push happened unless claude_code_status says so."
 
@@ -79,7 +79,6 @@ CodeSession = {
   sdkSessionId?: string,         // from the SDK init message; what resume uses
   state: 'queued' | 'running' | 'waiting' | 'idle' | 'stopped' | 'failed',
   live: boolean,                 // a subprocess is attached (false after stop, idle close, crash or restart)
-  // (no holdReason: nothing is held in a queue any more)
   step?: string,                 // "Editing src/foo.ts", "Running pnpm test", "Thinking"
   files: string[],               // paths the session edited or wrote (from Edit/Write/MultiEdit/NotebookEdit inputs, relative to cwd, capped at 200)
   costUsd: number, turns: number, tokens: { input, output, cacheRead, cacheWrite },
@@ -92,7 +91,7 @@ CodeSession = {
 
 Private bookkeeping stays on the stored record (`cardId`, `stderrTail`), stripped by `pub()` like meetings.
 
-**Events** (`claude_code_events`, one row per compact event, `seq` per session, `GET .../events?after=`): `{ seq, at, kind: 'text' | 'tool_use' | 'tool_result' | 'result' | 'status' | 'note', ... }`. `tool_use` is `{ id, name, input }` with input capped at 2 KB; `tool_result` is `{ toolUseId, tail, isError }` with a 2 KB tail; `text` is the final assistant text of a message (not partial deltas); `result` is `{ costUsd, turns, durationMs, subtype }`; `status` is a state change; `note` is a Boathouse line ("Waiting for approval: Bash", "Held: low memory"). Rows are trimmed to the newest 5000 per session. Events are what the session page renders; the SDK's own transcript under `~/.claude/projects` stays the source for resume. Everything stored passes through `ctx.vault?.scrubAll` when present.
+**Events** (`claude_code_events`, one row per compact event, `seq` per session, `GET .../events?after=`): `{ seq, at, kind: 'text' | 'tool_use' | 'tool_result' | 'result' | 'status' | 'note', ... }`. `tool_use` is `{ id, name, input }` with input capped at 2 KB; `tool_result` is `{ toolUseId, tail, isError }` with a 2 KB tail; `text` is the final assistant text of a message (not partial deltas); `result` is `{ costUsd, turns, durationMs, subtype }`; `status` is a state change; `note` is a Boathouse line ("Waiting for approval: Bash", "Waiting for the owner"). Rows are trimmed to the newest 5000 per session. Events are what the session page renders; the SDK's own transcript under `~/.claude/projects` stays the source for resume. Everything stored passes through `ctx.vault?.scrubAll` when present.
 
 **Runner** (`runner.ts`). One in-memory `Live` per attached session: `{ query, input: PushQueue<SDKUserMessage>, abort: AbortController }`.
 
@@ -202,7 +201,7 @@ Server (`node:test`, `assert/strict`, files under `plugins/claude-code/*.test.ts
 - Permissions: a `canUseTool` call creates an `approval` entry in the owning Bot's chat with the mapped surface and an inbox item; `allow-once` resolves to `allow` with `updatedInput`; `deny` to `deny` with the reason; the owner replying in chat (steer) → deny with the "replied in chat" message; a Bot whose `host_shell` mode is always-allow gets no card; the ntfy sender is called once per ask with `urgent: true` and no secrets in the body.
 - Git wrapper: every refused form throws before spawning (`execFile` seam asserts it was never called); allowed forms pass; `addWorktree` on a temp repo creates the branch off the base.
 - Merge worker (temp repos): uncommitted → `failed`; QA exit 1 → `failed` with the tail; QA pass with `mode: 'qa'` → `passed`; merge into a clean target → `merged` and the target's log has the merge commit; conflicting branch → `conflict`, no `MERGE_HEAD` left, conflict paths listed; two jobs queued run in order and never overlap (a QA command that writes timestamps proves it); push runs `git push` with no extra arguments against a bare remote; `migrate` with a stale `running` job marks it failed and aborts a leftover merge.
-- Tools: a Bot sees only its sessions; `claude_code_start` with `worktree: 'new'` creates the worktree; `claude_code_merge` enqueues; `claude_code_stop` on another Bot's session is "No such session".
+- Tools: below 20% free memory `claude_code_start` starts nothing (even with extra `confirm: true` args; the tool has no such argument) and tells the Bot the owner must start it from the panel; a Bot sees only its sessions; `claude_code_start` with `worktree: 'new'` creates the worktree; `claude_code_merge` enqueues; `claude_code_stop` on another Bot's session is "No such session".
 - Routes: config validation (a non-repo path is 400), diff endpoint shape on a temp repo with one committed change and one untracked file, events paging with `after`.
 
 Desktop (pure logic, no component harness): `codeCommand` cases; `events.ts` mapping (a `tool_use` + `tool_result` pair becomes one `tool_call` entry with `done`, an unanswered `tool_use` is `running`, text becomes `assistant_text`); the summary store's poll interval switching.
