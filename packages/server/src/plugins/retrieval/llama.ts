@@ -1,0 +1,143 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import net from 'node:net'
+import { DIMS, QUERY_PREFIX, truncateNormalize, type Embedder } from './embedder.js'
+
+export const MODEL = { hf: 'ggml-org/embeddinggemma-2-GGUF:Q8_0', id: 'local:embeddinggemma-2-270m-q8' }
+export const NO_LLAMA = 'Needs llama-server: brew install llama.cpp (or set GROKBOT_LLAMA_SERVER)'
+export const TOO_OLD = 'llama-server is too old for EmbeddingGemma 2: brew upgrade llama.cpp (or set GROKBOT_LLAMA_SERVER)'
+
+let bin: string | null | undefined
+/** llama-server if this machine has one (the packaged app bundles it under resources/bin). GROKBOT_LLAMA_SERVER overrides. */
+export function llamaPath(): string | null {
+  if (bin !== undefined) return bin
+  const res = (process as { resourcesPath?: string }).resourcesPath
+  const candidates = [process.env.GROKBOT_LLAMA_SERVER, 'llama-server', '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', res ? `${res}/bin/llama-server` : undefined].filter((c): c is string => !!c)
+  bin = candidates.find((c) => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0) ?? null
+  return bin
+}
+/** Test hook: forget the cached lookup (or force "no llama-server"). */
+export const setLlamaPath = (v: string | null | undefined): void => { bin = v }
+
+export type LlamaState = 'off' | 'starting' | 'downloading' | 'ready' | 'failed'
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const live = new Set<ChildProcess>()
+process.on('exit', () => { for (const c of live) try { c.kill('SIGKILL') } catch { /* gone */ } })
+
+/** A free loopback port: scanned upward from GROKBOT_LLAMA_PORT_BASE when set, else any. */
+async function freePort(): Promise<number> {
+  const base = Number(process.env.GROKBOT_LLAMA_PORT_BASE) || 0
+  for (let p = base; p < base + 100 || p === base; p++) {
+    const got = await new Promise<number>((res) => {
+      const s = net.createServer()
+      s.once('error', () => res(0))
+      s.listen(p, '127.0.0.1', () => { const a = (s.address() as net.AddressInfo).port; s.close(() => res(a)) })
+    })
+    if (got) return got
+  }
+  throw new Error('no free port for llama-server')
+}
+
+/** One llama-server child, started lazily and shared by every caller. */
+export class LlamaServer {
+  error?: string
+  private st: LlamaState = 'off'
+  private p?: Promise<{ port: number }>
+  private child?: ChildProcess
+  private tail: string[] = []
+  private crashes: number[] = []
+  private stopping = false
+  /** `args` pick the model and mode (the rest of the command line is fixed). */
+  constructor(private args: () => string[], private timeoutMs = 600_000) {}
+  state(): LlamaState { return this.st }
+
+  ensure(): Promise<{ port: number }> {
+    if (this.p) return this.p
+    const bin = llamaPath()
+    if (!bin) return Promise.reject(new Error(NO_LLAMA))
+    this.crashes = this.crashes.filter((t) => Date.now() - t < 3_600_000)
+    if (this.crashes.length >= 3) { this.st = 'failed'; return Promise.reject(new Error(this.error ?? 'llama-server keeps crashing')) }
+    this.p = this.start(bin).catch((e) => { this.p = undefined; this.st = 'failed'; this.error = String(e?.message ?? e); throw e })
+    return this.p
+  }
+
+  private async start(bin: string): Promise<{ port: number }> {
+    const port = await freePort()
+    this.st = 'starting'; this.error = undefined; this.tail = []; this.stopping = false
+    const child = spawn('nice', ['-n', '10', bin, '--host', '127.0.0.1', '--port', String(port), '-c', '2048', '-ub', '2048', '-b', '2048', ...this.args()], { stdio: ['ignore', 'ignore', 'pipe'] })
+    this.child = child; live.add(child)
+    let died: string | undefined
+    child.stderr!.on('data', (d: Buffer) => {
+      for (const l of String(d).split(/\r?\n|\r/)) if (l.trim()) { this.tail.push(l); if (/download/i.test(l) && this.st === 'starting') this.st = 'downloading' }
+      if (this.tail.length > 50) this.tail.splice(0, this.tail.length - 50)
+    })
+    child.on('error', (e) => { died = e.message })
+    child.on('exit', (code, sig) => {
+      live.delete(child)
+      if (this.child !== child) return
+      this.child = undefined; this.p = undefined
+      if (this.stopping) { this.st = 'off'; return }
+      died = /unknown model architecture/.test(this.tail.join("\n")) ? TOO_OLD : `${TOO_OLD} [exit ${code ?? sig}: ${this.why()}]`
+      this.crashes.push(Date.now()); this.error = died
+      this.st = this.crashes.length >= 3 ? 'failed' : 'off'
+    })
+    const end = Date.now() + this.timeoutMs
+    while (Date.now() < end) {
+      if (died) throw new Error(died)
+      try { if ((await fetch(`http://127.0.0.1:${port}/health`)).status === 200) { this.st = 'ready'; return { port } } } catch { /* not listening yet */ }
+      await sleep(250)
+    }
+    this.stop()
+    throw new Error(`llama-server did not become ready: ${this.why()}`)
+  }
+
+  private why = () => (this.tail.filter((l) => / E /.test(l)).slice(-3).concat(this.tail.slice(-2)).join(' | '))
+  stop(): void {
+    this.stopping = true
+    const c = this.child
+    this.child = undefined; this.p = undefined; this.st = 'off'
+    if (c?.pid) try { process.kill(c.pid, 'SIGTERM') } catch { /* gone */ }
+  }
+}
+
+const modelArgs = () => (process.env.GROKBOT_LLAMA_MODEL ? ['-m', process.env.GROKBOT_LLAMA_MODEL] : ['-hf', MODEL.hf])
+/** The shared embedding server. */
+export const embedServer = new LlamaServer(() => ['--embeddings', ...modelArgs()])
+
+async function post(port: number, path: string, body: unknown, signal?: AbortSignal): Promise<any> {
+  const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
+  if (!res.ok) throw new Error(`llama-server ${path} ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`)
+  return res.json()
+}
+
+export class LlamaEmbedder implements Embedder {
+  id = MODEL.id
+  dims = DIMS
+  constructor(private server: { ensure(): Promise<{ port: number }> } = embedServer) {}
+  async embed(texts: string[], kind: 'query' | 'document', o?: { signal?: AbortSignal }): Promise<Float32Array[]> {
+    const { port } = await this.server.ensure()
+    const out: Float32Array[] = []
+    for (let i = 0; i < texts.length; i += 16) {
+      const input = texts.slice(i, i + 16).map((t) => (kind === 'query' ? QUERY_PREFIX + t : t))
+      const j = await post(port, '/v1/embeddings', { model: 'x', input }, o?.signal)
+      const data = (j.data ?? []) as { embedding: number[]; index?: number }[]
+      if (data.length !== input.length) throw new Error(`llama-server returned ${data.length} embeddings for ${input.length} inputs`)
+      for (const d of [...data].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))) out.push(truncateNormalize(d.embedding, this.dims))
+    }
+    return out
+  }
+}
+
+/** Optional cross-encoder: only when GROKBOT_LLAMA_RERANKER names a GGUF file. */
+export class LlamaReranker {
+  private server = new LlamaServer(() => ['--reranking', '-m', process.env.GROKBOT_LLAMA_RERANKER!])
+  get available(): boolean { return !!process.env.GROKBOT_LLAMA_RERANKER }
+  async rerank(query: string, documents: string[]): Promise<number[]> {
+    if (!this.available) throw new Error('no reranker model configured')
+    const { port } = await this.server.ensure()
+    const j = await post(port, '/v1/rerank', { query, documents })
+    const scores = new Array<number>(documents.length).fill(0)
+    for (const r of (j.results ?? []) as { index: number; relevance_score: number }[]) scores[r.index] = r.relevance_score
+    return scores
+  }
+  stop(): void { this.server.stop() }
+}

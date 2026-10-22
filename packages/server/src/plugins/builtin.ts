@@ -37,5 +37,5 @@ export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'rout
 /** Which provider each slot uses until the owner picks another (`Settings.capabilities`, Bot override). */
 export const SLOT_DEFAULTS: Record<SlotId, string | 'auto'> = {
   sandbox: 'docker', browser: 'box', memory: 'optmem', search: 'model', transcriber: 'local', notify: 'ntfy',
-  'credential-store': 'file', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
+  'credential-store': 'file', retrieval: 'auto', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
 }

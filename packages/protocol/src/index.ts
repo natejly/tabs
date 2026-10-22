@@ -1075,7 +1075,7 @@ export interface DesktopApi {
 
 // ---- v3: plugins (P1-P3) ----
 // ---- capability slots ----
-export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture'] as const
+export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'retrieval', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture'] as const
 export type SlotId = (typeof SLOT_IDS)[number]
 /** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
 export type Side = 'server' | 'agent' | 'client'

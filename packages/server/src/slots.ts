@@ -12,7 +12,7 @@ export type { Platform, Side, SlotId }
 export const SLOTS: Record<SlotId, { label: string; side: Side; appWide?: true }> = {
   sandbox: { label: "Bot's computer", side: 'server' }, browser: { label: 'Browser', side: 'server' }, memory: { label: 'Memory', side: 'server' },
   search: { label: 'Web search', side: 'server' }, transcriber: { label: 'Transcription', side: 'server' }, notify: { label: 'Phone notifications', side: 'server' },
-  'credential-store': { label: 'Secret storage', side: 'server', appWide: true },
+  'credential-store': { label: 'Secret storage', side: 'server', appWide: true }, retrieval: { label: 'Document search', side: 'server', appWide: true },
   'local-exec': { label: "Owner's computer", side: 'agent' }, 'browser-logins': { label: "Owner's browser logins", side: 'agent', appWide: true }, 'secure-approval': { label: 'Approval confirmation', side: 'client' }, 'audio-capture': { label: 'Meeting audio', side: 'client' },
 }
 
@@ -143,9 +143,25 @@ export interface SecureApproval {
   verify(approvalId: string, proof: Record<string, unknown>): Promise<boolean>
 }
 
+// ---- retrieval ----
+export type ChunkKind = 'text' | 'markdown' | 'pdf' | 'docx' | 'sheet' | 'code' | 'transcript' | 'memory'
+export interface RagDoc { id: string; owner: string; kind: 'file' | 'memory' | 'meeting'; ref: string; title: string; text: string; source?: string; updatedAt: number; chunker?: ChunkKind }
+export interface RagHit { docId: string; owner: string; kind: string; ref: string; title: string; chunk: string; meta: Record<string, unknown>; score: number; source?: string }
+export interface Retrieval {
+  mode: 'hybrid' | 'keyword'
+  /** Queue (or re-queue) a document; a same-hash document is a no-op. */
+  upsert(doc: RagDoc): void
+  remove(docId: string): void
+  removeOwner(owner: string): void
+  search(q: string, o: { owners: string[]; kinds?: RagDoc['kind'][]; ref?: string; folder?: string; k?: number; signal?: AbortSignal }): Promise<RagHit[]>
+  /** Wait until the queue is empty (tests, eval). */
+  idle(): Promise<void>
+  stats(): { docs: number; chunks: number; queued: number; paused?: string; embedder?: string }
+}
+
 export interface SlotImpl {
   sandbox: Sandbox; browser: Browser; memory: MemoryStore; search: SearchProvider; transcriber: Transcriber; notify: Notifier
-  'credential-store': CredentialStore; 'local-exec': LocalExec; 'browser-logins': BrowserLogins; 'secure-approval': SecureApproval
+  'credential-store': CredentialStore; retrieval: Retrieval; 'local-exec': LocalExec; 'browser-logins': BrowserLogins; 'secure-approval': SecureApproval
   /** Runs entirely in the client; the server only arbitrates. */
   'audio-capture': undefined
 }
