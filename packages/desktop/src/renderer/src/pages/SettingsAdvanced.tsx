@@ -1,26 +1,13 @@
-import type { Agent, BoxResponse, Budget, ConciergeMode, BoxState, Effort, ProviderInfo, UsageResponse } from '@grokbot/protocol'
+import type { Agent, BoxResponse, ConciergeMode, BoxState, Effort, ProviderInfo } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { ModelSelect, useProviders } from '../components/ModelSelect'
 import { useApp } from '../context'
-import { budgetBar, formatUsd } from '../lib/format'
 import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
 import { Sec, type Save } from './common'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
-
-function Bar({ spent, limit, label }: { spent: number; limit: number; label: string }) {
-  const b = budgetBar(spent, limit)
-  return (
-    <div className="stack">
-      <div className="row gap"><span className="grow">{label}</span><span className={`tnum ${b.level === 'ok' ? 'muted' : ''}`}>{b.label}</span></div>
-      <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.pct} aria-label={`${label}: ${b.label}`}>
-        <div className={`progress-bar ${b.level}`} style={{ width: `${b.pct}%` }} />
-      </div>
-    </div>
-  )
-}
 
 /** Provider keys, default + reviewer model, effort, and a per-Bot override table. Every model choice comes from the server's provider list. */
 export function ModelsPage({ save }: { save: Save }) {
@@ -140,13 +127,16 @@ function ProviderCard({ p, reload }: { p: ProviderInfo; reload(): Promise<unknow
   )
 }
 
-/** Daily spend caps (the only caps the server enforces), usage against them, and the per-turn round limits. */
+const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
+  { id: 'off', label: 'Off', hint: 'The main Bot answers everything itself.' },
+  { id: 'suggest', label: 'Suggest only', hint: 'The main Bot proposes a Bot or crew for your request and asks you to confirm.' },
+  { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
+]
+
+/** Per-turn round limits and the crew cost brakes. Daily spend caps live in Usage. */
 export function LimitsPage({ save }: { save: Save }) {
-  const { settings, agents } = useApp()
-  const [use, setUse] = useState<UsageResponse | null>(null)
-  useEffect(() => { api.usage(1).then(setUse).catch(() => setUse(null)) }, [settings.budget])
-  const bots = agents.filter((a) => a.kind === 'bot')
-  const b = settings.budget, l = settings.loop
+  const { settings } = useApp()
+  const l = settings.loop, c = settings.crew
   const num = (label: string, hint: string, value: number, min: number, max: number, int: boolean, commit: (n: number) => void, unit = '') => (
     <Field label={label}>
       {(id) => (
@@ -159,37 +149,10 @@ export function LimitsPage({ save }: { save: Save }) {
   )
   return (
     <Sec title="Limits">
-      <div className="stack gap">
-        <span className="item-title">Today</span>
-        {use ? (
-          <>
-            <Bar label="All Bots" spent={use.today.total} limit={b.dailyUsdTotal} />
-            {bots.map((a) => <Bar key={a.id} label={a.name} spent={use.today.perBot[a.id] ?? 0} limit={b.dailyUsdPerBot} />)}
-          </>
-        ) : <Skeleton lines={2} />}
-        <span className="hint">Spend is estimated from token prices. Models without a known price count as $0, so they never count toward a cap.</span>
-      </div>
-      {num('Daily cap, all Bots', 'USD per day across every Bot. 0 means no cap.', b.dailyUsdTotal, 0, 100_000, false, (n) => save({ budget: { dailyUsdTotal: n } as Budget }), '$')}
-      {num('Daily cap, each Bot', 'USD per day for each Bot individually. 0 means no cap. Per-provider and per-feature limits live in Usage.', b.dailyUsdPerBot, 0, 100_000, false, (n) => save({ budget: { dailyUsdPerBot: n } as Budget }), '$')}
       {num('Max steps per turn', 'Model rounds (each may call tools) before a turn stops.', l.maxRounds, 1, 200, true, (n) => save({ loop: { ...l, maxRounds: n } }))}
       {num('Max steps per subagent', 'Rounds a subagent may run.', l.subagentMaxRounds, 1, 100, true, (n) => save({ loop: { ...l, subagentMaxRounds: n } }))}
       {num('Parallel subagents', 'How many subagents one turn may run at once.', l.subagentMaxConcurrent, 1, 10, true, (n) => save({ loop: { ...l, subagentMaxConcurrent: n } }))}
-    </Sec>
-  )
-}
-
-const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
-  { id: 'off', label: 'Off', hint: 'The main Bot answers everything itself.' },
-  { id: 'suggest', label: 'Suggest only', hint: 'The main Bot proposes a Bot or crew for your request and asks you to confirm.' },
-  { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
-]
-
-/** Tweaker › Crew: the cost cap for a crew thread and how the main Bot routes. */
-export function CrewPage({ save }: { save: Save }) {
-  const { settings } = useApp()
-  const c = settings.crew
-  return (
-    <Sec title="Crew">
+      <span className="item-title">Crew</span>
       <Field label="Cost cap per owner message">
         {(id) => (
           <>
@@ -214,10 +177,7 @@ export function CrewPage({ save }: { save: Save }) {
       <Field label="Bot-to-Bot chats, all crews, per hour">
         {(id) => <UsdSelect id={id} value={c.botGlobalHourlyUsd} presets={[1, 3, 5, 10, 20]} onPick={(n) => save({ crew: { ...c, botGlobalHourlyUsd: n } })} hint="The same limit across every crew together." />}
       </Field>
-      <div className="stack gap">
-        <span className="item-title">Brakes</span>
-        <span className="hint">These are fixed, so a crew can never run away: at most 8 Bot messages per message from you, 3 per Bot, and 5 minutes of crew chatter. They apply whether or not Tweaker mode is on; Tweaker mode only shows this page.</span>
-      </div>
+      <span className="hint">Fixed brakes: at most 8 Bot messages per message from you, 3 per Bot, and 5 minutes of crew chatter, whether or not Tweaker mode is on.</span>
     </Sec>
   )
 }
