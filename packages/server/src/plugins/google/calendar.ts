@@ -6,12 +6,13 @@ import { isDateOnly, withZone } from './time.js'
 
 const CAL = 'https://www.googleapis.com/calendar/v3'
 const enc = encodeURIComponent
-const MAX_CALS = 6 // per-calendar request budget scales: up to 3x for a long list
+const MAX_CALS = 50 // calendars read per call
+const CHUNK = 8 // calendar requests in flight at once
 const DAY_CAP = 50
 const day = (d: string, n = 0) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + n)).toISOString().slice(0, 10)
 
 export type GEv = {
-  id?: string; summary?: string; location?: string; htmlLink?: string; status?: string; hangoutLink?: string
+  id?: string; iCalUID?: string; description?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] }; summary?: string; location?: string; htmlLink?: string; status?: string; hangoutLink?: string
   start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }
   attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean }
   /** Set on events merged from the owner's calendars. */
@@ -19,18 +20,26 @@ export type GEv = {
   /** Set on rows of `account: 'all'`: the account (email) the event came from. */
   account?: string
 }
-export interface Cal { id: string; name: string; color?: string; primary?: boolean; selected: boolean; hidden: boolean; writable: boolean
+export interface Cal { id: string; name: string; color?: string; primary?: boolean; /** Shown: the owner's override, else Google's own flag (hidden ones are off). */ selected: boolean; /** Google's own `selected` flag. */ googleSelected?: boolean; hidden: boolean; writable: boolean
   /** The owner can only see free/busy here: events cannot be listed. */
   busyOnly?: boolean }
 
 /** `#rrggbb` only: a colour ends up in a style attribute. */
 export const hex = (v: unknown): string | undefined => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : undefined)
 
+/** The owner's per-calendar override of Google's `selected` flag, keyed `${accountId}:${calendarId}`. */
+export interface CalPref { id: string; included: boolean }
+export const calPrefs = (ctx: Ctx) => ctx.store<CalPref>('google_cal_pref')
+const prefKey = (accountId: string, calId: string) => `${accountId}:${calId}`
+
 const listed = new WeakMap<Ctx, Map<string, { at: number; who: number; list: Cal[] }>>()
 const LIST_TTL_MS = 30_000
 const PRIMARY: Cal = { id: 'primary', name: 'Calendar', primary: true, selected: true, hidden: false, writable: true }
 
-/** One account's calendars with their colours, cached for 30 s per Google account id (signing in again, i.e. a new `connectedAt`, never serves the old list). Empty when the list cannot be read. */
+/** Forget the cached list (an override changed). */
+export const dropCalendars = (ctx: Ctx, accountId: string): void => void listed.get(ctx)?.delete(accountId)
+
+/** One account's calendars (all pages) with their colours, cached for 30 s per Google account id (signing in again, i.e. a new `connectedAt`, never serves the old list). Empty when the list cannot be read. */
 export async function calendars(ctx: Ctx, accountId: string): Promise<Cal[]> {
   const a = accounts(ctx).get(accountId)
   const who = a && !a.invalid ? a.connectedAt : 0
@@ -39,17 +48,28 @@ export async function calendars(ctx: Ctx, accountId: string): Promise<Cal[]> {
   const hit = byId.get(accountId)
   if (hit && hit.who === who && Date.now() - hit.at < LIST_TTL_MS) return hit.list
   try {
-    const r = await g(ctx, `${CAL}/users/me/calendarList`, { query: { maxResults: 50 } }, accountId)
-    const list = ((r.items ?? []) as { id?: string; summary?: string; summaryOverride?: string; backgroundColor?: string; primary?: boolean; selected?: boolean; hidden?: boolean; accessRole?: string }[])
+    type Row = { id?: string; summary?: string; summaryOverride?: string; backgroundColor?: string; primary?: boolean; selected?: boolean; hidden?: boolean; accessRole?: string }
+    const rows: Row[] = []
+    let pageToken: string | undefined
+    for (let n = 0; n < 10; n++) { // ponytail: 10 pages x 250 calendars is the ceiling
+      const r = await g(ctx, `${CAL}/users/me/calendarList`, { query: { maxResults: 250, ...(pageToken ? { pageToken } : {}) } }, accountId)
+      rows.push(...((r.items ?? []) as Row[]))
+      if (!(pageToken = r.nextPageToken)) break
+    }
+    const prefs = new Map(calPrefs(ctx).list().map((p) => [p.id, p.included]))
+    const list = rows
       .filter((c) => c.id)
-      .map((c): Cal => ({ id: String(c.id), name: String(c.summaryOverride ?? c.summary ?? c.id).slice(0, 100), ...(hex(c.backgroundColor) ? { color: hex(c.backgroundColor) } : {}), ...(c.primary ? { primary: true } : {}), selected: !!c.selected || !!c.primary, hidden: !!c.hidden, writable: c.accessRole === 'owner' || c.accessRole === 'writer', ...(c.accessRole === 'freeBusyReader' ? { busyOnly: true } : {}) }))
+      .map((c): Cal => {
+        const gs = !!c.selected || !!c.primary
+        return { id: String(c.id), name: String(c.summaryOverride ?? c.summary ?? c.id).slice(0, 100), ...(hex(c.backgroundColor) ? { color: hex(c.backgroundColor) } : {}), ...(c.primary ? { primary: true } : {}), selected: prefs.get(prefKey(accountId, String(c.id))) ?? (gs && !c.hidden), googleSelected: gs, hidden: !!c.hidden, writable: c.accessRole === 'owner' || c.accessRole === 'writer', ...(c.accessRole === 'freeBusyReader' ? { busyOnly: true } : {}) }
+      })
     byId.set(accountId, { at: Date.now(), who, list })
     return list
   } catch { return [] }
 }
 
-/** Calendars the owner shows in Google (selected, not hidden). Falls back to the primary one when the list is unavailable. */
-export const visible = (cals: Cal[]): Cal[] => (cals.length ? cals.filter((c) => c.selected && !c.hidden) : [PRIMARY])
+/** Calendars the owner shows (see `Cal.selected`). Falls back to the primary one when the list is unavailable. */
+export const visible = (cals: Cal[]): Cal[] => (cals.length ? cals.filter((c) => c.selected) : [PRIMARY])
 
 /** A `calendars` filter: ids or names (any case) of calendars the owner has. Unknown ones are an error that lists the real names. */
 export function pick(cals: Cal[], filter: unknown): Cal[] {
@@ -66,25 +86,42 @@ export function pick(cals: Cal[], filter: unknown): Cal[] {
 
 /** Events in [timeMin, timeMax) from each calendar, merged by start and tagged with the calendar's name and colour. One calendar failing does not hide the rest. */
 export async function rangeEvents(ctx: Ctx, accountId: string, timeMin: string, timeMax: string, tz: string, cals: Cal[], max = DAY_CAP, skip?: string): Promise<GEv[]> {
-  const use = cals.slice(0, MAX_CALS * 3)
-  const results = await Promise.allSettled(use.map(async (c) => {
+  const use = [...cals.filter((c) => c.primary), ...cals.filter((c) => !c.primary)].slice(0, MAX_CALS) // primary first: it wins a duplicate
+  const email = accounts(ctx).get(accountId)?.email
+  const one = async (c: Cal): Promise<GEv[]> => {
+    const tag = { calendarId: c.id, calendarName: c.name, ...(c.color ? { color: c.color } : {}), ...(email ? { account: email } : {}) }
     if (c.busyOnly) { // free/busy access only: events.list would be refused, so show its busy blocks
-      const fb = await g(ctx, `${CAL}/freeBusy`, { body: { timeMin, timeMax, timeZone: tz, items: [{ id: c.id }] } }, accountId)
-      return ((fb.calendars?.[c.id]?.busy ?? []) as { start: string; end: string }[]).map((b, i): GEv => ({ id: `${c.id}-busy${i}`, summary: 'Busy', start: { dateTime: b.start }, end: { dateTime: b.end }, calendarId: c.id, calendarName: c.name, ...(c.color ? { color: c.color } : {}) }))
+      const fb = await freeBusy(ctx, accountId, timeMin, timeMax, tz, [c.id])
+      return ((fb[c.id]?.busy ?? []) as { start: string; end: string }[]).map((b, i): GEv => ({ id: `${c.id}-busy${i}`, summary: 'Busy', start: { dateTime: b.start }, end: { dateTime: b.end }, ...tag }))
     }
     const r = await g(ctx, `${CAL}/calendars/${enc(c.id)}/events`, { query: { timeMin, timeMax, singleEvents: true, orderBy: 'startTime', maxResults: max, timeZone: tz } }, accountId)
-    return ((r.items ?? []) as GEv[]).filter((e) => e.status !== 'cancelled' && e.id !== skip).map((e): GEv => ({ ...e, calendarId: c.id, calendarName: c.name, ...(c.color ? { color: c.color } : {}) }))
-  }))
+    return ((r.items ?? []) as GEv[]).filter((e) => e.status !== 'cancelled' && e.id !== skip && e.attendees?.find((a) => a.self)?.responseStatus !== 'declined').map((e): GEv => ({ ...e, ...tag }))
+  }
+  const results: PromiseSettledResult<GEv[]>[] = []
+  for (let i = 0; i < use.length; i += CHUNK) results.push(...await Promise.allSettled(use.slice(i, i + CHUNK).map(one)))
   const bad = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
   if (bad && results.every((r) => r.status === 'rejected')) throw bad.reason
   const key = (e: GEv) => e.start?.dateTime ?? `${e.start?.date}T00:00:00`
-  return results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).sort((a, b) => Date.parse(key(a)) - Date.parse(key(b)))
+  const seen = new Set<string>() // the same event on several calendars shows once
+  return results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+    .filter((e) => { const k = e.iCalUID ?? e.id; if (!k) return true; const kk = `${k}|${key(e)}`; return !seen.has(kk) && !!seen.add(kk) })
+    .sort((a, b) => Date.parse(key(a)) - Date.parse(key(b)))
+}
+
+/** Busy blocks per calendar id; Google takes at most 50 calendars per request, so a long list goes in batches. */
+export async function freeBusy(ctx: Ctx, accountId: string, timeMin: string, timeMax: string, tz: string, ids: string[]): Promise<Record<string, { busy?: { start: string; end: string }[]; errors?: unknown[] }>> {
+  const out: Record<string, { busy?: { start: string; end: string }[]; errors?: unknown[] }> = {}
+  for (let i = 0; i < ids.length; i += 50) {
+    const r = await g(ctx, `${CAL}/freeBusy`, { body: { timeMin, timeMax, timeZone: tz, items: ids.slice(i, i + 50).map((id) => ({ id })) } }, accountId)
+    Object.assign(out, r.calendars)
+  }
+  return out
 }
 
 /** One local day across the owner's visible calendars (plus `extra`, the calendar being written to). */
 export async function dayEvents(ctx: Ctx, accountId: string, date: string, tz: string, cals: Cal[], extra?: string, skip?: string): Promise<GEv[]> {
   const use = [...visible(cals), ...(extra ? cals.filter((c) => c.id === extra && !visible(cals).includes(c)) : [])]
-  return rangeEvents(ctx, accountId, withZone(date, tz), withZone(day(date, 1), tz), tz, use.slice(0, MAX_CALS * 3), DAY_CAP, skip)
+  return rangeEvents(ctx, accountId, withZone(date, tz), withZone(day(date, 1), tz), tz, use, DAY_CAP, skip)
 }
 
 const clip = (s: unknown, n: number) => (typeof s === 'string' ? s.slice(0, n) : '')
