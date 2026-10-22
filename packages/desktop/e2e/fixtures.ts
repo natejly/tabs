@@ -1,10 +1,11 @@
 import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeFakeScript } from '../../../scripts/genui-bench/golden'
 
 export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark' }
 const here = dirname(fileURLToPath(import.meta.url))
@@ -53,9 +54,12 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     const root = mkdtempSync(join(tmpdir(), 'boathouse-e2e-'))
     const port = await freePort()
     const url = `http://localhost:${port}`
+    mkdirSync(root, { recursive: true })
+    const fakeScript = join(root, 'fake-script.json')
+    writeFakeScript(fakeScript) // the scripted model answers the genui golden prompts with ui_render; any other prompt gets the usual echo
     const server: ChildProcess = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
       cwd: serverDir, stdio: 'ignore',
-      env: { ...process.env, PORT: String(port), GROKBOT_DATA_ROOT: join(root, 'data'), GROKBOT_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' },
+      env: { ...process.env, PORT: String(port), GROKBOT_DATA_ROOT: join(root, 'data'), GROKBOT_FAKE_PROVIDER: '1', GROKBOT_FAKE_SCRIPT: fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' },
     })
     let app: ElectronApplication | undefined
     try {

@@ -44,11 +44,11 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
 - `/memory`: open the Details tab (memory, tasks, routines).
 - `/knowledge`: open the Knowledge tab (instructions and files).
+- `/code [prompt|stop]`: run a Claude Code session.
 - `/library`: open the Library tab (this Bot's canvases).
 - `/computer`: open the Computer tab (the Bot's computer).
 - `/edit`: edit this Bot.
 - `/model <model|default>`: set this Bot's model. Tweaker mode only.
-- `/code [prompt|stop]`: run a Claude Code session (a bare `/code` opens the Claude Code panel; `/code stop` stops the running one).
 - `/meeting [title]`: start recording a meeting (opens the Start dialog with this Bot and the title filled in). `/meeting stop` stops it; a bare `/meeting` while recording shows the live notes. You do this, a Bot cannot.
 - `/talk`: start or end a hands-free voice conversation with this Bot (see Voice).
 - `/guide`: open this guide in the side panel.
@@ -318,6 +318,20 @@ Good to know:
 - Cards older than a day say "as of" with the time they were made, because they do not refresh on their own.
 - Other places that only show text (for example iMessage or Telegram, when they are connected) show a plain-text version of each card instead.
 - If an app is turned off or disconnected, its old cards say so and their buttons stop working.
+
+## Generated apps
+
+The Bot can draw a small interactive screen in the chat: a form, calculator, table, chart or dashboard. Inputs work right away and keep working offline once drawn. It is off by default: turn on "Generative UI" in Apps.
+
+- **Versus cards and canvases**: cards are fixed shapes a plugin author wrote (like the email card). Canvases are free HTML with script, heavier, for games and custom code. A generated app is in between: the Bot describes the screen in a short text spec, and Boathouse draws it with its own safe parts.
+- **Two ways it talks to the Bot**: live local state (typing in a field updates a total or a chart on the spot, nothing is sent) and the one button action. The button sends your choices to the Bot as a message that says it comes from that app (the app's text is never passed off as your own words), which starts a normal turn. A screen can never call a tool or send anything by itself.
+- **What it cannot do**: no network, no script, no arbitrary HTML. A link opens in your browser only when you click it, only if it is https to a public site, and always shows the site's full address (a look-alike address shows in its `xn--` form). On a screen built from untrusted content, clicking a link first asks "Open <site>?". Images come only from the Bot's files.
+- **Streaming**: the screen draws as the Bot writes it.
+- **Versions**: it opens in the side panel with History and Restore, like a canvas. Restore brings back that version's data along with its screen. In Tweaker mode it also shows View source (the spec text) and the list of warnings.
+- **Untrusted content**: a screen built from email or web content is marked. A message you send from it starts a cautious (tainted) turn, like any other turn that read untrusted content.
+- **Limits**: 64 KB of spec, 256 KB of data, 500 table rows.
+- **What you typed**: saved per screen. If the Bot changes the screen and an input is gone, that input resets; the rest keep your values.
+- **What the Bot can do**: `ui_render {title, spec, data?}`, `ui_edit {id, baseVersion, ops}`, `ui_read {id}`, `ui_list`, `ui_set_data {id, data}` (refresh a dashboard without redrawing) and `ui_components` (the parts and functions reference).
 
 ## Triggers, watches and phone notifications
 
