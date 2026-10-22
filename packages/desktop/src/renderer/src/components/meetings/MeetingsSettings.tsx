@@ -1,9 +1,20 @@
-import { useEffect, useState } from 'react'
+import { DEFAULT_MEETING_PREFS, type MeetingPrefs, type VoiceInfo } from '@grokbot/protocol'
+import { useCallback, useEffect, useState } from 'react'
+import { api, errText, voiceInfo } from '../../api'
 import { useApp } from '../../context'
 import { audioInputs } from '../../lib/meetings/captureSlot'
 import { prefs } from '../../lib/meetings/prefs'
 import { Sec } from '../../pages/common'
 import { Field, Switch } from '../../ui'
+import { ModelField } from '../ModelSelect'
+import { TranscriberFields } from '../TranscriberFields'
+
+const SWITCHES: { key: 'summary' | 'liveExpand' | 'liveAnswers' | 'diarize'; label: string; hint?: string }[] = [
+  { key: 'summary', label: 'Write enhanced notes when a meeting ends' },
+  { key: 'liveExpand', label: 'Expand notes live' },
+  { key: 'liveAnswers', label: 'Live answers from my documents' },
+  { key: 'diarize', label: 'Label speakers', hint: 'Needs the Small (English, speaker turns) whisper model.' },
+]
 
 /** Settings > General > Meetings. Per device (localStorage), not synced to the server. */
 export function MeetingsSettings() {
@@ -15,6 +26,16 @@ export function MeetingsSettings() {
   const [suggest, setSuggest] = useState(prefs.suggest())
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([])
   useEffect(() => { void audioInputs().then(setDevices) }, [])
+  const [info, setInfo] = useState<VoiceInfo | null>(null)
+  const refresh = useCallback(() => { voiceInfo().then(setInfo).catch(() => {}) }, [])
+  useEffect(refresh, [refresh])
+  const [mp, setMp] = useState<MeetingPrefs>(DEFAULT_MEETING_PREFS)
+  const [perr, setPerr] = useState<string | null>(null)
+  useEffect(() => { api.meetingPrefs().then(setMp).catch((e) => setPerr(errText(e))) }, [])
+  const savePrefs = async (patch: Partial<MeetingPrefs>) => {
+    setMp((x) => ({ ...x, ...patch })); setPerr(null)
+    try { setMp(await api.setMeetingPrefs(patch)) } catch (e) { setPerr(errText(e)); api.meetingPrefs().then(setMp).catch(() => {}) }
+  }
   const dev = (value: string, set: (v: string) => void, key: 'meetings.micDevice' | 'meetings.systemDevice', none: string) => (id: string) => (
     <select id={id} value={value} onChange={(e) => { set(e.target.value); prefs.set(key, e.target.value) }}>
       <option value="">{none}</option>
@@ -26,6 +47,21 @@ export function MeetingsSettings() {
       <Field label="Default Bot for meeting notes">
         {(id) => <select id={id} value={agent} onChange={(e) => { setAgent(e.target.value); prefs.set('meetings.defaultAgent', e.target.value) }}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
       </Field>
+      <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
+      <Field label="Notes model" error={perr}>
+        {(id) => <ModelField id={id} value={mp.notesModel} none="Same as reviewer model" onChange={(v) => void savePrefs({ notesModel: v })} />}
+      </Field>
+      {SWITCHES.map((s) => (
+        <div className="field" key={s.key}>
+          <div className="row gap-3">
+            <div className="grow stack">
+              <span className="item-title">{s.label}</span>
+              {s.hint && <span className="hint">{s.hint}</span>}
+            </div>
+            <Switch checked={mp[s.key]} label={s.label} onChange={(v) => void savePrefs({ [s.key]: v })} />
+          </div>
+        </div>
+      ))}
       <Field label="Microphone">{dev(mic, setMic, 'meetings.micDevice', 'Default microphone')}</Field>
       <Field label="System audio device">{dev(sys, setSys, 'meetings.systemDevice', 'None')}</Field>
       <p className="hint">To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Boathouse installs nothing.</p>

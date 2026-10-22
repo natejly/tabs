@@ -21,7 +21,7 @@ const WINDOW = 90_000, PER_MEETING = 60_000, TOTAL = 40_000
 /** Answer `q` from the transcripts of the given meetings (or all of the Bot's finished ones). Keyword-scored context, one model call. */
 export async function askMeetings(ctx: Ctx, o: { q: string; meetingIds?: string[]; agentId?: string }): Promise<{ answer: string; meetings: { id: string; title: string }[] }> {
   const scope: Rec[] = o.meetingIds?.length
-    ? o.meetingIds.map((id) => meetings(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such meeting') })())
+    ? [...new Set(o.meetingIds)].map((id) => { const m = meetings(ctx).get(id); if (!m || (o.agentId && m.agentId !== o.agentId)) throw new HttpError(404, 'No such meeting'); return m })
     : meetings(ctx).list(o.agentId ?? ctx.agents.ensureMain().id).filter((m) => m.state === 'ended' || m.state === 'failed')
   const kws = keywords(o.q)
   const scored = scope.map((m) => {

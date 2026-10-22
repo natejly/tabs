@@ -151,7 +151,7 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
       const { stdout } = await serial(() => exec(bin, args, { timeout: greedy ? 60_000 : 600_000, maxBuffer: 1024 * 1024 }))
       const turns = tdrz ? parseTdrz(stdout) : []
       if (turns.length) return { text: turns.map((t) => t.text).join('\n'), turns, wav: fs.readFileSync(input) }
-      return { text: stdout.split('\n').join(' ').replace(/\s+/g, ' ').replace(/ ?\[SPEAKER_TURN\] ?/g, '\n').trim() }
+      return { text: stdout.replace(/^\[\d+:\d+:\d+[.,]\d+ --> [^\]]*\]/gm, '').split('\n').join(' ').replace(/\s+/g, ' ').replace(/ ?\[SPEAKER_TURN\] ?/g, '\n').trim() }
     } catch (e) {
       throw e instanceof VoiceError ? e : new VoiceError(502, 'provider', 'Local dictation failed. Try again.')
     } finally { for (const f of made) fs.rmSync(f, { force: true }) }
