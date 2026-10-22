@@ -112,6 +112,15 @@ export function Settings() {
                   </select>
                 )}
               </Field>
+              <Field label="Message bubbles">
+                {(id) => (
+                  <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
+                    <option value="auto">Auto (on unless Tweaker mode)</option>
+                    <option value="on">On</option>
+                    <option value="off">Off</option>
+                  </select>
+                )}
+              </Field>
               <TimezoneSection save={save} />
               <div className="field">
                 <div className="row gap-3">
