@@ -15,4 +15,4 @@ export const appViews: Record<string, ComponentType<{ plugin: AppRow; onChanged(
 }
 
 /** Views that also render when the app is not ready (e.g. no account signed in yet, so the owner can add one). */
-export const viewsWhenNotReady = new Set(['google', 'meetings'])
+export const viewsWhenNotReady = new Set(['google'])
