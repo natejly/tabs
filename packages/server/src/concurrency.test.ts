@@ -94,19 +94,71 @@ test('triage: model verdict is parsed leniently; failure, junk and unknown targe
   })
 })
 
-test('triage: an audited verdict, and a burst is handled in arrival order', async () => {
+test('triage: an audited verdict; a mid-turn burst is triaged once, together, in arrival order', async () => {
   const g = gate()
-  const order: string[] = []
+  const seen: string[] = []
   const claude = new Routed({ a: (req) => hold(g.p, req).then(() => [text('A')]) })
   await withCtx(claude, async ({ ctx, main }) => {
-    ctx.loop.triage = async (i) => (order.push(i.text), { verdict: 'steer', target: 'a' })
+    ctx.loop.batchMs = 40
+    ctx.loop.triage = async (i) => (seen.push(i.text), { verdict: 'steer', target: 'a' })
     await send(ctx, main.id, 'a', 'alpha')
     await started(claude, 'a')
     await Promise.all([send(ctx, main.id, 's1', 'one'), send(ctx, main.id, 's2', 'two'), send(ctx, main.id, 's3', 'three')])
-    assert.deepEqual(order, ['one', 'two', 'three'])
+    assert.deepEqual(seen, ['one\n\ntwo\n\nthree'])
     assert.ok(ctx.audit.list({ agentId: main.id, limit: 50 }).some((e) => e.kind === 'triage'))
     g.open()
     await ctx.loop.idle(main.id)
+    const last = userText(claude.calls.filter((c) => idOf(c) === 'a').at(-1)!)
+    assert.ok(last.indexOf('one') < last.indexOf('two') && last.indexOf('two') < last.indexOf('three')) // the running turn read all three
+    assert.equal(claude.calls.length, 2) // no extra turn
+  })
+})
+
+// ---- bursts: coalescing, corrections, quick vs long ----
+
+test('burst: three rapid messages to an idle Bot start ONE turn that sees all three in order', async () => {
+  const claude = new Routed({ m1: () => [text('ok')] })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.batchMs = 60
+    await Promise.all([send(ctx, main.id, 'm1', 'first'), new Promise((r) => setTimeout(r, 15)).then(() => send(ctx, main.id, 'm2', 'second')), new Promise((r) => setTimeout(r, 30)).then(() => send(ctx, main.id, 'm3', 'third'))])
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 1)
+    assert.match(userText(claude.calls[0]), /first\\n\\nsecond\\n\\nthird/)
+  })
+})
+
+test('burst: a correction folds into the running turn: it steers, no extra turn starts', async () => {
+  const g = gate()
+  const claude = new Routed({ a: (req, n) => (n === 0 ? hold(g.p, req).then(() => [text('3pm?')]) : [text('Set for 3pm')]) })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.triage = (i) => ctx.loop.triageDefault(i) // the real shortcut: a correction cue steers the only live turn
+    await send(ctx, main.id, 'a', 'book lunch at noon')
+    await started(claude, 'a')
+    assert.equal((await send(ctx, main.id, 'c', 'actually make it 3pm')).mode, 'steered')
+    g.open()
+    await ctx.loop.idle(main.id)
+    assert.deepEqual([...claude.seen.keys()], ['a']) // only the original turn ever ran
+    assert.match(userText(claude.calls.filter((c) => idOf(c) === 'a').at(-1)!), /actually make it 3pm/)
+    assert.ok(replies(ctx, main.id).every((r) => r.replyTo === 'a') && replies(ctx, main.id).at(-1)!.text === 'Set for 3pm') // every reply belongs to the original turn
+  })
+})
+
+test('burst: a long ask is backgrounded by its side turn, so a quick ask is answered right away while the main turn is still running', async () => {
+  const g = gate()
+  const claude = new Routed({ a: (req) => hold(g.p, req).then(() => [text('A done')]), l: () => [text('Underway')], q: () => [text('It is 3pm')] })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.triage = async (i) => (i.text.includes('research') ? { verdict: 'parallel', long: true } : { verdict: 'parallel' })
+    await send(ctx, main.id, 'a', 'summarize my inbox')
+    await started(claude, 'a')
+    await send(ctx, main.id, 'l', 'research competitors in depth')
+    await send(ctx, main.id, 'q', 'what time is it')
+    await waitFor(() => replies(ctx, main.id).length === 2)
+    assert.deepEqual(replies(ctx, main.id).map((r) => r.replyTo).sort(), ['l', 'q']) // answered while a is still held
+    assert.match(userText(claude.calls.find((c) => idOf(c) === 'l')!), /task \{background: true\}/)
+    assert.doesNotMatch(userText(claude.calls.find((c) => idOf(c) === 'q')!), /background/)
+    g.open()
+    await ctx.loop.idle(main.id)
+    assert.equal(replies(ctx, main.id).length, 3)
   })
 })
 

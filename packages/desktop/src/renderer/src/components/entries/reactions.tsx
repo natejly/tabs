@@ -1,7 +1,7 @@
 import { REACTION_EMOJI, type Entry, type Reaction, type ReactionEmoji } from '@grokbot/protocol'
 import { createContext, useContext, useState } from 'react'
 import { api } from '../../api'
-import { emit } from '../../lib/bus'
+import { emit, reportChatError } from '../../lib/bus'
 import { quoteOf } from '../../lib/replies'
 
 /** What Chat shares with the bubbles: loaded entries (quote lookup) and which streaming replies get a stop button. */
@@ -29,7 +29,7 @@ export function QuoteLine({ replyTo }: { replyTo?: string }) {
 export function ReactionPills({ entry, reactions }: { entry: Entry; reactions?: Reaction[] }) {
   const [pending, setPending] = useState(false)
   if (!reactions?.length) return null
-  const remove = (emoji: ReactionEmoji) => { setPending(true); api.react(entry.entryId, emoji, false).catch(() => {}).finally(() => setPending(false)) }
+  const remove = (emoji: ReactionEmoji) => { setPending(true); api.react(entry.entryId, emoji, false).catch((e) => reportChatError(entry.agentId, e)).finally(() => setPending(false)) }
   return (
     <div className="reaction-pills">
       {reactions.map((r) => r.by === 'owner'
@@ -45,7 +45,7 @@ export function ReactionBar({ entry, reactions, quote }: { entry: Entry; reactio
   const react = (emoji: ReactionEmoji) => {
     const on = !reactions?.some((r) => r.emoji === emoji && r.by === 'owner')
     setPending(true)
-    api.react(entry.entryId, emoji, on).catch(() => {}).finally(() => setPending(false))
+    api.react(entry.entryId, emoji, on).catch((e) => reportChatError(entry.agentId, e)).finally(() => setPending(false))
   }
   return (
     <div className="reaction-bar" role="toolbar" aria-label="React or reply">

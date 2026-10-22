@@ -1,6 +1,7 @@
 import type { Entry, ManifestItem, TurnStats } from '@grokbot/protocol'
 import { useContext, useState } from 'react'
 import { api } from '../../api'
+import { reportChatError } from '../../lib/bus'
 import { useApp } from '../../context'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
@@ -194,7 +195,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           {byline}
           <QuoteLine replyTo={b.replyTo} />
           {b.streaming && stopIds.has(entry.entryId) && (
-            <button type="button" className="btn sm ghost danger turn-stop" aria-label="Stop this reply" title="Stop this reply" onClick={() => void api.interrupt(entry.agentId, b.replyTo).catch(() => {})}><Icon name="stop" size={12} /></button>
+            <button type="button" className="btn sm ghost danger turn-stop" aria-label="Stop this reply" title="Stop this reply" onClick={() => void api.interrupt(entry.agentId, b.replyTo).catch((e) => reportChatError(entry.agentId, e))}><Icon name="stop" size={12} /></button>
           )}
           {b.tag && <MsgTag tag={b.tag} at={entry.createdAt} />}
           {b.proactive?.source === 'routine'

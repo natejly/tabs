@@ -30,6 +30,7 @@ const FLUSH_MS = 100 // ~10 Hz streaming upserts
 // P1: inbound turn priority; a higher one preempts a running lower one.
 const PRIORITY: Record<Initiator, number> = { user: 4, task: 3, agent: 2, routine: 1, heartbeat: 0 }
 const BATCH_MS = 1500 // P2
+const BATCH_CAP_MS = 5000 // a burst is read together for at most this long after its first message
 // P4 wake limits
 const WAKE_GAP_MS = 30_000
 const FLOOD_MAX = 5
@@ -43,7 +44,7 @@ const INLINE_BUDGET_MSG = 'Not run: this turn has used its inline tool budget (2
 const MAX_LIVE = 3 // owner turns per Bot at once: main + 2 side turns
 const TRIAGE_MS = 1500
 const CORRECTION = /^\s*(no|wait|actually|instead|also|and|stop|nvm|not that)\b/i
-const TRIAGE_SYSTEM = 'You route a chat message that arrived while the assistant is already working on other requests. Reply with JSON only: {"verdict":"steer|parallel|both","target":"<id>"}. steer = a follow-up or correction to one request (target = its id). parallel = an independent new request. both = corrects one request (target) AND asks something new.'
+const TRIAGE_SYSTEM = 'You route a chat message that arrived while the assistant is already working on other requests. Reply with JSON only: {"verdict":"steer|parallel|both","target":"<id>","long":false}. The message may hold several messages sent back to back: read them together. steer = a follow-up or correction to one request (target = its id). parallel = an independent new request. both = corrects one request (target) AND asks something new. long = true only when the new ask is long-running (research, multi-step, tool-heavy) rather than a quick question.'
 
 const NO_FILLER = new Set(['react', 'reply_to', 'ask_owner', 'pass']) // a round of only these gets no "On it" line
 
@@ -83,7 +84,7 @@ interface Queued {
 }
 /** The owner turns running now, as triage sees them. */
 export interface TriageInput { agentId?: string; text: string; replyTo?: string; live: { messageId: string; text: string; replyEntryIds?: string[] }[] }
-export interface TriageVerdict { verdict: 'steer' | 'parallel' | 'both'; target?: string; asked?: boolean }
+export interface TriageVerdict { verdict: 'steer' | 'parallel' | 'both'; target?: string; asked?: boolean; /** The new ask is long-running (research, multi-step, tool-heavy): its side turn hands it to a background worker. */ long?: boolean }
 /** A parallel owner turn: its own model session, same chat. */
 interface Side { messageId: string; text: string; sid: string; ac: AbortController; steers: Queued[]; startedAt: number; done: Promise<void> }
 class Run {
@@ -238,6 +239,8 @@ export class Loop {
   private sideN = 0
   /** Triage runs one message at a time per Bot, so handling order is arrival order. */
   private triageTail = new Map<string, Promise<unknown>>()
+  /** Mid-turn owner messages waiting out the batch window, triaged together as one. */
+  private bursts = new Map<string, { qs: Queued[]; first: number; last: number; done: Promise<SendPromptResponse> }>()
   /** Write locks, per Bot and `<plugin>:<resource>`. */
   private locks = new Map<string, Promise<void>>()
   /** P2 window in ms (tests shrink it). */
@@ -280,7 +283,7 @@ export class Loop {
     }
     // Steering: an owner message while an owner turn is live is triaged (steer into it / parallel side turn); Alt+Enter (`queue`) waits instead. Other initiators queue.
     const live = this.runs.get(agent.id)
-    const routed = initiator === 'user' && !req.queue && agent.kind === 'bot' && !carry.length && (this.liveTurns(agent.id).length > 0 || this.triageTail.has(agent.id))
+    const routed = initiator === 'user' && !req.queue && agent.kind === 'bot' && !carry.length && (this.liveTurns(agent.id).length > 0 || this.triageTail.has(agent.id) || this.bursts.has(agent.id))
     const fast = initiator === 'user' && req.voice && agent.kind === 'bot' && !live && !routed ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel: ctx.settings.modelFor(agent), known: cachedModels(ctx, providerOf(ctx.settings.modelFor(agent))) }) : undefined
     const q: Queued = {
       ...(fast?.fast ? { turnModel: fast.model } : {}),
@@ -331,34 +334,63 @@ export class Loop {
     return out
   }
 
-  /** Triage a message that arrived during an owner turn, one at a time per Bot, then steer / start a side turn / queue it. */
+  /** Owner messages that arrive during an owner turn are batched over the same window as P2, then triaged together (one verdict for the burst), one burst at a time per Bot. */
   private route(agent: Agent, q: Queued): Promise<SendPromptResponse> {
-    const { ctx } = this
-    const mine = (this.triageTail.get(agent.id) ?? Promise.resolve()).then(async (): Promise<SendPromptResponse> => {
-      let live = this.liveTurns(agent.id, q.replyTo)
-      if (!live.length) return this.place(agent, q, []) // the turn ended while we waited
-      let v: TriageVerdict
-      try { v = await this.triage({ agentId: agent.id, text: q.text, replyTo: q.replyTo, live }) } catch { v = { verdict: 'steer' } }
-      ctx.audit.log('triage', agent.id, { verdict: v.verdict, asked: !!v.asked })
-      live = this.liveTurns(agent.id)
-      if (!live.length) return this.place(agent, q, [])
-      const target = live.find((l) => l.messageId === v.target) ?? live.at(-1)!
-      const room = live.length < MAX_LIVE
-      if (v.verdict === 'parallel' && !room) return this.place(agent, q, []) // over the cap: waits behind the main turn
-      let res: SendPromptResponse = { dispatched: true, mode: 'started' }
-      if (v.verdict !== 'parallel') {
-        q.steer = true
-        ctx.tx.update(q.messageId, { steering: true })
-        const side = [...(this.sides.get(agent.id) ?? [])].find((s) => s.messageId === target.messageId)
-        if (side) { side.steers.push(q); this.onSteer(agent, side.startedAt); res = { dispatched: true, mode: 'steered' } }
-        else res = await this.place(agent, q, [])
-      }
-      if (v.verdict !== 'steer' && room) this.startSide(agent, { ...q, steer: false }, live, v.verdict === 'both' ? target.text : undefined)
-      return res
+    const burst = this.bursts.get(agent.id)
+    if (burst) {
+      burst.qs.push(q)
+      burst.last = Date.now()
+      return burst.done
+    }
+    const b: NonNullable<ReturnType<typeof this.bursts.get>> = { qs: [q], first: Date.now(), last: Date.now(), done: undefined as never }
+    this.bursts.set(agent.id, b)
+    const mine = (this.triageTail.get(agent.id) ?? Promise.resolve()).then(async () => {
+      while (Date.now() - b.last < this.batchMs && Date.now() - b.first < BATCH_CAP_MS) await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - b.last))))
+      this.bursts.delete(agent.id)
+      return this.triageBurst(agent, b.qs)
     })
+    b.done = mine
     const tail: Promise<unknown> = mine.then(() => {}, () => {}).finally(() => { if (this.triageTail.get(agent.id) === tail) this.triageTail.delete(agent.id) })
     this.triageTail.set(agent.id, tail)
     return mine
+  }
+
+  /**
+   * One verdict for a burst. steer: every message folds into the target turn (a correction never starts a turn).
+   * parallel/both: the burst's messages become ONE side turn that answers each separate ask under its own clear answer.
+   */
+  private async triageBurst(agent: Agent, qs: Queued[]): Promise<SendPromptResponse> {
+    const { ctx } = this
+    const placeAll = async (): Promise<SendPromptResponse> => { let r!: SendPromptResponse; for (const x of qs) r = await this.place(agent, x, []); return r }
+    const text = qs.map((x) => x.text).join('\n\n')
+    const replyTo = qs.find((x) => x.replyTo)?.replyTo
+    let live = this.liveTurns(agent.id, replyTo)
+    if (!live.length) return placeAll() // the turn ended while we waited
+    let v: TriageVerdict
+    try { v = await this.triage({ agentId: agent.id, text, replyTo, live }) } catch { v = { verdict: 'steer' } }
+    ctx.audit.log('triage', agent.id, { verdict: v.verdict, asked: !!v.asked, messages: qs.length })
+    live = this.liveTurns(agent.id)
+    if (!live.length) return placeAll()
+    const target = live.find((l) => l.messageId === v.target) ?? live.at(-1)!
+    const room = live.length < MAX_LIVE
+    if (v.verdict === 'parallel' && !room) return placeAll() // over the cap: waits behind the main turn
+    let res: SendPromptResponse = { dispatched: true, mode: 'started' }
+    if (v.verdict !== 'parallel') {
+      const side = [...(this.sides.get(agent.id) ?? [])].find((s) => s.messageId === target.messageId)
+      for (const x of qs) {
+        x.steer = true
+        ctx.tx.update(x.messageId, { steering: true })
+        if (side) side.steers.push(x)
+        else res = await this.place(agent, x, [])
+      }
+      if (side) { this.onSteer(agent, side.startedAt); res = { dispatched: true, mode: 'steered' } }
+    }
+    if (v.verdict !== 'steer' && room) {
+      const images = qs.flatMap((x) => x.images ?? [])
+      const attachments = qs.flatMap((x) => x.attachments ?? [])
+      this.startSide(agent, { ...qs[0], text, steer: false, images: images.length ? images : undefined, attachments: attachments.length ? attachments : undefined }, live, v.verdict === 'both' ? target.text : undefined, v.long, qs.length > 1)
+    }
+    return res
   }
 
   /** Default triage: shortcuts first, else one small-model call; any failure steers the newest live turn. */
@@ -373,11 +405,12 @@ export class Loop {
     try {
       const prompt = `Requests in progress:\n${i.live.map((l) => `[${l.messageId}] ${l.text.slice(0, 300)}`).join('\n')}\n\nNew message: ${i.text.slice(0, 600)}`
       const msg = await this.ctx.claude.stream({ model, system: [{ type: 'text', text: TRIAGE_SYSTEM }], messages: [{ role: 'user', content: prompt }], tools: [], effort: 'low', signal: AbortSignal.timeout(TRIAGE_MS), agentId: i.agentId, source: 'user' }, { start() {}, delta() {} })
-      const j = JSON.parse(msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('').match(/\{[\s\S]*\}/)?.[0] ?? '') as { verdict?: string; target?: string }
+      const j = JSON.parse(msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('').match(/\{[\s\S]*\}/)?.[0] ?? '') as { verdict?: string; target?: string; long?: boolean }
       const verdict = j.verdict === 'steer' || j.verdict === 'parallel' || j.verdict === 'both' ? j.verdict : undefined
       const target = i.live.find((l) => l.messageId === j.target)?.messageId
       if (!verdict) throw new Error('unparsable verdict')
-      return verdict === 'parallel' ? { verdict, asked: true } : target ? { verdict, target, asked: true } : { verdict: 'steer', target: newest, asked: true }
+      const long = j.long === true ? { long: true } : {}
+      return verdict === 'parallel' ? { verdict, asked: true, ...long } : target ? { verdict, target, asked: true, ...long } : { verdict: 'steer', target: newest, asked: true }
     } catch {
       return { verdict: 'steer', target: newest, asked: true }
     }
@@ -387,7 +420,7 @@ export class Loop {
    * A parallel owner request: its own model session seeded with the main history up to the start of the executing main turn,
    * replies posted to the Bot's chat. When it ends, the exchange is folded back into the main history (after the main turn, if one is executing).
    */
-  private startSide(agent: Agent, q: Queued, live: TriageInput['live'], handled?: string): void {
+  private startSide(agent: Agent, q: Queued, live: TriageInput['live'], handled?: string, long?: boolean, several?: boolean): void {
     const { ctx } = this
     const side: Side = { messageId: q.messageId, text: q.text, sid: `${agent.currentSessionId}~p${++this.sideN}`, ac: new AbortController(), steers: [], startedAt: Date.now(), done: Promise.resolve() }
     const set = this.sides.get(agent.id) ?? this.sides.set(agent.id, new Set()).get(agent.id)!
@@ -397,7 +430,7 @@ export class Loop {
     const open = (m: Msg) => m.role !== 'assistant' || (Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_use'))
     const seed = ctx.msgs.load(agent.currentSessionId).slice(0, run?.current ? run.turnStartLen : undefined)
     while (seed.length && open(seed.at(-1)!)) seed.pop() // never a dangling tool_use
-    const parallel = `<parallel>Other requests are being worked on right now: ${live.map((l) => `"${l.text.slice(0, 200)}"`).join(', ')}. Don't do that work; answer only this message.${handled ? ` The part of this message about "${handled.slice(0, 200)}" was already passed to that request; do only the rest.` : ''}</parallel>`
+    const parallel = `<parallel>Other requests are being worked on right now: ${live.map((l) => `"${l.text.slice(0, 200)}"`).join(', ')}. Don't do that work; answer only this message.${several ? ' It holds several messages sent back to back: answer each separate ask under its own clear answer.' : ''}${long ? ' This is long-running: start it with task {background: true}, then reply briefly that it is underway; the result arrives as a message.' : ''}${handled ? ` The part of this message about "${handled.slice(0, 200)}" was already passed to that request; do only the rest.` : ''}</parallel>`
     const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: side.sid }
     side.done = (async () => {
       let final = ''
@@ -652,7 +685,7 @@ export class Loop {
         }
       }
       // P2: let a burst of owner messages land before the turn starts.
-      while (run.queue[0]?.initiator === 'user' && !run.abort.signal.aborted && Date.now() - run.lastUserAt < this.batchMs) {
+      while (run.queue[0]?.initiator === 'user' && !run.abort.signal.aborted && Date.now() - run.lastUserAt < this.batchMs && Date.now() - run.queue[0].at < BATCH_CAP_MS) {
         ctx.agents.setStatus(agentId, 'thinking')
         await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - run.lastUserAt))))
       }
