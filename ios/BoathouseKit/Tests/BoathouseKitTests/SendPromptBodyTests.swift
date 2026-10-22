@@ -1,0 +1,42 @@
+import XCTest
+@testable import BoathouseKit
+
+final class SendPromptBodyTests: XCTestCase {
+    private func json(_ r: SendPromptRequest) throws -> [String: Any] {
+        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
+        return try JSONSerialization.jsonObject(with: e.encode(r)) as! [String: Any]
+    }
+
+    func testPlainSendOmitsQueueAndEmptyLists() throws {
+        let j = try json(SendPromptRequest(agentId: "a", messageId: "m", text: "hi"))
+        XCTAssertEqual(j as NSDictionary, ["agentId": "a", "messageId": "m", "text": "hi"] as NSDictionary)
+    }
+    func testSteerSendsQueueFalse() throws {
+        let j = try json(SendPromptRequest(agentId: "a", messageId: "m", text: "hi", mode: .steer))
+        XCTAssertEqual(j["queue"] as? Bool, false)
+    }
+    func testQueueSendsQueueTrueWithImagesAndAttachments() throws {
+        let j = try json(SendPromptRequest(agentId: "a", messageId: "m", text: "", images: [ImageInput(mediaType: "image/jpeg", dataBase64: "AA==")], attachments: ["x1"], mode: .queue))
+        XCTAssertEqual(j["queue"] as? Bool, true)
+        XCTAssertEqual((j["images"] as? [[String: String]])?.first, ["mediaType": "image/jpeg", "dataBase64": "AA=="])
+        XCTAssertEqual(j["attachments"] as? [String], ["x1"])
+    }
+    func testResolveBody() throws {
+        let d = try JSONEncoder().encode(ResolveApprovalRequest(resolution: .allowOnce))
+        XCTAssertEqual(String(data: d, encoding: .utf8), #"{"resolution":"allow-once"}"#)
+    }
+    func testAgentPatchOmitsUnsetAndEncodesNullHours() throws {
+        let p = AgentPatch(proactivity: Proactivity(heartbeat: .init(enabled: true, everyMinutes: 60), activeHours: nil, digestTime: nil))
+        let j = try JSONSerialization.jsonObject(with: JSONEncoder().encode(p)) as! [String: Any]
+        XCTAssertEqual(Set(j.keys), ["proactivity"])
+        XCTAssertTrue((j["proactivity"] as! [String: Any])["activeHours"] is NSNull)
+    }
+    func testRequestHeadersAndNoTokenInURL() throws {
+        let api = BoathouseAPI(baseURL: URL(string: "https://mac.ts.net/")!, token: "secret")
+        let r = try api.request("GET", "/events", query: ["since": "5", "activity": "1", "x": nil])
+        XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+        XCTAssertEqual(r.value(forHTTPHeaderField: "X-Boathouse-Client"), "ios")
+        XCTAssertEqual(r.url?.absoluteString, "https://mac.ts.net/events?activity=1&since=5")
+        XCTAssertFalse(r.url!.absoluteString.contains("secret"))
+    }
+}
