@@ -17,6 +17,7 @@ import meetings from './meetings/index.js'
 import memory from './memory/index.js'
 import optmem from './optmem/index.js'
 import packages from './packages/index.js'
+import briefings from './briefings/index.js'
 import notify from './notify/index.js'
 import onboarding from './onboarding/index.js'
 import providers from './providers/index.js'
@@ -30,7 +31,7 @@ import type { SlotId } from '@grokbot/protocol'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, computer, mac, web, routines, agents, docs, canvas, files, code, google, imessage, notify, mcp, packages, voice, providers, vault, onboarding, secrets, devices, meetings, activity, crew, ctxpanel, chromeimport]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, computer, mac, web, routines, agents, docs, canvas, files, code, google, imessage, notify, mcp, packages, voice, providers, vault, onboarding, secrets, devices, meetings, activity, crew, ctxpanel, chromeimport, briefings]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
