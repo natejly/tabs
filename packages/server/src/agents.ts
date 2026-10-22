@@ -20,7 +20,7 @@ function cleanProactivity(p: Proactivity): Proactivity {
   const every = Number(p.heartbeat?.everyMinutes)
   if (!Number.isFinite(every)) throw new HttpError(400, 'heartbeat.everyMinutes must be a number')
   return {
-    heartbeat: { enabled: !!p.heartbeat.enabled, everyMinutes: Math.max(30, Math.round(every)) },
+    heartbeat: { enabled: !!p.heartbeat.enabled, everyMinutes: Math.max(30, Math.round(every)), ...(p.heartbeat.decisionsGate ? { decisionsGate: true } : {}) },
     activeHours: p.activeHours ? { start: hm(p.activeHours.start, 'activeHours.start'), end: hm(p.activeHours.end, 'activeHours.end') } : null,
     digestTime: p.digestTime ? hm(p.digestTime, 'digestTime') : null,
   }

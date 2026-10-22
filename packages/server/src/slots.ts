@@ -115,6 +115,8 @@ export interface Transcriber {
     turns?: { t0: number; t1: number; text: string }[]
     /** Server-internal: the 16 kHz mono s16le wav whisper ran on; present only with `turns`, for voiceprints. Never stored or sent. */
     wav?: Buffer
+    /** Local whisper only: which path ran (warm server or cold CLI), for latency logs. */
+    engine?: 'server' | 'cli'
   }>
 }
 export interface Notifier { push(n: { title?: string; message: string; urgent?: boolean }): Promise<void> }
