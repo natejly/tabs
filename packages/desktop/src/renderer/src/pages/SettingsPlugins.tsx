@@ -124,6 +124,12 @@ function Detail({ r, onBack, reload, onStage }: { r: AppRow; onBack(): void; rel
   )
 }
 
+function LlamaHint() {
+  const [l, setL] = useState<{ path: string; version: string } | undefined>()
+  useEffect(() => { api.retrievalStatus().then((r) => setL(r.llama)).catch(() => {}) }, [])
+  return l ? <span className="hint">llama-server {l.version && `b${l.version} · `}{l.path}</span> : null
+}
+
 /** Tweaker mode: which implementation runs each capability. A change that moves data asks first (two clicks, like Remove). */
 function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; reload(): void; onError(e: unknown): void }) {
   const [ask, setAsk] = useState<{ slot: CapabilitySlot; to: string } | null>(null)
@@ -154,6 +160,7 @@ function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; reload()
                 </select>
                 {shown && <span className={`badge ${providerPill(shown).tone}`}>{providerPill(shown).label}</span>}</span>
               {shown?.description && <span className="hint">{shown.description}</span>}
+              {s.id === 'retrieval' && shown?.id === 'local' && <LlamaHint />}
               {shown?.state === 'needs_connection' && shown.hint && <span className="hint" role="status">{shown.hint}</span>}
               {pending && (
                 <span className="row gap wrap" role="status"><span className="hint">{confirmText(s.id, s.providers.find((p) => p.id === s.global)?.label ?? s.global, s.providers.find((p) => p.id === pending.to)?.label ?? pending.to)}</span>
