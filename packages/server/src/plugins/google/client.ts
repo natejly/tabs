@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
+import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
 import { assertRoom, stageBuffer, stageStream, type Staged } from '../../uploads/blobs.js'
 
@@ -21,7 +22,7 @@ export const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 export const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 export const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo'
-export const NEED_CREDS = "Add Google client credentials to the server's .env"
+export const NEED_CREDS = "Add a Google OAuth client (ID and secret) in Apps → Google Workspace, or put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the server's .env"
 export const relogin = (a: { email: string }) => `Google sign-in expired for ${a.email}: ask the owner to sign in again in Apps.`
 export const GONE = 'That Google account is no longer connected.'
 
@@ -42,10 +43,24 @@ export const nextColor = (ctx: Ctx): string => {
   const used = new Set(rows.map((a) => a.color))
   return PALETTE.find((c) => !used.has(c)) ?? PALETTE[rows.length % PALETTE.length]!
 }
-export const creds = (): { id: string; secret: string } | undefined => {
+interface ClientRec { id: 'google'; clientId: string; enc: string }
+const clients = (ctx: Ctx) => ctx.store<ClientRec>('google_client')
+/** Stored OAuth client (Settings) first, then the server's .env. A secret that cannot be decrypted is treated as absent. */
+export const creds = (ctx: Ctx): { id: string; secret: string; source: 'settings' | 'env' } | undefined => {
+  const r = clients(ctx).get('google')
+  if (r) {
+    try { const secret = open(ctx.cfg.dataRoot, r.enc); rememberSecret(secret); return { id: r.clientId, secret, source: 'settings' } } catch { /* fall through to env */ }
+  }
   const id = process.env.GOOGLE_CLIENT_ID, secret = process.env.GOOGLE_CLIENT_SECRET
-  return id && secret ? { id, secret } : undefined
+  if (!id || !secret) return undefined
+  rememberSecret(secret)
+  return { id, secret, source: 'env' }
 }
+export const storeClient = (ctx: Ctx, clientId: string, secret: string): void => {
+  rememberSecret(secret)
+  clients(ctx).put({ id: 'google', clientId, enc: seal(ctx.cfg.dataRoot, secret) })
+}
+export const removeClient = (ctx: Ctx): void => void clients(ctx).del('google')
 
 // ---- PKCE sign-in state (10 minutes, in memory: a restart just means signing in again) ----
 const pending = new WeakMap<Ctx, Map<string, { verifier: string; redirectUri: string; exp: number }>>()
@@ -63,7 +78,7 @@ export function checkRedirect(uri: unknown): string {
 const MAX_PENDING = 20
 /** `accountId` (Reconnect): that account's address becomes Google's login_hint so the owner lands on the right person. */
 export function startAuth(ctx: Ctx, redirectUri: unknown, accountId?: unknown): string {
-  const c = creds()
+  const c = creds(ctx)
   if (!c) throw new Error(NEED_CREDS)
   const uri = checkRedirect(redirectUri)
   const hint = accountId === undefined || accountId === null || accountId === '' ? undefined : typeof accountId === 'string' ? accounts(ctx).get(accountId)?.email : undefined
@@ -77,7 +92,7 @@ export function startAuth(ctx: Ctx, redirectUri: unknown, accountId?: unknown): 
   while (m.size >= MAX_PENDING) m.delete(m.keys().next().value!) // oldest flow goes first
   m.set(state, { verifier, redirectUri: uri, exp: now + PKCE_TTL_MS })
   const q = new URLSearchParams({
-    client_id: c.id, redirect_uri: uri, response_type: 'code', scope: SCOPES.join(' '), access_type: 'offline', prompt: 'consent',
+    client_id: c.id, redirect_uri: uri, response_type: 'code', scope: SCOPES.join(' '), access_type: 'offline', prompt: hint ? 'consent' : 'consent select_account',
     code_challenge: b64url(createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', state, ...(hint ? { login_hint: hint } : {}),
   })
   return `${AUTH_URL}?${q}`
@@ -104,8 +119,8 @@ const slot = (ctx: Ctx, id: string): Tok => {
 }
 const form = (o: Record<string, string>) => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() }) as RequestInit
 
-export async function tokenRequest(o: Record<string, string>): Promise<TokenResp> {
-  const c = creds()
+export async function tokenRequest(ctx: Ctx, o: Record<string, string>): Promise<TokenResp> {
+  const c = creds(ctx)
   if (!c) throw new Error(NEED_CREDS)
   const r = await net.fetch(TOKEN_URL, form({ client_id: c.id, client_secret: c.secret, ...o }))
   const j = (await r.json().catch(() => ({}))) as TokenResp
@@ -138,7 +153,7 @@ export async function accessToken(ctx: Ctx, id: string, force = false): Promise<
     if (!a) throw new Error(GONE)
     if (a.invalid) throw new Error(relogin(a))
     try {
-      const j = await tokenRequest({ grant_type: 'refresh_token', refresh_token: open(ctx.cfg.dataRoot, a.refresh) })
+      const j = await tokenRequest(ctx, { grant_type: 'refresh_token', refresh_token: open(ctx.cfg.dataRoot, a.refresh) })
       if (accounts(ctx).get(id)?.refresh === a.refresh) remember(ctx, id, j.access_token!, j.expires_in ?? 3600) // a Reconnect meanwhile has its own token cached
       learnSub(ctx, a, j.access_token!)
       return j.access_token!

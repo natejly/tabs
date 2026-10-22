@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { autoReview } from './approvals.js'
-import type { BetaMessage, TurnRequest } from './claude.js'
+import { forAnthropic, type BetaMessage, type Msg, type TurnRequest } from './claude.js'
 import { createRouter } from './providers/router.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
@@ -21,7 +21,7 @@ test('settings: bare model ids are read as anthropic:<id>; Bot override beats gl
   cleanup()
 })
 
-test('changing provider starts a fresh session with a notice; same provider keeps the session', async () => {
+test('switching model or provider keeps the session and its history; later turns use the new model', async () => {
   const claude = new FakeClaude([[text('one')], [text('two')], [text('three')], [text('four')]])
   const { ctx, cleanup } = makeCtx(claude)
   const main = ctx.agents.ensureMain()
@@ -29,18 +29,38 @@ test('changing provider starts a fresh session with a notice; same provider keep
   await send(ctx, main.id, 'a'); await ctx.loop.idle(main.id)
   ctx.agents.update(main.id, { model: 'anthropic:claude-haiku-5-5' })
   await send(ctx, main.id, 'b'); await ctx.loop.idle(main.id)
-  assert.equal(ctx.agents.get(main.id)!.currentSessionId, s1, 'same provider: same session')
+  assert.equal(ctx.agents.get(main.id)!.currentSessionId, s1)
   assert.equal(claude.calls[1]!.messages.length, 3)
   ctx.agents.update(main.id, { model: 'openai:gpt-5' })
   await send(ctx, main.id, 'c'); await ctx.loop.idle(main.id)
-  const a = ctx.agents.get(main.id)!
-  assert.notEqual(a.currentSessionId, s1)
+  assert.equal(ctx.agents.get(main.id)!.currentSessionId, s1)
   assert.equal(claude.calls[2]!.model, 'openai:gpt-5')
-  assert.equal(claude.calls[2]!.messages.length, 1, 'history is not carried across providers')
-  assert.ok(notices(ctx, main.id).includes('Switched to GPT-5; started a fresh conversation.'))
+  assert.equal(claude.calls[2]!.messages.length, 5, 'full history carried')
+  assert.ok(!notices(ctx, main.id).some((n) => n.includes('fresh conversation')))
+  ctx.agents.update(main.id, { model: '' })
+  ctx.settings.put({ model: 'fireworks:accounts/x/models/y' })
   await send(ctx, main.id, 'd'); await ctx.loop.idle(main.id)
-  assert.equal(ctx.agents.get(main.id)!.currentSessionId, a.currentSessionId)
+  assert.equal(ctx.agents.get(main.id)!.currentSessionId, s1)
+  assert.equal(claude.calls[3]!.model, 'fireworks:accounts/x/models/y')
+  assert.equal(claude.calls[3]!.messages.length, 7)
   cleanup()
+})
+
+test('forAnthropic drops unsigned thinking and unanswered server_tool_use, keeps the rest', () => {
+  const msgs = [
+    { role: 'assistant', content: [{ type: 'thinking', thinking: 'x', signature: '' }, { type: 'text', text: 'hi' }] },
+    { role: 'assistant', content: [{ type: 'server_tool_use', id: 'ws_1', name: 'web_search', input: {} }, { type: 'text', text: 'ok' }] },
+    { role: 'assistant', content: [{ type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: {} }, { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [] }] },
+    { role: 'assistant', content: [{ type: 'server_tool_use', id: 'ws_2', name: 'web_search', input: {} }] },
+    { role: 'user', content: 'plain' },
+  ] as unknown as Msg[]
+  const out = forAnthropic(msgs)
+  assert.equal(out.length, 4)
+  assert.deepEqual(out[0]!.content, [{ type: 'text', text: 'hi' }])
+  assert.deepEqual(out[1]!.content, [{ type: 'text', text: 'ok' }])
+  assert.equal((out[2]!.content as unknown[]).length, 2)
+  assert.equal(out[3]!.content, 'plain')
+  assert.deepEqual(forAnthropic([{ role: 'assistant', content: [{ type: 'text', text: '' }, { type: 'text', text: 'a' }] }] as unknown as Msg[])[0]!.content, [{ type: 'text', text: 'a' }])
 })
 
 test('snapshot: non-Anthropic (tool search off) gets everything up front, no strict, no native tool search, no cache marks, local web tools', () => {

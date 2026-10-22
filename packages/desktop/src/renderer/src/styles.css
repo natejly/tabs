@@ -1274,10 +1274,22 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .quick textarea { flex: 1; resize: none; border: 0; background: transparent; box-shadow: none; min-height: 32px; max-height: 96px; field-sizing: content; font-size: var(--fs-3); }
 .quick-note { position: fixed; left: var(--s-4); bottom: var(--s-1); }
 
-/* ===== /talk call pill ===== */
-.talk-pill { position: fixed; top: var(--s-3); left: var(--rail-w); right: 0; margin-inline: auto; width: max-content; z-index: 55; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 999px; box-shadow: var(--shadow-2); font-size: var(--fs-1); animation: rise var(--dur-2) var(--ease); }
-.talk-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-working); animation: dot-pulse 1.6s ease-in-out infinite; }
-.talk-label { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* ===== active plugin dock ===== */
+.dock { position: fixed; right: var(--s-3); top: 50%; transform: translateY(-50%); z-index: 45; display: flex; flex-direction: column; gap: var(--s-2); }
+.dock-btn { position: relative; width: 40px; height: 40px; display: grid; place-items: center; padding: 0; background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: 50%; box-shadow: var(--shadow-2); cursor: pointer; animation: rise var(--dur-2) var(--ease); }
+.dock-btn:hover, .dock-btn[aria-expanded="true"] { background: var(--surface-hover); }
+.dock-dot { position: absolute; top: 2px; right: 2px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--surface-2); box-sizing: content-box; animation: dot-pulse 1.6s ease-in-out infinite; }
+.dock-dot.rec { background: var(--bad); }
+.dock-dot.live { background: var(--st-working); }
+.dock-dot.busy { background: var(--warn); }
+.dock-pop { position: fixed; z-index: 46; width: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); font-size: var(--fs-1); animation: rise var(--dur-2) var(--ease); }
+.dock-head { display: flex; align-items: center; gap: var(--s-3); }
+.dock-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dock-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-title .hint { font-variant-numeric: tabular-nums; }
+.dock-settings > summary { cursor: pointer; color: var(--text-2); }
+.dock-settings-body { margin-top: var(--s-3); max-height: 50vh; overflow-y: auto; }
+@media (prefers-reduced-motion: reduce) { .dock-dot { animation: none; } }
 .talk-lat { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .talk-level { --lvl: 0; width: 56px; height: 6px; border-radius: 3px; background: var(--surface-hover); overflow: hidden; }
 .talk-level > i { display: block; height: 100%; width: calc(var(--lvl) * 100%); background: var(--st-working); border-radius: 3px; transition: width 60ms linear; }

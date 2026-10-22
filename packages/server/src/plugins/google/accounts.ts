@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { open } from '../../secrets.js'
 import { HttpError } from '../../util.js'
-import { type Account, accounts, choice, forget, GONE, HOLD_CHOICES, type HoldSeconds, net, PALETTE, relogin, REVOKE_URL } from './client.js'
+import { type Account, accounts, choice, creds, forget, GONE, HOLD_CHOICES, type HoldSeconds, net, PALETTE, relogin, removeClient, REVOKE_URL, storeClient } from './client.js'
 import { cursors } from './gmail-trigger.js'
 import { clearOutbox } from './outbox.js'
 import { drafts } from './widgets.js'
@@ -107,6 +107,22 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
     if (!a) throw new HttpError(404, 'No such Google account')
     return a
   }
+  const clientInfo = () => {
+    const c = creds(ctx)
+    return c ? { configured: true, source: c.source, clientId: c.id } : { configured: false, source: null }
+  }
+  app.get('/api/apps/google/client', (c) => c.json(clientInfo()))
+  app.put('/api/apps/google/client', async (c) => {
+    const b = obj(await c.req.json().catch(() => null))
+    const clientId = typeof b.clientId === 'string' ? b.clientId.trim() : ''
+    const secret = typeof b.clientSecret === 'string' ? b.clientSecret.trim() : ''
+    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId)) throw new HttpError(400, 'clientId must end with .apps.googleusercontent.com')
+    if (secret.length < 8 || secret.length > 200) throw new HttpError(400, 'clientSecret must be 8 to 200 characters')
+    storeClient(ctx, clientId, secret)
+    ctx.audit.log('google_client_set', undefined, { clientId })
+    return c.json(clientInfo())
+  })
+  app.delete('/api/apps/google/client', (c) => (removeClient(ctx), c.json(clientInfo())))
   app.get('/api/apps/google/accounts', (c) => c.json(accounts(ctx).list().map(dto)))
   app.patch('/api/apps/google/accounts/:id', async (c) => {
     one(c.req.param('id'))
