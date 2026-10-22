@@ -44,7 +44,7 @@ async function seed(url: string, token: string, theme: string) {
 }
 
 /** Throwaway server (fake provider) + real Electron app, one pair per worker (= per project). */
-type WorkerFx = { env: { url: string; token: string; app: ElectronApplication; throwaway: string; errors: string[] } }
+type WorkerFx = { env: { url: string; token: string; app: ElectronApplication; throwaway: string; errors: string[]; root: string; fakeScript: string } }
 type TestFx = { page: Page; boot: () => Promise<void> }
 
 export const test = base.extend<TestFx & Env, WorkerFx & Env>({
@@ -81,7 +81,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
         win.setContentSize(w!, h!)
         win.show()
       }, [size.width, size.height])
-      await use({ url, token, app, throwaway, errors: [] })
+      await use({ url, token, app, throwaway, errors: [], root, fakeScript })
     } finally {
       await app?.close().catch(() => {})
       server.kill()
