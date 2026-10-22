@@ -22,8 +22,13 @@ export function sweep(ctx: Ctx): void {
     try { indexMeeting(ctx, m) } catch (e) { console.error('[meetings] index failed:', e instanceof Error ? e.message : e) }
   }
 }
+/** Every meeting, finished ones included: at boot and hourly, so transcripts recorded before the index existed (or while the engine was down) become searchable. Same-text upserts are no-ops. */
+export function sweepAll(ctx: Ctx): void {
+  for (const m of meetings(ctx).list()) try { indexMeeting(ctx, m) } catch (e) { console.error('[meetings] index failed:', e instanceof Error ? e.message : e) }
+}
 export function startSweep(ctx: Ctx): () => void {
-  const t = setInterval(() => sweep(ctx), 30_000)
-  t.unref()
-  return () => clearInterval(t)
+  sweepAll(ctx)
+  const t = setInterval(() => sweep(ctx), 30_000), all = setInterval(() => sweepAll(ctx), 3_600_000)
+  t.unref(); all.unref()
+  return () => { clearInterval(t); clearInterval(all) }
 }

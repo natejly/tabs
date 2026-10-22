@@ -14,7 +14,7 @@ import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { ReviewRequest } from './claude.js'
 import { diskFiles } from './plugins/files/disk.js'
 import { ragPlugin } from './ragtest.js'
-import { indexMeeting, sweep } from './plugins/meetings/rag.js'
+import { indexMeeting, startSweep, sweep } from './plugins/meetings/rag.js'
 
 class FakeTranscriber implements Transcriber {
   id = 'fake'
@@ -518,5 +518,20 @@ test('meetings sweep: a recording meeting is indexed, and once more after it end
     sweep(ctx) // the final pass
     await rag.idle()
     assert.equal((await rag.search('hiring', { owners: [a], kinds: ['meeting'] })).length, 1)
+  } finally { cleanup() }
+})
+
+test('meetings start: a finished meeting recorded before the index existed is indexed at boot', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' })
+  try {
+    const a = ctx.agents.ensureMain().id
+    meetings(ctx).put({ id: 'm', agentId: a, title: 'Old', state: 'ended', startedAt: 0, notes: '', tracks: { me: true, them: 'system' } } as never as Meeting)
+    segments(ctx).put(seg('them', 0, 0, 'budget freeze announced'))
+    const stop = startSweep(ctx)
+    try {
+      const rag = ctx.slots.get('retrieval')
+      await rag.idle()
+      assert.equal((await rag.search('budget', { owners: [a], kinds: ['meeting'] })).length, 1)
+    } finally { stop() }
   } finally { cleanup() }
 })
