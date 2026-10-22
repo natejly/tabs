@@ -60,6 +60,7 @@ test('forAnthropic drops unsigned thinking and unanswered server_tool_use, keeps
   assert.deepEqual(out[1]!.content, [{ type: 'text', text: 'ok' }])
   assert.equal((out[2]!.content as unknown[]).length, 2)
   assert.equal(out[3]!.content, 'plain')
+  assert.deepEqual(forAnthropic([{ role: 'assistant', content: [{ type: 'text', text: '' }, { type: 'text', text: 'a' }] }] as unknown as Msg[])[0]!.content, [{ type: 'text', text: 'a' }])
 })
 
 test('snapshot: non-Anthropic (tool search off) gets everything up front, no strict, no native tool search, no cache marks, local web tools', () => {
