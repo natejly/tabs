@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
-import { clock, net, push, resetPushLimits } from './plugins/notify/push.js'
+import { clock, net, post, push, resetPushLimits } from './plugins/notify/push.js'
 import { open } from './secrets.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 import { buildSnapshot } from './snapshot.js'
@@ -143,4 +143,12 @@ test('notify tool: sends, and reports a missing setup', async () => {
     assert.equal(await tool.run({ message: 'Mom emailed' }, c), 'Sent')
     assert.equal(calls.at(-1)!.init.body, 'Mom emailed')
   } finally { t.cleanup() }
+})
+
+test('post: Click carries only app links (boathouse://, grokbot-clone://)', async () => {
+  for (const [click, want] of [['boathouse://chat/a?entry=e', 'boathouse://chat/a?entry=e'], ['grokbot-clone://x', 'grokbot-clone://x'], ['https://evil.example', undefined]] as const) {
+    calls = []
+    await post('https://ntfy.sh', 'topic', { message: 'x', click })
+    assert.equal((calls[0]!.init.headers as Record<string, string>).Click, want)
+  }
 })
