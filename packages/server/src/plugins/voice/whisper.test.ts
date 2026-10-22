@@ -6,7 +6,7 @@ import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { VoiceError } from './errors.js'
-import { downloadModel, localStatus, setModel, setTools, whisperTranscriber } from './whisper.js'
+import { downloadModel, localStatus, parseTdrz, setModel, setTools, whisperTranscriber } from './whisper.js'
 
 beforeEach(() => { delete process.env.OPENAI_API_KEY; setTools({ whisper: '/fake/whisper-cli', brew: null, ffmpeg: '/fake/ffmpeg' }) })
 afterEach(() => { delete process.env.OPENAI_API_KEY; setTools(undefined) })
@@ -173,5 +173,28 @@ test('tdrz model: -tdrz, English, speaker turns become newlines; prompt is passe
     open()
     await both
     assert.deepEqual(log, ['start', 'end', 'start', 'end'])
+  } finally { cleanup() }
+})
+
+test('parseTdrz: turns end at [SPEAKER_TURN]; a trailing line without the marker is its own turn', () => {
+  const out = parseTdrz('[00:00:00.000 --> 00:00:02.500]   Hello there.\n[00:00:02.500 --> 00:00:04.000]   How are you? [SPEAKER_TURN]\n[00:01:04.000 --> 00:01:05.250]   Fine, thanks.\n')
+  assert.deepEqual(out, [{ t0: 0, t1: 4000, text: 'Hello there. How are you?' }, { t0: 64000, t1: 65250, text: 'Fine, thanks.' }])
+})
+
+test('a -tdrz model runs without -nt and returns turns plus the wav; partial stays plain', async () => {
+  const { ctx, root, cleanup } = mk(false)
+  try {
+    fs.mkdirSync(path.join(root, 'whisper'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'whisper', 'ggml-small.en-tdrz.bin'), 'x')
+    setModel(ctx, 'small.en-tdrz')
+    const f = fakeExec('[00:00:00.000 --> 00:00:01.000]   hi [SPEAKER_TURN]\n[00:00:01.000 --> 00:00:02.000]   yo\n')
+    const t = whisperTranscriber(ctx, f)
+    const r = await t.transcribe(wav)
+    assert.deepEqual(r.turns, [{ t0: 0, t1: 1000, text: 'hi' }, { t0: 1000, t1: 2000, text: 'yo' }])
+    assert.equal(r.text, 'hi\nyo')
+    assert.equal(r.wav?.toString(), 'abc')
+    assert.ok(!f.calls[0]!.args.includes('-nt') && f.calls[0]!.args.includes('-tdrz'))
+    await t.partial!(wav)
+    assert.ok(f.calls[1]!.args.includes('-nt'))
   } finally { cleanup() }
 })

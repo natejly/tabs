@@ -1,14 +1,14 @@
 import type { Ctx } from '../../ctx.js'
 import { SlotError } from '../../slots.js'
 import { lineOf, mergeSegments } from './merge.js'
-import { meetings, segsOf, type Rec } from './store.js'
+import { meetings, segsOf, speakerNames, type Rec } from './store.js'
 
 export const docId = (id: string) => `meeting:${id}`
 const rag = (ctx: Ctx) => { try { return ctx.slots.get('retrieval') } catch (e) { if (e instanceof SlotError) return undefined; throw e } }
 
 /** Queue the merged transcript for the retrieval slot (a same-text upsert is a no-op there). No provider: nothing. */
 export function indexMeeting(ctx: Ctx, m: Rec): void {
-  rag(ctx)?.upsert({ id: docId(m.id), owner: m.agentId, kind: 'meeting', ref: m.id, title: m.title, text: mergeSegments(segsOf(ctx, m.id)).map(lineOf).join('\n'), source: 'meetings', updatedAt: Date.now(), chunker: 'transcript' })
+  rag(ctx)?.upsert({ id: docId(m.id), owner: m.agentId, kind: 'meeting', ref: m.id, title: m.title, text: mergeSegments(segsOf(ctx, m.id)).map((s) => lineOf(s, speakerNames(ctx, m.id))).join('\n'), source: 'meetings', updatedAt: Date.now(), chunker: 'transcript' })
 }
 export const unindexMeeting = (ctx: Ctx, id: string): void => rag(ctx)?.remove(docId(id))
 

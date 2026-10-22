@@ -14,3 +14,16 @@ export function clock(ms: number): string {
 export const pillLabel = (ms: number, hasThem: boolean): string => `Recording ${clock(ms)} · ${hasThem ? 'Me + Them' : 'Me'}`
 /** Live label while the notes are being written; the local engine can lag a long recording. */
 export const writingLabel = (pending?: number): string => (pending && pending > 0 ? `Transcribing ${pending} more chunk${pending === 1 ? '' : 's'}…` : 'Writing your notes…')
+
+/** `meeting:<id>?t=<ms>` (a transcript link in markdown) -> { id, t }; null for anything else. */
+export function parseMeetingLink(href: string | undefined): { id: string; t: number } | null {
+  const m = /^meeting:([^?#\s]+)(?:\?t=(\d+))?$/.exec(href ?? '')
+  return m ? { id: m[1]!, t: Number(m[2] ?? 0) } : null
+}
+
+/** The segment whose t0 is closest to `t` ms (null when there are none). */
+export function nearestSegment<S extends { t0: number }>(segments: S[], t: number): S | null {
+  let best: S | null = null
+  for (const s of segments) if (!best || Math.abs(s.t0 - t) < Math.abs(best.t0 - t)) best = s
+  return best
+}

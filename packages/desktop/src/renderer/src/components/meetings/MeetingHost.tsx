@@ -2,6 +2,7 @@ import type { UpcomingMeeting } from '@grokbot/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
+import { emit, on as bus_on } from '../../lib/bus'
 import { isMock } from '../../lib/mock'
 import { MOCK_MEETING, MOCK_SEGMENTS } from '../../lib/meetings/mock'
 import { meetingsOn, prefs } from '../../lib/meetings/prefs'
@@ -53,6 +54,14 @@ export function MeetingHost() {
     clearSession(sid.current); sid.current = null
   }, [live])
   useEffect(() => () => { if (sid.current) clearSession(sid.current) }, [])
+
+  // A transcript link in any markdown: open the meeting, then seek once its page has mounted.
+  // ponytail: fixed 300 ms wait for the page to mount; a pending-seek slot if it ever misses.
+  useEffect(() => bus_on('meeting:open', (d) => {
+    const { id, t } = d as { id: string; t: number }
+    openBeside({ type: 'meeting', id, title: 'Meeting' })
+    setTimeout(() => emit('meeting:seek', { id, t }), 300)
+  }), [openBeside])
 
   // Poll only while the app is open and nothing is recording.
   useEffect(() => {
