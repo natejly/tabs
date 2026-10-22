@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { api, errText } from '../api'
 import { useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
-import { emit } from '../lib/bus'
+import { emit, on } from '../lib/bus'
 import { chipState, dropFiles, retrying } from '../lib/drop'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
@@ -19,7 +19,7 @@ import { meetingsOn } from '../lib/meetings/prefs'
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
 interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; file: File; ref?: AttachmentRef; error?: string }
-type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[] }
+type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string }
 const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', csv: 'sheet', image: 'file', text: 'file' }
 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
@@ -63,6 +63,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const [caret, setCaret] = useState(0)
   const pendingCaret = useRef<number | null>(null)
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
+  const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
+  useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); area.current?.focus() } }), [agentId])
+  useEffect(() => setReply(null), [agentId])
 
   useEffect(() => { area.current?.focus() }, [agentId])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t) }, [toast])
@@ -183,7 +186,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     setError(null)
     last.current = { ...payload, queue }
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue)
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue, undefined, payload.replyTo)
       last.current = null
     } catch (e) {
       setError(errText(e))
@@ -203,7 +206,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
-    const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips) }
+    const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId }
+    setReply(null)
     setText('')
     setChips([])
     setImages([])
@@ -256,6 +260,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         className={`composer${dragging ? ' dragging' : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
       >
+        {reply && (
+          <div className="reply-chip" role="status">
+            <span className="hint">Replying to</span>
+            <span className="truncate">{reply.quote}</span>
+            <button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><Icon name="x" size={10} /></button>
+          </div>
+        )}
         {(images.length > 0 || docs.length > 0) && (
           <div className="attachments">
             {docs.map((d) => (
