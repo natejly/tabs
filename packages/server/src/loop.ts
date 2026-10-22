@@ -252,7 +252,7 @@ export class Loop {
   hasActiveRun = (agentId: string): boolean => this.runs.has(agentId)
 
   /** Start a turn, or queue the message behind the active run. Idempotent per messageId. */
-  async sendPrompt(req: SendPromptRequest & { initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; inheritSources?: string[] }): Promise<SendPromptResponse> {
+  async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; inheritSources?: string[] }): Promise<SendPromptResponse> {
     const { ctx } = this
     const driver = ctx.plugins.threadDriver(req.agentId)
     if (driver) return driver.threads!.send(ctx, req)
@@ -292,7 +292,7 @@ export class Loop {
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
       ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}),
     }
-    if (initiator !== 'heartbeat')
+    if (initiator !== 'heartbeat' && !req.hidden)
       ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
     return routed ? this.route(agent, q) : this.place(agent, q, carry)
   }
