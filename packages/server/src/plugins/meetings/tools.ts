@@ -1,7 +1,7 @@
 import { S, str, optNum, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { cap } from '../../util.js'
 import { lineOf, mergeSegments } from './merge.js'
-import { meetings, segsOf } from './store.js'
+import { meetings, segsOf, speakerNames } from './store.js'
 
 /** Scoped to the calling Bot. There is deliberately no tool to start or stop recording. */
 const own = (c: ToolCtx, id: unknown) => {
@@ -49,8 +49,9 @@ export const meetingTools: ToolDef[] = [
     summary: (i) => `Read transcript of meeting ${i.id}`,
     async run(i, c) {
       const m = own(c, i.id)
+      const names = speakerNames(c.ctx, m.id)
       const from = optNum(i.from), to = optNum(i.to)
-      const out = mergeSegments(segsOf(c.ctx, m.id)).filter((s) => (from === undefined || s.t0 >= from * 60000) && (to === undefined || s.t0 < (to + 1) * 60000)).map(lineOf).join('\n')
+      const out = mergeSegments(segsOf(c.ctx, m.id)).filter((s) => (from === undefined || s.t0 >= from * 60000) && (to === undefined || s.t0 < (to + 1) * 60000)).map((s) => lineOf(s, names)).join('\n')
       return cap(out, 60_000) || 'No transcript.' // untrusted: the plugin lists this tool, so reading it taints the turn
     },
   },

@@ -27,7 +27,7 @@ const plugin: PluginManifest = {
   outbound: [],
   untrusted: ['meeting_transcript'],
   defaultEnabled: true,
-  collections: ['meetings', 'meeting_segments'],
+  collections: ['meetings', 'meeting_segments', 'meeting_speakers'],
   guide: GUIDE,
   widgets: { 'meetings.card': { parse: parseCard, actions: {} } },
   status: (ctx) => (getTranscriber(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: transcriberHint(ctx) }),

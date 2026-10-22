@@ -98,6 +98,13 @@ test('merge: ordering and echo dedupe', () => {
   assert.deepEqual(out.map((x) => x.text), ['hi all', 'hello', 'We should ship the release on Friday.', 'no wait that clashes with the offsite'])
 })
 
+test('merge: a me segment that mostly repeats a them one is dropped, a partial overlap is cut out', () => {
+  const them = seg('them', 0, 1000, 'we should ship the release on friday afternoon')
+  assert.deepEqual(mergeSegments([them, seg('me', 0, 1500, 'ship the release on friday')]).map((x) => x.track), ['them'])
+  const out = mergeSegments([them, seg('me', 0, 1500, 'Right, we should ship the release on friday, but who tests it?')])
+  assert.deepEqual(out.map((x) => x.text), [them.text, 'Right, but who tests it?'])
+})
+
 test('summary: guard re-adds a dropped owner line, file source and versions', async () => {
   const s = setup(() => ({ markdown: '# Notes\nkept line\n## Decisions' }))
   const m = await s.start()
