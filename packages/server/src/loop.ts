@@ -753,7 +753,7 @@ export class Loop {
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
       // Tell the owner we're on it before the tool cards appear (chat only, not in the model history).
-      if (round === 0 && source === 'user' && !quiet && !o.child && msg.content.some((b) => b.type === 'tool_use' || b.type === 'server_tool_use') && !finalText.trim())
+      if (round === 0 && source === 'user' && !quiet && !o.child && msg.content.some((b) => (b.type === 'tool_use' && b.name !== 'pass') || b.type === 'server_tool_use') && !finalText.trim())
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'assistant_text', text: 'On it, checking now.', streaming: false }, t.author)
 
       if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') {
