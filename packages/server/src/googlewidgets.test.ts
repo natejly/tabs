@@ -4,7 +4,7 @@ import type { Entry } from '@grokbot/protocol'
 import { createApp } from './http.js'
 import { net } from './plugins/google/client.js'
 import { validateEdits } from './plugins/google/calendar.js'
-import { accounts, sealRefresh } from './plugins/google/client.js'
+import { accounts, FULL_PERMS, LEGACY_SCOPES, sealRefresh } from './plugins/google/client.js'
 import { drafts } from './plugins/google/widgets.js'
 import { HOLD_MS, outbox, sweep } from './plugins/google/outbox.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
@@ -48,6 +48,7 @@ async function mk(script: ConstructorParameters<typeof FakeClaude>[0] = []) {
   const post = (p: string, body?: unknown) => app.request(p, { method: 'POST', headers: H, body: JSON.stringify(body ?? {}) })
   const start = (await (await post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/callback' })).json()) as { url: string }
   await post('/api/apps/google/connect', { step: 'finish', code: 'c', state: new URL(start.url).searchParams.get('state') })
+  for (const a of accounts(m.ctx).list()) accounts(m.ctx).put({ ...a, perms: FULL_PERMS, granted: LEGACY_SCOPES }) // a new account is Read; these tests exercise every tool
   const t = { agent: m.ctx.agents.get(main.id)!, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId }
   const run = (name: string, input: Record<string, unknown>) => {
     const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }

@@ -28,11 +28,15 @@ export interface TurnRequest {
   compaction?: boolean
   /** Context-editing thresholds (default `CLEAR_TOOL_USES`). */
   clear?: { trigger: number; keep: number; atLeast: number }
+  /** Tool names whose partial input JSON is forwarded to `StreamHandlers.toolInput`. */
+  streamTools?: string[]
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
   start(kind: 'text' | 'thinking'): void
   delta(kind: 'text' | 'thinking', text: string): void
+  /** A piece of a streamed tool's input JSON (only for `TurnRequest.streamTools`). */
+  toolInput?(id: string, name: string, delta: string): void
 }
 export interface ReviewRequest {
   model: string
@@ -144,14 +148,17 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           },
           { signal: req.signal },
         )
+        const uses = new Map<number, { id: string; name: string }>()
         for await (const ev of s) {
           if (ev.type === 'content_block_start') {
             const t = ev.content_block.type
+            if (ev.content_block.type === 'tool_use' && req.streamTools?.includes(ev.content_block.name)) uses.set(ev.index, { id: ev.content_block.id, name: ev.content_block.name })
             if (t === 'text' || t === 'thinking') h.start(t)
             else if (t === 'redacted_thinking') h.start('thinking') // no readable text: the UI keeps a bare "Thinking…"
           } else if (ev.type === 'content_block_delta') {
             if (ev.delta.type === 'text_delta') h.delta('text', ev.delta.text)
             else if (ev.delta.type === 'thinking_delta') h.delta('thinking', ev.delta.thinking)
+            else if (ev.delta.type === 'input_json_delta') { const u = uses.get(ev.index); if (u) h.toolInput?.(u.id, u.name, ev.delta.partial_json) }
           }
         }
         const fin = await s.finalMessage()
@@ -233,20 +240,22 @@ export interface Guards {
   usage: Usage
   settings(): Settings
   /** A call was refused for budget: pause that Bot's routines/heartbeat. */
-  onBudgetRefusal(scope: 'total' | 'bot', agentId: string | undefined, message: string): void
+  onBudgetRefusal(scope: 'total' | 'bot' | 'provider' | 'feature', agentId: string | undefined, message: string): void
   audit(kind: string, agentId: string | undefined, data: Record<string, unknown>): void
 }
 
 /** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
-  const before = (agentId: string | undefined, source: string): void => {
+  const before = (agentId: string | undefined, source: string, model?: string): void => {
     if (g.settings().halted) throw new Error('Boathouse is stopped. Resume in Settings.')
-    const over = g.usage.check(agentId)
+    const over = g.usage.check(agentId, { source, model })
     if (!over) return
     if (source === 'activity' || source === 'botid' || source === 'crew-router') throw new Error(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
-    g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope })
-    g.usage.pause(over.scope === 'total' ? '' : agentId!)
-    g.onBudgetRefusal(over.scope, agentId, over.message)
+    g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope, key: over.key })
+    if (over.scope === 'total' || over.scope === 'bot') {
+      g.usage.pause(over.scope === 'total' ? '' : agentId!)
+      g.onBudgetRefusal(over.scope, agentId, over.message)
+    }
     throw new Error(over.message)
   }
   const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage) =>
@@ -254,19 +263,19 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
   return {
     async stream(req, h) {
       const source = req.source ?? 'user'
-      before(req.agentId, source)
+      before(req.agentId, source, req.model)
       const m = await inner.stream(req, h)
       record(req.agentId, source, req.model, m)
       return m
     },
     async review(req) {
       const source = req.source ?? 'reviewer'
-      before(req.agentId, source)
+      before(req.agentId, source, req.model)
       return inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source, model: req.model, tokens }) })
     },
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
-        before(req.agentId, 'prewarm')
+        before(req.agentId, 'prewarm', req.model)
         const m = await inner.prewarm!(req)
         record(req.agentId, 'prewarm', req.model, m)
         return m

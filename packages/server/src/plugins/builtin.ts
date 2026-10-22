@@ -1,6 +1,9 @@
 import activity from './activity/index.js'
 import agents from './agents/index.js'
+import backup from './backup/index.js'
+import botintro from './botintro/index.js'
 import canvas from './canvas/index.js'
+import capture from './capture/index.js'
 import chromeimport from './chromeimport/index.js'
 import claudeCode from './claude-code/index.js'
 import code from './code/index.js'
@@ -9,6 +12,7 @@ import core from './core/index.js'
 import ctxpanel from './ctxpanel/index.js'
 import devices from './devices/index.js'
 import docs from './docs/index.js'
+import genui from './genui/index.js'
 import files from './files/index.js'
 import google from './google/index.js'
 import imessage from './imessage/index.js'
@@ -19,6 +23,7 @@ import memory from './memory/index.js'
 import optmem from './optmem/index.js'
 import retrieval from './retrieval/index.js'
 import packages from './packages/index.js'
+import briefings from './briefings/index.js'
 import notify from './notify/index.js'
 import onboarding from './onboarding/index.js'
 import providers from './providers/index.js'
@@ -32,7 +37,7 @@ import type { SlotId } from '@grokbot/protocol'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, files, code, google, imessage, notify, mcp, packages, voice, providers, vault, onboarding, secrets, devices, meetings, activity, crew, ctxpanel, chromeimport, claudeCode]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, code, google, imessage, notify, mcp, packages, voice, providers, vault, onboarding, secrets, devices, meetings, activity, crew, ctxpanel, chromeimport, claudeCode, briefings, capture, backup, botintro]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']

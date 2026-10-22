@@ -24,7 +24,7 @@ export function SidePanel({ state, dispatch }: { state: PanelState; dispatch: Di
             return (
               <div key={k} className={`panel-tab${k === state.active ? ' on' : ''}`}>
                 <button role="tab" aria-selected={k === state.active} className="truncate" onClick={() => dispatch({ t: 'open', item: t })}>
-                  <Icon name={t.type === 'canvas' ? 'panel' : 'file'} size={12} /> {t.title}
+                  <Icon name={t.type === 'canvas' || t.type === 'ui' ? 'panel' : 'file'} size={12} /> {t.title}
                 </button>
                 <Tip label="Close tab"><button className="panel-tab-x" aria-label={`Close ${t.title}`} onClick={() => dispatch({ t: 'close', id: k })}><Icon name="x" size={10} /></button></Tip>
               </div>

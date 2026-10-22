@@ -177,8 +177,33 @@ export const DEFAULT_LOOP: LoopSettings = {
   subagentMaxRounds: 15,
   profile: '',
 }
-export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
-export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
+export const BUDGET_FEATURES = ['chat', 'routines', 'tasks', 'heartbeat', 'agents', 'claude-code', 'background'] as const
+export type BudgetFeature = (typeof BUDGET_FEATURES)[number]
+/** The budget feature a usage `source` counts toward. */
+export function featureOf(source: string): BudgetFeature {
+  switch (source) {
+    case 'user': return 'chat'
+    case 'routine': return 'routines'
+    case 'task': return 'tasks'
+    case 'heartbeat': return 'heartbeat'
+    case 'agent': case 'crew-router': return 'agents'
+    case 'claude-code': return 'claude-code'
+    default: return 'background'
+  }
+}
+/** Daily USD limits, 0/absent = off. */
+export interface Budget {
+  dailyUsdPerBot: number
+  dailyUsdTotal: number
+  perProvider: Partial<Record<ProviderId, number>>
+  perFeature: Partial<Record<BudgetFeature, number>>
+  /** false = limits only alert, calls keep going. */
+  hardStop: boolean
+  /** Also push alerts to the phone (notify plugin). */
+  ntfy: boolean
+}
+export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20, perProvider: {}, perFeature: {}, hardStop: true, ntfy: true }
+export const BUDGET_ALERT_PCTS = [50, 80, 100] as const
 /** The host's current IANA zone, read at call time. */
 export const systemTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 /** The effective zone for a Settings.timezone value ('' follows the system). */
@@ -257,7 +282,8 @@ export interface Agent {
   createdAt: number
 }
 export interface Proactivity {
-  heartbeat: { enabled: boolean; everyMinutes: number }
+  /** decisionsGate (opt-in): an OpenAI Decisions check skips the full turn when nothing looks worth it; sends the heartbeat summary to OpenAI. */
+  heartbeat: { enabled: boolean; everyMinutes: number; decisionsGate?: boolean }
   activeHours: { start: string; end: string } | null
   digestTime: string | null
 }
@@ -649,10 +675,16 @@ export type WidgetState = 'active' | 'done' | 'failed'
 export interface WidgetActionRequest { action: string; input?: Record<string, unknown> }
 export interface WidgetActionResponse { entry: Entry }
 
+export const REACTION_EMOJI = ['👍', '❤️', '😂', '✅', '👀', '🎉', '😮', '🙏', '👎'] as const
+export type ReactionEmoji = (typeof REACTION_EMOJI)[number]
+/** One per (emoji, by) on an entry. */
+export interface Reaction { emoji: ReactionEmoji; by: 'owner' | 'bot'; at: number }
+export interface ReactionRequest { emoji: ReactionEmoji; on: boolean }
+
 /** Discriminated on `kind`. */
 export type EntryBody =
-  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
+  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'
@@ -700,7 +732,7 @@ export type EntryBody =
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
-  | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
+  | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file' | 'ui'; id: string; title: string; version?: number }
   | {
       kind: 'outbox'
       id: string
@@ -772,11 +804,11 @@ export interface Entry {
 // ---- 1.3 HTTP API shapes ----
 /** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
 export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number }
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** entryId of the message being replied to. */ replyTo?: string }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** A spoken turn (/talk): which model class answers it. */ voice?: { model: VoiceModelMode; /** Barge-in: what of the previous spoken reply was actually played ("" = none). */ heard?: string } }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
-export interface InterruptRequest { agentId: string }
+export interface InterruptRequest { agentId: string; /** Stop only the turn answering this message. */ messageId?: string }
 export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
 export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
@@ -851,7 +883,7 @@ export interface UsageRow {
 }
 export interface UsageResponse {
   rows: UsageRow[]
-  today: { total: number; perBot: Record<string, number> }
+  today: { total: number; perBot: Record<string, number>; perProvider: Partial<Record<ProviderId, number>>; perFeature: Partial<Record<BudgetFeature, number>> }
   budget: Settings['budget']
 }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
@@ -885,6 +917,8 @@ export type InboxPublish = Omit<InboxItem, 'read' | 'archived' | 'createdAt'> & 
 export interface InboxList { items: InboxItem[]; unread: number }
 
 // ---- SSE channels (1.3) ----
+/** Transient (never stored): the partial input JSON of a streaming tool call (a tool with `streamInput`) while the model writes it. `input` is the text so far; `done` ends it (the finished call follows as a normal entry). */
+export interface ToolInputEvent { type: 'tool_input'; agentId: string; sessionId: string; toolUseId: string; name: string; input: string; done?: true }
 export interface SseChannelMap {
   entry: Entry
   agent: Agent
@@ -900,9 +934,11 @@ export interface SseChannelMap {
   exchange: BotExchange
   /** Transient (never stored): one line about what a working Bot is doing now; `line: null` = turn over. */
   activity: { agentId: string; line: string | null }
+  /** Transient: a streaming tool call's input so far. */
+  toolinput: ToolInputEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
@@ -1126,8 +1162,8 @@ export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber'
 export type SlotId = (typeof SLOT_IDS)[number]
 /** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
 export type Side = 'server' | 'agent' | 'client'
-export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram'
-export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram']
+export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram' | 'ios'
+export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram', 'ios']
 export interface CapabilitySlot {
   id: SlotId; label: string; side: Side; default: string | 'auto'
   /** One choice for the whole app: no per-Bot override. */
@@ -1373,14 +1409,18 @@ export interface MeetingPrefs {
   assistModel: string
   /** Answer questions heard in the meeting in the overlay without a keypress. */
   autoAnswer: boolean
+  /** Pause (ms) after the other side stops talking before the overlay chunk is cut: lower = faster answers, more mid-sentence cuts. */
+  fastSilenceMs: number
+  /** Second look at a heard question before the overlay answers it. 'local': embedding check on this Mac (also catches indirect asks); 'openai': sends the question line and the line before it to OpenAI Decisions (needs a key). */
+  questionCheck: 'off' | 'local' | 'openai'
 }
-export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true, assistModel: '', autoAnswer: true }
+export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true, assistModel: '', autoAnswer: true, fastSilenceMs: 700, questionCheck: 'local' }
 const QUESTION_START = /^(who|what|when|where|why|how|which|do we|did we|can we|could we|should we|what about|remind me|any update)\b/i
 /** Does this transcript line sound like a question? */
 export const looksLikeQuestion = (text: string): boolean => text.includes('?') || QUESTION_START.test(text.trim())
 export type MeetingAssistKind = 'question' | 'say' | 'screen'
 /** Stream events of an overlay assist answer. */
-export type MeetingAssistEvent = { sources: { title: string; fileId?: string }[] } | { t: string } | { done: true; model: string } | { error: string }
+export type MeetingAssistEvent = { sources: { title: string; fileId?: string }[] } | { t: string } | { done: true; model: string } | { error: string } | { veto: true }
 /** `data` of the `meetings.card` widget. */
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 
@@ -1524,3 +1564,4 @@ export interface MeetingsDesktopApi {
   }
 }
 export { isPublicSuffix, registrableDomain } from './psl.js'
+export * from './bui/index.js'

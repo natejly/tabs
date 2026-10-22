@@ -7,6 +7,7 @@ import { CodePanel } from './code/CodePanel'
 import { CodeSessionPage } from './code/CodeSessionPage'
 import { MeetingPage } from './meetings/MeetingPage'
 import { DocCanvasView } from './viewers/DocCanvasView'
+import { UiView } from './viewers/UiView'
 
 // Heavy viewers load on first use, so the first paint pays nothing for pdf.js or the grid.
 const FileViewer = lazy(() => import('./viewers/FileViewer'))
@@ -22,6 +23,7 @@ export function Viewer(props: Props) {
   if (item.type === 'code') return item.id === 'home' ? <CodePanel /> : <CodeSessionPage id={item.id} />
   if (item.type === 'attachment') return <Suspense fallback={loading}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
+  if (item.type === 'ui') return <UiView {...props} />
   return <DocCanvasView {...props} />
 }
 
