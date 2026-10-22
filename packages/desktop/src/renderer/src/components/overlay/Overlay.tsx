@@ -1,7 +1,7 @@
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingPrefs, type MeetingSegment } from '@grokbot/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
-import { firstLine, newQuestions, parseSse, questionText, rateLimiter, shareNote } from '../../lib/overlay/feed'
+import { firstLine, newOthers, newQuestions, parseSse, questionText, rateLimiter, shareNote } from '../../lib/overlay/feed'
 import { Spinner } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
@@ -27,6 +27,8 @@ export function Overlay() {
   prefsRef.current = prefs
   const ctl = useRef<AbortController | null>(null)
   const nextId = useRef(0)
+  const live = useRef(false) // an answer is streaming
+  const limit = useRef(rateLimiter(8000)).current
 
   const ask = useCallback(async (body: AskBody, title: string) => {
     const m = mRef.current
@@ -34,6 +36,7 @@ export function Overlay() {
     ctl.current?.abort()
     const c = ctl.current = new AbortController()
     const id = nextId.current++
+    live.current = true
     const patch = (f: (x: Card) => Partial<Card>) => setCards((cs) => cs.map((x) => (x.id === id ? { ...x, ...f(x) } : x)))
     setCards((cs) => [{ id, title, answer: '', sources: [], streaming: true }, ...cs].slice(0, 10))
     try {
@@ -46,6 +49,7 @@ export function Overlay() {
         const p = parseSse(buf + dec.decode(value, { stream: true }))
         buf = p.rest
         for (const e of p.events) {
+          if ('veto' in e) { setCards((cs) => cs.filter((x) => x.id !== id)); limit.release(); return } // not a question after all
           if ('t' in e) patch((x) => ({ answer: x.answer + e.t }))
           else if ('sources' in e) patch(() => ({ sources: e.sources }))
           else if ('error' in e) patch(() => ({ error: e.error }))
@@ -56,8 +60,8 @@ export function Overlay() {
     } catch (e) {
       if (!c.signal.aborted) patch(() => ({ error: errText(e), streaming: false }))
       else patch(() => ({ streaming: false })) // replaced by a newer question
-    }
-  }, [])
+    } finally { if (ctl.current === c) live.current = false }
+  }, [limit])
 
   const screen = useCallback(() => {
     setScreenErr(null)
@@ -82,17 +86,24 @@ export function Overlay() {
     })
     // Meetings are listed every 5 s. Segments come from the SSE stream; while it is down, every tick polls them. Paused while hidden.
     const seen = new Set<string>()
-    const limit = rateLimiter(8000)
+    const checked = new Set<string>() // lines already sent to the local indirect-question check
     let loadedFor = '', listAt = 0, busy = false
     let sc: AbortController | null = null, sFor = '', sLive = false, sTry = 0, latest: MeetingSegment[] | null = null
     const handle = (m: Meeting, segs: MeetingSegment[]) => {
       latest = segs
       if (mRef.current?.id !== m.id || document.visibilityState !== 'visible') return
-      if (loadedFor !== m.id) { loadedFor = m.id; segs.forEach((s) => seen.add(s.id)); return } // never answer old questions
+      if (loadedFor !== m.id) { loadedFor = m.id; segs.forEach((s) => { seen.add(s.id); checked.add(s.id) }); return } // never answer old questions
       const fresh = newQuestions(segs, seen)
       fresh.forEach((s) => seen.add(s.id))
       const last = fresh[fresh.length - 1] // newest wins; ask() aborts the older stream anyway
       if (last && prefsRef.current.autoAnswer && limit()) void ask({ kind: 'question', q: questionText(segs, last), segId: last.id }, last.text)
+      // Lines the regex missed ("walk me through the plan"): the local check decides. Skipped while an answer streams, so it can never abort a real one.
+      const others = newOthers(segs, checked)
+      others.forEach((s) => checked.add(s.id))
+      if (prefsRef.current.questionCheck === 'off' || !prefsRef.current.autoAnswer || last || live.current) return
+      for (const s of others) void api.meetingClassify(m.id, s.text).then((r) => {
+        if (r.question && mRef.current?.id === m.id && !live.current && limit()) void ask({ kind: 'question', q: questionText(segs, s), segId: s.id }, s.text)
+      }).catch(() => {})
     }
     const openStream = async (m: Meeting) => {
       sc?.abort()
@@ -121,7 +132,7 @@ export function Overlay() {
           if (m?.id !== mRef.current?.id) {
             ctl.current?.abort(); sc?.abort(); sc = null; sLive = false; latest = null; seen.clear(); loadedFor = ''
             setCards([]); setMeeting(m); mRef.current = m
-            if (m) api.meetingPrefs().then(setPrefs).catch(() => {})
+            if (m) { api.meetingPrefs().then(setPrefs).catch(() => {}); api.meetingClassify(m.id, 'warm up').catch(() => {}) } // the call also loads the local embedder
           }
         }
         const m = mRef.current
@@ -137,7 +148,7 @@ export function Overlay() {
     const vis = () => { if (document.visibilityState === 'visible') { listAt = 0; const m = mRef.current; if (m && latest) handle(m, latest); void tick() } }
     document.addEventListener('visibilitychange', vis)
     return () => { dark.removeEventListener('change', theme); window.removeEventListener('keydown', esc); document.removeEventListener('visibilitychange', vis); clearInterval(t); off(); offSettings(); ctl.current?.abort(); sc?.abort() }
-  }, [ask, screen])
+  }, [ask, screen, limit])
 
   const toggleCompact = async () => {
     const on = !compact

@@ -4,10 +4,13 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { Meeting, MeetingAssistEvent } from '@grokbot/protocol'
 import { createApp } from './http.js'
+import { setQcheckEmbedder } from './plugins/meetings/qcheck.js'
+import { FakeEmbedder } from './plugins/retrieval/fake.js'
 import { setTranscriber } from './plugins/meetings/slots.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 
 function setup() {
+  setQcheckEmbedder(Object.assign(new FakeEmbedder(), { ready: () => false })) // cold: no check, and no llama-server spawned by a test
   const { ctx, cleanup } = makeCtx(new FakeClaude([[text('- one')]]))
   setTranscriber(ctx, { id: 'fake', transcribe: async () => ({ text: 'x' }) })
   const app = createApp(ctx, 'tok')

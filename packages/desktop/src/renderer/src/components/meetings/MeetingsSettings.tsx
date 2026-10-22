@@ -86,6 +86,18 @@ export function MeetingsSettings() {
           </>
         )}
       </Field>
+      <Field label="Check questions before answering">
+        {(id) => (
+          <>
+            <select id={id} value={mp.questionCheck} onChange={(e) => void savePrefs({ questionCheck: e.target.value as MeetingPrefs['questionCheck'] })}>
+              <option value="off">Off</option>
+              <option value="local">On this Mac</option>
+              <option value="openai">OpenAI (higher accuracy)</option>
+            </select>
+            <span className="hint">{mp.questionCheck === 'openai' ? 'Sends the question line and the line before it to OpenAI. Needs an OpenAI key; without one, no check runs.' : mp.questionCheck === 'local' ? 'Drops rhetorical questions and stray question marks, and catches indirect asks like "walk me through the plan". Nothing leaves this Mac.' : 'Every line that looks like a question gets an answer.'}</span>
+          </>
+        )}
+      </Field>
       <Field label="Answer model">
         {(id) => <ModelField id={id} value={mp.assistModel} none="Fastest" onChange={(v) => void savePrefs({ assistModel: v })} />}
       </Field>

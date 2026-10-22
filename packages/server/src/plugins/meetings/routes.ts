@@ -14,6 +14,7 @@ import { clearSpeakers, diarizeChunk, diarizeOn } from './diarize.js'
 import { expandNotes } from './expand.js'
 import { clearHints, delHints, hints, maybeHint } from './hints.js'
 import { mergeSegments } from './merge.js'
+import { CATCH, classify } from './qcheck.js'
 import { meetingPrefs, setMeetingPrefs } from './prefs.js'
 import { getRetrieval } from '../../retrieval.js'
 import { captureSetup, getTranscriber, transcriberHint } from './slots.js'
@@ -240,6 +241,13 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
       stream.onAbort(() => ac.abort())
       await assist(ctx, m, b, (ev) => stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {}), ac.signal)
     })
+  })
+  // Local only (nothing leaves the Mac, whatever questionCheck says). score is null while the embedder is cold or broken.
+  app.post('/api/meetings/:id/classify', async (c) => {
+    const { text } = z.object({ text: z.string().trim().min(1).max(1000) }).parse(await c.req.json().catch(() => ({})))
+    get(ctx, c.req.param('id'))
+    const score = await classify(text, { signal: c.req.raw.signal })
+    return c.json({ score, question: score !== null && score > CATCH })
   })
   app.post('/api/meetings/:id/lookup', async (c) => {
     const { q } = z.object({ q: z.string().trim().min(1).max(500) }).parse(await c.req.json().catch(() => ({})))
