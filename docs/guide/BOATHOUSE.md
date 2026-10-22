@@ -44,6 +44,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
 - `/memory`: open the Details tab (memory, tasks, routines).
 - `/knowledge`: open the Knowledge tab (instructions and files).
+- `/code [prompt|stop]`: run a Claude Code session.
 - `/library`: open the Library tab (this Bot's canvases).
 - `/computer`: open the Computer tab (the Bot's computer).
 - `/edit`: edit this Bot.
