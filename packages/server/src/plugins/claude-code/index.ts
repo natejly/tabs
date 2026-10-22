@@ -1,4 +1,5 @@
 import { CODE_SESSION_STATES, type CodeCardData } from '@grokbot/protocol'
+import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { enqueue, push, recoverMerges } from './merge.js'
@@ -40,12 +41,15 @@ const plugin: PluginManifest = {
       actions: {
         stop: { run: act((ctx, w) => stop(ctx, sid(w)), 'Stopped') },
         steer: { input: { text: { type: 'string', max: 4000 } }, run: act((ctx, w, i) => steer(ctx, sid(w), String(i.text ?? '')), 'Sent') },
-        merge: { confirm: true, run: act(async (ctx, w) => void enqueue(ctx, sid(w), 'merge'), 'Queued for QA and merge') },
+        merge: { confirm: true, run: act(async (ctx, w) => void enqueue(ctx, sid(w), 'merge'), 'Queued for QA and merge; you will get a push prompt when it is ready') },
         resume: { run: act((ctx, w) => resume(ctx, sid(w)), 'Resumed') },
       },
     },
   },
-  status: (ctx) => (config(ctx).repos.length ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add a repo in the Claude Code panel' }),
+  status: (ctx) =>
+    !config(ctx).repos.length ? { state: 'needs_connection', hint: 'Add a repo in the Claude Code panel' }
+    : config(ctx).auth === 'apiKey' && !resolveKey(ctx, 'anthropic') ? { state: 'needs_connection', hint: 'Add an Anthropic key, or switch Claude Code to its own login' }
+    : { state: 'ready' },
   migrate: async (ctx) => {
     recoverSessions(ctx)
     await recoverMerges(ctx)
