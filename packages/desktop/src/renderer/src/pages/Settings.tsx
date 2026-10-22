@@ -14,7 +14,7 @@ import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import { Activity } from './Activity'
 import { Sec, type Save } from './common'
-import { BotBoxes, CrewPage, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
+import { BotBoxes, CrewPage, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { VoiceSection } from './SettingsVoice'
 import { SettingsPluginsPage } from './SettingsPlugins'
@@ -37,7 +37,6 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'activity', label: 'Activity', icon: 'activity' },
   { id: 'models', label: 'Models', icon: 'sparkle' },
   { id: 'context', label: 'Context', icon: 'brain' },
-  { id: 'providers', label: 'Providers', icon: 'apps' },
   { id: 'server', label: 'Server', icon: 'globe' },
   { id: 'approvals', label: 'Approvals & review', icon: 'check' },
   { id: 'limits', label: 'Limits', icon: 'ban' },
@@ -141,7 +140,6 @@ export function Settings() {
           {cur === 'activity' && <Activity />}
           {cur === 'models' && <ModelsPage save={save} />}
           {cur === 'context' && <ContextPage save={save} />}
-          {cur === 'providers' && <ProvidersPage />}
           {cur === 'server' && <Sec title="Server"><ServerSection /><KillSwitch /></Sec>}
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
           {cur === 'limits' && <LimitsPage save={save} />}

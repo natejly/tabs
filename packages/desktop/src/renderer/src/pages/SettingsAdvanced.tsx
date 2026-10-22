@@ -22,10 +22,10 @@ function Bar({ spent, limit, label }: { spent: number; limit: number; label: str
   )
 }
 
-/** Default + reviewer model, effort, and a per-Bot override table. Every model choice comes from the server's provider list. */
+/** Provider keys, default + reviewer model, effort, and a per-Bot override table. Every model choice comes from the server's provider list. */
 export function ModelsPage({ save }: { save: Save }) {
   const { settings, agents, refreshAgents } = useApp()
-  const { list } = useProviders()
+  const { list, reload } = useProviders()
   const [err, setErr] = useState<string | null>(null)
   const bots = agents.filter((a) => a.kind === 'bot')
   const setBot = (a: Agent, model: string) => {
@@ -44,7 +44,12 @@ export function ModelsPage({ save }: { save: Save }) {
   )
   return (
     <Sec title="Models">
-      {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key under Providers.</Banner>}
+      <div className="stack gap">
+        <span className="item-title">Providers</span>
+        <p className="hint">API keys are encrypted on the server and never shown again once saved.</p>
+        {!list ? <Skeleton lines={3} /> : list.map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
+      </div>
+      {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {pick('Default model', 'Used by every Bot that has no override below.', 'model')}
       {pick('Reviewer model', 'Checks risky actions before they run. If its provider has no key, those actions wait for you.', 'reviewerModel')}
@@ -66,8 +71,8 @@ export function ModelsPage({ save }: { save: Save }) {
           </select>
         )}
       </Field>
-      <div className="stack gap">
-        <span className="item-title">Per-Bot model</span>
+      <details>
+        <summary className="item-title">Per-Bot model ({bots.length})</summary>
         {bots.length === 0 ? <EmptyState title="No Bots" /> : (
           <table className="table">
             <thead><tr><th>Bot</th><th>Model</th></tr></thead>
@@ -85,22 +90,12 @@ export function ModelsPage({ save }: { save: Save }) {
             </tbody>
           </table>
         )}
-      </div>
+      </details>
     </Sec>
   )
 }
 
 /** One card per provider. Keys live encrypted on the server; the app only ever sees the last 4 characters. */
-export function ProvidersPage() {
-  const { list, reload } = useProviders()
-  return (
-    <Sec title="Providers">
-      <p className="hint">API keys are encrypted on the server and never shown again once saved.</p>
-      {!list ? <Skeleton lines={3} /> : list.map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
-    </Sec>
-  )
-}
-
 function ProviderCard({ p, reload }: { p: ProviderInfo; reload(): Promise<unknown> }) {
   const [editing, setEditing] = useState(!p.last4 && !p.connected)
   const [key, setKey] = useState('')
