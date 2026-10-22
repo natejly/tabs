@@ -1018,6 +1018,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .app-detail { display: flex; flex-direction: column; gap: var(--s-5); }
 .app-detail .page-head { align-items: center; }
 .app-detail .page-head > .app-tile { flex: none; }
+.app-detail .page-actions { flex: 0 1 280px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; } /* a long hint (e.g. add the OAuth client) wraps instead of squeezing the title */
 .back { align-self: flex-start; margin-left: calc(var(--s-2) * -1); }
 .app-tool { gap: var(--s-4); }
 .app-review { border-left: 3px solid var(--warn); }
