@@ -200,7 +200,8 @@ export class RagStore {
 
   private async semantic(q: string, o: SearchOpts): Promise<[string, number][]> {
     const emb = this.embedder!, d = emb.dims
-    const qv = normalize((await emb.embed([queryText(q)], 'query'))[0]!)
+    if (emb.ready && !emb.ready()) throw new Error('embedder not ready') // caught in search: keyword-only
+    const qv = normalize((await emb.embed([queryText(q)], 'query', { signal: o.signal }))[0]!)
     const scored: [string, number][] = []
     for (const owner of o.owners) {
       const c = this.load(owner, d)

@@ -113,7 +113,12 @@ export class LlamaEmbedder implements Embedder {
   id = MODEL.id
   dims = DIMS
   minSim = 0.60 // EmbeddingGemma 2 @256: relevant top hits 0.70-0.80, unrelated queries top out at 0.62-0.67
-  constructor(private server: { ensure(): Promise<{ port: number }> } = embedServer) {}
+  constructor(private server: { ensure(): Promise<{ port: number }>; state?(): LlamaState } = embedServer) {}
+  ready(): boolean {
+    if (!this.server.state || this.server.state() === 'ready') return true
+    void this.server.ensure().catch(() => {}) // warm it for next time; never wait on it here
+    return false
+  }
   async embed(texts: string[], kind: 'query' | 'document', o?: { signal?: AbortSignal }): Promise<Float32Array[]> {
     const { port } = await this.server.ensure()
     const out: Float32Array[] = []

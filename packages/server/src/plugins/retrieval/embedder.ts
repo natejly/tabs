@@ -5,6 +5,8 @@ export interface Embedder {
   /** Cosine below which a semantic candidate is noise and dropped (measured per model). */
   minSim: number
   /** Normalized vectors, one per text, in order. `kind` picks the task prompt. Throws on failure (the queue retries). */
+  /** False when a query-time embed would have to wait on a cold engine: search then answers from keywords only (and the engine warms up for next time). */
+  ready?(): boolean
   embed(texts: string[], kind: 'query' | 'document', o?: { signal?: AbortSignal }): Promise<Float32Array[]>
 }
 export const DIMS = 256
