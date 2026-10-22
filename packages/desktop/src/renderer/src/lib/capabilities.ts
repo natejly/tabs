@@ -29,6 +29,7 @@ export function confirmText(slot: SlotId, from: string, to: string): string | un
   if (from === to) return undefined
   if (slot === 'memory') return `Switch memory to ${to}? Existing memories stay in ${from} and come back if you switch back. Nothing is copied. Export first from Apps › Memory if you want to move them.`
   if (slot === 'credential-store') return `Switch secret storage? Existing secrets stay sealed with the key in ${from}. Re-enter API keys and reconnect accounts after switching.`
+  if (slot === 'retrieval') return `Switch search to ${to}? Your files and memory are re-indexed with it (keyword search works meanwhile) and ${from}'s index is dropped.`
   return undefined
 }
 
