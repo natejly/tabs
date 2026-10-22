@@ -12,20 +12,50 @@ const opts = { skip: gitOk ? false : 'git is not installed' }
 const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' })
 
 const REFUSED: string[][] = [
-  ['reset', '--hard'], ['reset'], ['clean', '-fd'], ['rebase', 'main'], ['checkout', 'main'], ['rm', 'a'], ['filter-branch'],
-  ['push', '--force'], ['push', '-f'], ['push', '--force-with-lease'], ['push', 'origin', '+main'], ['push', '--delete', 'origin', 'x'], ['push', 'origin', ':x'], ['push', '--mirror'],
-  ['fetch', '--prune'], ['branch', '-d', 'x'], ['branch', '-D', 'x'], ['branch', '-m', 'x'], ['branch', '-M', 'x'], ['branch', '--delete', 'x'], ['branch', 'newbranch'],
-  ['worktree', 'remove', 'x'], ['worktree', 'prune'], ['merge', '--hard'], ['commit', '-m', 'x'], ['config', 'user.name', 'x'], [],
+  ['reset', '--hard'], ['clean', '-fd'], ['rebase', 'x'], ['checkout', 'x'], ['rm', 'a'], ['filter-branch'], ['commit', '-m', 'x'], ['config', 'user.name', 'x'], [],
+  ['push', '-fu', 'origin', 'x'], ['push', '--force'], ['push', '--force-with-lease=main'], ['push', '--force-if-includes'], ['push', '-d', 'origin', 'x'], ['push', '--delete', 'origin', 'x'],
+  ['push', 'origin', '+main'], ['push', 'origin', ':x'], ['push', 'origin', 'main'], ['push', '--mirror'],
+  ['branch', '-dl', 'foo', '--list'], ['branch', '-D', 'x'], ['branch', 'newbranch'], ['branch', '--list', '-D'],
+  ['worktree', 'add', '-B', 'x', '/y', 'base'], ['worktree', 'add', '-b', 'x', '/y', '-base'], ['worktree', 'add', '-b', '../x', '/y', 'base'], ['worktree', 'remove', 'x'], ['worktree', 'prune'],
+  ['fetch', '-p'], ['fetch', '--prune'], ['fetch', '--prune', 'origin'], ['fetch', '-x'],
+  ['diff', '--output=/tmp/x'], ['diff', '--output=/tmp/x', '--', 'a'], ['diff', '-x', '--', 'a'], ['diff', 'abc', '--', '-a'], ['diff', '--no-index', '--', '/dev/null', '-a'],
+  ['merge', '--no-ff', '--', '-x'], ['merge', '--no-ff', '--no-edit', '-x'], ['merge', '--hard'], ['merge-base', '-x', 'HEAD'], ['rev-parse', '-x'], ['log', '-1'], ['show', 'HEAD'], ['status'],
 ]
-test('git refuses unsafe forms before spawning anything', opts, async () => {
+test('git refuses everything outside the allowed shapes before spawning', opts, async () => {
   const orig = env.execFile
   let spawned = 0
   env.execFile = async () => (spawned++, { stdout: '' })
   try {
     for (const a of REFUSED) await assert.rejects(git('/tmp', a), GitRefused, a.join(' '))
     assert.equal(spawned, 0)
-    for (const a of [['status'], ['diff', '--no-index', '--', '/dev/null', 'x'], ['log', '-1'], ['rev-parse', 'HEAD'], ['merge-base', 'a', 'b'], ['show', 'HEAD'], ['branch', '--list'], ['branch', '--list', 'x*'], ['worktree', 'list'], ['worktree', 'add', 'x'], ['fetch', 'origin'], ['merge', '--abort'], ['merge', '--no-ff', 'x'], ['push'], ['ls-files'], ['check-ref-format', 'a']]) await git('/tmp', a)
-    assert.equal(spawned, 16)
+    const OK: string[][] = [
+      ['status', '--porcelain'], ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', 'HEAD'],
+      ['merge-base', 'origin/main', 'HEAD'], ['worktree', 'list', '--porcelain'], ['worktree', 'add', '-b', 'feat', '/a b/c', 'origin/main'],
+      ['branch', '--list', '-r', 'origin/*'], ['fetch', 'origin'], ['merge', '--no-ff', '--no-edit', 'feat'], ['merge', '--abort'], ['push'],
+      ['diff', '--name-status', '--no-renames', '-z', 'abc123'], ['diff', '--name-only', '--diff-filter=U'], ['diff', 'abc123', '--', 'a b.txt'], ['diff', '--no-index', '--', '/dev/null', 'a b.txt'],
+      ['ls-files', '--others', '--exclude-standard', '-z'],
+    ]
+    for (const a of OK) await git('/tmp', a)
+    assert.equal(spawned, OK.length)
+  } finally {
+    env.execFile = orig
+  }
+})
+
+test('a per-file diff failure marks that file instead of failing the endpoint', opts, async () => {
+  const orig = env.execFile
+  env.execFile = async (_f, a) => {
+    if (a[0] === 'merge-base') return { stdout: 'abc\n' }
+    if (a[1] === '--name-status') return { stdout: 'M\0a.txt\0M\0b.txt\0' }
+    if (a[0] === 'ls-files') return { stdout: '' }
+    if (a[3] === 'a.txt') throw new Error('stdout maxBuffer length exceeded')
+    return { stdout: 'diff --git\n+ok\n' }
+  }
+  try {
+    const f = await diffFiles('/tmp', 'main')
+    assert.match(f[0]!.error!, /maxBuffer/)
+    assert.equal(f[0]!.patch, undefined)
+    assert.match(f[1]!.patch!, /\+ok/)
   } finally {
     env.execFile = orig
   }

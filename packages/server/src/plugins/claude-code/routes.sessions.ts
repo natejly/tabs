@@ -5,7 +5,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
-import { worktrees } from './git.js'
+import { git, worktrees } from './git.js'
 import { memoryLevel } from './memory.js'
 import { create, interrupt, resume, steer, stop } from './runner.js'
 import { config, events, merges, pub, repoOf, saveConfig, sessions } from './store.js'
@@ -20,6 +20,9 @@ const Config = z.object({
   maxConcurrent: z.number().int().min(1).max(20), minMemoryPct: z.number().min(0).max(100), maxBudgetUsd: z.number().positive().max(1000),
   idleCloseMin: z.number().int().min(1).max(1440), auth: z.enum(['apiKey', 'cli']), model: z.string().max(100).optional(), defaultAgentId: z.string().max(100).optional(),
 })
+
+/** The repo's shared .git dir as an absolute realpath: equal for a checkout and its worktrees. */
+const commonDir = async (cwd: string): Promise<string> => fs.realpathSync(path.resolve(cwd, (await git(cwd, ['rev-parse', '--git-common-dir'])).trim()))
 
 const Create = z.object({
   repoId: z.string().min(1).max(64), worktree: z.string().max(1000).optional(), branch: z.string().max(64).optional(), prompt: z.string().max(50_000).default(''),
@@ -47,6 +50,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.put('/api/claude-code/config', async (c) => {
     const p = Config.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+    for (const r of p.data.repos) {
+      if (r.mergeInto && (await commonDir(r.path).catch(() => 'a')) !== (await commonDir(r.mergeInto).catch(() => 'b'))) throw new HttpError(400, `repos.${r.id}.mergeInto: the merge target must be a checkout of the same repo`)
+    }
     saveConfig(ctx, p.data)
     return c.json(config(ctx))
   })

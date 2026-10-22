@@ -65,7 +65,8 @@ t('an ask creates an approval card in the owning Bot chat, an inbox item and one
   assert.equal(cards[0]!.body.detail, 'echo hunter2 && make deploy')
   assert.ok(x.ctx.inbox.list().some((i) => i.id === `approval:${id}`))
   assert.equal(x.pushes.length, 1)
-  assert.deepEqual(x.pushes[0], { agentId: x.agentId, title: 'Claude Code needs approval', message: 'Claude wants to use Bash', urgent: true, click: `grokbot-clone://inbox/approval:${id}` })
+  assert.doesNotMatch(JSON.stringify(x.pushes[0]), /hunter2|make deploy/)
+  assert.deepEqual(x.pushes[0], { agentId: x.agentId, title: 'Claude Code needs approval', message: 'Claude Code: Bash needs your approval', urgent: true, click: `grokbot-clone://inbox/approval:${id}` })
   assert.ok(events(x.ctx, x.rec.id).some((e) => e.kind === 'note' && e.text === 'Waiting for approval: Bash'))
   x.ctx.approvals.resolve(id, 'deny')
   await p
@@ -83,11 +84,11 @@ t('allow-once resolves to allow with the input; the state returns to running', a
   assert.equal(x.ctx.agents.get(x.agentId)!.approvalModes?.host_shell, undefined)
 })
 
-t('Always passes the SDK suggestions back as updatedPermissions and flips the Bot mode', async (x) => {
+t('Always flips the Bot mode and never returns updatedPermissions', async (x) => {
   const suggestions = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'ls:*' }], behavior: 'allow', destination: 'session' }]
   const p = x.use('Bash', { command: 'ls' }, { suggestions })
   x.ctx.approvals.resolve(await pending(x), 'always')
-  assert.deepEqual(await p, { behavior: 'allow', updatedInput: { command: 'ls' }, updatedPermissions: suggestions })
+  assert.deepEqual(await p, { behavior: 'allow', updatedInput: { command: 'ls' } })
   assert.equal(x.ctx.settings.modeFor(x.ctx.agents.get(x.agentId)!, 'host_shell'), 'always-allow')
 })
 
@@ -154,4 +155,20 @@ t('a deleted Bot denies', async (x) => {
   x.rec.agentId = 'gone'
   const r = await x.use('Bash', { command: 'ls' })
   assert.equal(r.behavior, 'deny')
+})
+
+t('two parallel asks: the state returns to running only after both resolve; waiting stays the latest', async (x) => {
+  const p1 = x.use('Bash', { command: 'a' })
+  const id1 = await pending(x)
+  const p2 = x.use('Bash', { command: 'b' })
+  await waitFor(() => x.rec.waiting?.approvalId !== id1)
+  const id2 = x.rec.waiting!.approvalId
+  x.ctx.approvals.resolve(id2, 'allow-once')
+  await p2
+  assert.equal(x.rec.state, 'waiting')
+  assert.equal(x.rec.waiting?.approvalId, id1)
+  x.ctx.approvals.resolve(id1, 'allow-once')
+  await p1
+  assert.equal(x.rec.state, 'running')
+  assert.equal(x.rec.waiting, undefined)
 })

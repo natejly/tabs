@@ -7,9 +7,12 @@ import { test } from 'node:test'
 import type { CodeDiffFile } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
-import { FakeClaude, makeCtx } from '../../testutil.js'
-import { newRec } from './fakesdk.js'
+import { storeKey } from '../../providers/keys.js'
+import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import { done, init, installFake, newRec } from './fakesdk.js'
+import { mem } from './memory.js'
 import { enqueue, idle, push, recoverMerges } from './merge.js'
+import { liveRec, save, startSession, stop } from './runner.js'
 import { DEFAULT_CONFIG, merges, saveConfig, sessions, type Rec } from './store.js'
 
 let gitOk = true
@@ -233,4 +236,65 @@ t('routes: diff shape, merges list/create, DELETE only when queued', async (x) =
   const list = (await (await x.http('/merges')).json()) as { state: string }[]
   assert.deepEqual(list.map((j) => j.state), ['passed'])
   assert.equal((await x.http(`/merges/${(list[0] as unknown as { id: string }).id}/push`, 'POST')).status, 409)
+})
+
+t('enqueue refuses while the session is running or waiting', async (x) => {
+  const s = x.session('feat')
+  for (const state of ['running', 'waiting'] as const) {
+    sessions(x.ctx).put({ ...s, state })
+    assert.throws(() => enqueue(x.ctx, s.id, 'qa'), /Wait for the session to finish its turn/)
+  }
+  assert.equal(merges(x.ctx).list().length, 0)
+})
+
+t('a branch that changes during QA fails the job', async (x) => {
+  const s = x.session('feat')
+  x.setQa('echo late > late.txt')
+  const j = await run(x, s.id)
+  assert.equal(j.state, 'failed')
+  assert.match(j.error!, /The branch changed during QA; queue it again/)
+  fs.rmSync(path.join(s.cwd, 'late.txt'))
+  x.setQa("git -c user.name=t -c user.email=t@t commit -q --allow-empty -m sneaky")
+  const j2 = await run(x, s.id)
+  assert.match(j2.error!, /The branch changed during QA/)
+  assert.equal(fs.existsSync(path.join(x.target, 'feat.txt')), false)
+})
+
+t('recoverMerges drains every queued job after a restart', async (x) => {
+  const ss = ['aaa', 'bbb', 'ccc'].map((n) => x.session(n))
+  ss.forEach((s, i) => merges(x.ctx).put({ id: `j${i}`, sessionId: s.id, repoId: 'r1', branch: s.branch!, cwd: s.cwd, mode: 'qa', state: 'queued', createdAt: i + 1 }))
+  await recoverMerges(x.ctx)
+  await idle(x.ctx)
+  assert.deepEqual(['j0', 'j1', 'j2'].map((id) => merges(x.ctx).get(id)!.state), ['passed', 'passed', 'passed'])
+})
+
+t('push refuses when the target is no longer on the branch that was merged into', async (x) => {
+  const j = await run(x, x.session('feat').id)
+  assert.equal(j.state, 'merged')
+  g(x.target, 'checkout', '-q', '-b', 'other')
+  await assert.rejects(push(x.ctx, j.id), /no longer on main/)
+  assert.equal(merges(x.ctx).get(j.id)!.state, 'merged')
+})
+
+t('merge state set on a live session lands on the shared record and survives a runner save', async (x) => {
+  storeKey(x.ctx, 'anthropic', 'sk-ant-test-1234')
+  const fake = installFake([[init(), done()]])
+  const origLevel = mem.level
+  mem.level = () => 50
+  const s = x.session('feat')
+  try {
+    await startSession(x.ctx, s)
+    await waitFor(() => liveRec(x.ctx, s.id)?.state === 'idle')
+    const live = liveRec(x.ctx, s.id)!
+    const job = enqueue(x.ctx, s.id, 'qa')
+    assert.equal(live.merge?.jobId, job.id)
+    await idle(x.ctx)
+    assert.equal(live.merge?.state, 'passed')
+    save(x.ctx, live, true)
+    assert.equal(sessions(x.ctx).get(s.id)!.merge?.state, 'passed')
+  } finally {
+    await stop(x.ctx, s.id)
+    fake.restore()
+    mem.level = origLevel
+  }
 })

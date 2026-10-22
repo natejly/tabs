@@ -9,7 +9,7 @@ import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
-import { Gate, init, installFake, newRec } from './fakesdk.js'
+import { done, Gate, init, installFake, newRec } from './fakesdk.js'
 import { mem } from './memory.js'
 import { idle } from './merge.js'
 import { stop } from './runner.js'
@@ -123,8 +123,9 @@ t('status with an id, steer and stop through the tools', hold, async (x) => {
   assert.equal(sessions(x.ctx).get(id)!.state, 'stopped')
 })
 
-t('claude_code_merge enqueues for an own session', hold, async (x) => {
+t('claude_code_merge enqueues for an own session', () => [[init(), done()]], async (x) => {
   const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'work', worktree: 'none' }))
+  await waitFor(() => sessions(x.ctx).get(id)!.state === 'idle')
   await assert.rejects(x.call(x.agentId, 'claude_code_merge', { id: 'nope' }), /No such session/)
   const out = await x.call(x.agentId, 'claude_code_merge', { id, mode: 'qa' })
   assert.match(out, /Queued QA job/)
@@ -218,4 +219,26 @@ t('routes: events paging with after and limit', () => [], async (x) => {
   assert.deepEqual((await get('?after=junk&limit=0')).map((e) => e.seq), [1])
   assert.equal((await get('?limit=99999')).length, 7)
   assert.equal((await x.http('/sessions/nope/events')).status, 404)
+})
+
+t('claude_code_start rejects a resume that is not a UUID', () => [], async (x) => {
+  await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', resume: 'nope' }), /UUID/)
+})
+
+t('routes: mergeInto must be a checkout of the same repo (a worktree is fine)', () => [], async (x) => {
+  const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
+  const wt = path.join(x.repo, '.claude', 'worktrees', 'side')
+  g(x.repo, 'worktree', 'add', '-q', '-b', 'side', wt)
+  const foreign = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-foreign-')))
+  try {
+    g(foreign, 'init', '-q', '-b', 'main')
+    const put = (mergeInto: string) => x.http('/config', 'PUT', { ...cfg, repos: [{ id: 'z', label: 'Z', path: x.repo, base: 'main', mergeInto }] })
+    const bad = await put(foreign)
+    assert.equal(bad.status, 400)
+    assert.match(((await bad.json()) as { error: string }).error, /same repo/)
+    assert.equal((await put(wt)).status, 200)
+    assert.equal((await put(x.repo)).status, 200)
+  } finally {
+    fs.rmSync(foreign, { recursive: true, force: true })
+  }
 })

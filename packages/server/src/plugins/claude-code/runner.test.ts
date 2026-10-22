@@ -411,3 +411,51 @@ test('PushQueue blocks until pushed and ends on close', async () => {
   assert.equal((await it.next()).done, true)
   assert.equal(q.push(3), false)
 })
+
+test('buildEnv drops credential-named variables but keeps PATH/HOME and the key we set', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const names = ['GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'DB_PASSWORD', 'MY_PASSWD', 'openai_api_key']
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]))
+  for (const n of names) process.env[n] = 'x'
+  try {
+    setup(ctx, '/tmp')
+    for (const auth of ['apiKey', 'cli'] as const) {
+      const e = buildEnv(ctx, auth)
+      for (const n of names) assert.equal(e[n], undefined, n)
+      assert.equal(e.PATH, process.env.PATH)
+      assert.equal(e.HOME, process.env.HOME)
+    }
+    assert.equal(buildEnv(ctx, 'apiKey').ANTHROPIC_API_KEY, 'sk-ant-test-1234')
+  } finally {
+    for (const n of names) if (saved[n] === undefined) delete process.env[n]; else process.env[n] = saved[n]
+    cleanup()
+  }
+})
+
+t('a zeroed result (cost 0, turns 0) marks idle but leaves cost, turns and usage baseline alone; cost never decreases', [[
+  init(), done({ cost: 0.5, turns: 1 }), done({ cost: 0, turns: 0, models: {} }), done({ cost: 0.3, turns: 1 }),
+]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.kinds(id).filter((k) => k === 'result').length === 3)
+  const s = x.get(id)
+  assert.equal(s.state, 'idle')
+  assert.equal(s.costUsd, 0.5)
+  assert.equal(s.turns, 2)
+  assert.equal((x.ctx.db.prepare("SELECT SUM(input) n FROM usage WHERE source='claude-code'").get() as { n: number }).n, 1000)
+})
+
+t('stop while waiting denies the pending approval and retracts its inbox item', [[init()]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  const can = x.fakes[0]!.options.canUseTool!
+  const p = can('Bash', { command: 'ls' }, { signal: new AbortController().signal, toolUseID: 'tu1', title: 'Run ls', displayName: 'Bash' } as never)
+  await waitFor(() => !!x.get(id).waiting)
+  const approvalId = x.get(id).waiting!.approvalId
+  assert.ok(x.ctx.inbox.get(`approval:${approvalId}`))
+  await stop(x.ctx, id)
+  const card = x.ctx.tx.page(x.agentId, undefined, 100).find((e) => e.body.kind === 'approval') as unknown as { body: { status: string } }
+  assert.equal(card.body.status, 'denied')
+  assert.equal(x.ctx.inbox.get(`approval:${approvalId}`), undefined)
+  assert.equal(x.get(id).waiting, undefined)
+  assert.equal(((await p) as { behavior: string }).behavior, 'deny')
+})
