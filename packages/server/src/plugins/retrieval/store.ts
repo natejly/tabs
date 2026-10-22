@@ -9,6 +9,8 @@ export const RAG_SCHEMA: string[] = [
   `CREATE INDEX IF NOT EXISTS rag_docs_owner ON rag_docs(owner, kind)`,
   `CREATE TABLE IF NOT EXISTS rag_chunks(id TEXT PRIMARY KEY, doc_id TEXT NOT NULL, n INTEGER NOT NULL, text TEXT NOT NULL, meta TEXT NOT NULL, hash TEXT NOT NULL, vec BLOB)`,
   `CREATE INDEX IF NOT EXISTS rag_chunks_doc ON rag_chunks(doc_id, n)`,
+  // Vectors live apart from chunks, keyed by embedder: one index per provider, only the active one is read or written (rag_chunks.vec is a legacy column, ignored).
+  `CREATE TABLE IF NOT EXISTS rag_vecs(chunk_id TEXT NOT NULL, embedder TEXT NOT NULL, vec BLOB NOT NULL, PRIMARY KEY(chunk_id, embedder))`,
   `CREATE VIRTUAL TABLE IF NOT EXISTS rag_fts USING fts5(chunk_id UNINDEXED, doc_id UNINDEXED, text, tokenize='porter unicode61')`,
 ]
 
@@ -54,25 +56,29 @@ interface OwnerCache { at: number; ids: string[]; kind: string[]; ref: string[];
 
 export class RagStore {
   private cache = new Map<string, OwnerCache>()
-  constructor(private db: Database.Database, private embedder?: Embedder) {}
+  /** `active` says whether this store's embedder is the one the owner chose; an inactive store never writes or reads vectors. */
+  constructor(private db: Database.Database, private embedder?: Embedder, private active: () => boolean = () => true) {}
+  private get emb(): Embedder | undefined { return this.active() ? this.embedder : undefined }
 
   private drop(owner: string) { this.cache.delete(owner) }
 
   upsert(doc: RagDoc): void {
-    const hash = sha(doc.title + '\0' + doc.text), emb = this.embedder?.id ?? null
-    const old = this.db.prepare('SELECT hash, embedder, owner FROM rag_docs WHERE id = ?').get(doc.id) as { hash: string; embedder: string | null; owner: string } | undefined
-    if (old && old.hash === hash && old.embedder === emb) return
+    const hash = sha(doc.title + '\0' + doc.text)
+    const old = this.db.prepare('SELECT hash, owner FROM rag_docs WHERE id = ?').get(doc.id) as { hash: string; owner: string } | undefined
+    if (old && old.hash === hash) return
     const kind = doc.chunker ?? (doc.kind === 'memory' ? 'memory' : doc.kind === 'meeting' ? 'transcript' : chunkKindOf(doc.title))
-    const keep = new Map<string, Buffer>()
-    if (old && old.embedder === emb) for (const r of this.db.prepare('SELECT hash, vec FROM rag_chunks WHERE doc_id = ? AND vec IS NOT NULL').all(doc.id) as { hash: string; vec: Buffer }[]) keep.set(r.hash, r.vec)
+    const keep = new Map<string, { embedder: string; vec: Buffer }[]>() // unchanged chunks keep their vectors, whatever embedder holds them
+    if (old) for (const r of this.db.prepare('SELECT c.hash, v.embedder, v.vec FROM rag_chunks c JOIN rag_vecs v ON v.chunk_id = c.id WHERE c.doc_id = ?').all(doc.id) as { hash: string; embedder: string; vec: Buffer }[]) keep.set(r.hash, [...(keep.get(r.hash) ?? []), r])
     this.db.transaction(() => {
       this.wipe(doc.id)
-      this.db.prepare('INSERT INTO rag_docs(id, owner, kind, ref, title, hash, embedder, source, updated_at, state, fails, next_at) VALUES (?,?,?,?,?,?,?,?,?,?,0,NULL)').run(doc.id, doc.owner, doc.kind, doc.ref, doc.title, hash, emb, doc.source ?? null, doc.updatedAt, 'queued')
-      const ins = this.db.prepare('INSERT INTO rag_chunks(id, doc_id, n, text, meta, hash, vec) VALUES (?,?,?,?,?,?,?)')
+      this.db.prepare('INSERT INTO rag_docs(id, owner, kind, ref, title, hash, source, updated_at, state, fails, next_at) VALUES (?,?,?,?,?,?,?,?,?,0,NULL)').run(doc.id, doc.owner, doc.kind, doc.ref, doc.title, hash, doc.source ?? null, doc.updatedAt, 'queued')
+      const ins = this.db.prepare('INSERT INTO rag_chunks(id, doc_id, n, text, meta, hash) VALUES (?,?,?,?,?,?)')
+      const vec = this.db.prepare('INSERT OR REPLACE INTO rag_vecs(chunk_id, embedder, vec) VALUES (?,?,?)')
       const fts = this.db.prepare('INSERT INTO rag_fts(chunk_id, doc_id, text) VALUES (?,?,?)')
       chunk(kind, doc.title, doc.text).forEach((c, n) => {
         const id = `${doc.id}:${n}`, h = sha(doc.title + '\0' + c.text)
-        ins.run(id, doc.id, n, c.text, JSON.stringify(c.meta), h, keep.get(h) ?? null)
+        ins.run(id, doc.id, n, c.text, JSON.stringify(c.meta), h)
+        for (const k of keep.get(h) ?? []) vec.run(id, k.embedder, k.vec)
         fts.run(id, doc.id, c.text)
       })
     })()
@@ -82,6 +88,7 @@ export class RagStore {
 
   private wipe(docId: string) {
     this.db.prepare('DELETE FROM rag_fts WHERE doc_id = ?').run(docId)
+    this.db.prepare('DELETE FROM rag_vecs WHERE chunk_id IN (SELECT id FROM rag_chunks WHERE doc_id = ?)').run(docId)
     this.db.prepare('DELETE FROM rag_chunks WHERE doc_id = ?').run(docId)
     this.db.prepare('DELETE FROM rag_docs WHERE id = ?').run(docId)
   }
@@ -96,6 +103,7 @@ export class RagStore {
   removeOwner(owner: string): void {
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM rag_fts WHERE doc_id IN (SELECT id FROM rag_docs WHERE owner = ?)').run(owner)
+      this.db.prepare('DELETE FROM rag_vecs WHERE chunk_id IN (SELECT c.id FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE d.owner = ?)').run(owner)
       this.db.prepare('DELETE FROM rag_chunks WHERE doc_id IN (SELECT id FROM rag_docs WHERE owner = ?)').run(owner)
       this.db.prepare('DELETE FROM rag_docs WHERE owner = ?').run(owner)
     })()
@@ -104,11 +112,12 @@ export class RagStore {
 
   /** Embed up to `limit` chunks of queued docs; returns how many. Without an embedder the docs are simply marked indexed (keyword mode). */
   async embedPending(limit: number): Promise<number> {
+    if (!this.active()) return 0
     const emb = this.embedder
     if (!emb) { this.db.prepare("UPDATE rag_docs SET state = 'indexed' WHERE state = 'queued'").run(); return 0 }
     const now = Date.now()
-    const rows = this.db.prepare("SELECT c.id, c.doc_id, c.text, d.title, d.owner FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE d.state = 'queued' AND (d.next_at IS NULL OR d.next_at <= ?) AND c.vec IS NULL LIMIT ?").all(now, limit) as { id: string; doc_id: string; text: string; title: string; owner: string }[]
-    const set = this.db.prepare('UPDATE rag_chunks SET vec = ? WHERE id = ?')
+    const rows = this.db.prepare("SELECT c.id, c.doc_id, c.text, d.title, d.owner FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE d.state = 'queued' AND (d.next_at IS NULL OR d.next_at <= ?) AND NOT EXISTS (SELECT 1 FROM rag_vecs v WHERE v.chunk_id = c.id AND v.embedder = ?) LIMIT ?").all(now, emb.id, limit) as { id: string; doc_id: string; text: string; title: string; owner: string }[]
+    const set = this.db.prepare('INSERT OR REPLACE INTO rag_vecs(chunk_id, embedder, vec) VALUES (?,?,?)')
     // A failing batch backs its docs off (1 min, 5 min, 30 min) and after 3 fails parks them as 'failed' until their text changes.
     const fail = this.db.prepare("UPDATE rag_docs SET fails = fails + 1, next_at = ? + CASE MIN(fails, 2) WHEN 0 THEN 60000 WHEN 1 THEN 300000 ELSE 1800000 END, state = CASE WHEN fails + 1 >= 3 THEN 'failed' ELSE state END WHERE id = ?")
     let err: unknown
@@ -117,7 +126,8 @@ export class RagStore {
     const run = async (b: typeof rows): Promise<void> => {
       try {
         const vs = await emb.embed(b.map((r) => docText(r.title, r.text)), 'document')
-        this.db.transaction(() => b.forEach((r, j) => set.run(toBlob(normalize(vs[j]!)), r.id)))()
+        if (!this.active()) return // the owner switched engines while this batch was in flight: its vectors belong to a retired index
+        this.db.transaction(() => b.forEach((r, j) => set.run(r.id, emb.id, toBlob(normalize(vs[j]!)))))()
       } catch (e) {
         if (b.length > 1) { for (const r of b) await run([r]); return }
         err = e
@@ -127,17 +137,19 @@ export class RagStore {
     for (let i = 0; i < rows.length; i += BATCH) await run(rows.slice(i, i + BATCH))
     for (const d of bad) fail.run(now, d)
     for (const o of new Set(rows.map((r) => r.owner))) this.drop(o)
-    this.db.prepare("UPDATE rag_docs SET state = 'indexed' WHERE state = 'queued' AND NOT EXISTS (SELECT 1 FROM rag_chunks c WHERE c.doc_id = rag_docs.id AND c.vec IS NULL)").run()
+    this.db.prepare("UPDATE rag_docs SET state = 'indexed' WHERE state = 'queued' AND NOT EXISTS (SELECT 1 FROM rag_chunks c WHERE c.doc_id = rag_docs.id AND NOT EXISTS (SELECT 1 FROM rag_vecs v WHERE v.chunk_id = c.id AND v.embedder = ?))").run(emb.id)
     if (err) throw err
     return rows.length
   }
 
-  /** Re-queue every doc embedded by another embedder (or none) than this store's: its vectors are dropped. Returns whether any. */
+  /** This store's embedder became the active one: drop every other embedder's vectors (a fresh index, never mixed) and re-queue the docs it has not embedded yet (failed ones too). Returns whether anything is queued for it. Keyword search serves meanwhile. */
   reembed(): boolean {
     const emb = this.embedder?.id ?? null
     const r = this.db.transaction(() => {
-      this.db.prepare('UPDATE rag_chunks SET vec = NULL WHERE doc_id IN (SELECT id FROM rag_docs WHERE embedder IS NOT ?)').run(emb)
-      return this.db.prepare("UPDATE rag_docs SET embedder = ?, state = 'queued', fails = 0, next_at = NULL WHERE embedder IS NOT ?").run(emb, emb).changes
+      const gone = this.db.prepare('DELETE FROM rag_vecs WHERE embedder IS NOT ?').run(emb).changes
+      const todo = emb ? this.db.prepare("UPDATE rag_docs SET state = 'queued', fails = 0, next_at = NULL WHERE state = 'indexed' AND EXISTS (SELECT 1 FROM rag_chunks c WHERE c.doc_id = rag_docs.id AND NOT EXISTS (SELECT 1 FROM rag_vecs v WHERE v.chunk_id = c.id AND v.embedder = ?))").run(emb).changes : 0
+      const failed = gone || todo ? this.db.prepare("UPDATE rag_docs SET state = 'queued', fails = 0, next_at = NULL WHERE state = 'failed'").run().changes : 0
+      return gone + todo + failed
     })()
     if (r) this.cache.clear()
     return r > 0
@@ -187,10 +199,11 @@ export class RagStore {
     }
   }
 
-  private load(owner: string, dims: number): OwnerCache {
+  private load(owner: string, emb: Embedder): OwnerCache {
+    const dims = emb.dims
     const hit = this.cache.get(owner)
     if (hit) return hit
-    const rows = (this.db.prepare('SELECT c.id, d.kind, d.ref, d.title, c.vec FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE d.owner = ? AND c.vec IS NOT NULL').all(owner) as { id: string; kind: string; ref: string; title: string; vec: Buffer }[]).filter((r) => r.vec.length === dims * 4)
+    const rows = (this.db.prepare('SELECT c.id, d.kind, d.ref, d.title, v.vec FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id JOIN rag_vecs v ON v.chunk_id = c.id AND v.embedder = ? WHERE d.owner = ?').all(emb.id, owner) as { id: string; kind: string; ref: string; title: string; vec: Buffer }[]).filter((r) => r.vec.length === dims * 4)
     const mat = new Float32Array(rows.length * dims)
     rows.forEach((r, i) => mat.set(fromBlob(r.vec), i * dims))
     const c = { at: Date.now(), ids: rows.map((r) => r.id), kind: rows.map((r) => r.kind), ref: rows.map((r) => r.ref), title: rows.map((r) => r.title), mat }
@@ -199,12 +212,12 @@ export class RagStore {
   }
 
   private async semantic(q: string, o: SearchOpts): Promise<[string, number][]> {
-    const emb = this.embedder!, d = emb.dims
+    const emb = this.emb!, d = emb.dims
     if (emb.ready && !emb.ready()) throw new Error('embedder not ready') // caught in search: keyword-only
     const qv = normalize((await emb.embed([queryText(q)], 'query', { signal: o.signal }))[0]!)
     const scored: [string, number][] = []
     for (const owner of o.owners) {
-      const c = this.load(owner, d)
+      const c = this.load(owner, emb)
       for (let i = 0; i < c.ids.length; i++) {
         if (o.kinds?.length && !o.kinds.includes(c.kind[i] as RagDoc['kind'])) continue
         if (o.ref && c.ref[i] !== o.ref) continue
@@ -223,7 +236,7 @@ export class RagStore {
     if (!o.owners.length) return []
     const kwList = o.only === 'semantic' ? [] : this.keyword(q, o), sims = new Map<string, number>()
     let semList: [string, number][] | undefined
-    if (this.embedder && o.only !== 'keyword') {
+    if (this.emb && o.only !== 'keyword') {
       try { const sem = await this.semantic(q, o); for (const [id, s] of sem) sims.set(id, s); semList = sem } catch (e) { o.signal?.throwIfAborted(); void e } // embedder down: keyword results only
     }
     o.signal?.throwIfAborted()

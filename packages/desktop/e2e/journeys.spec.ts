@@ -1,0 +1,261 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Page, TestInfo } from '@playwright/test'
+import { GOLDEN } from '../../../scripts/genui-bench/golden'
+import { expect, test } from './fixtures'
+
+/**
+ * First-time-user journeys. Each step saves a screenshot to <repo>/e2e/artifacts/<journey>/<NN-step>-<size>-<theme>.png
+ * (git-ignored) so the flow can be reviewed by eye; the assertions are the stable part.
+ * The scripted model (GROKBOT_FAKE_SCRIPT) answers only the prompts added by `script()` below; everything else echoes.
+ */
+const here = dirname(fileURLToPath(import.meta.url))
+const ART = join(here, '../../../e2e/artifacts')
+
+function shooter(page: Page, journey: string, info: TestInfo) {
+  const dir = join(ART, journey)
+  mkdirSync(dir, { recursive: true })
+  let n = 0
+  return async (step: string) => {
+    // let dialog/popover fades finish so the picture shows the settled UI
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))))
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    await page.screenshot({ path: join(dir, `${String(++n).padStart(2, '0')}-${step}-${info.project.name}.png`) })
+  }
+}
+
+type Entry = { match: string; tool: string; input: Record<string, unknown> }
+/** Adds scripted replies to the fake model for one test (it re-reads the file on every call); the returned fn restores the file. */
+function script(file: string, extra: Record<string, Entry>) {
+  const before = readFileSync(file, 'utf8')
+  writeFileSync(file, JSON.stringify({ ...extra, ...JSON.parse(before) }, null, 2))
+  return () => writeFileSync(file, before)
+}
+
+const sh = (page: Page) => page.locator('.rail')
+const openBot = async (page: Page, name: string) => {
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('.palette input').fill(name)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.composer textarea')).toBeVisible()
+}
+
+test.describe.configure({ mode: 'serial' })
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return
+  mkdirSync(join(ART, 'failures'), { recursive: true })
+  await page.screenshot({ path: join(ART, 'failures', `${info.title.replace(/\W+/g, '-').slice(0, 40)}-${info.project.name}.png`) }).catch(() => {})
+})
+
+test('journey 1: new bot, intro interview, saved profile', async ({ page, env }, info) => {
+  const shot = shooter(page, 'new-bot', info)
+  const restore = script(env.fakeScript, {
+    intro: { match: 'begin the setup conversation', tool: 'ask_owner', input: { title: 'Which tools may I use?', multi: true, options: [{ id: 'gmail', label: 'Gmail' }, { id: 'cal', label: 'Calendar' }, { id: 'files', label: 'Files' }] } },
+    profile: { match: '[answered "which tools may i use?"]', tool: 'propose_bot_profile', input: { role: 'Inbox helper', tasks: 'Keep the inbox tidy', scope: 'Gmail and Calendar, ask before sending', checkInMinutes: 0 } },
+  })
+  try {
+    await shot('start')
+    await page.getByRole('button', { name: 'New Bot', exact: true }).click()
+    const dlg = page.getByRole('dialog')
+    await expect(dlg).toBeVisible()
+    await expect(dlg.locator('textarea')).toBeFocused() // autofocus lands in the description
+    await shot('describe')
+    await dlg.locator('textarea').fill('Keep my inbox tidy and draft replies')
+    await dlg.getByRole('button', { name: 'Continue' }).click()
+    await expect(dlg.getByLabel('Name')).toBeVisible()
+    await shot('form')
+    await dlg.getByLabel('Name').fill('Inbox Pilot')
+    await dlg.getByRole('button', { name: 'Create' }).click()
+    await expect(dlg).toHaveCount(0)
+    await expect(page.locator('.chat-title')).toContainText('Inbox Pilot')
+    const card = page.locator('.transcript').getByText('Which tools may I use?')
+    await expect(card).toBeVisible({ timeout: 20_000 })
+    await shot('intro-question')
+    await page.locator('.transcript').getByRole('checkbox', { name: 'Gmail' }).check()
+    await page.locator('.transcript').getByRole('checkbox', { name: 'Calendar' }).check()
+    await page.locator('.transcript').getByRole('button', { name: 'Send', exact: true }).first().click()
+    await expect(page.locator('.transcript').getByRole('textbox', { name: 'Role' })).toHaveValue('Inbox helper', { timeout: 20_000 })
+    await shot('profile-card')
+    await page.locator('.transcript').getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.locator('.transcript').getByText('Saved to profile')).toBeVisible()
+    await shot('saved')
+  } finally { restore() }
+})
+
+const send = async (page: Page, text: string) => {
+  const box = page.locator('.composer textarea')
+  await box.fill(text)
+  await box.press('Enter')
+}
+/** The fake model echoes the owner's text (after a context prefix), so the text shows up twice once the turn is done. */
+const echoed = async (page: Page, text: string) => {
+  await expect.poll(() => page.locator('.transcript').innerText().then((t) => t.split(text).length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+}
+
+test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page }, info) => {
+  const shot = shooter(page, 'sidebar', info)
+  await openBot(page, 'Bot 01')
+  await send(page, 'hello from the sidebar test')
+  await echoed(page, 'hello from the sidebar test')
+  await shot('collapsed')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(page.locator('.palette input')).toBeFocused()
+  await shot('search-collapsed')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.palette')).toHaveCount(0)
+  await page.getByRole('button', { name: 'New Bot', exact: true }).click()
+  await expect(page.getByRole('dialog').locator('textarea')).toBeFocused()
+  await shot('newbot-collapsed')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click()
+  await expect(sh(page)).toHaveClass(/wide/)
+  await expect(sh(page).locator('.rail-row').first()).toBeVisible()
+  await shot('expanded')
+  await expect(sh(page).locator('.rail-row', { hasText: 'Bot 01' }).locator('.rail-row-prev')).toContainText('hello from the sidebar test')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(page.locator('.palette input')).toBeFocused()
+  await shot('search-expanded')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'New Bot', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await shot('newbot-expanded')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+  await expect(sh(page)).not.toHaveClass(/wide/)
+})
+
+test('journey 3: chat send, double text, correction, reaction, reply, question cards', async ({ page, env }, info) => {
+  const shot = shooter(page, 'chat', info)
+  const restore = script(env.fakeScript, {
+    multi: { match: 'quiz me multi', tool: 'ask_owner', input: { title: 'Which days work?', multi: true, options: [{ id: 'mon', label: 'Monday' }, { id: 'tue', label: 'Tuesday' }, { id: 'wed', label: 'Wednesday' }] } },
+    single: { match: 'quiz me single', tool: 'ask_owner', input: { title: 'Pick a tone', options: [{ id: 'f', label: 'Formal' }, { id: 'c', label: 'Casual' }] } },
+  })
+  try {
+    await openBot(page, 'Bot 02')
+    await shot('empty')
+    await send(page, 'first message')
+    await echoed(page, 'first message')
+    await shot('sent')
+    // double text: two sends back to back, then a correction while the turn runs
+    await send(page, 'double one')
+    await send(page, 'double two')
+    await send(page, 'correction: I meant three')
+    await expect(page.locator('.transcript')).toContainText('double two', { timeout: 20_000 })
+    await expect(page.locator('.transcript')).toContainText('I meant three')
+    await expect(page.locator('.composer')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 30_000 })
+    await shot('double-text')
+    // reaction + reply
+    const reply = page.locator('.transcript').getByText('Mock reply:').first()
+    await reply.hover()
+    const bar = page.locator('.reaction-bar').first()
+    await expect(bar).toBeVisible()
+    await shot('hover-bar')
+    await bar.getByRole('button', { name: /^React / }).first().click()
+    await expect(page.locator('.reaction-pill.mine')).toHaveCount(1)
+    await shot('reaction')
+    await reply.hover()
+    await page.locator('.reaction-bar').first().getByRole('button', { name: 'Reply' }).click()
+    await expect(page.getByRole('button', { name: 'Cancel reply' })).toBeVisible()
+    await expect(page.getByLabel('Message')).toBeFocused()
+    await shot('reply-chip')
+    await send(page, 'threaded answer')
+    await expect(page.locator('.quote-line').first()).toBeVisible({ timeout: 20_000 })
+    await shot('reply-sent')
+    // question card: multi-select
+    await send(page, 'quiz me multi')
+    const t = page.locator('.transcript')
+    await expect(t.getByText('Which days work?')).toBeVisible({ timeout: 20_000 })
+    await expect(t.getByText('Which days work?')).toBeInViewport() // sending scrolls back to the newest even after scrolling up to react to an old message
+    await shot('question-multi')
+    await expect(t.getByRole('button', { name: 'Send', exact: true }).first()).toBeDisabled()
+    await t.getByRole('checkbox', { name: 'Monday' }).check()
+    await t.getByRole('checkbox', { name: 'Wednesday' }).check()
+    await t.getByRole('button', { name: 'Send', exact: true }).first().click()
+    await expect(t.getByText('Monday, Wednesday').first()).toBeVisible()
+    await shot('question-multi-answered')
+    // question card: single + Other free text
+    await send(page, 'quiz me single')
+    await expect(t.getByText('Pick a tone')).toBeVisible({ timeout: 20_000 })
+    await shot('question-single')
+    await t.getByLabel('Other answer').fill('Playful')
+    await t.getByLabel('Other answer').press('Enter')
+    await expect(t.getByText('Other: Playful').first()).toBeVisible()
+    await shot('question-other-answered')
+  } finally { restore() }
+})
+
+test('journey 4: genui card in chat, open in panel', async ({ page, env }, info) => {
+  const shot = shooter(page, 'genui', info)
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`)
+    return r.json() as Promise<any>
+  }
+  const a = await call('POST', '/api/agents', { name: 'Journey Gen' })
+  await call('PATCH', `/api/agents/${a.id}`, { plugins: [...new Set([...(a.plugins ?? []), 'genui'])] })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await openBot(page, 'Journey Gen')
+  await send(page, GOLDEN.find((c) => c.id === 'sales-bar-chart')!.prompt)
+  const card = page.locator('.transcript .gu-card-chat:not([aria-busy]) .genui:not([data-streaming])').first()
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  const panel = page.locator('.side-panel')
+  await expect(panel).toBeVisible() // a fresh artifact opens itself beside the chat
+  await shot('card-and-panel')
+  await panel.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+  await shot('card-in-chat')
+  await page.getByRole('button', { name: 'Open in panel' }).click()
+  await expect(panel.locator('.genui')).toBeVisible()
+  await shot('opened-in-panel')
+  await page.keyboard.press('Escape')
+})
+
+test('journey 5: settings, bubbles, tweaker budget, google permissions, backup', async ({ page, env }, info) => {
+  const shot = shooter(page, 'settings', info)
+  execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO google_account(id, agent_id, data) VALUES('acct1', NULL, '${JSON.stringify({ id: 'acct1', email: 'sam@example.com', color: 'blue', refresh: 'x', connectedAt: Date.now(), perms: { gmail: 'read', calendar: 'read', drive: 'read' } })}')`])
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'General' })).toBeVisible()
+  await shot('general')
+  const bubbles = page.getByLabel('Message bubbles')
+  await bubbles.selectOption('off')
+  await expect(bubbles).toHaveValue('off')
+  await shot('bubbles-off')
+  await bubbles.selectOption('auto')
+  // Limits (cost budget) only exists in Tweaker mode
+  await expect(page.getByRole('tab', { name: 'Limits' })).toHaveCount(0)
+  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
+  await page.getByRole('tab', { name: 'Limits' }).click()
+  await expect(page.getByRole('heading', { name: 'Limits' })).toBeVisible()
+  await shot('limits')
+  const cap = page.getByLabel('Daily cap, all Bots')
+  await cap.fill('5')
+  await cap.press('Enter')
+  await cap.blur()
+  await shot('limits-capped')
+  await page.getByRole('switch', { name: 'Tweaker mode' }).click().catch(() => {})
+  // Google account permissions
+  await page.getByRole('tab', { name: 'Apps' }).click()
+  await expect(page.getByRole('heading', { name: 'Accounts' })).toBeVisible()
+  await shot('apps')
+  await page.getByRole('button', { name: /Google/ }).first().click()
+  await expect(page.locator('strong', { hasText: 'sam@example.com' })).toBeVisible()
+  await shot('google-account')
+  await expect(page.getByLabel('Gmail access')).toHaveValue('read')
+  await expect(page.getByLabel('Calendar & Tasks access')).toHaveValue('read')
+  await expect(page.getByLabel('Drive, Docs & Sheets access')).toHaveValue('read')
+  await page.getByLabel('Gmail access').scrollIntoViewIfNeeded()
+  await shot('google-permissions')
+  // Backup lives in the Apps view
+  await page.locator('.rail').getByRole('button', { name: 'Apps', exact: true }).click()
+  await page.getByRole('button', { name: /Backup/ }).first().click()
+  await expect(page.getByRole('heading', { name: /Backup/ }).first()).toBeVisible()
+  await shot('backup')
+})
