@@ -175,8 +175,33 @@ export const DEFAULT_LOOP: LoopSettings = {
   subagentMaxRounds: 15,
   profile: '',
 }
-export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
-export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
+export const BUDGET_FEATURES = ['chat', 'routines', 'tasks', 'heartbeat', 'agents', 'claude-code', 'background'] as const
+export type BudgetFeature = (typeof BUDGET_FEATURES)[number]
+/** The budget feature a usage `source` counts toward. */
+export function featureOf(source: string): BudgetFeature {
+  switch (source) {
+    case 'user': return 'chat'
+    case 'routine': return 'routines'
+    case 'task': return 'tasks'
+    case 'heartbeat': return 'heartbeat'
+    case 'agent': case 'crew-router': return 'agents'
+    case 'claude-code': return 'claude-code'
+    default: return 'background'
+  }
+}
+/** Daily USD limits, 0/absent = off. */
+export interface Budget {
+  dailyUsdPerBot: number
+  dailyUsdTotal: number
+  perProvider: Partial<Record<ProviderId, number>>
+  perFeature: Partial<Record<BudgetFeature, number>>
+  /** false = limits only alert, calls keep going. */
+  hardStop: boolean
+  /** Also push alerts to the phone (notify plugin). */
+  ntfy: boolean
+}
+export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20, perProvider: {}, perFeature: {}, hardStop: true, ntfy: true }
+export const BUDGET_ALERT_PCTS = [50, 80, 100] as const
 /** The host's current IANA zone, read at call time. */
 export const systemTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 /** The effective zone for a Settings.timezone value ('' follows the system). */
@@ -849,7 +874,7 @@ export interface UsageRow {
 }
 export interface UsageResponse {
   rows: UsageRow[]
-  today: { total: number; perBot: Record<string, number> }
+  today: { total: number; perBot: Record<string, number>; perProvider: Partial<Record<ProviderId, number>>; perFeature: Partial<Record<BudgetFeature, number>> }
   budget: Settings['budget']
 }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
@@ -1124,8 +1149,8 @@ export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber'
 export type SlotId = (typeof SLOT_IDS)[number]
 /** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
 export type Side = 'server' | 'agent' | 'client'
-export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram'
-export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram']
+export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram' | 'ios'
+export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram', 'ios']
 export interface CapabilitySlot {
   id: SlotId; label: string; side: Side; default: string | 'auto'
   /** One choice for the whole app: no per-Bot override. */
