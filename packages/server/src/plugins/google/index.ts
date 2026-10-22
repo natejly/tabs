@@ -36,7 +36,7 @@ const google: PluginManifest = {
   untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read'],
   connection: { provider: 'google' },
   defaultEnabled: false,
-  collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs'],
+  collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client', 'google_cal_pref'],
   library: libraryItems,
   widgets: googleWidgets,
   triggers: gmailTriggers,
@@ -44,7 +44,7 @@ const google: PluginManifest = {
   routes: (app, ctx) => (outboxRoutes(app, ctx), accountRoutes(app, ctx)),
   inbox: { act: async (ctx, item) => cancelHeld(ctx, item.id.slice('held:'.length)), reconcile: heldInbox },
   status: (ctx) => {
-    if (!creds()) return { state: 'needs_connection', hint: NEED_CREDS }
+    if (!creds(ctx)) return { state: 'needs_connection', hint: NEED_CREDS }
     return accounts(ctx).list().some((a) => !a.invalid) ? { state: 'ready' } : { state: 'needs_connection' }
   },
   account: (ctx) => {
@@ -66,11 +66,11 @@ const google: PluginManifest = {
   async connect(ctx, input) {
     if (input.step === 'start') return { step: 'start', url: startAuth(ctx, input.redirectUri, input.accountId) }
     if (input.step !== 'finish') throw new Error('step must be "start" or "finish"')
-    const c = creds()
+    const c = creds(ctx)
     if (!c) throw new Error(NEED_CREDS)
     if (typeof input.code !== 'string' || !input.code) throw new Error('code is required')
     const { verifier, redirectUri } = takeAuth(ctx, input.state)
-    const t = await tokenRequest({ grant_type: 'authorization_code', code: input.code, redirect_uri: redirectUri, code_verifier: verifier })
+    const t = await tokenRequest(ctx, { grant_type: 'authorization_code', code: input.code, redirect_uri: redirectUri, code_verifier: verifier })
     if (!t.refresh_token || !t.access_token) throw new Error('Google did not return a refresh token: remove Boathouse from your Google account permissions and sign in again')
     const r = await net.fetch(USERINFO_URL, { headers: { authorization: `Bearer ${t.access_token}` } })
     const info = (await r.json().catch(() => ({}))) as { email?: string; sub?: string }

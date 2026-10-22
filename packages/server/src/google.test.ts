@@ -72,7 +72,7 @@ test('without client credentials the app asks for them instead of connecting', a
   const s = mk()
   const row = (await s.rows()).find((r) => r.id === 'google')!
   assert.equal(row.state, 'needs_connection')
-  assert.match(row.hint!, /Add Google client credentials to the server's \.env/)
+  assert.match(row.hint!, /Add a Google OAuth client \(ID and secret\) in Apps/)
   const r = await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:1/callback' })
   assert.equal(r.status, 400)
   s.cleanup()
@@ -84,12 +84,50 @@ test('connect start: PKCE S256, offline consent, all scopes, loopback redirect o
   const u = new URL(r.url)
   assert.equal(u.origin + u.pathname, 'https://accounts.google.com/o/oauth2/v2/auth')
   const q = u.searchParams
-  assert.deepEqual([q.get('client_id'), q.get('access_type'), q.get('prompt'), q.get('code_challenge_method'), q.get('response_type')], ['cid', 'offline', 'consent', 'S256', 'code'])
+  assert.deepEqual([q.get('client_id'), q.get('access_type'), q.get('prompt'), q.get('code_challenge_method'), q.get('response_type')], ['cid', 'offline', 'consent select_account', 'S256', 'code'])
   assert.equal(q.get('redirect_uri'), 'http://127.0.0.1:5555/callback')
   for (const sc of ['openid', 'userinfo.email', 'gmail.modify', 'auth/calendar', 'auth/tasks', 'drive.readonly', 'drive.file', 'auth/documents', 'auth/spreadsheets']) assert.ok(q.get('scope')!.includes(sc), sc)
   assert.ok(q.get('state')!.length >= 16)
   assert.equal((await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'https://evil.example/callback' })).status, 400)
   assert.equal((await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/other' })).status, 400)
+  s.cleanup()
+})
+
+test('connect start with accountId (Reconnect): login_hint, no account chooser', async () => {
+  const s = mk()
+  await signIn(s)
+  const id = ((await (await s.app.request('/api/apps/google/accounts', { headers: H })).json()) as { id: string }[])[0]!.id
+  const r = (await (await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/callback', accountId: id })).json()) as { url: string }
+  const q = new URL(r.url).searchParams
+  assert.deepEqual([q.get('prompt'), q.get('login_hint')], ['consent', 'me@example.com'])
+  s.cleanup()
+})
+
+test('OAuth client from Settings: stored encrypted, never returned, used for sign-in; delete falls back to env', async () => {
+  delete process.env.GOOGLE_CLIENT_ID
+  delete process.env.GOOGLE_CLIENT_SECRET
+  const s = mk()
+  const json = { ...H, 'content-type': 'application/json' }
+  const put = (body: unknown) => s.app.request('/api/apps/google/client', { method: 'PUT', headers: json, body: JSON.stringify(body) })
+  const get = async () => (await s.app.request('/api/apps/google/client', { headers: H })).text()
+  assert.deepEqual(JSON.parse(await get()), { configured: false, source: null })
+  for (const b of [{}, { clientId: 'nope', clientSecret: 'GOCSPX-abcdefgh' }, { clientId: 'x1.apps.googleusercontent.com', clientSecret: 'short' }, { clientId: 'x1.apps.googleusercontent.com', clientSecret: 'x'.repeat(201) }]) assert.equal((await put(b)).status, 400)
+  const SECRET = 'GOCSPX-stored-secret'
+  const ID = 'stored-1.apps.googleusercontent.com'
+  assert.equal((await put({ clientId: ` ${ID} `, clientSecret: ` ${SECRET} ` })).status, 200)
+  const body = await get()
+  assert.deepEqual(JSON.parse(body), { configured: true, source: 'settings', clientId: ID })
+  assert.ok(!body.includes(SECRET))
+  const stored = JSON.stringify(s.ctx.db.prepare('SELECT data FROM google_client').all())
+  assert.ok(!stored.includes(SECRET) && stored.includes('v1:'))
+  const { start } = await signIn(s)
+  assert.equal(new URL(start.url).searchParams.get('client_id'), ID)
+  assert.equal(calls.find((c) => c.url.pathname === '/token')!.body.client_secret, SECRET)
+  const del = await s.app.request('/api/apps/google/client', { method: 'DELETE', headers: H })
+  assert.deepEqual(await del.json(), { configured: false, source: null })
+  process.env.GOOGLE_CLIENT_ID = 'cid'
+  process.env.GOOGLE_CLIENT_SECRET = 'csecret'
+  assert.deepEqual(JSON.parse(await get()), { configured: true, source: 'env', clientId: 'cid' })
   s.cleanup()
 })
 

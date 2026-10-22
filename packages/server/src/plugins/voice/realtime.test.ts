@@ -6,7 +6,10 @@ import { test } from 'node:test'
 import WebSocket from 'ws'
 import { ensureToken } from '../../config.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import type { PluginManifest } from '../types.js'
 import { realtimeUpgrades, relay, sessionUpdate, type Sock } from './realtime.js'
+
+const devPlugin: PluginManifest = { id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined) }
 
 class Fake extends EventEmitter implements Sock {
   readyState = 1
@@ -88,7 +91,7 @@ test('upstream dropping closes the client with 1011 and a relay.error, once', ()
 
 test('no OpenAI key: authenticated client is closed 1008; wrong token is refused', async () => {
   delete process.env.OPENAI_API_KEY
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [devPlugin])
   const routes = realtimeUpgrades(ctx, { connect: () => assert.fail('must not connect') })
   const srv = http.createServer()
   srv.on('upgrade', (req, socket, head) => routes[0]!.handle(req, socket, head))
@@ -101,6 +104,12 @@ test('no OpenAI key: authenticated client is closed 1008; wrong token is refused
       ws.on('error', rej)
     })
     assert.equal(code, 1008)
+    const devCode = await new Promise<number>((res, rej) => {
+      const ws = new WebSocket(url, ['bearer.dev-tok'])
+      ws.on('close', (c) => res(c))
+      ws.on('error', rej)
+    })
+    assert.equal(devCode, 1008)
     const status = await new Promise<number>((res) => {
       const ws = new WebSocket(url, ['bearer.wrong'])
       ws.on('unexpected-response', (_q, r) => res(r.statusCode ?? 0))

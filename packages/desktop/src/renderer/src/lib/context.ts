@@ -1,6 +1,6 @@
 import { CONTEXT_PRESETS, type ContextOverride, type ContextPresetId, type ResolvedContext, type ToolSearchMode } from '@grokbot/protocol'
 
-export type NumKey = Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex'>
+export type NumKey = Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex' | 'retrieveExcerpts'>
 const tok = (n: number) => (n === 0 ? 'None' : n >= 1000 ? `${n / 1000}k tokens` : `${n} tokens`)
 const chars = (n: number) => `${n / 1000}k characters`
 const lines = (n: number) => `${n} lines`
@@ -29,7 +29,7 @@ export const TOOL_SEARCH_LABELS: Record<ToolSearchMode, string> = {
 export const PRESET_LABELS: Record<ContextPresetId, string> = { lean: 'Lean', balanced: 'Balanced', generous: 'Generous' }
 
 /** The index switch is not part of a preset: picking a preset keeps it. */
-const sameAs = (a: ResolvedContext, b: ResolvedContext) => (Object.keys(b) as (keyof ResolvedContext)[]).every((k) => k === 'contextIndex' || a[k] === b[k])
+const sameAs = (a: ResolvedContext, b: ResolvedContext) => (Object.keys(b) as (keyof ResolvedContext)[]).every((k) => k === 'contextIndex' || k === 'retrieveExcerpts' || a[k] === b[k])
 /** The preset these values equal, or 'custom'. */
 export const presetOf = (v: ResolvedContext): ContextPresetId | 'custom' =>
   (Object.keys(CONTEXT_PRESETS) as ContextPresetId[]).find((p) => sameAs(v, CONTEXT_PRESETS[p])) ?? 'custom'

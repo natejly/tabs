@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { parsePairLink } from '../main/remote'
 import { parseStatus } from '../main/tailscale'
 import { agentBoxLabel, deviceKindLabel, pairLink } from '../renderer/src/lib/devices'
 
@@ -27,4 +28,10 @@ test('device helpers', () => {
   const d = (id: string, kind: 'home' | 'computer', label: string) => ({ id, kind, label }) as never
   assert.equal(agentBoxLabel({ agentBox: null }, [d('a', 'home', 'Mini'), d('b', 'computer', 'Air')]), 'Mini')
   assert.equal(agentBoxLabel({ agentBox: 'b' }, [d('a', 'home', 'Mini'), d('b', 'computer', 'Air')]), 'Air')
+})
+
+test('parsePairLink', () => {
+  assert.deepEqual(parsePairLink(pairLink('https://h.ts.net', '123456')), { url: 'https://h.ts.net', code: '123456' })
+  for (const bad of ['boathouse://inbox', 'grokbot-clone://pair?url=https://h&code=123456', 'boathouse://pair?url=https://h&code=12345', 'boathouse://pair?url=ftp://h&code=123456', 'boathouse://pair?url=https://h'])
+    assert.equal(parsePairLink(bad), undefined, bad)
 })
