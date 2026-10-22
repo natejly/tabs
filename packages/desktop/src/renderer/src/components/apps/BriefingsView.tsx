@@ -4,7 +4,6 @@ import { errText, req } from '../../api'
 import { useApp } from '../../context'
 import { ErrorBanner } from '../../pages/common'
 import { Field, Switch } from '../../ui'
-import { Markdown } from '../Markdown'
 
 const SECTIONS = { calendar: 'Calendar', email: 'Email', tasks: 'Tasks', routines: 'Routines', inbox: 'Agent inbox' } as const
 type Sections = Record<keyof typeof SECTIONS, boolean>
@@ -27,18 +26,18 @@ function Toggle({ title, checked, onChange }: { title: string; checked: boolean;
 }
 
 function Preview({ kind }: { kind: 'morning' | 'meeting' }) {
-  const [text, setText] = useState<string | null>(null)
+  const [text, setText] = useState<string | null | undefined>(undefined) // undefined = not previewed yet, null = previewed, nothing to show
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const run = async () => {
     setBusy(true); setErr(null)
-    try { setText((await req<{ text: string }>('POST', '/api/briefings/preview', { kind })).text) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+    try { setText((await req<{ text: string | null }>('POST', '/api/briefings/preview', { kind })).text) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   return (
     <div className="stack">
       <span className="row"><button className="btn sm" disabled={busy} aria-busy={busy} onClick={run}>Preview</button></span>
       {err && <span className="error-text" role="alert">{err}</span>}
-      {text !== null && (text.trim() ? <div className="card"><Markdown text={text} /></div> : <p className="hint">Nothing to show right now.</p>)}
+      {text !== undefined && (text?.trim() ? <div className="card pre-wrap">{text}</div> : <p className="hint">Nothing to show right now.</p>)}
     </div>
   )
 }
