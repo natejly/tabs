@@ -729,7 +729,7 @@ export type EntryBody =
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
-  | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file'; id: string; title: string; version?: number }
+  | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file' | 'ui'; id: string; title: string; version?: number }
   | {
       kind: 'outbox'
       id: string
@@ -914,6 +914,8 @@ export type InboxPublish = Omit<InboxItem, 'read' | 'archived' | 'createdAt'> & 
 export interface InboxList { items: InboxItem[]; unread: number }
 
 // ---- SSE channels (1.3) ----
+/** Transient (never stored): the partial input JSON of a streaming tool call (a tool with `streamInput`) while the model writes it. `input` is the text so far; `done` ends it (the finished call follows as a normal entry). */
+export interface ToolInputEvent { type: 'tool_input'; agentId: string; sessionId: string; toolUseId: string; name: string; input: string; done?: true }
 export interface SseChannelMap {
   entry: Entry
   agent: Agent
@@ -929,9 +931,11 @@ export interface SseChannelMap {
   exchange: BotExchange
   /** Transient (never stored): one line about what a working Bot is doing now; `line: null` = turn over. */
   activity: { agentId: string; line: string | null }
+  /** Transient: a streaming tool call's input so far. */
+  toolinput: ToolInputEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
@@ -1557,3 +1561,4 @@ export interface MeetingsDesktopApi {
   }
 }
 export { isPublicSuffix, registrableDomain } from './psl.js'
+export * from './bui/index.js'

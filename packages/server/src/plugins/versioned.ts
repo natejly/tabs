@@ -17,6 +17,10 @@ export interface VSpec {
   idKey: string // version row's back-reference
   maxBody: number
   readTool: string
+  /** Further item fields each version also keeps, and a restore brings back with the body (genui: its `data`). */
+  extra?: string[]
+  /** Recomputes fields that depend on the body, for a restored item (genui: the plain-text fallback). */
+  derive?(item: any): Record<string, unknown>
   /** After an item is deleted (e.g. sweep what it referenced). */
   onRemove?(ctx: Ctx, id: string): void
   /** Keep the items and their versions somewhere other than the Coll tables (files: folders on disk). */
@@ -68,7 +72,7 @@ export function versioned<T extends VItem>(s: VSpec) {
     const next = ctx.db.transaction(() => {
       const n = items(ctx).put({ ...item, [s.title]: title200(r[s.title]), [s.body]: big(r[s.body]!), version: item.version + 1, updatedAt: now })
       const rn = rec(n)
-      versions(ctx).put({ id: `${n.id}:${n.version}`, agentId: n.id, [s.idKey]: n.id, version: n.version, [s.body]: rn[s.body], [s.title]: rn[s.title], createdAt: now, author })
+      versions(ctx).put({ id: `${n.id}:${n.version}`, agentId: n.id, [s.idKey]: n.id, version: n.version, [s.body]: rn[s.body], [s.title]: rn[s.title], ...Object.fromEntries((s.extra ?? []).filter((k) => k in rn).map((k) => [k, (rn as Record<string, unknown>)[k]])), createdAt: now, author })
       for (const v of versions(ctx).list(n.id).slice(0, -KEEP_VERSIONS)) versions(ctx).del(v.id)
       return n
     })()
@@ -81,7 +85,9 @@ export function versioned<T extends VItem>(s: VSpec) {
     if (!c) throw new Error(`No such ${s.noun}`)
     const v = versions(ctx).get(`${id}:${version}`)
     if (!v) throw new Error(`No such version ${version}`)
-    return write(ctx, { ...c, [s.body]: v[s.body], [s.title]: v[s.title] }, 'owner')
+    const back = { ...c, [s.body]: v[s.body], [s.title]: v[s.title] } as Record<string, unknown>
+    for (const k of s.extra ?? []) if (k in v) back[k] = v[k]; else delete back[k] // an older version without it had none
+    return write(ctx, { ...(back as unknown as T), ...s.derive?.(back) }, 'owner')
   }
 
   function remove(ctx: Ctx, id: string): boolean {

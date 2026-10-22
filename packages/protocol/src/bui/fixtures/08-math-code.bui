@@ -1,0 +1,1 @@
+root = Stack([Math("E = mc^2"), Code("let x = 1\nconsole.log(x)", "js"), Diagram("graph TD; A-->B")])
