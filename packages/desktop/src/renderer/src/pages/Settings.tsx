@@ -16,7 +16,7 @@ import { Activity } from './Activity'
 import { Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
-import { VoiceSection } from './SettingsVoice'
+import { VoiceAdvanced, VoiceSection } from './SettingsVoice'
 import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
 import { DevicesPage } from './SettingsDevices'
@@ -117,18 +117,22 @@ export function Settings() {
                 )}
               </Field>
               <TimezoneSection save={save} />
-              <div className="field">
-                <div className="row gap-3">
-                  <div className="grow stack">
-                    <span className="item-title">Allow incoming webhooks</span>
-                    <span className="hint">Lets a routine's secret web address wake a Bot. Off by default. It only works if your server is reachable from the internet.</span>
-                  </div>
-                  <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
-                </div>
-              </div>
               <VoiceSection />
-              <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
-              <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
+              <LocalSwitch label="Tweaker mode" hint="Show models, limits, approvals and full chat details" checked={advancedMode} set={setAdvancedMode} />
+              <details className="set-advanced">
+                <summary>Advanced</summary>
+                <div className="field">
+                  <div className="row gap-3">
+                    <div className="grow stack">
+                      <span className="item-title">Allow incoming webhooks</span>
+                      <span className="hint">Lets a routine's secret URL wake a Bot. Needs a server reachable from the internet.</span>
+                    </div>
+                    <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
+                  </div>
+                </div>
+                <VoiceAdvanced />
+                <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
+              </details>
             </Sec>
             </>
           )}

@@ -75,17 +75,6 @@ export function VoiceSection() {
         {keying && <span className="hint">The key is stored encrypted on the server. Turn on Tweaker mode to manage all provider keys.</span>}
       </div>
       <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
-      <Field label="Talk mode engine">
-        {(id) => (
-          <>
-            <select id={id} value={vs.talkMode} onChange={(e) => void save({ talkMode: e.target.value as VoiceSettings['talkMode'] })}>
-              <option value="standard">Standard</option>
-              <option value="realtime" disabled={!info?.realtime.available && vs.talkMode !== 'realtime'}>OpenAI Realtime{info?.realtime.available ? '' : ' - needs an OpenAI key'}</option>
-            </select>
-            {vs.talkMode === 'realtime' && <span className="hint">Audio streams to OpenAI both ways. Lower latency. Tool calls still ask on screen.</span>}
-          </>
-        )}
-      </Field>
       <Field label="Quick entry shortcut" error={err}>
         {(id) => <ShortcutField id={id} value={vs.shortcut} defaultValue={DEFAULT_VOICE_SETTINGS.shortcut} onChange={(s) => save({ shortcut: s })} />}
       </Field>
@@ -106,13 +95,50 @@ export function VoiceSection() {
           </>
         )}
       </Field>
+      <div className="field">
+        <div className="row gap-3">
+          <span className="grow item-title">Microphone</span>
+          {mic && <span className={`badge ${mic === 'granted' ? 'ok' : ''}`}>{MIC_LABEL[mic]}</span>}
+          {mic === 'not-determined' && <button className="btn sm" onClick={() => void vd().askMic().then(refresh)}>Allow</button>}
+          {mic === 'denied' && <button className="btn sm" onClick={() => void vd().openMicSettings()}>Open System Settings</button>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Rare voice options, shown under General > Advanced. */
+export function VoiceAdvanced() {
+  const [vs, update] = useVoiceSettings()
+  const [info, setInfo] = useState<VoiceInfo | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { voiceInfo().then(setInfo).catch(() => {}) }, [])
+  const save = async (p: Partial<VoiceSettings>) => {
+    setErr(null)
+    const r = await update(p).catch((e) => ({ ok: false, error: errText(e) }))
+    if (!r.ok) setErr(r.error ?? 'Could not save')
+  }
+  if (!vs) return null
+  return (
+    <>
+      <Field label="Talk mode engine" error={err}>
+        {(id) => (
+          <>
+            <select id={id} value={vs.talkMode} onChange={(e) => void save({ talkMode: e.target.value as VoiceSettings['talkMode'] })}>
+              <option value="standard">Standard</option>
+              <option value="realtime" disabled={!info?.realtime.available && vs.talkMode !== 'realtime'}>OpenAI Realtime{info?.realtime.available ? '' : ' - needs an OpenAI key'}</option>
+            </select>
+            {vs.talkMode === 'realtime' && <span className="hint">Audio streams to OpenAI both ways. Lower latency. Tool calls still ask on screen.</span>}
+          </>
+        )}
+      </Field>
       <Field label="Model for spoken turns">
         {(id) => (
           <>
             <select id={id} value={vs.voiceModel} onChange={(e) => void save({ voiceModel: e.target.value as VoiceModelMode })}>
               {MODEL_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
-            <span className="hint">{MODEL_HINT[vs.voiceModel]} Same Bot, memory and instructions either way; only the model differs.</span>
+            <span className="hint">{MODEL_HINT[vs.voiceModel]}</span>
           </>
         )}
       </Field>
@@ -123,15 +149,7 @@ export function VoiceSection() {
           </select>
         )}
       </Field>
-      <div className="field">
-        <div className="row gap-3">
-          <span className="grow item-title">Microphone</span>
-          {mic && <span className={`badge ${mic === 'granted' ? 'ok' : ''}`}>{MIC_LABEL[mic]}</span>}
-          {mic === 'not-determined' && <button className="btn sm" onClick={() => void vd().askMic().then(refresh)}>Allow</button>}
-          {mic === 'denied' && <button className="btn sm" onClick={() => void vd().openMicSettings()}>Open System Settings</button>}
-        </div>
-      </div>
-    </div>
+    </>
   )
 }
 
