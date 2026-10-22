@@ -119,6 +119,7 @@ export function BackupView(_: { plugin: AppRow; onChanged(): void }) {
           {(id) => <select id={id} className="select" value={cfg.mode} onChange={(e) => set({ mode: e.target.value as BackupConfig['mode'] })}>
             <option value="keychain">Keychain on this Mac</option><option value="passphrase">Passphrase</option></select>}
         </Field>
+        {!pw && <Banner kind="warn">Keychain-mode backups are encrypted with a key stored in this Mac's keychain, so they cannot be opened if this Mac dies or is lost. Passphrase mode is recommended.</Banner>}
         {pw && (
           <>
             <Field label="Passphrase (8+ characters)">{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}</Field>
