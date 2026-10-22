@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Agent, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
 import type { Hono } from 'hono'
+import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { Provision } from '../slots.js'
@@ -65,11 +66,17 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   collections?: string[]
   /** Raw CREATE TABLE IF NOT EXISTS statements this plugin owns. */
   schema?: string[]
+  /** Subagent children never get this plugin's tools (no recursion, no owner's Mac, no schedules). */
+  childExcluded?: boolean
   /** Mounted after the core routes, always behind owner auth (even outside /api). */
   routes?(app: Hono, ctx: Ctx): void
+  /** Mounted before auth, like `/hooks/:id`. Only for routes that authenticate themselves (pairing). Boot-time only. */
+  publicRoutes?(app: Hono, ctx: Ctx): void
+  /** Resolve a non-owner bearer token (a paired device). Return undefined when it is not yours. */
+  principal?(ctx: Ctx, token: string): Principal | undefined
   /**
    * Websocket upgrades this plugin serves, matched against the request path (no query). Boot-time only, like `routes`.
-   * The handler authenticates the caller itself (`makeAuthed` from http.ts) and owns the socket; a path no plugin matches is destroyed.
+   * The handler authenticates the caller itself (`makeAuthenticate` from auth.ts, so paired-device tokens work too) and owns the socket; a path no plugin matches is destroyed.
    */
   upgrades?(ctx: Ctx): { pattern: RegExp; handle(req: IncomingMessage, socket: Duplex, head: Buffer, match: RegExpMatchArray): void }[]
   /** Interactive cards this plugin can post (`ctx.widget`), by namespaced type ('google.email'). */
@@ -110,6 +117,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   library?(ctx: Ctx, q: { agentId?: string }): (LibraryItem & { text?: string })[]
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
   viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
+  /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns in a Bot's own chat. Must be fast; never throws (errors are logged). */
+  notes?(ctx: Ctx, agent: Agent, m: { text: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */

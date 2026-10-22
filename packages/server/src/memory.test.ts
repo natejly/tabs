@@ -12,6 +12,7 @@ import memoryPlugin from './plugins/memory/index.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { MemoryStore } from './slots.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
+import { ragPlugin } from './ragtest.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; a: string }) => Promise<void>): Promise<void> {
@@ -108,7 +109,7 @@ test('HTTP: owner POST appends one line, validates like memory_note', async () =
 
 test('turns: wake is its own system block after the persona; sub-agents get no memory tools or wake', async () => {
   const script: Script = [
-    [toolUse('k1', 'task', { description: 'dig', prompt: 'look' })],
+    [toolUse('k1', 'task', { description: 'dig', prompt: 'look', background: false })],
     [text('child done')],
     [text('ok')],
   ]
@@ -123,7 +124,7 @@ test('turns: wake is its own system block after the persona; sub-agents get no m
     assert.ok((parent.system[1] as { cache_control?: unknown }).cache_control)
     assert.match((parent.system[2] as { text: string }).text, /^Your memory, oldest first[\s\S]*vegetarian/)
     assert.equal((parent.system[2] as { cache_control?: unknown }).cache_control, undefined)
-    const child = claude.calls[1]!
+    const child = claude.calls.find((c) => !c.tools.some((t) => /^memory_/.test((t as { name: string }).name)))! // the task runs in the background, so its request order against the parent's follow-up is timing
     assert.ok(!child.tools.some((t) => /^memory_/.test((t as { name: string }).name)))
     assert.doesNotMatch(JSON.stringify(child.system), /vegetarian|Your memory, oldest first/)
     // a Bot without the plugin has no wake either
@@ -351,4 +352,30 @@ test('old transcripts: memory_recall {regex} and memory_nap {shared: true} still
     assert.match(await callAs(ctx, a, 'memory_nap', { range: '0-1', text: 'sum', shared: true }), /0-1 saved/) // lands on the owner log, not the Bot's
     assert.equal(mem(ctx).node(OWNER, 0, 2), 'sum')
   })
+})
+
+test('memory_recall: hybrid by meaning, a regex goes to the regex path, no provider keeps the old behaviour', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' })
+  try {
+    const a = ctx.agents.ensureMain().id
+    mem(ctx).append(a, 'wants to buy a car in spring')
+    mem(ctx).append(a, 'allergic to peanuts')
+    const rag = ctx.slots.get('retrieval')
+    rag.upsert({ id: `memory:${a}:0`, owner: a, kind: 'memory', ref: `${a}:0`, title: 'memory', text: 'wants to buy a car in spring', updatedAt: 1 })
+    rag.upsert({ id: `memory:${a}:1`, owner: a, kind: 'memory', ref: `${a}:1`, title: 'memory', text: 'allergic to peanuts', updatedAt: 1 })
+    await rag.idle()
+    const out = await callAs(ctx, a, 'memory_recall', { query: 'purchase an automobile' })
+    assert.match(out, /^#0 \d{4}-\d\d-\d\d wants to buy a car in spring\b/)
+    assert.match(out, /\(by meaning and words\)\.$/)
+    assert.match(await callAs(ctx, a, 'memory_recall', { query: 'peanut(s)?' }), /#1 .*allergic to peanuts\n1 match\./) // regex path
+  } finally { cleanup() }
+})
+
+test('memory_recall: without a retrieval provider it is the plain word search', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'none' })
+  const a = ctx.agents.ensureMain().id
+  try {
+    mem(ctx).append(a, 'wants to buy a car')
+    assert.match(await callAs(ctx, a, 'memory_recall', { query: 'car' }), /#0 .*wants to buy a car\n1 match\./)
+  } finally { cleanup() }
 })

@@ -237,7 +237,6 @@ export class Floor {
     ctx.agents.touch(botId)
     const t: Target = { agent: member, tAgentId: crew.id, tSessionId: crew.threadSessionId, mSessionId: `${crew.threadSessionId}:${botId}`, author: botId }
     const key = `crew-cursor:${t.mSessionId}`
-    if (ctx.loop.providerSwitched(member, t.mSessionId)) { ctx.msgs.clear(t.mSessionId); kvSet(ctx.db, key, '0') } // provider changed: this member starts fresh
     const fresh = ctx.tx.after(crew.id, Number(kvGet(ctx.db, key) ?? 0)).filter((e) => e.sessionId === crew.threadSessionId)
     kvSet(ctx.db, key, String(fresh.at(-1)?.seq ?? Number(kvGet(ctx.db, key) ?? 0)))
     const lines = fresh.flatMap((e) => {

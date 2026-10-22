@@ -30,6 +30,11 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'host_read_file': return { label: 'Read (your computer)', preview: str(i.path), mono: true }
     case 'host_write_file': return { label: 'Write (your computer)', preview: str(i.path), mono: true }
     case 'host_list_directory': return { label: 'List (your computer)', preview: str(i.path), mono: true }
+    case 'Bash': return { label: 'Command', preview: `$ ${str(i.command)}`, mono: true }
+    case 'Read': case 'Write': case 'Edit': case 'MultiEdit': case 'NotebookEdit': return { label: t.name, preview: str(i.file_path), mono: true }
+    case 'Grep': case 'Glob': return { label: t.name, preview: str(i.pattern), mono: true }
+    case 'WebFetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
+    case 'Task': return { label: 'Subagent', preview: str(i.description), mono: false }
     case 'computer': return { label: "Bot's screen", preview: describeComputer(i), mono: false }
     case 'web_search': return { label: 'Web search', preview: str(i.query), mono: false }
     case 'web_fetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
@@ -82,6 +87,7 @@ export function ToolCard({ tool }: { tool: Tool }) {
   const [open, setOpen] = useState(false)
   const { label, preview, mono } = describeTool(tool)
   const running = tool.status === 'running'
+  const device = str((tool.input as Record<string, unknown> | undefined)?.device)
   const out = tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
   return (
     <div className={`tool-row status-${tool.status}${open ? ' open' : ''}`}>
@@ -89,6 +95,7 @@ export function ToolCard({ tool }: { tool: Tool }) {
         <span className="tool-ico"><Icon name={toolIcon(tool.name)} size={14} /></span>
         <span className="tool-label">{label}</span>
         {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
+        {device && <span className="badge" title="Ran on">on {device}</span>}
         <span className="spacer" />
         {tool.endedAt != null && <span className="hint tnum">{formatMs(tool.endedAt - tool.startedAt)}</span>}
         <StatusGlyph status={tool.status} />

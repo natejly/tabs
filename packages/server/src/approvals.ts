@@ -3,6 +3,7 @@ import { SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@grokbot/protocol'
 import type { Presentation, ApprovalResolution, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
+import { redactSecrets, redactValue } from './redact.js'
 import { auditView } from './toolpipeline.js'
 import { errMsg, HttpError, uid } from './util.js'
 import type { Target } from './tools/types.js'
@@ -133,6 +134,7 @@ export interface Review { type: string; data: unknown; edit?(edits: Record<strin
 const REVIEW_MAX = 65_536
 
 /** "title: \"A\" -> \"B\"" for every top-level field that differs. */
+// Known limitation: an owner who edits a field holding a hidden secret sees the placeholder, not the secret.
 export function describeEdits(before: Record<string, unknown>, after: Record<string, unknown>): { keys: string[]; note: string } {
   const show = (v: unknown) => (JSON.stringify(v) ?? 'none').slice(0, 120)
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
@@ -210,7 +212,7 @@ export class Approvals {
     if (d.outcome === 'review') {
       d = decide(p.surface, mode, await autoReview(ctx, { surface: p.surface, toolName: p.toolName, input: p.input, ownerMessages: ownerTexts(ctx, t.tAgentId), botInstructions: t.agent.instructions, agentId: t.agent.id }))
     }
-    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: p.summary, detail: p.detail, ...(p.presentation ? { presentation: p.presentation } : {}), ...(p.card as object) }
+    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.card as object) }
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
     const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean; review?: { type: string; data: unknown } }, approvalId = uid()) => {

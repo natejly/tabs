@@ -6,7 +6,7 @@ Status: spec, 2026-10-21. Branch `meetings-foresight` off `meetings-plugin` (mee
 
 1. **Notes that grow from shorthand.** The notes editor sits beside the live transcript. Nate's typed shorthand is expanded into full notes from the transcript, live (every ~45 s while something changed) and at the end. Every added detail links back to the transcript line it came from.
 2. **Q&A after a meeting.** Ask a question about one meeting or across all meetings; answers cite timestamps that open the transcript at that spot.
-3. **Live answers during a call.** When a question or topic comes up, a card shows the matching passage from Nate's documents, through a small `Retrieval` interface. The `hybrid-rag` branch builds the real slot; until then a ripgrep keyword fallback over the Bot's files.
+3. **Live answers during a call.** When a question or topic comes up, a card shows the matching passage from Nate's documents, through a small `Retrieval` interface. Served by the `retrieval` slot (hybrid-rag) over the Bot's and its crews' files; a ripgrep keyword fallback when no provider is ready.
 4. **Speaker labels.** `me` and `them` are already separate tracks. The `them` track gets diarization (whisper.cpp `-tdrz` speaker turns, then a local voiceprint clusterer); Nate can rename speakers, and names are remembered across meetings by voiceprint.
 5. **Echo cancellation.** A call played through speakers must not be transcribed twice: AEC on the mic via getUserMedia constraints, plus dedup across tracks by text and time overlap.
 6. **Model choice.** Nate picks the transcriber engine and model size, and the notes/summary model (any connected provider), with the end-of-meeting summary optional.
@@ -38,11 +38,11 @@ A transcript reference is a markdown link `[mm:ss](meeting:<meetingId>?t=<ms>)`.
 
 **Speakers routes.** `GET /api/meetings/:id/speakers` -> `MeetingSpeaker[]` for the meeting. `PUT /api/meetings/speakers/:id { name }` renames (max 60 chars) and so applies to every meeting that speaker appears in (remembered across meetings). `lineOf` prints the speaker name instead of "Them" when known.
 
-**Dedup (`merge.ts`).** Keep sorting and the bleed rule but do it on word spans: for a `me` segment whose window overlaps a `them` segment within 5 s (or by `t0..t1` when known), find the longest common word run; if it covers >60% of the `me` words, drop the `me` segment; if it covers a run of >=4 words but less, cut that run out of the `me` text and keep the rest. Pure, tested.
+**Dedup (`merge.ts`).** Keep sorting and the bleed rule but do it on word spans: for a `me` segment whose window overlaps a `them` segment within 5 s (or by `t0..t1` when known), find the longest common word run; if it is >=3 words and covers >60% of the `me` words, drop the `me` segment; if it covers a run of >=4 words but less, cut that run out of the `me` text and keep the rest. Pure, tested.
 
 **AEC (renderer).** `micStream` already asks for `echoCancellation: true`; keep it, and when a system source is active also set `autoGainControl: false` so the far side stays quiet in the mic. Chromium on macOS uses the system AEC, which references everything the Mac plays. The dedup above is the backstop.
 
-**Retrieval (`packages/server/src/retrieval.ts`).** `interface Retrieval { search(q: string, o: { agentId: string; limit?: number }): Promise<RetrievalHit[]> }`. `getRetrieval(ctx)` returns the test override if set, else `ripgrepRetrieval(ctx)`: keywords = words of `q` minus stopwords, min 3 chars, max 6; runs `rg --json -i -n -m 5 --max-filesize 2M -e <kw>...` over the Bot's `filesDir` (and `@crew` dirs it can read), scores a file by distinct keywords hit, snippet = the best line plus one line of context; falls back to a JS scan of the files store when `rg` is not on PATH. ponytail: keyword hit count, not ranking; `hybrid-rag` replaces the body of `getRetrieval`.
+**Retrieval (`packages/server/src/retrieval.ts`).** `interface Retrieval { search(q: string, o: { agentId: string; limit?: number }): Promise<RetrievalHit[]> }`. `getRetrieval(ctx)` returns the test override if set, else the `retrieval` slot (owners = Bot + its crews, kinds `['file']`, hits mapped to `RetrievalHit`, `strong` from the slot), else `ripgrepRetrieval(ctx)` when the slot is unavailable: keywords = words of `q` minus stopwords, min 3 chars, max 6; runs `rg --json -i -n -m 5 --max-filesize 2M -e <kw>...` over the Bot's `filesDir` (and `@crew` dirs it can read), scores a file by distinct keywords hit, snippet = the best line plus one line of context; falls back to a JS scan of the files store when `rg` is not on PATH. ponytail: keyword hit count, not ranking; `strong` (the bar for unprompted live hints) is the slot's flag, or >= 2 keywords on the ripgrep path.
 
 **Live answers (`hints.ts`).** After a segment is stored, if `prefs.liveAnswers` and the text looks like a question or a topic cue (`?`, or starts with who/what/when/where/why/how/do we/did we/can we/what about/remind me), build the query from that segment plus the previous one, run retrieval, and if any hit scores >= 2 store a `MeetingHint`. At most one hint per 20 s per meeting. `GET /api/meetings/:id/hints?after=<createdAt>` returns them. `POST /api/meetings/:id/lookup { q }` runs retrieval on demand and returns hits without storing.
 
@@ -70,5 +70,5 @@ Typecheck plus the relevant test files, one at a time: `packages/server/src/meet
 ## Gaps to state in the PR
 
 - The voiceprint is a spectral heuristic; two similar voices can merge. Upgrade path: a real speaker-embedding model behind the same `print: number[]`.
-- Retrieval is keyword-only until `hybrid-rag` lands.
+- Without a ready retrieval provider, lookups are keyword-only (ripgrep).
 - Chromium AEC does not cancel audio played by another output device (external speakers on a different interface): the dedup still catches it.

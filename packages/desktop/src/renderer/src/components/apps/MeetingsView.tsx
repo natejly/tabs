@@ -14,14 +14,14 @@ import { MeetingsSettings } from '../meetings/MeetingsSettings'
 
 const STATE: Record<Meeting['state'], string> = { recording: 'Recording', processing: 'Writing notes…', ended: 'Ended', failed: 'Failed' }
 
-export function MeetingsView(_: { plugin: AppRow }) {
+export function MeetingsView({ plugin }: { plugin: AppRow }) {
   const { openBeside, navigate } = useApp()
   const r = useRecorder()
   const [setup, setSetup] = useState<MeetingSetup | null>(null)
   const [rows, setRows] = useState<Meeting[] | null>(null)
   const load = useCallback(() => { api.meetings().then(setRows).catch(() => setRows((x) => x ?? [])) }, [])
-  useEffect(() => { api.meetingsSetup(clientPlatform()).then(setSetup).catch(() => setSetup(null)) }, [])
-  useEffect(() => { if (r.phase === 'idle') load() }, [r.phase, load])
+  useEffect(() => { if (plugin.enabledGlobally) api.meetingsSetup(clientPlatform()).then(setSetup).catch(() => setSetup(null)) }, [plugin.enabledGlobally])
+  useEffect(() => { if (plugin.enabledGlobally && r.phase === 'idle') load() }, [plugin.enabledGlobally, r.phase, load])
   const [ans, setAns] = useState<{ answer: string; meetings: { id: string; title: string }[] } | null>(null)
   const [asking, setAsking] = useState(false)
   const [aerr, setAerr] = useState<string | null>(null)
@@ -29,6 +29,7 @@ export function MeetingsView(_: { plugin: AppRow }) {
     setAsking(true); setAerr(null)
     try { setAns(await api.meetingAsk({ q, agentId: prefs.get('meetings.defaultAgent') || undefined })) } catch (e) { setAerr(errText(e)) } finally { setAsking(false) }
   }
+  if (!plugin.enabledGlobally) return null
   const live = r.phase === 'recording' || r.phase === 'processing'
   return (
     <>
@@ -63,3 +64,4 @@ export function MeetingsView(_: { plugin: AppRow }) {
     </>
   )
 }
+MeetingsView.showWhenNotReady = true

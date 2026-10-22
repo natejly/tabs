@@ -7,7 +7,7 @@ import { deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
 import { HttpError, uid } from './util.js'
 
-type RoutineInput = { name: string; prompt: string; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean }
+type RoutineInput = { name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean }
 
 /** One croner job per active routine. On fire: routine_event + a queued turn. */
 export class Scheduler {
@@ -22,7 +22,15 @@ export class Scheduler {
   get = (id: string): Stored | undefined => this.coll.get(id)
 
   start(): void {
-    for (const r of this.list()) this.arm(r)
+    const now = this.ctx.triggers.now()
+    clearInterval(this.timer) // a repeated start() must not leak timers or jobs
+    for (const j of this.jobs.values()) j.stop()
+    this.jobs.clear()
+    const rs = this.list()
+    // A repeating reminder missed while closed fires once (the latest), never a burst; fireRoutine reads the persisted nextRunAt as its due time.
+    const missed = rs.filter((r) => r.reminder && r.state === 'active' && r.trigger.kind === 'cron' && r.nextRunAt != null && r.nextRunAt <= now)
+    for (const r of rs) this.arm(r)
+    for (const r of missed) void this.ctx.triggers.fireRoutine(r.id)
     // P3/P5: heartbeat + digest clock. ponytail: one 60 s tick for all Bots; fine into the hundreds of Bots.
     this.timer = setInterval(() => this.tick(), 60_000)
     this.timer.unref()
@@ -34,7 +42,7 @@ export class Scheduler {
     const { ctx } = this
     if (ctx.settings.get().halted) return
     ctx.triggers.tickOnce(now.getTime())
-    const tz = ctx.settings.get().timezone
+    const tz = ctx.settings.timezone()
     for (const a of ctx.agents.list()) {
       if (a.kind !== 'bot') continue
       const p = proactivityOf(a)
@@ -52,11 +60,11 @@ export class Scheduler {
   }
 
   create(agentId: string, i: RoutineInput): Routine {
-    const timezone = i.timezone || this.ctx.settings.get().timezone
+    const timezone = i.timezone || this.ctx.settings.timezone()
     const trigger: RoutineTrigger = i.trigger ?? { kind: 'cron', cron: i.cron ?? '' }
     checkTrigger(this.ctx, trigger, timezone)
     const r: Stored = {
-      id: uid(), agentId, name: i.name, prompt: i.prompt, cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
+      id: uid(), agentId, name: i.name, prompt: i.prompt, ...(i.reminder ? { reminder: i.reminder } : {}), ...(i.reminder && i.reminderUntrusted ? { reminderUntrusted: true } : {}), cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
       trigger, until: !!i.until, state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
       ...(trigger.kind === 'webhook' ? newSecret(this.ctx) : {}),
     }
@@ -66,7 +74,7 @@ export class Scheduler {
     return r
   }
 
-  update(id: string, patch: Partial<Pick<Routine, 'name' | 'prompt' | 'cron' | 'timezone' | 'paused' | 'until'>> & { trigger?: RoutineTrigger }): Routine {
+  update(id: string, patch: Partial<Pick<Routine, 'name' | 'prompt' | 'reminder' | 'reminderUntrusted' | 'cron' | 'timezone' | 'paused' | 'until'>> & { trigger?: RoutineTrigger }): Routine {
     const r = this.get(id)
     if (!r) throw new HttpError(404, 'No such routine')
     const { paused, trigger, cron, ...rest } = patch
@@ -151,8 +159,8 @@ export class Scheduler {
     const r = this.get(id)
     const agent = r && this.ctx.agents.get(r.agentId)
     if (!r || !agent) return
-    // Everything but a plain cron routine runs as an isolated quiet run.
-    if (r.trigger.kind !== 'cron' || r.until) return void this.ctx.triggers.fireRoutine(id, undefined, { manual })
+    // Everything but a plain cron routine (and every reminder) runs as an isolated quiet run.
+    if (r.trigger.kind !== 'cron' || r.until || r.reminder) return void this.ctx.triggers.fireRoutine(id, undefined, { manual })
     r.lastRunAt = Date.now()
     r.nextRunAt = this.jobs.get(id)?.nextRun()?.getTime() ?? null
     this.coll.put(r)

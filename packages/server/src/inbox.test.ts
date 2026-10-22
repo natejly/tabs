@@ -35,6 +35,15 @@ const mk = (script: ConstructorParameters<typeof FakeClaude>[0] = []) => {
 }
 const pub = (id = 'x:1', extra: object = {}) => ({ id, pluginId: 'core', agentId: 'a1', kind: 'info' as const, title: 't', summary: 's', actionable: false, href: 'chat/a1', ...extra })
 
+test('publish redacts secrets from title and summary', () => {
+  const s = mk()
+  try {
+    const it = s.ctx.inbox.publish(pub('x:s', { summary: 'key sk-ant-api03-abcdefghijklmnopqrstuvwx here' }))
+    assert.match(it.summary, /\[secret hidden\]/)
+    assert.doesNotMatch(it.summary, /sk-ant/)
+  } finally { s.cleanup() }
+})
+
 test('publish, republish keeps state, retract, unread, archive, read-all, hub events', () => {
   const s = mk()
   try {

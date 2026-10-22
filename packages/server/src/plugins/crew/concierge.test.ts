@@ -42,7 +42,7 @@ test('concierge: routing with replyTo chat shows the reply as the routed Bot\'s 
   await waitFor(() => s.log(s.main.id).some((e) => e.body.kind === 'assistant_text' && e.authorAgentId === s.budget.id))
   await s.ctx.loop.idle(s.main.id)
   const bubbles = s.log(s.main.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [[e.authorAgentId ?? 'main', e.body.text]] : []))
-  assert.deepEqual(bubbles.sort(), [['main', 'Routed to Budget.'], [s.budget.id, 'You spent 312 on groceries.']].sort())
+  assert.deepEqual(bubbles.sort(), [['main', 'On it, checking now.'], ['main', 'Routed to Budget.'], [s.budget.id, 'You spent 312 on groceries.']].sort())
   assert.equal(s.cast.calls.filter((r) => r.agentId === s.main.id).length, 2) // the routing turn only: Budget's reply did not wake it
   // the main Bot learns what was said, at its next turn
   s.cast.say(s.main.id, { text: 'Anything else?' })

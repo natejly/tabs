@@ -201,7 +201,7 @@ export const ctxTools: ToolDef[] = [
       if (!chat) throw new Error('conversation_read failed because that conversation id is unknown. Use an id from the context index or ctx_search.')
       if (chat.tainted) c.turn.tainted = true
       const a = Math.max(1, Math.floor(optNum(i.from) ?? 1)), b = Math.min(chat.messages.length, Math.floor(optNum(i.to) ?? chat.messages.length))
-      const tz = c.ctx.settings.get().timezone
+      const tz = c.ctx.settings.timezone()
       const when = (ms: number) => { try { return new Date(ms).toLocaleString('sv-SE', { timeZone: tz }).slice(0, 16) } catch { return new Date(ms).toISOString().slice(0, 16) } }
       const MAX = 20_000
       let out = ''

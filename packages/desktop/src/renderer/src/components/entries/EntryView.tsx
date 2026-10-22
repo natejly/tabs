@@ -1,9 +1,10 @@
-import type { Entry, TurnStats } from '@grokbot/protocol'
+import type { Entry, ManifestItem, TurnStats } from '@grokbot/protocol'
 import { useState } from 'react'
 import { useApp } from '../../context'
+import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
-import { costLabel, errorView, formatMs, thinkingView, tokenParts } from '../../lib/visibility'
+import { costLabel, errorView, formatMs, routineChrome, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown, SaveButton } from '../Markdown'
@@ -22,6 +23,18 @@ import { WidgetCard } from './WidgetCard'
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
 const LONG = 12
+
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+
+/** Small subtle label above a routine message: "⏰ Reminder · 1:57 AM". */
+function MsgTag({ tag, at }: { tag: string; at: number }) {
+  return <div className="msg-tag">{tag} · {clock(at)}</div>
+}
+
+/** Tweaker mode only: one collapsed row for the routine plumbing (source, Held, Watch finished) with the reason on hover. */
+function MetaRow({ meta }: { meta: { text: string; why?: string } }) {
+  return <div className="meta-row hint" title={meta.why}>{meta.text}</div>
+}
 
 /** A finished subagent's report: readable, not muted; long ones collapse behind Show more. */
 function SubagentResult({ title, result }: { title: string; result: string }) {
@@ -100,6 +113,24 @@ function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message
   )
 }
 
+/** Numbered like the server's <excerpts> block, so [n] in the reply lines up. */
+function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }) {
+  const { openBeside } = useApp()
+  const seen = new Set<string>()
+  const list = (items ?? []).filter((i) => i.plugin === 'retrieval' && !seen.has(i.id + i.label) && !!seen.add(i.id + i.label))
+  if (!list.length) return null
+  return (
+    <div className="sources hint">Sources:{' '}
+      {list.map((i, n) => {
+        const t = targetOf(i)
+        return t?.t === 'beside'
+          ? <button key={i.id + i.label} type="button" className="chip" onClick={() => openBeside(t.item, agentId)}>[{n + 1}] {i.label}</button>
+          : <span key={i.id + i.label} className="chip">[{n + 1}] {i.label}</span>
+      })}
+    </div>
+  )
+}
+
 export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
   const { agents, openBeside, advancedMode } = useApp()
   const names = useMentionNames()
@@ -151,11 +182,17 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
     case 'assistant_text':
       if (!b.text && b.streaming) return null
       return (
-        <div className={`assistant${b.held ? ' held' : ''}`}>
+        <div className={`assistant${b.held && routineChrome(b.proactive, advancedMode) ? ' held' : ''}`}>
           {byline}
-          {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
-          {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
-          <Markdown text={b.text} streaming={b.streaming} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />
+          {b.tag && <MsgTag tag={b.tag} at={entry.createdAt} />}
+          {b.proactive?.source === 'routine'
+            ? advancedMode && <MetaRow meta={routineMeta(b, 'assistant_text')!} />
+            : <>
+                {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
+                {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
+              </>}
+          {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          <Sources items={b.turn?.manifest} agentId={entry.agentId} />
           {!b.streaming && b.text.length > 200 && <div className="assistant-actions"><SaveButton agentId={entry.authorAgentId ?? entry.agentId} get={() => b.text} format="md" /></div>}
           {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
         </div>
@@ -168,21 +205,15 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       return <>{byline}<ApprovalCard approval={b} agentId={entry.agentId} /></>
     case 'routine_event':
       return (
-        <div className="quiet-card">
-          <span className="quiet-label">Routine {b.event}</span>
-          <strong className="truncate">{b.name}</strong>
-        </div>
+        <div className="meta-row hint">Routine {b.event} · {b.name}</div>
       )
     case 'routine_report':
       return (
-        <div className={`report-card${b.held ? ' held' : ''}`}>
-          {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
-          <div className="report-head">
-            <span className="quiet-label"><Icon name="routines" size={13} /> Routine</span>
-            <strong className="truncate">{b.name}</strong>
-            {b.done && <span className="badge ok">Watch finished</span>}
-          </div>
-          <div className="pre-wrap">{b.text}</div>
+        <div className={`assistant${b.held && advancedMode ? ' held' : ''}`}>
+          {byline}
+          <MsgTag tag={`⏰ ${b.name}`} at={entry.createdAt} />
+          {advancedMode && <MetaRow meta={routineMeta(b, 'routine_report')!} />}
+          <Markdown text={b.text} />
         </div>
       )
     case 'task_event':

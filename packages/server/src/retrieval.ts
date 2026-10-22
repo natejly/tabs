@@ -6,7 +6,9 @@ import type { RetrievalHit } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { crewsOf } from './plugins/crew/store.js'
 import { filesDir, type OwnerRef } from './plugins/files/paths.js'
+import { diskFiles } from './plugins/files/disk.js'
 import { files } from './plugins/files/tools.js'
+import { SlotError } from './slots.js'
 
 export interface Retrieval { search(q: string, o: { agentId: string; limit?: number }): Promise<RetrievalHit[]> }
 type Exec = (file: string, args: string[], opts: { cwd: string; maxBuffer: number; timeout: number }) => Promise<{ stdout: string }>
@@ -20,8 +22,28 @@ export const keywords = (q: string): string[] =>
 const overrides = new WeakMap<Ctx, Retrieval>()
 /** Test seam / future slot override: pin (or with undefined, clear) the retrieval for one ctx. */
 export const setRetrieval = (ctx: Ctx, r: Retrieval | undefined): void => void (r ? overrides.set(ctx, r) : overrides.delete(ctx))
-// ponytail: keyword-hit-count scoring, not ranking; `hybrid-rag` replaces the body of getRetrieval.
-export const getRetrieval = (ctx: Ctx): Retrieval => overrides.get(ctx) ?? ripgrepRetrieval(ctx)
+// ponytail: the slot (hybrid-rag) when a provider is ready; else keyword-hit-count over ripgrep, scored by distinct keywords, not ranked.
+export const getRetrieval = (ctx: Ctx): Retrieval => overrides.get(ctx) ?? slotRetrieval(ctx)
+
+/** The retrieval slot over the Bot's files and its crews' shared files; ripgrep when no provider is ready. */
+function slotRetrieval(ctx: Ctx): Retrieval {
+  const rg = ripgrepRetrieval(ctx)
+  return {
+    async search(q, o) {
+      let slot
+      try { slot = ctx.slots.get('retrieval') } catch (e) { if (e instanceof SlotError) return rg.search(q, o); throw e }
+      if (!ctx.agents.get(o.agentId)) return []
+      const owners = [o.agentId, ...crewsOf(ctx, o.agentId).map((c) => c.id)]
+      let hits
+      try { hits = await slot.search(q, { owners, kinds: ['file'], k: o.limit ?? 5 }) } catch { return rg.search(q, o) } // engine error: keywords still answer
+      const store = diskFiles(ctx)
+      return hits.filter((h) => store.get(h.ref)).map((h) => ({
+        source: 'file', title: h.title.slice(h.title.lastIndexOf('/') + 1), snippet: h.chunk.replace(/\s+/g, ' ').trim().slice(0, 300), score: h.score, strong: !!h.strong,
+        agentId: h.owner, path: h.title, line: Number(h.meta.line ?? 1), fileId: h.ref,
+      }))
+    },
+  }
+}
 
 const run = promisify(nodeExec) as unknown as Exec
 const findRg = (): string | null => {
@@ -92,7 +114,7 @@ function hitOf(ctx: Ctx, f: Found, kws: string[]): RetrievalHit {
   const best = f.lines.reduce((a, b) => (matched(b[1], kws).length > matched(a[1], kws).length ? b : a))
   const rec = files(ctx).byPath(f.ref, f.rel)
   return {
-    source: 'file', title, snippet: best[1].trim().slice(0, 300), score: all.size + (matched(title, kws).length ? 0.5 : 0),
+    source: 'file', title, snippet: best[1].trim().slice(0, 300), score: all.size + (matched(title, kws).length ? 0.5 : 0), strong: all.size >= 2,
     agentId: f.ref.id, path: f.rel, line: best[0], ...(rec ? { fileId: rec.id } : {}),
   }
 }

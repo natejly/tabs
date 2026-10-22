@@ -16,6 +16,7 @@ import { meetingPrefs, setMeetingPrefs } from './prefs.js'
 import { getRetrieval } from '../../retrieval.js'
 import { captureSetup, getTranscriber, transcriberHint } from './slots.js'
 import { env, meetings, pub, segments, segsOf, speakers, syncCard, type Rec } from './store.js'
+import { unindexMeeting } from './rag.js'
 import { summarize } from './summarize.js'
 
 export const STALE_MS = 180_000
@@ -90,7 +91,7 @@ export function pickUpcoming(items: Ev[], now: number): UpcomingMeeting[] {
 }
 
 async function upcoming(ctx: Ctx): Promise<UpcomingMeeting[]> {
-  if (!creds()) return []
+  if (!creds(ctx)) return []
   const now = env.now()
   const found = await Promise.all(accounts(ctx).list().filter((a) => !a.invalid).map(async (a) => { // every signed-in Google account's main calendar
     try {
@@ -154,6 +155,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     for (const s of segsOf(ctx, m.id)) segments(ctx).del(s.id)
     if (m.fileId) deleteFile(ctx, m.fileId)
     meetings(ctx).del(m.id)
+    unindexMeeting(ctx, m.id)
     hits.delete(m.id)
     clearSpeakers(m.id)
     clearHints(m.id)
@@ -195,6 +197,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     try {
       const res = await run, text = res.text.trim()
       if (!meetings(ctx).get(m.id)) throw new HttpError(404, 'No such meeting') // deleted while this chunk was being transcribed: keep nothing
+      for (const o of segsOf(ctx, m.id)) if (o.track === track && o.seq === seq) segments(ctx).del(o.id) // a retried chunk replaces its earlier rows
       const stored: MeetingSegment[] = []
       if (track === 'them' && res.turns?.length && res.wav && diarizeOn(ctx)) {
         diarizeChunk(ctx, m, { turns: res.turns, wav: res.wav }, t0).forEach((d, i) => stored.push(segments(ctx).put({ id: `${m.id}:them:${seq}:${i}`, meetingId: m.id, track, seq, ...d })))
