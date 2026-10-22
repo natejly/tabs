@@ -10,10 +10,10 @@ import type { CredentialResponse, Entry, InboxList, Machine, Mode, Surface } fro
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
+import { makeAuthenticate, ownerOnly, type Principal } from './auth.js'
 import type { Ctx } from './ctx.js'
 import { contextOverride } from './settings.js'
 import { hookRoutes } from './hooks.js'
-import { pub } from './plugins/routines/triggers.js'
 import { SlotError, slotRoutes } from './slots.js'
 import { errMsg, HttpError } from './util.js'
 
@@ -29,6 +29,7 @@ const agentPatch = z.object({
   color: z.string().max(32),
   instructions: z.string().max(20_000),
   model: z.string().max(200),
+  agentBox: z.string().max(200).nullable(),
   approvalModes: modes,
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),
@@ -71,9 +72,12 @@ export function makeAuthed(token: string): (given?: string) => boolean {
   return (given) => !!given && crypto.timingSafeEqual(digest(given), want)
 }
 
+/** `principal` rides on the Hono context; createApp stays a plain `Hono` so plugins' sub-apps compose. */
+const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal } }>
+
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
-  const authed = makeAuthed(token)
+  const authenticate = makeAuthenticate(ctx, token)
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status)
@@ -87,7 +91,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true }))
-  hookRoutes(app, ctx) // the only unauthenticated route besides /health; gated by its own secret and a Settings switch
+  hookRoutes(app, ctx) // unauthenticated besides /health and plugin `publicRoutes`; gated by its own secret and a Settings switch
+  for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // each authenticates itself (pairing code)
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
 
   // H6: failures are audited with path only, never the presented token.
@@ -95,12 +100,17 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: new URL(c.req.url).pathname })
     return c.json({ error: 'unauthorized' }, 401)
   }
+  const bearer = (c: Context) => c.req.header('authorization')?.replace(/^Bearer /, '')
   app.use('/api/*', async (c, next) => {
-    if (!authed(c.req.header('authorization')?.replace(/^Bearer /, ''))) return deny(c)
+    const p = authenticate(bearer(c))
+    if (!p) return deny(c)
+    pc(c).set('principal', p)
     await next()
   })
   app.use('/events', async (c, next) => {
-    if (!authed(c.req.header('authorization')?.replace(/^Bearer /, '') ?? c.req.query('token'))) return deny(c)
+    const p = authenticate(bearer(c) ?? c.req.query('token')) // EventSource can't set headers, so device tokens are allowed here too
+    if (!p) return deny(c)
+    pc(c).set('principal', p)
     await next()
   })
 
@@ -109,6 +119,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
     const wantsActivity = c.req.query('activity') === '1' // simple chat only; Tweaker mode shows the real thinking instead
+    const presented = bearer(c) ?? c.req.query('token')
     return streamSSE(c, async (stream) => {
       if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = (event: string, data: unknown) => void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
@@ -122,6 +133,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       for (const e of ctx.tx.since(since, agentId)) send('entry', e)
       while (!stream.aborted) {
         await stream.sleep(SSE_HEARTBEAT_MS)
+        if (stream.aborted || !authenticate(presented)) break // revoked: the stream ends within one heartbeat
         if (!stream.aborted) await stream.write(': heartbeat\n\n').catch(() => {})
       }
     })
@@ -214,13 +226,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
 
-  app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).map((r) => pub(ctx, r))))
-  app.patch('/api/routines/:id', async (c) => {
-    const { paused } = z.object({ paused: z.boolean() }).parse(await c.req.json())
-    return c.json(pub(ctx, ctx.scheduler.update(c.req.param('id'), { paused }) as never))
-  })
-  app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
-  app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
 
   // ---- plugins (P3) / skills (K) / suggestions (S) ----
   app.get('/api/plugins', (c) => {
@@ -300,12 +305,15 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json(next)
   })
   app.get('/api/machines', (c) => c.json(ctx.bridge.listMachines() satisfies Machine[]))
+  /** A paired computer mints only its own daemon credential; the owner may mint any. */
   app.post('/api/uc/credential', async (c) => {
     const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
+    const who = pc(c).get('principal')
+    if (who.kind !== 'owner' && b.machineId !== who.deviceId) return c.json({ error: 'A device can only mint its own credential' }, 403)
     return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)
   })
 
-  // Plugin routes: mounted last, and every path they claim gets the owner-auth check (even outside /api).
+  // Plugin routes: mounted last, and every path they claim gets the auth check (even outside /api).
   const seen = new Map<string, string>()
   const sub = new Hono()
   for (const p of ctx.plugins.list()) {
@@ -321,7 +329,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
   }
   for (const path of new Set(sub.routes.map((r) => r.path))) {
     app.use(path, async (c, next) => {
-      if (!authed(c.req.header('authorization')?.replace(/^Bearer /, ''))) return deny(c)
+      const p = authenticate(bearer(c))
+      if (!p) return deny(c)
+      pc(c).set('principal', p)
       await next()
     })
   }

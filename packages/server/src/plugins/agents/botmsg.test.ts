@@ -142,6 +142,7 @@ test('task {agent} still works as an alias and is recorded as an ask', run(async
   const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
   s.cast.say(a.id, { tool: { name: 'task', input: { description: 'sum', prompt: '1+1?', agent: 'Ben' } } }, { text: 'two' }).say(b.id, { text: '2' })
   await s.owner(a.id, 'use task')
+  await waitFor(() => ex(s)[0]?.status === 'replied') // task runs in the background by default
   await s.idleAll()
   assert.deepEqual([ex(s)[0]!.kind, ex(s)[0]!.status, ex(s)[0]!.replyText], ['ask', 'replied', '2'])
 }))

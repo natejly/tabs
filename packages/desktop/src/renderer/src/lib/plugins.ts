@@ -4,15 +4,22 @@ export const kindLabel = (r: AppRow): 'Built in' | 'Package' | 'MCP' => (r.packa
 
 const match = (r: AppRow, q: string) => !q || `${r.name} ${r.description} ${r.id}`.toLowerCase().includes(q.toLowerCase().trim())
 
-/** Settings > Plugins groups: built in (incl. connected accounts), installed packages, MCP servers (read-only rows). */
-export function groupPlugins(rows: AppRow[], query = ''): { builtin: AppRow[]; packages: AppRow[]; mcp: AppRow[] } {
-  const out = { builtin: [] as AppRow[], packages: [] as AppRow[], mcp: [] as AppRow[] }
+/** Settings > Plugins groups: Boathouse features (built in) and installed packages. Accounts and MCP servers live under Settings > Apps. */
+export function groupPlugins(rows: AppRow[], query = ''): { builtin: AppRow[]; packages: AppRow[] } {
+  const out = { builtin: [] as AppRow[], packages: [] as AppRow[] }
   for (const r of rows) {
     if (!match(r, query)) continue
     const k = kindLabel(r)
-    out[k === 'Package' ? 'packages' : k === 'MCP' ? 'mcp' : 'builtin'].push(r)
+    if (k === 'Package') out.packages.push(r)
+    else if (r.kind === 'builtin') out.builtin.push(r)
   }
   return out
+}
+
+/** Settings > Apps groups: connected accounts and MCP servers. */
+export function groupSettingsApps(rows: AppRow[], query = ''): { accounts: AppRow[]; mcp: AppRow[] } {
+  const hit = rows.filter((r) => !r.id.startsWith('pkg:') && !r.package && match(r, query))
+  return { accounts: hit.filter((r) => r.kind === 'account'), mcp: hit.filter((r) => r.kind === 'mcp') }
 }
 
 export const originLabel = (o: PackageOrigin): string =>

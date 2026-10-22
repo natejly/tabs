@@ -4,6 +4,7 @@ import { hostTools } from './tools.js'
 
 const mac: PluginManifest = {
   id: 'mac',
+  childExcluded: true,
   name: 'Your computer',
   icon: 'laptop',
   version: '1.0.0',

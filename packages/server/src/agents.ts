@@ -4,6 +4,7 @@ import { Coll, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Transcript } from './transcript.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
+import { migrateOpenAi, providerOf } from './providers/models.js'
 import { HttpError, uid } from './util.js'
 
 /** The Bot's proactivity settings, defaulted (older Bots have none stored). */
@@ -161,6 +162,15 @@ export class Agents {
       if (a.plugins) continue
       a.plugins = [...LEGACY_PLUGINS]
       this.coll.put(a)
+    }
+  }
+
+  /** Boot-time, idempotent: a Bot on an OpenAI model that is no longer offered moves to gpt-6.1-sol; still-listed models are kept. */
+  migrateModels(): void {
+    for (const a of this.list()) {
+      if (!a.model) continue
+      const m = migrateOpenAi(a.model)
+      if (m !== a.model && providerOf(a.model) === 'openai') this.coll.put({ ...a, model: m })
     }
   }
 

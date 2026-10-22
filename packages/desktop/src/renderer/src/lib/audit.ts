@@ -34,7 +34,7 @@ export function summarizeAudit(ev: Pick<AuditEvent, 'kind' | 'data'>): string {
   switch (ev.kind) {
     case 'tool_call': {
       const detail = str(input.command) ?? str(input.path) ?? str(input.query) ?? str(input.url) ?? str(input.text)
-      const tail = [str(d.status), str(d.authorizedBy) && `by ${d.authorizedBy}`].filter(Boolean).join(' · ')
+      const tail = [str(d.status), str(d.authorizedBy) && `by ${d.authorizedBy}`, str(input.device) && `on ${input.device}`].filter(Boolean).join(' · ')
       return clip([str(d.tool) ?? 'tool', detail, tail && `(${tail})`].filter(Boolean).join(' '))
     }
     case 'settings_change': {

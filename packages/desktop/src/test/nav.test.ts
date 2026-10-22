@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { VIEWS, settingsPage } from '../renderer/src/lib/nav'
+import { ADVANCED_PAGES, VIEWS, settingsPage } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
   assert.equal(settingsPage('activity'), 'activity')
   assert.equal(settingsPage('settings:server'), 'server')
+  assert.equal(settingsPage('settings:apps'), 'apps')
+  assert.equal(settingsPage('settings:plugins'), 'plugins')
+  assert.ok(!ADVANCED_PAGES.includes('apps'))
   assert.equal(settingsPage('settings:nope'), null)
   assert.equal(settingsPage('settings'), null)
   assert.equal(settingsPage('library'), null)

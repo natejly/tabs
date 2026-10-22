@@ -79,3 +79,14 @@ export function thinkingView(summary: string, streaming: boolean): ThinkingView 
   if (!text) return { label: 'Thinking…', preview: '', expandable: false }
   return { label: streaming ? 'Thinking…' : 'Thinking', preview: text.split('\n').find((l) => l.trim())!.trim(), expandable: true }
 }
+
+type Proactive = { source: string; why: string } | undefined
+/** Routine plumbing (Routine badge, Held, Watch finished) is Tweaker-mode only; simple chat shows a plain Bot message with a small tag. */
+export const routineChrome = (p: Proactive, tweaker: boolean): boolean => tweaker || (!!p && p.source !== 'routine')
+
+/** The one small Tweaker-mode meta row under a routine message, e.g. "Routine · Held · Watch finished". Null when the message is not routine output. */
+export function routineMeta(b: { proactive?: Proactive; held?: boolean; done?: boolean; tag?: string }, kind: 'assistant_text' | 'routine_report'): { text: string; why?: string } | null {
+  if (kind === 'assistant_text' && b.proactive?.source !== 'routine') return null
+  const parts = ['Routine', ...(b.held ? ['Held'] : []), ...(b.done ? ['Watch finished'] : [])]
+  return { text: parts.join(' · '), why: b.proactive?.why }
+}

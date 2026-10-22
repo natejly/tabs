@@ -9,7 +9,7 @@ const trigOf = (i: Record<string, unknown>): RoutineTrigger | undefined =>
 
 export const presentRoutineCreate: NonNullable<ToolDef['present']> = async (_ctx, i): Promise<Presentation> => {
   const t = trigOf(i)
-  const fields = [{ label: 'Name', value: String(i.name ?? '') }, { label: 'Prompt', value: first(i.prompt) }]
+  const fields = [{ label: 'Name', value: String(i.name ?? '') }, typeof i.reminder === 'string' && i.reminder.trim() ? { label: 'Reminder', value: first(i.reminder) } : { label: 'Prompt', value: first(i.prompt) }]
   if (typeof i.timezone === 'string') fields.push({ label: 'Timezone', value: i.timezone })
   if (i.until === true) fields.push({ label: 'Keeps running', value: 'Until the Bot reports it is done' })
   return { title: 'Create a routine?', ...(t ? { summary: scheduleWords(t) } : {}), fields }
@@ -25,6 +25,7 @@ export const presentRoutineUpdate: NonNullable<ToolDef['present']> = async (ctx,
   const t = trigOf(i)
   const fields = [existing(ctx, i)]
   if (typeof i.name === 'string') fields.push({ label: 'New name', value: i.name })
+  if (typeof i.reminder === 'string') fields.push({ label: 'New reminder', value: first(i.reminder) })
   if (typeof i.prompt === 'string') fields.push({ label: 'New prompt', value: first(i.prompt) })
   if (typeof i.paused === 'boolean') fields.push({ label: 'State', value: i.paused ? 'Pause it' : 'Resume it' })
   return { title: 'Change a routine?', ...(t ? { summary: `New schedule: ${scheduleWords(t)}` } : {}), fields }
