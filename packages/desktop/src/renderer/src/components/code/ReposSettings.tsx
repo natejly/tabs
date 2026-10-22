@@ -7,8 +7,8 @@ import { Banner, Field } from '../../ui'
 import { useCodeConfig } from './hooks'
 
 const AUTH: { value: CodeConfig['auth']; label: string }[] = [
-  { value: 'apiKey', label: 'API key' },
-  { value: 'cli', label: 'claude login (not for products, per Anthropic)' },
+  { value: 'cli', label: 'Your Claude login (subscription)' },
+  { value: 'apiKey', label: 'Anthropic API key (optional)' },
 ]
 const base = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? ''
 const newRepo = (): CodeRepo => ({ id: `repo-${Math.random().toString(36).slice(2, 8)}`, path: '', label: '', base: 'origin/main' })
@@ -25,7 +25,7 @@ export function ReposSettings() {
   useEffect(() => { if (config && !draft) setDraft(config) }, [config, draft])
   if (!draft) return <p className="hint">Loading…</p>
   const bots = agents.filter((a) => a.kind === 'bot')
-  const num = (k: 'maxConcurrent' | 'minMemoryPct' | 'maxBudgetUsd' | 'idleCloseMin') => (v: string) => setDraft({ ...draft, [k]: Number(v) })
+  const num = (k: 'maxBudgetUsd' | 'idleCloseMin') => (v: string) => setDraft({ ...draft, [k]: Number(v) })
   const patch = (id: string, p: Partial<CodeRepo>) => { setOk(false); setDraft({ ...draft, repos: draft.repos.map((r) => (r.id === id ? { ...r, ...p } : r)) }) }
   const save = async () => {
     setBusy(true); setErr(null); setOk(false)
@@ -48,13 +48,11 @@ export function ReposSettings() {
       <section className="stack gap-3">
         <h3 className="code-group">Limits</h3>
         <div className="code-grid">
-          {number('Max concurrent sessions', 'maxConcurrent')}
-          {number('Memory floor (% free)', 'minMemoryPct', 'New sessions wait below this.')}
           {number('Budget per session (USD)', 'maxBudgetUsd')}
           {number('Close idle sessions after (min)', 'idleCloseMin')}
         </div>
         <Field label="Sign in with">
-          {(id) => <select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select>}
+          {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">{draft.auth === 'cli' ? 'Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.' : 'Sessions bill the Anthropic API key saved in Settings.'}</span></>}
         </Field>
         <Field label="Default Bot for sessions started here">
           {(id) => <select id={id} value={draft.defaultAgentId ?? ''} onChange={(e) => setDraft({ ...draft, defaultAgentId: e.target.value || undefined })}><option value="">Main</option>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
