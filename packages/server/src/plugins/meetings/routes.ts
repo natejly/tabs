@@ -8,6 +8,7 @@ import { deleteFile } from '../files/tools.js'
 import { mergeSegments } from './merge.js'
 import { captureSetup, getTranscriber } from './slots.js'
 import { env, meetings, pub, segments, segsOf, syncCard, type Rec } from './store.js'
+import { unindexMeeting } from './rag.js'
 import { summarize } from './summarize.js'
 
 export const STALE_MS = 180_000
@@ -128,6 +129,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     for (const s of segsOf(ctx, m.id)) segments(ctx).del(s.id)
     if (m.fileId) deleteFile(ctx, m.fileId)
     meetings(ctx).del(m.id)
+    unindexMeeting(ctx, m.id)
     hits.delete(m.id)
     inflight.delete(m.id)
     return c.json({ ok: true })

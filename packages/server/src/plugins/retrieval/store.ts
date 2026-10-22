@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { RagDoc, RagHit } from '../../slots.js'
 import { chunk, chunkKindOf } from './chunk.js'
+import type { Embedder } from './embedder.js'
 
 export const RAG_SCHEMA: string[] = [
   `CREATE TABLE IF NOT EXISTS rag_docs(id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, title TEXT NOT NULL, hash TEXT NOT NULL, embedder TEXT, source TEXT, updated_at INTEGER NOT NULL, state TEXT NOT NULL, fails INTEGER NOT NULL DEFAULT 0, next_at INTEGER)`,
@@ -11,21 +12,31 @@ export const RAG_SCHEMA: string[] = [
   `CREATE VIRTUAL TABLE IF NOT EXISTS rag_fts USING fts5(chunk_id UNINDEXED, doc_id UNINDEXED, text, tokenize='porter unicode61')`,
 ]
 
+export type { Embedder }
 /** The embedder applies its own task prompts (EmbeddingGemma: `task: search result | query: ...`); the store passes `docText` / `queryText`. */
-export interface Embedder { id: string; dims: number; embed(texts: string[], kind: 'query' | 'document'): Promise<Float32Array[]> }
 export const docText = (title: string, chunkText: string) => `title: ${title || 'none'} | text: ${chunkText}`
 export const queryText = (q: string) => q
 
-export interface SearchOpts { owners: string[]; kinds?: RagDoc['kind'][]; ref?: string; folder?: string; k?: number; signal?: AbortSignal }
+export interface SearchOpts { owners: string[]; kinds?: RagDoc['kind'][]; ref?: string; folder?: string; k?: number; signal?: AbortSignal; /** Run a single ranked list instead of the fusion (eval). */ only?: 'keyword' | 'semantic' }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
-const RRF_K = 60, TOP = 50, PER_DOC = 3, BATCH = 16
+const TOP = 50, PER_DOC = 3, BATCH = 16
 
-/** Reciprocal rank fusion over ranked id lists; best first. */
-export function fuse(lists: string[][], k = RRF_K): [string, number][] {
-  const score = new Map<string, number>()
-  for (const l of lists) l.forEach((id, r) => score.set(id, (score.get(id) ?? 0) + 1 / (k + r + 1)))
-  return [...score].sort((a, b) => b[1] - a[1])
+/** A keyword hit: positive bm25 score, from the exact-phrase query, and holding every content token (`all`). */
+export interface KwHit { id: string; score: number; phrase: boolean; all?: boolean }
+
+const minmax = (xs: [string, number][]): Map<string, number> => {
+  const lo = Math.min(...xs.map((x) => x[1])), hi = Math.max(...xs.map((x) => x[1]))
+  return new Map(xs.map(([id, v]) => [id, hi > lo ? (v - lo) / (hi - lo) : 1]))
+}
+/** Weighted sum of min-max normalised scores, best first: 0.7 semantic + 0.3 keyword (keyword alone when `sem` is undefined), +1.2 for a phrase hit (above any non-phrase maximum of 1.1, so they always lead), +0.1 when every content token matched. */
+export function combine(kw: KwHit[], sem?: [string, number][]): [string, number][] {
+  const k = minmax(kw.map((x) => [x.id, x.score])), s = minmax(sem ?? []), by = new Map(kw.map((x) => [x.id, x])), out = new Map<string, number>()
+  for (const id of new Set([...k.keys(), ...s.keys()])) {
+    const h = by.get(id)
+    out.set(id, (sem ? 0.7 * (s.get(id) ?? 0) + 0.3 * (k.get(id) ?? 0) : k.get(id) ?? 0) + (h?.phrase ? 1.2 : 0) + (h?.all ? 0.1 : 0))
+  }
+  return [...out].sort((a, b) => b[1] - a[1])
 }
 
 const normalize = (v: Float32Array): Float32Array => {
@@ -36,6 +47,7 @@ const normalize = (v: Float32Array): Float32Array => {
 }
 const toBlob = (v: Float32Array) => Buffer.from(v.buffer, v.byteOffset, v.byteLength)
 const fromBlob = (b: Buffer) => new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength))
+const STOP = new Set('the a an and or of to in on for with is are was were be been do does did what which who whom when where why how this that these those it its my our your their his her i we you they me us them can could should would will about from by as at into than then there here any some all not no if so up out have has had'.split(' '))
 const likeEsc = (s: string) => s.replace(/[\\%_]/g, '\\$&')
 
 interface OwnerCache { at: number; ids: string[]; kind: string[]; ref: string[]; title: string[]; mat: Float32Array }
@@ -55,7 +67,7 @@ export class RagStore {
     if (old && old.embedder === emb) for (const r of this.db.prepare('SELECT hash, vec FROM rag_chunks WHERE doc_id = ? AND vec IS NOT NULL').all(doc.id) as { hash: string; vec: Buffer }[]) keep.set(r.hash, r.vec)
     this.db.transaction(() => {
       this.wipe(doc.id)
-      this.db.prepare('INSERT INTO rag_docs(id, owner, kind, ref, title, hash, embedder, source, updated_at, state) VALUES (?,?,?,?,?,?,?,?,?,?)').run(doc.id, doc.owner, doc.kind, doc.ref, doc.title, hash, emb, doc.source ?? null, doc.updatedAt, 'queued')
+      this.db.prepare('INSERT INTO rag_docs(id, owner, kind, ref, title, hash, embedder, source, updated_at, state, fails, next_at) VALUES (?,?,?,?,?,?,?,?,?,?,0,NULL)').run(doc.id, doc.owner, doc.kind, doc.ref, doc.title, hash, emb, doc.source ?? null, doc.updatedAt, 'queued')
       const ins = this.db.prepare('INSERT INTO rag_chunks(id, doc_id, n, text, meta, hash, vec) VALUES (?,?,?,?,?,?,?)')
       const fts = this.db.prepare('INSERT INTO rag_fts(chunk_id, doc_id, text) VALUES (?,?,?)')
       chunk(kind, doc.title, doc.text).forEach((c, n) => {
@@ -94,21 +106,56 @@ export class RagStore {
   async embedPending(limit: number): Promise<number> {
     const emb = this.embedder
     if (!emb) { this.db.prepare("UPDATE rag_docs SET state = 'indexed' WHERE state = 'queued'").run(); return 0 }
-    const rows = this.db.prepare("SELECT c.id, c.text, d.title, d.owner FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE d.state = 'queued' AND c.vec IS NULL LIMIT ?").all(limit) as { id: string; text: string; title: string; owner: string }[]
+    const now = Date.now()
+    const rows = this.db.prepare("SELECT c.id, c.doc_id, c.text, d.title, d.owner FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE d.state = 'queued' AND (d.next_at IS NULL OR d.next_at <= ?) AND c.vec IS NULL LIMIT ?").all(now, limit) as { id: string; doc_id: string; text: string; title: string; owner: string }[]
     const set = this.db.prepare('UPDATE rag_chunks SET vec = ? WHERE id = ?')
-    for (let i = 0; i < rows.length; i += BATCH) {
-      const b = rows.slice(i, i + BATCH)
-      const vs = await emb.embed(b.map((r) => docText(r.title, r.text)), 'document')
-      this.db.transaction(() => b.forEach((r, j) => set.run(toBlob(normalize(vs[j]!)), r.id)))()
+    // A failing batch backs its docs off (1 min, 5 min, 30 min) and after 3 fails parks them as 'failed' until their text changes.
+    const fail = this.db.prepare("UPDATE rag_docs SET fails = fails + 1, next_at = ? + CASE MIN(fails, 2) WHEN 0 THEN 60000 WHEN 1 THEN 300000 ELSE 1800000 END, state = CASE WHEN fails + 1 >= 3 THEN 'failed' ELSE state END WHERE id = ?")
+    let err: unknown
+    const bad = new Set<string>()
+    // A failed batch is retried chunk by chunk, so one bad document does not take its neighbours down.
+    const run = async (b: typeof rows): Promise<void> => {
+      try {
+        const vs = await emb.embed(b.map((r) => docText(r.title, r.text)), 'document')
+        this.db.transaction(() => b.forEach((r, j) => set.run(toBlob(normalize(vs[j]!)), r.id)))()
+      } catch (e) {
+        if (b.length > 1) { for (const r of b) await run([r]); return }
+        err = e
+        bad.add(b[0]!.doc_id)
+      }
     }
+    for (let i = 0; i < rows.length; i += BATCH) await run(rows.slice(i, i + BATCH))
+    for (const d of bad) fail.run(now, d)
     for (const o of new Set(rows.map((r) => r.owner))) this.drop(o)
     this.db.prepare("UPDATE rag_docs SET state = 'indexed' WHERE state = 'queued' AND NOT EXISTS (SELECT 1 FROM rag_chunks c WHERE c.doc_id = rag_docs.id AND c.vec IS NULL)").run()
+    if (err) throw err
     return rows.length
   }
 
-  stats(): { docs: number; chunks: number; queued: number; embedder?: string } {
+  /** Re-queue every doc embedded by another embedder (or none) than this store's: its vectors are dropped. Returns whether any. */
+  reembed(): boolean {
+    const emb = this.embedder?.id ?? null
+    const r = this.db.transaction(() => {
+      this.db.prepare('UPDATE rag_chunks SET vec = NULL WHERE doc_id IN (SELECT id FROM rag_docs WHERE embedder IS NOT ?)').run(emb)
+      return this.db.prepare("UPDATE rag_docs SET embedder = ?, state = 'queued', fails = 0, next_at = NULL WHERE embedder IS NOT ?").run(emb, emb).changes
+    })()
+    if (r) this.cache.clear()
+    return r > 0
+  }
+
+  /** Ids of indexed docs of one kind (the sweep drops the ones whose source is gone). */
+  ids(kind: RagDoc['kind']): string[] { return (this.db.prepare('SELECT id FROM rag_docs WHERE kind = ?').all(kind) as { id: string }[]).map((r) => r.id) }
+
+  /** Drop every doc that came from untrusted source `src`; returns the count. */
+  removeSource(src: string): number {
+    const ids = (this.db.prepare('SELECT id FROM rag_docs WHERE source = ?').all(src) as { id: string }[]).map((r) => r.id)
+    for (const id of ids) this.remove(id)
+    return ids.length
+  }
+
+  stats(): { docs: number; chunks: number; queued: number; failed: number; embedder?: string } {
     const n = (sql: string) => (this.db.prepare(sql).get() as { n: number }).n
-    return { docs: n('SELECT count(*) n FROM rag_docs'), chunks: n('SELECT count(*) n FROM rag_chunks'), queued: n("SELECT count(*) n FROM rag_docs WHERE state = 'queued'"), embedder: this.embedder?.id }
+    return { docs: n('SELECT count(*) n FROM rag_docs'), chunks: n('SELECT count(*) n FROM rag_chunks'), queued: n("SELECT count(*) n FROM rag_docs WHERE state = 'queued'"), failed: n("SELECT count(*) n FROM rag_docs WHERE state = 'failed'"), embedder: this.embedder?.id }
   }
 
   /** WHERE fragment (aliases c, d) + params for the metadata filters. */
@@ -120,20 +167,23 @@ export class RagStore {
     return { sql: sql.join(' AND '), args }
   }
 
-  private keyword(q: string, o: SearchOpts): string[] {
+  private keyword(q: string, o: SearchOpts): KwHit[] {
     const f = this.filter(o)
-    const toks = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}_]+/gu)?.filter((t) => t.length >= 2) ?? [])]
+    const raw = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}_]+/gu)?.filter((t) => t.length >= 2) ?? [])]
+    const content = raw.filter((t) => !STOP.has(t)), toks = content.length ? content : raw // stopwords only match noise; keep them for the exact phrase
     const quote = (s: string) => `"${s.replace(/"/g, '""')}"`
-    const run = (match: string) => (this.db.prepare(`SELECT f.chunk_id AS id FROM rag_fts f JOIN rag_chunks c ON c.id = f.chunk_id JOIN rag_docs d ON d.id = c.doc_id WHERE rag_fts MATCH ? AND ${f.sql} ORDER BY bm25(rag_fts) LIMIT ${TOP}`).all(match, ...f.args) as { id: string }[]).map((r) => r.id)
+    const run = (match: string) => (this.db.prepare(`SELECT f.chunk_id AS id, -bm25(rag_fts) AS score FROM rag_fts f JOIN rag_chunks c ON c.id = f.chunk_id JOIN rag_docs d ON d.id = c.doc_id WHERE rag_fts MATCH ? AND ${f.sql} ORDER BY bm25(rag_fts) LIMIT ${TOP}`).all(match, ...f.args) as { id: string; score: number }[])
     try {
       if (!toks.length) throw new Error('no tokens')
       const any = run(toks.map(quote).join(' OR '))
-      const phrase = toks.length > 1 ? run(quote(toks.join(' '))) : []
-      return [...new Set([...phrase, ...any])].slice(0, TOP)
+      const phrase = raw.length > 1 ? run(quote(raw.join(' '))) : []
+      const all = new Set(content.length > 1 ? run(content.map(quote).join(' AND ')).map((r) => r.id) : [])
+      const ph = new Set(phrase.map((r) => r.id)), seen = new Set<string>()
+      return [...phrase, ...any].filter((r) => !seen.has(r.id) && seen.add(r.id)).slice(0, TOP).map((r) => ({ id: r.id, score: r.score, phrase: ph.has(r.id), ...(all.has(r.id) ? { all: true } : {}) }))
     } catch {
       const words = toks.length ? toks : [q.trim().toLowerCase()]
       const cond = words.map(() => "lower(c.text) LIKE ? ESCAPE '\\'").join(' OR ')
-      return (this.db.prepare(`SELECT c.id FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE (${cond}) AND ${f.sql} LIMIT ${TOP}`).all(...words.map((w) => `%${likeEsc(w)}%`), ...f.args) as { id: string }[]).map((r) => r.id)
+      return (this.db.prepare(`SELECT c.id FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE (${cond}) AND ${f.sql} LIMIT ${TOP}`).all(...words.map((w) => `%${likeEsc(w)}%`), ...f.args) as { id: string }[]).map((r) => ({ id: r.id, score: 1, phrase: false }))
     }
   }
 
@@ -148,7 +198,7 @@ export class RagStore {
     return c
   }
 
-  private async semantic(q: string, o: SearchOpts): Promise<string[]> {
+  private async semantic(q: string, o: SearchOpts): Promise<[string, number][]> {
     const emb = this.embedder!, d = emb.dims
     const qv = normalize((await emb.embed([queryText(q)], 'query'))[0]!)
     const scored: [string, number][] = []
@@ -163,28 +213,30 @@ export class RagStore {
         scored.push([c.ids[i]!, s])
       }
     }
-    return scored.sort((a, b) => b[1] - a[1]).slice(0, TOP).map((x) => x[0])
+    return scored.filter((x) => x[1] >= emb.minSim).sort((a, b) => b[1] - a[1]).slice(0, TOP)
   }
 
   async search(q: string, o: SearchOpts): Promise<RagHit[]> {
     if (!q.trim()) throw new Error('search: empty query')
     o.signal?.throwIfAborted()
     if (!o.owners.length) return []
-    const lists = [this.keyword(q, o)]
-    if (this.embedder) {
-      try { lists.push(await this.semantic(q, o)) } catch (e) { o.signal?.throwIfAborted(); void e } // embedder down: keyword results only
+    const kwList = o.only === 'semantic' ? [] : this.keyword(q, o), sims = new Map<string, number>()
+    let semList: [string, number][] | undefined
+    if (this.embedder && o.only !== 'keyword') {
+      try { const sem = await this.semantic(q, o); for (const [id, s] of sem) sims.set(id, s); semList = sem } catch (e) { o.signal?.throwIfAborted(); void e } // embedder down: keyword results only
     }
     o.signal?.throwIfAborted()
-    const fused = fuse(lists)
+    const fused = combine(kwList, semList)
     if (!fused.length) return []
     const rows = this.db.prepare(`SELECT c.id, c.text, c.meta, d.id AS doc_id, d.owner, d.kind, d.ref, d.title, d.source FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE c.id IN (${fused.map(() => '?').join(',')})`).all(...fused.map((f) => f[0])) as { id: string; text: string; meta: string; doc_id: string; owner: string; kind: string; ref: string; title: string; source: string | null }[]
     const byId = new Map(rows.map((r) => [r.id, r]))
-    const per = new Map<string, number>(), hits: RagHit[] = []
+    const kw = new Set(kwList.map((x) => x.id)), bar = (this.embedder?.minSim ?? 0) + 0.08, per = new Map<string, number>(), hits: RagHit[] = []
     for (const [id, score] of fused) {
       const r = byId.get(id)
       if (!r || (per.get(r.doc_id) ?? 0) >= PER_DOC) continue
       per.set(r.doc_id, (per.get(r.doc_id) ?? 0) + 1)
-      hits.push({ docId: r.doc_id, owner: r.owner, kind: r.kind, ref: r.ref, title: r.title, chunk: r.text, meta: JSON.parse(r.meta) as Record<string, unknown>, score, ...(r.source ? { source: r.source } : {}) })
+      const sim = sims.get(id), isKw = kw.has(id)
+      hits.push({ docId: r.doc_id, owner: r.owner, kind: r.kind, ref: r.ref, title: r.title, chunk: r.text, meta: JSON.parse(r.meta) as Record<string, unknown>, score, ...(r.source ? { source: r.source } : {}), ...(sim !== undefined ? { sim } : {}), ...(isKw ? { kw: true } : {}), strong: isKw || (sim ?? 0) >= bar })
       if (hits.length >= (o.k ?? 10)) break
     }
     return hits

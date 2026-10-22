@@ -2,6 +2,8 @@ export interface Embedder {
   /** Stable id stored with every vector ('local:embeddinggemma-2-270m-q8', 'fireworks:qwen3-embedding-8b'); a change re-embeds everything. */
   id: string
   dims: number
+  /** Cosine below which a semantic candidate is noise and dropped (measured per model). */
+  minSim: number
   /** Normalized vectors, one per text, in order. `kind` picks the task prompt. Throws on failure (the queue retries). */
   embed(texts: string[], kind: 'query' | 'document', o?: { signal?: AbortSignal }): Promise<Float32Array[]>
 }

@@ -435,14 +435,14 @@
       },
       {
         "name": "memory_recall",
-        "description": "Search every memory ever recorded (yours and the shared owner memory), word for word. Newest matches first fit; use it when your memory block does not have the detail.",
+        "description": "Search every memory ever recorded (yours and the shared owner memory), by meaning and by words. A regular expression is still accepted. Use it when your memory block does not have the detail.",
         "strict": true,
         "input_schema": {
           "type": "object",
           "properties": {
             "query": {
               "type": "string",
-              "description": "Words or a regular expression to search your memories for"
+              "description": "What to look for: words, a question, or a regular expression"
             },
             "scope": {
               "type": "string",
@@ -1589,13 +1589,13 @@
       },
       {
         "name": "memory_recall",
-        "description": "Search every memory ever recorded (yours and the shared owner memory), word for word. Newest matches first fit; use it when your memory block does not have the detail.",
+        "description": "Search every memory ever recorded (yours and the shared owner memory), by meaning and by words. A regular expression is still accepted. Use it when your memory block does not have the detail.",
         "input_schema": {
           "type": "object",
           "properties": {
             "query": {
               "type": "string",
-              "description": "Words or a regular expression to search your memories for"
+              "description": "What to look for: words, a question, or a regular expression"
             },
             "scope": {
               "type": "string",

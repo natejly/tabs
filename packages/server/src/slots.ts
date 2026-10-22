@@ -146,17 +146,17 @@ export interface SecureApproval {
 // ---- retrieval ----
 export type ChunkKind = 'text' | 'markdown' | 'pdf' | 'docx' | 'sheet' | 'code' | 'transcript' | 'memory'
 export interface RagDoc { id: string; owner: string; kind: 'file' | 'memory' | 'meeting'; ref: string; title: string; text: string; source?: string; updatedAt: number; chunker?: ChunkKind }
-export interface RagHit { docId: string; owner: string; kind: string; ref: string; title: string; chunk: string; meta: Record<string, unknown>; score: number; source?: string }
+export interface RagHit { docId: string; owner: string; kind: string; ref: string; title: string; chunk: string; meta: Record<string, unknown>; score: number; source?: string; /** Cosine, when the chunk came from the semantic list. */ sim?: number; /** Came from the keyword list. */ kw?: boolean; /** A keyword match or a clearly relevant semantic one (the bar for unprompted excerpts). */ strong?: boolean }
 export interface Retrieval {
   mode: 'hybrid' | 'keyword'
   /** Queue (or re-queue) a document; a same-hash document is a no-op. */
   upsert(doc: RagDoc): void
   remove(docId: string): void
   removeOwner(owner: string): void
-  search(q: string, o: { owners: string[]; kinds?: RagDoc['kind'][]; ref?: string; folder?: string; k?: number; signal?: AbortSignal }): Promise<RagHit[]>
+  search(q: string, o: { owners: string[]; kinds?: RagDoc['kind'][]; ref?: string; folder?: string; k?: number; signal?: AbortSignal; only?: 'keyword' | 'semantic' }): Promise<RagHit[]>
   /** Wait until the queue is empty (tests, eval). */
   idle(): Promise<void>
-  stats(): { docs: number; chunks: number; queued: number; paused?: string; embedder?: string }
+  stats(): { docs: number; chunks: number; queued: number; failed?: number; paused?: string; embedder?: string }
 }
 
 export interface SlotImpl {

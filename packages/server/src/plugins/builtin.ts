@@ -15,6 +15,7 @@ import mcp from './mcp/index.js'
 import meetings from './meetings/index.js'
 import memory from './memory/index.js'
 import optmem from './optmem/index.js'
+import retrieval from './retrieval/index.js'
 import packages from './packages/index.js'
 import notify from './notify/index.js'
 import onboarding from './onboarding/index.js'
@@ -29,7 +30,7 @@ import type { SlotId } from '@grokbot/protocol'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, computer, mac, web, routines, agents, docs, canvas, files, code, google, imessage, notify, mcp, packages, voice, providers, vault, onboarding, secrets, meetings, activity, crew, ctxpanel, chromeimport]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, files, code, google, imessage, notify, mcp, packages, voice, providers, vault, onboarding, secrets, meetings, activity, crew, ctxpanel, chromeimport]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
@@ -37,5 +38,5 @@ export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'rout
 /** Which provider each slot uses until the owner picks another (`Settings.capabilities`, Bot override). */
 export const SLOT_DEFAULTS: Record<SlotId, string | 'auto'> = {
   sandbox: 'docker', browser: 'box', memory: 'optmem', search: 'model', transcriber: 'local', notify: 'ntfy',
-  'credential-store': 'file', retrieval: 'auto', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
+  'credential-store': 'file', retrieval: 'local', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
 }
