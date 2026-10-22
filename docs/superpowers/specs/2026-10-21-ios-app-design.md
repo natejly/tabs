@@ -30,6 +30,12 @@ The desktop app is the cox's seat, but the crew keeps rowing when Nate is away f
 - A Telegram client. The `'telegram'` platform value stays reserved and unused.
 - TestFlight, APNs, a share extension and a Live Activity: all need the paid Apple Developer Program (the share extension needs an App Group; the Live Activity is ended by push).
 
+### Share extension (later)
+
+- An iOS share extension posts to the same `POST /capture` as the browser extension and Mac Quick Action, with a capture token (see `2026-10-21-share-capture-design.md`).
+- It needs the paid Developer Program and an App Group so the extension can read the token and server URL the app stores.
+- It reuses the phone's Tailscale URL; no new server work.
+
 ## Anti-goals (what would make this a failure)
 
 - The owner token on the phone, or in a push payload, or in a URL.

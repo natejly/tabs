@@ -2,7 +2,8 @@ import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { open } from '../../secrets.js'
 import { HttpError } from '../../util.js'
-import { type Account, accounts, choice, creds, forget, GONE, HOLD_CHOICES, type HoldSeconds, net, PALETTE, relogin, removeClient, REVOKE_URL, storeClient } from './client.js'
+import { type Account, accounts, choice, creds, forget, GONE, HOLD_CHOICES, type HoldSeconds, net, needsGrant, OFFERED, PALETTE, type Perms, permsOf, SERVICES, type Level, type Service, relogin, removeClient, REVOKE_URL, storeClient } from './client.js'
+import { calendars, calPrefs, dropCalendars } from './calendar.js'
 import { cursors } from './gmail-trigger.js'
 import { clearOutbox } from './outbox.js'
 import { drafts } from './widgets.js'
@@ -68,7 +69,7 @@ export function pickConnected(ctx: Ctx, want: unknown): Account {
   return a
 }
 
-const dto = (a: Account) => ({ id: a.id, email: a.email, ...(a.label ? { label: a.label } : {}), color: a.color, invalid: !!a.invalid, connectedAt: a.connectedAt, holdSeconds: a.holdSeconds ?? 90 })
+const dto = (a: Account) => ({ id: a.id, email: a.email, ...(a.label ? { label: a.label } : {}), color: a.color, invalid: !!a.invalid, connectedAt: a.connectedAt, holdSeconds: a.holdSeconds ?? 90, perms: permsOf(a), needsGrant: needsGrant(a) })
 
 const revoke = async (ctx: Ctx, a: Account): Promise<void> => {
   try {
@@ -84,6 +85,8 @@ export async function removeAccount(ctx: Ctx, a: Account): Promise<void> {
   clearOutbox(ctx, a.id)
   drafts(ctx).list().filter((d) => (d.accountId ?? 'main') === a.id).forEach((d) => drafts(ctx).del(d.id))
   cursors(ctx).del(a.id)
+  calPrefs(ctx).list().filter((p) => p.id.startsWith(`${a.id}:`)).forEach((p) => calPrefs(ctx).del(p.id))
+  dropCalendars(ctx, a.id)
   for (const p of prefs(ctx).list()) {
     if (p.allowed?.includes(a.id) || p.default === a.id) prefs(ctx).put({ ...p, allowed: p.allowed && p.allowed.filter((x) => x !== a.id), default: p.default === a.id ? null : p.default })
   }
@@ -143,11 +146,49 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
       if (!HOLD_CHOICES.includes(b.holdSeconds as HoldSeconds)) throw new HttpError(400, `holdSeconds must be one of: ${HOLD_CHOICES.join(', ')}`)
       holdSeconds = b.holdSeconds as HoldSeconds
     }
+    let perms = a.perms
+    if (b.perms !== undefined) {
+      const p = obj(b.perms)
+      for (const [k, v] of Object.entries(p)) if (!SERVICES.includes(k as Service) || !OFFERED[k as Service].includes(v as Level)) throw new HttpError(400, `perms.${k} must be one of: ${SERVICES.includes(k as Service) ? OFFERED[k as Service].join(', ') : 'gmail, calendar, drive'}`)
+      perms = { ...permsOf(a), ...p } as Perms
+    }
     const { label: _l, ...rest } = a
-    return c.json(dto(accounts(ctx).put({ ...rest, ...(label ? { label } : {}), color, ...(holdSeconds !== undefined ? { holdSeconds } : {}) })))
+    return c.json(dto(accounts(ctx).put({ ...rest, ...(label ? { label } : {}), color, ...(holdSeconds !== undefined ? { holdSeconds } : {}), ...(perms ? { perms } : {}) })))
+  })
+  /** Which Bots may use this account: rewrites every Bot's `allowed` list (null = all stays null when listed; unlisted null becomes "all but this one"). */
+  app.put('/api/apps/google/accounts/:id/bots', async (c) => {
+    const a = one(c.req.param('id'))
+    const b = obj(await c.req.json().catch(() => null))
+    if (!Array.isArray(b.bots) || !b.bots.every((x) => typeof x === 'string' && ctx.agents.get(x))) throw new HttpError(400, 'bots must be a list of Bot ids')
+    const listed = new Set(b.bots as string[])
+    const others = accounts(ctx).list().map((x) => x.id).filter((x) => x !== a.id)
+    for (const g of ctx.agents.list()) {
+      const { allowed, default: def } = prefsOf(ctx, g.id)
+      const next = listed.has(g.id) ? (allowed && !allowed.includes(a.id) ? [...allowed, a.id] : allowed) : (allowed ?? others).filter((x) => x !== a.id)
+      const nextDef = !listed.has(g.id) && def === a.id ? null : def
+      if (next !== allowed || nextDef !== def) prefs(ctx).put({ id: g.id, agentId: g.id, allowed: next, default: nextDef })
+    }
+    return c.json({ bots: ctx.agents.list().filter((g) => allowedFor(ctx, g.id).some((x) => x.id === a.id)).map((g) => g.id) })
   })
   app.delete('/api/apps/google/accounts/:id', async (c) => {
     await removeAccount(ctx, one(c.req.param('id')))
+    return c.json({ ok: true })
+  })
+
+  /** The account's calendars and whether Boathouse reads each (`included`: the owner's override, else Google's own flag). */
+  app.get('/api/apps/google/accounts/:id/calendars', async (c) => {
+    const a = one(c.req.param('id'))
+    return c.json((await calendars(ctx, a.id)).map((x) => ({ id: x.id, name: x.name, ...(x.color ? { color: x.color } : {}), googleSelected: !!x.googleSelected && !x.hidden, included: x.selected })))
+  })
+  app.put('/api/apps/google/accounts/:id/calendars', async (c) => {
+    const a = one(c.req.param('id'))
+    const b = obj(await c.req.json().catch(() => null))
+    if (typeof b.calendarId !== 'string' || !b.calendarId || b.calendarId.length > 300) throw new HttpError(400, 'calendarId is required')
+    if (b.included !== null && typeof b.included !== 'boolean') throw new HttpError(400, "included must be true, false or null (back to Google's setting)")
+    const id = `${a.id}:${b.calendarId}`
+    if (b.included === null) calPrefs(ctx).del(id)
+    else calPrefs(ctx).put({ id, included: b.included })
+    dropCalendars(ctx, a.id)
     return c.json({ ok: true })
   })
 

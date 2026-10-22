@@ -1,4 +1,5 @@
 import type { Ctx } from '../../ctx.js'
+import { NO_DASHES } from '../../prompt.js'
 import { notesModel } from './prefs.js'
 
 const SCHEMA = { type: 'object', properties: { markdown: { type: 'string' } }, required: ['markdown'], additionalProperties: false }
@@ -7,7 +8,7 @@ const SCHEMA = { type: 'object', properties: { markdown: { type: 'string' } }, r
 export async function askMarkdown(ctx: Ctx, agentId: string, system: string, user: string, model = notesModel(ctx)): Promise<string> {
   let r: { markdown?: unknown }
   try {
-    r = (await ctx.claude.review({ model, system, user, schema: SCHEMA, agentId })) as { markdown?: unknown }
+    r = (await ctx.claude.review({ model, system: `${system}\n\n${NO_DASHES}`, user, schema: SCHEMA, agentId })) as { markdown?: unknown }
   } catch (e) {
     // review() caps output at 4096 tokens; a cut-off reply is invalid JSON. Say so instead of surfacing a parse error.
     if (e instanceof SyntaxError) throw new Error('The notes came out too long for the model to finish. Shorten your rough notes and try Regenerate')

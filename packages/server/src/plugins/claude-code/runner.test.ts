@@ -461,3 +461,48 @@ t('stop while waiting denies the pending approval and retracts its inbox item', 
   assert.equal(x.get(id).waiting, undefined)
   assert.equal(((await p) as { behavior: string }).behavior, 'deny')
 })
+
+// ---- budget hard stop ----
+const overspend = (x: H, source = 'claude-code') => x.ctx.usage.record({ agentId: x.agentId, source, model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) // ~$30
+const budgetRefusals = (x: H) => x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal')
+
+t('budget: a reached claude-code feature limit refuses start and resume; no SDK query, no record, audited', [[init(), done()]], async (x) => {
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } })
+  const id = await x.start()
+  await idle(x, id)
+  assert.equal(x.fakes.length, 1)
+  overspend(x)
+  const refused = (e: unknown) => (e as { status?: number }).status === 429 && /Daily claude-code spend limit reached .*Settings → Usage/.test((e as Error).message)
+  await assert.rejects(x.start(), refused)
+  assert.equal(sessions(x.ctx).list().length, 1, 'no record left behind')
+  await stop(x.ctx, id)
+  await assert.rejects(resume(x.ctx, id), refused)
+  assert.equal(x.fakes.length, 1, 'the SDK was never invoked again')
+  assert.equal(x.get(id).state, 'stopped')
+  const r = budgetRefusals(x)
+  assert.equal(r.length, 2)
+  assert.ok(r.every((e) => e.agentId === x.agentId && e.data.scope === 'feature' && e.data.key === 'feature:claude-code' && e.data.source === 'claude-code'))
+})
+
+t('budget: the total limit refuses a start', [[init(), done()]], async (x) => {
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 5, ntfy: false } })
+  overspend(x, 'user')
+  await assert.rejects(x.start(), (e: { status?: number }) => e.status === 429)
+  assert.equal(x.fakes.length, 0)
+  assert.equal(budgetRefusals(x)[0]!.data.scope, 'total')
+})
+
+t('budget: hardStop off or under the limit starts normally', [[init(), done()], [init(), done()]], async (x) => {
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 50 }, ntfy: false } })
+  const a = await x.start()
+  await idle(x, a)
+  overspend(x) // ~$30 of $50: under
+  const b = await x.start()
+  await idle(x, b)
+  overspend(x) // over
+  x.ctx.settings.put({ budget: { hardStop: false } })
+  await stop(x.ctx, a)
+  await resume(x.ctx, a)
+  assert.equal(x.fakes.length, 3)
+  assert.equal(budgetRefusals(x).length, 0)
+})
