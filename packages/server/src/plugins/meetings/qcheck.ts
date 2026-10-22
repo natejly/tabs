@@ -1,5 +1,6 @@
 import type { Embedder } from '../retrieval/embedder.js'
-import { LlamaEmbedder } from '../retrieval/llama.js'
+import { looksLikeQuestion } from '@grokbot/protocol'
+import { LlamaEmbedder, NO_LLAMA, embedServer, llamaPath } from '../retrieval/llama.js'
 
 /** Score below VETO drops a regex hit; above CATCH, a line the regex missed counts as a question. Tuned on src/eval/qcheck.eval.test.ts. */
 // ponytail: EmbeddingGemma 2 scores span only about +-0.1, hence the tiny thresholds; the eval set is small and hand-written, so they are a guess. Veto is conservative, catch favours precision.
@@ -40,4 +41,18 @@ export async function classify(text: string, o: { signal?: AbortSignal } = {}): 
     const [all, [q]] = await Promise.all([p, emb.embed([text], 'document', o)])
     return top3(q!, all.slice(0, YES.length)) - top3(q!, all.slice(YES.length))
   } catch { return null }
+}
+
+/** The one question decision every caller goes through. When the local classifier is unavailable (no or old llama-server, model unsupported, request error) it falls back to the regex detector instead of detecting nothing. */
+export async function isQuestion(text: string, o: { signal?: AbortSignal } = {}): Promise<boolean> {
+  const regex = looksLikeQuestion(text)
+  const s = await classify(text, o)
+  return s === null ? regex : regex ? s >= VETO : s > CATCH
+}
+
+/** For Settings: is the local classifier usable, or are we on the regex fallback and why. */
+export function classifierStatus(): { active: boolean; message: string } {
+  if (!llamaPath()) return { active: false, message: `Using regex fallback: ${NO_LLAMA}` }
+  if (embedServer.state() === 'failed' || embedServer.error) return { active: false, message: `Using regex fallback: ${embedServer.error ?? 'llama-server failed'}` }
+  return { active: true, message: embedServer.state() === 'ready' ? 'Local classifier: active' : 'Local classifier: warming up (regex until ready)' }
 }

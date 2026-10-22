@@ -36,6 +36,8 @@ export function MeetingsSettings() {
   const refresh = useCallback(() => { voiceInfo().then(setInfo).catch(() => {}) }, [])
   useEffect(refresh, [refresh])
   const [mp, setMp] = useState<MeetingPrefs>(DEFAULT_MEETING_PREFS)
+  const [cls, setCls] = useState('')
+  useEffect(() => { if (mp.questionCheck === 'local') api.meetingClassifier().then((r) => setCls(r.message)).catch(() => setCls('')); else setCls('') }, [mp.questionCheck])
   const [perr, setPerr] = useState<string | null>(null)
   useEffect(() => { api.meetingPrefs().then(setMp).catch((e) => setPerr(errText(e))) }, [])
   const savePrefs = async (patch: Partial<MeetingPrefs>) => {
@@ -94,7 +96,7 @@ export function MeetingsSettings() {
               <option value="local">On this Mac</option>
               <option value="openai">OpenAI (higher accuracy)</option>
             </select>
-            <span className="hint">{mp.questionCheck === 'openai' ? 'Sends the question line and the line before it to OpenAI. Needs an OpenAI key; without one, no check runs.' : mp.questionCheck === 'local' ? 'Drops rhetorical questions and stray question marks, and catches indirect asks like "walk me through the plan". Nothing leaves this Mac.' : 'Every line that looks like a question gets an answer.'}</span>
+            <span className="hint">{mp.questionCheck === 'openai' ? 'Sends the question line and the line before it to OpenAI. Needs an OpenAI key; without one, no check runs.' : mp.questionCheck === 'local' ? 'Drops rhetorical questions and stray question marks, and catches indirect asks like "walk me through the plan". Nothing leaves this Mac.' + (cls ? ` ${cls}.` : '') : 'Every line that looks like a question gets an answer.'}</span>
           </>
         )}
       </Field>

@@ -14,7 +14,7 @@ import { clearSpeakers, diarizeChunk, diarizeOn } from './diarize.js'
 import { expandNotes } from './expand.js'
 import { clearHints, delHints, hints, maybeHint } from './hints.js'
 import { mergeSegments } from './merge.js'
-import { CATCH, classify } from './qcheck.js'
+import { classifierStatus, isQuestion } from './qcheck.js'
 import { meetingPrefs, setMeetingPrefs } from './prefs.js'
 import { getRetrieval } from '../../retrieval.js'
 import { captureSetup, getTranscriber, transcriberHint } from './slots.js'
@@ -143,6 +143,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
   })
 
   app.get('/api/meetings/prefs', (c) => c.json(meetingPrefs(ctx)))
+  app.get('/api/meetings/classifier', (c) => c.json(classifierStatus()))
   app.put('/api/meetings/prefs', async (c) => c.json(setMeetingPrefs(ctx, await c.req.json().catch(() => null))))
   app.post('/api/meetings/ask', async (c) => {
     const b = z.object({ q: z.string().trim().min(1).max(1000), meetingIds: z.array(z.string().max(100)).max(50).optional(), agentId: z.string().max(100).optional() }).parse(await c.req.json().catch(() => ({})))
@@ -242,12 +243,11 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
       await assist(ctx, m, b, (ev) => stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {}), ac.signal)
     })
   })
-  // Local only (nothing leaves the Mac, whatever questionCheck says). score is null while the embedder is cold or broken.
+  // Local only (nothing leaves the Mac, whatever questionCheck says). Falls back to the regex detector while the embedder is cold or broken.
   app.post('/api/meetings/:id/classify', async (c) => {
     const { text } = z.object({ text: z.string().trim().min(1).max(1000) }).parse(await c.req.json().catch(() => ({})))
     get(ctx, c.req.param('id'))
-    const score = await classify(text, { signal: c.req.raw.signal })
-    return c.json({ score, question: score !== null && score > CATCH })
+    return c.json({ question: await isQuestion(text, { signal: c.req.raw.signal }) })
   })
   app.post('/api/meetings/:id/lookup', async (c) => {
     const { q } = z.object({ q: z.string().trim().min(1).max(500) }).parse(await c.req.json().catch(() => ({})))

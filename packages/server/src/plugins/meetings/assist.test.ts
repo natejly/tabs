@@ -6,6 +6,7 @@ import { setRetrieval } from '../../retrieval.js'
 import type { Transcriber } from '../../slots.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import { FakeEmbedder } from '../retrieval/fake.js'
+import { NO_LLAMA } from '../retrieval/llama.js'
 import { setQcheckEmbedder } from './qcheck.js'
 import { meetings, segments } from './store.js'
 import { setTranscriber } from './slots.js'
@@ -184,16 +185,19 @@ test('an owner-typed question (no segId) and questionCheck off run no check', as
   s.cleanup()
 })
 
-test('classify route: score and question, null when the embedder is cold, local only', async () => {
+test('classify route: question, regex fallback when the embedder is cold, local only', async () => {
   const s = setup()
   const m = await s.start()
   setQcheckEmbedder(new FakeEmbedder())
-  const hot = (await (await s.req(`/${m.id}/classify`, 'POST', { text: REAL_Q })).json()) as { score: number; question: boolean }
-  assert.ok(hot.score > 0.01 && hot.question)
-  const no = (await (await s.req(`/${m.id}/classify`, 'POST', { text: NOT_Q })).json()) as { score: number; question: boolean }
-  assert.ok(no.score < 0 && !no.question)
+  const hot = (await (await s.req(`/${m.id}/classify`, 'POST', { text: REAL_Q })).json()) as { question: boolean }
+  assert.ok(hot.question)
+  const no = (await (await s.req(`/${m.id}/classify`, 'POST', { text: NOT_Q })).json()) as { question: boolean }
+  assert.ok(!no.question)
   setQcheckEmbedder(Object.assign(new FakeEmbedder(), { ready: () => false }))
-  assert.deepEqual(await (await s.req(`/${m.id}/classify`, 'POST', { text: REAL_Q })).json(), { score: null, question: false })
+  assert.deepEqual(await (await s.req(`/${m.id}/classify`, 'POST', { text: REAL_Q })).json(), { question: false }) // regex misses the indirect ask
+  // llama-server missing: embedding throws, so the regex detector decides and still catches an obvious question
+  setQcheckEmbedder(Object.assign(new FakeEmbedder(), { embed: async () => { throw new Error(NO_LLAMA) } }))
+  assert.deepEqual(await (await s.req(`/${m.id}/classify`, 'POST', { text: 'what is the status of the launch?' })).json(), { question: true })
   assert.equal((await s.req(`/${m.id}/classify`, 'POST', { text: 'x'.repeat(1001) })).status, 400)
   s.cleanup()
 })
