@@ -25,6 +25,25 @@ test('Link and OpenUrl accept only plain https URLs', () => {
   assert.equal(safeLink('https://www.kayak.com/flights?a=1'), 'https://www.kayak.com/flights?a=1')
 })
 
+test('link policy: no IP literals, localhost or look-alike glyphs; punycode shown in full', () => {
+  for (const bad of ['https://127.0.0.1/', 'https://localhost/x', 'https://[::1]/', 'https://intranet/', 'x-apple.systempreferences:a', 'vscode://x']) assert.equal(safeLink(bad), null, bad)
+  const out = html('root = Link("Apple", data.u)', { u: 'https://аррӏе.com:8443/login' })
+  assert.match(out, /gu-host">xn--80ak6aa92e\.com:8443</)
+  assert.doesNotMatch(out, /аррӏе/)
+})
+
+test('a tainted UI asks before opening; nothing opens or confirms while rendering', () => {
+  const opened: string[] = []
+  ;(globalThis as { window?: unknown }).window = { desktop: { openExternal: async (u: string) => { opened.push(u) } } }
+  try {
+    for (const tainted of [true, false]) {
+      const out = html('root = Stack([Link("Go", "https://www.kayak.com/x"), Button("Open", @OpenUrl("https://www.kayak.com/x"))])', undefined, { tainted })
+      assert.doesNotMatch(out, /gu-confirm|Open <strong>/) // the confirm only appears after a click
+    }
+    assert.deepEqual(opened, [])
+  } finally { delete (globalThis as { window?: unknown }).window }
+})
+
 test('Link renders a button with its host for an https URL and visible text for anything else', () => {
   const ok = html('root = Link("Book", "https://www.kayak.com/flights")')
   assert.match(ok, /<button[^>]*class="gu-link"[^>]*title="https:\/\/www\.kayak\.com\/flights"/)

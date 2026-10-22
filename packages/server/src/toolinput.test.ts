@@ -55,3 +55,21 @@ test('quiet and held runs publish nothing', () => {
     assert.deepEqual(seen.map((e) => e.done), [undefined, true])
   } finally { cleanup() }
 })
+
+test('streamed input is scrubbed: secret shapes and vault values never reach the channel, even half-written', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.vault = { scrubAll: (t: string) => t.replaceAll('hunter2-secret', '[x]') } as never
+    const main = ctx.agents.ensureMain()
+    const t = { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'm' }
+    const seen = events(ctx)
+    const s = new BlockStreams(ctx, t, false)
+    const key = 'sk-' + 'a1B2c3D4e5'.repeat(3)
+    const body = `{"spec":"Text(\\"${key}\\") hunter2-secret end","title":"x"}`
+    for (const ch of body) s.toolInput('t1', 'acme_stream', ch)
+    s.close()
+    assert.ok(seen.length >= 2)
+    for (const e of seen) assert.ok(!e.input.includes('sk-a1') && !e.input.includes('hunter2') && !e.input.includes('sk-'), e.input)
+    assert.ok(seen.at(-1)!.input.includes('[secret hidden]') && seen.at(-1)!.done)
+  } finally { cleanup() }
+})

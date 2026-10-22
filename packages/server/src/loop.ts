@@ -134,6 +134,8 @@ export interface ConversationOpts {
   chain?: number
 }
 
+/** A streamed tool input past this is no longer forwarded (the finished call still runs on all of it). */
+const MAX_STREAM_INPUT = 400 * 1024
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
 export class BlockStreams implements StreamHandlers {
   /** Set before finish(): stamped on final text blocks. */
@@ -166,7 +168,7 @@ export class BlockStreams implements StreamHandlers {
     if (this.quiet || this.hold || this.pro) return
     const s = this.ins.get(id) ?? { name, buf: '', last: 0 }
     this.ins.set(id, s)
-    s.buf += delta
+    if (s.buf.length < MAX_STREAM_INPUT) s.buf += delta
     const wait = FLUSH_MS - (Date.now() - s.last)
     if (wait <= 0) this.pubInput(id, s)
     else if (!s.timer) s.timer = setTimeout(() => this.pubInput(id, s), wait)
@@ -175,7 +177,10 @@ export class BlockStreams implements StreamHandlers {
     clearTimeout(s.timer)
     s.timer = undefined
     s.last = Date.now()
-    this.ctx.hub.publish('toolinput', { type: 'tool_input', agentId: this.t.tAgentId, sessionId: this.t.tSessionId, toolUseId: id, name: s.name, input: s.buf, ...(done ? { done } : {}) })
+    // Scrubbed like the final input: secret shapes and vault values hidden; mid-stream the unfinished tail is held back (a secret may be half-written).
+    const clean = done ? redactSecrets(s.buf) : redactStreaming(s.buf)
+    const input = this.ctx.vault?.scrubAll?.(clean) ?? clean
+    this.ctx.hub.publish('toolinput', { type: 'tool_input', agentId: this.t.tAgentId, sessionId: this.t.tSessionId, toolUseId: id, name: s.name, input, ...(done ? { done } : {}) })
   }
   private endInputs(): void {
     for (const [id, s] of this.ins) this.pubInput(id, s, true)
