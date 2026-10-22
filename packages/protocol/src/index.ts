@@ -1115,8 +1115,8 @@ export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber'
 export type SlotId = (typeof SLOT_IDS)[number]
 /** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
 export type Side = 'server' | 'agent' | 'client'
-export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram'
-export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram']
+export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram' | 'ios'
+export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram', 'ios']
 export interface CapabilitySlot {
   id: SlotId; label: string; side: Side; default: string | 'auto'
   /** One choice for the whole app: no per-Bot override. */

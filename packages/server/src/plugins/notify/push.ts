@@ -48,6 +48,18 @@ export function saveConfig(ctx: Ctx, i: { topic?: unknown; server?: unknown }): 
 const sent = new Map<string, number[]>()
 const header = (s: string): string => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`)
 
+const CLICK = /^(grokbot-clone|boathouse):\/\//
+/** One POST to <server>/<topic>; throws on a network error or a non-2xx. Shared with the devices plugin's phone ping. */
+export async function post(server: string, topic: string, m: { title?: string; message: string; urgent?: boolean; click?: string }): Promise<void> {
+  const res = await net.fetch(`${server}/${topic}`, {
+    method: 'POST',
+    headers: { ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}), ...(m.click && CLICK.test(m.click) ? { Click: m.click } : {}) },
+    body: m.message.slice(0, 500),
+    signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+}
+
 /** POST to <server>/<topic>. 5 s timeout, no retries, 20 pushes per hour per Bot. */
 export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string }): Promise<PushResult> {
   const c = config(ctx)
@@ -61,13 +73,7 @@ export async function push(ctx: Ctx, agentId: string, m: { title?: string; messa
   recent.push(now)
   sent.set(agentId, recent)
   try {
-    const res = await net.fetch(`${c.server}/${open(ctx.cfg.dataRoot, c.topicSealed)}`, {
-      method: 'POST',
-      headers: { ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}), ...(m.click?.startsWith('grokbot-clone://') ? { Click: m.click } : {}) },
-      body: m.message.slice(0, 500),
-      signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
-    })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    await post(c.server, open(ctx.cfg.dataRoot, c.topicSealed), m)
     ctx.audit.log('notify_sent', agentId, { urgent: !!m.urgent, chars: m.message.length }) // never the topic or the text
     return 'sent'
   } catch (e) {
