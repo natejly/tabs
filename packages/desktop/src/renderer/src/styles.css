@@ -470,7 +470,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .report-head { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; font-size: var(--fs-1); }
 .webhook-url { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px var(--s-2); min-width: 0; }
 .webhook-row { padding: var(--s-1) 0; }
-.add-routine { padding: var(--s-4); margin: var(--s-3) 0; }
+.add-routine { padding: var(--s-4); margin-block: var(--s-3); }
 .add-routine-btn { margin-bottom: var(--s-3); }
 .notify-setup .steps { list-style: none; margin: 0; padding: 0; gap: var(--s-4); }
 
