@@ -123,3 +123,28 @@ test('state labels and branch slug', () => {
   assert.match(slugBranch('x'.repeat(100)), /^[\w.-]{1,64}$/)
   assert.equal(slugBranch('???'), '')
 })
+
+test('eventsToEntries: capped string input becomes a { text } object', () => {
+  const b = eventsToEntries([ev(1, { kind: 'tool_use', id: 't', name: 'Write', input: '{"content":"xxx' })], 'a', 's')[0]!.body
+  assert.ok(b.kind === 'tool_call')
+  assert.deepEqual(b.input, { text: '{"content":"xxx' })
+})
+
+test('store: 404/409 clears the summary, network errors keep it', async () => {
+  const sum: CodeSummary = { active: 1, queued: 0, waiting: 0, memoryPct: 30, mergeRunning: false, mergeReady: 0 }
+  let fail: unknown
+  const store = createCodeStore({
+    fetchSummary: async () => { if (fail) throw fail; return sum },
+    visible: () => true, setTimer: () => 1, clearTimer: () => {},
+  })
+  const off = store.subscribe(() => {})
+  await store.refresh()
+  assert.deepEqual(store.getSnapshot().summary, sum)
+  fail = new TypeError('fetch failed')
+  await store.refresh()
+  assert.deepEqual(store.getSnapshot().summary, sum)
+  fail = Object.assign(new Error('plugin off'), { status: 409 })
+  await store.refresh()
+  assert.equal(store.getSnapshot().summary, null)
+  off()
+})

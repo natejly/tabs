@@ -12,3 +12,6 @@ export const usd = (n: number): string => `$${n.toFixed(2)}`
 export const slugBranch = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '')
 /** A subprocess is attached and the session has started (not just queued). */
 export const isLive = (s: Pick<CodeSession, 'live' | 'state'>): boolean => s.live && s.state !== 'queued'
+
+/** Hint on merge/QA buttons while a turn is in flight (the server answers 409). */
+export const WAIT = 'Wait for the turn to finish (or stop the session)'

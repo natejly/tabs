@@ -17,7 +17,7 @@ export function eventsToEntries(events: CodeEvent[], agentId: string, sessionId:
       case 'note': out.push({ ...base(e), body: { kind: 'notice', text: e.text } }); break
       case 'result': out.push({ ...base(e), body: { kind: 'notice', text: `Finished · $${e.costUsd.toFixed(2)} · ${e.turns} ${e.turns === 1 ? 'turn' : 'turns'} · ${clock(e.durationMs)}${e.subtype && e.subtype !== 'success' ? ` · ${e.subtype}` : ''}` } }); break
       case 'tool_use': {
-        const entry: Entry = { ...base(e), body: { kind: 'tool_call', toolUseId: e.id, name: e.name, input: e.input, status: live ? 'running' : 'cancelled', startedAt: e.at } }
+        const entry: Entry = { ...base(e), body: { kind: 'tool_call', toolUseId: e.id, name: e.name, input: typeof e.input === 'string' ? { text: e.input } : e.input ?? {}, status: live ? 'running' : 'cancelled', startedAt: e.at } }
         calls.set(e.id, entry); out.push(entry); break
       }
       case 'tool_result': {
