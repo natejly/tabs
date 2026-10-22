@@ -1,3 +1,4 @@
+import { resolveTimezone } from '@grokbot/protocol'
 import type { Settings, UsageResponse, UsageRow } from '@grokbot/protocol'
 import type { BetaMessage } from './claude.js'
 import { kvGet, kvSet, type DB } from './db.js'
@@ -54,7 +55,7 @@ export class Usage {
       PRIMARY KEY(day, agent_id, source, model))`)
   }
 
-  today = (): string => dayOf(this.now(), this.settings().timezone)
+  today = (): string => dayOf(this.now(), resolveTimezone(this.settings().timezone))
 
   record(o: { agentId?: string; source?: string; model: string; tokens: Tokens }): number {
     const cost = estimateUsd(o.model, o.tokens)
@@ -92,7 +93,7 @@ export class Usage {
   }
 
   report(days = 7): UsageResponse {
-    const first = dayOf(this.now() - (Math.max(days, 1) - 1) * 86_400_000, this.settings().timezone)
+    const first = dayOf(this.now() - (Math.max(days, 1) - 1) * 86_400_000, resolveTimezone(this.settings().timezone))
     const rows = this.db.prepare('SELECT * FROM usage WHERE day>=? ORDER BY day DESC, agent_id, source').all(first) as Record<string, any>[]
     return {
       rows: rows.map(
