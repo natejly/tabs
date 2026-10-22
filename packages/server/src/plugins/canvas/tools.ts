@@ -16,6 +16,8 @@ export type CanvasOp = { op: 'str_replace'; old: string; new: string } | { op: '
 const norm = (ops: unknown): Op[] => (Array.isArray(ops) ? ops.map((o) => (o?.op === 'replace_all' && o.tsx !== undefined ? { op: 'replace_all', html: o.tsx } : o)) : (ops as Op[]))
 export const applyOps = (html: string, title: string, ops: CanvasOp[]) => { const r = V.applyOps(html, title, norm(ops)); return { html: r.body, title: r.title } }
 /** Compile-check a tsx body before it is written: the error (with line:col) goes back to the agent. */
+/** A replace_all {tsx} turns a legacy html canvas into a tsx one. */
+const fmtOf = (cv: Pick<Canvas, 'format'>, ops: unknown) => (Array.isArray(ops) && ops.some((o) => o?.op === 'replace_all' && o.tsx !== undefined) ? 'tsx' as const : cv.format)
 const check = (cv: Pick<Canvas, 'format'>, body: string) => { if (cv.format === 'tsx') compileCanvas(body) }
 export const STATE_MAX = 65_536
 
@@ -76,16 +78,17 @@ export const canvasTools: ToolDef[] = [
       if (!cv || cv.agentId !== o.agent.id) return unavailable('canvas', id, 'no such canvas')
       try {
         const out = V.edit(cv, i.baseVersion, norm(i.ops))
-        check(cv, out.body)
+        check({ format: fmtOf(cv, i.ops) }, out.body)
         return { title: `Edit canvas ${cv.title}?`, fields: [...(out.title !== cv.title ? [{ label: 'New title', value: out.title }] : []), changeField(cv.html, out.body)] }
       } catch (e) { return unavailable('canvas', id, e instanceof Error ? e.message : 'invalid edit') }
     },
     async run(i, c) {
       const cv = find(c, i.id)
       const out = V.edit(cv, i.baseVersion, norm(i.ops))
-      check(cv, out.body)
+      const format = fmtOf(cv, i.ops)
+      check({ format }, out.body)
       const source = [...c.turn.sources][0] ?? cv.source
-      const next = writeVersion(c.ctx, { ...cv, html: out.body, title: out.title, ...(source ? { source } : {}) }, 'agent')
+      const next = writeVersion(c.ctx, { ...cv, html: out.body, title: out.title, ...(format ? { format } : {}), ...(source ? { source } : {}) }, 'agent')
       card(c, next)
       return `Edited canvas ${next.id} (version ${next.version})`
     },

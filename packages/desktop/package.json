@@ -21,6 +21,7 @@
     "@codemirror/view": "^6.43.15",
     "@electron/fuses": "^1.8.0",
     "@grokbot/protocol": "workspace:*",
+    "@grokbot/server": "workspace:*",
     "@lezer/highlight": "^1.2.5",
     "@novnc/novnc": "1.5.0",
     "@playwright/test": "^1.64.1",

@@ -6,7 +6,7 @@ export const KIT_MODULES = ['react', 'boathouse/canvas']
 export function compileCanvas(src: string): { js: string } {
   let js: string
   try {
-    js = transform(src, { transforms: ['typescript', 'jsx', 'imports'], filePath: 'canvas.tsx', production: true }).code
+    js = transform(src, { transforms: ['typescript', 'jsx', 'imports'], filePath: 'canvas.tsx', production: true, keepUnusedImports: true }).code
   } catch (e) {
     throw new Error(`Compile error: ${e instanceof Error ? e.message : String(e)}`)
   }
