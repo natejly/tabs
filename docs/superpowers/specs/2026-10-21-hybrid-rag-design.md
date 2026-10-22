@@ -62,7 +62,7 @@ Decision: FTS5 for keyword, **brute force over a BLOB column for vectors** (the 
 
 ### 1c. Hybrid ranking, chunking, metadata
 
-**Fusion.** BM25 (FTS5, top 50) and cosine (top 50) are merged with reciprocal rank fusion, `score = Σ 1/(60 + rank)`, then de-duplicated per chunk and capped per file (3 hits per file by default, like today's `PER_FILE`). RRF needs no score calibration between the two lists, which matters because BM25 scores are unbounded and cosine sits in a narrow band. Exact-phrase queries still win through BM25's phrase match, so the keyword path never regresses.
+**Fusion.** BM25 (FTS5, top 50) and cosine (top 50, floored at the engine's `minSim`) are merged with a weighted sum of min-max-normalized scores: `0.7 · semantic + 0.3 · keyword`, plus 1.2 for an exact-phrase hit (above the 1.1 a non-phrase chunk can reach) and 0.1 when every content word of the query occurs in the chunk. Exact ids, phone numbers and quoted phrases therefore always come first, and a paraphrase ranks by meaning. Reciprocal rank fusion was the first design and was measured out: on the eval corpus it scored paraphrase recall@5 0.40 against 0.85 for the vector list alone, because RRF rewards presence in both lists and the keyword list for a paraphrase is noise (see Appendix B). Results are de-duplicated per chunk and capped at 3 hits per file (today's `PER_FILE`).
 
 **Reranker (optional, off by default).** A cross-encoder over the fused top 20: llama-server's `/v1/rerank` with `--reranking` and a GGUF such as `ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF` (640 MB) or `bge-reranker-v2-m3` Q8 (570 MB). It roughly doubles the memory of the local engine and adds ~100 ms per query, so it is a Tweaker toggle that only turns on when the model file is present. The interface is a seam (`rerank?(q, hits)`), implemented for llama-server only.
 
@@ -128,7 +128,7 @@ Decision: FTS5 for keyword, **brute force over a BLOB column for vectors** (the 
    }
    ```
 
-2. Plugin `plugins/retrieval/` (hidden, `defaultEnabled: true`, `provides` the three engines, `consumes: ['retrieval']` is declared by `files`, `memory` and `meetings` so their hybrid paths disable cleanly). Files: `index.ts` (manifest, hub subscription, sweeps, status), `store.ts` (schema, FTS5, vectors, fusion), `chunk.ts` (per-kind chunkers), `queue.ts` (background queue, power state), `llama.ts` (spawn llama-server, health, `/v1/embeddings`, `/v1/rerank`), `fireworks.ts` (remote embed), `power.ts` (`pmset` parsing), `notes.ts` (the `<excerpts>` block), `tools.ts` (`meeting_search`).
+2. Plugin `plugins/retrieval/` (hidden, `defaultEnabled: true`, `provides` the three engines). `files`, `memory` and `meetings` do **not** declare `consumes: ['retrieval']`: they must keep working with no engine, so each hybrid path catches `SlotError` and falls back. Files: `index.ts` (manifest, hub subscription, sweeps, status), `store.ts` (schema, FTS5, vectors, fusion), `chunk.ts` (per-kind chunkers), `queue.ts` (background queue, power state), `llama.ts` (spawn llama-server, health, `/v1/embeddings`, `/v1/rerank`), `fireworks.ts` (remote embed), `power.ts` (`pmset` parsing), `notes.ts` (the `<excerpts>` block). `meeting_search` and the live meeting sweep live in `plugins/meetings/rag.ts` (the meetings plugin pushes its own documents). `ragtest.ts` in the server root is the test double other plugins' tests register as a provider.
 
    Schema (owned by the plugin):
 
@@ -165,6 +165,24 @@ Image or audio embeddings (EmbeddingGemma 2 can, the app has no use yet), embedd
 4. **Desktop.** "Sources" chips under replies; Tweaker › Context toggle.
 5. **Eval.** `eval/rag.ts`, `rag.eval.test.ts`, `eval:rag` script; run with the fake and (when the engine is up) the real model; record the table in this spec.
 
+### As built (deviations from the plan above)
+
+- A document whose embedding fails is retried after 1, 5 and 30 minutes and then marked `failed` until its hash changes; a batch failure is retried chunk by chunk so one bad chunk does not take its neighbours down.
+- When the chosen engine is not ready (no `llama-server`, no Fireworks key) the queue reports `paused` and documents stay queued but keyword-searchable, instead of burning retries. The first use after the owner switches engines re-queues every document embedded by another engine (`RagStore.reembed()`).
+- Excerpts never delay a turn: when the local engine is not `ready` the hook warms it up in the background and injects nothing; the search runs under a 1.5 s timeout. Citation numbers are per source file, so two chunks of one file share `[n]` and line up with the Sources chips.
+- `RagHit` carries `sim` (cosine) and `kw` (keyword match); the semantic list drops candidates under the engine's `minSim` (0.60 local, 0.50 Fireworks, 0.20 fake) and automatic excerpts need `kw` or `sim ≥ minSim + 0.08`.
+- The local engine stops after 15 minutes without an embed call and restarts on demand (about 1-2 s with the model cached).
+- Test contexts default the slot to `keyword`, so no test spawns `llama-server`; the real engine runs only behind `BOATHOUSE_EVAL_LOCAL=1`.
+- `SLOT_DEFAULTS.retrieval` is `local` (not `auto`: all three engines are always "available", and `auto` would demand a choice).
+
+### Gaps left on this branch
+
+- Packaging: `scripts/package.mjs` does not yet stage `llama-server` and its `libggml*.dylib` siblings into `Resources/bin`; a packaged app falls back to `brew install llama.cpp` (and the status hint says so). The brew bottle on this Mac (0.5.0, build 11146) is too old for EmbeddingGemma 2; release b11799 or newer is needed.
+- Ollama is not an engine. transformers.js WebGPU works in Node and would be the no-binary fallback, not built.
+- The reranker is wired (`LlamaReranker`, `GROKBOT_LLAMA_RERANKER`) but no eval row or setting exposes it yet.
+- No `semantic-only` eval row and no chunk-locator metric; the eval scores document recall only.
+- Only the local engine's cosine cutoff is calibrated; the Fireworks value is a guess.
+
 ### Open questions for the owner
 
 - Should the packaged app bundle `llama-server` (≈ 15 MB helper, signed) or ask owners to `brew install llama.cpp`? This branch assumes the brew binary and leaves bundling to the packaging follow-up.
@@ -172,4 +190,51 @@ Image or audio embeddings (EmbeddingGemma 2 can, the app has no use yet), embedd
 
 ## Appendix A: benchmark results
 
-(Filled from the benchmark run on this Mac; see the job's `bench/results.md` for raw numbers and scripts.)
+Measured on this M2 Pro (16 GB) on 2026-10-21 while the machine was heavily loaded by other work (load average 40-85 on 10 cores), so treat the absolute numbers as pessimistic and use them for ordering. Corpus: 400 synthetic chunks of ~200 tokens, 35 queries of ~12 tokens, batches of 32, 5 warm-up calls, 30 timed single queries. "CPU s" is user+sys CPU time of the serving process during the batch phase, the available proxy for power (powermetrics needs sudo). EG1 = original EmbeddingGemma 300M, EG2 = EmbeddingGemma 2 270M text core, both Q8_0 unless noted.
+
+| runtime | model | cold start s | query p50 ms | query p95 ms | chunks/s | peak RSS MB | CPU s / 400 chunks | accel |
+|---|---|---|---|---|---|---|---|---|
+| Ollama 0.20.7 | EG1 bf16 (621 MB) | 1.7 warm; ~350 on the very first load (Metal shader compile under load) | 625 | 1492 | 6.5 | 710 | 8.7 | Metal |
+| llama-server b11799 | EG1 Q8_0 | 7.1 | 42 | 175 | 9.3 | 389 | 8.1 | Metal, mean pooling from GGUF |
+| llama-server b11799 | EG2 Q8_0 | 6.5 | 46 | 171 | 24.6 | 399 (224 on a quieter instance) | 7.0 | Metal |
+| node-llama-cpp 3.22 | EG1 Q8_0 | 28.8 | 36 | 80 | 10.0 (one at a time) | 465 | 4.4 | Metal |
+| node-llama-cpp 3.22 | EG2 Q8_0 | not viable: bundled llama.cpp lacks the bf16 Metal kernel (`kernel_mul_mv_ext_bf16_f32_r1_3` not found); CPU mode means a from-source build | | | | | | |
+| transformers.js 4.3 CPU | EG1 q8 ONNX | 15.4 | 943 | 5641 | 0.85 | 606 | 456 | CPU |
+| transformers.js 4.3 CPU | EG2 q8 ONNX (`onnx-community/embeddinggemma-2-ONNX`) | 3.1 | 166 (10-call quick test) | | not run | 826 | | CPU |
+| transformers.js WebGPU | EG1 q8 | 4.5 | 108 (quick test) | | not run | 344 | | works in Node 20 |
+| transformers.js CoreML EP | EG1 q8 | 17 | 488 | | | 2849 | | output is NaN: unusable |
+| MLX (mlx-embeddings 0.1.0, Python 3.12) | EG1 8-bit | 25.4 | 52 | 127 | 79.7 | 845 | 0.7 | Metal |
+| MLX | EG2 8-bit | not viable: "Model type embedding_gemma2 not supported" | | | | | | |
+
+Not run: EmbeddingGemma 2 740M (no text-only 740M weights exist; the GGUFs are 270M text plus an mmproj for images), Ollama with EG2 (0.20.7 refuses the tags and the GGUF), powermetrics.
+
+Cross-checks (same five sentences, document prompt): EG2 llama-server Q8_0 vs transformers.js q8 agree (min cosine 0.9991). EG1 Ollama bf16 vs transformers.js agree (0.9952); Ollama vs MLX 8-bit 0.979. The ggml-org `embeddinggemma-300m-qat-q8_0` GGUF produces vectors orthogonal (cosine ~0) to the original model's, although internally consistent: never mix that file with other EG1 sources in one index. Not an issue for EG2, and the store records the embedder id per document anyway.
+
+Matryoshka (60 docs, 30 paraphrased queries, easy): EG2 270M recall@1 / @5 = 1.00 / 1.00 at 768, 512 and 256 dims and 0.93 / 0.97 at 128; EG1 300M = 1.00 / 1.00 at 768, 0.97 / 1.00 at 512, 0.90 / 1.00 at 256, 0.83 / 0.93 at 128. EG2 at 256 dims is the sweet spot.
+
+Vector store (20,000 × 256-d, k = 20, better-sqlite3 11.10, SQLite 3.49.2, sqlite-vec 0.1.9): vec0 KNN p50 3.99 ms (0.43 ms with an `owner` partition filter), brute-force JS over one Float32Array p50 6.9 ms, loading 20k BLOBs from SQLite 28 ms, FTS5 `porter unicode61` bm25 top-20 p50 8.5 ms, index build 0.45 s, DB size 78 MB with both. sqlite-vec's native part is a 168 KB per-platform optional dependency; the plain-JS scan needs nothing. Package footprints: node-llama-cpp 274 MB + 18 MB Metal binary; onnxruntime-node 287 MB; the MLX venv several GB; a llama.cpp release tarball 16 MB.
+
+Cosine calibration for the excerpt cutoff (EG2, 256-d, live probe): relevant top hits 0.70-0.80 (bike parking 0.705, boiler vendor 0.780, session code 0.763, beta launch 0.748, sourdough 0.796); unrelated or nonsense queries top out at 0.62-0.67. The semantic list drops candidates under 0.60 and automatic excerpts need 0.68 or a keyword match.
+
+What this decided: llama-server is the only runtime here that serves EmbeddingGemma 2 at full speed with batching today (Ollama and node-llama-cpp need upstream updates, transformers.js is CPU-bound for bulk, MLX is Python and lacks the model). 256-d costs nothing measurable on EG2. Brute-force vectors are within 3 ms of sqlite-vec at 20k chunks.
+
+## Appendix B: retrieval eval
+
+`pnpm --filter @grokbot/server eval:rag` over a 30-document corpus (12 notes, 4 code files, 2 sheets, 2 transcripts, 2 PDF-style texts, 8 memory lines; 71 chunks), 40 questions as bot-a: 20 share a content word with the answer passage, 20 share none (checked programmatically), plus 2 whose answer belongs to bot-b (isolation). Local rows ran EmbeddingGemma 2 270M Q8_0 on llama.cpp b11799 on this M2 Pro; k = 10 retrieved, scored at 5.
+
+Final (weighted-score fusion, stopwords dropped from the keyword query, `minSim` 0.60):
+
+| mode | R@1 | R@5 | MRR | keyword R@5 | paraphrase R@5 | isolation |
+|---|---|---|---|---|---|---|
+| keyword (FTS5 only) | 0.53 | 0.53 | 0.53 | 1.00 | 0.05 | ok |
+| hybrid, fake embedder (CI) | 0.30 | 0.55 | 0.41 | 1.00 | 0.10 | ok |
+| semantic only, local 256-d | 0.80 | 0.93 | 0.85 | 1.00 | 0.85 | ok |
+| **hybrid, local 256-d** | 0.80 | 0.90 | 0.85 | 1.00 | 0.80 | ok |
+| hybrid, local 128-d | 0.78 | 0.90 | 0.83 | 1.00 | 0.80 | ok |
+| hybrid, local 512-d | 0.88 | 0.90 | 0.90 | 1.00 | 0.80 | ok |
+
+Median query 15-20 ms including the embed call; indexing the 71 chunks 2.3 s warm (13.5 s on a cold engine). The hybrid sits 0.05 under pure vectors on paraphrases and keeps exact matches first, which pure vectors do not guarantee.
+
+How it got here: the first run with reciprocal rank fusion and no stopword filter scored hybrid R@5 0.80 / paraphrase 0.60. Dropping stopwords from the keyword query took keyword-only paraphrase recall from 0.15 to an honest 0.05 but dropped the RRF hybrid to 0.40, because RRF rewards presence in both lists and the keyword list for a paraphrase is noise; the vector list alone was at 0.85. Replacing RRF with the weighted sum recovered 0.80. 128 / 256 / 512 dims are within noise of each other on this corpus, which supports 256 as the default. The remaining misses are paraphrases that need world knowledge a 270M model does not reliably have ("East Africa" for a Nairobi roster row, "two-wheeler" for bike parking).
+
+The CI test (fake embedder) asserts hybrid ≥ keyword on paraphrases and no loss on keyword questions; the local test (`BOATHOUSE_EVAL_LOCAL=1`) asserts R@5 ≥ 0.85 and paraphrase R@5 ≥ 0.75.

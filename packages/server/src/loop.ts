@@ -100,6 +100,8 @@ const canon = (v: unknown): string =>
     : JSON.stringify(v) ?? 'null'
 
 export interface ConversationOpts {
+  /** Manifest items for what plugin `notes` put into the message head. */
+  noteItems?: ManifestItem[]
   t: Target
   signal: AbortSignal
   /** Subagent child: reduced toolset, no subagents. */
@@ -565,6 +567,7 @@ export class Loop {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
     let native: ConversationOpts['native']
+    const noteItems: ManifestItem[] = []
     try {
       ctx.msgs.repair(t.mSessionId, (id) => this.recorded(id), m ? undefined : 'Interrupted by restart')
       kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source }))
@@ -572,11 +575,19 @@ export class Loop {
         const plain = m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text
         const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
+        // Plugin `notes` (owner-started turns only). The tool snapshot does not exist yet, so `has` answers true.
+        const noted: { text: string }[] = []
+        if (source === 'user' && m.text.trim()) {
+          for (const p of ctx.plugins.activeFor(t.agent)) {
+            try { const n = await p.notes?.(ctx, t.agent, { text: m.text }, () => true); if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])) } } catch (e) { console.error(`[plugin ${p.id}] notes failed: ${errMsg(e)}`) }
+          }
+        }
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.get().timezone) },
           ...this.viewingNote(t.agent, m.viewing).map((n) => ({ type: 'text' as const, text: `<viewing>${n}</viewing>` })),
           ...(m.heard !== undefined ? [{ type: 'text' as const, text: heardNote(m.heard) }] : []),
           ...notices.map((n) => ({ type: 'text' as const, text: `<notice>${n}</notice>` })),
+          ...noted.map((n) => ({ type: 'text' as const, text: n.text })),
           ...(m.images ?? []).map((i) => ({
             type: 'image' as const,
             source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 },
@@ -589,7 +600,7 @@ export class Loop {
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return ''
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      return await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, ...o })
+      return await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, ...o })
     } catch (e) {
       if (signal.aborted) return ''
       const err = describeApiError(e)
@@ -692,7 +703,7 @@ export class Loop {
     }
     seen.turn = turn
     const manifest: ManifestItem[] = [] // metadata about what went in; never prompt text
-    if (!quiet && !o.child) { addItems(manifest, await injectedItems(ctx, t.agent, snap, o.thread)); saveManifest(ctx, t.tSessionId, manifest) }
+    if (!quiet && !o.child) { addItems(manifest, o.noteItems ?? []); addItems(manifest, await injectedItems(ctx, t.agent, snap, o.thread)); saveManifest(ctx, t.tSessionId, manifest) }
     const guard = new Guard()
     const loopCfg = ctx.settings.get().loop
     const maxRounds = o.child ? loopCfg.subagentMaxRounds : loopCfg.maxRounds

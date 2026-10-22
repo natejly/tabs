@@ -8,6 +8,7 @@ const INSTRUCT = (q: string) => `Instruct: Given a web search query, retrieve re
 export class FireworksEmbedder implements Embedder {
   id = 'fireworks:qwen3-embedding-8b'
   dims = DIMS
+  minSim = 0.50 // unmeasured; conservative until Qwen3 scores are measured on this corpus
   /** `key` is read per call so a key added later is picked up; `f` is the fetch seam for tests. */
   constructor(private key: () => string | undefined, private f: typeof fetch = fetch) {}
   async embed(texts: string[], kind: 'query' | 'document', o?: { signal?: AbortSignal }): Promise<Float32Array[]> {

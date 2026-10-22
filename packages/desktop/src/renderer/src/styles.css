@@ -1452,3 +1452,8 @@ button.bchip { cursor: pointer; }
 .mark-strip > b { width: 84px; font: 11px/1 var(--font-mono, monospace); color: var(--text-3); }
 .mark-frame { display: inline-grid; place-items: center; min-width: 40px; color: var(--accent); }
 .mark-frame *, .mark-frame *::before, .mark-frame *::after { animation-play-state: paused !important; animation-delay: var(--f) !important; }
+
+.sources { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s-2); }
+.sources .chip { font: inherit; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--text-2); }
+.sources button.chip { cursor: pointer; }
+.sources button.chip:hover { color: var(--text); }

@@ -112,6 +112,7 @@ async function post(port: number, path: string, body: unknown, signal?: AbortSig
 export class LlamaEmbedder implements Embedder {
   id = MODEL.id
   dims = DIMS
+  minSim = 0.60 // EmbeddingGemma 2 @256: relevant top hits 0.70-0.80, unrelated queries top out at 0.62-0.67
   constructor(private server: { ensure(): Promise<{ port: number }> } = embedServer) {}
   async embed(texts: string[], kind: 'query' | 'document', o?: { signal?: AbortSignal }): Promise<Float32Array[]> {
     const { port } = await this.server.ensure()

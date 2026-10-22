@@ -19,6 +19,7 @@ const stem = (w: string) => (w.length > 3 && w.endsWith('ing') ? w.slice(0, -3) 
 export class FakeEmbedder implements Embedder {
   id = 'fake-bow-64'
   dims = DIMS
+  minSim = 0.20
   async embed(texts: string[], kind: 'query' | 'document'): Promise<Float32Array[]> {
     return texts.map((t) => {
       const body = kind === 'query' ? t.replace(/^task: [^|]*\| query: /, '') : t.replace(/^title: [^|]*\| text: /, '')

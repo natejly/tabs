@@ -13,6 +13,8 @@ import { buildSnapshot } from './snapshot.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { ReviewRequest } from './claude.js'
 import { diskFiles } from './plugins/files/disk.js'
+import { ragPlugin } from './ragtest.js'
+import { indexMeeting, sweep } from './plugins/meetings/rag.js'
 
 class FakeTranscriber implements Transcriber {
   id = 'fake'
@@ -287,7 +289,7 @@ test('tools: scoped to the owning Bot, transcript taints, no start tool, cleanup
   assert.equal(await call(s.ctx, main, 'meeting_transcript', { id: m.id }), '[01:01] Them: spoken words')
   assert.equal(await call(s.ctx, main, 'meeting_transcript', { id: m.id, to: 0 }), 'No transcript.')
   const p = s.ctx.plugins.get('meetings')!
-  assert.deepEqual(p.tools.map((t) => t.name).sort(), ['meeting_get', 'meeting_list', 'meeting_transcript'])
+  assert.deepEqual(p.tools.map((t) => t.name).sort(), ['meeting_get', 'meeting_list', 'meeting_search', 'meeting_transcript'])
   const a = s.ctx.agents.update(main, { plugins: ['core', 'meetings'] })
   assert.ok(buildSnapshot(s.ctx, a).untrusted.has('meeting_transcript'))
   // onAgentDelete
@@ -478,4 +480,43 @@ test('slots: unpinned, the meetings transcriber is whatever the transcriber slot
   ctx.settings.put({ capabilities: { transcriber: 'nope' } })
   assert.equal(getTranscriber(ctx), undefined) // fails closed: never another provider
   cleanup()
+})
+
+test('meeting_search: finds a planted segment through the provider and taints; falls back to a scan without one', async () => {
+  for (const withRag of [true, false]) {
+    const { ctx, cleanup } = withRag ? makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' }) : makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'none' })
+    try {
+      const a = ctx.agents.ensureMain().id
+      meetings(ctx).put({ id: 'm', agentId: a, title: 'Standup', state: 'ended', startedAt: 0, notes: '', tracks: { me: true, them: 'system' } } as never)
+      segments(ctx).put(seg('them', 0, 65_000, 'we should purchase an automobile'))
+      if (withRag) {
+        indexMeeting(ctx, meetings(ctx).get('m')!)
+        await ctx.slots.get('retrieval').idle()
+      }
+      const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
+      const run = (q: string) => ctx.plugins.get('meetings')!.tools.find((x) => x.name === 'meeting_search')!.run({ q }, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn } as never)
+      assert.match(await run(withRag ? 'buy a car' : 'AUTOMOBILE'), /^\[1\] Standup .*\[01:05\] Them: we should purchase an automobile/)
+      assert.equal(turn.tainted, true)
+      assert.ok(turn.sources.has('meetings'))
+    } finally { cleanup() }
+  }
+})
+
+test('meetings sweep: a recording meeting is indexed, and once more after it ends', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' })
+  try {
+    const a = ctx.agents.ensureMain().id
+    const m = { id: 'm', agentId: a, title: 'Live', state: 'recording', startedAt: 0, notes: '', tracks: { me: true, them: 'system' } } as never as Meeting
+    meetings(ctx).put(m)
+    segments(ctx).put(seg('them', 0, 0, 'quarterly roadmap review'))
+    sweep(ctx)
+    const rag = ctx.slots.get('retrieval')
+    await rag.idle()
+    assert.equal((await rag.search('roadmap', { owners: [a], kinds: ['meeting'] })).length, 1)
+    segments(ctx).put(seg('them', 1, 5000, 'hiring plan discussed'))
+    meetings(ctx).put({ ...m, state: 'ended' })
+    sweep(ctx) // the final pass
+    await rag.idle()
+    assert.equal((await rag.search('hiring', { owners: [a], kinds: ['meeting'] })).length, 1)
+  } finally { cleanup() }
 })

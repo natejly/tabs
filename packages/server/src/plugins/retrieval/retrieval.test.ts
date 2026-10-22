@@ -5,7 +5,7 @@ import { retrievalContract } from '../../slots.contract.js'
 import type { Retrieval } from '../../slots.js'
 import { CAP, chunk, chunkKindOf } from './chunk.js'
 import { FakeEmbedder } from './fake.js'
-import { fuse, RagStore, RAG_SCHEMA, type Embedder } from './store.js'
+import { combine, RagStore, RAG_SCHEMA, type Embedder } from './store.js'
 
 const store = (embedder?: Embedder) => {
   const db = new Database(':memory:')
@@ -77,11 +77,14 @@ test('chunk: the hard cap is never exceeded', () => {
   }
   assert.deepEqual(chunk('text', 't', 'same input ' + big), chunk('text', 't', 'same input ' + big))
 })
-test('fuse: a chunk top in both lists comes first', () => {
-  const f = fuse([['a', 'b', 'c'], ['d', 'a', 'b']])
-  assert.equal(f[0]![0], 'a')
-  assert.deepEqual(f.map((x) => x[0]), ['a', 'b', 'd', 'c'])
-  assert.equal(fuse([['x', 'y'], ['x', 'z']])[0]![0], 'x')
+test('combine: semantic top beats a noisy keyword top; phrase hits lead; both lists beat one', () => {
+  const kw = (id: string, score: number, phrase = false) => ({ id, score, phrase })
+  const sem: [string, number][] = [['s1', 0.9], ...Array.from({ length: 8 }, (_, i): [string, number] => [`m${i}`, 0.6 - i * 0.01]), ['n', 0.5]]
+  assert.equal(combine([kw('n', 5), kw('z', 1)], sem)[0]![0], 's1')
+  assert.equal(combine([kw('p', 1, true), kw('z', 5)], sem)[0]![0], 'p')
+  const both = combine([kw('b', 5), kw('k', 5)], [['b', 0.9], ['s', 0.9]])
+  assert.equal(both[0]![0], 'b')
+  assert.equal(combine([kw('x', 2), kw('y', 1)])[0]![0], 'x')
 })
 test('store: a bad FTS query falls back instead of throwing; folder filter is case-insensitive', async () => {
   const s = store()
@@ -90,4 +93,34 @@ test('store: a bad FTS query falls back instead of throwing; folder filter is ca
   await s.embedPending(10)
   assert.ok((await s.search('"quoted" NEAR( AND', { owners: ['o'] })).length >= 1)
   assert.deepEqual((await s.search('hello', { owners: ['o'], folder: 'notes' })).map((h) => h.docId), ['a'])
+})
+
+test('keyword search ignores stopwords but still matches an exact phrase of them', async () => {
+  const s = store()
+  const d = (id: string, text: string) => ({ id, owner: 'o', kind: 'file' as const, ref: id, title: id, text, updatedAt: 1 })
+  s.upsert(d('stops', 'what is the best of all that you have'))
+  s.upsert(d('real', 'the quokka sanctuary'))
+  assert.deepEqual((await s.search('what is the quokka', { owners: ['o'] })).map((h) => h.ref), ['real'])
+  assert.deepEqual((await s.search('out of office', { owners: ['o'] })).length, 0)
+  s.upsert(d('ooo', 'I am out of office today'))
+  assert.deepEqual((await s.search('out of office', { owners: ['o'] })).map((h) => h.ref), ['ooo'])
+})
+
+test('only: semantic returns nothing for a keyword-only store', async () => {
+  const s = store()
+  s.upsert({ id: 'a', owner: 'o', kind: 'file', ref: 'a', title: 'a', text: 'quokka', updatedAt: 1 })
+  assert.equal((await s.search('quokka', { owners: ['o'], only: 'semantic' })).length, 0)
+  assert.equal((await s.search('quokka', { owners: ['o'], only: 'keyword' })).length, 1)
+})
+
+test('relevance cutoff: a nonsense query gets no semantic-only hits; a paraphrase is strong', async () => {
+  const s = store(new FakeEmbedder())
+  const d = (id: string, text: string) => s.upsert({ id, owner: 'o', kind: 'file', ref: id, title: id, text, updatedAt: 1 })
+  d('car', 'I want to buy a car in spring')
+  d('nut', 'Allergic to peanuts and shellfish')
+  while ((await s.embedPending(100)) > 0);
+  assert.deepEqual(await s.search('zxqv wibble frotz', { owners: ['o'] }), [])
+  const [h] = await s.search('purchase an automobile', { owners: ['o'] })
+  assert.equal(h!.ref, 'car')
+  assert.ok(h!.sim! >= 0.2 + 0.08 && h!.strong && !h!.kw)
 })
