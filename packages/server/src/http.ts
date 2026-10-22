@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { BADGE_CHOICES, BLADE_PATTERNS, MODES, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
+import { BADGE_CHOICES, BLADE_PATTERNS, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
 import type { CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@grokbot/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -61,6 +61,7 @@ const sendPrompt = z.object({
   attachments: z.array(z.string().min(1)).max(10).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
+  replyTo: z.string().min(1).optional(),
   voice: z.object({ model: z.enum(['auto', 'same', 'fast']), heard: z.string().max(2000).optional() }).optional(),
 }).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
 
@@ -203,6 +204,18 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/audit', (c) =>
     c.json(ctx.audit.list({ agentId: c.req.query('agentId') || undefined, limit: Number(c.req.query('limit')) || 200, before: c.req.query('before') || undefined })),
   )
+  app.post('/api/entries/:entryId/reactions', async (c) => {
+    const { emoji, on } = z.object({ emoji: z.enum(REACTION_EMOJI), on: z.boolean() }).parse(await c.req.json())
+    const e = ctx.tx.get(c.req.param('entryId'))
+    if (!e || (e.body.kind !== 'user_message' && e.body.kind !== 'assistant_text')) throw new HttpError(404, 'No such message')
+    const had = (e.body.reactions ?? []).some((r) => r.emoji === emoji && r.by === 'owner')
+    const rest = (e.body.reactions ?? []).filter((r) => !(r.emoji === emoji && r.by === 'owner'))
+    const updated = ctx.tx.update(e.entryId, { reactions: on ? [...rest, { emoji, by: 'owner' as const, at: Date.now() }] : rest })
+    // Not a turn: the Bot sees it at the start of its next one.
+    const bot = e.authorAgentId ?? e.agentId
+    if (on && !had && e.body.kind === 'assistant_text' && ctx.agents.get(bot)?.kind === 'bot') ctx.suggestions.addNotice(bot, `Owner reacted ${emoji} to your message "${e.body.text.slice(0, 80)}"`)
+    return c.json({ entry: updated })
+  })
   app.post('/api/interrupt', async (c) => {
     const { agentId } = z.object({ agentId: z.string() }).parse(await c.req.json())
     return c.json({ hadActiveRun: ctx.loop.interrupt(agentId) })

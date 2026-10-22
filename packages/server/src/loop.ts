@@ -40,6 +40,8 @@ const INLINE_ROUNDS = 2 // delegation policy: tool rounds a parent turn may spen
 const INLINE_PLUGINS = new Set(['core', 'agents', 'memory', 'routines']) // bookkeeping tools that never count: plan, output_read, skills, suggest, task, memory, routines
 const INLINE_BUDGET_MSG = 'Not run: this turn has used its inline tool budget (2 rounds). Hand the rest of this work to a background worker with task {background: true} (or continue a worker you already started with task {worker: id}), then reply to the owner; the result arrives as a message.'
 
+const NO_FILLER = new Set(['react', 'reply_to', 'ask_owner', 'pass']) // a round of only these gets no "On it" line
+
 /** A tool result's text (a result with images is a list of blocks). */
 const textOf = (c: ToolResult['content'] | undefined): string => (c === undefined ? '' : typeof c === 'string' ? c : c.map((b) => (b.type === 'text' ? b.text : '')).join(''))
 
@@ -69,6 +71,8 @@ interface Queued {
   /** Another Bot sent this (message_bot). */
   from?: BotFrom
   mentions?: MentionChip[]
+  /** entryId of the message this one replies to. */
+  replyTo?: string
   /** Sources of the sending turn's untrusted content: the receiving turn starts tainted. */
   inheritSources?: string[]
 }
@@ -134,6 +138,8 @@ export interface ConversationOpts {
   thread?: string
   /** Length of the Bot-to-Bot chain this turn belongs to. */
   chain?: number
+  /** The owner message this turn answers: its assistant_text entries carry it as `replyTo` (absent on a resumed turn). */
+  messageId?: string
 }
 
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
@@ -142,7 +148,7 @@ class BlockStreams implements StreamHandlers {
   turn?: TurnStats
   private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout }[] = []
   /** `pro` set = proactive turn: text is held back until final, NO_REPLY dropped, entries marked (P5). */
-  constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }, private hold?: (text: string) => void) {}
+  constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }, private hold?: (text: string) => void, private replyTo?: () => string | undefined) {}
 
   start(kind: 'text' | 'thinking'): void {
     this.blocks.push({ kind, buf: '', last: 0 })
@@ -194,7 +200,8 @@ class BlockStreams implements StreamHandlers {
     if (b.kind === 'thinking') return { kind: 'thinking', summary: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming } as const
     const extras = this.pro ? proactiveExtras(this.ctx, this.t.agent, this.pro.source, this.pro.why) : {}
     if ('held' in extras) this.ctx.audit.log('proactive_held', this.t.tAgentId, { source: this.pro?.source })
-    return { kind: 'assistant_text', text: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...extras } as const
+    const replyTo = this.replyTo?.()
+    return { kind: 'assistant_text', text: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...(replyTo ? { replyTo } : {}), ...extras } as const
   }
 }
 
@@ -257,10 +264,10 @@ export class Loop {
       ...(initiator === 'user' && req.voice?.heard !== undefined ? { heard: req.voice.heard } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
-      ...(req.from ? { from: req.from } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}),
+      ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}),
     }
     if (initiator !== 'heartbeat')
-      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(steer ? { steering: true } : {}) }, undefined, q.messageId)
+      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}), ...(steer ? { steering: true } : {}) }, undefined, q.messageId)
     const active = this.runs.get(agent.id)
     const run = active ?? new Run()
     for (const c of [q, ...carry]) this.enqueue(agent.id, run, c)
@@ -541,7 +548,7 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; from?: BotFrom; inheritSources?: string[] } | undefined,
+    t: Target, m: { messageId?: string; replyTo?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; from?: BotFrom; inheritSources?: string[] } | undefined,
     signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'why' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
@@ -564,6 +571,8 @@ export class Loop {
         }
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.timezone()) },
+          ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
+          ...this.replyNote(m.replyTo),
           ...this.viewingNote(t.agent, m.viewing).map((n) => ({ type: 'text' as const, text: `<viewing>${n}</viewing>` })),
           ...(m.heard !== undefined ? [{ type: 'text' as const, text: heardNote(m.heard) }] : []),
           ...notices.map((n) => ({ type: 'text' as const, text: `<notice>${n}</notice>` })),
@@ -580,7 +589,7 @@ export class Loop {
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return ''
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      return await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, ...o })
+      return await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, ...o })
     } catch (e) {
       if (signal.aborted) return ''
       const err = describeApiError(e)
@@ -589,6 +598,13 @@ export class Loop {
     } finally {
       kvSet(ctx.db, inflight, '')
     }
+  }
+
+  /** `<reply_to>` head block: the quoted message (or card) the owner replied to. */
+  private replyNote(id?: string): { type: 'text'; text: string }[] {
+    const b = id ? this.ctx.tx.get(id)?.body : undefined
+    const q = b?.kind === 'user_message' || b?.kind === 'assistant_text' ? b.text : b?.kind === 'widget' ? b.fallback : ''
+    return q ? [{ type: 'text', text: `<reply_to id="${id}">${q.slice(0, 300)}</reply_to>` }] : []
   }
 
   /** Per-message "owner is viewing ..." notes from whichever plugin owns the item. */
@@ -682,6 +698,8 @@ export class Loop {
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
     seen.turn = turn
+    const answers = source === 'user' && !quiet && !o.child ? o.messageId : undefined
+    turn.messageId = answers
     const manifest: ManifestItem[] = [] // metadata about what went in; never prompt text
     if (!quiet && !o.child) { addItems(manifest, o.noteItems ?? []); addItems(manifest, await injectedItems(ctx, t.agent, snap, o.thread)); saveManifest(ctx, t.tSessionId, manifest) }
     const guard = new Guard()
@@ -702,7 +720,7 @@ export class Loop {
       const settings = ctx.settings.get()
       const cx = ctx.settings.contextFor(t.agent)
       const lastRound = round === maxRounds - 1 // L6: no tools on the last allowed round, so the turn ends with a summary
-      const streams = new BlockStreams(ctx, t, quiet, pro, o.hold)
+      const streams = new BlockStreams(ctx, t, quiet, pro, o.hold, () => turn.replyTo ?? answers)
       let msg: BetaMessage
       try {
         const call = () => {
@@ -744,7 +762,7 @@ export class Loop {
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
       // Tell the owner we're on it before the tool cards appear (chat only, not in the model history).
-      if (round === 0 && source === 'user' && !quiet && !o.child && msg.content.some((b) => (b.type === 'tool_use' && b.name !== 'pass') || b.type === 'server_tool_use') && !finalText.trim())
+      if (round === 0 && source === 'user' && !quiet && !o.child && msg.content.some((b) => (b.type === 'tool_use' && !NO_FILLER.has(b.name)) || b.type === 'server_tool_use') && !finalText.trim())
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'assistant_text', text: 'On it, checking now.', streaming: false }, t.author)
 
       if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') {
