@@ -194,6 +194,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     try {
       const res = await run, text = res.text.trim()
       if (!meetings(ctx).get(m.id)) throw new HttpError(404, 'No such meeting') // deleted while this chunk was being transcribed: keep nothing
+      for (const o of segsOf(ctx, m.id)) if (o.track === track && o.seq === seq) segments(ctx).del(o.id) // a retried chunk replaces its earlier rows
       const stored: MeetingSegment[] = []
       if (track === 'them' && res.turns?.length && res.wav && diarizeOn(ctx)) {
         diarizeChunk(ctx, m, { turns: res.turns, wav: res.wav }, t0).forEach((d, i) => stored.push(segments(ctx).put({ id: `${m.id}:them:${seq}:${i}`, meetingId: m.id, track, seq, ...d })))
