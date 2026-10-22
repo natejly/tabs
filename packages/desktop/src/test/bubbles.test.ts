@@ -3,9 +3,10 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Entry } from '@grokbot/protocol'
+import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from '../renderer/src/components/entries/reactions'
 import { Markdown } from '../renderer/src/components/Markdown'
 import { BubbleWrap } from '../renderer/src/components/entries/BubbleWrap'
-import { bubbleRuns, bubblesOn } from '../renderer/src/lib/bubbles'
+import { bubbleRuns, bubblesOn, sideOf } from '../renderer/src/lib/bubbles'
 import type { RenderItem } from '../renderer/src/lib/groupEntries'
 
 test('bubblesOn resolves auto against Tweaker mode', () => {
@@ -39,4 +40,37 @@ test('bubble markup wraps markdown and a code block; tail carries the time', () 
   assert.doesNotMatch(mid, /bub-tail|<time/)
   // Off: Chat renders the bare markup with no wrapper, so the legacy output is exactly the child.
   assert.doesNotMatch(renderToStaticMarkup(md), /bub/)
+})
+
+test('cards (question, canvas, genui, approval) are never bubbles and end a run', () => {
+  const cards = [
+    item('w', { kind: 'widget', pluginId: 'core', type: 'core.choice', data: {}, fallback: '', state: 'open' }),
+    item('c', { kind: 'artifact', type: 'canvas', id: 'c1' }),
+    item('u', { kind: 'artifact', type: 'ui', id: 'u1' }),
+    item('p', { kind: 'approval', status: 'pending' }),
+  ]
+  for (const c of cards) {
+    assert.equal(sideOf(c), null)
+    const runs = bubbleRuns([agent('a'), c, agent('b')])
+    assert.deepEqual(runs.map((r) => r.side), ['agent', null, 'agent'])
+    assert.deepEqual(runs.map((r) => r.tail), [true, false, true])
+  }
+})
+
+test('reactions, quote and reply bar render inside a bubble', () => {
+  const target = entry('t', { kind: 'user_message', text: 'earlier question', initiator: 'user' })
+  const e = entry('m', { kind: 'assistant_text', text: 'answer' })
+  const reactions = [{ emoji: '👍', by: 'owner' }, { emoji: '❤️', by: 'bot' }] as never
+  const inner = createElement('div', { className: 'assistant msg' },
+    createElement(QuoteLine, { replyTo: 't' }),
+    createElement(ReactionPills, { entry: e, reactions }),
+    createElement(ReactionBar, { entry: e, reactions, quote: 'answer' }))
+  const html = renderToStaticMarkup(createElement(ChatEntries.Provider, { value: { entries: [target], stopIds: new Set<string>() } },
+    createElement(BubbleWrap, { side: 'agent', tail: true, at: 0, children: inner })))
+  assert.match(html, /class="bub bub-agent bub-tail"/)
+  assert.match(html, /class="quote-line truncate"[^>]*>earlier question</)
+  assert.match(html, /reaction-pill mine/)
+  assert.match(html, /reaction-pill bot/)
+  assert.match(html, /class="reaction-bar" role="toolbar"/)
+  assert.match(html, /class="reply-btn"[^>]*>Reply</)
 })
