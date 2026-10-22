@@ -730,6 +730,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .ftree-row:hover .ftree-actions, .ftree-row:focus-within .ftree-actions { opacity: 1; }
 .ftree-more { flex-wrap: wrap; padding: var(--s-2); padding-left: calc(var(--s-2) + var(--depth, 0) * var(--s-4) + var(--s-5)); }
 .ftree-more select { height: 26px; }
+.ftree-more label { white-space: nowrap; }
 .stack.drop-over { outline: 2px dashed var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .lib-match { display: block; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
