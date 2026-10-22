@@ -78,6 +78,13 @@ export class Transcript {
     return b?.kind === 'user_message' ? b.text : ''
   }
 
+  /** Newest owner/assistant text per agent (raw, capped): the expanded sidebar's preview line. Held and still-empty entries are skipped. */
+  lastTexts(): Record<string, string> {
+    const w = "kind IN ('user_message','assistant_text') AND json_extract(data,'$.body.text')<>'' AND COALESCE(json_extract(data,'$.body.held'),0)=0"
+    const rows = this.db.prepare(`SELECT agent_id AS id, substr(json_extract(data,'$.body.text'),1,400) AS t FROM entries e WHERE ${w} AND seq=(SELECT MAX(seq) FROM entries WHERE agent_id=e.agent_id AND ${w})`).all() as { id: string; t: string }[]
+    return Object.fromEntries(rows.map((r) => [r.id, r.t]))
+  }
+
   /** The tool_call entry for a Claude tool_use id (restart recovery). */
   toolCall(toolUseId: string): Entry | undefined {
     const r = this.db.prepare("SELECT data FROM entries WHERE kind='tool_call' AND json_extract(data,'$.body.toolUseId')=? LIMIT 1").get(toolUseId)
