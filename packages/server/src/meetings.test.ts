@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile, Meeting, MeetingSegment, MeetingSetup } from '@grokbot/protocol'
+import { DEFAULT_MEETING_PREFS, type BotFile, type Meeting, type MeetingSegment, type MeetingSetup } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { linkTimes, mergeSegments } from './plugins/meetings/merge.js'
@@ -566,9 +566,9 @@ test('linkTimes: bare times become links, linked ones are untouched, h:mm:ss wor
 
 test('prefs: defaults, partial PUT merges and persists, bad body is 400', async () => {
   const s = setup()
-  assert.deepEqual(await (await s.req('/prefs')).json(), { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true })
+  assert.deepEqual(await (await s.req('/prefs')).json(), DEFAULT_MEETING_PREFS)
   const p = await (await s.req('/prefs', 'PUT', { summary: false, notesModel: 'm-x', junk: 1 })).json()
-  assert.deepEqual(p, { notesModel: 'm-x', summary: false, liveExpand: true, liveAnswers: true, diarize: true })
+  assert.deepEqual(p, { ...DEFAULT_MEETING_PREFS, notesModel: 'm-x', summary: false })
   assert.equal(((await (await s.req('/prefs')).json()) as { summary: boolean }).summary, false)
   assert.equal((await s.req('/prefs', 'PUT', { summary: 'no' })).status, 400)
   assert.equal((await s.req('/prefs', 'PUT', { notesModel: 'x'.repeat(101) })).status, 400)

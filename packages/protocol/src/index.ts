@@ -987,6 +987,8 @@ export interface LocalSettings {
   remoteServer?: ServerConnection | null
   /** Desktop only: per-device voice settings (absent = defaults). */
   voice?: VoiceSettings
+  /** Desktop only: meeting overlay shortcuts (absent = defaults). */
+  overlay?: OverlaySettings
 }
 export interface LocalWhisperStatus {
   /** whisper-cli path, null = not installed */
@@ -1029,6 +1031,10 @@ export interface VoiceSettings {
   /** Talk mode engine: the standard call, or OpenAI Realtime (audio streams to OpenAI both ways, relayed by the server). */
   talkMode: 'standard' | 'realtime'
 }
+/** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
+export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
+export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
+export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard' }
@@ -1354,8 +1360,24 @@ export interface RetrievalHit { source: 'file' | string; title: string; snippet:
 /** A live answer: documents that match a question heard in a meeting. */
 export interface MeetingHint { id: string; meetingId: string; segmentId: string; t0: number; query: string; hits: RetrievalHit[]; createdAt: number }
 /** Server-side meeting settings. `notesModel: ''` = the reviewer model. */
-export interface MeetingPrefs { notesModel: string; summary: boolean; liveExpand: boolean; liveAnswers: boolean; diarize: boolean }
-export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true }
+export interface MeetingPrefs {
+  notesModel: string
+  summary: boolean
+  liveExpand: boolean
+  liveAnswers: boolean
+  diarize: boolean
+  /** '' = fastest model of the Bot's provider */
+  assistModel: string
+  /** Answer questions heard in the meeting in the overlay without a keypress. */
+  autoAnswer: boolean
+}
+export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true, assistModel: '', autoAnswer: true }
+const QUESTION_START = /^(who|what|when|where|why|how|which|do we|did we|can we|could we|should we|what about|remind me|any update)\b/i
+/** Does this transcript line sound like a question? */
+export const looksLikeQuestion = (text: string): boolean => text.includes('?') || QUESTION_START.test(text.trim())
+export type MeetingAssistKind = 'question' | 'say' | 'screen'
+/** Stream events of an overlay assist answer. */
+export type MeetingAssistEvent = { sources: { title: string; fileId?: string }[] } | { t: string } | { done: true; model: string } | { error: string }
 /** `data` of the `meetings.card` widget. */
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 
@@ -1477,5 +1499,25 @@ export interface MeetingsDesktopApi {
   }
   /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. */
   setRecording(on: boolean): Promise<void>
+  /** Main window: the assist overlay window and its global shortcuts. */
+  overlay: {
+    toggle(): Promise<void>
+    show(): Promise<void>
+    isVisible(): Promise<boolean>
+    onVisible(cb: (on: boolean) => void): () => void
+    getSettings(): Promise<OverlaySettings>
+    setSettings(patch: Partial<OverlaySettings>): Promise<{ ok: true; settings: OverlaySettings } | { ok: false; error: string }>
+  }
+  /** Overlay window only (#/overlay). */
+  overlayWindow: {
+    hide(): Promise<void>
+    setCompact(on: boolean): Promise<void>
+    captureScreen(): Promise<{ ok: true; image: { mediaType: 'image/jpeg'; data: string } } | { ok: false; reason: 'denied' | 'error'; message: string }>
+    openScreenSettings(): Promise<void>
+    openMain(): Promise<void>
+    onCommand(cb: (cmd: 'say' | 'screen') => void): () => void
+    getSettings(): Promise<OverlaySettings>
+    onSettings(cb: (s: OverlaySettings) => void): () => void
+  }
 }
 export { isPublicSuffix, registrableDomain } from './psl.js'
