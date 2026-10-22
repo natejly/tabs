@@ -20,6 +20,29 @@ const scopeOf = (v: unknown): MemoryScope | undefined => (v === 'owner' || v ===
 const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner: a lasting fact about the owner themselves, shared with every Bot' }
 const store = (c: ToolCtx) => c.ctx.slots.get('memory', { agent: c.t.agent })
 
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+/** Meaning-and-words search through the retrieval slot, laid out like the provider's regex recall; undefined = no provider or nothing found (the regex path then answers). */
+async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | undefined): Promise<string | undefined> {
+  const id = c.t.agent.id
+  try {
+    const hits = await c.ctx.slots.get('retrieval').search(query, { owners: scope === 'owner' ? ['owner'] : scope === 'bot' ? [id] : [id, 'owner'], kinds: ['memory'], k: 20 })
+    if (!hits.length) return undefined
+    const m = store(c)
+    const lines = new Map((await Promise.all([scope === 'owner' ? [] : m.list({ agentId: id, scope: 'bot' }), scope === 'bot' ? [] : m.list({ scope: 'owner' })])).flat().map((l) => [l.id, l]))
+    const shared: string[] = [], own: string[] = []
+    for (const h of hits) {
+      const l = lines.get(h.ref)
+      if (l) (l.scope === 'owner' ? shared : own).push(`#${l.index} ${day(l.createdAt)} ${l.text}`)
+    }
+    const n = shared.length + own.length
+    if (!n) return undefined
+    return `${[shared.length && `Shared (owner):\n${shared.join('\n')}`, own.length && (shared.length ? `Yours:\n${own.join('\n')}` : own.join('\n'))].filter(Boolean).join('\n\n')}\n${n} match${n === 1 ? '' : 'es'} (by meaning and words).`
+  } catch (e) {
+    if (e instanceof SlotError) return undefined
+    throw e
+  }
+}
+
 // Sub-agents never get these (parentOnly): they cannot judge what is already known.
 const tools: ToolDef[] = [
   {
@@ -39,15 +62,20 @@ const tools: ToolDef[] = [
   },
   {
     name: 'memory_recall',
-    description: 'Search every memory ever recorded (yours and the shared owner memory), word for word. Newest matches first fit; use it when your memory block does not have the detail.',
-    properties: { query: S('Words or a regular expression to search your memories for'), scope: { ...SCOPE, description: 'owner: search only the shared owner memory; bot: only your own; default both' } },
+    description: 'Search every memory ever recorded (yours and the shared owner memory), by meaning and by words. A regular expression is still accepted. Use it when your memory block does not have the detail.',
+    properties: { query: S('What to look for: words, a question, or a regular expression'), scope: { ...SCOPE, description: 'owner: search only the shared owner memory; bot: only your own; default both' } },
     required: ['query'],
     parentOnly: true,
     summary: (i) => `Recall: ${i.query ?? i.regex}`,
     async run(i, c) {
       const scope = scopeOf(i.scope)
       // `regex` is the pre-slots name: a model that copies it from an old transcript still works.
-      return store(c).recall(c.t.agent.id, str(i.query ?? i.regex, 'query'), scope ? { scope } : {})
+      const query = str(i.query ?? i.regex, 'query')
+      if (!/[\\|()\[\]^$*+?{}]/.test(query)) {
+        const hybrid = await recallHybrid(c, query, scope)
+        if (hybrid) return hybrid
+      }
+      return store(c).recall(c.t.agent.id, query, scope ? { scope } : {})
     },
   },
 ]

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopApi } from '@grokbot/protocol'
+import type { DesktopApi, OverlaySettings } from '@grokbot/protocol'
 
 const sub = <T>(ch: string, fn: (v: T) => void) => {
   const l = (_e: unknown, v: T) => fn(v)
@@ -48,6 +48,24 @@ const api: DesktopApi = {
       onError: (cb) => sub('meetings:sck:error', (m: unknown) => cb(String(m))),
     },
     setRecording: (on) => ipcRenderer.invoke('meetings:setRecording', on),
+    overlay: {
+      toggle: () => ipcRenderer.invoke('overlay:toggle'),
+      show: () => ipcRenderer.invoke('overlay:show'),
+      isVisible: () => ipcRenderer.invoke('overlay:isVisible'),
+      onVisible: (cb) => sub('meetings:overlay:visible', (on: boolean) => cb(!!on)),
+      getSettings: () => ipcRenderer.invoke('overlay:getSettings'),
+      setSettings: (patch) => ipcRenderer.invoke('overlay:setSettings', patch),
+    },
+    overlayWindow: {
+      hide: () => ipcRenderer.invoke('overlay:hide'),
+      setCompact: (on) => ipcRenderer.invoke('overlay:setCompact', on),
+      captureScreen: () => ipcRenderer.invoke('overlay:captureScreen'),
+      openScreenSettings: () => ipcRenderer.invoke('overlay:openScreenSettings'),
+      openMain: () => ipcRenderer.invoke('overlay:openMain'),
+      onCommand: (cb) => sub('meetings:overlay:command', (c: 'say' | 'screen') => cb(c)),
+      getSettings: () => ipcRenderer.invoke('overlay:getSettings'),
+      onSettings: (cb) => sub('meetings:overlay:settings', (s: OverlaySettings) => cb(s)),
+    },
   },
   voice: {
     getSettings: () => ipcRenderer.invoke('voice:getSettings'),

@@ -113,7 +113,7 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
         </div>
         {more === f.id && (
           <div className="ftree-more row gap" style={{ ['--depth' as string]: depth }}>
-            <label className="row gap hint">Move to
+            <label className="check hint">Move to
               <select className="select" aria-label={`Move ${n.name} to`} value={dirOf(n.path)} onChange={(e) => void move(f, e.target.value)}>
                 {choices.map((c) => <option key={c} value={c}>{c || 'Top level'}</option>)}
               </select>
