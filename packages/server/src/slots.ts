@@ -12,7 +12,7 @@ export type { Platform, Side, SlotId }
 export const SLOTS: Record<SlotId, { label: string; side: Side; appWide?: true }> = {
   sandbox: { label: "Bot's computer", side: 'server' }, browser: { label: 'Browser', side: 'server' }, memory: { label: 'Memory', side: 'server' },
   search: { label: 'Web search', side: 'server' }, transcriber: { label: 'Transcription', side: 'server' }, notify: { label: 'Phone notifications', side: 'server' },
-  'credential-store': { label: 'Secret storage', side: 'server', appWide: true },
+  'credential-store': { label: 'Secret storage', side: 'server', appWide: true }, retrieval: { label: 'Document search', side: 'server', appWide: true },
   'local-exec': { label: "Owner's computer", side: 'agent' }, 'browser-logins': { label: "Owner's browser logins", side: 'agent', appWide: true }, 'secure-approval': { label: 'Approval confirmation', side: 'client' }, 'audio-capture': { label: 'Meeting audio', side: 'client' },
 }
 
@@ -109,7 +109,13 @@ export interface SearchProvider {
 export interface Transcriber {
   /** Optional cheap guess at a still-running utterance (rolling partials); callers fall back to `transcribe({ fast: true })`. */
   partial?(audio: { bytes: Buffer; mime: string }, o?: { language?: string }): Promise<{ text: string }>
-  transcribe(audio: { bytes: Buffer; mime: string }, o?: { prompt?: string; language?: string; /** Prefer speed over accuracy (a provider may pick a smaller model). */ fast?: boolean }): Promise<{ text: string }>
+  transcribe(audio: { bytes: Buffer; mime: string }, o?: { prompt?: string; language?: string; /** Prefer speed over accuracy (a provider may pick a smaller model). */ fast?: boolean }): Promise<{
+    text: string
+    /** Speaker turns with ms offsets inside the audio (local whisper with a `-tdrz` model only). */
+    turns?: { t0: number; t1: number; text: string }[]
+    /** Server-internal: the 16 kHz mono s16le wav whisper ran on; present only with `turns`, for voiceprints. Never stored or sent. */
+    wav?: Buffer
+  }>
 }
 export interface Notifier { push(n: { title?: string; message: string; urgent?: boolean }): Promise<void> }
 export interface CredentialStore {
@@ -143,9 +149,25 @@ export interface SecureApproval {
   verify(approvalId: string, proof: Record<string, unknown>): Promise<boolean>
 }
 
+// ---- retrieval ----
+export type ChunkKind = 'text' | 'markdown' | 'pdf' | 'docx' | 'sheet' | 'code' | 'transcript' | 'memory'
+export interface RagDoc { id: string; owner: string; kind: 'file' | 'memory' | 'meeting'; ref: string; title: string; text: string; source?: string; updatedAt: number; chunker?: ChunkKind }
+export interface RagHit { docId: string; owner: string; kind: string; ref: string; title: string; chunk: string; meta: Record<string, unknown>; score: number; source?: string; /** Cosine, when the chunk came from the semantic list. */ sim?: number; /** Came from the keyword list. */ kw?: boolean; /** A keyword match or a clearly relevant semantic one (the bar for unprompted excerpts). */ strong?: boolean }
+export interface Retrieval {
+  mode: 'hybrid' | 'keyword'
+  /** Queue (or re-queue) a document; a same-hash document is a no-op. */
+  upsert(doc: RagDoc): void
+  remove(docId: string): void
+  removeOwner(owner: string): void
+  search(q: string, o: { owners: string[]; kinds?: RagDoc['kind'][]; ref?: string; folder?: string; k?: number; signal?: AbortSignal; only?: 'keyword' | 'semantic' }): Promise<RagHit[]>
+  /** Wait until the queue is empty (tests, eval). */
+  idle(): Promise<void>
+  stats(): { docs: number; chunks: number; queued: number; failed?: number; paused?: string; embedder?: string }
+}
+
 export interface SlotImpl {
   sandbox: Sandbox; browser: Browser; memory: MemoryStore; search: SearchProvider; transcriber: Transcriber; notify: Notifier
-  'credential-store': CredentialStore; 'local-exec': LocalExec; 'browser-logins': BrowserLogins; 'secure-approval': SecureApproval
+  'credential-store': CredentialStore; retrieval: Retrieval; 'local-exec': LocalExec; 'browser-logins': BrowserLogins; 'secure-approval': SecureApproval
   /** Runs entirely in the client; the server only arbitrates. */
   'audio-capture': undefined
 }
