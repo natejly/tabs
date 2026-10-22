@@ -11,7 +11,7 @@ import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { cachedModels } from './providers/keys.js'
 import { heardNote, routeVoiceModel } from './voiceRoute.js'
-import { describeModel, providerOf, splitModel } from './providers/models.js'
+import { providerOf } from './providers/models.js'
 import { pruneImages } from './transcript.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
@@ -493,11 +493,10 @@ export class Loop {
         await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - run.lastUserAt))))
       }
       for (let m = run.abort.signal.aborted ? undefined : this.next(agentId, run); m; m = run.abort.signal.aborted ? undefined : this.next(agentId, run)) {
-        let agent = ctx.agents.get(agentId)
+        const agent = ctx.agents.get(agentId)
         if (!agent) break
         run.current = m.initiator
         run.turnAt = Date.now()
-        agent = this.sameProvider(agent)
         try {
           if (m.turnModel) ctx.settings.setTurnModel(agentId, m.turnModel)
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, run.abort.signal, m.why ?? 'Heartbeat check')
@@ -533,25 +532,6 @@ export class Loop {
     const set = this.aux.get(agentId) ?? this.aux.set(agentId, new Set()).get(agentId)!
     set.add(ac)
     return { signal: ac.signal, end: () => set.delete(ac) }
-  }
-
-  /** True when `agent`'s effective provider differs from the one session `sid` began with (sessions that predate the record were Anthropic's). */
-  providerSwitched(agent: Agent, sid: string): boolean {
-    const { ctx } = this
-    const now = providerOf(ctx.settings.modelFor(agent))
-    const k = `sessionProvider:${sid}`
-    const prev = kvGet(ctx.db, k) || (ctx.msgs.last(sid) ? 'anthropic' : undefined)
-    kvSet(ctx.db, k, now)
-    return !!prev && prev !== now
-  }
-
-  /** A Bot's effective provider changed since its session began: start a fresh session (Anthropic-only history blocks are never translated). */
-  private sameProvider(agent: Agent): Agent {
-    if (agent.kind !== 'bot' || !this.providerSwitched(agent, agent.currentSessionId)) return agent
-    const model = this.ctx.settings.modelFor(agent)
-    const fresh = this.ctx.agents.fresh(agent.id, `Switched to ${describeModel(providerOf(model), splitModel(model).id)?.label ?? splitModel(model).id}; started a fresh conversation.`)
-    this.providerSwitched(fresh, fresh.currentSessionId)
-    return fresh
   }
 
   /**
