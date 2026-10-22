@@ -1,9 +1,10 @@
 import type { Ctx } from '../../ctx.js'
 import { uid } from '../../util.js'
+import { meetingPrefs } from './prefs.js'
 import { speakers } from './store.js'
 
-/** Whether to label speakers on the `them` track. The prefs slice replaces this with the real switch. */
-export const diarizeOn = (_ctx: Ctx): boolean => true
+/** Whether to label speakers on the `them` track. */
+export const diarizeOn = (ctx: Ctx): boolean => meetingPrefs(ctx).diarize
 
 const N = 512, BANDS = 24, THRESH = 0.25, MIN_MS = 1000
 

@@ -1,12 +1,17 @@
-import type { Meeting, MeetingSpeaker, UpcomingMeeting } from '@grokbot/protocol'
+import type { Meeting, MeetingSegment, MeetingSpeaker, UpcomingMeeting } from '@grokbot/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { accounts, creds, g } from '../google/client.js'
 import { deleteFile } from '../files/tools.js'
+import { askMeetings } from './ask.js'
 import { clearSpeakers, diarizeChunk, diarizeOn } from './diarize.js'
+import { expandNotes } from './expand.js'
+import { clearHints, delHints, hints, maybeHint } from './hints.js'
 import { mergeSegments } from './merge.js'
+import { meetingPrefs, setMeetingPrefs } from './prefs.js'
+import { getRetrieval } from '../../retrieval.js'
 import { captureSetup, getTranscriber, transcriberHint } from './slots.js'
 import { env, meetings, pub, segments, segsOf, speakers, syncCard, type Rec } from './store.js'
 import { summarize } from './summarize.js'
@@ -60,7 +65,7 @@ export function finish(ctx: Ctx, id: string, wait = true): Promise<void> {
       await Promise.race([Promise.allSettled(pending), new Promise((r) => (t = setTimeout(r, env.endWaitMs)))]).finally(() => clearTimeout(t))
     }
     await summarize(ctx, id)
-  })().catch((e) => console.error('[meetings] summary job failed:', errMsg(e))).finally(() => { jobs.delete(id); clearSpeakers(id) })
+  })().catch((e) => console.error('[meetings] summary job failed:', errMsg(e))).finally(() => { jobs.delete(id); clearSpeakers(id); clearHints(id) })
   jobs.set(id, job)
   return job
 }
@@ -131,6 +136,13 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     return c.json(out)
   })
 
+  app.get('/api/meetings/prefs', (c) => c.json(meetingPrefs(ctx)))
+  app.put('/api/meetings/prefs', async (c) => c.json(setMeetingPrefs(ctx, await c.req.json().catch(() => null))))
+  app.post('/api/meetings/ask', async (c) => {
+    const b = z.object({ q: z.string().trim().min(1).max(1000), meetingIds: z.array(z.string().max(100)).max(50).optional(), agentId: z.string().max(100).optional() }).parse(await c.req.json().catch(() => ({})))
+    return c.json(await askMeetings(ctx, b))
+  })
+
   app.get('/api/meetings', (c) => c.json(meetings(ctx).list().map(pub).sort((a: Meeting, b: Meeting) => b.startedAt - a.startedAt)))
   app.get('/api/meetings/:id', (c) => c.json({ ...pub(get(ctx, c.req.param('id'))), pending: inflight.get(c.req.param('id'))?.size ?? 0 }))
   app.delete('/api/meetings/:id', (c) => {
@@ -142,6 +154,8 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     meetings(ctx).del(m.id)
     hits.delete(m.id)
     clearSpeakers(m.id)
+    clearHints(m.id)
+    delHints(ctx, m.id)
     inflight.delete(m.id)
     return c.json({ ok: true })
   })
@@ -178,9 +192,12 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     try {
       const res = await run, text = res.text.trim()
       if (!meetings(ctx).get(m.id)) throw new HttpError(404, 'No such meeting') // deleted while this chunk was being transcribed: keep nothing
+      const stored: MeetingSegment[] = []
       if (track === 'them' && res.turns?.length && res.wav && diarizeOn(ctx)) {
-        diarizeChunk(ctx, m, { turns: res.turns, wav: res.wav }, t0).forEach((d, i) => segments(ctx).put({ id: `${m.id}:them:${seq}:${i}`, meetingId: m.id, track, seq, ...d }))
-      } else if (text) segments(ctx).put({ id: `${m.id}:${track}:${seq}`, meetingId: m.id, track, seq, t0, text })
+        diarizeChunk(ctx, m, { turns: res.turns, wav: res.wav }, t0).forEach((d, i) => stored.push(segments(ctx).put({ id: `${m.id}:them:${seq}:${i}`, meetingId: m.id, track, seq, ...d })))
+      } else if (text) stored.push(segments(ctx).put({ id: `${m.id}:${track}:${seq}`, meetingId: m.id, track, seq, t0, text }))
+      const before = segsOf(ctx, m.id).filter((s) => s.track === track && s.seq < seq).sort((a, b) => b.seq - a.seq)[0]
+      stored.forEach((s, i) => void maybeHint(ctx, m, s, stored[i - 1] ?? before)) // fire and forget: never delays or fails the chunk
       return c.json({ text })
     } catch (e) {
       if (e instanceof HttpError) throw e
@@ -193,6 +210,17 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/meetings/:id/speakers', (c) => {
     const ids = new Set(segsOf(ctx, get(ctx, c.req.param('id')).id).flatMap((s) => s.speaker ?? []))
     return c.json(speakers(ctx).list().filter((p) => ids.has(p.id)).map(({ print: _p, ...p }) => p) as Omit<MeetingSpeaker, 'print'>[])
+  })
+
+  app.post('/api/meetings/:id/expand', async (c) => c.json({ markdown: await expandNotes(ctx, get(ctx, c.req.param('id')).id) }))
+
+  app.get('/api/meetings/:id/hints', (c) => {
+    const after = Number(c.req.query('after') ?? -1) || -1, id = get(ctx, c.req.param('id')).id
+    return c.json(hints(ctx).list().filter((h) => h.meetingId === id && h.createdAt > after).sort((a, b) => a.createdAt - b.createdAt))
+  })
+  app.post('/api/meetings/:id/lookup', async (c) => {
+    const { q } = z.object({ q: z.string().trim().min(1).max(500) }).parse(await c.req.json().catch(() => ({})))
+    return c.json({ hits: await getRetrieval(ctx).search(q, { agentId: get(ctx, c.req.param('id')).agentId, limit: 5 }) })
   })
 
   // ponytail: `after` is accepted and ignored; transcripts are small, so the whole merged list is returned.

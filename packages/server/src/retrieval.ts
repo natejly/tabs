@@ -2,13 +2,12 @@ import { execFile as nodeExec } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import type { RetrievalHit } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { crewsOf } from './plugins/crew/store.js'
 import { filesDir, type OwnerRef } from './plugins/files/paths.js'
 import { files } from './plugins/files/tools.js'
 
-// Mirrors RetrievalHit in the spec; defined here so this module stands alone.
-export interface RetrievalHit { source: 'file' | string; title: string; snippet: string; score: number; fileId?: string; agentId?: string; path?: string; line?: number }
 export interface Retrieval { search(q: string, o: { agentId: string; limit?: number }): Promise<RetrievalHit[]> }
 type Exec = (file: string, args: string[], opts: { cwd: string; maxBuffer: number; timeout: number }) => Promise<{ stdout: string }>
 
