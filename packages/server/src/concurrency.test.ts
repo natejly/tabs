@@ -1,0 +1,292 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Entry, EntryBody } from '@grokbot/protocol'
+import type { Block, Msg, TurnRequest } from './claude.js'
+import type { StreamHandlers } from './claude.js'
+import type { TriageInput, TriageVerdict } from './loop.js'
+import { LEGACY_PLUGINS } from './plugins/builtin.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+
+type Ctx = ReturnType<typeof makeCtx>['ctx']
+type H = (req: TurnRequest, n: number) => Promise<Block[]> | Block[]
+
+/** Message ids a request carries (`<msg id="..."/>` heads); the last one is the turn it answers. */
+const idOf = (req: TurnRequest): string => {
+  const ids: string[] = []
+  for (const m of req.messages) {
+    if (m.role !== 'user' || !Array.isArray(m.content)) continue
+    for (const b of m.content) {
+      const x = b.type === 'text' ? /^<msg id="(.+?)"\/>$/.exec(b.text) : null
+      if (x) ids.push(x[1])
+    }
+  }
+  return ids.at(-1) ?? (req.tools.length === 0 ? 'triage' : '')
+}
+const userText = (req: TurnRequest): string => JSON.stringify(req.messages.at(-1)!.content)
+
+/** A model that answers per message id, so concurrent turns need no call-order script. Honors the abort signal while a handler waits. */
+class Routed extends FakeClaude {
+  seen = new Map<string, number>()
+  constructor(public handlers: Record<string, H>) {
+    super([])
+  }
+  override async stream(req: TurnRequest, h: StreamHandlers) {
+    this.calls.push(req)
+    const id = idOf(req)
+    const n = this.seen.get(id) ?? 0
+    this.seen.set(id, n + 1)
+    const content = await (this.handlers[id] ?? (() => [text('?')]))(req, n)
+    for (const b of content) if (b.type === 'text') (h.start('text'), h.delta('text', b.text))
+    const stop_reason = content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn'
+    return { id: 'msg_fake', type: 'message', role: 'assistant', model: req.model, content, stop_reason } as never
+  }
+}
+const gate = () => {
+  let open!: () => void
+  const p = new Promise<void>((r) => (open = r))
+  return { p, open }
+}
+/** Wait for `g`, or throw when the request is aborted (a real client does the same). */
+const hold = (g: Promise<void>, req: TurnRequest) =>
+  Promise.race([g, new Promise<void>((_, rej) => (req.signal?.aborted ? rej(new Error('aborted')) : req.signal?.addEventListener('abort', () => rej(new Error('aborted')))))])
+
+const parallel = async (): Promise<TriageVerdict> => ({ verdict: 'parallel' })
+const send = (ctx: Ctx, agentId: string, id: string, msg: string, extra: { queue?: boolean; replyTo?: string } = {}) => ctx.loop.sendPrompt({ agentId, messageId: id, text: msg, ...extra })
+const bodies = (ctx: Ctx, id: string): EntryBody[] => ctx.tx.page(id).map((e: Entry) => e.body)
+const replies = (ctx: Ctx, id: string) => bodies(ctx, id).flatMap((b) => (b.kind === 'assistant_text' && b.replyTo ? [{ text: b.text, replyTo: b.replyTo }] : []))
+const roles = (ctx: Ctx, sid: string) => ctx.msgs.load(sid).map((m: Msg) => m.role)
+const alternating = (r: string[]) => r.every((x, i) => x === (i % 2 ? 'assistant' : 'user'))
+const withCtx = async (claude: FakeClaude, fn: (c: { ctx: Ctx; main: ReturnType<Ctx['agents']['ensureMain']> }) => Promise<void>, plugins?: Parameters<typeof makeCtx>[2]) => {
+  const m = makeCtx(claude, undefined, plugins)
+  try { await fn({ ctx: m.ctx, main: m.ctx.agents.ensureMain() }) } finally { m.cleanup() }
+}
+const started = (claude: Routed, id: string) => waitFor(() => (claude.seen.get(id) ?? 0) >= 1)
+
+// ---- triage ----
+
+const live = (...ids: string[]): TriageInput['live'] => ids.map((messageId) => ({ messageId, text: `request ${messageId}` }))
+
+test('triage: replyTo a live turn (or one of its replies) steers that turn; a correction cue steers the only turn', async () => {
+  const claude = new Routed({})
+  await withCtx(claude, async ({ ctx, main }) => {
+    const t = (i: Partial<TriageInput> & { text: string }) => ctx.loop.triageDefault({ agentId: main.id, live: live('a'), ...i })
+    assert.deepEqual(await t({ text: 'x', live: live('a', 'b'), replyTo: 'a' }), { verdict: 'steer', target: 'a' })
+    assert.deepEqual(await t({ text: 'x', live: [{ messageId: 'a', text: 'r', replyEntryIds: ['e1'] }, { messageId: 'b', text: 'r', replyEntryIds: ['e2'] }], replyTo: 'e2' }), { verdict: 'steer', target: 'b' })
+    assert.deepEqual(await t({ text: 'Actually make it blue' }), { verdict: 'steer', target: 'a' })
+    assert.deepEqual(await t({ text: 'nvm' }), { verdict: 'steer', target: 'a' })
+    assert.equal(claude.calls.length, 0) // shortcuts never call the model
+  })
+})
+
+test('triage: model verdict is parsed leniently; failure, junk and unknown targets steer the newest turn', async () => {
+  const reply = { v: '' as string | Error }
+  const claude = new Routed({ triage: () => { if (reply.v instanceof Error) throw reply.v; return [text(reply.v)] } })
+  await withCtx(claude, async ({ ctx, main }) => {
+    const ask = async (v: string | Error, l = live('a', 'b')) => { reply.v = v; return ctx.loop.triageDefault({ agentId: main.id, text: 'and something unrelated', live: l }) }
+    assert.deepEqual(await ask('{"verdict":"parallel"}'), { verdict: 'parallel', asked: true })
+    assert.deepEqual(await ask('Sure! ```json\n{"verdict":"both","target":"a"}\n```'), { verdict: 'both', target: 'a', asked: true })
+    assert.deepEqual(await ask('{"verdict":"steer","target":"zzz"}'), { verdict: 'steer', target: 'b', asked: true })
+    assert.deepEqual(await ask('no idea'), { verdict: 'steer', target: 'b', asked: true })
+    assert.deepEqual(await ask('{"verdict":"maybe"}'), { verdict: 'steer', target: 'b', asked: true })
+    assert.deepEqual(await ask(new Error('boom')), { verdict: 'steer', target: 'b', asked: true })
+    assert.equal(claude.calls.length, 6)
+    assert.deepEqual(claude.calls[0].tools, []) // no tools
+  })
+})
+
+test('triage: an audited verdict, and a burst is handled in arrival order', async () => {
+  const g = gate()
+  const order: string[] = []
+  const claude = new Routed({ a: (req) => hold(g.p, req).then(() => [text('A')]) })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.triage = async (i) => (order.push(i.text), { verdict: 'steer', target: 'a' })
+    await send(ctx, main.id, 'a', 'alpha')
+    await started(claude, 'a')
+    await Promise.all([send(ctx, main.id, 's1', 'one'), send(ctx, main.id, 's2', 'two'), send(ctx, main.id, 's3', 'three')])
+    assert.deepEqual(order, ['one', 'two', 'three'])
+    assert.ok(ctx.audit.list({ agentId: main.id, limit: 50 }).some((e) => e.kind === 'triage'))
+    g.open()
+    await ctx.loop.idle(main.id)
+  })
+})
+
+// ---- side turns ----
+
+test('parallel: two replies with the right replyTo; the side exchange merges into main history only after the main turn ends', async () => {
+  const g = gate()
+  const claude = new Routed({ a: (req) => hold(g.p, req).then(() => [text('A done')]), b: () => [text('B done')] })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.triage = parallel
+    const sid = main.currentSessionId
+    assert.equal((await send(ctx, main.id, 'a', 'alpha task')).mode, 'started')
+    await started(claude, 'a')
+    assert.equal((await send(ctx, main.id, 'b', 'beta task')).mode, 'started') // a side turn
+    await waitFor(() => replies(ctx, main.id).some((r) => r.replyTo === 'b'))
+    assert.notEqual(ctx.agents.get(main.id)!.status, 'idle')
+    assert.deepEqual(roles(ctx, sid), ['user']) // main turn still executing: nothing merged yet
+    const side = claude.calls.find((c) => idOf(c) === 'b')!
+    assert.equal(side.messages.length, 1) // seeded with the history before the main turn: empty
+    assert.match(userText(side), /<parallel>.*alpha task/)
+    g.open()
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(replies(ctx, main.id), [{ text: 'B done', replyTo: 'b' }, { text: 'A done', replyTo: 'a' }])
+    const r = roles(ctx, sid)
+    assert.deepEqual(r, ['user', 'assistant', 'user', 'assistant']) // alternating
+    assert.ok(alternating(r))
+    assert.match(JSON.stringify(ctx.msgs.load(sid)[3]), /B done/)
+    assert.equal(ctx.msgs.load(`${sid}~p1`).length, 0) // side session cleared
+    assert.equal(ctx.agents.get(main.id)!.status, 'idle')
+  })
+})
+
+test('parallel: the Bot stays busy until the last side turn ends; with no main turn the exchange is appended at once', async () => {
+  const ga = gate()
+  const gb = gate()
+  const claude = new Routed({ a: (req) => hold(ga.p, req).then(() => [text('A done')]), b: (req) => hold(gb.p, req).then(() => [text('B done')]) })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.triage = parallel
+    const sid = main.currentSessionId
+    await send(ctx, main.id, 'a', 'alpha task')
+    await started(claude, 'a')
+    await send(ctx, main.id, 'b', 'beta task')
+    await started(claude, 'b')
+    ga.open()
+    await waitFor(() => !ctx.loop.hasActiveRun(main.id))
+    assert.notEqual(ctx.agents.get(main.id)!.status, 'idle') // drain's finally must not idle the Bot under a running side turn
+    assert.deepEqual(roles(ctx, sid), ['user', 'assistant']) // beta not merged yet
+    gb.open()
+    await ctx.loop.idle(main.id)
+    assert.equal(ctx.agents.get(main.id)!.status, 'idle')
+    assert.ok(alternating(roles(ctx, sid)))
+    assert.equal(roles(ctx, sid).length, 4)
+  })
+})
+
+test('parallel: past 3 live owner turns the message is queued behind the main turn', async () => {
+  const g = gate()
+  const slow: H = (req) => hold(g.p, req).then(() => [text('done')])
+  const claude = new Routed({ a: slow, b: slow, c: slow, d: () => [text('D done')] })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.triage = parallel
+    await send(ctx, main.id, 'a', 'one')
+    await started(claude, 'a')
+    await send(ctx, main.id, 'b', 'two')
+    await send(ctx, main.id, 'c', 'three')
+    await started(claude, 'c')
+    assert.equal((await send(ctx, main.id, 'd', 'four')).mode, 'queued')
+    assert.equal(claude.seen.get('d'), undefined)
+    g.open()
+    await ctx.loop.idle(main.id)
+    assert.equal(replies(ctx, main.id).find((r) => r.replyTo === 'd')?.text, 'D done') // ran after the main turn
+    assert.ok(alternating(roles(ctx, main.currentSessionId)))
+    assert.equal(roles(ctx, main.currentSessionId).length, 8)
+  })
+})
+
+test('both: steers the target with the whole message and starts a side turn told the steering part is handled', async () => {
+  const g = gate()
+  const claude = new Routed({
+    a: (req, n) => (n === 0 ? hold(g.p, req).then(() => [text('A first')]) : [text('A after steer')]),
+    b: () => [text('B done')],
+  })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.triage = async (i: TriageInput) => ({ verdict: 'both', target: i.live[0].messageId })
+    await send(ctx, main.id, 'a', 'alpha task')
+    await started(claude, 'a')
+    assert.equal((await send(ctx, main.id, 'b', 'make it blue and also beta thing')).mode, 'steered')
+    await waitFor(() => replies(ctx, main.id).some((r) => r.replyTo === 'b'))
+    assert.match(userText(claude.calls.find((c) => idOf(c) === 'b')!), /already passed to that request/)
+    g.open()
+    await ctx.loop.idle(main.id)
+    assert.match(userText(claude.calls.filter((c) => idOf(c) === 'a').at(-1)!), /make it blue and also beta thing/) // main got the whole message
+    assert.ok(alternating(roles(ctx, main.currentSessionId)))
+  })
+})
+
+// ---- stop ----
+
+test('stop: one turn by message id leaves the other running to completion', async () => {
+  const ga = gate()
+  const gb = gate()
+  const claude = new Routed({ a: (req) => hold(ga.p, req).then(() => [text('A done')]), b: (req) => hold(gb.p, req).then(() => [text('B done')]) })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.triage = parallel
+    await send(ctx, main.id, 'a', 'alpha task')
+    await started(claude, 'a')
+    await send(ctx, main.id, 'b', 'beta task')
+    await started(claude, 'b')
+    assert.equal(ctx.loop.interrupt(main.id, 'nope'), false)
+    assert.equal(ctx.loop.interrupt(main.id, 'b'), true)
+    await waitFor(() => ctx.msgs.load(`${main.currentSessionId}~p1`).length === 0)
+    assert.equal(ctx.loop.hasActiveRun(main.id), true) // main untouched
+    ga.open()
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(replies(ctx, main.id), [{ text: 'A done', replyTo: 'a' }])
+    assert.ok(alternating(roles(ctx, main.currentSessionId)))
+    assert.match(JSON.stringify(ctx.msgs.load(main.currentSessionId).at(-1)), /\(no reply\)/)
+  })
+})
+
+test('stop: the main turn by message id aborts only that turn; queued messages still run', async () => {
+  const g = gate()
+  const claude = new Routed({ a: (req) => hold(g.p, req).then(() => [text('A done')]), q: () => [text('Q done')] })
+  await withCtx(claude, async ({ ctx, main }) => {
+    await send(ctx, main.id, 'a', 'alpha task')
+    await started(claude, 'a')
+    await send(ctx, main.id, 'q', 'later', { queue: true })
+    assert.equal(ctx.loop.interrupt(main.id, 'a'), true)
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(replies(ctx, main.id), [{ text: 'Q done', replyTo: 'q' }])
+  })
+})
+
+test('stop: Stop-all ends the main turn and every side turn', async () => {
+  const g = gate()
+  const claude = new Routed({ a: (req) => hold(g.p, req).then(() => [text('A')]), b: (req) => hold(g.p, req).then(() => [text('B')]) })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.triage = parallel
+    await send(ctx, main.id, 'a', 'alpha task')
+    await started(claude, 'a')
+    await send(ctx, main.id, 'b', 'beta task')
+    await started(claude, 'b')
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(replies(ctx, main.id), [])
+    assert.equal(ctx.agents.get(main.id)!.status, 'idle')
+    assert.equal(ctx.loop.hasActiveRun(main.id), false)
+  })
+})
+
+// ---- conflicting writes ----
+
+function writer(events: string[]) {
+  return {
+    id: 'mcp:wr', name: 'Writer', icon: 'x', version: '1', description: 'writes', hot: ['wr_write'], outbound: [], defaultEnabled: false,
+    tools: [{
+      name: 'wr_write', description: 'write', properties: {}, required: [], write: true, summary: () => 'write',
+      run: async (input: Record<string, unknown>) => { events.push(`s:${input.path}`); await new Promise((r) => setTimeout(r, 40)); events.push(`e:${input.path}`); return 'ok' },
+    }],
+  }
+}
+async function twoWriters(pa: string, pb: string): Promise<string[]> {
+  const events: string[] = []
+  const g = gate()
+  const call = (p: string): H => (req, n) => (n === 0 ? hold(g.p, req).then(() => [toolUse(`t${p}`, 'wr_write', { path: p })]) : [text('done')])
+  const claude = new Routed({ a: call(pa), b: call(pb) })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:wr'], approvalModes: { writes: 'always-allow' } })
+    ctx.loop.triage = parallel
+    await send(ctx, main.id, 'a', 'alpha task')
+    await started(claude, 'a')
+    await send(ctx, main.id, 'b', 'beta task')
+    await started(claude, 'b')
+    g.open()
+    await ctx.loop.idle(main.id)
+  }, [writer(events) as never])
+  return events
+}
+
+test('write lock: two turns writing the same resource serialize; different resources overlap', async () => {
+  assert.deepEqual((await twoWriters('/x', '/x')).map((e) => e[0]), ['s', 'e', 's', 'e'])
+  assert.deepEqual((await twoWriters('/x', '/y')).map((e) => e[0]), ['s', 's', 'e', 'e'])
+})
