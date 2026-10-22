@@ -66,6 +66,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   collections?: string[]
   /** Raw CREATE TABLE IF NOT EXISTS statements this plugin owns. */
   schema?: string[]
+  /** Subagent children never get this plugin's tools (no recursion, no owner's Mac, no schedules). */
+  childExcluded?: boolean
   /** Mounted after the core routes, always behind owner auth (even outside /api). */
   routes?(app: Hono, ctx: Ctx): void
   /** Mounted before auth, like `/hooks/:id`. Only for routes that authenticate themselves (pairing). Boot-time only. */
