@@ -1,5 +1,6 @@
 import { BotEditor } from './components/BotEditor'
 import { Chat } from './components/Chat'
+import { CodeDockHost } from './components/code/CodeDockHost'
 import { Dock } from './components/Dock'
 import { CrewView } from './components/CrewView'
 import { MeetingHost } from './components/meetings/MeetingHost'
@@ -25,6 +26,7 @@ function Shell() {
       <main className="main">
         <HaltedBanner />
         <MeetingHost />
+        <CodeDockHost />
         {view === 'chat' && (selectedCrew
           ? <CrewView key={selectedCrew.id} />
           : selected

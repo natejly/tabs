@@ -8,6 +8,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { upgradeListener } from '../../upgrade.js'
 import { controlFor } from './control.js'
+import type { PluginManifest } from '../types.js'
 import { limits } from './display.js'
 import { useSandbox, type DisplayStream, type Sandbox } from './sandbox.js'
 
@@ -27,8 +28,10 @@ function fakeStream() {
   return s
 }
 
+const devPlugin: PluginManifest = { id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined) }
+
 async function setup(opts: { ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped' } = {}) {
-  const m = makeCtx(new FakeClaude([]))
+  const m = makeCtx(new FakeClaude([]), undefined, [devPlugin])
   const streams: ReturnType<typeof fakeStream>[] = []
   let execs = 0
   const sb = {
@@ -68,6 +71,10 @@ test('ws auth: missing or wrong token 401, query-string token 400, bad Origin 40
     assert.deepEqual(await s.settle(s.open(s.url('grokbot-box-x/../../etc', ''), [`bearer.${s.token}`])), { ok: false, code: 0 }) // no route: socket destroyed
     assert.deepEqual(await s.settle(s.open(s.url('grokbot-box-x', ''), [`bearer.${s.token}`])), { ok: false, code: 404 }) // a container name is not an agent
     assert.equal(s.streams.length, 0)
+    const dev = s.open(s.url(), ['bearer.dev-tok'])
+    assert.equal((await s.settle(dev)).ok, true) // a paired-device token is accepted
+    assert.equal(dev.protocol, 'bearer.dev-tok')
+    dev.close()
     assert.ok(s.ctx.audit.list().filter((e) => e.kind === 'auth_failure').length >= 2)
     assert.ok(!JSON.stringify(s.ctx.audit.list()).includes(s.token))
   } finally { s.close() }
