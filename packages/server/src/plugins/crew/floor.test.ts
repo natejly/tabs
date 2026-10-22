@@ -198,7 +198,7 @@ test('each Bot reads only what is new since its last turn, and the owner is not 
   void b
 }))
 
-test('the crew thread is a shared thread: a provider switch keeps the member's history', run(async ({ cast, ctx, a, crew, owner, idle }) => {
+test('the crew thread is a shared thread: a provider switch keeps member history', run(async ({ cast, ctx, a, crew, owner, idle }) => {
   cast.say(a.id, { text: 'one' }, { text: 'two' })
   await owner('@Ann hi', 'x1')
   await idle()
