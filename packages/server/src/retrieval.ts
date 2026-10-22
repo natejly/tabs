@@ -34,7 +34,8 @@ function slotRetrieval(ctx: Ctx): Retrieval {
       try { slot = ctx.slots.get('retrieval') } catch (e) { if (e instanceof SlotError) return rg.search(q, o); throw e }
       if (!ctx.agents.get(o.agentId)) return []
       const owners = [o.agentId, ...crewsOf(ctx, o.agentId).map((c) => c.id)]
-      const hits = await slot.search(q, { owners, kinds: ['file'], k: o.limit ?? 5 })
+      let hits
+      try { hits = await slot.search(q, { owners, kinds: ['file'], k: o.limit ?? 5 }) } catch { return rg.search(q, o) } // engine error: keywords still answer
       const store = diskFiles(ctx)
       return hits.filter((h) => store.get(h.ref)).map((h) => ({
         source: 'file', title: h.title.slice(h.title.lastIndexOf('/') + 1), snippet: h.chunk.replace(/\s+/g, ' ').trim().slice(0, 300), score: h.score, strong: !!h.strong,
