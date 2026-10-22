@@ -82,7 +82,7 @@ export function pickUpcoming(items: Ev[], now: number): UpcomingMeeting[] {
 }
 
 async function upcoming(ctx: Ctx): Promise<UpcomingMeeting[]> {
-  if (!creds()) return []
+  if (!creds(ctx)) return []
   const now = env.now()
   const found = await Promise.all(accounts(ctx).list().filter((a) => !a.invalid).map(async (a) => { // every signed-in Google account's main calendar
     try {
