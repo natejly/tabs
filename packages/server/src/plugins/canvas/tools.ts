@@ -15,9 +15,9 @@ export type CanvasOp = { op: 'str_replace'; old: string; new: string } | { op: '
 /** replace_all takes {tsx} (or legacy {html}); the body lives in `html` either way. */
 const norm = (ops: unknown): Op[] => (Array.isArray(ops) ? ops.map((o) => (o?.op === 'replace_all' && o.tsx !== undefined ? { op: 'replace_all', html: o.tsx } : o)) : (ops as Op[]))
 export const applyOps = (html: string, title: string, ops: CanvasOp[]) => { const r = V.applyOps(html, title, norm(ops)); return { html: r.body, title: r.title } }
-/** Compile-check a tsx body before it is written: the error (with line:col) goes back to the agent. */
 /** A replace_all {tsx} turns a legacy html canvas into a tsx one. */
 const fmtOf = (cv: Pick<Canvas, 'format'>, ops: unknown) => (Array.isArray(ops) && ops.some((o) => o?.op === 'replace_all' && o.tsx !== undefined) ? 'tsx' as const : cv.format)
+/** Compile-check a tsx body before it is written: the error (with line:col) goes back to the agent. */
 const check = (cv: Pick<Canvas, 'format'>, body: string) => { if (cv.format === 'tsx') compileCanvas(body) }
 export const STATE_MAX = 65_536
 
