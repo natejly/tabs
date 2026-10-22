@@ -178,7 +178,8 @@ export async function runMode(mode: 'inline' | 'index', o: { model?: (base: Poli
   try {
     const main = ctx.agents.ensureMain()
     const id = main.id
-    ctx.agents.update(id, { plugins: ctx.plugins.defaultIds(), context: { contextIndex: mode === 'index' } })
+    // No `task` tool: the delegation policy caps a delegating parent at 2 inline tool rounds, which would stop the scripted inline baseline's canvas-by-canvas scan. The eval measures retrieval cost, not delegation.
+    ctx.agents.update(id, { plugins: ctx.plugins.defaultIds().filter((x) => x !== 'agents'), context: { contextIndex: mode === 'index' } })
     const agent = ctx.agents.get(id)!
     const facts = plant(ctx, agent)
     if (mode === 'index') {
