@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DisplayResponse } from '@grokbot/protocol'
-import { bearerProtocol, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, retryDelay, screenView, stepControl, viewOnly, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
+import { bearerProtocol, controlBar, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, retryDelay, screenView, stepControl, viewOnly, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
 
 const run = (events: ControlEvent[]) => {
   let s: ControlState = INITIAL_CONTROL
@@ -62,4 +62,10 @@ test('marker: coordinates from the approval detail, scaled to percentages of the
   assert.equal(coordFromDetail('Type "hello"'), undefined)
   assert.deepEqual(markerPercent([640, 400]), { left: '50.00%', top: '50.00%' })
   assert.deepEqual(markerPercent([5000, -3]), { left: '100.00%', top: '0.00%' })
+})
+
+test('controlBar: says who has the screen; hidden when not live', () => {
+  assert.deepEqual(controlBar(INITIAL_CONTROL, false, 'Ada'), { text: '', tone: '' })
+  assert.deepEqual(controlBar({ on: true, confirmed: true }, true, 'Ada'), { text: "You're in control. Ada is paused.", tone: 'control' })
+  assert.deepEqual(controlBar(INITIAL_CONTROL, true, 'Ada'), { text: "Ada is in control. You're watching.", tone: 'watch' })
 })

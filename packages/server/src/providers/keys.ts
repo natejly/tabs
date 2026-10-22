@@ -2,6 +2,7 @@ import type { ModelInfo, ProviderId, ProviderInfo } from '@grokbot/protocol'
 import { PROVIDER_IDS } from '@grokbot/protocol'
 import { apiKey } from '../config.js'
 import type { Ctx } from '../ctx.js'
+import { rememberSecret } from '../redact.js'
 import { open, seal } from '../secrets.js'
 import { HttpError } from '../util.js'
 import { listFireworks } from './fireworks.js'
@@ -22,12 +23,16 @@ const recs = (ctx: Ctx) => ctx.store<Rec>('provider_keys')
 export function resolveKey(ctx: Ctx, p: ProviderId): { key: string; source: 'env' | 'settings'; last4: string } | undefined {
   const r = recs(ctx).get(p)
   if (r) {
-    try { const key = open(ctx.cfg.dataRoot, r.enc); return { key, source: 'settings', last4: r.last4 } } catch { /* fall through to env */ }
+    try { const key = open(ctx.cfg.dataRoot, r.enc); rememberSecret(key); return { key, source: 'settings', last4: r.last4 } } catch { /* fall through to env */ }
   }
   const key = ENV[p]()
+  rememberSecret(key)
   return key ? { key, source: 'env', last4: key.slice(-4) } : undefined
 }
-export const storeKey = (ctx: Ctx, p: ProviderId, key: string): void => void recs(ctx).put({ id: p, enc: seal(ctx.cfg.dataRoot, key), last4: key.slice(-4) })
+export const storeKey = (ctx: Ctx, p: ProviderId, key: string): void => {
+  rememberSecret(key)
+  recs(ctx).put({ id: p, enc: seal(ctx.cfg.dataRoot, key), last4: key.slice(-4) })
+}
 export const removeKey = (ctx: Ctx, p: ProviderId): void => void recs(ctx).del(p)
 
 export async function listAnthropic(key: string, f: typeof fetch = fetch): Promise<ModelInfo[]> {

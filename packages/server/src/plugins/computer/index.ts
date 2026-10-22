@@ -17,7 +17,7 @@ import { computerWidgets, plainName } from './widgets.js'
 
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
 const docker = (ctx: Ctx) => {
-  const box = createDockerBox(ctx.cfg.boxImage, { mounts: (id) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } }) })
+  const box = createDockerBox(ctx.cfg.boxImage, { maxRunning: ctx.cfg.maxBoxes, mounts: (id) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } }) })
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container.
   const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: ctx.cfg.boxImage })
   return Object.assign(box, { display, pipe: display.openPipe })
@@ -65,13 +65,21 @@ const computer: PluginManifest = {
   },
   routes(app, ctx) {
     displayRoutes(app, ctx)
-    const answer = async (id: string, reset: boolean): Promise<BoxResponse> => {
+    const answer = async (id: string, act?: 'reset' | 'stop'): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)
       const provider = ctx.slots.chosen('sandbox', agent)
-      if (reset) {
+      if (act) {
         if (agent?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
         const box = ctx.slots.get('sandbox', { agent })
-        await box.reset(id)
+        if (act === 'reset') {
+          await box.reset(id)
+          ctx.audit.log('box_reset', id, { agentId: id })
+        } else {
+          closeViewers(id, 'stopped')
+          if (controlFor(ctx).stop(id)) ctx.audit.log('display_control', id, { agentId: id, on: false, reason: 'stopped' })
+          await box.stop?.(id)
+          ctx.audit.log('box_stop', id, { agentId: id })
+        }
         return { state: await box.state(id), provider, label: box.label(id) }
       }
       if (agent?.kind !== 'bot') return { state: 'absent', provider, label: '' }
@@ -79,8 +87,9 @@ const computer: PluginManifest = {
       const box = ctx.slots.get('sandbox', { agent })
       return { state: await box.state(id), provider, label: box.label(id) }
     }
-    app.get('/api/agents/:id/box', async (c) => c.json(await answer(c.req.param('id'), false)))
-    app.post('/api/agents/:id/box/reset', async (c) => c.json(await answer(c.req.param('id'), true)))
+    app.get('/api/agents/:id/box', async (c) => c.json(await answer(c.req.param('id'))))
+    app.post('/api/agents/:id/box/reset', async (c) => c.json(await answer(c.req.param('id'), 'reset')))
+    app.post('/api/agents/:id/box/stop', async (c) => c.json(await answer(c.req.param('id'), 'stop')))
   },
   widgets: computerWidgets,
   guide: "Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",
