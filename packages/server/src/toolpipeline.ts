@@ -2,7 +2,7 @@ import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@grokb
 import type { Ctx } from './ctx.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import { toolSurface, type Target, type ToolCtx, type ToolDef, type TurnState } from './tools/types.js'
-import { redactSecrets } from './redact.js'
+import { redactSecrets, redactValue } from './redact.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
 export const ENTRY_OUTPUT_MAX = 20_000
@@ -16,7 +16,7 @@ export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: s
 
 /** The running card every tool call starts with. */
 export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author' | 'via'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string =>
-  ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: call.input, status: 'running', startedAt: Date.now(), ...(t.via ? { via: t.via } : {}) }, t.author).entryId
+  ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: redactValue(call.input), status: 'running', startedAt: Date.now(), ...(t.via ? { via: t.via } : {}) }, t.author).entryId
 
 /** What the audit log keeps of a tool input: the input itself, with each `redact`ed field swapped for its length (`textChars`). Never drops anything else. */
 export function auditView(redact: readonly string[] | undefined, input: Record<string, unknown>): Record<string, unknown> {
@@ -32,7 +32,7 @@ export function auditView(redact: readonly string[] | undefined, input: Record<s
 /** Close the card and write the audit row (the one place both the model loop and widget clicks finish a tool call). */
 export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; auditRedact?: ToolDef['auditRedact']; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string; thumb?: Thumb }): void {
   ctx.tx.update(entryId, { status: a.status, output: cap(redactSecrets(a.output), ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now(), ...(a.thumb ? { thumb: a.thumb } : {}) })
-  ctx.audit.log('tool_call', agentId, { tool: a.tool, input: a.input && typeof a.input === 'object' ? auditView(a.auditRedact, a.input as Record<string, unknown>) : a.input, surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
+  ctx.audit.log('tool_call', agentId, { tool: a.tool, input: redactValue(a.input && typeof a.input === 'object' ? auditView(a.auditRedact, a.input as Record<string, unknown>) : a.input), surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
 }
 
 /** `ToolCtx.widget` for one tool call: declared type, parsed data, 16 KB, 5 per call, nothing on quiet turns. */
