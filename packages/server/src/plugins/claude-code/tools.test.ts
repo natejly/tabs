@@ -11,6 +11,7 @@ import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { Gate, init, installFake, newRec } from './fakesdk.js'
 import { mem } from './memory.js'
+import { idle } from './merge.js'
 import { stop } from './runner.js'
 import { addEvent, DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
 
@@ -125,12 +126,11 @@ t('status with an id, steer and stop through the tools', hold, async (x) => {
 t('claude_code_merge enqueues for an own session', hold, async (x) => {
   const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'work', worktree: 'none' }))
   await assert.rejects(x.call(x.agentId, 'claude_code_merge', { id: 'nope' }), /No such session/)
-  try {
-    assert.match(await x.call(x.agentId, 'claude_code_merge', { id, mode: 'qa' }), /Queued QA job/)
-  } catch (e) {
-    if (!/not implemented/.test(String(e))) throw e
-    console.log('# merge.ts has not landed: enqueue assertion skipped')
-  }
+  const out = await x.call(x.agentId, 'claude_code_merge', { id, mode: 'qa' })
+  assert.match(out, /Queued QA job/)
+  const jobId = /job (\S+) for/.exec(out)![1]!
+  assert.deepEqual(sessions(x.ctx).get(id)!.merge?.jobId, jobId)
+  await idle(x.ctx)
 })
 
 // ---- routes ----
