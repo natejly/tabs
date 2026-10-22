@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx, text } from '../testutil.js'
 import { fakeClientFor, formatResults, loadCases, recordCase, redactPii, runCase, type ReplayCase } from './replay.js'
@@ -49,4 +52,20 @@ test('recordCase: reads a Bot session from a data root and redacts it', async ()
     assert.ok(!/Nate|555|bob@|sk-a/.test(JSON.stringify(c)))
     assert.equal(s.grade, 'The reply does what the recorded reply did.')
   } finally { cleanup() }
+})
+
+test('recordCase: a missing server.db throws and is not created', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-empty-'))
+  try {
+    assert.throws(() => recordCase({ dataRoot: dir, agent: 'x', id: 't' }), /no server\.db/)
+    assert.deepEqual(fs.readdirSync(dir), [])
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('runCase real: a missing grader key skips instead of failing', async () => {
+  const c: ReplayCase = { id: 'g', title: 'g', recordedAt: '2026-10-21', steps: [{ user: 'hi', grade: 'be nice' }] }
+  const fake = new FakeClaude([[text('ok')]])
+  const r = await runCase(c, { client: fake, real: true, model: 'anthropic:claude-haiku-5-5', grader: 'openai:gpt-5-mini', hasKey: (p) => p !== 'openai' })
+  assert.equal(r.skipped, 'no key for openai')
+  assert.equal(fake.calls.length, 0)
 })

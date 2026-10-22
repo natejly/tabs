@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import Database from 'better-sqlite3'
 import type { Agent, Entry } from '@grokbot/protocol'
 import type { ClaudeClient } from '../claude.js'
-import { Coll, openDb } from '../db.js'
+import { Coll } from '../db.js'
 import { providerOf } from '../providers/models.js'
 import { createRouter } from '../providers/router.js'
 import { redactSecrets } from '../redact.js'
@@ -46,7 +47,9 @@ export const saveCase = (c: ReplayCase, dir = CASES_DIR): string => {
 }
 
 export function recordCase(o: { dataRoot: string; agent: string; id: string; session?: string; names?: string[] }): ReplayCase {
-  const db = openDb(o.dataRoot)
+  const file = path.join(o.dataRoot, 'server.db')
+  if (!fs.existsSync(file)) throw new Error(`no server.db in ${o.dataRoot} (pass --data-root)`)
+  const db = new Database(file, { readonly: true, fileMustExist: true })
   try {
     const want = o.agent.toLowerCase()
     const agent = new Coll<Agent>(db, 'agents').list().find((a) => a.id === o.agent || a.name.toLowerCase() === want)
@@ -89,7 +92,8 @@ export async function runCase(c: ReplayCase, o: { client: ClaudeClient; real: bo
     ctx.settings.put((c.settings ?? {}) as never)
     if (o.model) ctx.settings.put({ model: o.model })
     if (o.real) {
-      const models = [ctx.settings.get().model, ...c.steps.map((s) => s.model)].filter(Boolean) as string[]
+      const graded = c.steps.some((s) => s.grade)
+      const models = [ctx.settings.get().model, ...c.steps.map((s) => s.model), ...(graded ? [o.grader ?? ctx.settings.get().reviewerModel] : [])].filter(Boolean) as string[]
       const miss = [...new Set(models.map(providerOf))].find((p) => !(o.hasKey ?? (() => true))(p))
       if (miss) return { id: c.id, skipped: `no key for ${miss}`, steps: [], ok: true }
     }
@@ -100,10 +104,10 @@ export async function runCase(c: ReplayCase, o: { client: ClaudeClient; real: bo
       let reply = '', grade: { pass: boolean; reason: string } | undefined
       try {
         if (step.model) ctx.agents.update(id, { model: step.model })
-        const sBefore = ctx.agents.get(id)!.currentSessionId, seq = ctx.tx.count(id)
+        const sBefore = ctx.agents.get(id)!.currentSessionId, seq = ctx.tx.page(id, undefined, 1).at(-1)?.seq ?? 0
         await ctx.loop.sendPrompt({ agentId: id, messageId: `replay-${i}`, text: step.user })
         await ctx.loop.idle(id)
-        const es = ctx.tx.page(id, undefined, 500).filter((e) => e.seq > seq)
+        const es = ctx.tx.after(id, seq)
         reply = es.flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body.text] : [])).join('\n\n')
         const tools = es.flatMap((e) => (e.body.kind === 'tool_call' ? [e.body.name] : []))
         const now = ctx.agents.get(id)!.currentSessionId

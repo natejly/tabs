@@ -36,6 +36,8 @@ if (cmd === 'record') {
 } else if (cmd === 'replay') {
   const only = v.only as string[] | undefined
   const cases = loadCases(dir).filter((c) => !only?.length || only.includes(c.id))
+  const bad = only?.filter((o) => !cases.some((c) => c.id === o))
+  if (!cases.length || bad?.length) { console.error(`no such case: ${bad?.join(', ') || '(none found)'}`); process.exit(2) }
   const real = !!v.real
   const rc = real ? realClient() : undefined
   if (rc) console.log('real mode, keys: ' + (['anthropic', 'openai', 'fireworks'].filter(rc.hasKey).join(', ') || 'none'))
