@@ -38,7 +38,7 @@ test('Link renders a button with its host for an https URL and visible text for 
 })
 
 test('image ids: file-store ids only', () => {
-  for (const bad of ['https://evil/x.png', 'javascript:alert(1)', 'data:image/png;base64,AAAA', '../../etc/passwd', 'a/b', 'a.b', '', ' ', 'x'.repeat(65), 7]) assert.equal(isFileId(bad), false, String(bad))
+  for (const bad of ['https://evil/x.png', 'javascript:alert(1)', 'data:image/png;base64,AAAA', '../../etc/passwd', 'a/b', 'a.b', '', ' ', 'x'.repeat(65), 'not-a-blob-id', 7]) assert.equal(isFileId(bad), false, String(bad))
   assert.ok(isFileId('3f2a9c4e-1111-4222-8333-abcdef012345'))
   assert.ok(isImageType('image/png'))
   assert.equal(isImageType('image/svg+xml'), false)
@@ -66,10 +66,11 @@ test('huge, deep and cyclic specs are bounded and never throw', () => {
   assert.ok(Date.now() - t0 < 5000)
 })
 
-test('an expensive Each is cut off as Too heavy to draw, not hung', () => {
+test('an expensive Each is cut off as Too heavy to draw, not hung or out of memory', () => {
   const data = { rows: Array.from({ length: 5000 }, (_, i) => i) }
   const out = html('root = Stack(@Each(data.rows, "r", Stack(@Each(data.rows, "q", Text(@Concat(r, q))))))', data)
-  assert.ok(/Too heavy to draw|gu-stack/.test(out))
+  assert.match(out, /Too heavy to draw/)
+  assert.ok((out.match(/gu-stack/g) ?? []).length <= 5000, 'the render pass is bounded by a node budget')
 })
 
 test('hostile data cannot become components, state or props, and pollutes nothing', () => {

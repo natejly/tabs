@@ -1,5 +1,5 @@
 import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@grokbot/protocol'
-import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import { Combobox, Switch } from '../../ui'
 import { Image, Link, openSafe } from './safe'
 import { Chart, Code, Diagram, MathBlock, Stat, Table } from './data'
@@ -28,9 +28,13 @@ interface Ctx {
   agentId?: string
   set(sets: Vars, resets: string[]): void
   send(label: string, state?: Vars): Promise<unknown> | void
+  /** Elements this render pass may still create (shared by every node; Each can fan out without bound otherwise). */
+  left: { n: number }
 }
 export interface CP { el: ElNode; p: P; items: Item[]; ctx: Ctx; depth: number }
 
+const MAX_ITEMS = 2000
+const MAX_RENDER_NODES = 5000
 const env = (ctx: Ctx) => makeEnv(ctx.state, ctx.data)
 const isNode = (v: unknown): v is ElNode =>
   !!v && typeof v === 'object' && (v as ElNode).k === 'El' && Object.hasOwn(IMPL, (v as ElNode).name) && !!(v as ElNode).props && typeof (v as ElNode).props === 'object'
@@ -50,7 +54,7 @@ function toItems(e: Expr | undefined, ctx: Ctx): Item[] {
     else flat(evalExpr(x, env(ctx)))
   }
   if (e) add(e)
-  return out
+  return out.length > MAX_ITEMS ? out.slice(0, MAX_ITEMS) : out
 }
 
 export const Skel = ({ tall }: { tall?: boolean }) => <div className={`gu-skel${tall ? ' tall' : ''}`} aria-hidden="true" />
@@ -62,9 +66,12 @@ function Kids({ items, ctx, depth }: { items: Item[]; ctx: Ctx; depth: number })
 
 const SLOTS = new Set(['children', 'tabs', 'action'])
 function Node({ el, ctx, depth }: { el: ElNode; ctx: Ctx; depth: number }) {
+  // Each node is charged once, when it first draws; a node over budget (or too deep) draws "Too heavy" without evaluating anything.
+  const over = useRef<boolean>()
+  if (over.current === undefined) over.current = --ctx.left.n < 0 || depth > MAX_DEPTH + 4
   if (!isNode(el)) return <Skel />
   if (el.partial && ctx.streaming) return <Skel />
-  if (depth > MAX_DEPTH + 4) return <Heavy />
+  if (over.current) return <Heavy />
   const C = IMPL[el.name]!
   let p: P, items: Item[]
   try {
@@ -95,7 +102,7 @@ function useBind(el: ElNode, ctx: Ctx, kind: BindKind, o: { min?: number; max?: 
 const Stack = ({ p, items, ctx, depth }: CP) => <div className={`gu-stack gap-${gap(p)}`}><Kids items={items} ctx={ctx} depth={depth} /></div>
 const Row = ({ p, items, ctx, depth }: CP) => <div className={`gu-row gap-${gap(p)} align-${['start', 'center', 'end'].includes(p.align as string) ? (p.align as string) : 'start'}`}><Kids items={items} ctx={ctx} depth={depth} /></div>
 const Grid = ({ p, items, ctx, depth }: CP) => (
-  <div className="gu-grid" style={{ gridTemplateColumns: `repeat(${Math.min(6, Math.max(1, Math.trunc(numOr(p.cols, 2))))}, minmax(0, 1fr))` }}><Kids items={items} ctx={ctx} depth={depth} /></div>
+  <div className="gu-grid" style={{ '--cols': Math.min(12, Math.max(1, Math.trunc(numOr(p.cols, 2)))) } as CSSProperties}><Kids items={items} ctx={ctx} depth={depth} /></div>
 )
 const Card = ({ p, items, ctx, depth }: CP) => (
   <section className="gu-card">{p.title !== undefined && p.title !== null && <h3 className="gu-card-title">{show(p.title)}</h3>}<div className="gu-stack gap-md"><Kids items={items} ctx={ctx} depth={depth} /></div></section>
@@ -137,30 +144,30 @@ const Progress = ({ p }: CP) => {
 }
 
 // ---- inputs ----
-function Field({ label, children, id }: { label: unknown; children: ReactNode; id: string }) {
-  return <div className="gu-field"><label htmlFor={id}>{show(label)}</label>{children}</div>
+function Field({ label, children, id }: { label: ReactNode; children: ReactNode; id: string }) {
+  return <div className="gu-field"><label htmlFor={id}>{label}</label>{children}</div>
 }
 const Input = ({ el, p, ctx }: CP) => {
   const id = useId(), b = useBind(el, ctx, 'text')
-  return <Field label={p.label} id={id}><input id={id} className="input" type="text" value={show(b.value)} placeholder={p.placeholder === undefined ? undefined : show(p.placeholder)} readOnly={!b.bound} onChange={(e) => b.set(e.target.value)} /></Field>
+  return <Field label={show(p.label)} id={id}><input id={id} className="input" type="text" value={show(b.value)} placeholder={p.placeholder === undefined ? undefined : show(p.placeholder)} readOnly={!b.bound} onChange={(e) => b.set(e.target.value)} /></Field>
 }
 const NumberInput = ({ el, p, ctx }: CP) => {
   const id = useId(), o = { min: typeof p.min === 'number' ? p.min : undefined, max: typeof p.max === 'number' ? p.max : undefined }, b = useBind(el, ctx, 'number', o)
-  return <Field label={p.label} id={id}><input id={id} className="input tnum" type="number" min={o.min} max={o.max} step={typeof p.step === 'number' ? p.step : undefined} value={typeof b.value === 'number' ? b.value : ''} readOnly={!b.bound} onChange={(e) => b.set(e.target.value)} /></Field>
+  return <Field label={show(p.label)} id={id}><input id={id} className="input tnum" type="number" min={o.min} max={o.max} step={typeof p.step === 'number' ? p.step : undefined} value={typeof b.value === 'number' ? b.value : ''} readOnly={!b.bound} onChange={(e) => b.set(e.target.value)} /></Field>
 }
 const Select = ({ el, p, ctx }: CP) => {
   const id = useId(), b = useBind(el, ctx, 'select')
   const options = (Array.isArray(p.options) ? p.options : []).slice(0, 500).map(show)
-  return <Field label={p.label} id={id}><Combobox id={id} label={show(p.label)} value={show(b.value)} options={[...new Set(options)]} onChange={b.set} /></Field>
+  return <Field label={show(p.label)} id={id}><Combobox id={id} label={show(p.label)} value={show(b.value)} options={[...new Set(options)]} onChange={b.set} /></Field>
 }
 const Slider = ({ el, p, ctx }: CP) => {
   const id = useId(), min = numOr(p.min, 0), max = numOr(p.max, 100), b = useBind(el, ctx, 'number', { min, max })
   const v = typeof b.value === 'number' ? b.value : min
-  return <Field label={<>{show(p.label)} <span className="gu-val tnum">{v}</span></>} id={id}><input id={id} type="range" min={min} max={max} step={numOr(p.step, 1) || 1} value={v} disabled={!b.bound} onChange={(e) => b.set(e.target.value)} /></Field>
+  return <Field label={show(p.label)} id={id}><input id={id} type="range" min={min} max={max} step={numOr(p.step, 1) || 1} value={v} disabled={!b.bound} onChange={(e) => b.set(e.target.value)} /></Field>
 }
 const Checkbox = ({ el, p, ctx }: CP) => {
   const b = useBind(el, ctx, 'bool')
-  return <label className="gu-check"><input type="checkbox" checked={b.value === true} disabled={!b.bound} onChange={(e) => b.set(e.target.checked)} /><span>{show(p.label)}</span></label>
+  return <label className="check gu-check"><input type="checkbox" checked={b.value === true} disabled={!b.bound} onChange={(e) => b.set(e.target.checked)} /><span>{show(p.label)}</span></label>
 }
 const SwitchC = ({ el, p, ctx }: CP) => {
   const b = useBind(el, ctx, 'bool')
@@ -168,7 +175,7 @@ const SwitchC = ({ el, p, ctx }: CP) => {
 }
 const DatePicker = ({ el, p, ctx }: CP) => {
   const id = useId(), b = useBind(el, ctx, 'date')
-  return <Field label={p.label} id={id}><input id={id} className="input" type="date" value={typeof b.value === 'string' ? b.value : ''} readOnly={!b.bound} onChange={(e) => b.set(e.target.value)} /></Field>
+  return <Field label={show(p.label)} id={id}><input id={id} className="input" type="date" value={typeof b.value === 'string' ? b.value : ''} readOnly={!b.bound} onChange={(e) => b.set(e.target.value)} /></Field>
 }
 
 function Button({ el, p, ctx }: CP) {
@@ -231,6 +238,7 @@ export function GenUi({ spec, data, initialState, onState, onSend, streaming = f
       return n
     }),
     send: (label, st) => onSend?.(label, st),
+    left: { n: MAX_RENDER_NODES },
   }
   return (
     <div className="gu genui" data-streaming={streaming || undefined}>
