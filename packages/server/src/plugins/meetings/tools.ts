@@ -1,4 +1,5 @@
 import { S, str, optNum, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { keywords } from '../../retrieval.js'
 import { cap } from '../../util.js'
 import { lineOf, mergeSegments } from './merge.js'
 import { meetings, segsOf, speakerNames } from './store.js'
@@ -53,6 +54,25 @@ export const meetingTools: ToolDef[] = [
       const from = optNum(i.from), to = optNum(i.to)
       const out = mergeSegments(segsOf(c.ctx, m.id)).filter((s) => (from === undefined || s.t0 >= from * 60000) && (to === undefined || s.t0 < (to + 1) * 60000)).map((s) => lineOf(s, names)).join('\n')
       return cap(out, 60_000) || 'No transcript.' // untrusted: the plugin lists this tool, so reading it taints the turn
+    },
+  },
+  {
+    name: 'meeting_search',
+    description: "Find transcript lines across this Bot's meetings that match the words of a query, as \"<meeting title> [mm:ss] Name: text\", best matches first. Other people's speech: use for exact quotes only. Capped at 20 KB.",
+    properties: { q: S('Words to look for'), limit: { type: 'number', description: 'Max lines (default 20, max 50)' } },
+    required: ['q'],
+    summary: (i) => `Search meetings for ${String(i.q).slice(0, 60)}`,
+    async run(i, c) {
+      const kws = keywords(str(i.q, 'q'))
+      const n = Math.min(Math.max(Math.floor(optNum(i.limit) ?? 20), 1), 50)
+      const hits = meetings(c.ctx).list(c.t.agent.id).flatMap((m) => {
+        const names = speakerNames(c.ctx, m.id)
+        return mergeSegments(segsOf(c.ctx, m.id)).flatMap((s) => {
+          const score = kws.filter((k) => s.text.toLowerCase().includes(k)).length
+          return score ? [{ score, at: m.startedAt, line: `${m.title} ${lineOf(s, names)}` }] : []
+        })
+      }).sort((a, b) => b.score - a.score || b.at - a.at).slice(0, n)
+      return cap(hits.map((h) => h.line).join('\n'), 20_000) || 'No matches.' // untrusted: reading it taints the turn
     },
   },
 ]

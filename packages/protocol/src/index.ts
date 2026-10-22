@@ -1303,11 +1303,21 @@ export interface Meeting {
   error?: string
   /** Chunks still being transcribed (GET one meeting and POST end only; the local engine can lag a long recording). */
   pending?: number
+  /** The last expanded notes (markdown) and when they were made. */
+  expanded?: string
+  expandedAt?: number
 }
 /** `speaker` is a `MeetingSpeaker` id (`them` track only); `t1` is the end in ms when the engine gave timestamps. */
 export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string; speaker?: string; t1?: number }
 /** A voice remembered across meetings. `print` is the voiceprint (server-internal; stripped from API responses). */
 export interface MeetingSpeaker { id: string; name: string; print: number[]; meetings: number; updatedAt: number }
+/** One passage of the owner's documents that matches a query. */
+export interface RetrievalHit { source: 'file' | string; title: string; snippet: string; score: number; fileId?: string; agentId?: string; path?: string; line?: number }
+/** A live answer: documents that match a question heard in a meeting. */
+export interface MeetingHint { id: string; meetingId: string; segmentId: string; t0: number; query: string; hits: RetrievalHit[]; createdAt: number }
+/** Server-side meeting settings. `notesModel: ''` = the reviewer model. */
+export interface MeetingPrefs { notesModel: string; summary: boolean; liveExpand: boolean; liveAnswers: boolean; diarize: boolean }
+export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true }
 /** `data` of the `meetings.card` widget. */
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 export interface UpcomingMeeting { id: string; title: string; startsAt: number; attendees: string[]; link?: string }
