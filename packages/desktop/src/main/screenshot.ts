@@ -204,7 +204,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     await sleep(800)
     await setTheme(theme)
     await sleep(500)
-    for (const view of ['chat', 'apps', ...['general', 'plugins', 'models', 'context', 'providers', 'server', 'approvals', 'limits', 'computers'].map((p) => `settings:${p}`)]) {
+    for (const view of ['chat', 'apps', ...['general', 'apps', 'plugins', 'models', 'context', 'providers', 'server', 'approvals', 'limits', 'computers'].map((p) => `settings:${p}`)]) {
       wc.send('desktop:navigate', view)
       await sleep(1500)
       if (view === 'chat') { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1200) }

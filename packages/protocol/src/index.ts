@@ -143,13 +143,15 @@ export interface ContextSettings {
   heartbeatExchanges: number
   /** Context table of contents: files, canvases, docs, skills, past chats and stored tool outputs become a one-line-each index the Bot opens on demand. */
   contextIndex: boolean
+  /** Passages of the Bot's own files that match the owner's message are added to it, with citations. */
+  retrieveExcerpts: boolean
 }
 /** What a turn actually uses: global settings with the Bot's overrides on top. */
 export type ResolvedContext = ContextSettings & Pick<LoopSettings, 'toolSearch' | 'spillChars' | 'compaction'>
 export type ContextOverride = Partial<ResolvedContext>
-export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4, contextIndex: false }
+export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4, contextIndex: false, retrieveExcerpts: true }
 /** Server-enforced [min, max] per field. */
-export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex'>, [number, number]> = {
+export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex' | 'retrieveExcerpts'>, [number, number]> = {
   ownWakeLines: [8, 400], sharedWakeLines: [4, 200], filesInlineTokens: [0, 100_000],
   clearTrigger: [10_000, 1_000_000], clearKeep: [1, 50], clearAtLeast: [1_000, 200_000],
   spillChars: [100, 1_000_000], heartbeatExchanges: [0, 20],
@@ -157,9 +159,9 @@ export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' 
 export type ContextPresetId = 'lean' | 'balanced' | 'generous'
 /** Balanced is exactly the built-in behaviour. */
 export const CONTEXT_PRESETS: Record<ContextPresetId, ResolvedContext> = {
-  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2, contextIndex: false },
+  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2, contextIndex: false, retrieveExcerpts: false },
   balanced: { ...DEFAULT_CONTEXT, toolSearch: 'auto', compaction: true, spillChars: 25_000 },
-  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8, contextIndex: false },
+  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8, contextIndex: false, retrieveExcerpts: true },
 }
 export const DEFAULT_LOOP: LoopSettings = {
   thinkingDisplay: 'summarized',
@@ -1010,6 +1012,8 @@ export interface LocalSettings {
   remoteServer?: ServerConnection | null
   /** Desktop only: per-device voice settings (absent = defaults). */
   voice?: VoiceSettings
+  /** Desktop only: meeting overlay shortcuts (absent = defaults). */
+  overlay?: OverlaySettings
 }
 export interface LocalWhisperStatus {
   /** whisper-cli path, null = not installed */
@@ -1052,6 +1056,10 @@ export interface VoiceSettings {
   /** Talk mode engine: the standard call, or OpenAI Realtime (audio streams to OpenAI both ways, relayed by the server). */
   talkMode: 'standard' | 'realtime'
 }
+/** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
+export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
+export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
+export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard' }
@@ -1136,7 +1144,7 @@ export interface DesktopApi {
 
 // ---- v3: plugins (P1-P3) ----
 // ---- capability slots ----
-export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture'] as const
+export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'retrieval', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture'] as const
 export type SlotId = (typeof SLOT_IDS)[number]
 /** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
 export type Side = 'server' | 'agent' | 'client'
@@ -1364,10 +1372,135 @@ export interface Meeting {
   error?: string
   /** Chunks still being transcribed (GET one meeting and POST end only; the local engine can lag a long recording). */
   pending?: number
+  /** The last expanded notes (markdown) and when they were made. */
+  expanded?: string
+  expandedAt?: number
 }
-export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string }
+/** `speaker` is a `MeetingSpeaker` id (`them` track only); `t1` is the end in ms when the engine gave timestamps. */
+export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string; speaker?: string; t1?: number }
+/** A voice remembered across meetings. `print` is the voiceprint (server-internal; stripped from API responses). */
+export interface MeetingSpeaker { id: string; name: string; print: number[]; meetings: number; updatedAt: number }
+/** One passage of the owner's documents that matches a query. */
+export interface RetrievalHit { source: 'file' | string; title: string; snippet: string; score: number; /** Good enough for an unprompted live hint. */ strong?: boolean; fileId?: string; agentId?: string; path?: string; line?: number }
+/** A live answer: documents that match a question heard in a meeting. */
+export interface MeetingHint { id: string; meetingId: string; segmentId: string; t0: number; query: string; hits: RetrievalHit[]; createdAt: number }
+/** Server-side meeting settings. `notesModel: ''` = the reviewer model. */
+export interface MeetingPrefs {
+  notesModel: string
+  summary: boolean
+  liveExpand: boolean
+  liveAnswers: boolean
+  diarize: boolean
+  /** '' = fastest model of the Bot's provider */
+  assistModel: string
+  /** Answer questions heard in the meeting in the overlay without a keypress. */
+  autoAnswer: boolean
+}
+export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true, assistModel: '', autoAnswer: true }
+const QUESTION_START = /^(who|what|when|where|why|how|which|do we|did we|can we|could we|should we|what about|remind me|any update)\b/i
+/** Does this transcript line sound like a question? */
+export const looksLikeQuestion = (text: string): boolean => text.includes('?') || QUESTION_START.test(text.trim())
+export type MeetingAssistKind = 'question' | 'say' | 'screen'
+/** Stream events of an overlay assist answer. */
+export type MeetingAssistEvent = { sources: { title: string; fileId?: string }[] } | { t: string } | { done: true; model: string } | { error: string }
 /** `data` of the `meetings.card` widget. */
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
+
+// ---- claude code (plugins/claude-code) ----
+export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string }
+export interface CodeConfig {
+  repos: CodeRepo[]
+  maxBudgetUsd: number
+  idleCloseMin: number
+  /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
+  auth: 'apiKey' | 'cli'
+  model?: string
+  defaultAgentId?: string
+}
+export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
+export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
+export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
+export interface CodeSession {
+  id: string
+  agentId: string
+  repoId: string
+  cwd: string
+  branch?: string
+  title: string
+  prompt: string
+  model?: string
+  source: Initiator
+  /** From the SDK init message; what resume uses. */
+  sdkSessionId?: string
+  state: CodeSessionState
+  /** A subprocess is attached (false after stop, idle close, crash or restart). */
+  live: boolean
+  step?: string
+  /** Paths the session edited or wrote, relative to cwd (capped at 200). */
+  files: string[]
+  costUsd: number
+  turns: number
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  lastText?: string
+  waiting?: { approvalId: string; title: string }
+  error?: string
+  createdAt: number
+  startedAt?: number
+  endedAt?: number
+  merge?: { jobId: string; state: CodeMergeJob['state'] }
+}
+interface CodeEventBase { seq: number; at: number }
+export type CodeEvent = CodeEventBase &
+  (
+    | { kind: 'text'; text: string }
+    | { kind: 'tool_use'; id: string; name: string; input: unknown }
+    | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
+    | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
+    | { kind: 'status'; state: CodeSessionState }
+    | { kind: 'note'; text: string }
+  )
+export interface CodeMergeJob {
+  id: string
+  sessionId: string
+  repoId: string
+  branch: string
+  cwd: string
+  mode: 'qa' | 'merge'
+  state: (typeof CODE_MERGE_STATES)[number]
+  qaCommand?: string
+  qaExit?: number
+  /** Last 20 KB of QA output. */
+  qaTail?: string
+  error?: string
+  createdAt: number
+  startedAt?: number
+  endedAt?: number
+  mergedInto?: string
+  pushedAt?: number
+}
+/** `data` of the `claude-code.session` widget. */
+export interface CodeCardData {
+  sessionId: string
+  title: string
+  repo: string
+  branch?: string
+  state: CodeSessionState
+  live: boolean
+  step?: string
+  /** First 30. */
+  files: string[]
+  filesCount: number
+  costUsd: number
+  turns: number
+  startedAt: number
+  endedAt?: number
+  waiting?: { approvalId: string; title: string }
+  merge?: { jobId: string; state: CodeMergeJob['state'] }
+}
+export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
+/** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
+export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
+export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number; mergeRunning: boolean; mergeReady: number }
 export interface UpcomingMeeting { id: string; title: string; startsAt: number; attendees: string[]; link?: string }
 /** One `audio-capture` provider as the server declares it (platforms absent = any client). */
 export interface CaptureProviderInfo { id: CaptureProviderId; label: string; platforms?: string[]; available: boolean; reason?: string }
@@ -1391,5 +1524,25 @@ export interface MeetingsDesktopApi {
   }
   /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. */
   setRecording(on: boolean): Promise<void>
+  /** Main window: the assist overlay window and its global shortcuts. */
+  overlay: {
+    toggle(): Promise<void>
+    show(): Promise<void>
+    isVisible(): Promise<boolean>
+    onVisible(cb: (on: boolean) => void): () => void
+    getSettings(): Promise<OverlaySettings>
+    setSettings(patch: Partial<OverlaySettings>): Promise<{ ok: true; settings: OverlaySettings } | { ok: false; error: string }>
+  }
+  /** Overlay window only (#/overlay). */
+  overlayWindow: {
+    hide(): Promise<void>
+    setCompact(on: boolean): Promise<void>
+    captureScreen(): Promise<{ ok: true; image: { mediaType: 'image/jpeg'; data: string } } | { ok: false; reason: 'denied' | 'error'; message: string }>
+    openScreenSettings(): Promise<void>
+    openMain(): Promise<void>
+    onCommand(cb: (cmd: 'say' | 'screen') => void): () => void
+    getSettings(): Promise<OverlaySettings>
+    onSettings(cb: (s: OverlaySettings) => void): () => void
+  }
 }
 export { isPublicSuffix, registrableDomain } from './psl.js'

@@ -17,6 +17,7 @@ import { Sec, type Save } from './common'
 import { BotBoxes, CrewPage, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { VoiceSection } from './SettingsVoice'
+import { SettingsAppsPage } from './SettingsApps'
 import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
 import { DevicesPage } from './SettingsDevices'
@@ -32,6 +33,7 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'devices', label: 'Devices', icon: 'computer' },
+  { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'plugins', label: 'Plugins', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
@@ -127,6 +129,7 @@ export function Settings() {
             </>
           )}
           {cur === 'devices' && <DevicesPage />}
+          {cur === 'apps' && <SettingsAppsPage />}
           {cur === 'plugins' && <SettingsPluginsPage />}
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
@@ -144,10 +147,10 @@ export function Settings() {
   )
 }
 
-const MAC_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
-const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', MAC_ZONE])].sort()
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
 
-const SYSTEM = `System (${MAC_ZONE})`
+const SYSTEM = `System (${LOCAL_ZONE})`
 
 function TimezoneSection({ save }: { save: Save }) {
   const { settings } = useApp()
@@ -156,7 +159,7 @@ function TimezoneSection({ save }: { save: Save }) {
       {(id) => (
         <>
           <Combobox id={id} value={settings.timezone || SYSTEM} options={[SYSTEM, ...ZONES]} onChange={(v) => save({ timezone: v === SYSTEM ? '' : v })} />
-          {settings.timezone !== '' && <div><button className="btn sm" onClick={() => save({ timezone: '' })}>Use this Mac's zone ({MAC_ZONE})</button></div>}
+          {settings.timezone !== '' && <div><button className="btn sm" onClick={() => save({ timezone: '' })}>Use this computer's zone ({LOCAL_ZONE})</button></div>}
         </>
       )}
     </Field>

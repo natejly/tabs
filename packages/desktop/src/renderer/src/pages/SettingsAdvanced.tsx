@@ -51,7 +51,7 @@ export function ModelsPage({ save }: { save: Save }) {
       <Field label="Live activity line">
         {(id) => (
           <>
-            <label className="row gap"><Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} /> Show what a Bot is doing while it works</label>
+            <label className="check"><Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} /> Show what a Bot is doing while it works</label>
             <span className="hint">Simple chat only (Tweaker mode shows the Bot's thinking instead and makes no extra calls). A small fast model writes the line from tool names and the Bot's reasoning; without one, plain labels are used.</span>
             {settings.activity.enabled && (list
               ? <ModelSelect id={id} list={list} value={settings.activity.model} none="Automatic (fastest model of the Bot's provider)" label="Activity line model" onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />

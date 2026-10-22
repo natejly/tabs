@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -8,6 +8,9 @@ import type { RequestFrame, ResponseFrame } from '@grokbot/protocol'
 import { createExecutor } from './executor.js'
 import { appleToMs, createImsg, defaultRunner, normalizeHandle, SEND_SCRIPT, type Runner } from './imsg.js'
 import { buildAddressBook, buildChatDb, T0 } from './imsg.fixture.js'
+
+/** Fixtures are built with the system sqlite3 (macOS ships it); elsewhere those tests skip instead of failing. */
+const needsSqlite = existsSync('/usr/bin/sqlite3') ? {} : { skip: 'needs /usr/bin/sqlite3 (preinstalled on macOS)' }
 
 type Call = { bin: string; args: string[] }
 type Canned = { code: number; stdout: string; stderr: string }
@@ -31,6 +34,7 @@ const err = (stderr: string): Canned => ({ code: 1, stdout: '', stderr })
 function mkHome(withContacts = true) {
   const home = mkdtempSync(join(tmpdir(), 'imsg-'))
   mkdirSync(join(home, 'Library', 'Messages'), { recursive: true })
+  if (needsSqlite.skip) return home // no fixture DBs; only tests that never read run here
   buildChatDb(join(home, 'Library', 'Messages', 'chat.db'))
   if (withContacts) buildAddressBook(join(home, 'Library', 'Application Support', 'AddressBook'))
   return home
@@ -61,7 +65,7 @@ test('appleToMs handles ns, seconds and the epoch edge', () => {
   assert.equal(appleToMs(721692800000000000), 978307200000 + 721692800000)
 })
 
-test('threads: shape, order, caps, unread filter, names from contacts', async () => {
+test('threads: shape, order, caps, unread filter, names from contacts', needsSqlite, async () => {
   const im = mk(mkHome())
   const { threads } = await data(im, 'threads')
   assert.deepEqual(threads.map((t: any) => t.id), ['iMessage;-;+14155550100', 'iMessage;+;chat123', 'iMessage;-;pat@example.com'])
@@ -82,14 +86,14 @@ test('threads: shape, order, caps, unread filter, names from contacts', async ()
   for (const limit of [0, 31, 1.5, '5']) assert.equal((await fail(im, 'threads', { limit })).code, 'bad_args')
 })
 
-test('threads fall back to handles without contacts access', async () => {
+test('threads fall back to handles without contacts access', needsSqlite, async () => {
   const im = mk(mkHome(false))
   const { threads } = await data(im, 'threads')
   assert.equal(threads[0].title, '+14155550100')
   assert.equal(threads[1].title, 'Rowing crew')
 })
 
-test('messages: by guid, handle and contact name; order, attributedBody, attachments, paging', async () => {
+test('messages: by guid, handle and contact name; order, attributedBody, attachments, paging', needsSqlite, async () => {
   const im = mk(mkHome())
   const a = await data(im, 'messages', { thread: 'iMessage;-;+14155550100' })
   assert.equal(a.thread.title, 'Sam Rivera')
@@ -115,7 +119,7 @@ test('messages: by guid, handle and contact name; order, attributedBody, attachm
   assert.equal((await fail(im, 'messages', {})).code, 'bad_args')
 })
 
-test('long text and last are truncated; epoch rows convert', async () => {
+test('long text and last are truncated; epoch rows convert', needsSqlite, async () => {
   const home = mkHome()
   execFileSync('/usr/bin/sqlite3', [join(home, 'Library/Messages/chat.db')], { input: `insert into message (ROWID,guid,text,handle_id,date,is_from_me,is_read) values (20,'g20','${'z'.repeat(3000)}',1,800000000000000000,0,1);insert into chat_message_join values (1,20);` })
   const im = mk(home)
@@ -127,7 +131,7 @@ test('long text and last are truncated; epoch rows convert', async () => {
   assert.ok(pat.messages.some((m: any) => m.at === 978307200000) && pat.messages.some((m: any) => m.at === 1678307200000))
 })
 
-test('search: case-insensitive, blob-only rows, bound (injection query is harmless)', async () => {
+test('search: case-insensitive, blob-only rows, bound (injection query is harmless)', needsSqlite, async () => {
   const im = mk(mkHome())
   assert.deepEqual((await data(im, 'search', { query: 'LUNCH' })).hits.map((m: any) => m.id), [5])
   assert.deepEqual((await data(im, 'search', { query: 'only in the BLOB' })).hits.map((m: any) => m.id), [3])
@@ -139,7 +143,7 @@ test('search: case-insensitive, blob-only rows, bound (injection query is harmle
   assert.equal((await fail(im, 'search', { query: 'ok', limit: 21 })).code, 'bad_args')
 })
 
-test('contacts op: matches, groups by person, max 5, no access -> no_contacts_access', async () => {
+test('contacts op: matches, groups by person, max 5, no access -> no_contacts_access', needsSqlite, async () => {
   const im = mk(mkHome())
   assert.deepEqual((await data(im, 'contacts', { name: 'sam' })).people, [
     { name: 'Sam Rivera', handles: ['+14155550100'] }, { name: 'Sam Smith', handles: ['+12125550199'] },
@@ -149,7 +153,7 @@ test('contacts op: matches, groups by person, max 5, no access -> no_contacts_ac
   assert.equal((await fail(mk(mkHome(false)), 'contacts', { name: 'sam' })).code, 'no_contacts_access')
 })
 
-test('status: reports each permission; automation only probed on check', async () => {
+test('status: reports each permission; automation only probed on check', needsSqlite, async () => {
   const home = mkHome()
   const rec = recorder((bin) => (bin === '/usr/bin/osascript' ? ok('Messages') : undefined))
   const im = mk(home, rec.run)
@@ -162,7 +166,7 @@ test('status: reports each permission; automation only probed on check', async (
   assert.equal((await data(denied, 'status', { check: true })).automation, false)
 })
 
-test('permission mapping: unreadable db -> no_full_disk_access; contacts denied still reads', async () => {
+test('permission mapping: unreadable db -> no_full_disk_access; contacts denied still reads', needsSqlite, async () => {
   const eperm = err('Error: unable to open database "/x/chat.db": authorization denied')
   const rec = recorder((bin, args) => (args.some((a) => a.endsWith('chat.db') || a.includes('chat.db')) ? eperm : undefined))
   const im = mk(mkHome(), rec.run)
@@ -174,7 +178,7 @@ test('permission mapping: unreadable db -> no_full_disk_access; contacts denied 
   assert.equal((await data(noAb, 'status')).contacts, false)
 })
 
-test('reads open read-only and never issue a write statement', async () => {
+test('reads open read-only and never issue a write statement', needsSqlite, async () => {
   const rec = recorder()
   const im = mk(mkHome(), rec.run)
   await data(im, 'threads'); await data(im, 'messages', { thread: 'Sam Rivera' }); await data(im, 'search', { query: 'hello' }); await data(im, 'contacts', { name: 'sam' })
@@ -189,7 +193,7 @@ test('reads open read-only and never issue a write statement', async () => {
   }
 })
 
-test('WAL fallback: non-permission open error retries once with immutable=1 and flags stale; permission error does not retry', async () => {
+test('WAL fallback: non-permission open error retries once with immutable=1 and flags stale; permission error does not retry', needsSqlite, async () => {
   const home = mkHome()
   const db = join(home, 'Library', 'Messages', 'chat.db')
   const rec = recorder((bin, args) => (args[2] === db ? err('Error: unable to open database file') : undefined))
@@ -209,7 +213,7 @@ test('WAL fallback: non-permission open error retries once with immutable=1 and 
   assert.equal(fresh.stale, undefined)
 })
 
-test('non-darwin: every op is not_macos and nothing runs', async () => {
+test('non-darwin: every op is not_macos and nothing runs', needsSqlite, async () => {
   const rec = recorder()
   const im = createImsg({ home: mkHome(), platform: 'linux', run: rec.run })
   for (const op of ['status', 'threads', 'messages', 'search', 'contacts', 'send'] as const) assert.equal((await fail(im, op, { thread: 'x', query: 'xx', name: 'x', to: '+14155550100', text: 'hi' })).code, 'not_macos')
@@ -250,7 +254,7 @@ test('send: -1743 -> no_automation, other failure -> send_failed without echoing
 
 const PAYLOADS = [`it's "quoted"`, 'back\\slash \\n \\"', 'line1\nline2', `"; do shell script "touch /tmp/pwned"`, `' ; drop table message; --`, `\\"; do shell script "x" --`, '$(touch /tmp/x) `id`', '%s %d {}', '\u{1F600}‮', '-e evil', '--help']
 
-test('fuzz: payloads through every input arrive unchanged in argv; script source and SQL stay byte-identical', async () => {
+test('fuzz: payloads through every input arrive unchanged in argv; script source and SQL stay byte-identical', needsSqlite, async () => {
   const home = mkHome()
   const rec = recorder((bin) => (bin === '/usr/bin/osascript' ? ok() : undefined))
   const im = mk(home, rec.run)
@@ -320,7 +324,7 @@ test('imessage: executor: unknown ops are read-only and answer bad_args; only th
   assert.equal(rec.calls.length, 0)
 })
 
-test('imessage: reads cap the size of one row: a huge text or blob is cut in SQL, not shipped whole', async () => {
+test('imessage: reads cap the size of one row: a huge text or blob is cut in SQL, not shipped whole', needsSqlite, async () => {
   const home = mkHome()
   execFileSync('/usr/bin/sqlite3', [join(home, 'Library/Messages/chat.db')], { input: `insert into message (ROWID,guid,text,handle_id,date,is_from_me,is_read) values (30,'g30','${'q'.repeat(300_000)}',1,800000000000000001,0,0);insert into chat_message_join values (1,30);` })
   const im = mk(home)
@@ -329,7 +333,7 @@ test('imessage: reads cap the size of one row: a huge text or blob is cut in SQL
   assert.equal((await data(im, 'messages', { thread: 'iMessage;-;+14155550100', limit: 1 })).messages[0].text.length, 2000)
 })
 
-test('NUL in any text input is rejected', async () => {
+test('NUL in any text input is rejected', needsSqlite, async () => {
   const { im } = sendIm()
   assert.equal((await fail(im, 'messages', { thread: 'a\0b' })).code, 'bad_args')
   assert.equal((await fail(im, 'search', { query: 'a\0bc' })).code, 'bad_args')
@@ -350,7 +354,7 @@ function exec(opts: { platform?: NodeJS.Platform; perm?: 'never' | 'ask' | 'alwa
 }
 const frame = (op: any, args: Record<string, unknown>, authorizedBy: any, id = 'r1'): RequestFrame => ({ type: 'imsg', requestId: id, op, args, authorizedBy })
 
-test('executor: reads allowed by default (ask) and answer with an imsg frame; audit has counts only', async () => {
+test('executor: reads allowed by default (ask) and answer with an imsg frame; audit has counts only', needsSqlite, async () => {
   const { ex, frames, audits } = exec()
   await ex.handle(frame('threads', { limit: 2, unread: false }, 'standing'))
   assert.equal(frames.length, 1)

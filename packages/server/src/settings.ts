@@ -10,18 +10,19 @@ const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIM
 export const contextFields = z.object({
   ownWakeLines: lim('ownWakeLines'), sharedWakeLines: lim('sharedWakeLines'), filesInlineTokens: lim('filesInlineTokens'),
   clearTrigger: lim('clearTrigger'), clearKeep: lim('clearKeep'), clearAtLeast: lim('clearAtLeast'), heartbeatExchanges: lim('heartbeatExchanges'),
-  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(), contextIndex: z.boolean(),
+  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(), contextIndex: z.boolean(), retrieveExcerpts: z.boolean(),
 })
 export const contextOverride = contextFields.partial().strict()
 const usdCap = z.number().min(0).max(100_000)
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
+const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
 const patchSchema = z
   .object({
     model: z.string().min(1).max(200),
     agentBox: z.string().max(200).nullable(),
     reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
-    timezone: z.string().max(100), // '' = follow the system zone
+    timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
     theme: z.enum(['dark', 'light', 'system']),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })

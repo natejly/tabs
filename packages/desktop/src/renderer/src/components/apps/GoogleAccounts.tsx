@@ -1,9 +1,9 @@
 import type { AppRow } from '@grokbot/protocol'
 import { useEffect, useRef, useState } from 'react'
-import { api, type GoogleAccount, type GoogleBotPrefs } from '../../api'
+import { api, type GoogleAccount, type GoogleBotPrefs, type GoogleCalendar, type GoogleClientInfo } from '../../api'
 import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
-import { ACCOUNT_COLORS, colorName, colorVar, DEFAULT_HOLD, defaultChoices, HOLD_OPTIONS, toggleAllowed } from '../../lib/googleAccounts'
+import { ACCOUNT_COLORS, colorName, colorVar, DEFAULT_HOLD, defaultChoices, googleClientError, HOLD_OPTIONS, toggleAllowed } from '../../lib/googleAccounts'
 import { ErrorBanner } from '../../pages/common'
 import { Avatar, Field } from '../../ui'
 import { AccountChip, useGoogleAccounts } from '../../widgets/google/accounts'
@@ -11,8 +11,39 @@ import { signIn } from './signIn'
 
 type Save = (fn: () => Promise<unknown>) => Promise<void>
 
-function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy }: {
-  a: GoogleAccount; hold: number; onHold(v: number): void; save: Save; onReconnect(email: string): void; onRemove(): Promise<void>; busy: boolean
+/** Which of the account's calendars Bots read. Defaults to Google's own "selected" flag; a change is an override that saves at once. */
+function CalendarList({ accountId }: { accountId: string }) {
+  const [open, setOpen] = useState(false)
+  const [cals, setCals] = useState<GoogleCalendar[] | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    api.googleCalendars(accountId).then((c) => { if (live) setCals(c) }).catch((e) => { if (live) setErr(e) })
+    return () => { live = false }
+  }, [open, accountId])
+  const toggle = (c: GoogleCalendar, included: boolean) => {
+    setCals((l) => l && l.map((x) => (x.id === c.id ? { ...x, included } : x)))
+    api.setGoogleCalendar(accountId, c.id, included === c.googleSelected ? null : included).catch((e) => { setErr(e); setCals((l) => l && l.map((x) => (x.id === c.id ? c : x))) })
+  }
+  return (
+    <details className="gacct-fields" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Calendars</summary>
+      <ErrorBanner error={err} onDismiss={() => setErr(null)} />
+      {cals === null ? <p className="hint">{open ? 'Loading...' : ''}</p> : cals.length === 0 ? <p className="hint">No calendars found.</p> : (
+        <div className="stack">
+          <span className="hint">Bots read the checked calendars. Unchecked ones are ignored.</span>
+          {cals.map((c) => (
+            <label key={c.id} className="check"><input type="checkbox" checked={c.included} onChange={(e) => toggle(c, e.target.checked)} /> <span className="acc-dot" style={{ background: c.color ?? 'var(--text-3)' }} aria-hidden="true" /> {c.name}</label>
+          ))}
+        </div>
+      )}
+    </details>
+  )
+}
+
+function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconnectOff }: {
+  reconnectOff: boolean; a: GoogleAccount; hold: number; onHold(v: number): void; save: Save; onReconnect(email: string): void; onRemove(): Promise<void>; busy: boolean
 }) {
   const [label, setLabel] = useState(a.label ?? '')
   const [confirming, setConfirming] = useState(false)
@@ -37,7 +68,7 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy }: {
           <span className="hint">Connected {formatRelative(a.connectedAt, Date.now())}</span>
         </div>
         {a.invalid && <span className="badge warn">Needs sign-in</span>}
-        {a.invalid && <button type="button" className="btn sm primary" disabled={busy} title={`Sign in as ${a.email} again to replace its saved sign-in`} aria-label={`Reconnect ${a.email}`} onClick={() => onReconnect(a.email)}>Reconnect</button>}
+        {a.invalid && <button type="button" className="btn sm primary" disabled={busy || reconnectOff} title={reconnectOff ? 'Add the OAuth client first' : `Sign in as ${a.email} again to replace its saved sign-in`} aria-label={`Reconnect ${a.email}`} onClick={() => onReconnect(a.email)}>Reconnect</button>}
         {confirming
           ? <><button type="button" className="btn sm danger primary" disabled={busy} onClick={remove}>Confirm remove</button><button type="button" className="btn sm" onClick={() => setConfirming(false)}>Cancel</button></>
           : <button type="button" className="btn sm danger" disabled={busy} onClick={remove}>Remove</button>}
@@ -59,9 +90,51 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy }: {
           {(id) => <><select id={id} value={hold} onChange={(e) => onHold(Number(e.target.value))}>{HOLD_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select><span className="hint">How long a sent email waits so you can undo it. Off sends right after you approve.</span></>}
         </Field>
       </div>
+      {!a.invalid && <CalendarList accountId={a.id} />}
       {a.invalid && <p className="hint gacct-fields">Reconnect opens Google's sign-in for {a.email} and replaces its saved sign-in. Signing in as a different account adds that one instead.</p>}
       {confirming && <p className="hint gacct-fields" role="status">Removing {a.email} revokes Boathouse's access (the token) and deletes its drafts, held and queued emails and Gmail watch position. Press Confirm remove to go ahead.</p>}
     </li>
+  )
+}
+
+/** The Google Cloud OAuth client Boathouse signs in with: stored encrypted on the server, the secret is never shown again. */
+function ClientSection({ info, onSaved }: { info: GoogleClientInfo | null; onSaved(i: GoogleClientInfo): void }) {
+  const [editing, setEditing] = useState(false)
+  const [clientId, setClientId] = useState('')
+  const [secret, setSecret] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<unknown>(null)
+  const run = async (fn: () => Promise<GoogleClientInfo>) => {
+    setBusy(true); setErr(null)
+    try { onSaved(await fn()); setEditing(false); setConfirming(false); setClientId(''); setSecret('') } catch (e) { setErr(e) }
+    setBusy(false)
+  }
+  const form = !info?.configured || editing
+  return (
+    <section className="sec" aria-label="Google OAuth client">
+      <h2 className="sec-title">Google OAuth client</h2>
+      <ErrorBanner error={err} onDismiss={() => setErr(null)} />
+      {info === null ? <p className="hint">Loading...</p> : form ? (
+        <>
+          {!info.configured && <p className="hint">Boathouse signs in with your own Google Cloud OAuth client. In Google Cloud console open APIs &amp; Services → Credentials → Create credentials → OAuth client ID, choose application type Desktop app, then paste the ID and secret here.</p>}
+          <Field label="Client ID">{(id) => <input id={id} className="input" value={clientId} placeholder="123-abc.apps.googleusercontent.com" autoComplete="off" spellCheck={false} onChange={(e) => setClientId(e.target.value)} />}</Field>
+          <Field label="Client secret">{(id) => <input id={id} className="input" type="password" value={secret} autoComplete="off" onChange={(e) => setSecret(e.target.value)} />}</Field>
+          <div className="row gap">
+            <button type="button" className="btn sm primary" disabled={busy || googleClientError(clientId, secret) !== null} onClick={() => void run(() => api.setGoogleClient({ clientId: clientId.trim(), clientSecret: secret.trim() }))}>Save</button>
+            {editing && <button type="button" className="btn sm" onClick={() => setEditing(false)}>Cancel</button>}
+          </div>
+        </>
+      ) : (
+        <div className="row gap">
+          <span className="grow truncate">Client ID <strong>{info.clientId}</strong> · from {info.source === 'settings' ? 'Settings' : "the server's .env"}</span>
+          <button type="button" className="btn sm" disabled={busy} onClick={() => setEditing(true)}>Replace</button>
+          {info.source === 'settings' && (confirming
+            ? <><button type="button" className="btn sm danger primary" disabled={busy} onClick={() => void run(api.removeGoogleClient)}>Confirm remove</button><button type="button" className="btn sm" onClick={() => setConfirming(false)}>Cancel</button></>
+            : <button type="button" className="btn sm danger" disabled={busy} onClick={() => setConfirming(true)}>Remove</button>)}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -98,6 +171,7 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
   const { accounts, error: loadErr, refresh } = useGoogleAccounts()
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
+  const [client, setClient] = useState<GoogleClientInfo | null>(null)
   const [holds, setHolds] = useState<Record<string, number>>({})
   const [prefs, setPrefs] = useState<Record<string, GoogleBotPrefs>>({})
   const bots = agents.filter((a) => a.kind === 'bot')
@@ -113,6 +187,8 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, bots.map((b) => b.id).join(',')])
 
+  useEffect(() => { api.googleClient().then(setClient).catch((e) => setErr(e)) }, [])
+  const ready = client?.configured === true
   const save: Save = async (fn) => {
     setErr(null)
     try { await fn(); await refresh(); onChanged() } catch (e) { setErr(e) }
@@ -121,15 +197,16 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
 
   return (
     <>
+      <ClientSection info={client} onSaved={(i) => { setClient(i); onChanged() }} />
       <section className="sec" aria-label="Accounts">
-        <div className="row gap"><h2 className="sec-title grow">Accounts</h2><button type="button" className="btn sm" disabled={busy} aria-busy={busy} onClick={() => void act(() => signIn('google'))}>Add account</button></div>
+        <div className="row gap"><h2 className="sec-title grow">Accounts</h2><button type="button" className="btn sm" disabled={busy || !ready} title={ready ? undefined : 'Add the OAuth client first'} aria-busy={busy} onClick={() => void act(() => signIn('google'))}>Add account</button></div>
         <ErrorBanner error={err ?? loadErr} onRetry={() => void refresh()} onDismiss={() => setErr(null)} />
         {accounts === null ? <p className="hint">Loading accounts...</p> : accounts.length === 0 ? <p className="hint">No Google account is connected yet. Add one to let your Bots use Gmail, Calendar, Drive and Tasks.</p> : (
           <ul className="list">
             {accounts.map((a) => (
               <AccountRow key={a.id} a={a} busy={busy} hold={holds[a.id] ?? a.holdSeconds ?? DEFAULT_HOLD}
                 save={save} onHold={(v) => { setHolds((h) => ({ ...h, [a.id]: v })); void save(() => api.patchGoogleAccount(a.id, { holdSeconds: v })) }}
-                onReconnect={(email) => void act(() => signIn('google', email))}
+                reconnectOff={!ready} onReconnect={(email) => void act(() => signIn('google', email))}
                 onRemove={() => act(() => api.removeGoogleAccount(a.id))} />
             ))}
           </ul>

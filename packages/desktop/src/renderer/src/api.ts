@@ -6,7 +6,7 @@ import type {
 import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
 import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
 import type { ImsgPermissions } from './lib/imessage'
-import type { Meeting, MeetingSegment, MeetingSetup, UpcomingMeeting, ThemTrack } from '@grokbot/protocol'
+import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@grokbot/protocol'
 import { MOCK_SETUP } from './lib/meetings/mock'
 import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 
@@ -34,6 +34,10 @@ export class ApiError extends Error {
 export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: { added: string[]; removed: string[]; changed: string[] } }
 /** `GET /api/apps/google/accounts` (holdSeconds arrives with a later server; missing means 90) */
 export interface GoogleAccount { id: string; email: string; label?: string; color: string; invalid: boolean; connectedAt: number; holdSeconds?: number }
+/** `GET /api/apps/google/client`: the OAuth client Google sign-in uses (the secret is never returned) */
+export interface GoogleClientInfo { configured: boolean; source: 'settings' | 'env' | null; clientId?: string }
+/** `GET /api/apps/google/accounts/:id/calendars`: `included` is what Boathouse reads (the owner's override, else Google's own flag) */
+export interface GoogleCalendar { id: string; name: string; color?: string; googleSelected: boolean; included: boolean }
 export interface GoogleBotPrefs { allowed: string[] | null; default: string | null }
 /** `GET /api/apps/notify` (the topic is masked) */
 export interface NotifyView { configured: boolean; provider: string; server: string; topic?: string }
@@ -258,8 +262,13 @@ export const api = {
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, { policy }),
   connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),
   disconnectApp: (id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(id)}/disconnect`),
+  googleClient: () => req<GoogleClientInfo>('GET', '/api/apps/google/client'),
+  setGoogleClient: (body: { clientId: string; clientSecret: string }) => req<GoogleClientInfo>('PUT', '/api/apps/google/client', body),
+  removeGoogleClient: () => req<GoogleClientInfo>('DELETE', '/api/apps/google/client'),
   googleAccounts: () => req<GoogleAccount[]>('GET', '/api/apps/google/accounts'),
   patchGoogleAccount: (id: string, body: { label?: string | null; color?: string; holdSeconds?: number }) => req<GoogleAccount>('PATCH', `/api/apps/google/accounts/${encodeURIComponent(id)}`, body),
+  googleCalendars: (id: string) => req<GoogleCalendar[]>('GET', `/api/apps/google/accounts/${encodeURIComponent(id)}/calendars`),
+  setGoogleCalendar: (id: string, calendarId: string, included: boolean | null) => req<unknown>('PUT', `/api/apps/google/accounts/${encodeURIComponent(id)}/calendars`, { calendarId, included }),
   removeGoogleAccount: (id: string) => req<unknown>('DELETE', `/api/apps/google/accounts/${encodeURIComponent(id)}`),
   googleBot: (agentId: string) => req<GoogleBotPrefs>('GET', `/api/apps/google/bots/${encodeURIComponent(agentId)}`),
   setGoogleBot: (agentId: string, body: GoogleBotPrefs) => req<GoogleBotPrefs>('PUT', `/api/apps/google/bots/${encodeURIComponent(agentId)}`, body),
@@ -382,6 +391,16 @@ export const api = {
   meetingSegments: async (id: string) => list<MeetingSegment>(await req('GET', `/api/meetings/${id}/segments`), 'segments'),
   meetingEnd: (id: string) => req<unknown>('POST', `/api/meetings/${id}/end`),
   meetingSummarize: (id: string) => req<unknown>('POST', `/api/meetings/${id}/summarize`),
+  meetingSpeakers: async (id: string) => (isMock() ? [] : list<MeetingSpeaker>(await req('GET', `/api/meetings/${id}/speakers`), 'speakers')),
+  renameSpeaker: (id: string, name: string) => req<MeetingSpeaker>('PUT', `/api/meetings/speakers/${id}`, { name }),
+  meetingPrefs: () => (isMock() ? Promise.resolve(DEFAULT_MEETING_PREFS) : req<MeetingPrefs>('GET', '/api/meetings/prefs')),
+  setMeetingPrefs: (patch: Partial<MeetingPrefs>) => req<MeetingPrefs>('PUT', '/api/meetings/prefs', patch),
+  meetingExpand: (id: string) => req<{ markdown: string }>('POST', `/api/meetings/${id}/expand`),
+  meetingHints: async (id: string, after?: number) => (isMock() ? [] : list<MeetingHint>(await req('GET', `/api/meetings/${id}/hints${q({ after })}`), 'hints')),
+  meetingLookup: (id: string, query: string) => req<{ hits: RetrievalHit[] }>('POST', `/api/meetings/${id}/lookup`, { q: query }),
+  meetingAssist: async (id: string, body: { kind: MeetingAssistKind; q?: string; image?: { mediaType: 'image/jpeg' | 'image/png'; data: string } }, signal: AbortSignal) =>
+    rawOk(await rawFetch(`/api/meetings/${id}/assist`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })),
+  meetingAsk: (b: { q: string; meetingIds?: string[]; agentId?: string }) => req<{ answer: string; meetings: { id: string; title: string }[] }>('POST', '/api/meetings/ask', b),
 }
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))

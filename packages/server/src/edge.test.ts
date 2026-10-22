@@ -122,3 +122,22 @@ test('override survives a Bot restart and wins over a later global change; clear
   assert.equal(ctx.settings.contextFor(ctx.agents.get(id)).clearKeep, 30)
   cleanup()
 })
+
+// Regression: ISSUE-001 — an empty owner message (no text, image or attachment) was dispatched to the model, which rejects empty content
+// Found by /qa on 2026-10-21
+test('sendPrompt: empty or whitespace-only message with no attachment is a 400; text or an image still goes through', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[text('ok')], [text('ok')]]))
+  const app = createApp(ctx, 'tok')
+  const id = ctx.agents.ensureMain().id
+  const send = (b: Record<string, unknown>) => call(app, 'POST', '/api/sendPrompt', { agentId: id, ...b })
+  for (const t of ['', '   \n']) {
+    const r = await send({ messageId: 'e1', text: t })
+    assert.equal(r.status, 400)
+    assert.match(((await r.json()) as { error: string }).error, /message or attach/)
+  }
+  assert.equal((await send({ messageId: 'e2', text: 'hi' })).status, 200)
+  await ctx.loop.idle(id)
+  assert.equal((await send({ messageId: 'e3', text: '', images: [{ mediaType: 'image/png', dataBase64: 'AA==' }] })).status, 200)
+  await ctx.loop.idle(id)
+  cleanup()
+})

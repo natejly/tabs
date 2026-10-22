@@ -1,9 +1,10 @@
 import { DEFAULT_VOICE_SETTINGS, type LocalWhisperStatus, type MicStatus, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
-import { api, errText, installWhisper, setWhisperModel, voiceInfo, voiceLocal } from '../api'
+import { api, errText, voiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
 import { speak, stopSpeaking } from '../lib/speaker'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
+import { TranscriberFields } from '../components/TranscriberFields'
 import { Field } from '../ui'
 
 const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not allowed', 'not-determined': 'Not asked', restricted: 'Blocked by your Mac' }
@@ -48,15 +49,6 @@ export function VoiceSection() {
     setBusy(true); setErr(null)
     try { await api.setProviderKey('openai', key.trim()); setKey(''); setKeying(false); refresh() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
-  const local = info?.local
-  const working = !!(local?.installing || local?.download)
-  // Poll the local engine while it installs or downloads (every 1 s), then refresh the whole panel once.
-  useEffect(() => {
-    if (!working) return
-    const t = setInterval(() => { voiceLocal().then((l) => { setInfo((i) => (i ? { ...i, local: l } : i)); if (!l.installing && !l.download) refresh() }).catch(() => {}) }, 1000)
-    return () => clearInterval(t)
-  }, [working, refresh])
-  const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (e) { setErr(errText(e)) } refresh() }
   if (!vs) return null
 
   const hasKey = !!info?.openaiVoices.length
@@ -82,35 +74,7 @@ export function VoiceSection() {
         )}
         {keying && <span className="hint">The key is stored encrypted on the server. Turn on Tweaker mode to manage all provider keys.</span>}
       </div>
-      <Field label="Transcription">
-        {(id) => (
-          <select id={id} value={info?.transcriber.chosen ?? 'openai'} onChange={(e) => void act(() => api.setCapability('transcriber', e.target.value))}>
-            <option value="local" disabled={!local?.ready && info?.transcriber.chosen !== 'local'}>Local (whisper.cpp){local?.ready ? '' : ' - not set up'}</option>
-            <option value="openai" disabled={!info?.transcriber.openaiReady && info?.transcriber.chosen !== 'openai'}>OpenAI{info?.transcriber.openaiReady ? '' : ' - needs an OpenAI key'}</option>
-          </select>
-        )}
-      </Field>
-      {local && !local.binary && (
-        <div className="field">
-          {local.brew
-            ? <div className="row gap"><button className="btn sm" disabled={local.installing} aria-busy={local.installing} onClick={() => void act(installWhisper)}>{local.installing ? 'Installing…' : 'Install with Homebrew'}</button><span className="hint">Installs whisper.cpp for local dictation.</span></div>
-            : <span className="hint">Local dictation needs whisper.cpp: run <code>brew install whisper-cpp</code> in Terminal.</span>}
-          {local.error && <div className="error-text" role="alert">{local.error}</div>}
-        </div>
-      )}
-      {local?.binary && (
-        <Field label="Model size" error={local.error}>
-          {(id) => (
-            <>
-              <select id={id} value={local.model} disabled={!!local.download} onChange={(e) => void act(() => setWhisperModel(e.target.value))}>
-                {local.models.map((m) => <option key={m.id} value={m.id}>{m.label} ({m.mb} MB){m.ready ? ' - downloaded' : ''}</option>)}
-              </select>
-              {!local.ready && !local.download && <button className="btn sm" onClick={() => void act(() => setWhisperModel(local.model))}>Download</button>}
-              {local.download && <div className="row gap"><progress className="grow" max={local.download.total ?? undefined} value={local.download.total ? local.download.received : undefined} /><span className="hint">{Math.round(local.download.received / 1e6)}{local.download.total ? ` / ${Math.round(local.download.total / 1e6)}` : ''} MB</span></div>}
-            </>
-          )}
-        </Field>
-      )}
+      <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
       <Field label="Talk mode engine">
         {(id) => (
           <>
@@ -123,7 +87,7 @@ export function VoiceSection() {
         )}
       </Field>
       <Field label="Quick entry shortcut" error={err}>
-        {(id) => <ShortcutField id={id} value={vs.shortcut} onChange={(s) => save({ shortcut: s })} />}
+        {(id) => <ShortcutField id={id} value={vs.shortcut} defaultValue={DEFAULT_VOICE_SETTINGS.shortcut} onChange={(s) => save({ shortcut: s })} />}
       </Field>
       <Field label="Voice">
         {(id) => (
@@ -172,15 +136,15 @@ export function VoiceSection() {
 }
 
 /** Click, press the keys; Esc puts back the default. The main process says if the shortcut is taken. */
-function ShortcutField({ id, value, onChange }: { id: string; value: string; onChange(s: string): void }) {
+export function ShortcutField({ id, value, onChange, defaultValue, ariaLabel = 'Quick entry shortcut' }: { id: string; value: string; onChange(s: string): void; defaultValue: string; ariaLabel?: string }) {
   const [rec, setRec] = useState(false)
   return (
-    <button id={id} type="button" className="btn" aria-label={`Quick entry shortcut, ${prettyAccelerator(value)}. Click to change.`}
+    <button id={id} type="button" className="btn" aria-label={`${ariaLabel}, ${prettyAccelerator(value)}. Click to change.`}
       onClick={() => setRec(true)} onBlur={() => setRec(false)}
       onKeyDown={(e) => {
         if (!rec) return
         e.preventDefault()
-        if (e.key === 'Escape') { setRec(false); return onChange(DEFAULT_VOICE_SETTINGS.shortcut) }
+        if (e.key === 'Escape') { setRec(false); return onChange(defaultValue) }
         const a = acceleratorFrom(e)
         if (a) { setRec(false); onChange(a) }
       }}>
