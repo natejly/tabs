@@ -132,3 +132,23 @@ test('fast off: a pause does not cut', async () => {
   assert.equal(r.chunks.length, 0)
   await r.c.stop()
 })
+
+test('fast mode cuts at the configured pause and reports the speech end', async () => {
+  let t = 1000, loud = true, tick: (() => void) | null = null
+  const chunks: Chunk[] = []
+  const c = createChunker({
+    track: 'them', startedAt: 1000, now: () => t, rms: () => (loud ? 0.2 : 0), fast: () => true, silenceMs: () => 500,
+    newRecorder: (): Rec => ({ start() {}, async stop() { return new Blob(['x']) } }),
+    onChunk: (x) => chunks.push(x), every: (fn) => { tick = fn; return () => { tick = null } },
+  })
+  const advance = async (ms: number) => { for (let i = 0; i < ms / SAMPLE_MS; i++) { t += SAMPLE_MS; tick?.() } await new Promise((r) => setImmediate(r)) }
+  c.start()
+  await advance(5000)
+  loud = false
+  const quietAt = t + SAMPLE_MS
+  await advance(400)
+  assert.equal(chunks.length, 0) // 400 ms of quiet < 500
+  await advance(200)
+  assert.equal(chunks.length, 1)
+  assert.deepEqual([chunks[0]!.fast, chunks[0]!.end], [true, quietAt])
+})

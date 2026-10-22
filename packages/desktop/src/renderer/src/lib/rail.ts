@@ -46,6 +46,20 @@ export function railModel(agents: A[], st: CrewsState, opts: { keep?: string | n
   return { pinned, crews, recent: recent.map((a) => a.id), bench: bench.map((a) => ({ id: a.id, archived: !!a.archived })) }
 }
 
+export interface RailSection { crew: Crew | null; ids: string[] }
+/**
+ * Expanded rail: one section per crew in layout order (its home members), then Unassigned (null crew) with the rest of Pinned + Recent.
+ * Archived Bots never show; hidden ones only when open (`keep`). Bench stays off the list.
+ */
+export function railSections(m: RailModel, agents: A[], keep?: string | null): RailSection[] {
+  const bots = new Map(agents.map((a) => [a.id, a]))
+  const shown = (id: string) => { const a = bots.get(id); return !!a && !a.archived && (!a.hidden || id === keep) }
+  const secs = m.crews.map((t): RailSection => ({ crew: t.crew, ids: t.homeMembers.filter(shown) }))
+  const placed = new Set(secs.flatMap((s) => s.ids))
+  const rest = [...m.pinned, ...m.recent].filter((id) => shown(id) && !placed.has(id))
+  return rest.length ? [...secs, { crew: null, ids: rest }] : secs
+}
+
 const without = (l: string[], id: string) => l.filter((x) => x !== id)
 const clone = (l: CrewLayout): CrewLayout => ({ order: [...l.order], pins: [...l.pins], members: Object.fromEntries(Object.entries(l.members).map(([k, v]) => [k, [...v]])) })
 const insert = (list: string[], id: string, at: string, zone: 'before' | 'after') => {

@@ -17,6 +17,7 @@ const SWITCHES: { key: 'summary' | 'liveExpand' | 'liveAnswers' | 'diarize' | 'a
   { key: 'diarize', label: 'Label speakers', hint: 'Needs the Small (English, speaker turns) whisper model.' },
   { key: 'autoAnswer', label: 'Answer questions automatically', hint: 'The assist overlay answers questions it hears from the other side.' },
 ]
+const PAUSES = [400, 500, 600, 700, 800, 1000]
 const SHORTCUTS: { key: OverlayShortcutKey; label: string }[] = [
   { key: 'toggle', label: 'Show overlay' }, { key: 'say', label: 'What should I say' }, { key: 'screen', label: 'Ask about my screen' },
 ]
@@ -35,6 +36,8 @@ export function MeetingsSettings() {
   const refresh = useCallback(() => { voiceInfo().then(setInfo).catch(() => {}) }, [])
   useEffect(refresh, [refresh])
   const [mp, setMp] = useState<MeetingPrefs>(DEFAULT_MEETING_PREFS)
+  const [cls, setCls] = useState('')
+  useEffect(() => { if (mp.questionCheck === 'local') api.meetingClassifier().then((r) => setCls(r.message)).catch(() => setCls('')); else setCls('') }, [mp.questionCheck])
   const [perr, setPerr] = useState<string | null>(null)
   useEffect(() => { api.meetingPrefs().then(setMp).catch((e) => setPerr(errText(e))) }, [])
   const savePrefs = async (patch: Partial<MeetingPrefs>) => {
@@ -77,6 +80,26 @@ export function MeetingsSettings() {
           </div>
         </div>
       ))}
+      <Field label="Overlay pause before answering">
+        {(id) => (
+          <>
+            <select id={id} value={mp.fastSilenceMs} onChange={(e) => void savePrefs({ fastSilenceMs: Number(e.target.value) })}>{PAUSES.map((n) => <option key={n} value={n}>{n} ms</option>)}</select>
+            <span className="hint">How long the other side must pause before the overlay hears a question. Lower is faster but cuts more mid-sentence. Applies from the next meeting.</span>
+          </>
+        )}
+      </Field>
+      <Field label="Check questions before answering">
+        {(id) => (
+          <>
+            <select id={id} value={mp.questionCheck} onChange={(e) => void savePrefs({ questionCheck: e.target.value as MeetingPrefs['questionCheck'] })}>
+              <option value="off">Off</option>
+              <option value="local">On this Mac</option>
+              <option value="openai">OpenAI (higher accuracy)</option>
+            </select>
+            <span className="hint">{mp.questionCheck === 'openai' ? 'Sends the question line and the line before it to OpenAI. Needs an OpenAI key; without one, no check runs.' : mp.questionCheck === 'local' ? 'Drops rhetorical questions and stray question marks, and catches indirect asks like "walk me through the plan". Nothing leaves this Mac.' + (cls ? ` ${cls}.` : '') : 'Every line that looks like a question gets an answer.'}</span>
+          </>
+        )}
+      </Field>
       <Field label="Answer model">
         {(id) => <ModelField id={id} value={mp.assistModel} none="Fastest" onChange={(v) => void savePrefs({ assistModel: v })} />}
       </Field>
