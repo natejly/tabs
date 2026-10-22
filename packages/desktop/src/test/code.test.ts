@@ -117,7 +117,6 @@ test('store schedules by visibility and panel state, and stops with no subscribe
 })
 
 test('state labels and branch slug', () => {
-  assert.equal(stateLabel({ state: 'queued', holdReason: 'memory' }), 'Held: low memory')
   assert.equal(stateLabel({ state: 'waiting' }), 'Waiting for you')
   assert.equal(slugBranch('Add a /hello route!'), 'add-a-hello-route')
   assert.match(slugBranch('x'.repeat(100)), /^[\w.-]{1,64}$/)

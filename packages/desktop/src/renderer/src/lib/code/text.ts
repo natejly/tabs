@@ -1,8 +1,8 @@
 import type { CodeSession, CodeSessionState } from '@grokbot/protocol'
 
-type S = Pick<CodeSession, 'state' | 'holdReason'>
+type S = Pick<CodeSession, 'state'>
 const STATE: Record<CodeSessionState, string> = { queued: 'Queued', running: 'Running', waiting: 'Waiting for you', idle: 'Idle', stopped: 'Stopped', failed: 'Failed' }
-export const stateLabel = (s: S): string => (s.state === 'queued' && s.holdReason ? (s.holdReason === 'memory' ? 'Held: low memory' : 'Held: too many running') : STATE[s.state] ?? s.state)
+export const stateLabel = (s: S): string => STATE[s.state] ?? s.state
 /** `.badge` tone for a session state. */
 export const stateBadge = (state: CodeSessionState): string => (state === 'running' ? 'info' : state === 'waiting' ? 'warn' : state === 'failed' ? 'bad' : '')
 /** `.badge` tone for a merge job state. */

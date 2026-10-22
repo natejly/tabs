@@ -5,7 +5,9 @@ import { codeApi, type CodeWorktree } from '../../lib/code/api'
 import { slugBranch } from '../../lib/code/text'
 import { Field, Modal } from '../../ui'
 import { ModelSelect, useProviders } from '../ModelSelect'
+import { codeStore } from '../../lib/code/store'
 import { useCodeConfig } from './hooks'
+import { useLowMemoryConfirm } from './LowMemoryConfirm'
 
 /** Start a session: repo, where it runs, Bot, model and the brief. */
 export function NewSessionDialog({ init, onClose, onRepos }: { init: { prompt?: string; agentId?: string }; onClose(): void; onRepos(): void }) {
@@ -22,6 +24,7 @@ export function NewSessionDialog({ init, onClose, onRepos }: { init: { prompt?: 
   const [agentId, setAgentId] = useState(init.agentId ?? '')
   const [model, setModel] = useState('')
   const [prompt, setPrompt] = useState(init.prompt ?? '')
+  const { run, dialog } = useLowMemoryConfirm()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -41,13 +44,16 @@ export function NewSessionDialog({ init, onClose, onRepos }: { init: { prompt?: 
   const start = async () => {
     setBusy(true); setErr(null)
     try {
-      const s = await codeApi.start({
+      const s = await run((confirm) => codeApi.start({
         repoId, worktree: where, prompt: prompt.trim(),
         ...(where === 'new' ? { branch: branchValue } : {}),
         ...(title.trim() ? { title: title.trim() } : {}),
         ...(agentId ? { agentId } : {}),
         ...(model ? { model: model.replace(/^anthropic:/, '') } : {}), // the SDK takes the bare Claude id
-      })
+        ...(confirm ? { confirm } : {}),
+      }))
+      if (!s) { setBusy(false); return } // declined the low-memory prompt
+      void codeStore.refresh()
       openBeside({ type: 'code', id: s.id, title: s.title })
       onClose()
     } catch (e) { setErr(errText(e)); setBusy(false) }
@@ -85,6 +91,7 @@ export function NewSessionDialog({ init, onClose, onRepos }: { init: { prompt?: 
         <Field label="Prompt">{(id) => <textarea id={id} rows={5} value={prompt} placeholder="What should it do?" onChange={(e) => setPrompt(e.target.value)} />}</Field>
         {err && <div className="error-text" role="alert">{err}</div>}
       </div>
+      {dialog}
     </Modal>
   )
 }

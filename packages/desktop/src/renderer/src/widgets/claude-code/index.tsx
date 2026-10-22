@@ -2,6 +2,7 @@ import type { CodeCardData } from '@grokbot/protocol'
 import { useState, type FC } from 'react'
 import { useApp } from '../../context'
 import { codeApi } from '../../lib/code/api'
+import { useLowMemoryConfirm } from '../../components/code/LowMemoryConfirm'
 import { mergeBadge, stateLabel, usd } from '../../lib/code/text'
 import { Actions, Card, Chip, Meta, Row, type WidgetProps } from '../kit'
 
@@ -12,13 +13,14 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
   const { openBeside } = useApp()
   const [steering, setSteering] = useState(false)
   const [text, setText] = useState('')
+  const { run, dialog } = useLowMemoryConfirm()
   const running = d.live && d.state !== 'queued'
   const cancellable = running || d.state === 'queued'
   const tone = d.state === 'failed' ? 'bad' : d.state === 'running' ? 'ok' : undefined
   const more = d.filesCount - Math.min(d.files.length, SHOWN)
   // The server refuses widget actions on a finished card, so Resume goes straight to the route.
   const resume = async () => {
-    try { await codeApi.resume(d.sessionId) } catch { /* the session page shows the state */ }
+    try { await run((c) => codeApi.resume(d.sessionId, undefined, c)) } catch { /* the session page shows the state */ }
     openBeside({ type: 'code', id: d.sessionId, title: d.title })
   }
   const send = async () => {
@@ -50,6 +52,7 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
         {!d.live && d.state !== 'queued' && <button type="button" className="btn sm" onClick={() => void resume()}>Resume</button>}
         <button type="button" className="btn sm" onClick={() => openBeside({ type: 'code', id: d.sessionId, title: d.title })}>Open</button>
       </Actions>
+      {dialog}
     </Card>
   )
 }
