@@ -13,7 +13,7 @@ const CAL = 'https://www.googleapis.com/calendar/v3'
 const TASKS = 'https://tasks.googleapis.com/tasks/v1'
 const DRIVE = 'https://www.googleapis.com/drive/v3'
 const enc = encodeURIComponent
-const tz = (ctx: Ctx) => ctx.settings.get().timezone
+const tz = (ctx: Ctx) => ctx.settings.timezone()
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [])
 const firstLine = (s: unknown) => String(s ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? ''
