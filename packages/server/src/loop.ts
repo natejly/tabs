@@ -400,8 +400,8 @@ export class Loop {
     live = this.liveTurns(agent.id)
     if (!live.length) return placeAll()
     const target = live.find((l) => l.messageId === v.target) ?? live.at(-1)!
-    const room = live.length < MAX_LIVE
-    if (v.verdict === 'parallel' && !room) return placeAll() // over the cap: waits behind the main turn
+    const spare = live.length < MAX_LIVE
+    if (v.verdict === 'parallel' && !spare) return placeAll() // over the cap: waits behind the main turn
     let res: SendPromptResponse = { dispatched: true, mode: 'started' }
     if (v.verdict !== 'parallel') {
       const side = [...(this.sides.get(agent.id) ?? [])].find((s) => s.messageId === target.messageId)
@@ -413,7 +413,7 @@ export class Loop {
       }
       if (side) { this.onSteer(agent, side.startedAt); res = { dispatched: true, mode: 'steered' } }
     }
-    if (v.verdict !== 'steer' && room) {
+    if (v.verdict !== 'steer' && spare) {
       const images = qs.flatMap((x) => x.images ?? [])
       const attachments = qs.flatMap((x) => x.attachments ?? [])
       this.startSide(agent, { ...qs[0], text, steer: false, images: images.length ? images : undefined, attachments: attachments.length ? attachments : undefined }, live, v.verdict === 'both' ? target.text : undefined, v.long, qs.length > 1)
