@@ -106,6 +106,24 @@ export async function downloadModel(ctx: Ctx, id: string, deps: WhisperDeps = {}
 let chain: Promise<unknown> = Promise.resolve()
 const serial = <T>(f: () => Promise<T>): Promise<T> => { const r = chain.then(f, f); chain = r.catch(() => {}); return r }
 
+const TS = /^\[(\d+):(\d+):(\d+)[.,](\d+) --> (\d+):(\d+):(\d+)[.,](\d+)\]\s*(.*)$/
+const ms = (h: string, m: string, s: string, f: string) => ((+h * 60 + +m) * 60 + +s) * 1000 + Number(f.padEnd(3, '0').slice(0, 3))
+/** whisper-cli `-tdrz` stdout (`[hh:mm:ss.mmm --> hh:mm:ss.mmm]   text`, `[SPEAKER_TURN]` ends a speaker's turn) to turns. */
+export function parseTdrz(stdout: string): { t0: number; t1: number; text: string }[] {
+  const out: { t0: number; t1: number; text: string }[] = []
+  let cur: { t0: number; t1: number; text: string } | undefined
+  const flush = () => { if (cur?.text) out.push(cur); cur = undefined }
+  for (const line of stdout.split('\n')) {
+    const m = TS.exec(line.trim())
+    if (!m) continue
+    const turn = /\[SPEAKER_TURN\]/.test(m[9]!), text = m[9]!.replace(/\[SPEAKER_TURN\]/g, ' ').replace(/\s+/g, ' ').trim()
+    cur = cur ? { ...cur, t1: ms(m[5]!, m[6]!, m[7]!, m[8]!), text: `${cur.text} ${text}`.trim() } : { t0: ms(m[1]!, m[2]!, m[3]!, m[4]!), t1: ms(m[5]!, m[6]!, m[7]!, m[8]!), text }
+    if (turn) flush()
+  }
+  flush()
+  return out
+}
+
 const EXT: Record<string, string> = { 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/flac': 'flac', 'audio/webm': 'webm', 'audio/mp4': 'mp4' }
 
 export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcriber {
@@ -128,9 +146,12 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
         input = out
       }
       const lang = /\.en(-|$)/.test(id) ? 'en' : (language ?? 'en') // the .en models refuse other languages
-      const args = ['-m', model, '-f', input, '-nt', '-np', '-l', lang, '-t', '4', ...(greedy ? ['-bo', '1', '-bs', '1'] : []), ...(id.endsWith('-tdrz') ? ['-tdrz'] : []), ...(prompt ? ['--prompt', prompt] : [])]
+      const tdrz = id.endsWith('-tdrz') && !greedy // timestamps stay on so the turns can be told apart
+      const args = ['-m', model, '-f', input, ...(tdrz ? [] : ['-nt']), '-np', '-l', lang, '-t', '4', ...(greedy ? ['-bo', '1', '-bs', '1'] : []), ...(id.endsWith('-tdrz') ? ['-tdrz'] : []), ...(prompt ? ['--prompt', prompt] : [])]
       const { stdout } = await serial(() => exec(bin, args, { timeout: greedy ? 60_000 : 600_000, maxBuffer: 1024 * 1024 }))
-      return { text: stdout.split('\n').join(' ').replace(/\s+/g, ' ').replace(/ ?\[SPEAKER_TURN\] ?/g, '\n').trim() }
+      const turns = tdrz ? parseTdrz(stdout) : []
+      if (turns.length) return { text: turns.map((t) => t.text).join('\n'), turns, wav: fs.readFileSync(input) }
+      return { text: stdout.replace(/^\[\d+:\d+:\d+[.,]\d+ --> [^\]]*\]/gm, '').split('\n').join(' ').replace(/\s+/g, ' ').replace(/ ?\[SPEAKER_TURN\] ?/g, '\n').trim() }
     } catch (e) {
       throw e instanceof VoiceError ? e : new VoiceError(502, 'provider', 'Local dictation failed. Try again.')
     } finally { for (const f of made) fs.rmSync(f, { force: true }) }
