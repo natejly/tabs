@@ -20,6 +20,7 @@ export default {
   // (Swift meetings/speech) go to .stage/bin/; they are signed with the same identity as the app (see scripts/package.mjs).
   extraResources: [{ from: '../../.stage', to: '.', filter: ['**/*'] }],
   asar: true,
+  protocols: [{ name: 'Boathouse', schemes: ['boathouse', 'grokbot-clone'] }],
   afterPack: 'build/afterPack.mjs',
   mac: {
     target: [{ target: 'dmg', arch: ['arm64'] }, { target: 'dir', arch: ['arm64'] }],

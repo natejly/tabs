@@ -3,7 +3,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { PLATFORMS } from '@grokbot/protocol'
 import type { Device, PairCompleteResponse, PairStartResponse, Platform } from '@grokbot/protocol'
-import { isLoopback, ownerOnly } from '../../auth.js'
+import { clientKey, isLoopback, ownerOnly } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, uid } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -24,7 +24,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
   app.post('/pair/complete', async (c) => {
     const login = c.req.header('tailscale-user-login')
     if (!isLoopback(c) && !login) return c.json({ error: 'Pair from the same computer or over Tailscale' }, 403)
-    const ip = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'unknown'
+    const ip = clientKey(c)
     const p = pairing(ctx)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts' }, 429)
     const b = completeBody.parse(await c.req.json())

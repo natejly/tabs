@@ -1,4 +1,3 @@
-import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
@@ -19,7 +18,6 @@ import { errMsg, HttpError } from './util.js'
 
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
 const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
-const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
@@ -65,12 +63,6 @@ const sendPrompt = z.object({
   queue: z.boolean().optional(),
   voice: z.object({ model: z.enum(['auto', 'same', 'fast']), heard: z.string().max(2000).optional() }).optional(),
 }).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
-
-/** The owner-token check (constant time), shared with plugin `upgrades` handlers that authenticate a websocket themselves. */
-export function makeAuthed(token: string): (given?: string) => boolean {
-  const want = digest(token)
-  return (given) => !!given && crypto.timingSafeEqual(digest(given), want)
-}
 
 /** `principal` rides on the Hono context; createApp stays a plain `Hono` so plugins' sub-apps compose. */
 const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal } }>

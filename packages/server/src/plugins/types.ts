@@ -76,7 +76,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   principal?(ctx: Ctx, token: string): Principal | undefined
   /**
    * Websocket upgrades this plugin serves, matched against the request path (no query). Boot-time only, like `routes`.
-   * The handler authenticates the caller itself (`makeAuthed` from http.ts) and owns the socket; a path no plugin matches is destroyed.
+   * The handler authenticates the caller itself (`makeAuthenticate` from auth.ts, so paired-device tokens work too) and owns the socket; a path no plugin matches is destroyed.
    */
   upgrades?(ctx: Ctx): { pattern: RegExp; handle(req: IncomingMessage, socket: Duplex, head: Buffer, match: RegExpMatchArray): void }[]
   /** Interactive cards this plugin can post (`ctx.widget`), by namespaced type ('google.email'). */
