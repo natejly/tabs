@@ -63,7 +63,7 @@ function store(ctx: Ctx, id: Engine): RagStore {
   const s = state(ctx)
   let st = s.stores.get(id)
   if (!st) { st = new RagStore(ctx.db, embedderFor(ctx, id, s), () => chosen(ctx) === id); s.stores.set(id, st) }
-  if (s.last !== id) { s.last = id; if (st.reembed()) s.queue.kick() }
+  if (s.last !== id && chosen(ctx) === id) { s.last = id; if (st.reembed()) s.queue.kick() }
   return st
 }
 
