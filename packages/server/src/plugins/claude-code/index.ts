@@ -30,7 +30,6 @@ const plugin: PluginManifest = {
   tools: codeTools,
   hot: ['claude_code_status'],
   outbound: [],
-  suggestable: false,
   defaultEnabled: true,
   collections: ['claude_code_sessions', 'claude_code_merges', 'claude_code_config'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
