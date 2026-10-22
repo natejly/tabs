@@ -3,8 +3,6 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { localMinutes, toMinutes } from '../../heartbeat.js'
 import { clean } from '../../inbox.js'
-import { rank } from '../../toolsearch.js'
-import { collect } from '../core/ctxindex.js'
 import { calendars, rangeEvents, visible, type GEv } from '../google/calendar.js'
 import { pickAll } from '../google/accounts.js'
 import { g } from '../google/client.js'
@@ -78,19 +76,10 @@ function toEv(e: GEv, tz: string): Ev | undefined {
 // ---- retrieval ----
 
 export interface Retriever { search(q: string, o: { owners: string[]; k?: number }): Promise<{ title: string; chunk: string; ref: string; kind: string }[]> }
-// ponytail: keyword BM25 over the context index; swap for the `retrieval` slot provider (hybrid-rag `Retrieval.search`) once it merges.
-export const keywordRetriever = (ctx: Ctx): Retriever => ({
+/** Files, memory and meeting notes from the `retrieval` slot; no provider ready means no related section. */
+export const slotRetriever = (ctx: Ctx): Retriever => ({
   async search(q, { owners, k = 3 }) {
-    const agent = ctx.agents.get(owners[0] ?? '')
-    if (!agent) return []
-    const docs = collect(ctx, agent).filter((i) => !i.untrusted).map((item) => ({ name: item.title, description: item.text, item }))
-    const ws = [...new Set(q.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2))]
-    return rank(docs, q, k).map((d) => {
-      const i = (d as (typeof docs)[number]).item
-      const low = i.text.toLowerCase()
-      const at = Math.min(i.text.length, ...ws.map((w) => low.indexOf(w)).filter((x) => x >= 0))
-      return { title: i.title, chunk: clean(i.text.slice(Math.max(0, at - 60), at + 140), 200), ref: `${i.kind}:${i.id}`, kind: i.kind }
-    })
+    return (await ctx.slots.get('retrieval').search(q, { owners: [...owners, 'owner'], k })).map((h) => ({ title: h.title, chunk: h.chunk, ref: h.ref, kind: h.kind }))
   },
 })
 
@@ -126,7 +115,7 @@ export async function buildMorning(ctx: Ctx, agent: Agent, cfg: Config, now: num
   return { text: ['Good morning. Here is your day.', '', ...lines].join('\n').trimEnd(), headline: `Morning briefing${bits.length ? `: ${bits.join(', ')}` : ''}` }
 }
 
-export async function buildMeeting(ctx: Ctx, agent: Agent, cfg: Config, e: Ev, now: number, retriever: Retriever = keywordRetriever(ctx)): Promise<Built> {
+export async function buildMeeting(ctx: Ctx, agent: Agent, cfg: Config, e: Ev, now: number, retriever: Retriever = slotRetriever(ctx)): Promise<Built> {
   const tz = ctx.settings.timezone()
   const lines = [`${hm(e.start, tz)}  ${clean(e.title, 100)}`]
   if (e.location) lines.push(`Where: ${clean(e.location, 100)}`)
