@@ -4,6 +4,7 @@ import type { Ctx } from './ctx.js'
 import { Coll, kvGet, kvSet } from './db.js'
 import { proactiveExtras, type ProactiveSource } from './heartbeat.js'
 import { checkProposal } from './skills.js'
+import { redactValue } from './redact.js'
 import type { Target, TurnState } from './tools/types.js'
 import { createCrew } from './plugins/crew/store.js'
 import { mem, OWNER } from './plugins/optmem/optmem.js'
@@ -222,7 +223,7 @@ export class Suggestions {
     if (!bot || !host) return
     const input = { name: p.name, prompt: p.prompt, cron: p.cron }
     const toolUseId = `suggestion-${s.id}`
-    const card = ctx.tx.add(host.id, host.currentSessionId, { kind: 'tool_call', toolUseId, name: 'routine_create', surface: 'automation_write', input, status: 'running', startedAt: Date.now() }, host.id === bot.id ? undefined : bot.id)
+    const card = ctx.tx.add(host.id, host.currentSessionId, { kind: 'tool_call', toolUseId, name: 'routine_create', surface: 'automation_write', input: redactValue(input), status: 'running', startedAt: Date.now() }, host.id === bot.id ? undefined : bot.id)
     try {
       const g = await ctx.approvals.gate({
         t: { agent: bot, tAgentId: host.id, tSessionId: host.currentSessionId, mSessionId: '', ...(host.id === bot.id ? {} : { author: bot.id }) },
