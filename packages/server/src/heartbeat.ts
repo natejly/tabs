@@ -1,6 +1,7 @@
 import type { Agent, Entry } from '@grokbot/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
+import { hasOpenAIKey, predicate } from './decisions.js'
 import { Coll, kvGet, kvSet } from './db.js'
 import type { Loop } from './loop.js'
 import { contextLine } from './prompt.js'
@@ -107,16 +108,29 @@ function heartbeatPrompt(ctx: Ctx, agent: Agent): string {
   ].join('\n\n')
 }
 
+/** Decisions gate threshold: permissive, since a miss costs more than a wasted turn. */
+const GATE_MIN = 0.3
+
 /** One heartbeat run: isolated session `hb:<agentId>`, low effort, read-only tools. Reply NO_REPLY = show nothing. */
 export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: AbortSignal, why: string): Promise<void> {
   const sid = `hb:${agent.id}`
   ctx.msgs.repair(sid)
   ctx.msgs.trim(sid, ctx.settings.contextFor(agent).heartbeatExchanges)
+  const summary = heartbeatPrompt(ctx, agent)
+  if (proactivityOf(agent).heartbeat.decisionsGate && hasOpenAIKey(ctx)) {
+    // Fail open: an error or refusal falls through to the full turn.
+    const p = await predicate(ctx, summary.slice(0, 4000), 'Is there something worth interrupting the owner about right now?', { signal }).catch(() => null)
+    if (signal.aborted) return
+    if (p !== null && p < GATE_MIN) {
+      ctx.agents.setHeartbeat(agent.id, Date.now())
+      return void ctx.audit.log('heartbeat', agent.id, { result: 'gated', p })
+    }
+  }
   ctx.msgs.append(sid, {
     role: 'user',
     content: [
       { type: 'text', text: contextLine(ctx.settings.timezone()) },
-      { type: 'text', text: heartbeatPrompt(ctx, agent) },
+      { type: 'text', text: summary },
     ],
   })
   let text = ''

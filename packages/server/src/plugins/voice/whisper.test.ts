@@ -28,7 +28,7 @@ test('wav goes straight to whisper-cli; stdout is joined and trimmed; partial is
   try {
     const f = fakeExec()
     const t = whisperTranscriber(ctx, f)
-    assert.deepEqual(await t.transcribe(wav, { language: 'de' }), { text: 'hello world' })
+    assert.deepEqual(await t.transcribe(wav, { language: 'de' }), { text: 'hello world', engine: 'cli' })
     assert.equal(f.calls.length, 1)
     const a = f.calls[0]!.args
     assert.equal(f.calls[0]!.file, '/fake/whisper-cli')
@@ -158,7 +158,7 @@ test('tdrz model: -tdrz, English, speaker turns become newlines; prompt is passe
     setModel(ctx, 'small.en-tdrz')
     const f = fakeExec('hello [SPEAKER_TURN] world')
     const t = whisperTranscriber(ctx, f)
-    assert.deepEqual(await t.transcribe(wav, { language: 'de', prompt: 'Standup. hi' }), { text: 'hello\nworld' })
+    assert.deepEqual(await t.transcribe(wav, { language: 'de', prompt: 'Standup. hi' }), { text: 'hello\nworld', engine: 'cli' })
     const a = f.calls[0]!.args
     assert.ok(a.includes('-tdrz'))
     assert.equal(a[a.indexOf('-l') + 1], 'en')

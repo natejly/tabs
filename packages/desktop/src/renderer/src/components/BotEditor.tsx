@@ -80,6 +80,7 @@ export function BotEditor() {
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')
   const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
+  const [hbGate, setHbGate] = useState(!!initialPro.heartbeat.decisionsGate)
   const [hbMin, setHbMin] = useState(initialPro.heartbeat.everyMinutes)
   const [ahOn, setAhOn] = useState(initialPro.activeHours !== null)
   const [ahStart, setAhStart] = useState(initialPro.activeHours?.start ?? DEFAULT_PROACTIVITY.activeHours!.start)
@@ -109,7 +110,7 @@ export function BotEditor() {
   const intervals = INTERVALS.includes(hbMin) ? INTERVALS : [...INTERVALS, hbMin].sort((a, b) => a - b)
 
   const pro: Proactivity = {
-    heartbeat: { enabled: hbOn, everyMinutes: hbMin },
+    heartbeat: { enabled: hbOn, everyMinutes: hbMin, ...(hbGate ? { decisionsGate: true } : {}) },
     activeHours: ahOn ? { start: ahStart, end: ahEnd } : null,
     digestTime: dgOn ? dgTime : null,
   }
@@ -321,6 +322,15 @@ export function BotEditor() {
                   </select>
                 )}
               </Field>
+            )}
+            {hbOn && (
+              <div className="pro-row">
+                <div className="grow">
+                  <div className="item-title">Skip quiet checks with OpenAI</div>
+                  <span className="hint">Sends the heartbeat summary text to OpenAI to skip turns when nothing needs you. Needs an OpenAI key.</span>
+                </div>
+                <Switch checked={hbGate} onChange={setHbGate} label="Skip quiet checks with OpenAI" />
+              </div>
             )}
             <div className="pro-row">
               <div className="grow item-title">Active hours</div>
