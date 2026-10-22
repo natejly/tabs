@@ -1,4 +1,4 @@
-import type { Agent, BoxResponse, ConciergeMode, BoxState, Effort, ProviderInfo, UsageResponse } from '@grokbot/protocol'
+import type { Agent, BoxResponse, Budget, ConciergeMode, BoxState, Effort, ProviderInfo, UsageResponse } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { ModelSelect, useProviders } from '../components/ModelSelect'
