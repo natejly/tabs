@@ -36,7 +36,7 @@ const google: PluginManifest = {
   untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read'],
   connection: { provider: 'google' },
   defaultEnabled: false,
-  collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client'],
+  collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client', 'google_cal_pref'],
   library: libraryItems,
   widgets: googleWidgets,
   triggers: gmailTriggers,

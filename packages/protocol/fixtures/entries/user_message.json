@@ -1,0 +1,29 @@
+{
+  "seq": 1,
+  "updatedSeq": 1,
+  "entryId": "e-user_message",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "user_message",
+    "text": "Can you check my calendar for Friday?",
+    "initiator": "user",
+    "mentions": [
+      {
+        "type": "mention",
+        "id": "a-2",
+        "name": "Scout"
+      }
+    ],
+    "attachments": [
+      {
+        "id": "up-1",
+        "name": "trip.pdf",
+        "kind": "pdf",
+        "size": 20480,
+        "pages": 3
+      }
+    ]
+  },
+  "createdAt": 1760000000000
+}

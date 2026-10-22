@@ -6,6 +6,7 @@ import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
+import { createOverlay } from './overlay'
 import { pairWithHome } from './pairing'
 import { parsePairLink } from './remote'
 import { createQuickEntry } from './quick-entry'
@@ -19,6 +20,7 @@ import { createWindow, lockDownSession } from './window'
 let mainWindow: BrowserWindow | null = null
 let recordingGuard: { onClose: () => Promise<boolean> } | null = null
 const quick = createQuickEntry()
+const overlay = createOverlay({ getMain: () => mainWindow, showMain: () => showMain() })
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -109,7 +111,7 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    recordingGuard = registerIpc(() => mainWindow, ready, { quick, openMain: (id) => navigate(`chat:${id}`) })
+    recordingGuard = registerIpc(() => mainWindow, ready, { quick, overlay, openMain: (id) => navigate(`chat:${id}`) })
     const win = open()
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
@@ -117,6 +119,8 @@ if (!app.requestSingleInstanceLock()) {
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
     const q = quick.start()
     if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
+    const o = overlay.start()
+    if (!o.ok) console.error('[desktop] overlay shortcuts:', o.errors.join('; '))
     const shots = process.env.GROKBOT_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
     if (!shots && !(process.env.GROKBOT_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
@@ -139,6 +143,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     lifecycle.isQuitting = true
     quick.release()
+    overlay.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
     stopDaemon()

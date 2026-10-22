@@ -1,0 +1,15 @@
+{
+  "seq": 10,
+  "updatedSeq": 10,
+  "entryId": "e-artifact",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "artifact",
+    "type": "canvas",
+    "id": "c-1",
+    "title": "Budget",
+    "version": 2
+  },
+  "createdAt": 1760000000009
+}
