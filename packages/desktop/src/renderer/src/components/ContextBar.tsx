@@ -32,7 +32,9 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
   if (!data) return null
   const pct = Math.min(100, Math.round((data.used / data.window) * 100))
   const level = pct > 85 ? 'bad' : pct >= 60 ? 'warn' : 'ok'
-  const total = Math.max(data.used, 1)
+  // Before the first request `used` is 0 but the breakdown is already estimated; scale bars to whichever is larger.
+  const estimate = data.breakdown.reduce((n, b) => n + b.tokens, 0)
+  const total = Math.max(data.used, estimate, 1)
   return (
     <div className="ctx" ref={root} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button type="button" className={`ctx-btn ${level}`} aria-label={`Context ${pct}% full`} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((v) => !v)}>
@@ -41,7 +43,7 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
       </button>
       {(open || hover) && (
         <div className="ctx-pop" role="dialog" aria-label="Context breakdown">
-          <div className="ctx-head"><strong>Context {pct}% full</strong><span>{data.used.toLocaleString()} / {data.window.toLocaleString()} tokens</span></div>
+          <div className="ctx-head"><strong>Context {pct}% full</strong><span>{data.used ? `${data.used.toLocaleString()} / ${data.window.toLocaleString()} tokens` : `~${estimate.toLocaleString()} tokens before your first message`}</span></div>
           <ul>
             {data.breakdown.map((b) => (
               <li key={b.label}>

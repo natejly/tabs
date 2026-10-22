@@ -738,6 +738,15 @@ test('L8: Settings.loop defaults, partial PUT merges, validation', async () => {
   })
 })
 
+test('Settings: a full Settings object (incl. read-only halted) round-trips; halted is ignored', async () => {
+  await withCtx([], async ({ ctx }) => {
+    ctx.settings.setHalted(true)
+    const next = ctx.settings.put({ ...ctx.settings.get(), theme: 'light', halted: false })
+    assert.equal(next.theme, 'light')
+    assert.equal(ctx.settings.get().halted, true) // only setHalted changes it
+  })
+})
+
 test('profile: stored globalInstructions read as the profile; old key still accepted on put', async () => {
   await withCtx([], async ({ ctx }) => {
     kvSet(ctx.db, 'settings', JSON.stringify({ loop: { maxRounds: 7, globalInstructions: 'Old text' } }))
