@@ -287,7 +287,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .card.interactive:hover { background: var(--surface-2); }
 .card.interactive:active { background: var(--surface-hover); }
 
-.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 0; border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+.list { list-style: none; margin-block: 0; padding: 0; display: flex; flex-direction: column; border: 0; border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
 .list > li, .list-item { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); min-width: 0; }
 .list > li + li, .list-item + .list-item { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
 .list > li.interactive:hover, .list-item.interactive:hover { background: var(--surface-2); cursor: pointer; }
