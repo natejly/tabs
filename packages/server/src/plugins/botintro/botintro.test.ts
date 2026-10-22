@@ -109,3 +109,65 @@ test('summary dismiss marks done without saving; delete drops the row', async ()
   assert.equal(s.state(id), undefined)
   s.cleanup()
 })
+
+const ask = (extra: Record<string, unknown> = {}) => toolUse('a1', 'ask_owner', { title: 'Which accounts?', options: [{ id: 'g', label: 'Gmail' }, { id: 'c', label: 'Calendar' }, { id: 'd', label: 'Drive' }], multi: true, ...extra })
+
+test('intro: hidden first turn is in the model history (starts with a user message), not in the chat; brief mentions multi-select ask_owner', async () => {
+  const s = mk([[text('Hi! I am Ada.')], [text('Got it.')]])
+  const id = await s.create({ name: 'Ada' })
+  await idle(s.ctx, id)
+  assert.ok(!s.ctx.tx.page(id).some((e) => e.body.kind === 'user_message'))
+  const first = s.claude.calls[0]!.messages[0]!
+  assert.equal(first.role, 'user')
+  assert.match(JSON.stringify(first.content), /Begin the setup conversation/)
+  assert.match(JSON.stringify(s.claude.calls[0]!.system), /multi: true/)
+  assert.match(JSON.stringify(s.claude.calls[0]!.system), /dismisses a question/)
+  // owner replies mid-interview: history keeps alternating user/assistant from the hidden prompt on
+  await s.app.request('/api/sendPrompt', { method: 'POST', headers: H, body: JSON.stringify({ agentId: id, messageId: 'm1', text: 'Mail triage' }) })
+  await idle(s.ctx, id)
+  assert.deepEqual(s.claude.calls[1]!.messages.map((m) => m.role), ['user', 'assistant', 'user'])
+  s.cleanup()
+})
+
+test('intro question card: multi answer with Other reaches the Bot, then propose + save writes the profile', async () => {
+  const s = mk([
+    [text('Hi!')],
+    [ask()],
+    [text('Waiting.')],
+    [toolUse('p1', 'propose_bot_profile', { role: 'Inbox helper', tasks: 'Triage mail', scope: 'Gmail, Calendar, Other: Notion', checkInMinutes: 0 })],
+    [text('Check the card.')],
+  ])
+  const id = await s.create({ name: 'Ada' })
+  await idle(s.ctx, id)
+  await s.app.request('/api/sendPrompt', { method: 'POST', headers: H, body: JSON.stringify({ agentId: id, messageId: 'm1', text: 'Mail triage' }) })
+  await idle(s.ctx, id)
+  const q = card(s, id, 'core.choice')
+  assert.equal(s.state(id), 'asked')
+  await runWidgetAction(s.ctx, q.entryId, 'answer', { options: 'g\nc', other: 'Notion' })
+  await idle(s.ctx, id)
+  const msg = s.ctx.tx.page(id).find((e) => e.body.kind === 'user_message' && e.body.text.startsWith('[Answered'))!
+  assert.ok(msg.body.kind === 'user_message' && msg.body.text === '[Answered "Which accounts?"] Gmail, Calendar, Other: Notion')
+  assert.match(JSON.stringify(s.claude.calls.at(-2)!.messages.at(-1)), /Gmail, Calendar, Other: Notion/)
+  assert.match(JSON.stringify(s.claude.calls.at(-1)!.system), /just created/) // brief still rides along while asked
+  const sum = card(s, id, 'botintro.summary')
+  await runWidgetAction(s.ctx, sum.entryId, 'save')
+  const a = s.ctx.agents.get(id)!
+  assert.equal(a.role, 'Inbox helper')
+  assert.match(a.instructions, /## Scope\nGmail, Calendar, Other: Notion\n/)
+  assert.equal(a.proactivity!.heartbeat.enabled, false)
+  assert.equal(s.state(id), 'done')
+  s.cleanup()
+})
+
+test('dismissing an intro question keeps the interview going', async () => {
+  const s = mk([[text('Hi!')], [ask({ multi: undefined })], [text('Waiting.')]])
+  const id = await s.create({ name: 'Ada' })
+  await idle(s.ctx, id)
+  await s.app.request('/api/sendPrompt', { method: 'POST', headers: H, body: JSON.stringify({ agentId: id, messageId: 'm1', text: 'go' }) })
+  await idle(s.ctx, id)
+  const r = await runWidgetAction(s.ctx, card(s, id, 'core.choice').entryId, 'dismiss')
+  assert.ok(r.body.kind === 'widget' && r.body.note === 'Dismissed')
+  assert.equal(s.state(id), 'asked')
+  assert.ok(!s.ctx.tx.page(id).some((e) => e.body.kind === 'user_message' && e.body.text.startsWith('[Answered')))
+  s.cleanup()
+})

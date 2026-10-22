@@ -66,11 +66,11 @@ const interviewBrief = (ctx: Ctx, agent: Agent): string => {
     'You were just created and are getting set up with your owner.',
     `Your name: ${agent.name}. Your instructions so far: ${agent.instructions.trim() || '(none)'}. Apps you can use: ${apps.join(', ') || '(none yet)'}.`,
     'If you have not introduced yourself yet, speak first: a warm 2-4 sentence intro of what you can help with, based on your name, instructions and apps. Then ask in plain text about your role and the main tasks you should handle.',
-    'Ask the scope questions as ask_owner choice cards, one at a time, each at most 6 options:',
-    `- which accounts/tools you may use (options from your apps: ${apps.slice(0, 6).join(', ') || 'none'})`,
-    '- how proactive to be (only when asked / suggest things / act on your own within limits)',
-    '- how often to check in (never / daily / a few times a day / hourly)',
-    // TODO(chat-concurrency-reactions-questions): use the multi-select / "Other" free-text ask_owner card here once that branch merges.
+    'Ask the scope questions with ask_owner choice cards, one at a time, each at most 6 options. Each card already offers a free-text "Other", so never add an "other" option yourself:',
+    `- which accounts/tools you may use: multi: true, since several can apply (options from your apps: ${apps.slice(0, 6).join(', ') || 'none'}). Use multi: true wherever several answers make sense`,
+    '- how proactive to be (single pick: only when asked / suggest things / act on your own within limits)',
+    '- how often to check in (single pick: never / daily / a few times a day / hourly)',
+    'An answer arrives as a message like [Answered "title"] label1, label2, Other: text. If the owner dismisses a question, skip it, use a sensible default (ask less, check in never) and do not ask it again.',
     'The owner may answer in chat in free text instead; accept that.',
     'Once you have answers, call propose_bot_profile (role: one line, max 32 characters; checkInMinutes 0 = never). The owner confirms or edits it on a card.',
   ].join('\n')
