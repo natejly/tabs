@@ -14,10 +14,9 @@ import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import { Activity } from './Activity'
 import { Sec, type Save } from './common'
-import { BotBoxes, CrewPage, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
+import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
-import { VoiceSection } from './SettingsVoice'
-import { SettingsAppsPage } from './SettingsApps'
+import { VoiceAdvanced, VoiceSection } from './SettingsVoice'
 import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
 import { DevicesPage } from './SettingsDevices'
@@ -33,18 +32,14 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'devices', label: 'Devices', icon: 'computer' },
-  { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'plugins', label: 'Plugins', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
   { id: 'models', label: 'Models', icon: 'sparkle' },
   { id: 'context', label: 'Context', icon: 'brain' },
-  { id: 'providers', label: 'Providers', icon: 'apps' },
-  { id: 'server', label: 'Server', icon: 'globe' },
   { id: 'approvals', label: 'Approvals & review', icon: 'check' },
   { id: 'limits', label: 'Limits', icon: 'ban' },
-  { id: 'crew', label: 'Crew', icon: 'folder' },
-  { id: 'computers', label: 'Computers', icon: 'terminal' },
+  { id: 'system', label: 'System', icon: 'globe' },
 ]
 
 const NAV_MAX = () => 320
@@ -122,34 +117,34 @@ export function Settings() {
                 )}
               </Field>
               <TimezoneSection save={save} />
-              <div className="field">
-                <div className="row gap-3">
-                  <div className="grow stack">
-                    <span className="item-title">Allow incoming webhooks</span>
-                    <span className="hint">Lets a routine's secret web address wake a Bot. Off by default. It only works if your server is reachable from the internet.</span>
-                  </div>
-                  <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
-                </div>
-              </div>
               <VoiceSection />
-              <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
-              <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
+              <LocalSwitch label="Tweaker mode" hint="Show models, limits, approvals and full chat details" checked={advancedMode} set={setAdvancedMode} />
+              <details className="set-advanced">
+                <summary>Advanced</summary>
+                <div className="field">
+                  <div className="row gap-3">
+                    <div className="grow stack">
+                      <span className="item-title">Allow incoming webhooks</span>
+                      <span className="hint">Lets a routine's secret URL wake a Bot. Needs a server reachable from the internet.</span>
+                    </div>
+                    <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
+                  </div>
+                </div>
+                <VoiceAdvanced />
+                <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
+              </details>
             </Sec>
             </>
           )}
           {cur === 'devices' && <DevicesPage />}
-          {cur === 'apps' && <SettingsAppsPage />}
           {cur === 'plugins' && <SettingsPluginsPage />}
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
           {cur === 'models' && <ModelsPage save={save} />}
           {cur === 'context' && <ContextPage save={save} />}
-          {cur === 'providers' && <ProvidersPage />}
-          {cur === 'server' && <Sec title="Server"><ServerSection /><KillSwitch /></Sec>}
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
           {cur === 'limits' && <LimitsPage save={save} />}
-          {cur === 'crew' && <CrewPage save={save} />}
-          {cur === 'computers' && <Sec title="Computers"><LocalExecution /><span className="item-title">Bot computers</span><BotBoxes /></Sec>}
+          {cur === 'system' && <Sec title="System"><ServerSection /><KillSwitch /><LocalExecution /><BotComputers /></Sec>}
         </div>
       </div>
     </div>
@@ -190,6 +185,11 @@ function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: stri
       {err && <div className="error-text" role="alert">{err}</div>}
     </div>
   )
+}
+
+function BotComputers() {
+  const n = useApp().agents.filter((a) => a.kind === 'bot').length
+  return <details><summary className="item-title">Bot computers ({n})</summary><BotBoxes /></details>
 }
 
 function KillSwitch() {
