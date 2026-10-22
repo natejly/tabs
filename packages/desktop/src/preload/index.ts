@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopApi } from '@grokbot/protocol'
+import type { DesktopApi, OverlaySettings } from '@grokbot/protocol'
 
 const sub = <T>(ch: string, fn: (v: T) => void) => {
   const l = (_e: unknown, v: T) => fn(v)
@@ -59,6 +59,8 @@ const api: DesktopApi = {
       openScreenSettings: () => ipcRenderer.invoke('overlay:openScreenSettings'),
       openMain: () => ipcRenderer.invoke('overlay:openMain'),
       onCommand: (cb) => sub('meetings:overlay:command', (c: 'say' | 'screen') => cb(c)),
+      getSettings: () => ipcRenderer.invoke('overlay:getSettings'),
+      onSettings: (cb) => sub('meetings:overlay:settings', (s: OverlaySettings) => cb(s)),
     },
   },
   voice: {

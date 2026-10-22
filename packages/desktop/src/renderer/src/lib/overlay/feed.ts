@@ -32,3 +32,6 @@ export function rateLimiter(ms: number, now: () => number = Date.now): () => boo
 
 export const firstLine = (markdown: string): string =>
   (markdown.split('\n').map((l) => l.replace(/^\s*(?:[-*]\s+|#+\s*)/, '').trim()).find(Boolean) ?? '').slice(0, 120)
+
+/** Footer line: says which way the panel is going to screen shares. */
+export const shareNote = (hideFromShare: boolean): string => (hideFromShare ? 'Hidden from screen share' : 'Visible in screen shares.')

@@ -2,7 +2,7 @@
 
 Status: spec, 2026-10-21. Branch `meeting-overlay` off `meetings-foresight` with `active-plugin-dock` merged in. Builds on `2026-10-21-meetings-foresight.md` (live answers, retrieval interface, prefs) and `2026-10-21-active-plugin-dock.md`.
 
-A small always-on-top panel that helps Nate answer questions during a call: it watches the `them` track of the live transcript, notices questions, streams a short grounded answer, and has two hotkeys ("what should I say", "ask about my screen"). It is a visible personal assistant. It is not hidden from screen sharing or recording, and it has no anti-detection features (see Policy).
+A small always-on-top panel that helps Nate answer questions during a call: it watches the `them` track of the live transcript, notices questions, streams a short grounded answer, and has two hotkeys ("what should I say", "ask about my screen"). It is a visible personal assistant by default. Hiding it from screen sharing is an opt-in setting, off by default (see Policy).
 
 ## Part 1: Research
 
@@ -63,11 +63,11 @@ Targets from the research: under about 2 s to first token is what reviewers acce
 - **Compact mode.** `setBounds(rect, animate)` (`animate` is macOS-only); `resizable: false` still allows programmatic resizes. Grow the window before expanding the DOM, shrink the DOM before shrinking the window. Anchor on the bottom-right corner.
 - **Screen Recording permission (macOS).** `systemPreferences.getMediaAccessStatus('screen')` is `not-determined | granted | denied | restricted`. There is no ask API for screen: the first `desktopCapturer.getSources` call provokes the prompt, and capture is unreliable until the app relaunches. When denied, link to `x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture` (the app already has `desktop:openPrivacyPane`). macOS 15 re-asks about monthly even for ScreenCaptureKit apps; no opt-out exists; the UI must handle "was granted, now blank". In `pnpm dev` the grant belongs to the terminal or the dev Electron binary, so permission tests happen in the packaged app. The audio helper already shows this exact state (`-3801`), so the overlay reuses its wording.
 - **System audio.** Electron 39+ on macOS 14.2+ switched `getDisplayMedia` loopback to the Core Audio tap API (needs `NSAudioCaptureUsageDescription` and a separate "System Audio Recording" grant; a missing key yields a dead track and no error). Boathouse is on Electron 33 and uses its own ScreenCaptureKit helper, so nothing changes here; noted for the Electron upgrade.
-- **Content protection.** `win.setContentProtection(true)` sets `NSWindowSharingNone` (macOS; ScreenCaptureKit-based apps capture the window regardless, per Electron's docs) or `WDA_EXCLUDEFROMCAPTURE` (Windows). Deliberately not called anywhere in this feature.
+- **Content protection.** `win.setContentProtection(true)` sets `NSWindowSharingNone` (macOS; ScreenCaptureKit-based apps capture the window regardless, per Electron's docs) or `WDA_EXCLUDEFROMCAPTURE` (Windows). Called only when the opt-in "Hide overlay from screen share" setting is on.
 
-### 1.6 Policy: a visible assistant
+### 1.6 Policy: visible by default, hiding is opt-in
 
-The overlay is a personal assistant Nate can see and that anyone looking at his screen can see too. It does not hide from screen sharing, screen recording, or screenshots, and it never will: `setContentProtection` is not used, there is no "stealth" or "undetectable" mode, no hotkey to blank it when a share starts, and no settings hint about evading proctoring or interview tools. Reasons: every vendor shipping to organisations (Microsoft, Zoom, Otter) makes AI participation visible; the stealth products' story ends in suspensions, rescinded offers and a breach that exposed 83,000 users' screenshots and transcripts; and the hiding API is unreliable on current macOS anyway. The panel says "Boathouse" in its header, the meetings dock icon shows it is on, and the meeting itself is still announced through the existing recording reminder when it starts. If Nate shares his whole screen the other side sees the panel; the compact mode and the hide hotkey exist for tidiness, not concealment.
+The overlay is a personal assistant Nate can see. By default it does not hide from screen sharing, screen recording, or screenshots. There is one opt-in setting, "Hide overlay from screen share" (Settings > Meetings, per device, OFF by default): when on, the main process calls `overlayWindow.setContentProtection(true)` (on window creation and on every live change; `false` when turned off) and the panel footer reads "Hidden from screen share" instead of "Visible in screen shares." The setting's note says not to use it in interviews or exams that ban AI help. There is still no "stealth" or "undetectable" mode, no hotkey to blank the panel when a share starts, and no hint about evading proctoring tools; ScreenCaptureKit-based capture ignores `setContentProtection` on macOS, so the setting is best effort and the note says so. Reasons for the default: every vendor shipping to organisations (Microsoft, Zoom, Otter) makes AI participation visible; the stealth products' story ends in suspensions, rescinded offers and a breach that exposed 83,000 users' screenshots and transcripts. The panel says "Boathouse" in its header, the meetings dock icon shows it is on, and the meeting itself is still announced through the existing recording reminder when it starts.
 
 ## Part 2: Design
 
@@ -75,7 +75,7 @@ The overlay is a personal assistant Nate can see and that anyone looking at his 
 
 In: an overlay window with the live question feed, streamed answers, two hotkeys, compact mode, history, model picker, settings, dock registration, a faster chunk cadence for the `them` track while the overlay is visible. Works with the local transcriber (it only reads what the transcriber writes).
 
-Out: joining calls, capturing audio in the overlay (the main window's recorder does that; the overlay needs a meeting to be recording), hiding from capture, partial/rolling ASR, persistence of history across meetings, a vector index (`hybrid-rag`).
+Out: joining calls, capturing audio in the overlay (the main window's recorder does that; the overlay needs a meeting to be recording), hiding from capture beyond the opt-in content-protection flag, partial/rolling ASR, persistence of history across meetings, a vector index (`hybrid-rag`).
 
 ### 2.2 Protocol
 

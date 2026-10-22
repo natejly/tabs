@@ -1,8 +1,8 @@
 import { BrowserWindow, desktopCapturer, globalShortcut, screen, shell, systemPreferences } from 'electron'
-import type { OverlaySettings } from '@grokbot/protocol'
+import type { OverlaySettings, OverlayShortcutKey } from '@grokbot/protocol'
 import { join } from 'node:path'
 import { getOverlay } from './local-settings'
-import { keepBottomRight, OVERLAY_KEYS, overlayBounds } from './overlayLogic'
+import { keepBottomRight, OVERLAY_KEYS, overlayBounds, protectionFor } from './overlayLogic'
 import { createQuickShortcut } from './voice'
 import { secureWindow, webPreferences } from './window'
 
@@ -22,7 +22,7 @@ export function createOverlay(deps: { getMain: () => BrowserWindow | null; showM
     if (wc.isLoading()) wc.once('did-finish-load', () => setTimeout(() => wc.send('meetings:overlay:command', cmd), 300))
     else wc.send('meetings:overlay:command', cmd)
   }
-  const shortcuts: Record<keyof OverlaySettings, ReturnType<typeof createQuickShortcut>> = {
+  const shortcuts: Record<OverlayShortcutKey, ReturnType<typeof createQuickShortcut>> = {
     toggle: createQuickShortcut(globalShortcut, () => toggle()),
     say: createQuickShortcut(globalShortcut, () => command('say')),
     screen: createQuickShortcut(globalShortcut, () => command('screen')),
@@ -40,7 +40,7 @@ export function createOverlay(deps: { getMain: () => BrowserWindow | null; showM
     })
     w.setAlwaysOnTop(true, 'screen-saver')
     w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-    // Policy: no setContentProtection; the overlay is deliberately visible to screen sharing.
+    w.setContentProtection(protectionFor(getOverlay())) // opt-in only; default is visible to screen sharing
     secureWindow(w, '#/overlay')
     w.on('show', () => send('meetings:overlay:visible', true))
     w.on('hide', () => send('meetings:overlay:visible', false))
@@ -99,7 +99,13 @@ export function createOverlay(deps: { getMain: () => BrowserWindow | null; showM
       const errors = OVERLAY_KEYS.flatMap((k) => { const r = shortcuts[k].register(s[k]); return r.ok ? [] : [`${k}: ${r.error}`] })
       return { ok: !errors.length, errors }
     },
-    setShortcut: (key: keyof OverlaySettings, accel: string) => shortcuts[key].register(accel),
+    setShortcut: (key: OverlayShortcutKey, accel: string) => shortcuts[key].register(accel),
+    /** Live setting change: re-apply content protection and tell the overlay renderer. */
+    applySettings(s: OverlaySettings): void {
+      if (!win || win.isDestroyed()) return
+      win.setContentProtection(protectionFor(s))
+      win.webContents.send('meetings:overlay:settings', s)
+    },
     /** Releases only these bindings (index.ts calls unregisterAll at quit for the rest). */
     release: () => OVERLAY_KEYS.forEach((k) => shortcuts[k].release()),
   }

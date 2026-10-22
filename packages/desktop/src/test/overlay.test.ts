@@ -1,7 +1,7 @@
 import type { MeetingSegment } from '@grokbot/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { firstLine, newQuestions, parseSse, questionText, rateLimiter } from '../renderer/src/lib/overlay/feed'
+import { firstLine, newQuestions, parseSse, questionText, rateLimiter, shareNote } from '../renderer/src/lib/overlay/feed'
 
 const seg = (id: string, track: 'me' | 'them', t0: number, text: string, t1?: number): MeetingSegment => ({ id, meetingId: 'm', track, seq: 0, t0, text, t1 })
 
@@ -40,4 +40,9 @@ test('firstLine strips bullets and headings and caps length', () => {
   assert.equal(firstLine('- say this\n- or that'), 'say this')
   assert.equal(firstLine(''), '')
   assert.equal(firstLine('x'.repeat(300)).length, 120)
+})
+
+test('shareNote replaces the visible footer when hiding is on', () => {
+  assert.equal(shareNote(false), 'Visible in screen shares.')
+  assert.equal(shareNote(true), 'Hidden from screen share')
 })
