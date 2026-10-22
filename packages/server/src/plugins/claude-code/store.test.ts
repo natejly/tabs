@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import { mem, memoryLevel } from './memory.js'
+import { addEvent, config, DEFAULT_CONFIG, events, fallback, saveConfig, sessions, syncCard, type Rec } from './store.js'
+
+const rec = (agentId: string, over: Partial<Rec> = {}): Rec => ({
+  id: 's1', agentId, repoId: 'r1', cwd: '/tmp/x', title: 'Add route', prompt: 'p', source: 'user', state: 'running', live: true,
+  files: ['a.ts', 'b.ts'], costUsd: 0.5, turns: 1, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1, step: 'Thinking', ...over,
+})
+const mk = () => makeCtx(new FakeClaude([]))
+
+test('config defaults and round trip', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    assert.deepEqual(config(ctx), DEFAULT_CONFIG)
+    saveConfig(ctx, { ...DEFAULT_CONFIG, maxConcurrent: 5, repos: [{ id: 'r1', path: '/x', label: 'X', base: 'origin/build' }] })
+    assert.equal(config(ctx).maxConcurrent, 5)
+    assert.equal(config(ctx).minMemoryPct, 15)
+    assert.equal(config(ctx).repos[0]!.label, 'X')
+  } finally { cleanup() }
+})
+
+test('fallback shape and cap', () => {
+  assert.equal(fallback(rec('a')), 'Coding "Add route" · running · Thinking · 2 files · $0.50')
+  assert.equal(fallback(rec('a', { title: 'x'.repeat(2000) })).length, 600)
+})
+
+test('syncCard posts once then updates in place', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    const a = ctx.agents.ensureMain()
+    const s = rec(a.id)
+    sessions(ctx).put(s)
+    syncCard(ctx, s)
+    assert.ok(s.cardId)
+    const id = s.cardId!
+    s.state = 'idle'; s.live = false
+    syncCard(ctx, s)
+    assert.equal(s.cardId, id)
+    const e = ctx.tx.get(id)!
+    assert.equal(e.body.kind, 'widget')
+    assert.equal((e.body as { state: string }).state, 'done')
+    assert.equal(sessions(ctx).get('s1')!.cardId, id)
+    s.state = 'failed'
+    syncCard(ctx, s)
+    assert.equal((ctx.tx.get(id)!.body as { state: string }).state, 'failed')
+  } finally { cleanup() }
+})
+
+test('events page with after and sequence per session', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    for (let i = 0; i < 5; i++) addEvent(ctx, 's1', { kind: 'note', text: `n${i}` })
+    addEvent(ctx, 's2', { kind: 'note', text: 'other' })
+    assert.deepEqual(events(ctx, 's1').map((e) => e.seq), [1, 2, 3, 4, 5])
+    assert.deepEqual(events(ctx, 's1', 2, 2).map((e) => e.seq), [3, 4])
+    assert.equal(events(ctx, 's2')[0]!.seq, 1)
+  } finally { cleanup() }
+})
+
+test('memoryLevel is 0..100 and the seam can be replaced', () => {
+  const n = memoryLevel()
+  assert.ok(n >= 0 && n <= 100)
+  const orig = mem.level
+  mem.level = () => 7
+  try { assert.equal(memoryLevel(), 7) } finally { mem.level = orig }
+})
