@@ -134,7 +134,7 @@ test('bot delete calls onAgentDelete', async () => {
 test('purgeSource calls each plugin purgeSource', async () => {
   const { ctx, cleanup } = mk(fake({ purgeSource: (_c, src) => (src === 'web' ? 3 : 0) }))
   const r = await ctx.plugins.purgeSource('web')
-  assert.deepEqual(r.plugins, { memory: 0, optmem: 0, docs: 0, canvas: 0, files: 0, fake: 3 })
+  assert.deepEqual(r.plugins, { memory: 0, optmem: 0, docs: 0, canvas: 0, genui: 0, files: 0, fake: 3 })
   cleanup()
 })
 
