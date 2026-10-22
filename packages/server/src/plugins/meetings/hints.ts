@@ -1,4 +1,4 @@
-import type { MeetingHint, MeetingSegment } from '@grokbot/protocol'
+import { looksLikeQuestion, type MeetingHint, type MeetingSegment } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
 import { getRetrieval } from '../../retrieval.js'
@@ -12,8 +12,7 @@ export const clearHints = (meetingId: string): void => { last.delete(meetingId) 
 /** Delete a meeting's stored hints. */
 export const delHints = (ctx: Ctx, meetingId: string): void => { for (const h of hints(ctx).list()) if (h.meetingId === meetingId) hints(ctx).del(h.id) }
 
-const START = /^(who|what|when|where|why|how|which|do we|did we|can we|could we|should we|what about|remind me|any update)\b/i
-export const looksLikeQuestion = (text: string): boolean => text.includes('?') || START.test(text.trim())
+export { looksLikeQuestion }
 
 /** After a segment is stored: if it sounds like a question, look it up in the owner's documents and keep a good hit. One per 20 s per meeting. Never throws. */
 export async function maybeHint(ctx: Ctx, m: Rec, seg: MeetingSegment, prev?: MeetingSegment): Promise<void> {
