@@ -14,13 +14,14 @@ export const contextFields = z.object({
 })
 export const contextOverride = contextFields.partial().strict()
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
+const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
 const patchSchema = z
   .object({
     model: z.string().min(1).max(200),
     agentBox: z.string().max(200).nullable(),
     reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
-    timezone: z.string().max(100), // '' = follow the system zone
+    timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
     theme: z.enum(['dark', 'light', 'system']),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
