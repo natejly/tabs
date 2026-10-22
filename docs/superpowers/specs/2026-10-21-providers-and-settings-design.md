@@ -101,7 +101,7 @@ The owner wants three things:
 
 ## Decisions from the builder check (these override earlier sections where they conflict)
 
-1. **Changing provider starts a fresh session.** When a Bot's effective provider changes, its next turn starts a new session and shows a notice: "Switched to <model>; started a fresh conversation." Anthropic-only history blocks are never translated.
+1. **Changing model or provider keeps the session and its history.** Later turns run on the new model; history is translated per provider (`wire.ts` `parts()` for OpenAI/Fireworks, `forAnthropic` strips foreign thinking and unanswered `server_tool_use` blocks for Anthropic).
 2. **The seam is `ClaudeClient`.** Each provider implements the existing `ClaudeClient` (`stream`, `review`, `prewarm`) and returns a synthesized `BetaMessage`. A router picks the client by the `provider:` prefix of the model. The loop, `withGuards`, usage and the fakes stay as they are. There is no `TurnEvent` iterable.
 3. **Anthropic-shaped messages stay the internal format.** Every non-Anthropic provider has an explicit drop list for `thinking`, `server_tool_use`, `tool_search`, `defer_loading`, `cache_control`, `strict` and `compaction`.
 4. **No local BM25 tool search.** Non-Anthropic models get every tool sent up front, without strict. Context editing and compaction are Anthropic-only; others rely on the existing spill. There is no new summariser.

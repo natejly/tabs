@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { PRODUCT_PROMPT } from './prompt.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
 const run = async (script: ConstructorParameters<typeof FakeClaude>[0]) => {
@@ -30,4 +31,21 @@ test('style: a server-side tool round (web_fetch) also gets the acknowledgement'
   ] as unknown as ReturnType<typeof text>[]
   const a = await run([[...fetch], [text('Done.')]])
   assert.equal(a[1].kind === 'assistant_text' && a[1].text, 'On it, checking now.')
+})
+
+test('style: the product prompt carries the assistant guidelines', () => {
+  assert.match(PRODUCT_PROMPT, /friend\ who\ knows\ the\ work/)
+  assert.match(PRODUCT_PROMPT, /Lead\ with\ the\ answer/)
+  assert.match(PRODUCT_PROMPT, /Match\ the\ owner's\ length/)
+  assert.match(PRODUCT_PROMPT, /Never\ invent\ numbers/)
+  assert.match(PRODUCT_PROMPT, /Explain\ a\ technical\ term/)
+  assert.match(PRODUCT_PROMPT, /never\ send\ on\ your\ own/)
+  assert.match(PRODUCT_PROMPT, /Ask\ before\ anything\ destructive/)
+  assert.match(PRODUCT_PROMPT, /Never\ put\ passwords,\ keys\ or\ tokens\ in\ chat/)
+  assert.match(PRODUCT_PROMPT, /owner's\ time\ zone/)
+  assert.match(PRODUCT_PROMPT, /offer\ a\ routine/)
+  assert.match(PRODUCT_PROMPT, /Remember\ preferences/)
+  assert.match(PRODUCT_PROMPT, /\[name\]\(url\)/)
+  assert.match(PRODUCT_PROMPT, /a\ single\ emoji\ is\ fine/)
+  assert.match(PRODUCT_PROMPT, /saying\ you're\ on\ it/)
 })

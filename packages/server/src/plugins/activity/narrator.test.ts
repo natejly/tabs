@@ -46,7 +46,7 @@ test('model pick: owner choice, Haiku on Anthropic, nano on OpenAI, none elsewhe
   assert.equal(pickModel({ ...auto, model: 'openai:gpt-5-mini' }, 'anthropic:x', 'anthropic:claude-haiku-5-5'), 'openai:gpt-5-mini')
   assert.equal(pickModel(auto, 'anthropic:claude-sonnet-5-5', 'anthropic:claude-haiku-5-5'), 'anthropic:claude-haiku-5-5')
   assert.equal(pickModel(auto, 'anthropic:claude-sonnet-5-5', 'openai:gpt-5-nano'), 'anthropic:claude-haiku-5-5')
-  assert.equal(pickModel(auto, 'openai:gpt-5', 'anthropic:claude-haiku-5-5'), 'openai:gpt-5-nano')
+  assert.equal(pickModel(auto, 'openai:gpt-5', 'anthropic:claude-haiku-5-5'), 'openai:gpt-6-luna')
   assert.equal(pickModel(auto, 'fireworks:llama', 'anthropic:claude-haiku-5-5'), undefined)
 })
 

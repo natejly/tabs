@@ -10,7 +10,7 @@ import { dataFile, forkPackaged, launchSpec, logsDir } from './paths'
 import { mintCredential, serverUrl } from './server'
 import { lifecycle } from './state'
 
-function machineId(): string {
+export function machineId(): string {
   const f = dataFile('machine-id')
   if (existsSync(f)) {
     const id = readFileSync(f, 'utf8').trim()

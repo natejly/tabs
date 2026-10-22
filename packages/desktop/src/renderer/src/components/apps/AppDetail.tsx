@@ -142,7 +142,7 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
         </ul>
       </section>
 
-      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || (viewsWhenNotReady.has(row.id) && !row.hint)) ? <V plugin={row} onChanged={onChanged} /> : null })()}
+      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} /> : null })()}
 
       <section className="sec" aria-label="What it can do">
         <h2 className="sec-title">What it can do</h2>

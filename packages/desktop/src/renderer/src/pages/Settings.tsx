@@ -12,14 +12,15 @@ import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
-import { MeetingsSettings } from '../components/meetings/MeetingsSettings'
 import { Activity } from './Activity'
 import { Sec, type Save } from './common'
 import { BotBoxes, CrewPage, LimitsPage, ModelsPage, ProvidersPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { VoiceSection } from './SettingsVoice'
+import { SettingsAppsPage } from './SettingsApps'
 import { SettingsPluginsPage } from './SettingsPlugins'
 import { Usage } from './Usage'
+import { DevicesPage } from './SettingsDevices'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -31,6 +32,8 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'devices', label: 'Devices', icon: 'computer' },
+  { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'plugins', label: 'Plugins', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
@@ -123,9 +126,10 @@ export function Settings() {
               <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
               <LocalSwitch label="Tweaker mode" hint="Show models, providers, limits, approvals, and full chat details (thinking, tool calls, costs)" checked={advancedMode} set={setAdvancedMode} />
             </Sec>
-            <MeetingsSettings />
             </>
           )}
+          {cur === 'devices' && <DevicesPage />}
+          {cur === 'apps' && <SettingsAppsPage />}
           {cur === 'plugins' && <SettingsPluginsPage />}
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
@@ -136,15 +140,17 @@ export function Settings() {
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
           {cur === 'limits' && <LimitsPage save={save} />}
           {cur === 'crew' && <CrewPage save={save} />}
-          {cur === 'computers' && <Sec title="Computers"><LocalExecution /><Computers /><span className="item-title">Bot computers</span><BotBoxes /></Sec>}
+          {cur === 'computers' && <Sec title="Computers"><LocalExecution /><span className="item-title">Bot computers</span><BotBoxes /></Sec>}
         </div>
       </div>
     </div>
   )
 }
 
-const MAC_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
-const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', MAC_ZONE])].sort()
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
+
+const SYSTEM = `System (${LOCAL_ZONE})`
 
 function TimezoneSection({ save }: { save: Save }) {
   const { settings } = useApp()
@@ -152,8 +158,8 @@ function TimezoneSection({ save }: { save: Save }) {
     <Field label="Timezone">
       {(id) => (
         <>
-          <Combobox id={id} value={settings.timezone} options={ZONES} onChange={(v) => save({ timezone: v })} />
-          {settings.timezone !== MAC_ZONE && <div><button className="btn sm" onClick={() => save({ timezone: MAC_ZONE })}>Use this Mac's zone ({MAC_ZONE})</button></div>}
+          <Combobox id={id} value={settings.timezone || SYSTEM} options={[SYSTEM, ...ZONES]} onChange={(v) => save({ timezone: v === SYSTEM ? '' : v })} />
+          {settings.timezone !== '' && <div><button className="btn sm" onClick={() => save({ timezone: '' })}>Use this computer's zone ({LOCAL_ZONE})</button></div>}
         </>
       )}
     </Field>
@@ -325,25 +331,5 @@ function RuleList({ title, rules, onChange }: { title: string; rules: string[]; 
         {problem && <span className="error-text" role="alert">{problem}</span>}
       </div>
     </div>
-  )
-}
-
-function Computers() {
-  const { machines } = useApp()
-  const now = useNow(30_000)
-  if (machines.length === 0) return <EmptyState title="No computers" />
-  return (
-    <ul className="plain">
-      {machines.map((m) => (
-        <li key={m.machineId} className="row gap-3">
-          <span className={`dot ${m.online ? 'ok' : 'idle'}`} role="img" aria-label={m.online ? 'Online' : 'Offline'} title={m.online ? 'Online' : 'Offline'} />
-          <div className="grow stack">
-            <span className="item-title">{m.label}</span>
-            <span className="hint">{m.online ? 'Online' : `Last seen ${formatRelative(m.lastSeen, now)}`} · {m.supervised ? 'Supervised' : 'Standalone'}</span>
-          </div>
-          <span className={`badge ${m.localToolPermission === 'always' ? 'warn' : m.localToolPermission === 'never' ? 'bad' : ''}`}>{LOCAL_LABEL[m.localToolPermission]}</span>
-        </li>
-      ))}
-    </ul>
   )
 }
