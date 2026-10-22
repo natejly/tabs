@@ -1,0 +1,538 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		007EE585A3002531986A03EF /* SettingsPagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44533D4ABD292C0F54B24F7 /* SettingsPagesView.swift */; };
+		1E68CF3B3074FE40023CBC51 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */; };
+		28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */; };
+		2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58CF760F204812DB14313A2C /* CrewView.swift */; };
+		2FC0EF79361A82386858A386 /* Lock.swift in Sources */ = {isa = PBXBuildFile; fileRef = E97E6F50E7F92E5A624BAE08 /* Lock.swift */; };
+		38E1237AF1CFF4E17EE98056 /* ImageProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCBE46427CFB48D67B57552D /* ImageProcessing.swift */; };
+		3E9EE444C84ECA46E827E0A1 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD320B2DADA69E5158E127E /* ChatView.swift */; };
+		4FD67E7F19E1F7C544CEFDB3 /* BotEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D48C066798403A29145FBCF /* BotEditorView.swift */; };
+		528992BBB91640BB7B5C5B27 /* BoathouseKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5378DCD7BA76466C658EE371 /* BoathouseKit */; };
+		5CE0E7F34BF2EA61F6536273 /* BoathouseApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EA841B151029260F95F8E3E /* BoathouseApp.swift */; };
+		60879D5B974611B3BF252277 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BEFEC110F1F53B64CB867833 /* Assets.xcassets */; };
+		6D4A85E33B0AD58761B7374B /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B87701408791CDE01F28539 /* CameraPicker.swift */; };
+		85D9818462FBC9ED8B21A069 /* EntryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09A335D0FA733EB7E1E93E7 /* EntryRow.swift */; };
+		8C07E1D845B6556CA0C42638 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01251DA2E716F8C738B963D5 /* SidebarView.swift */; };
+		8F03D799298458A48C674DC6 /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AC77CC1BA7372E5D275AABD /* TasksView.swift */; };
+		95CB543A5E81480A38EB2C0C /* Nav.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23BD754273B3290972F99303 /* Nav.swift */; };
+		9FDFA59412FC4EE6AD64DE04 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82FB10EC898A522B2D8E9E71 /* LibraryView.swift */; };
+		A02983B00FA950EC5FCC0700 /* RoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CED9593555C43774738878DB /* RoutinesView.swift */; };
+		A0C3F2EBCB033FDED0B70797 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B6972135E9E9AA1725F38B /* InboxView.swift */; };
+		B7810E8EFE3FC3F2AF853C42 /* AppSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5968314C02991CBD649758C3 /* AppSettingsSheet.swift */; };
+		BA02952511CC6B05CA58B82E /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17EB783CE44B740BD4387381 /* PairingView.swift */; };
+		C9BCD1EFB4EEE1CF5FDB5A93 /* AppsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5141832205748EA8E95495E2 /* AppsView.swift */; };
+		CC05BAC6CEACA27E5508A2E1 /* ViewerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 867AA394469F1D2FBF0676FA /* ViewerSheet.swift */; };
+		D396D4E7E1E3C9E61AAAC000 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DC1ED4E6C779A73084F41AA /* RootView.swift */; };
+		D5BE6129D159D1453A12E8C8 /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DB639978AEACBD036FA771B /* Shared.swift */; };
+		EDB6EA3E2A4199C2B5DC4F18 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93F7D037D23CA81CE28BD142 /* AppState.swift */; };
+		F295B2AFC375E44CC038E4C7 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B5E9B7893FA47E2E74454 /* Theme.swift */; };
+		FF869FE3DFFDBDB53D7D46A3 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3328527A94D2D7E37D9124A1 /* Keychain.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		01251DA2E716F8C738B963D5 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
+		17EB783CE44B740BD4387381 /* PairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingView.swift; sourceTree = "<group>"; };
+		1AC77CC1BA7372E5D275AABD /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
+		23BD754273B3290972F99303 /* Nav.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nav.swift; sourceTree = "<group>"; };
+		2DB639978AEACBD036FA771B /* Shared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared.swift; sourceTree = "<group>"; };
+		3328527A94D2D7E37D9124A1 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		389D44327E41E6D4EF5A3E37 /* BoathouseKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BoathouseKit; path = BoathouseKit; sourceTree = SOURCE_ROOT; };
+		3D48C066798403A29145FBCF /* BotEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotEditorView.swift; sourceTree = "<group>"; };
+		4A5B5E9B7893FA47E2E74454 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		5141832205748EA8E95495E2 /* AppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsView.swift; sourceTree = "<group>"; };
+		58CF760F204812DB14313A2C /* CrewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewView.swift; sourceTree = "<group>"; };
+		5968314C02991CBD649758C3 /* AppSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettingsSheet.swift; sourceTree = "<group>"; };
+		6B87701408791CDE01F28539 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
+		6EA841B151029260F95F8E3E /* BoathouseApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoathouseApp.swift; sourceTree = "<group>"; };
+		7DC1ED4E6C779A73084F41AA /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		82FB10EC898A522B2D8E9E71 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		867AA394469F1D2FBF0676FA /* ViewerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewerSheet.swift; sourceTree = "<group>"; };
+		93F7D037D23CA81CE28BD142 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		A09A335D0FA733EB7E1E93E7 /* EntryRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryRow.swift; sourceTree = "<group>"; };
+		A1B6972135E9E9AA1725F38B /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
+		ACD320B2DADA69E5158E127E /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalCardView.swift; sourceTree = "<group>"; };
+		BEFEC110F1F53B64CB867833 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CED9593555C43774738878DB /* RoutinesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutinesView.swift; sourceTree = "<group>"; };
+		D44533D4ABD292C0F54B24F7 /* SettingsPagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPagesView.swift; sourceTree = "<group>"; };
+		DEDE8BC888A1C900F74C5AD3 /* Boathouse.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Boathouse.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E97E6F50E7F92E5A624BAE08 /* Lock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lock.swift; sourceTree = "<group>"; };
+		FCBE46427CFB48D67B57552D /* ImageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessing.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C830BDAC677F708B9C14360C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				528992BBB91640BB7B5C5B27 /* BoathouseKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		003F16BF6B92343FAC1B4E6E /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				5968314C02991CBD649758C3 /* AppSettingsSheet.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
+		05972B96E842C87700ECA81C /* Viewer */ = {
+			isa = PBXGroup;
+			children = (
+				867AA394469F1D2FBF0676FA /* ViewerSheet.swift */,
+			);
+			path = Viewer;
+			sourceTree = "<group>";
+		};
+		0E12F8587B0DBC499291B702 /* Chat */ = {
+			isa = PBXGroup;
+			children = (
+				BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */,
+				ACD320B2DADA69E5158E127E /* ChatView.swift */,
+				A09A335D0FA733EB7E1E93E7 /* EntryRow.swift */,
+			);
+			path = Chat;
+			sourceTree = "<group>";
+		};
+		176C3D05104B06BEBD618F89 = {
+			isa = PBXGroup;
+			children = (
+				3ED48F4B96A809657AEFF425 /* Boathouse */,
+				A3681E8E528470E915058741 /* Packages */,
+				62DE1CE6C516719A8510D7BD /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		3ED48F4B96A809657AEFF425 /* Boathouse */ = {
+			isa = PBXGroup;
+			children = (
+				B33516634D25D83F37B17BBF /* App */,
+				9981F93B79EAD8FC3293AE91 /* Resources */,
+				EEC0C2E886420A79043AC80A /* Views */,
+			);
+			path = Boathouse;
+			sourceTree = "<group>";
+		};
+		496979C04F1E975AF4323072 /* Sidebar */ = {
+			isa = PBXGroup;
+			children = (
+				01251DA2E716F8C738B963D5 /* SidebarView.swift */,
+			);
+			path = Sidebar;
+			sourceTree = "<group>";
+		};
+		55FEFA33D44E16D2BD1DFCFA /* Composer */ = {
+			isa = PBXGroup;
+			children = (
+				0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */,
+			);
+			path = Composer;
+			sourceTree = "<group>";
+		};
+		601F03B21173C9084ECDD1D0 /* Attach */ = {
+			isa = PBXGroup;
+			children = (
+				6B87701408791CDE01F28539 /* CameraPicker.swift */,
+				FCBE46427CFB48D67B57552D /* ImageProcessing.swift */,
+			);
+			path = Attach;
+			sourceTree = "<group>";
+		};
+		62DE1CE6C516719A8510D7BD /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				DEDE8BC888A1C900F74C5AD3 /* Boathouse.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7EDAA05E12866C57A79E1D44 /* Pairing */ = {
+			isa = PBXGroup;
+			children = (
+				17EB783CE44B740BD4387381 /* PairingView.swift */,
+			);
+			path = Pairing;
+			sourceTree = "<group>";
+		};
+		9981F93B79EAD8FC3293AE91 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				BEFEC110F1F53B64CB867833 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		A3681E8E528470E915058741 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				389D44327E41E6D4EF5A3E37 /* BoathouseKit */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		B33516634D25D83F37B17BBF /* App */ = {
+			isa = PBXGroup;
+			children = (
+				93F7D037D23CA81CE28BD142 /* AppState.swift */,
+				6EA841B151029260F95F8E3E /* BoathouseApp.swift */,
+				3328527A94D2D7E37D9124A1 /* Keychain.swift */,
+				E97E6F50E7F92E5A624BAE08 /* Lock.swift */,
+				23BD754273B3290972F99303 /* Nav.swift */,
+				4A5B5E9B7893FA47E2E74454 /* Theme.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		E588990E80735B6FD2C6DCC0 /* Parity */ = {
+			isa = PBXGroup;
+			children = (
+				5141832205748EA8E95495E2 /* AppsView.swift */,
+				3D48C066798403A29145FBCF /* BotEditorView.swift */,
+				58CF760F204812DB14313A2C /* CrewView.swift */,
+				A1B6972135E9E9AA1725F38B /* InboxView.swift */,
+				82FB10EC898A522B2D8E9E71 /* LibraryView.swift */,
+				CED9593555C43774738878DB /* RoutinesView.swift */,
+				D44533D4ABD292C0F54B24F7 /* SettingsPagesView.swift */,
+				2DB639978AEACBD036FA771B /* Shared.swift */,
+				1AC77CC1BA7372E5D275AABD /* TasksView.swift */,
+			);
+			path = Parity;
+			sourceTree = "<group>";
+		};
+		EEC0C2E886420A79043AC80A /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				7DC1ED4E6C779A73084F41AA /* RootView.swift */,
+				601F03B21173C9084ECDD1D0 /* Attach */,
+				0E12F8587B0DBC499291B702 /* Chat */,
+				55FEFA33D44E16D2BD1DFCFA /* Composer */,
+				7EDAA05E12866C57A79E1D44 /* Pairing */,
+				E588990E80735B6FD2C6DCC0 /* Parity */,
+				003F16BF6B92343FAC1B4E6E /* Settings */,
+				496979C04F1E975AF4323072 /* Sidebar */,
+				05972B96E842C87700ECA81C /* Viewer */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		008BED07548F15C10D85962B /* Boathouse */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CD8EE4961FA76B1497E792B3 /* Build configuration list for PBXNativeTarget "Boathouse" */;
+			buildPhases = (
+				B96C0AB89C91AA364DEE2216 /* Sources */,
+				9F6A64804FEA3D088AE19F37 /* Resources */,
+				C830BDAC677F708B9C14360C /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Boathouse;
+			packageProductDependencies = (
+				5378DCD7BA76466C658EE371 /* BoathouseKit */,
+			);
+			productName = Boathouse;
+			productReference = DEDE8BC888A1C900F74C5AD3 /* Boathouse.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4D2A507A1A3E955E41A0C96D /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					008BED07548F15C10D85962B = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 4D6D8B76DFB9C5F66D20D044 /* Build configuration list for PBXProject "Boathouse" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 176C3D05104B06BEBD618F89;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				245C6FE8800B26D215605F6B /* XCLocalSwiftPackageReference "BoathouseKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 62DE1CE6C516719A8510D7BD /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				008BED07548F15C10D85962B /* Boathouse */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		9F6A64804FEA3D088AE19F37 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				60879D5B974611B3BF252277 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		B96C0AB89C91AA364DEE2216 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B7810E8EFE3FC3F2AF853C42 /* AppSettingsSheet.swift in Sources */,
+				EDB6EA3E2A4199C2B5DC4F18 /* AppState.swift in Sources */,
+				28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */,
+				C9BCD1EFB4EEE1CF5FDB5A93 /* AppsView.swift in Sources */,
+				5CE0E7F34BF2EA61F6536273 /* BoathouseApp.swift in Sources */,
+				4FD67E7F19E1F7C544CEFDB3 /* BotEditorView.swift in Sources */,
+				6D4A85E33B0AD58761B7374B /* CameraPicker.swift in Sources */,
+				3E9EE444C84ECA46E827E0A1 /* ChatView.swift in Sources */,
+				1E68CF3B3074FE40023CBC51 /* ComposerView.swift in Sources */,
+				2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */,
+				85D9818462FBC9ED8B21A069 /* EntryRow.swift in Sources */,
+				38E1237AF1CFF4E17EE98056 /* ImageProcessing.swift in Sources */,
+				A0C3F2EBCB033FDED0B70797 /* InboxView.swift in Sources */,
+				FF869FE3DFFDBDB53D7D46A3 /* Keychain.swift in Sources */,
+				9FDFA59412FC4EE6AD64DE04 /* LibraryView.swift in Sources */,
+				2FC0EF79361A82386858A386 /* Lock.swift in Sources */,
+				95CB543A5E81480A38EB2C0C /* Nav.swift in Sources */,
+				BA02952511CC6B05CA58B82E /* PairingView.swift in Sources */,
+				D396D4E7E1E3C9E61AAAC000 /* RootView.swift in Sources */,
+				A02983B00FA950EC5FCC0700 /* RoutinesView.swift in Sources */,
+				007EE585A3002531986A03EF /* SettingsPagesView.swift in Sources */,
+				D5BE6129D159D1453A12E8C8 /* Shared.swift in Sources */,
+				8C07E1D845B6556CA0C42638 /* SidebarView.swift in Sources */,
+				8F03D799298458A48C674DC6 /* TasksView.swift in Sources */,
+				F295B2AFC375E44CC038E4C7 /* Theme.swift in Sources */,
+				CC05BAC6CEACA27E5508A2E1 /* ViewerSheet.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		024F10CA5E26E4691873AF0B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.natejly.boathouse;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		0750C548E2FA86C47F5B4CFC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Boathouse/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		377257E7CB6773C862778010 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Boathouse/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		454E786B384FB978F184ACCC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.natejly.boathouse;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4D6D8B76DFB9C5F66D20D044 /* Build configuration list for PBXProject "Boathouse" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				024F10CA5E26E4691873AF0B /* Debug */,
+				454E786B384FB978F184ACCC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		CD8EE4961FA76B1497E792B3 /* Build configuration list for PBXNativeTarget "Boathouse" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0750C548E2FA86C47F5B4CFC /* Debug */,
+				377257E7CB6773C862778010 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		245C6FE8800B26D215605F6B /* XCLocalSwiftPackageReference "BoathouseKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = BoathouseKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5378DCD7BA76466C658EE371 /* BoathouseKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BoathouseKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 4D2A507A1A3E955E41A0C96D /* Project object */;
+}

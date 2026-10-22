@@ -1,7 +1,9 @@
 import type { AppRow } from '@grokbot/protocol'
 import type { ComponentType } from 'react'
+import { BackupView } from './BackupView'
 import { CodeAppView } from './CodeAppView'
 import { GoogleAccounts } from './GoogleAccounts'
+import { BriefingsView } from './BriefingsView'
 import { MeetingsView } from './MeetingsView'
 import { MessagesView } from './MessagesView'
 import { VaultView } from './VaultView'
@@ -14,7 +16,9 @@ export const appViews: Record<string, ComponentType<{ plugin: AppRow; onChanged(
   google: GoogleAccounts,
   'claude-code': CodeAppView,
   meetings: MeetingsView,
+  backup: BackupView,
+  briefings: BriefingsView,
 }
 
 /** Views that also render when the app is not ready (e.g. no account signed in yet, so the owner can add one). */
-export const viewsWhenNotReady = new Set(['google'])
+export const viewsWhenNotReady = new Set(['google', 'backup'])

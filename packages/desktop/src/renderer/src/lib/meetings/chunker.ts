@@ -8,7 +8,8 @@ export const FAST_MIN_MS = 4000
 export const FAST_SILENCE_MS = 700
 
 export interface Rec { start(): void; stop(): Promise<Blob> }
-export interface Chunk { track: 'me' | 'them'; seq: number; t0: number; blob: Blob }
+/** `fast`: cut at a pause with the overlay open; `end`: wall-clock ms when the speech stopped (latency log). */
+export interface Chunk { track: 'me' | 'them'; seq: number; t0: number; blob: Blob; fast?: boolean; end?: number }
 export interface ChunkerDeps {
   track: 'me' | 'them'
   newRecorder(): Rec
@@ -23,6 +24,8 @@ export interface ChunkerDeps {
   chunkMs?: number
   /** True while the assist overlay is open. */
   fast?: () => boolean
+  /** Pause length that cuts a fast chunk (default FAST_SILENCE_MS); read on every sample so a setting applies at once. */
+  silenceMs?: () => number
 }
 
 export function createChunker(d: ChunkerDeps) {
@@ -33,19 +36,19 @@ export function createChunker(d: ChunkerDeps) {
 
   const begin = () => { winStart = d.now(); peak = 0; spoke = false; quietSince = null }
   /** Ends the current window; restarts a recorder unless final. A throwing start leaves `rec` set so stop() still releases it. */
-  async function rotate(final: boolean) {
-    const old = rec, t0 = winStart - d.startedAt, silent = peak < SILENCE_RMS
+  async function rotate(final: boolean, pause: boolean) {
+    const old = rec, t0 = winStart - d.startedAt, silent = peak < SILENCE_RMS, end = pause && quietSince !== null ? quietSince : undefined
     rec = null
     begin()
     try {
       const blob = old ? await old.stop() : null
-      if (blob && blob.size > 0 && !silent) d.onChunk({ track: d.track, seq, t0, blob })
+      if (blob && blob.size > 0 && !silent) d.onChunk({ track: d.track, seq, t0, blob, ...(pause ? { fast: true } : {}), ...(end !== undefined ? { end } : {}) })
       seq++
     } finally {
       if (!final && !stopped) { rec = d.newRecorder(); rec.start() }
     }
   }
-  const run = (final: boolean) => (busy = busy.then(() => rotate(final)).catch((e) => d.onError?.(e)))
+  const run = (final: boolean, pause = false) => (busy = busy.then(() => rotate(final, pause)).catch((e) => d.onError?.(e)))
 
   return {
     start() {
@@ -55,8 +58,8 @@ export function createChunker(d: ChunkerDeps) {
         const v = d.rms(), t = d.now()
         peak = Math.max(peak, v)
         if (v >= SILENCE_RMS) { spoke = true; quietSince = null } else quietSince ??= t
-        const pause = d.fast?.() && spoke && t - winStart >= FAST_MIN_MS && quietSince !== null && t - quietSince >= FAST_SILENCE_MS
-        if (t - winStart >= chunkMs || pause) void run(false)
+        const pause = d.fast?.() && spoke && t - winStart >= FAST_MIN_MS && quietSince !== null && t - quietSince >= (d.silenceMs?.() ?? FAST_SILENCE_MS)
+        if (t - winStart >= chunkMs || pause) void run(false, !!pause)
       }, SAMPLE_MS)
     },
     /** Flushes the final partial chunk; afterwards no recorder is left running, even if a restart threw. */
