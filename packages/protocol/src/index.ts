@@ -1348,10 +1348,9 @@ export interface MeetingCardData { meetingId: string; title: string; state: 'liv
 export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string }
 export interface CodeConfig {
   repos: CodeRepo[]
-  maxConcurrent: number
-  minMemoryPct: number
   maxBudgetUsd: number
   idleCloseMin: number
+  /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
   auth: 'apiKey' | 'cli'
   model?: string
   defaultAgentId?: string
@@ -1374,7 +1373,6 @@ export interface CodeSession {
   state: CodeSessionState
   /** A subprocess is attached (false after stop, idle close, crash or restart). */
   live: boolean
-  holdReason?: 'memory' | 'concurrency'
   step?: string
   /** Paths the session edited or wrote, relative to cwd (capped at 200). */
   files: string[]
@@ -1426,7 +1424,6 @@ export interface CodeCardData {
   branch?: string
   state: CodeSessionState
   live: boolean
-  holdReason?: 'memory' | 'concurrency'
   step?: string
   /** First 30. */
   files: string[]
@@ -1439,6 +1436,8 @@ export interface CodeCardData {
   merge?: { jobId: string; state: CodeMergeJob['state'] }
 }
 export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
+/** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
+export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
 export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number; mergeRunning: boolean; mergeReady: number }
 export interface UpcomingMeeting { id: string; title: string; startsAt: number; attendees: string[]; link?: string }
 /** One `audio-capture` provider as the server declares it (platforms absent = any client). */

@@ -42,13 +42,13 @@ const plugin: PluginManifest = {
         stop: { run: act((ctx, w) => stop(ctx, sid(w)), 'Stopped') },
         steer: { input: { text: { type: 'string', max: 4000 } }, run: act((ctx, w, i) => steer(ctx, sid(w), String(i.text ?? '')), 'Sent') },
         merge: { confirm: true, run: act(async (ctx, w) => void enqueue(ctx, sid(w), 'merge'), 'Queued for QA and merge; you will get a push prompt when it is ready') },
-        resume: { run: act((ctx, w) => resume(ctx, sid(w)), 'Resumed') },
+        resume: { run: async (ctx, w) => { const r = await resume(ctx, sid(w)); if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Resume it from the Claude Code panel to confirm.`); return { note: 'Resumed' } } },
       },
     },
   },
   status: (ctx) =>
     !config(ctx).repos.length ? { state: 'needs_connection', hint: 'Add a repo in the Claude Code panel' }
-    : config(ctx).auth === 'apiKey' && !resolveKey(ctx, 'anthropic') ? { state: 'needs_connection', hint: 'Add an Anthropic key, or switch Claude Code to its own login' }
+    : config(ctx).auth === 'apiKey' && !resolveKey(ctx, 'anthropic') ? { state: 'needs_connection', hint: 'Add an Anthropic key, or switch Claude Code back to your Claude login' }
     : { state: 'ready' },
   migrate: async (ctx) => {
     recoverSessions(ctx)

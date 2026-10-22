@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { CodeConfig, Initiator } from '@grokbot/protocol'
+import type { CodeConfig, CodeNeedsConfirm, Initiator } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
@@ -54,7 +54,6 @@ const livesByCtx = new WeakMap<Ctx, Map<string, Live>>()
 /** The live session's shared record, if it is running. */
 export const liveRec = (ctx: Ctx, id: string): Rec | undefined => livesByCtx.get(ctx)?.get(id)?.rec
 const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesByCtx.set(ctx, new Map()), livesByCtx.get(ctx)!)
-const queuedPrompt = new Map<string, string>()
 /** Cumulative modelUsage already recorded, per session. */
 const seen = new Map<string, Record<string, ModelUsage>>()
 const lastSync = new Map<string, number>()
@@ -267,12 +266,14 @@ function shut(l: Live): void {
 }
 
 // ---- admission ----
-const holdOf = (ctx: Ctx): { reason: 'memory' | 'concurrency'; text: string } | undefined => {
-  const c = config(ctx)
+/** Below this free-memory percentage a start needs the owner's explicit confirmation. */
+export const LOW_MEMORY_PCT = 20
+const OFF = 'Claude Code is off in Settings > Plugins'
+/** Throws when the plugin is off; otherwise the free-memory percentage if a start must be confirmed first. */
+function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
+  if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
   const level = mem.level()
-  if (level < c.minMemoryPct) return { reason: 'memory', text: `Held: low memory (${Math.round(level)}% free, floor ${c.minMemoryPct}%)` }
-  const n = livesOf(ctx).size
-  if (n >= c.maxConcurrent) return { reason: 'concurrency', text: `Held: ${n} sessions already running (max ${c.maxConcurrent})` }
+  if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
 }
 
 function failNow(ctx: Ctx, s: Rec, msg: string): void {
@@ -307,36 +308,23 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
   s.live = true
   s.startedAt ??= clock.now()
   s.step = 'Starting'
-  for (const k of ['holdReason', 'waiting', 'error', 'endedAt'] as const) delete s[k]
+  for (const k of ['waiting', 'error', 'endedAt'] as const) delete s[k]
   setState(ctx, s, 'running')
   void pump(ctx, l)
 }
 
-/** Admission check, then spawn (or stay queued with a holdReason). Resumes `s.sdkSessionId` when set. */
-function launch(ctx: Ctx, s: Rec, first: string): void {
-  const h = holdOf(ctx)
-  if (!h) {
-    queuedPrompt.delete(s.id)
-    return spawn(ctx, s, first)
-  }
-  queuedPrompt.set(s.id, first)
-  const changed = s.state !== 'queued' || s.holdReason !== h.reason
-  s.live = false
-  s.holdReason = h.reason
-  if (changed) note(ctx, s, h.text)
-  setState(ctx, s, 'queued')
-}
-
-/** Admission check, then spawn the SDK query (or stay queued with a holdReason). */
+/** Persist the record and spawn the SDK query. The caller has already passed `admit`. */
 export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
   sessions(ctx).put(rec)
-  launch(ctx, rec, queuedPrompt.get(rec.id) ?? rec.prompt)
+  spawn(ctx, rec, rec.prompt)
 }
 
 const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string }): Promise<Rec> {
+export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean }): Promise<Rec | CodeNeedsConfirm> {
+  const ask = admit(ctx, o.confirm)
+  if (ask) return ask
   const repo = repoOf(ctx, o.repoId)
   if (!repo) throw new HttpError(404, `No such repo "${o.repoId}"`)
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
@@ -405,8 +393,6 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
   const l = livesOf(ctx).get(id)
   if (!l) {
     if (s.state !== 'queued') return
-    queuedPrompt.delete(id)
-    delete s.holdReason
     s.endedAt = clock.now()
     return setState(ctx, s, 'stopped')
   }
@@ -414,30 +400,25 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
   shut(l)
 }
 
-export async function resume(ctx: Ctx, id: string, prompt?: string): Promise<void> {
+export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean): Promise<CodeNeedsConfirm | undefined> {
   const s = need(ctx, id)
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running')
-  if (s.state === 'queued') return
-  launch(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt))
+  const ask = admit(ctx, confirm)
+  if (ask) return ask
+  spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt))
 }
 
-/** Every 15 s: admit queued sessions FIFO, close idle live ones. */
+/** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */
 export function tick(ctx: Ctx): void {
   const c = config(ctx)
   const now = clock.now()
+  const off = ctx.plugins.isOff('claude-code')
   for (const l of [...livesOf(ctx).values()]) {
+    if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
     if (l.rec.state !== 'idle' || !l.idleAt || now - l.idleAt <= c.idleCloseMin * 60_000) continue
     note(ctx, l.rec, `Closed after ${c.idleCloseMin} min idle; Resume continues it`)
     finish(ctx, l, 'idle')
     shut(l)
-  }
-  for (const s of sessions(ctx).list().filter((x) => x.state === 'queued' && !x.live).sort((a, b) => a.createdAt - b.createdAt)) {
-    const h = holdOf(ctx)
-    if (h) {
-      if (s.holdReason !== h.reason) (s.holdReason = h.reason, note(ctx, s, h.text), save(ctx, s, true))
-      break // FIFO: nobody jumps the queue
-    }
-    launch(ctx, s, queuedPrompt.get(s.id) ?? (s.sdkSessionId ? 'Continue.' : s.prompt))
   }
 }
 

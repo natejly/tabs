@@ -146,6 +146,7 @@ async function runJob(ctx: Ctx, job: CodeMergeJob): Promise<void> {
 
 // ---- public API ----
 export function enqueue(ctx: Ctx, sessionId: string, mode: CodeMergeJob['mode']): CodeMergeJob {
+  if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, 'Claude Code is off in Settings > Plugins')
   const s = recOf(ctx, sessionId)
   if (!s) throw new HttpError(404, 'No such session')
   if (s.state === 'running' || s.state === 'waiting') throw new HttpError(409, 'Wait for the session to finish its turn (or stop it) before merging')
@@ -162,6 +163,7 @@ export function enqueue(ctx: Ctx, sessionId: string, mode: CodeMergeJob['mode'])
 const pushing = new Set<string>()
 /** Plain `git push` in the merge target; only from 'merged'. */
 export async function push(ctx: Ctx, jobId: string): Promise<void> {
+  if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, 'Claude Code is off in Settings > Plugins')
   const job = merges(ctx).get(jobId)
   if (!job) throw new HttpError(404, 'No such merge')
   if (job.state !== 'merged') throw new HttpError(409, 'Only a merged job can be pushed')

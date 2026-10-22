@@ -14,9 +14,10 @@ test('config defaults and round trip', () => {
   const { ctx, cleanup } = mk()
   try {
     assert.deepEqual(config(ctx), DEFAULT_CONFIG)
-    saveConfig(ctx, { ...DEFAULT_CONFIG, maxConcurrent: 5, repos: [{ id: 'r1', path: '/x', label: 'X', base: 'origin/build' }] })
-    assert.equal(config(ctx).maxConcurrent, 5)
-    assert.equal(config(ctx).minMemoryPct, 15)
+    assert.equal(config(ctx).auth, 'cli')
+    assert.equal('maxConcurrent' in config(ctx) || 'minMemoryPct' in config(ctx), false)
+    saveConfig(ctx, { ...DEFAULT_CONFIG, auth: 'apiKey', repos: [{ id: 'r1', path: '/x', label: 'X', base: 'origin/build' }] })
+    assert.equal(config(ctx).auth, 'apiKey')
     assert.equal(config(ctx).repos[0]!.label, 'X')
   } finally { cleanup() }
 })

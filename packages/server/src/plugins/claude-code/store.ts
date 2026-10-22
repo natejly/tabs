@@ -8,7 +8,7 @@ export const merges = (ctx: Ctx) => ctx.store<CodeMergeJob>('claude_code_merges'
 const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_code_config')
 export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => s
 
-export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxConcurrent: 3, minMemoryPct: 15, maxBudgetUsd: 10, idleCloseMin: 30, auth: 'apiKey' }
+export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli' }
 export const config = (ctx: Ctx): CodeConfig => {
   const { id: _id, ...c } = configs(ctx).get('main') ?? { id: 'main' }
   return { ...DEFAULT_CONFIG, ...c }
@@ -21,12 +21,12 @@ export const env = { now: () => Date.now() }
 
 export const cardData = (s: Rec, repoLabel: string): CodeCardData => ({
   sessionId: s.id, title: s.title, repo: repoLabel, ...(s.branch ? { branch: s.branch } : {}), state: s.state, live: s.live,
-  ...(s.holdReason ? { holdReason: s.holdReason } : {}), ...(s.step ? { step: s.step } : {}),
+  ...(s.step ? { step: s.step } : {}),
   files: s.files.slice(0, 30), filesCount: s.files.length, costUsd: s.costUsd, turns: s.turns, startedAt: s.startedAt ?? s.createdAt,
   ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}), ...(s.merge ? { merge: s.merge } : {}),
 })
 export const fallback = (s: Rec): string =>
-  `Coding "${s.title}" · ${s.state} · ${s.step ?? (s.holdReason ? `held: ${s.holdReason}` : '-')} · ${s.files.length} files · $${s.costUsd.toFixed(2)}`.slice(0, 600)
+  `Coding "${s.title}" · ${s.state} · ${s.step ?? '-'} · ${s.files.length} files · $${s.costUsd.toFixed(2)}`.slice(0, 600)
 
 /** Post the card on first sync, update it in place afterwards. Never throws: a missing card must not break a session. */
 export function syncCard(ctx: Ctx, s: Rec): void {

@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { git, worktrees } from './git.js'
-import { memoryLevel } from './memory.js'
+import { mem } from './memory.js'
 import { create, interrupt, resume, steer, stop } from './runner.js'
 import { config, events, merges, pub, repoOf, saveConfig, sessions } from './store.js'
 
@@ -17,7 +17,7 @@ const Repo = z.object({
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
-  maxConcurrent: z.number().int().min(1).max(20), minMemoryPct: z.number().min(0).max(100), maxBudgetUsd: z.number().positive().max(1000),
+  maxBudgetUsd: z.number().positive().max(1000),
   idleCloseMin: z.number().int().min(1).max(1440), auth: z.enum(['apiKey', 'cli']), model: z.string().max(100).optional(), defaultAgentId: z.string().max(100).optional(),
 })
 
@@ -26,10 +26,10 @@ const commonDir = async (cwd: string): Promise<string> => fs.realpathSync(path.r
 
 const Create = z.object({
   repoId: z.string().min(1).max(64), worktree: z.string().max(1000).optional(), branch: z.string().max(64).optional(), prompt: z.string().max(50_000).default(''),
-  title: z.string().max(200).optional(), agentId: z.string().max(100).optional(), model: z.string().max(100).optional(), resume: z.string().uuid().optional(),
+  title: z.string().max(200).optional(), agentId: z.string().max(100).optional(), model: z.string().max(100).optional(), resume: z.string().uuid().optional(), confirm: z.boolean().optional(),
 })
 const Steer = z.object({ text: z.string().min(1).max(4000), priority: z.enum(['now', 'next']).optional() })
-const Resume = z.object({ prompt: z.string().max(50_000).optional() })
+const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
   if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
@@ -42,7 +42,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const jobs = merges(ctx).list()
     const out: CodeSummary = {
       active: all.filter((s) => s.live).length, queued: all.filter((s) => s.state === 'queued').length, waiting: all.filter((s) => s.state === 'waiting').length,
-      memoryPct: Math.round(memoryLevel()), mergeRunning: jobs.some((j) => j.state === 'running'), mergeReady: jobs.filter((j) => j.state === 'merged').length,
+      memoryPct: Math.round(mem.level()), mergeRunning: jobs.some((j) => j.state === 'running'), mergeReady: jobs.filter((j) => j.state === 'merged').length,
     }
     return c.json(out)
   })
@@ -74,7 +74,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, Create)
     const agentId = b.agentId ?? config(ctx).defaultAgentId ?? ctx.agents.ensureMain().id
     const s = await create(ctx, { ...b, prompt: b.prompt ?? '', agentId, source: 'user' })
-    return c.json(pub(s), 201)
+    return 'needsConfirmation' in s ? c.json(s) : c.json(pub(s), 201)
   })
   app.get('/api/claude-code/sessions/:id', (c) => c.json(pub(get(c.req.param('id')))))
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
@@ -88,8 +88,8 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {
     const b = await body(c, Resume, true)
     get(c.req.param('id'))
-    await resume(ctx, c.req.param('id'), b.prompt)
-    return c.json(pub(get(c.req.param('id'))))
+    const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm)
+    return r ? c.json(r) : c.json(pub(get(c.req.param('id'))))
   })
   app.delete('/api/claude-code/sessions/:id', (c) => {
     const s = get(c.req.param('id'))

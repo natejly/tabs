@@ -152,6 +152,32 @@ t('routes: worktrees list for the picker', () => [], async (x) => {
   assert.equal((await x.http('/repos/nope/worktrees')).status, 404)
 })
 
+t('start below 20% free memory returns the percentage and starts nothing until confirm=true', hold, async (x) => {
+  mem.level = () => 15
+  const r = await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x', branch: 'low-mem' })
+  assert.equal(r.status, 200)
+  assert.deepEqual(await r.json(), { needsConfirmation: true, freeMemoryPct: 15 })
+  assert.equal(x.fakes.length, 0)
+  assert.equal(sessions(x.ctx).list().length, 0)
+  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'low-mem' }), /15%.*confirm=true/)
+  assert.equal(x.fakes.length, 0)
+  const ok = await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x', branch: 'low-mem', confirm: true })
+  assert.equal(ok.status, 201)
+  assert.equal(x.fakes.length, 1)
+  mem.level = () => 20
+  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'y', branch: 'at-20' })).status, 201)
+  assert.equal(x.fakes.length, 2)
+})
+
+t('plugin off: every route is 404 and the start tool refuses', hold, async (x) => {
+  x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
+  for (const [p, m] of [['/summary', 'GET'], ['/sessions', 'GET'], ['/merges', 'GET'], ['/config', 'GET']] as const) assert.equal((await x.http(p, m)).status, 404, p)
+  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x' })).status, 404)
+  await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x' }), /off in Settings/)
+  assert.equal(x.fakes.length, 0)
+  assert.equal(x.ctx.plugins.activeFor(x.ctx.agents.get(x.agentId)!).some((p) => p.id === 'claude-code'), false)
+})
+
 t('routes: session lifecycle, validation and errors', hold, async (x) => {
   assert.equal((await x.http('/sessions', 'POST', { prompt: 'x' })).status, 400)
   assert.equal((await x.http('/sessions', 'POST', { repoId: 'nope', prompt: 'x' })).status, 404)
