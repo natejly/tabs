@@ -233,7 +233,7 @@ export function GenUi({ spec, data, initialState, onState, onSend, streaming = f
     send: (label, st) => onSend?.(label, st),
   }
   return (
-    <div className="gu">
+    <div className="gu genui" data-streaming={streaming || undefined}>
       {parse.root ? <Node el={parse.root} ctx={ctx} depth={0} /> : streaming ? <Skel tall /> : <p className="hint">Nothing to show.</p>}
     </div>
   )
