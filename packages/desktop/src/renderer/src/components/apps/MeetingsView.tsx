@@ -1,10 +1,13 @@
 import type { AppRow, Meeting, MeetingSetup } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../../api'
+import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { clientPlatform } from '../../lib/meetings/captureSlot'
 import { recorder } from '../../lib/meetings/recorder'
+import { prefs } from '../../lib/meetings/prefs'
 import { Banner } from '../../ui'
+import { Markdown } from '../Markdown'
+import { AskBox } from '../meetings/MeetingPage'
 import { LiveStatus } from '../meetings/LiveStatus'
 import { useRecorder } from '../meetings/hooks'
 import { MeetingsSettings } from '../meetings/MeetingsSettings'
@@ -19,6 +22,13 @@ export function MeetingsView(_: { plugin: AppRow }) {
   const load = useCallback(() => { api.meetings().then(setRows).catch(() => setRows((x) => x ?? [])) }, [])
   useEffect(() => { api.meetingsSetup(clientPlatform()).then(setSetup).catch(() => setSetup(null)) }, [])
   useEffect(() => { if (r.phase === 'idle') load() }, [r.phase, load])
+  const [ans, setAns] = useState<{ answer: string; meetings: { id: string; title: string }[] } | null>(null)
+  const [asking, setAsking] = useState(false)
+  const [aerr, setAerr] = useState<string | null>(null)
+  const ask = async (q: string) => {
+    setAsking(true); setAerr(null)
+    try { setAns(await api.meetingAsk({ q, agentId: prefs.get('meetings.defaultAgent') || undefined })) } catch (e) { setAerr(errText(e)) } finally { setAsking(false) }
+  }
   const live = r.phase === 'recording' || r.phase === 'processing'
   return (
     <>
@@ -28,6 +38,14 @@ export function MeetingsView(_: { plugin: AppRow }) {
         </div>
         {setup && !setup.transcriber.ready && (
           <Banner kind="warn">{setup.transcriber.hint} <button className="btn sm" onClick={() => navigate('settings')}>Open Settings</button></Banner>
+        )}
+        <AskBox label="Ask across meetings" busy={asking} onAsk={(q) => void ask(q)} />
+        {aerr && <p className="error-text" role="alert">{aerr}</p>}
+        {ans && (
+          <div className="stack gap-2">
+            <Markdown text={ans.answer} />
+            {ans.meetings.length > 0 && <div className="mt-chips">{ans.meetings.map((m) => <button key={m.id} className="btn sm" onClick={() => openBeside({ type: 'meeting', id: m.id, title: m.title })}>{m.title}</button>)}</div>}
+          </div>
         )}
         {rows && rows.length === 0 && <p className="hint">No meetings yet.</p>}
         {rows && rows.length > 0 && (

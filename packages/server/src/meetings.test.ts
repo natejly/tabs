@@ -503,6 +503,7 @@ test('linkTimes: bare times become links, linked ones are untouched, h:mm:ss wor
   assert.equal(linkTimes('x [1:02:03] y', 'm1'), 'x [62:03](meeting:m1?t=3723000) y')
   const done = 'see [00:05](meeting:m1?t=5000)'
   assert.equal(linkTimes(done, 'm1'), done)
+  assert.equal(linkTimes('run `a[00:05]` [00:05]', 'm1'), 'run `a[00:05]` [00:05](meeting:m1?t=5000)') // code spans are left alone
   assert.equal(linkTimes('[not a time] [1:2]', 'm1'), '[not a time] [1:2]')
 })
 

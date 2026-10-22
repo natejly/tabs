@@ -53,8 +53,9 @@ export const tlink = (meetingId: string, ms: number) => `[${mmss(ms)}](meeting:$
 const hms = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/
 /** Rewrite bare `[mm:ss]` / `[h:mm:ss]` (not already followed by `(`) into transcript links. */
 export const linkTimes = (md: string, meetingId: string): string =>
-  md.replace(/\[(\d+:\d{2}(?::\d{2})?)\](?!\()/g, (all, t: string) => {
+  md.replace(/(`+)[\s\S]*?\1|\[(\d+:\d{2}(?::\d{2})?)\](?!\()/g, (all, _f: string, t?: string) => {
+    if (!t) return all // inside a code span
     const [, h, m, s] = hms.exec(t) ?? []
     return m === undefined ? all : tlink(meetingId, ((Number(h ?? 0) * 60 + Number(m)) * 60 + Number(s)) * 1000)
   })
-export const lineOf =(s: MeetingSegment, names: Record<string, string> = {}): string => `[${mmss(s.t0)}] ${s.track === 'me' ? 'Me' : (s.speaker && names[s.speaker]) || 'Them'}: ${s.text}`
+export const lineOf = (s: MeetingSegment, names: Record<string, string> = {}): string => `[${mmss(s.t0)}] ${s.track === 'me' ? 'Me' : (s.speaker && names[s.speaker]) || 'Them'}: ${s.text}`

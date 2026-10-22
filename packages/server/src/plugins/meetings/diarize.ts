@@ -100,7 +100,7 @@ export function assignSpeakers(ctx: Ctx, meetingId: string, prints: (number[] | 
   const st = stateOf(meetingId), db = speakers(ctx)
   const nearest = (cands: [string, number[]][], p: number[]) => cands.map(([id, v]) => [id, cosineDist(v, p)] as const).sort((a, b) => a[1] - b[1])[0]
   return prints.map((p) => {
-    if (!p) return st.last ?? ''
+    if (!p || !p.some(Boolean)) return st.last ?? '' // nothing measurable (zero-length or silent turn): never mint a speaker for it
     let id: string
     const inMeeting = nearest([...st.spk].map(([k, v]) => [k, v.p]), p)
     if (inMeeting && inMeeting[1] < THRESH) id = inMeeting[0]
