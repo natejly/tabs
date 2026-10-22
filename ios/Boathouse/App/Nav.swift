@@ -14,15 +14,14 @@ struct DestinationView: View {
     var body: some View {
         switch dest {
         case .chat(let id): ChatView(id: id)
-        // PARITY ENTRY POINTS: replace each placeholder with the real view (Views/Parity/).
-        case .crew(let id): ChatView(id: id, isCrew: true)       // TODO parity: CrewView (members, Stop crew, Thread/Activity/Settings tabs)
-        case .botEditor(let id): PlaceholderView(title: "Bot editor", note: id)  // TODO parity: BotEditorView
-        case .inbox: PlaceholderView(title: "Inbox")             // TODO parity: InboxView
-        case .tasks: PlaceholderView(title: "Tasks")             // TODO parity: TasksView
-        case .routines: PlaceholderView(title: "Routines")       // TODO parity: RoutinesView
-        case .library: PlaceholderView(title: "Library")         // TODO parity: LibraryView
-        case .apps: PlaceholderView(title: "Apps")               // TODO parity: AppsView
-        case .settings: PlaceholderView(title: "Settings")       // TODO parity: SettingsPagesView (no Tweaker pages)
+        case .crew(let id): CrewView(id: id)
+        case .botEditor(let id): BotEditorView(id: id)
+        case .inbox: InboxView()
+        case .tasks: TasksView()
+        case .routines: RoutinesView()
+        case .library: LibraryView()
+        case .apps: AppsView()
+        case .settings: SettingsPagesView()
         }
     }
 }

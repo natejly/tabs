@@ -451,11 +451,12 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var hidden: Bool?
     public var markedUnread: Bool?
     public var role: String?
+    public var roleBy: String?
     public var createdAt: Double?
 
     private enum CodingKeys: String, CodingKey {
         case id, name, emoji, color, instructions, model, kind, isMain, status, currentSessionId, proactivity, plugins, skills
-        case homeCrewId, lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, createdAt
+        case homeCrewId, lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -479,6 +480,7 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
         hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden)
         markedUnread = try c.decodeIfPresent(Bool.self, forKey: .markedUnread)
         role = try c.decodeIfPresent(String.self, forKey: .role)
+        roleBy = try c.decodeIfPresent(String.self, forKey: .roleBy)
         createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt)
     }
 }
@@ -495,9 +497,10 @@ public struct AgentPatch: Codable, Equatable, Sendable {
     public var archived: Bool?
     public var pauseBotMessages: Bool?
     public var role: String?
-    public init(name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil) {
+    public var roleBy: String?
+    public init(name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil) {
         self.name = name; self.emoji = emoji; self.color = color; self.instructions = instructions; self.proactivity = proactivity
-        self.hidden = hidden; self.markedUnread = markedUnread; self.archived = archived; self.pauseBotMessages = pauseBotMessages; self.role = role
+        self.hidden = hidden; self.markedUnread = markedUnread; self.archived = archived; self.pauseBotMessages = pauseBotMessages; self.role = role; self.roleBy = roleBy
     }
 }
 
@@ -567,6 +570,8 @@ public struct BotExchange: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var status: String
     public var at: Double
     public var replyText: String?
+    public var hop: Int?
+    public var note: String?
 }
 
 // MARK: - Inbox, tasks, routines, library, usage (parity views decode these)
@@ -640,7 +645,10 @@ public struct LibraryItem: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var open: Open?
     public var external: External?
 }
-public struct LibraryPage: Codable, Equatable, Sendable { public var items: [LibraryItem]; public var total: Int }
+public struct LibraryPage: Codable, Equatable, Sendable {
+    public var items: [LibraryItem]; public var total: Int
+    public init(items: [LibraryItem], total: Int) { self.items = items; self.total = total }
+}
 
 public struct UsageRow: Codable, Equatable, Hashable, Sendable {
     public var day: String; public var agentId: String; public var source: String?; public var model: String?

@@ -17,7 +17,7 @@ struct ComposerView: View {
     @FocusState private var focused: Bool
 
     private var agent: Agent? { state.agent(agentId) }
-    private var busy: Bool { !isCrew && (agent?.status ?? .idle) != .idle }
+    private var busy: Bool { isCrew ? state.crewFloors[agentId]?.running == true : (agent?.status ?? .idle) != .idle }
     private var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty }
     private var pendingApproval: Bool {
         (state.entries[agentId] ?? []).contains { if case .approval(let a) = $0.body { return a.status == .pending }; return false }
@@ -66,7 +66,7 @@ struct ComposerView: View {
 
     @ViewBuilder private var actionButton: some View {
         if busy && !hasContent {
-            Button { Task { await state.interrupt(agentId) } } label: { circle("stop.fill", Theme.bad) }
+            Button { Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } } } label: { circle("stop.fill", Theme.bad) }
                 .accessibilityLabel("Stop")
         } else if busy {
             // Tap steers; long-press offers "Queue for after" (queue: true).
