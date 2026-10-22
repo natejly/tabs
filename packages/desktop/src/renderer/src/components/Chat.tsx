@@ -116,7 +116,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
         // Turn boundary: an owner message clears "don't auto-open". Replays of old entries must not reopen anything.
         if (m.data.createdAt < mountedAt.current - 10_000) return
-        if (b.kind === 'user_message' && b.initiator === 'user') dispatch({ t: 'ownerMessage' })
+        if (b.kind === 'user_message' && b.initiator === 'user') { atBottom.current = true; dispatch({ t: 'ownerMessage' }) } // sending jumps back to the newest, even when scrolled up to an old message
         else if (b.kind === 'artifact') dispatch({ t: 'artifact', item: { type: b.type, id: b.id, title: b.title, version: b.version } })
       },
     },
