@@ -107,6 +107,7 @@ test('merge: a me segment that mostly repeats a them one is dropped, a partial o
   assert.deepEqual(mergeSegments([them, seg('me', 0, 1500, 'ship the release on friday')]).map((x) => x.track), ['them'])
   const out = mergeSegments([them, seg('me', 0, 1500, 'Right, we should ship the release on friday, but who tests it?')])
   assert.deepEqual(out.map((x) => x.text), [them.text, 'Right, but who tests it?'])
+  assert.deepEqual(mergeSegments([seg('them', 0, 1000, 'yes that works'), seg('me', 0, 1500, 'yes')]).map((x) => x.track), ['them', 'me'])
 })
 
 test('summary: guard re-adds a dropped owner line, file source and versions', async () => {
