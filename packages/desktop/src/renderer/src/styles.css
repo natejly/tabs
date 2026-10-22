@@ -617,6 +617,11 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .composer-row { display: flex; gap: var(--s-1); align-items: flex-end; }
 .composer textarea, .composer textarea:hover:not(:disabled) { flex: 1; resize: none; border: 0; background: transparent; box-shadow: none; height: auto; min-height: 32px; max-height: 180px; field-sizing: content; padding: 5px var(--s-2); font-size: var(--fs-3); line-height: var(--lh-3); }
 .composer .btn.icon.send { border-radius: var(--radius-full); flex: none; }
+.reply-chip { display: flex; align-items: center; gap: var(--s-2); min-width: 0; margin: 0 var(--s-1) var(--s-1); padding: 2px var(--s-2); border-left: 2px solid var(--accent); font-size: var(--fs-2); color: var(--text-2); }
+.reply-chip .hint { flex: none; }
+.reply-chip .truncate { flex: 1; }
+.reply-chip button { flex: none; display: inline-flex; padding: 4px; border: 0; background: transparent; color: var(--text-3); border-radius: var(--radius-full); cursor: pointer; }
+.reply-chip button:hover { color: var(--text); background: var(--surface-2, var(--accent-soft)); }
 .attachments { display: flex; gap: var(--s-2); padding: var(--s-1) var(--s-1) var(--s-2); flex-wrap: wrap; }
 .attachment { position: relative; }
 .attachment img { height: 56px; width: 56px; object-fit: cover; border-radius: var(--radius-md); display: block; border: 1px solid var(--border); }
