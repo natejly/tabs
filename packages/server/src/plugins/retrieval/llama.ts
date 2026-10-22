@@ -1,22 +1,46 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import fs from 'node:fs'
 import net from 'node:net'
 import { DIMS, QUERY_PREFIX, truncateNormalize, type Embedder } from './embedder.js'
 
 export const MODEL = { hf: 'ggml-org/embeddinggemma-2-GGUF:Q8_0', id: 'local:embeddinggemma-2-270m-q8' }
-export const NO_LLAMA = 'Needs llama-server: brew install llama.cpp (or set GROKBOT_LLAMA_SERVER)'
 export const TOO_OLD = 'llama-server is too old for EmbeddingGemma 2: brew upgrade llama.cpp (or set GROKBOT_LLAMA_SERVER)'
 
-let bin: string | null | undefined
-/** llama-server if this machine has one (the packaged app bundles it under resources/bin). GROKBOT_LLAMA_SERVER overrides. */
-export function llamaPath(): string | null {
-  if (bin !== undefined) return bin
+const BREW = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew']
+export const hasBrew = (): boolean => BREW.some((p) => fs.existsSync(p))
+export const NO_BREW = 'Needs llama-server: install Homebrew from https://brew.sh, then run `brew install llama.cpp` in Terminal (or set GROKBOT_LLAMA_SERVER)'
+export const NO_LLAMA_BREW = 'Needs llama-server: run `brew install llama.cpp` in Terminal (or set GROKBOT_LLAMA_SERVER)'
+export const noLlamaHint = (brew = hasBrew()): string => (brew ? NO_LLAMA_BREW : NO_BREW)
+
+/** Where llama-server may live, best first: env override, Homebrew (Apple silicon, Intel), PATH, the packaged app's bundle. */
+export function llamaCandidates(): string[] {
   const res = (process as { resourcesPath?: string }).resourcesPath
-  const candidates = [process.env.GROKBOT_LLAMA_SERVER, 'llama-server', '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', res ? `${res}/bin/llama-server` : undefined].filter((c): c is string => !!c)
-  bin = candidates.find((c) => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0) ?? null
-  return bin
+  return [process.env.GROKBOT_LLAMA_SERVER, '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server', res ? `${res}/bin/llama-server` : undefined].filter((c): c is string => !!c)
 }
-/** Test hook: forget the cached lookup (or force "no llama-server"). */
-export const setLlamaPath = (v: string | null | undefined): void => { bin = v }
+const probeBin = (c: string): string | null => {
+  const r = spawnSync(c, ['--version'], { encoding: 'utf8', timeout: 10_000 })
+  return r.status === 0 ? `${r.stdout}\n${r.stderr}` : null
+}
+export interface LlamaInfo { path: string; /** llama.cpp build number from `--version` ('' when it did not print one). */ version: string }
+
+const MISS_TTL = 15_000
+let found: LlamaInfo | null | undefined
+let missAt = 0
+/** The llama-server this machine has (a hit is kept; a miss is re-probed after 15s so `brew install` is picked up without a restart). */
+export function llamaInfo(o: { now?: number; probe?: (c: string) => string | null } = {}): LlamaInfo | null {
+  const now = o.now ?? Date.now()
+  if (found || (found === null && now - missAt < MISS_TTL)) return found
+  const probe = o.probe ?? probeBin
+  for (const c of llamaCandidates()) {
+    const out = probe(c)
+    if (out !== null) return (found = { path: c, version: /version:\s*(\d+)/i.exec(out)?.[1] ?? '' })
+  }
+  missAt = now
+  return (found = null)
+}
+export const llamaPath = (): string | null => llamaInfo()?.path ?? null
+/** Test hook: forget the cached lookup (undefined), force "no llama-server" (null, never re-probed), or pin a binary. */
+export const setLlamaPath = (v: string | null | undefined): void => { found = typeof v === 'string' ? { path: v, version: '' } : v; missAt = v === null ? Infinity : 0 }
 
 export type LlamaState = 'off' | 'starting' | 'downloading' | 'ready' | 'failed'
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -55,7 +79,7 @@ export class LlamaServer {
   ensure(): Promise<{ port: number }> {
     if (this.p) return this.p
     const bin = this.o ? this.o.bin() : llamaPath()
-    if (!bin) return Promise.reject(new Error(this.o?.missing ?? NO_LLAMA))
+    if (!bin) return Promise.reject(new Error(this.o?.missing ?? noLlamaHint()))
     this.crashes = this.crashes.filter((t) => Date.now() - t < 3_600_000)
     if (this.crashes.length >= 3) { this.st = 'failed'; return Promise.reject(new Error(this.error ?? `${this.o?.name ?? 'llama-server'} keeps crashing`)) }
     this.p = this.start(bin).catch((e) => { if (e?.stopped) throw e; this.p = undefined; this.st = 'failed'; this.error = String(e?.message ?? e); throw e })

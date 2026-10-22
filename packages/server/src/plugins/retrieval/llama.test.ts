@@ -4,7 +4,9 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { LlamaEmbedder, LlamaServer, TOO_OLD, llamaPath, setLlamaPath, embedServer } from './llama.js'
+import { LlamaEmbedder, LlamaServer, TOO_OLD, llamaCandidates, llamaInfo, llamaPath, noLlamaHint, setLlamaPath, embedServer } from './llama.js'
+import retrieval from './index.js'
+import { makeCtx, FakeClaude } from '../../testutil.js'
 
 test('missing llama-server explains how to install it', async () => {
   setLlamaPath(null)
@@ -70,4 +72,45 @@ test('stop() during startup ends the ready-poll and leaves the server off', asyn
     await assert.rejects(p, /stopped/)
     assert.equal(s.state(), 'off')
   } finally { setLlamaPath(undefined); fs.rmSync(dir, { recursive: true }) }
+})
+
+test('lookup order: env, Homebrew, PATH, bundled', () => {
+  const env = process.env.GROKBOT_LLAMA_SERVER, res = (process as { resourcesPath?: string }).resourcesPath
+  process.env.GROKBOT_LLAMA_SERVER = '/x/llama-server'
+  ;(process as { resourcesPath?: string }).resourcesPath = '/app/res'
+  try {
+    assert.deepEqual(llamaCandidates(), ['/x/llama-server', '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server', '/app/res/bin/llama-server'])
+  } finally {
+    if (env === undefined) delete process.env.GROKBOT_LLAMA_SERVER; else process.env.GROKBOT_LLAMA_SERVER = env
+    ;(process as { resourcesPath?: string }).resourcesPath = res
+  }
+})
+
+test('first working candidate wins and its build number is captured; a miss is re-probed after the TTL, a hit is kept', () => {
+  setLlamaPath(undefined)
+  try {
+    let calls = 0, brewed = false
+    const probe = (c: string) => { calls++; return brewed && c === '/opt/homebrew/bin/llama-server' ? 'version: 6789 (abc123)\nbuilt with clang' : null }
+    assert.equal(llamaInfo({ now: 1_000, probe }), null)
+    const n = calls
+    assert.equal(llamaInfo({ now: 5_000, probe }), null)
+    assert.equal(calls, n) // inside the TTL: not probed again
+    brewed = true // `brew install llama.cpp` finished
+    assert.deepEqual(llamaInfo({ now: 100_000, probe }), { path: '/opt/homebrew/bin/llama-server', version: '6789' })
+    const m = calls
+    llamaInfo({ now: 200_000, probe })
+    assert.equal(calls, m) // hit cached
+  } finally { setLlamaPath(undefined) }
+})
+
+test('Settings status for a missing llama-server gives the brew command, or Homebrew first when brew is absent', () => {
+  assert.match(noLlamaHint(true), /`brew install llama\.cpp`/)
+  assert.doesNotMatch(noLlamaHint(true), /brew\.sh/)
+  assert.match(noLlamaHint(false), /https:\/\/brew\.sh.*brew install llama\.cpp/)
+  const m = makeCtx(new FakeClaude([]))
+  setLlamaPath(null)
+  try {
+    const st = retrieval.provides!.find((p) => p.id === 'local')!.status!(m.ctx)
+    assert.deepEqual(st, { state: 'needs_connection', hint: noLlamaHint() })
+  } finally { setLlamaPath(undefined); m.cleanup() }
 })
