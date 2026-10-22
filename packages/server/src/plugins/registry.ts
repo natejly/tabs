@@ -50,7 +50,7 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
   ...(m.requires ? { requires: m.requires } : {}),
   ...(m.provides?.length ? { provides: m.provides.map(({ slot, id, label }) => ({ slot, id, label })) } : {}),
   ...(m.consumes?.length ? { consumes: m.consumes } : {}),
-  ...(m.id === CORE_PLUGIN ? { alwaysOn: true } : {}),
+  ...(m.id === CORE_PLUGIN || m.alwaysOn ? { alwaysOn: true } : {}),
   ...(m.source ? { source: m.source } : {}),
 })
 
@@ -135,7 +135,8 @@ export class Plugins {
   /** Plugin ids a Bot has turned on (`core` always; unmigrated Bots get the pre-v3 set). Unknown ids are kept so a reconnecting MCP server comes back enabled. */
   idsFor(agent: Agent): string[] {
     const ids = agent.plugins ?? LEGACY_PLUGINS
-    return [CORE_PLUGIN, ...ids.filter((i) => i !== CORE_PLUGIN)]
+    const on = this.list().filter((m) => m.alwaysOn && m.id !== CORE_PLUGIN).map((m) => m.id) // hidden always-on plugins (`alwaysOn`)
+    return [CORE_PLUGIN, ...on, ...ids.filter((i) => i !== CORE_PLUGIN && !on.includes(i))]
   }
 
   /** Manifests that are enabled for the Bot AND ready: these contribute tools. */
