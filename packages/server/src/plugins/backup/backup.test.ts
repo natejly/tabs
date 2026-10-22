@@ -6,8 +6,8 @@ import { test } from 'node:test'
 import Database from 'better-sqlite3'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { seal, type KeyStore } from './crypto.js'
-import { REPO_DIR, readSnapshot, restore, snapshots } from './engine.js'
+import { keychain, seal, type KeyStore } from './crypto.js'
+import { openRepo, REPO_DIR, readSnapshot, restore, snapshots } from './engine.js'
 import { deps, tick } from './index.js'
 
 const MARKER = 'PLAINTEXT-MARKER-Zq81'
@@ -299,4 +299,38 @@ test('a failure before the run starts (data folder not writable) does not leave 
     const again = await s.call('POST', '/run', {})
     assert.equal(again.status, 200, JSON.stringify(again.json))
   } finally { fs.chmodSync(s.root, 0o700); s.cleanup() }
+})
+
+test('a keychain read failure never mints or overwrites a key; only "not found" (exit 44) means no key', async () => {
+  // 1. the real keychain.get, against a fake `security` binary
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-security-'))
+  const oldPath = process.env.PATH
+  const fake = (body: string) => fs.writeFileSync(path.join(bin, 'security'), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  process.env.PATH = `${bin}:${oldPath}`
+  try {
+    fake('exit 44')
+    assert.equal(await keychain.get('acct'), undefined)
+    fake('echo "denied" >&2; exit 51')
+    await assert.rejects(keychain.get('acct'), /Could not read the backup key/)
+    fake('echo not-a-key')
+    await assert.rejects(keychain.get('acct'), /Could not read the backup key/)
+    fake(`echo ${'ab'.repeat(32)}`)
+    assert.equal((await keychain.get('acct'))?.length, 32)
+  } finally { process.env.PATH = oldPath; fs.rmSync(bin, { recursive: true, force: true }) }
+
+  // 2. a failing key store: a new target fails and set is never called, so the existing key stays
+  const s = setup()
+  try {
+    await s.enable()
+    await s.call('POST', '/run', {})
+    const good = Buffer.from(s.map.get(s.mid)!)
+    let sets = 0
+    deps.keys = { get: async () => { throw new Error('Could not read the backup key from the keychain') }, set: async () => { sets++ } }
+    await assert.rejects(openRepo(path.join(s.tmp, 'fresh-repo'), { create: true, mode: 'keychain', keys: deps.keys, account: s.mid }), /Could not read/)
+    assert.equal(fs.existsSync(path.join(s.tmp, 'fresh-repo', 'repo.json')), false)
+    assert.equal((await s.call('POST', '/run', {})).json.lastRuns.local.status, 'error')
+    assert.notEqual((await s.enable()).status, 200)
+    assert.equal(sets, 0)
+    assert.deepEqual(s.map.get(s.mid), good)
+  } finally { s.cleanup() }
 })

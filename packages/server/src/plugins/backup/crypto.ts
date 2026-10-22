@@ -10,10 +10,14 @@ export interface KeyStore {
 const SERVICE = 'Boathouse Backup'
 
 export const keychain: KeyStore = {
-  get: (account) => new Promise((resolve) => {
+  // Only "item not found" (exit 44) means there is no key. Any other failure (locked, denied, malformed item) must reject,
+  // or the caller would mint a new key and overwrite one that an existing backup still needs.
+  get: (account) => new Promise((resolve, reject) => {
     execFile('security', ['find-generic-password', '-s', SERVICE, '-a', account, '-w'], (err, out) => {
+      if (err) return (err as { code?: unknown }).code === 44 ? resolve(undefined) : reject(new Error('Could not read the backup key from the keychain'))
       const hex = String(out).trim()
-      resolve(err || !/^[0-9a-f]{64}$/.test(hex) ? undefined : Buffer.from(hex, 'hex'))
+      if (/^[0-9a-f]{64}$/.test(hex)) return resolve(Buffer.from(hex, 'hex'))
+      reject(new Error('Could not read the backup key from the keychain'))
     })
   }),
   // The command goes in on stdin (`security -i`), so the key never shows up in argv / `ps`.
