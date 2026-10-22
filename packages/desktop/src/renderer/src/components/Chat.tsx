@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { on } from '../lib/bus'
+import { bubblesOn, bubbleRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
@@ -13,6 +14,7 @@ import { BotLabel } from './BotId'
 import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
+import { BubbleWrap } from './entries/BubbleWrap'
 import { ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { Icon } from './icons'
@@ -27,7 +29,7 @@ const PAGE = 100
  * which supplies its own header.
  */
 export function Chat({ embedded = false }: { embedded?: boolean }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, advancedMode, focusEntry, setFocusEntry } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, advancedMode, settings, focusEntry, setFocusEntry } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
@@ -161,6 +163,9 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   const items = useMemo(() => groupEntries(entries.filter((e) => visibleEntry(e, advancedMode))), [entries, advancedMode])
 
+  const bubbles = bubblesOn(settings?.messageBubbles, advancedMode)
+  const runs = useMemo(() => bubbleRuns(items), [items])
+
   const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
 
   // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
@@ -200,7 +205,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   )
   const body = (
     <>
-      <div className="transcript" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
+      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
         <div className="transcript-col">
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
@@ -209,13 +214,16 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           {loaded && !error && entries.length === 0 && (
             <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <Icon name="folder" size={22} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
           )}
-          {items.map((it) => it.type === 'tools'
-            ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
-            : (
+          {items.map((it, i) => {
+            if (it.type === 'tools') return <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
+            const view = (
               <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`} className={it.entry.body.kind === 'widget' ? 'entry-widget' : undefined}>
                 <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} />
               </div>
-            ))}
+            )
+            const r = runs[i]
+            return bubbles && r.side ? <BubbleWrap key={it.entry.entryId} side={r.side} tail={r.tail} at={it.entry.createdAt}>{view}</BubbleWrap> : view
+          })}
           {agent && <Presence agent={agent} />}
           {thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
