@@ -6,7 +6,8 @@ import { z } from 'zod'
 import type { DisplayResponse } from '@grokbot/protocol'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
-import { ALLOWED_ORIGINS, makeAuthed } from '../../http.js'
+import { makeAuthenticate } from '../../auth.js'
+import { ALLOWED_ORIGINS } from '../../http.js'
 import { errMsg, HttpError } from '../../util.js'
 import { controlFor } from './control.js'
 import { SCREEN } from './docker-display.js'
@@ -98,7 +99,7 @@ export function displayUpgrades(ctx: Ctx) {
       // Tokens in a URL land in logs: refuse them on this path outright, even next to a valid header.
       if ((req.url ?? '').includes('?') && new URL(req.url!, 'http://x').searchParams.has('token')) return refuse(400, 'Bad Request')
       const given = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((s) => s.trim()).find((s) => s.startsWith('bearer.'))?.slice(7)
-      if (!makeAuthed(ensureToken(ctx.cfg.dataRoot))(given)) {
+      if (!makeAuthenticate(ctx, ensureToken(ctx.cfg.dataRoot))(given)) {
         ctx.audit.log('auth_failure', undefined, { scope: 'owner', path })
         return refuse(401, 'Unauthorized')
       }

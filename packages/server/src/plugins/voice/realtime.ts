@@ -3,7 +3,8 @@ import type { Duplex } from 'node:stream'
 import WebSocket, { WebSocketServer } from 'ws'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
-import { ALLOWED_ORIGINS, makeAuthed } from '../../http.js'
+import { makeAuthenticate } from '../../auth.js'
+import { ALLOWED_ORIGINS } from '../../http.js'
 import { getOpenAiKey } from './key.js'
 import { slidingLimiter } from './limit.js'
 import { OPENAI_VOICES } from './speech.js'
@@ -121,7 +122,7 @@ export function realtimeUpgrades(ctx: Ctx, deps: Deps = {}) {
       // Tokens in a URL land in logs: refuse them outright, even next to a valid header.
       if (u.searchParams.has('token')) return refuse(400, 'Bad Request')
       const given = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((s) => s.trim()).find((s) => s.startsWith('bearer.'))?.slice(7)
-      if (!makeAuthed(ensureToken(ctx.cfg.dataRoot))(given)) {
+      if (!makeAuthenticate(ctx, ensureToken(ctx.cfg.dataRoot))(given)) {
         ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: u.pathname })
         return refuse(401, 'Unauthorized')
       }
