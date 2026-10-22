@@ -147,7 +147,7 @@ export function Settings() {
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
 const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
 
-const SYSTEM = `System (${MAC_ZONE})`
+const SYSTEM = `System (${LOCAL_ZONE})`
 
 function TimezoneSection({ save }: { save: Save }) {
   const { settings } = useApp()
@@ -156,7 +156,7 @@ function TimezoneSection({ save }: { save: Save }) {
       {(id) => (
         <>
           <Combobox id={id} value={settings.timezone || SYSTEM} options={[SYSTEM, ...ZONES]} onChange={(v) => save({ timezone: v === SYSTEM ? '' : v })} />
-          {settings.timezone !== '' && <div><button className="btn sm" onClick={() => save({ timezone: '' })}>Use this Mac's zone ({MAC_ZONE})</button></div>}
+          {settings.timezone !== '' && <div><button className="btn sm" onClick={() => save({ timezone: '' })}>Use this computer's zone ({LOCAL_ZONE})</button></div>}
         </>
       )}
     </Field>
