@@ -3,7 +3,7 @@ import { SLOT_IDS, type CapabilitySlot, type Platform, type SlotId } from '@grok
 type Provider = CapabilitySlot['providers'][number]
 type Pill = { label: 'Ready' | 'Needs setup' | 'Error' | 'Not installed' | 'Not on this platform'; tone: 'ok' | 'warn' | 'bad' | '' }
 
-const PLATFORM: Record<Platform, string> = { darwin: 'Mac app', win32: 'Windows app', linux: 'Linux app', web: 'web', telegram: 'Telegram' }
+const PLATFORM: Record<Platform, string> = { darwin: 'Mac app', win32: 'Windows app', linux: 'Linux app', web: 'web', telegram: 'Telegram', ios: 'iPhone app' }
 
 export function providerPill(p: Provider): Pill {
   if (!p.available) return { label: 'Not on this platform', tone: '' }

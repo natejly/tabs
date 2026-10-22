@@ -1,0 +1,19 @@
+{
+  "seq": 7,
+  "updatedSeq": 7,
+  "entryId": "e-routine_report",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "routine_report",
+    "routineId": "r-1",
+    "name": "Morning brief",
+    "text": "Two meetings today.",
+    "done": true,
+    "proactive": {
+      "source": "routine",
+      "why": "Morning brief"
+    }
+  },
+  "createdAt": 1760000000006
+}

@@ -1,0 +1,55 @@
+#!/bin/sh
+# Send files (args) or text/URL (stdin) to Boathouse. Config: ~/.boathouse-capture
+#   BOATHOUSE_URL=http://localhost:4000
+#   BOATHOUSE_CAPTURE_TOKEN=...
+CONF="${BOATHOUSE_CONFIG:-$HOME/.boathouse-capture}"
+[ -r "$CONF" ] || { echo "missing $CONF" >&2; exit 2; }
+BOATHOUSE_URL=$(sed -n 's/^BOATHOUSE_URL=//p' "$CONF" | tail -n 1)
+TOKEN=$(sed -n 's/^BOATHOUSE_CAPTURE_TOKEN=//p' "$CONF" | tail -n 1)
+[ -n "$BOATHOUSE_URL" ] && [ -n "$TOKEN" ] || { echo "config needs BOATHOUSE_URL and BOATHOUSE_CAPTURE_TOKEN" >&2; exit 2; }
+
+TMP=$(mktemp -d) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+
+notify() {
+  [ -n "$BOATHOUSE_NO_NOTIFY" ] && return 0
+  osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Boathouse"' -e 'end run' "$1" >/dev/null 2>&1 || true
+}
+
+# POST to /capture; extra curl args follow. Token goes via stdin config, never argv.
+post() {
+  code=$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+    curl -sS --max-time 120 --config - -o "$TMP/out" -w '%{http_code}' \
+      -X POST "${BOATHOUSE_URL%/}/capture" "$@") || return 1
+  [ "$code" = 201 ] || { echo "HTTP $code: $(cat "$TMP/out" 2>/dev/null)" >&2; return 1; }
+}
+
+fail() { notify "Failed: $1"; echo "boathouse-capture: $1" >&2; exit 1; }
+
+if [ $# -gt 0 ]; then
+  n=0
+  for f in "$@"; do
+    [ -f "$f" ] || fail "not a file: $f"
+    post -F kind=file -F source=macos -F "file=@$f" || fail "$f"
+    n=$((n + 1))
+  done
+  notify "Sent $n file(s)"
+  exit 0
+fi
+
+# stdin text; JSON-escape with awk (control chars other than \n \r \t dropped)
+cat > "$TMP/in"
+[ -s "$TMP/in" ] || fail "nothing to send"
+text=$(tr -d '\000-\010\013\014\016-\037' < "$TMP/in" | awk 'BEGIN{ORS=""} {gsub(/\\/,"\\\\");gsub(/"/,"\\\"");gsub(/\t/,"\\t");gsub(/\r/,"\\r"); if(NR>1)print "\\n"; print}')
+trimmed=$(tr -d ' \t\r\n' < "$TMP/in")
+case "$trimmed" in
+  http://*|https://*) [ "$(wc -l < "$TMP/in" | tr -d ' ')" -le 1 ] && kind=link || kind=text ;;
+  *) kind=text ;;
+esac
+if [ "$kind" = link ]; then
+  printf '{"kind":"link","source":"macos","url":"%s","title":"%s"}' "$text" "$text" > "$TMP/body"
+else
+  printf '{"kind":"text","source":"macos","text":"%s"}' "$text" > "$TMP/body"
+fi
+post -H 'Content-Type: application/json' --data-binary "@$TMP/body" || fail "send"
+notify "Sent $kind"
