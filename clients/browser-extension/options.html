@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Boathouse Capture</title>
+<style>body{font:14px system-ui;max-width:480px;margin:24px}label{display:block;margin-top:12px}input,select{width:100%;box-sizing:border-box;padding:5px}button{margin:12px 6px 0 0}</style>
+<h2>Boathouse Capture</h2>
+<label>Server
+  <select id="sel"><option value="http://localhost:4000">http://localhost:4000</option><option value="custom">Custom (Tailscale) URL...</option></select>
+</label>
+<input id="custom" placeholder="https://your-mac.tailnet.ts.net" hidden>
+<label>Capture token <input id="token" type="password" autocomplete="off"></label>
+<button id="save">Save</button><button id="test">Test connection</button>
+<div id="s"></div>
+<script src="options.js"></script>
