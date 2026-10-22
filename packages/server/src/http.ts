@@ -133,7 +133,12 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   // ---- agents ----
   app.get('/api/agents', (c) => c.json(ctx.agents.list()))
-  app.post('/api/agents', async (c) => c.json(ctx.agents.create(agentPatch.partial().parse(await c.req.json())), 201))
+  app.post('/api/agents', async (c) => {
+    const input = agentPatch.partial().parse(await c.req.json())
+    const a = ctx.agents.create(input)
+    for (const p of ctx.plugins.list()) void Promise.resolve().then(() => p.onAgentCreate?.(ctx, a, input)).catch((e) => console.error(`[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
+    return c.json(a, 201)
+  })
   app.patch('/api/agents/:id', async (c) => c.json(ctx.agents.update(c.req.param('id'), agentPatch.partial().parse(await c.req.json()))))
   app.delete('/api/agents/:id', async (c) => {
     const id = c.req.param('id')
