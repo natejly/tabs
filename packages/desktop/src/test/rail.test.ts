@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Crew, CrewLayout, CrewsState } from '@grokbot/protocol'
-import { dropOn, moveToCrew, nudge, pin, railModel, removeFromCrew, unpin } from '../renderer/src/lib/rail'
+import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin } from '../renderer/src/lib/rail'
 
 const ag = (id: string, homeCrewId?: string, extra: object = {}) => ({ id, isMain: false, homeCrewId, ...extra })
 const sec = (id: string): Crew => ({ id, name: id, color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: 't', createdAt: 1 })
@@ -104,4 +104,14 @@ test('nudge: Alt+arrows swap within the list the item is shown in', () => {
   assert.deepEqual(nudge(l, 'p', 1, 'pins').pins, ['q', 'p'])
   assert.equal(nudge(l, 'a', -1, 'rail'), l)
   assert.equal(nudge(l, 'q', 1, 'pins'), l)
+})
+
+test('railSections: crews in layout order, then Unassigned; archived/hidden dropped, no dupes', () => {
+  const agents = [ag('a', 's', used(1)), ag('b', 't', used(1)), ag('p', 's', used(1)), ag('x', undefined, used(1)), ag('h', undefined, used(1, { hidden: true })), ag('z', 's', used(1, { archived: true })), ag('q', undefined, used(1))]
+  const st: CrewsState = { crews: [sec('s'), sec('t')], layout: L({ order: ['t', 's', 'x', 'q'], pins: ['p', 'q'], members: { s: ['a', 'p', 'z'], t: ['b'] } }) }
+  const m = railModel(agents, st, { now: NOW })
+  const s = railSections(m, agents)
+  assert.deepEqual(s.map((x) => [x.crew?.id ?? null, x.ids]), [['t', ['b']], ['s', ['a', 'p']], [null, ['q', 'x']]])
+  assert.deepEqual(railSections(railModel(agents, st, { now: NOW, keep: 'h' }), agents, 'h').at(-1)!.ids.sort(), ['h', 'q', 'x'])
+  assert.deepEqual(railSections(railModel([ag('a', 's', used(1))], { crews: [sec('s')], layout: L({ order: ['s'], members: { s: ['a'] } }) }, { now: NOW }), [ag('a', 's')]).map((x) => x.crew?.id), ['s'])
 })

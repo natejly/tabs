@@ -25,11 +25,11 @@ test('loop: memory_note tool round trip produces the expected entries and histor
     assert.deepEqual(kinds(entries), ['user_message', 'assistant_text', 'tool_call', 'assistant_text'])
     assert.equal(entries[0].entryId, 'm1')
     const [, a1, tool, a2] = entries.map((e) => e.body)
-    assert.deepEqual(a1, { kind: 'assistant_text', text: 'Sure, saving that.', streaming: false })
+    assert.deepEqual(a1, { kind: 'assistant_text', text: 'Sure, saving that.', streaming: false, replyTo: 'm1' })
     assert.equal(tool.kind === 'tool_call' && tool.name, 'memory_note')
     assert.equal(tool.kind === 'tool_call' && tool.status, 'done')
     assert.equal(tool.kind === 'tool_call' && tool.toolUseId, 'tu_1')
-    assert.deepEqual(a2, { kind: 'assistant_text', text: 'Saved! Green it is.', streaming: false })
+    assert.deepEqual(a2, { kind: 'assistant_text', text: 'Saved! Green it is.', streaming: false, replyTo: 'm1' })
 
     const mems = mem(ctx).list(main.id)
     assert.equal(mems.length, 1)
