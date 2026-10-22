@@ -66,6 +66,10 @@ export const FUNCTIONS: Record<string, Fn> = {
   Abs: { sig: 'Abs(n)', doc: 'absolute value', run: ([n]) => fin(Math.abs(num(n))) },
   Floor: { sig: 'Floor(n)', doc: 'round down', run: ([n]) => fin(Math.floor(num(n))) },
   Ceil: { sig: 'Ceil(n)', doc: 'round up', run: ([n]) => fin(Math.ceil(num(n))) },
+  Pow: { sig: 'Pow(base, exp)', doc: 'base to the power exp, null if not a number', run: ([b, e]) => fin(num(b) ** num(e)) },
+  Sqrt: { sig: 'Sqrt(n)', doc: 'square root, null if negative', run: ([n]) => fin(Math.sqrt(num(n))) },
+  Log: { sig: 'Log(n, base?)', doc: 'natural log, or log in base', run: ([n, b]) => fin(b == null ? Math.log(num(n)) : Math.log(num(n)) / Math.log(num(b))) },
+  Flatten: { sig: 'Flatten(array)', doc: 'one level of nesting removed', run: ([a]) => arr(a).flat() },
   Sort: {
     sig: 'Sort(array, field?, "asc"|"desc")', doc: 'sorted copy, by field of each row if given',
     run: ([a, f, dir]) => {

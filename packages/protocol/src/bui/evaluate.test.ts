@@ -214,3 +214,34 @@ test('parser accepts exactly the FUNCTIONS table by default', () => {
   assert.deepEqual(p('@Sum([1])'), [])
   assert.deepEqual(p('Concat(@Evil(1), 1)'.replace('Concat', '@Concat')), ['unknown-function'])
 })
+
+test('Pow/Sqrt/Log/Flatten and non-numeric aggregates', () => {
+  const ev = (src: string) => {
+    const r = parseBui(`$on = true\nroot = Text(x)\nx = ${src}`, { complete: true })
+    const root: any = r.root, xe = root.props.x ?? root.props.text ?? Object.values(root.props)[0]
+    return evalExpr(xe, makeEnv({ on: true }, null))
+  }
+  assert.equal(Math.round(ev('1000 * 0.005 / (1 - @Pow(1.005, -360))') as number * 100) / 100, 6)
+  assert.equal(ev('@Sqrt(16)'), 4)
+  assert.equal(ev('@Sqrt(-1)'), null)
+  assert.equal(ev('@Pow(0, -1)'), null)
+  assert.equal(ev('@Log(8, 2)'), 3)
+  assert.equal(ev('@Log(0)'), null)
+  assert.equal(ev('@Log(1)'), 0)
+  assert.deepEqual(ev('@Flatten([[1, 2], [3], 4])'), [1, 2, 3, 4])
+  assert.equal(ev('@Sum([1, "a", null, "2"])'), 3)
+})
+
+test('ternary and @If choose between components; untaken branch is not evaluated', () => {
+  const r = parseBui('$on = true\nroot = Stack([$on ? Text("a") : Text("b")])\nalt = @If($on, Text("a"), Text("b"))', { complete: true })
+  assert.deepEqual(r.warnings, [])
+  const env = (on: boolean) => makeEnv({ on }, null)
+  const kids: any = (r.root as any).props.children ?? Object.values((r.root as any).props)[0]
+  const pick = (on: boolean) => (evalExpr(Array.isArray(kids) ? kids[0] : kids.els[0], env(on)) as any)
+  assert.equal(pick(true).name, 'Text'); assert.equal(pick(true).props.text?.v ?? (Object.values(pick(true).props)[0] as any).v, 'a')
+  assert.equal(Object.values(pick(false).props).map((p: any) => p.v)[0], 'b')
+  const e = parseBui('$on = false\nroot = Text(@If($on, Text("a"), Text("b")))', { complete: true })
+  const ifx: any = Object.values((e.root as any).props)[0]
+  const v: any = evalExpr(ifx, env(false))
+  assert.equal(v.k, 'El'); assert.equal(Object.values(v.props).map((p: any) => p.v)[0], 'b')
+})

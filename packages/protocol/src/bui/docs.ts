@@ -36,6 +36,7 @@ export function uiComponentsDoc(): string {
     '- $var = literal declares state with its default. Inputs bind to a $var; any expression can read it.',
     '- data is a read-only global holding the JSON passed to ui_render: data.rows, data.items[0].name; data.rows.price is a column.',
     '- Expressions: + - * / % == != < > <= >= && || ! ?:, "text", numbers, true false null, [a, b], {key: v}. Text is plain, never HTML or markdown. No colors or CSS: use tone and variant.',
+    '- A ternary can choose between components: $x ? Text("a") : Text("b")',
     '- Actions for Button: @ToAssistant("message", {key: $var}) sends text plus context to the assistant; @Set($v, expr); @Reset($v); @OpenUrl("https://..."); Action([a, b]) runs several.',
     '- Limits: 64 KB, 400 statements, 1500 nodes, depth 16. Unknown components and functions are dropped with a warning; fix them and call again.',
     '',
