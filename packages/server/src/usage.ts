@@ -100,8 +100,8 @@ export class Usage {
     const { budget } = this.settings()
     if (!budget.hardStop) return undefined
     const s = this.spentToday()
-    if (s.total >= budget.dailyUsdTotal) return { message: refusal(s.total, budget.dailyUsdTotal), scope: 'total', key: 'total' }
-    if (agentId && (s.perBot[agentId] ?? 0) >= budget.dailyUsdPerBot) return { message: refusal(s.perBot[agentId], budget.dailyUsdPerBot), scope: 'bot', key: `bot:${agentId}` }
+    if (budget.dailyUsdTotal > 0 && s.total >= budget.dailyUsdTotal) return { message: refusal(s.total, budget.dailyUsdTotal), scope: 'total', key: 'total' }
+    if (agentId && budget.dailyUsdPerBot > 0 && (s.perBot[agentId] ?? 0) >= budget.dailyUsdPerBot) return { message: refusal(s.perBot[agentId], budget.dailyUsdPerBot), scope: 'bot', key: `bot:${agentId}` }
     const provider = o.model ? providerOf(o.model) : undefined
     const pcap = provider && budget.perProvider[provider]
     if (provider && pcap && (s.perProvider[provider] ?? 0) >= pcap) return { message: refusal(s.perProvider[provider]!, pcap, `${provider} `), scope: 'provider', key: `provider:${provider}` }
@@ -126,8 +126,8 @@ export class Usage {
     for (const [key, spent, cap] of limits) {
       if (!(cap > 0)) continue
       const pct = [...BUDGET_ALERT_PCTS].reverse().find((p) => spent >= (cap * p) / 100)
-      if (!pct || seen[`${day}|${key}|${pct}`]) continue
-      for (const p of BUDGET_ALERT_PCTS) if (p <= pct) seen[`${day}|${key}|${p}`] = 1 // lower steps are covered by the higher one
+      if (!pct || seen[`${day}|${key}|${cap}|${pct}`]) continue
+      for (const p of BUDGET_ALERT_PCTS) if (p <= pct) seen[`${day}|${key}|${cap}|${p}`] = 1 // lower steps are covered by the higher one
       out.push({ key, pct, spent, cap })
     }
     if (out.length || Object.keys(seen).length !== Object.keys(all).length) kvSet(this.db, 'budgetAlerts', JSON.stringify(seen))

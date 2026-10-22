@@ -105,3 +105,85 @@ test('wireBudgetAlerts: audit + inbox + one ntfy push; none when ntfy is off', a
     assert.ok(ctx.audit.list().some((e) => e.kind === 'budget_alert' && e.data.pct === 80))
   } finally { cleanup() }
 })
+
+const sw = (ctx: ReturnType<typeof makeCtx>['ctx']) => ({ agentId: ctx.agents.ensureMain().id, opts: { source: 'user', model: SONNET } })
+
+test('a cap of 0 means off for total and per-bot', () => {
+  const { ctx, cleanup } = makeCtx(new Metered())
+  try {
+    const { agentId, opts } = sw(ctx)
+    ctx.settings.put({ budget: { dailyUsdTotal: 0, dailyUsdPerBot: 0 } })
+    ctx.usage.record({ agentId, source: 'user', model: SONNET, tokens: { input: 5e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
+    assert.equal(ctx.usage.check(agentId, opts), undefined)
+    ctx.settings.put({ budget: { dailyUsdTotal: 1 } })
+    assert.equal(ctx.usage.check(agentId, opts)?.scope, 'total')
+  } finally { cleanup() }
+})
+
+test('check order total, bot, provider, feature; only total/bot pause routines', async () => {
+  const { ctx, cleanup } = makeCtx(new Metered())
+  try {
+    const { agentId, opts } = sw(ctx)
+    spend(ctx, 10) // anonymous spend: total, provider and feature all over
+    ctx.usage.record({ agentId, source: 'user', model: SONNET, tokens: { input: 5e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) // $10 for the Bot
+    const caps = (b: object) => ctx.settings.put({ budget: b })
+    caps({ dailyUsdTotal: 5, dailyUsdPerBot: 5, perProvider: { anthropic: 5 }, perFeature: { chat: 5 } })
+    assert.equal(ctx.usage.check(agentId, opts)?.scope, 'total')
+    caps({ dailyUsdTotal: 0 })
+    assert.equal(ctx.usage.check(agentId, opts)?.scope, 'bot')
+    caps({ dailyUsdPerBot: 0 })
+    assert.equal(ctx.usage.check(agentId, opts)?.scope, 'provider')
+    caps({ perProvider: {} })
+    assert.equal(ctx.usage.check(agentId, opts)?.scope, 'feature')
+    // pausing: provider/feature refusals through the real client never pause
+    const inner = new Metered()
+    const c2 = makeCtx(inner)
+    try {
+      const a = c2.ctx.agents.ensureMain()
+      c2.ctx.settings.put({ budget: { dailyUsdTotal: 0, dailyUsdPerBot: 0, perFeature: { routines: 1 } } })
+      spend(c2.ctx, 2, SONNET, 'routine')
+      await assert.rejects(c2.ctx.claude.stream(req(a.id, SONNET, 'routine'), h.handlers), /routines spend limit/)
+      assert.equal(c2.ctx.usage.isPaused(a.id), false)
+      c2.ctx.settings.put({ budget: { dailyUsdTotal: 1 } })
+      await assert.rejects(c2.ctx.claude.stream(req(a.id, SONNET, 'routine'), h.handlers), /Daily spend limit/)
+      assert.equal(c2.ctx.usage.isPaused(a.id), true)
+    } finally { c2.cleanup() }
+  } finally { cleanup() }
+})
+
+test('featureOf source map', async () => {
+  const { featureOf } = await import('@grokbot/protocol')
+  const want: Record<string, string> = { user: 'chat', routine: 'routines', task: 'tasks', heartbeat: 'heartbeat', agent: 'agents', 'crew-router': 'agents', 'claude-code': 'claude-code', whatever: 'background' }
+  for (const [s, f] of Object.entries(want)) assert.equal(featureOf(s), f, s)
+})
+
+test('an archived 50% item resurfaces unread when 100% is crossed', async () => {
+  const { ctx, cleanup } = makeCtx(new Metered())
+  try {
+    ctx.settings.put({ budget: { dailyUsdTotal: 10, dailyUsdPerBot: 1000, ntfy: false } })
+    const find = () => ctx.inbox.list({ includeArchived: true }).find((i) => i.id.startsWith('budget:total:'))!
+    spend(ctx, 5)
+    await flush()
+    ctx.inbox.markRead(find().id, true)
+    ctx.inbox.archive(find().id, true)
+    assert.equal(ctx.inbox.list().some((i) => i.id.startsWith('budget:total:')), false)
+    spend(ctx, 6)
+    await flush()
+    const it = find()
+    assert.match(it.summary, /100%/)
+    assert.equal(it.archived, false)
+    assert.equal(it.read, false)
+  } finally { cleanup() }
+})
+
+test('raising a cap mid-day lets alerts fire again', () => {
+  const { ctx, cleanup } = makeCtx(new Metered())
+  try {
+    ctx.usage.onRecord = undefined
+    ctx.settings.put({ budget: { dailyUsdTotal: 10 } })
+    const pcts = () => ctx.usage.alerts().filter((x) => x.key === 'total').map((x) => x.pct)
+    spend(ctx, 10); assert.deepEqual(pcts(), [100])
+    ctx.settings.put({ budget: { dailyUsdTotal: 20 } })
+    assert.deepEqual(pcts(), [50])
+  } finally { cleanup() }
+})

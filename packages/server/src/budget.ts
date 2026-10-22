@@ -18,7 +18,9 @@ export function wireBudgetAlerts(ctx: Ctx): void {
       const { budget } = ctx.settings.get()
       const line = `${label(a.key)} spend at ${a.pct}% (${usd(a.spent)} of ${usd(a.cap)})${a.pct >= 100 ? (budget.hardStop ? ' — calls stopped until tomorrow' : ' — over the limit') : ''}`
       // pluginId 'core' is not a registered plugin: fine, only actionable items are reconciled against plugins.
-      ctx.inbox.publish({ id: `budget:${a.key}:${ctx.usage.today()}`, pluginId: 'core', agentId: '', kind: 'info', title: 'Budget alert', summary: line, href: 'usage', actionable: false })
+      const id = `budget:${a.key}:${ctx.usage.today()}`
+      ctx.inbox.retract(id) // publish keeps read/archived/createdAt; a higher threshold must resurface unread
+      ctx.inbox.publish({ id, pluginId: 'core', agentId: '', kind: 'info', title: 'Budget alert', summary: line, href: 'usage', actionable: false })
       if (budget.ntfy) void push(ctx, 'owner', { title: 'Boathouse budget', message: line, urgent: a.pct >= 100 }).catch(() => {})
     }
   }
