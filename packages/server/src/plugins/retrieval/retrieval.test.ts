@@ -57,6 +57,13 @@ test('chunk: sheet repeats the header and splits at sheet markers', () => {
   assert.deepEqual(c.map((x) => x.meta.sheet), ['One', 'One', 'One', 'Two'])
   assert.equal(c[1]!.meta.line, 24)
 })
+test('chunk: plain CSV repeats its first row as the header', () => {
+  const rows = Array.from({ length: 45 }, (_, i) => `r${i},${i}`)
+  const c = chunk('sheet', 't', ['name,qty', ...rows].join('\n'))
+  assert.equal(c.length, 3)
+  for (const x of c) assert.match(x.text, /^name,qty\n/)
+  assert.equal(c[1]!.meta.line, 22)
+})
 test('chunk: code windows stay within 60 lines and cut at definitions', () => {
   const lines = Array.from({ length: 150 }, (_, i) => (i % 25 === 0 ? `function f${i}() {` : `  x${i}()`))
   const c = chunk('code', 't', lines.join('\n'))
