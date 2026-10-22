@@ -40,10 +40,26 @@ export function Table({ p }: CP) {
 }
 
 const color = (i: number) => `var(--chart-${(i % 8) + 1})`
+/** The chart's own width in px (ResizeObserver), so the SVG is drawn at 1:1 and text keeps its size on any card width. */
+function useWidth(): [React.RefObject<HTMLElement>, number] {
+  const ref = useRef<HTMLElement>(null)
+  const [w, setW] = useState(PLOT.w)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setW(Math.round(Math.min(900, Math.max(240, el.clientWidth || PLOT.w)))))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, w]
+}
+
 export function Chart({ p }: CP) {
+  const [ref, width] = useWidth()
+  const plot = { ...PLOT, w: width, h: Math.round(Math.min(340, Math.max(180, width * 0.5))) }
   const { labels, series } = normSeries(p.labels, p.series)
   const type = p.type === 'line' || p.type === 'pie' ? p.type : 'bar'
-  const W = PLOT.w, H = PLOT.h
+  const W = plot.w, H = plot.h
   const legend = type === 'pie' ? labels.map((l, i) => ({ name: l, c: i })) : series.map((s, i) => ({ name: s.name, c: i }))
   if (!series.length || !labels.length) return <div className="gu-ph">No data</div>
   let body
@@ -54,14 +70,14 @@ export function Chart({ p }: CP) {
       return s.full ? <circle key={s.i} cx={W / 2} cy={H / 2} r={Math.min(W, H) / 2 - 12} style={{ fill: color(s.i) }}>{tip}</circle> : <path key={s.i} d={s.d} style={{ fill: color(s.i), stroke: 'var(--surface-2)', strokeWidth: 1 }}>{tip}</path>
     })
   } else {
-    const g = type === 'bar' ? barGeometry(labels, series) : lineGeometry(labels, series)
+    const g = type === 'bar' ? barGeometry(labels, series, plot) : lineGeometry(labels, series, plot)
     const every = Math.ceil(labels.length / 8)
     body = (
       <>
         {g.scale.ticks.map((t) => (
           <g key={t}>
-            <line x1={PLOT.l} x2={W - PLOT.r} y1={g.y(t)} y2={g.y(t)} style={{ stroke: 'var(--border)' }} />
-            <text x={PLOT.l - 6} y={g.y(t)} dy="0.32em" textAnchor="end" className="gu-tick">{fmtTick(t)}</text>
+            <line x1={plot.l} x2={W - plot.r} y1={g.y(t)} y2={g.y(t)} style={{ stroke: 'var(--border)' }} />
+            <text x={plot.l - 6} y={g.y(t)} dy="0.32em" textAnchor="end" className="gu-tick">{fmtTick(t)}</text>
           </g>
         ))}
         {labels.map((l, i) => i % every === 0 && <text key={i} x={g.bandX(i)} y={H - 10} textAnchor="middle" className="gu-tick">{l.length > 12 ? l.slice(0, 11) + '…' : l}</text>)}
@@ -77,7 +93,7 @@ export function Chart({ p }: CP) {
     )
   }
   return (
-    <figure className="gu-chart">
+    <figure className="gu-chart" ref={ref as React.RefObject<HTMLElement>}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${type} chart: ${series.map((s) => s.name).join(', ')}`}>{body}</svg>
       {(legend.length > 1 || type === 'pie') && <figcaption className="gu-legend">{legend.map((l) => <span key={l.c}><i style={{ background: color(l.c) }} />{l.name}</span>)}</figcaption>}
     </figure>
