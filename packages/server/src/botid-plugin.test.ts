@@ -157,6 +157,7 @@ test('badge: "auto" clears the stored override', () => {
   const a = m.ctx.agents.create({ name: 'Badger', instructions: 'x' })
   assert.equal(m.ctx.agents.update(a.id, { badge: 'code' }).badge, 'code')
   assert.equal('badge' in m.ctx.agents.update(a.id, { badge: 'auto' }), false)
+  m.cleanup()
 })
 
 test('role refinement: booked as source botid, plain one-line capped output, rate limited, adopts a suggested role', async () => {
