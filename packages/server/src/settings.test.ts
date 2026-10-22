@@ -44,3 +44,21 @@ test('an unknown timezone is rejected and the old zone is kept; "" still follows
   assert.equal(ctx.settings.timezone(), systemTimezone())
   cleanup()
 })
+
+test('budget patch: partial merge, records replaced whole, bad input rejected', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    ctx.settings.put({ budget: { perProvider: { openai: 3 }, perFeature: { chat: 2 } } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 7 } })
+    let b = ctx.settings.get().budget
+    assert.equal(b.dailyUsdTotal, 7)
+    assert.deepEqual(b.perProvider, { openai: 3 })
+    ctx.settings.put({ budget: { perProvider: { anthropic: 1 } } })
+    b = ctx.settings.get().budget
+    assert.deepEqual(b.perProvider, { anthropic: 1 }) // nested record replaced, not merged
+    assert.deepEqual(b.perFeature, { chat: 2 })
+    for (const bad of [{ dailyUsdTotal: -1 }, { bogus: 1 }, { perProvider: { nope: 1 } }, { perFeature: { chat: -2 } }])
+      assert.throws(() => ctx.settings.put({ budget: bad }), /./)
+    assert.equal(ctx.settings.get().budget.dailyUsdTotal, 7)
+  } finally { cleanup() }
+})

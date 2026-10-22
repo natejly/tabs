@@ -1,0 +1,26 @@
+{
+  "seq": 11,
+  "updatedSeq": 11,
+  "entryId": "e-outbox",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "outbox",
+    "id": "ob-1",
+    "pluginId": "google",
+    "summary": "Email to Sam",
+    "dueAt": 1760000030000,
+    "status": "held",
+    "from": {
+      "email": "me@example.com",
+      "color": "blue"
+    },
+    "to": [
+      "sam@example.com"
+    ],
+    "subject": "Lunch?",
+    "preview": "Are you free Thursday?",
+    "holdMs": 30000
+  },
+  "createdAt": 1760000000010
+}

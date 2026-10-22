@@ -1,0 +1,177 @@
+import BoathouseKit
+import SwiftUI
+
+struct EntryRow: View {
+    @Environment(AppState.self) private var state
+    let entry: Entry
+    let agentId: String
+    @Binding var viewing: ViewerItem?
+
+    var body: some View {
+        switch entry.body {
+        case .userMessage(let m): UserBubble(m: m, viewing: $viewing)
+        case .assistantText(let m):
+            if m.text.isEmpty && m.streaming == true { TypingDots() }
+            else if !m.text.isEmpty { AssistantBubble(m: m) }
+        case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
+        case .routineReport(let r):
+            Card { VStack(alignment: .leading, spacing: 6) {
+                Label("Routine · \(r.name)", systemImage: "clock").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                MarkdownText(text: r.text)
+            } }
+        case .digest(let d):
+            Card { VStack(alignment: .leading, spacing: 8) {
+                Label("Digest", systemImage: "list.bullet").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                ForEach(d.items, id: \.entryId) { i in VStack(alignment: .leading, spacing: 2) {
+                    Text(i.preview).font(.subheadline); if let w = i.why { Text(w).font(.caption).foregroundStyle(Theme.text3) }
+                } }
+            } }
+        case .notice(let n): Text(n.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity)
+        case .error(let e):
+            Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+        case .document(let d):
+            OpenRow(icon: "doc.text", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title) }
+        case .artifact(let a):
+            OpenRow(icon: a.type == "canvas" ? "rectangle.on.rectangle" : "doc", title: a.title, subtitle: a.type.capitalized) {
+                viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title)
+            }
+        case .outbox(let o):
+            Card { VStack(alignment: .leading, spacing: 4) {
+                Label(o.status.capitalized, systemImage: "paperplane").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                Text(o.summary).font(.subheadline)
+            } }
+        case .widget(let w): Card { Text(w.fallback).font(.subheadline) }
+        case .suggestion(let s): SuggestionCard(s: s)
+        case .toolCall(let t): BotCard(t: t)
+        case .unknown: Text("Open on your Mac to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(10).card()
+        case .thinking, .plan, .routineEvent, .taskEvent: EmptyView()
+        }
+    }
+}
+
+struct Card<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View { content.frame(maxWidth: .infinity, alignment: .leading).padding(12).card() }
+}
+
+struct OpenRow: View {
+    let icon: String, title: String, subtitle: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 1) { Text(title).font(.subheadline.weight(.medium)); Text(subtitle).font(.caption).foregroundStyle(Theme.text3) }
+                Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.text3)
+            }
+            .foregroundStyle(Theme.text).padding(12).card()
+        }
+    }
+}
+
+struct TypingDots: View {
+    var body: some View { Text("···").font(.title2).foregroundStyle(Theme.text3).frame(maxWidth: .infinity, alignment: .leading) }
+}
+
+struct UserBubble: View {
+    @Environment(AppState.self) private var state
+    let m: UserMessageBody
+    @Binding var viewing: ViewerItem?
+    var body: some View {
+        let fromBot = m.from
+        VStack(alignment: fromBot == nil ? .trailing : .leading, spacing: 6) {
+            if let f = fromBot { Text("From \(f.name)").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) }
+            ForEach(Array((m.images ?? []).enumerated()), id: \.offset) { _, img in
+                if let d = Data(base64Encoded: img.dataBase64), let ui = UIImage(data: d) {
+                    Image(uiImage: ui).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            ForEach(m.attachments ?? []) { a in
+                Button { viewing = ViewerItem(kind: .attachment(a.id), title: a.name) } label: {
+                    Label(a.name, systemImage: "paperclip").font(.footnote).padding(.horizontal, 10).padding(.vertical, 6).card(Theme.surface2, radius: 14)
+                }.foregroundStyle(Theme.text)
+            }
+            if !m.text.isEmpty {
+                Text(m.text).padding(.horizontal, 14).padding(.vertical, 9)
+                    .foregroundStyle(fromBot == nil ? Theme.accentFg : Theme.text)
+                    .background(fromBot == nil ? Theme.accent : Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
+            }
+            if m.steering == true { Text("Steering…").font(.caption).foregroundStyle(Theme.text3) }
+        }
+        .frame(maxWidth: .infinity, alignment: fromBot == nil ? .trailing : .leading)
+    }
+}
+
+struct AssistantBubble: View {
+    @State private var why = false
+    let m: AssistantTextBody
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
+            if let p = m.proactive {
+                Button { why = true } label: { Label("Why you're seeing this", systemImage: "sparkles").font(.caption).foregroundStyle(Theme.accent) }
+                    .alert("Why you're seeing this", isPresented: $why) { Button("OK", role: .cancel) {} } message: { Text(p.why) }
+            }
+            if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Paragraphs through AttributedString(markdown:), fenced code as monospace blocks.
+struct MarkdownText: View {
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(MarkdownBlocks.split(text).enumerated()), id: \.offset) { _, b in
+                switch b {
+                case .paragraph(let p):
+                    if let a = try? AttributedString(markdown: p, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) { Text(a) } else { Text(p) }
+                case .code(_, let c):
+                    ScrollView(.horizontal) { Text(c).font(.system(.footnote, design: .monospaced)).padding(10) }
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 0.5))
+                }
+            }
+        }
+        .textSelection(.enabled)
+    }
+}
+
+struct SuggestionCard: View {
+    @Environment(AppState.self) private var state
+    let s: SuggestionBody
+    @State private var busy = false
+    var body: some View {
+        Card { VStack(alignment: .leading, spacing: 8) {
+            Label(s.title, systemImage: "lightbulb").font(.subheadline.weight(.semibold))
+            Text(s.reason).font(.footnote).foregroundStyle(Theme.text2)
+            if s.status == "open" {
+                HStack {
+                    Button("Accept") { run { _ = try await state.api?.acceptSuggestion(s.suggestionId) } }.buttonStyle(AccentButtonStyle())
+                    Button("Dismiss") { run { _ = try await state.api?.dismissSuggestion(s.suggestionId) } }.buttonStyle(AccentButtonStyle(filled: false))
+                }.disabled(busy || !state.banner.canWrite)
+            } else { Text(s.status.capitalized + (s.note.map { " · \($0)" } ?? "")).font(.caption).foregroundStyle(Theme.text3) }
+        } }
+    }
+    private func run(_ f: @escaping () async throws -> Void) {
+        busy = true
+        Task { defer { busy = false }; do { try await f() } catch { state.show(error.localizedDescription) } }
+    }
+}
+
+/// Bot-to-Bot tool cards (message_bot / ask_bot) without `via`.
+struct BotCard: View {
+    let t: ToolCallBody
+    var body: some View {
+        let kind = Visibility.botToolKind(name: t.name, input: t.input)
+        let to = t.input?["to"]?.stringValue ?? t.input?["bot"]?.stringValue ?? t.input?["agent"]?.stringValue ?? "a Bot"
+        let text = t.input?["text"]?.stringValue ?? t.input?["message"]?.stringValue ?? t.input?["question"]?.stringValue
+        Card { VStack(alignment: .leading, spacing: 4) {
+            Label(kind == "ask" ? "Asked \(to)" : "Messaged \(to)", systemImage: "bubble.left.and.bubble.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+            if let text { Text(text).font(.subheadline) }
+            if let out = t.output, !out.isEmpty { Text(out).font(.footnote).foregroundStyle(Theme.text2) }
+        } }
+    }
+}

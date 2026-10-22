@@ -1,0 +1,33 @@
+import XCTest
+@testable import BoathouseKit
+
+final class DeepLinkTests: XCTestCase {
+    func testChat() {
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://chat/agent1?entry=e9")!), .chat(agentId: "agent1", entryId: "e9"))
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://chat/agent1")!), .chat(agentId: "agent1", entryId: nil))
+        XCTAssertNil(DeepLink.parse(URL(string: "boathouse://chat")!))
+    }
+    func testPair() {
+        let u = URL(string: "boathouse://pair?url=https%3A%2F%2Fmac.tail1234.ts.net&code=ABC123")!
+        XCTAssertEqual(DeepLink.parse(u), .pair(url: URL(string: "https://mac.tail1234.ts.net")!, code: "ABC123"))
+        XCTAssertNil(DeepLink.parse(URL(string: "boathouse://pair?url=https://x.y")!))
+        XCTAssertNil(DeepLink.parse(URL(string: "boathouse://pair?url=file:///etc&code=1")!))
+    }
+    func testOpenFallbackAndJunk() {
+        XCTAssertEqual(DeepLink.parse(URL(string: "https://mac.ts.net/open?agent=a&entry=e")!), .chat(agentId: "a", entryId: "e"))
+        XCTAssertNil(DeepLink.parse(URL(string: "https://mac.ts.net/other?agent=a")!))
+        XCTAssertNil(DeepLink.parse(URL(string: "other://chat/a")!))
+        XCTAssertEqual(DeepLink.parse(href: "chat/a?entry=e"), .chat(agentId: "a", entryId: "e"))
+    }
+    func testBannerStateMachine() {
+        XCTAssertEqual(Connection.banner(pathOK: false, hostReachable: nil, healthOK: nil, unauthorized: false), .offline)
+        XCTAssertEqual(Connection.banner(pathOK: true, hostReachable: false, healthOK: false, unauthorized: false), .hostUnreachable)
+        XCTAssertEqual(Connection.banner(pathOK: true, hostReachable: true, healthOK: false, unauthorized: false), .serverDown)
+        XCTAssertEqual(Connection.banner(pathOK: true, hostReachable: true, healthOK: true, unauthorized: true), .unpaired)
+        XCTAssertEqual(Connection.banner(pathOK: true, hostReachable: nil, healthOK: nil, unauthorized: false), .none)
+        XCTAssertTrue(ConnectionBanner.none.canWrite)
+        XCTAssertFalse(ConnectionBanner.serverDown.canWrite)
+        XCTAssertTrue(Connection.hostReachable(afterHealthFailure: APIError.server(status: 502, message: "")))
+        XCTAssertFalse(Connection.hostReachable(afterHealthFailure: APIError.transport("timed out")))
+    }
+}

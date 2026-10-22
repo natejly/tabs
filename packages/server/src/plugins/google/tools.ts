@@ -4,7 +4,7 @@ import type { Review } from '../../approvals.js'
 import { errMsg } from '../../util.js'
 import { S, str, type Target, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { allowedFor, pick, pickAll, pickConnected } from './accounts.js'
-import { calendars, dayEvents, eventReview, pick as pickCal, rangeEvents } from './calendar.js'
+import { calendars, dayEvents, eventReview, freeBusy, pick as pickCal, rangeEvents } from './calendar.js'
 import { type Account, assertAllowed, type Call, g, type Level, refOf, relogin, type Service } from './client.js'
 import { mailReview } from './compose.js'
 import { optRecipients, recipients, rfc822 } from './mail.js'
@@ -357,7 +357,7 @@ const calendarTools: GTool[] = [
     async run(i, c) {
       const z = tz(c.ctx)
       const cals = pickCal(await calendars(c.ctx, c.a.id), i.calendars)
-      const r = await c.g(`${CAL}/freeBusy`, { body: { timeMin: withZone(str(i.from, 'from'), z), timeMax: withZone(str(i.to, 'to'), z), timeZone: z, items: cals.map((x) => ({ id: x.id })) } })
+      const r = { calendars: await freeBusy(c.ctx, c.a.id, withZone(str(i.from, 'from'), z), withZone(str(i.to, 'to'), z), z, cals.map((x) => x.id)) }
       const busy = cals.flatMap((x) => ((r.calendars?.[x.id]?.busy ?? []) as { start: string; end: string }[]).map((b) => ({ ...b, calendar: x.name })))
       const unreadable = cals.filter((x) => r.calendars?.[x.id]?.errors?.length).map((x) => x.name) // never report "free" for a calendar Google would not answer for
       return out({ busy: busy.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)), ...(unreadable.length ? { unreadable } : {}) })

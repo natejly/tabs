@@ -1,4 +1,5 @@
-import type { Agent, Proactivity, UsageRow } from '@grokbot/protocol'
+import { BUDGET_FEATURES, PROVIDER_IDS } from '@grokbot/protocol'
+import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@grokbot/protocol'
 
 /** m:ss for a remaining duration; "expired" at <= 0. */
 export function formatCountdown(msRemaining: number): string {
@@ -56,6 +57,24 @@ export function budgetBar(spent: number, cap: number): BudgetBar {
     level: ratio >= 1 ? 'bad' : ratio >= 0.75 ? 'warn' : 'ok',
     label: `${formatUsd(s)} of ${formatUsd(cap)}`,
   }
+}
+
+export const PROVIDER_LABELS: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks' }
+export const FEATURE_LABELS: Record<BudgetFeature, string> = {
+  chat: 'Chat', routines: 'Routines', tasks: 'Background tasks', heartbeat: 'Heartbeat', agents: 'Bot-to-Bot', 'claude-code': 'Claude Code', background: 'Reviewer & misc',
+}
+/** Budget-view rows: every provider and feature with a limit or spend today. */
+export function budgetRows(today: UsageResponse['today'], budget: Budget): { kind: 'provider' | 'feature'; id: string; name: string; spent: number; cap: number }[] {
+  const out: ReturnType<typeof budgetRows> = []
+  for (const id of PROVIDER_IDS) {
+    const spent = today.perProvider?.[id] ?? 0, cap = budget.perProvider?.[id] ?? 0
+    if (cap > 0 || spent > 0) out.push({ kind: 'provider', id, name: PROVIDER_LABELS[id], spent, cap })
+  }
+  for (const id of BUDGET_FEATURES) {
+    const spent = today.perFeature?.[id] ?? 0, cap = budget.perFeature?.[id] ?? 0
+    if (cap > 0 || spent > 0) out.push({ kind: 'feature', id, name: FEATURE_LABELS[id], spent, cap })
+  }
+  return out
 }
 
 /** 842 -> "842", 12345 -> "12.3k", 1_200_000 -> "1.2M". */
