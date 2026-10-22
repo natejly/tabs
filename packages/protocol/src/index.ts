@@ -1347,6 +1347,102 @@ export interface Meeting {
 export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string }
 /** `data` of the `meetings.card` widget. */
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
+
+// ---- claude code (plugins/claude-code) ----
+export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string }
+export interface CodeConfig {
+  repos: CodeRepo[]
+  maxBudgetUsd: number
+  idleCloseMin: number
+  /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
+  auth: 'apiKey' | 'cli'
+  model?: string
+  defaultAgentId?: string
+}
+export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
+export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
+export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
+export interface CodeSession {
+  id: string
+  agentId: string
+  repoId: string
+  cwd: string
+  branch?: string
+  title: string
+  prompt: string
+  model?: string
+  source: Initiator
+  /** From the SDK init message; what resume uses. */
+  sdkSessionId?: string
+  state: CodeSessionState
+  /** A subprocess is attached (false after stop, idle close, crash or restart). */
+  live: boolean
+  step?: string
+  /** Paths the session edited or wrote, relative to cwd (capped at 200). */
+  files: string[]
+  costUsd: number
+  turns: number
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  lastText?: string
+  waiting?: { approvalId: string; title: string }
+  error?: string
+  createdAt: number
+  startedAt?: number
+  endedAt?: number
+  merge?: { jobId: string; state: CodeMergeJob['state'] }
+}
+interface CodeEventBase { seq: number; at: number }
+export type CodeEvent = CodeEventBase &
+  (
+    | { kind: 'text'; text: string }
+    | { kind: 'tool_use'; id: string; name: string; input: unknown }
+    | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
+    | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
+    | { kind: 'status'; state: CodeSessionState }
+    | { kind: 'note'; text: string }
+  )
+export interface CodeMergeJob {
+  id: string
+  sessionId: string
+  repoId: string
+  branch: string
+  cwd: string
+  mode: 'qa' | 'merge'
+  state: (typeof CODE_MERGE_STATES)[number]
+  qaCommand?: string
+  qaExit?: number
+  /** Last 20 KB of QA output. */
+  qaTail?: string
+  error?: string
+  createdAt: number
+  startedAt?: number
+  endedAt?: number
+  mergedInto?: string
+  pushedAt?: number
+}
+/** `data` of the `claude-code.session` widget. */
+export interface CodeCardData {
+  sessionId: string
+  title: string
+  repo: string
+  branch?: string
+  state: CodeSessionState
+  live: boolean
+  step?: string
+  /** First 30. */
+  files: string[]
+  filesCount: number
+  costUsd: number
+  turns: number
+  startedAt: number
+  endedAt?: number
+  waiting?: { approvalId: string; title: string }
+  merge?: { jobId: string; state: CodeMergeJob['state'] }
+}
+export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
+/** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
+export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
+export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number; mergeRunning: boolean; mergeReady: number }
 export interface UpcomingMeeting { id: string; title: string; startsAt: number; attendees: string[]; link?: string }
 /** One `audio-capture` provider as the server declares it (platforms absent = any client). */
 export interface CaptureProviderInfo { id: CaptureProviderId; label: string; platforms?: string[]; available: boolean; reason?: string }
