@@ -23,7 +23,7 @@ export async function maybeHint(ctx: Ctx, m: Rec, seg: MeetingSegment, prev?: Me
     if (now - (last.get(m.id) ?? -Infinity) < 20_000) return
     last.set(m.id, now) // claim the slot before the await so two questions in one chunk make one lookup
     const query = `${prev?.text ?? ''} ${seg.text}`.trim()
-    const found = (await getRetrieval(ctx).search(query, { agentId: m.agentId, limit: 3 })).filter((h) => h.score >= 2)
+    const found = (await getRetrieval(ctx).search(query, { agentId: m.agentId, limit: 3 })).filter((h) => h.strong)
     if (!found.length || !ctx.store<Rec>('meetings').get(m.id)) { last.delete(m.id); return } // nothing good, or the meeting was deleted meanwhile
     hints(ctx).put({ id: uid(), meetingId: m.id, segmentId: seg.id, t0: seg.t0, query, hits: found, createdAt: now })
   } catch (e) {

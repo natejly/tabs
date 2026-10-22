@@ -633,7 +633,7 @@ test('looksLikeQuestion', () => {
 test('hints: a question with a good hit is stored once per 20 s, statements store nothing, lookup does not store', async () => {
   const s = setup()
   const calls: string[] = []
-  setRetrieval(s.ctx, { search: async (q) => (calls.push(q), [{ source: 'file', title: 'p.md', snippet: 'pricing tier', score: q.includes('pricing') ? 3 : 1 }]) })
+  setRetrieval(s.ctx, { search: async (q) => (calls.push(q), [{ source: 'file', title: 'p.md', snippet: 'pricing tier', score: q.includes('pricing') ? 3 : 1, strong: q.includes('pricing') }]) })
   const count = () => s.ctx.store('meeting_hints').list().length
   const m = await s.start()
   s.tr.script = ['we shipped the pricing page', 'what about the pricing?', 'and the pricing again?']
