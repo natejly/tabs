@@ -133,6 +133,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   // ---- agents ----
   app.get('/api/agents', (c) => c.json(ctx.agents.list()))
+  app.get('/api/agents/previews', (c) => c.json(ctx.tx.lastTexts()))
   app.post('/api/agents', async (c) => c.json(ctx.agents.create(agentPatch.partial().parse(await c.req.json())), 201))
   app.patch('/api/agents/:id', async (c) => c.json(ctx.agents.update(c.req.param('id'), agentPatch.partial().parse(await c.req.json()))))
   app.delete('/api/agents/:id', async (c) => {
