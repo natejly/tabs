@@ -148,6 +148,8 @@ export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]
 export const api = {
   // agents
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
+  /** Raw newest text per Bot id (expanded sidebar previews); older servers and mock mode have none. */
+  agentPreviews: async () => (isMock() ? {} : req<Record<string, string>>('GET', '/api/agents/previews')),
   createAgent: (input: AgentInput) => req<Agent>('POST', '/api/agents', input),
   updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${id}`, input),
   /** New-Bot step 1: name, role, look and a duplicate check from a one-line description. */
