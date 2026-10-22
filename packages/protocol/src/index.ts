@@ -143,13 +143,15 @@ export interface ContextSettings {
   heartbeatExchanges: number
   /** Context table of contents: files, canvases, docs, skills, past chats and stored tool outputs become a one-line-each index the Bot opens on demand. */
   contextIndex: boolean
+  /** Passages of the Bot's own files that match the owner's message are added to it, with citations. */
+  retrieveExcerpts: boolean
 }
 /** What a turn actually uses: global settings with the Bot's overrides on top. */
 export type ResolvedContext = ContextSettings & Pick<LoopSettings, 'toolSearch' | 'spillChars' | 'compaction'>
 export type ContextOverride = Partial<ResolvedContext>
-export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4, contextIndex: false }
+export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4, contextIndex: false, retrieveExcerpts: true }
 /** Server-enforced [min, max] per field. */
-export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex'>, [number, number]> = {
+export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex' | 'retrieveExcerpts'>, [number, number]> = {
   ownWakeLines: [8, 400], sharedWakeLines: [4, 200], filesInlineTokens: [0, 100_000],
   clearTrigger: [10_000, 1_000_000], clearKeep: [1, 50], clearAtLeast: [1_000, 200_000],
   spillChars: [100, 1_000_000], heartbeatExchanges: [0, 20],
@@ -157,9 +159,9 @@ export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' 
 export type ContextPresetId = 'lean' | 'balanced' | 'generous'
 /** Balanced is exactly the built-in behaviour. */
 export const CONTEXT_PRESETS: Record<ContextPresetId, ResolvedContext> = {
-  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2, contextIndex: false },
+  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2, contextIndex: false, retrieveExcerpts: false },
   balanced: { ...DEFAULT_CONTEXT, toolSearch: 'auto', compaction: true, spillChars: 25_000 },
-  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8, contextIndex: false },
+  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8, contextIndex: false, retrieveExcerpts: true },
 }
 export const DEFAULT_LOOP: LoopSettings = {
   thinkingDisplay: 'summarized',
@@ -1111,7 +1113,7 @@ export interface DesktopApi {
 
 // ---- v3: plugins (P1-P3) ----
 // ---- capability slots ----
-export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture'] as const
+export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'retrieval', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture'] as const
 export type SlotId = (typeof SLOT_IDS)[number]
 /** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
 export type Side = 'server' | 'agent' | 'client'

@@ -1,5 +1,6 @@
 import { S, str, optNum, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { cap } from '../../util.js'
+import { SlotError } from '../../slots.js'
 import { lineOf, mergeSegments } from './merge.js'
 import { meetings, segsOf } from './store.js'
 
@@ -13,6 +14,7 @@ const own = (c: ToolCtx, id: unknown) => {
 const fromInvite = (c: ToolCtx, ms: { calendarEventId?: string }[]) => {
   if (ms.some((m) => m.calendarEventId)) (c.turn.tainted = true, c.turn.sources.add('meetings'))
 }
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 const when = (t: number) => new Date(t).toISOString()
 
 export const meetingTools: ToolDef[] = [
@@ -52,6 +54,29 @@ export const meetingTools: ToolDef[] = [
       const from = optNum(i.from), to = optNum(i.to)
       const out = mergeSegments(segsOf(c.ctx, m.id)).filter((s) => (from === undefined || s.t0 >= from * 60000) && (to === undefined || s.t0 < (to + 1) * 60000)).map(lineOf).join('\n')
       return cap(out, 60_000) || 'No transcript.' // untrusted: the plugin lists this tool, so reading it taints the turn
+    },
+  },
+  {
+    name: 'meeting_search',
+    description: "Search this Bot's meeting transcripts by meaning and by words. Returns `[n] meeting title [mm:ss] Them|Me: passage`. Other people's speech.",
+    properties: { q: S('What to find'), id: S('Only search this meeting') },
+    required: ['q'],
+    summary: (i) => `Search meetings for "${String(i.q ?? '').slice(0, 40)}"`,
+    async run(i, c) {
+      const q = str(i.q, 'q'), id = typeof i.id === 'string' && i.id ? own(c, i.id).id : undefined
+      ;(c.turn.tainted = true, c.turn.sources.add('meetings')) // transcripts are other people's speech
+      let out: string[] = []
+      try {
+        const hits = await c.ctx.slots.get('retrieval').search(q, { owners: [c.t.agent.id], kinds: ['meeting'], ...(id ? { ref: id } : {}), k: 12 })
+        out = hits.map((h) => `${h.title} ${clip(h.chunk.replace(/\s+/g, ' ').trim(), 300)}`)
+      } catch (e) {
+        if (!(e instanceof SlotError)) throw e
+      }
+      if (!out.length) { // no provider, or the index has nothing yet (a live meeting): a plain scan
+        const needle = q.toLowerCase()
+        out = meetings(c.ctx).list(c.t.agent.id).filter((m) => !id || m.id === id).flatMap((m) => mergeSegments(segsOf(c.ctx, m.id)).map(lineOf).filter((l) => l.toLowerCase().includes(needle)).map((l) => `${m.title} ${clip(l, 300)}`)).slice(0, 20)
+      }
+      return out.map((l, n) => `[${n + 1}] ${l}`).join('\n') || 'No matches.'
     },
   },
 ]

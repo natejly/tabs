@@ -1491,3 +1491,7 @@ button.bchip { cursor: pointer; }
 .code-patch .diff-pre { margin: 0; white-space: pre; overflow-wrap: normal; }
 .code-steer { display: flex; gap: var(--s-2); align-items: flex-end; }
 .code-steer textarea { flex: 1; resize: none; }
+.sources { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s-2); }
+.sources .chip { font: inherit; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--text-2); }
+.sources button.chip { cursor: pointer; }
+.sources button.chip:hover { color: var(--text); }
