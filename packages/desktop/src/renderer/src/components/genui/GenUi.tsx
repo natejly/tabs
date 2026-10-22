@@ -1,6 +1,7 @@
 import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@grokbot/protocol'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { Combobox, Switch } from '../../ui'
+import { Image, Link, openSafe } from './safe'
 import { Chart, Code, Diagram, MathBlock, Stat, Table } from './data'
 import { bag, cleanData, coerceBind, seedState, sendPayload, show, type BindKind, type Vars } from './logic'
 
@@ -181,6 +182,7 @@ function Button({ el, p, ctx }: CP) {
     let r
     try { r = evalAction(el.props.action, env(ctx)) } catch (e) { return setErr(e instanceof TooHeavy ? 'Too heavy to draw' : 'Could not run this') }
     ctx.set(r.sets, r.resets)
+    if (r.open !== undefined && !openSafe(r.open)) setErr(`Link not allowed: ${r.open.slice(0, 200)}`)
     if (r.send) {
       const { label, state } = sendPayload(r.send)
       setBusy(true)
@@ -196,12 +198,10 @@ function Button({ el, p, ctx }: CP) {
   )
 }
 
-const Placeholder = ({ el }: CP) => <div className="gu-ph">{el.name}</div>
-
 const IMPL: Record<string, ComponentType<CP>> = {
   Stack, Row, Grid, Card, Tabs, Tab, Accordion, Divider, Heading, Text, Tag, Progress,
   Input, NumberInput, Select, Slider, Checkbox, Switch: SwitchC, DatePicker, Button,
-  Table, Chart, Stat, Math: MathBlock, Diagram, Code, Link: Placeholder, Image: Placeholder,
+  Table, Chart, Stat, Math: MathBlock, Diagram, Code, Link, Image,
 }
 
 const SAVE_MS = 600

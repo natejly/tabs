@@ -1,4 +1,4 @@
-import { MAX_TABLE_ROWS } from '@grokbot/protocol'
+import { isWidgetUrl, MAX_TABLE_ROWS } from '@grokbot/protocol'
 // Pure logic for the genui renderer (no React, no DOM): state seeding, binding coercion, send payloads, data hygiene.
 export type Vars = Record<string, unknown>
 
@@ -237,3 +237,14 @@ export const MAX_TEX = 2000
 export function drawMath(katex: { render(tex: string, el: HTMLElement, o: object): void }, tex: string, el: HTMLElement): void {
   katex.render(tex.slice(0, MAX_TEX), el, { ...KATEX_OPTS })
 }
+
+// ======================= links and images =======================
+
+/** The only URLs a UI may open: https on the allowlisted hosts (the widget rule). Anything else is shown as text. */
+export const safeLink = (url: unknown): string | null => (isWidgetUrl(url) ? url : null)
+
+/** File-store ids only (no URL, scheme, slash, dot or path). */
+export const FILE_ID = /^[A-Za-z0-9_-]{1,64}$/
+export const isFileId = (v: unknown): v is string => typeof v === 'string' && FILE_ID.test(v)
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const
+export const isImageType = (t: unknown): boolean => typeof t === 'string' && (IMAGE_TYPES as readonly string[]).includes(t)

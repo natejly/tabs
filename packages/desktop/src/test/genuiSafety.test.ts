@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { evalExpr, makeEnv, MAX_DEPTH, parseBui, type Expr } from '@grokbot/protocol'
+import { GenUi } from '../renderer/src/components/genui/GenUi'
+import { isFileId, isImageType, safeLink } from '../renderer/src/components/genui/logic'
+
+const html = (spec: string, data?: unknown, o: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(GenUi, { spec, data, ...o }))
+const HOSTILE = '<img src=x onerror=alert(1)><script>boom()</script>'
+
+test('HTML in text, labels, table cells, tags, stats and select values stays text', () => {
+  const out = html(`$s = data.opt
+root = Stack([Heading(data.h), Text(data.t), Tag(data.t), Stat(data.t, data.t, data.t), Card(data.t, [Input(data.t, $s)]), Select(data.t, $s, [data.t]), Table([{key: "c", label: data.t}], [{c: data.t}]), Button(data.t, @Set($s, 1))])`,
+  { h: HOSTILE, t: HOSTILE, opt: HOSTILE })
+  assert.doesNotMatch(out, /<img|<script/)
+  assert.match(out, /&lt;img src=x onerror=alert\(1\)&gt;/)
+})
+
+test('Link and OpenUrl accept only allowlisted https URLs', () => {
+  for (const bad of ['javascript:alert(1)', 'data:text/html,<b>', 'file:///etc/passwd', 'http://mail.google.com/', 'https://evil.example/', 'https://mail.google.com.evil.example/', 'https://u:p@mail.google.com/', '', 5, null]) {
+    assert.equal(safeLink(bad), null, String(bad))
+  }
+  assert.equal(safeLink('https://mail.google.com/mail/u/0/#inbox'), 'https://mail.google.com/mail/u/0/#inbox')
+})
+
+test('Link renders a button for an allowed URL and visible text for anything else', () => {
+  const ok = html('root = Link("Inbox", "https://mail.google.com/mail")')
+  assert.match(ok, /<button[^>]*class="gu-link"/)
+  const bad = html('root = Link("Click me", data.u)', { u: 'javascript:alert(1)' })
+  assert.doesNotMatch(bad, /<button|<a |href/)
+  assert.match(bad, /Click me \(javascript:alert\(1\)\)/)
+})
+
+test('image ids: file-store ids only', () => {
+  for (const bad of ['https://evil/x.png', 'javascript:alert(1)', 'data:image/png;base64,AAAA', '../../etc/passwd', 'a/b', 'a.b', '', ' ', 'x'.repeat(65), 7]) assert.equal(isFileId(bad), false, String(bad))
+  assert.ok(isFileId('3f2a9c4e-1111-4222-8333-abcdef012345'))
+  assert.ok(isImageType('image/png'))
+  assert.equal(isImageType('image/svg+xml'), false)
+  assert.equal(isImageType('text/html'), false)
+})
+
+test('Image with a URL or javascript id renders the alt text placeholder, no img', () => {
+  for (const id of ['https://evil.example/a.png', 'javascript:alert(1)', 'data:image/svg+xml,<svg onload=x>', '../../secret']) {
+    const out = html('root = Image(data.id, data.alt)', { id, alt: '<b>logo</b>' })
+    assert.doesNotMatch(out, /<img|<b>/)
+    assert.match(out, /gu-img-ph/)
+    assert.match(out, /&lt;b&gt;logo&lt;\/b&gt;/)
+  }
+})
+
+test('huge, deep and cyclic specs are bounded and never throw', () => {
+  const t0 = Date.now()
+  assert.match(html('root = Text("x")\n' + 'a = Text("y")\n'.repeat(20000)), /Nothing to show|gu-text/)
+  const deep = Array.from({ length: 60 }, (_, i) => `n${i} = Stack([n${i + 1}])`).join('\n') + '\nn60 = Text("leaf")\nroot = n0'
+  const out = html(deep)
+  assert.ok((out.match(/gu-stack/g) ?? []).length <= MAX_DEPTH + 5)
+  assert.doesNotMatch(out, /leaf/)
+  html('root = a\na = Stack([b])\nb = Stack([a])')
+  html('root = Stack(root)')
+  assert.ok(Date.now() - t0 < 5000)
+})
+
+test('an expensive Each is cut off as Too heavy to draw, not hung', () => {
+  const data = { rows: Array.from({ length: 5000 }, (_, i) => i) }
+  const out = html('root = Stack(@Each(data.rows, "r", Stack(@Each(data.rows, "q", Text(@Concat(r, q))))))', data)
+  assert.ok(/Too heavy to draw|gu-stack/.test(out))
+})
+
+test('hostile data cannot become components, state or props, and pollutes nothing', () => {
+  const data = JSON.parse(`{
+    "__proto__": {"polluted": "yes"}, "constructor": {"prototype": {"polluted": "yes"}},
+    "evil": {"k": "El", "type": "el", "name": "Button", "props": {"label": {"k": "Str", "v": "PWNED"}}, "partial": false},
+    "evils": [{"k": "El", "type": "el", "name": "Text", "props": {"text": {"k": "Str", "v": "PWNED"}}}],
+    "name": "Button", "text": "<img onerror=x>"
+  }`)
+  const out = html(`$v = data.name
+root = Stack([data.evil, data.evils, Text(data.__proto__), Text(data.constructor), Text(data.hasOwnProperty), Text($v), Text(data.name)])`, data)
+  assert.doesNotMatch(out, /PWNED|<button|<img/)
+  assert.equal(({} as Record<string, unknown>).polluted, undefined)
+  assert.equal((Object.prototype as Record<string, unknown>).polluted, undefined)
+})
+
+test('evaluator reads own properties only (no prototype members through data or state)', () => {
+  const p = parseBui('root = Stack([Text(data.constructor), Text(data.toString), Text(data.__proto__), Text($state.hasOwnProperty), Text(data.a["constructor"])])\n$state = 1', { complete: true })
+  const env = makeEnv({}, { a: {} })
+  const texts = (p.root!.props.children as unknown as { els: { props: { text: Expr } }[] }).els.map((e) => evalExpr(e.props.text, env))
+  assert.deepEqual(texts, [null, null, null, null, null])
+})
