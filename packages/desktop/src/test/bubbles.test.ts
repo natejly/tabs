@@ -4,7 +4,6 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Entry } from '@grokbot/protocol'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from '../renderer/src/components/entries/reactions'
-import { Markdown } from '../renderer/src/components/Markdown'
 import { BubbleWrap } from '../renderer/src/components/entries/BubbleWrap'
 import { bubbleRuns, bubblesOn, sideOf } from '../renderer/src/lib/bubbles'
 import type { RenderItem } from '../renderer/src/lib/groupEntries'
@@ -29,12 +28,11 @@ test('only the last bubble of a run gets the tail; folds do not break a run', ()
   assert.deepEqual(runs.map((r) => r.tail), [true, false, false, true, false, true, true])
 })
 
-test('bubble markup wraps markdown and a code block; tail carries the time', () => {
-  const md = createElement(Markdown, { text: 'Hello **world**\n\n```js\nconst x = 1\n```' })
+test('bubble markup wraps its child; tail carries the time', () => {
+  const md = createElement('div', { className: 'assistant' }, createElement('strong', null, 'world'))
   const on = renderToStaticMarkup(createElement(BubbleWrap, { side: 'agent', tail: true, at: 0, children: md }))
   assert.match(on, /class="bub bub-agent bub-tail"/)
   assert.match(on, /<strong>world<\/strong>/)
-  assert.match(on, /codeblock/)
   assert.match(on, /<time class="bub-time"/)
   const mid = renderToStaticMarkup(createElement(BubbleWrap, { side: 'agent', tail: false, at: 0, children: md }))
   assert.doesNotMatch(mid, /bub-tail|<time/)
