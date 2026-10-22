@@ -98,10 +98,12 @@ function sheet(text: string): Chunk[] {
   const flush = () => {
     const rows = sec.filter((u) => u.text.trim())
     sec = []
-    const h = rows.findIndex((u) => u.text.trimStart().startsWith('|'))
+    const h = rows.length ? Math.max(0, rows.findIndex((u) => u.text.trimStart().startsWith('|'))) : -1 // a pipe table (xlsx) or, failing that, plain CSV whose first row is the header
     const hasSep = h >= 0 && /^\|[\s:|-]+\|?\s*$/.test(rows[h + 1]?.text.trim() ?? '')
-    const head = h >= 0 ? rows.slice(h, h + (hasSep ? 2 : 1)).map((u) => u.text).join('\n') + '\n' : ''
-    const data = h >= 0 ? rows.slice(h + (hasSep ? 2 : 1)) : rows
+    const hd = h >= 0 ? rows.slice(h, h + (hasSep ? 2 : 1)).map((u) => u.text).join('\n') + '\n' : ''
+    const keep = hd.length <= TARGET / 2 // a header too long to repeat is just data
+    const head = keep ? hd : ''
+    const data = h >= 0 && keep ? rows.slice(h + (hasSep ? 2 : 1)) : rows
     const max = CAP - head.length
     for (let i = 0; i < data.length;) {
       let j = i, body = ''
