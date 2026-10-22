@@ -21,6 +21,8 @@ export interface VSpec {
   extra?: string[]
   /** Recomputes fields that depend on the body, for a restored item (genui: the plain-text fallback). */
   derive?(item: any): Record<string, unknown>
+  /** Extra fields for the one-version GET (canvas: its format and compiled js). */
+  versionOut?(v: Record<string, unknown>): Record<string, unknown>
   /** After an item is deleted (e.g. sweep what it referenced). */
   onRemove?(ctx: Ctx, id: string): void
   /** Keep the items and their versions somewhere other than the Coll tables (files: folders on disk). */
@@ -120,7 +122,7 @@ export function versioned<T extends VItem>(s: VSpec) {
     app.get(`${base}/:id/versions/:v`, (c) => {
       const v = versions(ctx).get(`${get(c.req.param('id')).id}:${c.req.param('v')}`)
       if (!v) throw new HttpError(404, 'No such version')
-      return c.json({ version: v.version, [s.body]: v[s.body], [s.title]: v[s.title] })
+      return c.json({ version: v.version, [s.body]: v[s.body], [s.title]: v[s.title], ...s.versionOut?.(v) })
     })
     app.post(`${base}/:id/restore`, async (c) => {
       const { version } = z.object({ version: z.number() }).parse(await c.req.json())

@@ -5,12 +5,13 @@
   "type": "module",
   "main": "./out/main/index.cjs",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "node scripts/build-canvas-kit.mjs && electron-vite dev",
     "build:sck": "node scripts/build-sck.mjs",
-    "build": "node scripts/build-sck.mjs && electron-vite build",
+    "build": "node scripts/build-sck.mjs && node scripts/build-canvas-kit.mjs && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx --tsconfig tsconfig.web.json --test src/test/*.test.ts",
-    "e2e": "electron-vite build && playwright test -c e2e/playwright.config.ts"
+    "e2e": "node scripts/build-canvas-kit.mjs && electron-vite build && playwright test -c e2e/playwright.config.ts",
+    "build:canvas-kit": "node scripts/build-canvas-kit.mjs"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.11.1",
@@ -20,6 +21,7 @@
     "@codemirror/view": "^6.43.15",
     "@electron/fuses": "^1.8.0",
     "@grokbot/protocol": "workspace:*",
+    "@grokbot/server": "workspace:*",
     "@lezer/highlight": "^1.2.5",
     "@novnc/novnc": "1.5.0",
     "@playwright/test": "^1.64.1",
