@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { errText } from '../../api'
 import { codeApi } from '../../lib/code/api'
-import { mergeBadge } from '../../lib/code/text'
+import { mergeBadge, WAIT } from '../../lib/code/text'
 import { usePoll } from './hooks'
 
 /** The newest QA or merge job for this session, with the buttons that start one. */
-export function TestsTab({ sessionId, active }: { sessionId: string; active: boolean }) {
+export function TestsTab({ sessionId, active, blocked }: { sessionId: string; active: boolean; blocked: boolean }) {
   const { data, reload } = usePoll(codeApi.merges, active ? 1500 : null, sessionId)
   const [err, setErr] = useState<string | null>(null)
   const job = data?.filter((j) => j.sessionId === sessionId).sort((a, b) => b.createdAt - a.createdAt)[0]
@@ -14,8 +14,8 @@ export function TestsTab({ sessionId, active }: { sessionId: string; active: boo
   return (
     <div className="stack gap-3">
       <div className="row gap wrap">
-        <button type="button" className="btn sm" disabled={pending} onClick={() => void run(() => codeApi.queueMerge(sessionId, 'qa'))}>Run QA</button>
-        <button type="button" className="btn sm primary" disabled={pending} onClick={() => void run(() => codeApi.queueMerge(sessionId, 'merge'))}>QA and merge</button>
+        <button type="button" className="btn sm" disabled={pending || blocked} title={blocked ? WAIT : undefined} onClick={() => void run(() => codeApi.queueMerge(sessionId, 'qa'))}>Run QA</button>
+        <button type="button" className="btn sm primary" disabled={pending || blocked} title={blocked ? WAIT : undefined} onClick={() => void run(() => codeApi.queueMerge(sessionId, 'merge'))}>QA and merge</button>
         {job?.state === 'merged' && <button type="button" className="btn sm" onClick={() => void run(() => codeApi.push(job.id))}>Push</button>}
       </div>
       {err && <p className="error-text" role="alert">{err}</p>}

@@ -9,6 +9,7 @@ import { DiffView } from './DiffView'
 import { useCodeConfig, usePanelOpen, usePoll, useSessionEvents } from './hooks'
 import { TestsTab } from './TestsTab'
 
+import { WAIT } from '../../lib/code/text'
 type Tab = 'activity' | 'changes' | 'tests'
 const TABS: { id: Tab; label: string }[] = [{ id: 'activity', label: 'Activity' }, { id: 'changes', label: 'Changes' }, { id: 'tests', label: 'Tests' }]
 
@@ -27,6 +28,7 @@ export function CodeSessionPage({ id }: { id: string }) {
   const events = useSessionEvents(id, active)
   const run = async (fn: () => Promise<unknown>) => { setActErr(null); try { await fn(); await reload() } catch (e) { setActErr(errText(e)) } }
   const live = !!s && isLive(s)
+  const busyTurn = s?.state === 'running' || s?.state === 'waiting'
   const send = () => {
     const t = text.trim()
     if (!t) return
@@ -48,7 +50,7 @@ export function CodeSessionPage({ id }: { id: string }) {
           {live && s.state === 'running' && <button type="button" className="btn sm" onClick={() => void run(() => codeApi.interrupt(id))}>Interrupt</button>}
           {(live || s.state === 'queued') && <button type="button" className="btn sm danger" onClick={() => void run(() => codeApi.stop(id))}>Stop</button>}
           {!s.live && s.state !== 'queued' && <button type="button" className="btn sm" onClick={() => void run(() => codeApi.resume(id))}>Resume</button>}
-          {s.branch && <ActionButton label="Queue merge" confirm title="Run QA, then merge into the repo's merge target" onClick={() => { setTab('tests'); void run(() => codeApi.queueMerge(id, 'merge')) }} />}
+          {s.branch && <ActionButton label="Queue merge" confirm disabled={busyTurn} title={busyTurn ? WAIT : "Run QA, then merge into the repo's merge target"} onClick={() => { setTab('tests'); void run(() => codeApi.queueMerge(id, 'merge')) }} />}
         </div>
         {s.state === 'waiting' && <Banner kind="warn">Waiting for you. Answer the approval card in the chat or in Inbox.</Banner>}
         {s.error && <p className="error-text" role="alert">{s.error}</p>}
@@ -60,7 +62,7 @@ export function CodeSessionPage({ id }: { id: string }) {
       <div className={`code-body${tab === 'activity' ? ' flush' : ''}`}>
         {tab === 'activity' && <ActivityStream events={events} agentId={s.agentId} sessionId={id} live={s.live} />}
         {tab === 'changes' && <DiffView id={id} />}
-        {tab === 'tests' && <TestsTab sessionId={id} active={active} />}
+        {tab === 'tests' && <TestsTab sessionId={id} active={active} blocked={busyTurn} />}
       </div>
       <footer className="code-steer">
         <textarea ref={box} rows={2} aria-label="Steer this session" value={text} disabled={!live}

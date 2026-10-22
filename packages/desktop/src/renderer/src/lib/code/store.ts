@@ -30,7 +30,11 @@ export function createCodeStore(d: StoreDeps) {
   }
   const tick = async () => {
     d.clearTimer(timer)
-    try { set({ summary: await d.fetchSummary() }) } catch { /* plugin off or server away: keep the last numbers */ }
+    try { set({ summary: await d.fetchSummary() }) } catch (e) {
+      // plugin off (404/409): hide the pill; network errors keep the last numbers
+      const st = (e as { status?: number } | null)?.status
+      if (st === 404 || st === 409) set({ summary: null })
+    }
     schedule()
   }
   return {

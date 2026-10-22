@@ -4,11 +4,11 @@ import { errText } from '../../api'
 import { codeApi } from '../../lib/code/api'
 import { mergeBadge } from '../../lib/code/text'
 import { Banner } from '../../ui'
-import { usePoll } from './hooks'
+import { usePoll, useVisible } from './hooks'
 
 /** QA-and-merge jobs, newest first. */
 export function MergeQueue() {
-  const { data, err, reload } = usePoll(codeApi.merges, 1500)
+  const { data, err, reload } = usePoll(codeApi.merges, useVisible() ? 3000 : null)
   const [actErr, setActErr] = useState<string | null>(null)
   const run = async (fn: () => Promise<unknown>) => { setActErr(null); try { await fn(); await reload() } catch (e) { setActErr(errText(e)) } }
   if (!data) return err ? <Banner kind="error" onRetry={() => void reload()}>{err}</Banner> : <p className="hint">Loading…</p>
