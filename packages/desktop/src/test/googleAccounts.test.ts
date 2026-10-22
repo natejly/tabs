@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { renderers as google } from '../renderer/src/widgets/google'
 import { AccountChip } from '../renderer/src/widgets/google/accounts'
-import { ACCOUNT_COLORS, colorVar, composeKey, connectLabels, defaultChoices, googleClientError, parseKey, toggleAllowed } from '../renderer/src/lib/googleAccounts'
+import { ACCOUNT_COLORS, colorVar, botsUsing, composeKey, connectLabels, defaultChoices, googleClientError, parseKey, toggleAllowed } from '../renderer/src/lib/googleAccounts'
 
 const chip = (a: object | null | undefined) => renderToStaticMarkup(createElement(AccountChip, { account: a as never }))
 
@@ -66,4 +66,9 @@ test('googleClientError: needs a googleusercontent client ID and a plausible sec
   assert.match(googleClientError('nope', 'GOCSPX-abcdefgh')!, /client ID/)
   assert.match(googleClientError(id, 'short')!, /client secret/)
   assert.match(googleClientError(id, 'x'.repeat(201))!, /client secret/)
+})
+
+test('botsUsing: null allowed means every account; a list needs the id; Bots without prefs count as all', () => {
+  assert.deepEqual(botsUsing(['x', 'y', 'z'], { x: { allowed: null }, y: { allowed: ['a'] } }, 'b'), ['x', 'z'])
+  assert.deepEqual(botsUsing(['x', 'y'], { x: { allowed: ['b'] }, y: { allowed: [] } }, 'b'), ['x'])
 })
