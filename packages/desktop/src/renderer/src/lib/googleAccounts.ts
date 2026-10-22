@@ -15,6 +15,11 @@ export const accountText = (a: Pick<AccountRef, 'email' | 'label'>): string => (
 export const HOLD_OPTIONS = [{ value: 0, label: 'Off' }, { value: 10, label: '10 seconds' }, { value: 30, label: '30 seconds' }, { value: 90, label: '90 seconds' }]
 export const DEFAULT_HOLD = 90
 
+/** Same rules as the server's PUT /api/apps/google/client; null when both look right. */
+export const googleClientError = (clientId: string, secret: string): string | null =>
+  !/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId.trim()) ? 'Paste the client ID: it ends with .apps.googleusercontent.com'
+    : secret.trim().length < 8 || secret.trim().length > 200 ? 'Paste the client secret' : null
+
 /** gmail.new_mail key: '' all; 'LABEL'; 'LABEL@ACCOUNTID'; '@ACCOUNTID' (split on the first '@'; labels never contain one). */
 export const composeKey = (label: string, accountId: string): string => (accountId ? `${label}@${accountId}` : label)
 export function parseKey(key: string | undefined): { label: string; accountId: string } {

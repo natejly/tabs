@@ -213,7 +213,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
           {loaded && !error && entries.length === 0 && (
-            <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : <Avatar agent={(crew ?? agent)!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
+            <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <Icon name="folder" size={22} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
           )}
           {items.map((it) => it.type === 'tools'
             ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>

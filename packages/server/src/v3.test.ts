@@ -51,7 +51,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(main.plugins, [...LEGACY_PLUGINS, 'files', 'notify', 'voice', 'meetings']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
@@ -406,7 +406,7 @@ test('P6: purgeSource removes memories, documents and spilled outputs tagged wit
     ctx.store<LibraryDocument>('documents').put({ id: 'd1', title: 't', format: 'markdown', content: 'c', createdAt: 1, updatedAt: 1, source: 'mcp:acme' })
     ctx.outputs.put(main.id, 'big', 'mcp:acme')
     ctx.outputs.put(main.id, 'other', 'web')
-    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, optmem: 0, docs: 1, canvas: 0, genui: 0, files: 0 } })
+    assert.deepEqual(await ctx.plugins.purgeSource('mcp:acme'), { outputs: 1, plugins: { memory: 1, optmem: 0, docs: 1, canvas: 0, files: 0 } })
     assert.deepEqual(legacy(ctx).list().map((m) => m.id), ['m2'])
     assert.equal(ctx.store<LibraryDocument>('documents').list().length, 0)
     assert.equal(purged, 1)
@@ -735,6 +735,15 @@ test('L8: Settings.loop defaults, partial PUT merges, validation', async () => {
     assert.throws(() => ctx.settings.put({ loop: { maxRounds: 0 } }))
     assert.throws(() => ctx.settings.put({ loop: { toolSearch: 'sometimes' } }))
     assert.throws(() => ctx.settings.put({ loop: { nope: 1 } }))
+  })
+})
+
+test('Settings: a full Settings object (incl. read-only halted) round-trips; halted is ignored', async () => {
+  await withCtx([], async ({ ctx }) => {
+    ctx.settings.setHalted(true)
+    const next = ctx.settings.put({ ...ctx.settings.get(), theme: 'light', halted: false })
+    assert.equal(next.theme, 'light')
+    assert.equal(ctx.settings.get().halted, true) // only setHalted changes it
   })
 })
 

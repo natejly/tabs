@@ -39,7 +39,7 @@ export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks']
-export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string }
+export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Tweaker mode). */ price?: string }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
   id: ProviderId
@@ -60,9 +60,12 @@ export type ToolPolicy = 'allow' | 'ask' | 'block'
 export type Effort = 'low' | 'medium' | 'high'
 export interface Settings {
   model: string
+  /** Machine id of the default agent box (where host tools run); null = the home computer. */
+  agentBox: string | null
   /** Model for the approval reviewer; if its provider has no key, approvals need the owner. */
   reviewerModel: string
   effort: Effort
+  /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: 'dark' | 'light' | 'system'
   autoReview: AutoReviewSettings
@@ -172,11 +175,17 @@ export const DEFAULT_LOOP: LoopSettings = {
 }
 export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
 export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
+/** The host's current IANA zone, read at call time. */
+export const systemTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+/** The effective zone for a Settings.timezone value ('' follows the system). */
+export const resolveTimezone = (tz: string | undefined): string => tz || systemTimezone()
+
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
+  agentBox: null,
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  timezone: '',
   theme: 'dark',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
@@ -197,6 +206,8 @@ export const DEFAULT_SETTINGS: Settings = {
 export type AgentStatus = 'idle' | 'thinking' | 'working' | 'waiting'
 export interface Agent {
   id: string
+  /** Per-Bot agent box override; missing = Settings.agentBox. */
+  agentBox?: string | null
   name: string
   emoji: string
   color: string
@@ -380,6 +391,10 @@ export interface Routine {
   webhookUrlHint?: string
   /** Why it cannot fire right now ("Needs Google", "Webhooks are off"). */
   needs?: string
+  /** Plain reminder: the exact message the Bot sends at fire time, written when the routine was created. No model run. */
+  reminder?: string
+  /** The reminder text was written by the model during a tainted turn: delivered as plain text, never put into a prompt. */
+  reminderUntrusted?: boolean
 }
 /** What a plugin can emit (manifest `triggers`). */
 export interface TriggerDef {
@@ -534,7 +549,20 @@ export interface Machine {
   online?: boolean
   localToolPermission: PermissionLevel
   platform: Platform
+  /** Its daemon dialled in over loopback: the computer that runs the server. */
+  home?: boolean
 }
+
+/** Who a request is: the owner token, or a paired device's token. */
+export type Principal = { kind: 'owner' } | { kind: 'device'; deviceId: string }
+export type DeviceKind = 'home' | 'computer' | 'phone'
+/** What `GET /api/devices` returns; the home row comes from its machine only. */
+export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean }
+export interface PairStartRequest { url: string }
+export interface PairStartResponse { code: string; url: string; expiresAt: number }
+export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
+export interface PairCompleteResponse { deviceId: string; deviceToken: string }
+export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean }
 
 // ---- 1.5 Tool names ----
 export const TOOL_NAMES = [
@@ -619,7 +647,7 @@ export interface WidgetActionResponse { entry: Entry }
 /** Discriminated on `kind`. */
 export type EntryBody =
   | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'
@@ -1017,6 +1045,14 @@ export interface ServerConnection { url: string; token: string }
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true }
   getServerConnection(): Promise<ServerConnection>
+  /** Is Tailscale installed and connected on this computer? */
+  tailscaleStatus?(): Promise<TailscaleStatus>
+  /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
+  tailscaleServe?(): Promise<TailscaleStatus>
+  /** Pair this computer with a home server using a code from its QR. */
+  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string }>
+  /** This computer's stable machine id (the daemon's). */
+  machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>
   setLocalToolPermission(p: PermissionLevel): Promise<void>
   /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS. */
@@ -1305,6 +1341,8 @@ export interface Meeting {
   tracks: { me: true; them: ThemTrack }
   fileId?: string
   error?: string
+  /** Chunks still being transcribed (GET one meeting and POST end only; the local engine can lag a long recording). */
+  pending?: number
 }
 export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string }
 /** `data` of the `meetings.card` widget. */

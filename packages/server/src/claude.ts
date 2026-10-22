@@ -94,7 +94,18 @@ export function withoutToolSearch(tools: ToolParam[]): ToolParam[] {
     })
 }
 
-export const NO_KEY_MESSAGE = 'No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY in .env'
+/** History for Anthropic: drops thinking without a signature, server_tool_use without a result and empty text (all come from other providers). */
+export function forAnthropic(msgs: Msg[]): Msg[] {
+  return msgs.flatMap((m) => {
+    if (typeof m.content === 'string') return [m]
+    const bs = m.content as unknown as { type: string; id?: string; signature?: string; tool_use_id?: string; text?: string }[]
+    const keep = bs.filter((b) =>
+      b.type === 'thinking' ? !!b.signature : b.type === 'redacted_thinking' ? true : b.type === 'text' ? !!b.text : b.type === 'server_tool_use' ? bs.some((r) => r.tool_use_id === b.id) : true)
+    return keep.length ? [{ ...m, content: keep } as unknown as Msg] : []
+  })
+}
+
+export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Tweaker mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
 
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {
@@ -128,7 +139,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             output_config: { effort: req.effort },
             cache_control: { type: 'ephemeral' },
             system: req.system,
-            messages: req.messages,
+            messages: forAnthropic(req.messages),
             tools: toolsFor(req.tools),
             ...(req.toolChoice === 'none' ? { tool_choice: { type: 'none' as const } } : {}),
             ...(betas.length ? { betas } : {}),
@@ -214,7 +225,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         thinking: { type: 'adaptive', display: req.thinkingDisplay ?? 'summarized' },
         output_config: { effort: req.effort },
         system,
-        messages: req.messages,
+        messages: forAnthropic(req.messages),
         tools: toolsFor(req.tools),
         ...(betas.length ? { betas } : {}),
       },

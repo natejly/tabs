@@ -19,6 +19,8 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
   const [bot, setBot] = useState(agentId ?? bots.find((a) => a.isMain)?.id ?? bots[0]?.id ?? '')
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
+  const [reminderMode, setReminderMode] = useState(false)
+  const [reminder, setReminder] = useState('')
   const [kind, setKind] = useState<Kind>('schedule')
   const [freq, setFreq] = useState<Frequency>('weekdays')
   const [time, setTime] = useState('09:00')
@@ -46,8 +48,10 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
   const submit = async () => {
     setBusy(true); setErr(null)
     try {
-      await api.createRoutine({ agentId: bot, name: name.trim(), prompt: prompt.trim(), trigger: trigger(), until })
-      setOpen(false); setName(''); setPrompt(''); setUntil(false)
+      await api.createRoutine(reminderMode
+        ? { agentId: bot, name: name.trim(), reminder: reminder.trim(), trigger: trigger() }
+        : { agentId: bot, name: name.trim(), prompt: prompt.trim(), trigger: trigger(), until })
+      setOpen(false); setName(''); setPrompt(''); setReminder(''); setUntil(false)
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
 
@@ -59,14 +63,28 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
         <Field label="Bot">{(id) => <select id={id} value={bot} onChange={(e) => setBot(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>
       )}
       <Field label="Name">{(id) => <input id={id} className="input" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />}</Field>
-      <Field label="What should the Bot do?">{(id) => <textarea id={id} className="textarea" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} />}</Field>
+      <Field label="Type">
+        {(id) => (
+          <select id={id} value={reminderMode ? 'reminder' : 'work'} onChange={(e) => {
+            const r = e.target.value === 'reminder'
+            setReminderMode(r)
+            if (r && kind !== 'schedule' && kind !== 'once') { setKind('schedule'); setKey(''); setAcct('') }
+          }}>
+            <option value="work">Work</option>
+            <option value="reminder">Reminder</option>
+          </select>
+        )}
+      </Field>
+      {reminderMode
+        ? <Field label="Reminder message">{(id) => <input id={id} className="input" value={reminder} maxLength={500} required onChange={(e) => setReminder(e.target.value)} />}</Field>
+        : <Field label="What should the Bot do?">{(id) => <textarea id={id} className="textarea" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} />}</Field>}
       <Field label="When">
         {(id) => (
           <select id={id} value={kind} onChange={(e) => { setKind(e.target.value); setKey(''); setAcct('') }}>
             <option value="schedule">On a schedule</option>
             <option value="once">Once, at a set time</option>
-            <option value="webhook">When a webhook is called</option>
-            {events.map((e) => <option key={e.value} value={e.value}>{e.label}</option>)}
+            {!reminderMode && <option value="webhook">When a webhook is called</option>}
+            {!reminderMode && events.map((e) => <option key={e.value} value={e.value}>{e.label}</option>)}
           </select>
         )}
       </Field>
@@ -83,10 +101,14 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
         <Field label="Only for">{(id) => <select id={id} value={key} onChange={(e) => setKey(e.target.value)}><option value="">Anything</option>{ev.keys.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select>}</Field>
       )}
       {TriggerField && <TriggerField value={acct} onChange={setAcct} />}
-      <label className="check"><input type="checkbox" checked={until} onChange={(e) => setUntil(e.target.checked)} /> Keep watching until done</label>
-      <p className="hint">Runs are silent unless the Bot decides you should know.</p>
+      {reminderMode
+        ? <p className="hint">The Bot sends this exact message at that time. No model run.</p>
+        : <>
+            <label className="check"><input type="checkbox" checked={until} onChange={(e) => setUntil(e.target.checked)} /> Keep watching until done</label>
+            <p className="hint">Runs are silent unless the Bot decides you should know.</p>
+          </>}
       <div className="row gap">
-        <button type="submit" className="btn primary" disabled={busy || !name.trim() || !prompt.trim() || !bot} aria-busy={busy}>Add</button>
+        <button type="submit" className="btn primary" disabled={busy || !name.trim() || !(reminderMode ? reminder : prompt).trim() || !bot} aria-busy={busy}>Add</button>
         <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
       </div>
     </form>

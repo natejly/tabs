@@ -83,7 +83,7 @@ export const recorder = {
     const freeAll = () => Promise.allSettled(release.map((f) => f()))
     try {
       const setup = await api.meetingsSetup(clientPlatform())
-      if (!setup.transcriber.ready) throw new Error(setup.transcriber.hint || 'Add an OpenAI key to record meetings')
+      if (!setup.transcriber.ready) throw new Error(setup.transcriber.hint || 'Set up transcription in Settings (Voice)')
       const sck = await (window.desktop.meetings?.sck.available().catch(() => false) ?? false)
       const provider = resolveProvider(setup, o.providerPick, { sck, deviceChosen: !!o.systemDeviceId }, clientPlatform())
       const mic = await micStream(o.micDeviceId)
