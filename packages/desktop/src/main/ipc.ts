@@ -1,7 +1,7 @@
 import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { execFile } from 'node:child_process'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission, getVoice, setVoice } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission, getVoice, setVoice, getOverlay, setOverlay } from './local-settings'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
@@ -15,6 +15,7 @@ import { isWidgetUrl } from '@grokbot/protocol'
 import { privacyPaneUrl } from './privacy'
 import { openExternalSafe } from './window'
 import { registerMeetings } from './meetings'
+import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
 import { createSpeaker, type ExecFileFn } from './voice'
 
@@ -22,7 +23,9 @@ const MIC_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privac
 // The quick-entry window shares the renderer bundle but may only call these.
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain'])
 
-export interface IpcDeps { quick: QuickEntry; openMain: (agentId: string) => void }
+const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain'])
+
+export interface IpcDeps { quick: QuickEntry; overlay: Overlay; openMain: (agentId: string) => void }
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
 export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { onClose: () => Promise<boolean> } {
@@ -31,7 +34,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       const win = getWindow()
       const fromMain = !!win && event.sender === win.webContents
       const fromQuick = event.sender === deps.quick.window()?.webContents && QUICK_CHANNELS.has(channel)
-      if (!fromMain && !fromQuick) throw new Error('Untrusted sender')
+      const fromOverlay = event.sender === deps.overlay.window()?.webContents && OVERLAY_CHANNELS.has(channel)
+      if (!fromMain && !fromQuick && !fromOverlay) throw new Error('Untrusted sender')
       return fn(...args)
     })
 
@@ -161,6 +165,24 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (typeof agentId !== 'string' || !agentId) throw new Error('Invalid Bot')
     deps.quick.hide()
     deps.openMain(agentId)
+  })
+  // ---- meeting overlay ----
+  handle('overlay:hide', () => deps.overlay.hide())
+  handle('overlay:setCompact', (on) => {
+    if (typeof on !== 'boolean') throw new Error('Invalid value')
+    deps.overlay.setCompact(on)
+  })
+  handle('overlay:captureScreen', () => deps.overlay.captureScreen())
+  handle('overlay:openScreenSettings', () => deps.overlay.openScreenSettings())
+  handle('overlay:openMain', () => deps.overlay.openMain())
+  handle('overlay:toggle', () => deps.overlay.toggle())
+  handle('overlay:show', () => deps.overlay.show())
+  handle('overlay:isVisible', () => deps.overlay.isVisible())
+  handle('overlay:getSettings', () => getOverlay())
+  handle('overlay:setSettings', (patch) => {
+    const cur = getOverlay()
+    const r = setOverlay(patch, (k, accel) => deps.overlay.setShortcut(k, accel))
+    return r.ok ? { ok: true, settings: r.settings } : { ok: false, error: r.error, settings: cur }
   })
   app.on('before-quit', () => speaker.stop())
 
