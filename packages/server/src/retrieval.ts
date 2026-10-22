@@ -6,6 +6,7 @@ import type { RetrievalHit } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { crewsOf } from './plugins/crew/store.js'
 import { filesDir, type OwnerRef } from './plugins/files/paths.js'
+import { diskFiles } from './plugins/files/disk.js'
 import { files } from './plugins/files/tools.js'
 import { SlotError } from './slots.js'
 
@@ -34,7 +35,8 @@ function slotRetrieval(ctx: Ctx): Retrieval {
       if (!ctx.agents.get(o.agentId)) return []
       const owners = [o.agentId, ...crewsOf(ctx, o.agentId).map((c) => c.id)]
       const hits = await slot.search(q, { owners, kinds: ['file'], k: o.limit ?? 5 })
-      return hits.map((h) => ({
+      const store = diskFiles(ctx)
+      return hits.filter((h) => store.get(h.ref)).map((h) => ({
         source: 'file', title: h.title.slice(h.title.lastIndexOf('/') + 1), snippet: h.chunk.replace(/\s+/g, ' ').trim().slice(0, 300), score: h.score, strong: !!h.strong,
         agentId: h.owner, path: h.title, line: Number(h.meta.line ?? 1), fileId: h.ref,
       }))
