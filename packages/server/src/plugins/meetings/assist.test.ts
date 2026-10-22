@@ -6,7 +6,7 @@ import { setRetrieval } from '../../retrieval.js'
 import type { Transcriber } from '../../slots.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import { FakeEmbedder } from '../retrieval/fake.js'
-import { NO_LLAMA } from '../retrieval/llama.js'
+import { noLlamaHint } from '../retrieval/llama.js'
 import { setQcheckEmbedder } from './qcheck.js'
 import { meetings, segments } from './store.js'
 import { setTranscriber } from './slots.js'
@@ -196,7 +196,7 @@ test('classify route: question, regex fallback when the embedder is cold, local 
   setQcheckEmbedder(Object.assign(new FakeEmbedder(), { ready: () => false }))
   assert.deepEqual(await (await s.req(`/${m.id}/classify`, 'POST', { text: REAL_Q })).json(), { question: false }) // regex misses the indirect ask
   // llama-server missing: embedding throws, so the regex detector decides and still catches an obvious question
-  setQcheckEmbedder(Object.assign(new FakeEmbedder(), { embed: async () => { throw new Error(NO_LLAMA) } }))
+  setQcheckEmbedder(Object.assign(new FakeEmbedder(), { embed: async () => { throw new Error(noLlamaHint()) } }))
   assert.deepEqual(await (await s.req(`/${m.id}/classify`, 'POST', { text: 'what is the status of the launch?' })).json(), { question: true })
   assert.equal((await s.req(`/${m.id}/classify`, 'POST', { text: 'x'.repeat(1001) })).status, 400)
   s.cleanup()

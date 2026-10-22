@@ -65,7 +65,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     delete old.plugins
     ctx.db.prepare('UPDATE agents SET data=? WHERE id=?').run(JSON.stringify(old), main.id)
     assert.equal(ctx.agents.get(main.id)!.plugins, undefined)
-    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!).filter((i) => i !== 'botintro'), LEGACY_PLUGINS) // legacy view before migrating
+    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!), ['core', 'botintro', ...LEGACY_PLUGINS.slice(1)]) // legacy view before migrating
     ctx.agents.migratePlugins()
     assert.deepEqual(ctx.agents.get(main.id)!.plugins, LEGACY_PLUGINS)
 
@@ -169,7 +169,7 @@ test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch s
     assert.ok(!tools.find((t) => t.name === 'box_shell')!.defer_loading)
     assert.ok(!tools.find((t) => t.name === 'web_fetch')!.defer_loading) // server tools are never deferred
 
-    ctx.agents.update(main.id, { plugins: ['core'] }) // 15 tools or fewer
+    ctx.agents.update(main.id, { plugins: ['core'] }) // 15 tools or fewer (core plus the always-on plugins)
     await run(ctx, main.id, 'm2', 'y')
     assert.ok(!claude.calls[1].tools.some((t) => 'defer_loading' in t || (t as { type?: string }).type === 'tool_search_tool_bm25_20251119'))
 
