@@ -7,7 +7,7 @@ import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
-import { SETTINGS_PAGES, VIEWS, settingsPage, type SettingsPage, type View } from './lib/nav'
+import { SETTINGS_PAGES, VIEWS, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
 import { BoathouseMark } from './ui'
 import { useEvents } from './useEvents'
 
@@ -237,7 +237,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!item.read) api.inboxRead(item.id, true).catch(() => {})
     openHref(item.href)
   }, [openHref])
-  const navigate = useCallback((target: string) => {
+  const navigate = useCallback((raw: string) => {
+    const target = viewTarget(raw)
     if (target.startsWith('inbox/') && target.length > 6) return void openInboxItem(target.slice(6))
     if (target.startsWith('chat:')) return select(target.slice(5))
     if (target === 'chat') {
