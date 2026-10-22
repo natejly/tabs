@@ -34,6 +34,9 @@ let state = idle
 const subs = new Set<() => void>()
 const set = (p: Partial<RecState>) => { state = { ...state, ...p }; subs.forEach((f) => f()) }
 let host: Host | null = null
+let overlayVisible = false
+/** The assist overlay is open: the `them` chunker cuts at pauses (chunker FAST_*). */
+export const setOverlayVisible = (on: boolean) => { overlayVisible = on }
 
 interface Run { meeting: Meeting; chunkers: ReturnType<typeof createChunker>[]; release: (() => unknown)[]; timers: ReturnType<typeof setInterval>[]; queue: ReturnType<typeof createUploadQueue<Chunk>> }
 let run: Run | null = null
@@ -141,6 +144,7 @@ export const recorder = {
           track, startedAt, now: Date.now, rms: meter.rms, newRecorder: () => mediaRec(stream),
           onChunk: (c) => queue.push(c), onError: () => set({ lostAudio: true }),
           every: (fn, ms) => { const t = setInterval(fn, ms); return () => clearInterval(t) },
+          ...(track === 'them' ? { fast: () => overlayVisible } : {}),
         })]
       })
       chunkers.forEach((c) => c.start())

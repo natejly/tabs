@@ -6,7 +6,7 @@ import type {
 import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
 import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
 import type { ImsgPermissions } from './lib/imessage'
-import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@grokbot/protocol'
+import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@grokbot/protocol'
 import { MOCK_SETUP } from './lib/meetings/mock'
 import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 
@@ -385,6 +385,8 @@ export const api = {
   meetingExpand: (id: string) => req<{ markdown: string }>('POST', `/api/meetings/${id}/expand`),
   meetingHints: async (id: string, after?: number) => (isMock() ? [] : list<MeetingHint>(await req('GET', `/api/meetings/${id}/hints${q({ after })}`), 'hints')),
   meetingLookup: (id: string, query: string) => req<{ hits: RetrievalHit[] }>('POST', `/api/meetings/${id}/lookup`, { q: query }),
+  meetingAssist: async (id: string, body: { kind: MeetingAssistKind; q?: string; image?: { mediaType: 'image/jpeg' | 'image/png'; data: string } }, signal: AbortSignal) =>
+    rawOk(await rawFetch(`/api/meetings/${id}/assist`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })),
   meetingAsk: (b: { q: string; meetingIds?: string[]; agentId?: string }) => req<{ answer: string; meetings: { id: string; title: string }[] }>('POST', '/api/meetings/ask', b),
 }
 
