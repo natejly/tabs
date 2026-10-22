@@ -1,9 +1,10 @@
 // The meeting recorder: one singleton store (useSyncExternalStore-compatible) that runs a meeting end to end.
-import type { Meeting, MeetingSegment } from '@grokbot/protocol'
+import type { Meeting, MeetingHint, MeetingSegment, MeetingSpeaker } from '@grokbot/protocol'
 import { api, errText } from '../../api'
 import type { PanelItem } from '../panel'
 import { audioInputs, clientPlatform, micStream, resolveProvider, systemSources, type Pick, type Source } from './captureSlot'
 import { createChunker, type Chunk, type Rec } from './chunker'
+import { EXPAND_EVERY_MS, shouldExpand } from './expand'
 import { createUploadQueue } from './uploadQueue'
 
 export interface DialogInit { agentId?: string; title: string; calendarEventId?: string; attendees?: string[] }
@@ -14,6 +15,12 @@ export interface RecState {
   localStart: number
   notes: string
   segments: MeetingSegment[]
+  speakers: MeetingSpeaker[]
+  hints: MeetingHint[]
+  /** Server meeting prefs, fetched at start. */
+  prefs: { liveExpand: boolean; liveAnswers: boolean }
+  expanded: string
+  expanding: boolean
   hasThem: boolean
   lostAudio: boolean
   error: string | null
@@ -22,7 +29,7 @@ export interface RecState {
 export interface StartOpts { /** The recording reminder was acknowledged (the dialog's "Got it"). */ consented: boolean; agentId?: string; title?: string; calendarEventId?: string; attendees?: string[]; providerPick: Pick; micDeviceId?: string; systemDeviceId?: string }
 interface Host { openBeside(item: PanelItem, agentId?: string): void; closeTab(key: string): void }
 
-const idle: RecState = { phase: 'idle', meeting: null, localStart: 0, notes: '', segments: [], hasThem: false, lostAudio: false, error: null, dialog: null }
+const idle: RecState = { phase: 'idle', meeting: null, localStart: 0, notes: '', segments: [], speakers: [], hints: [], prefs: { liveExpand: false, liveAnswers: false }, expanded: '', expanding: false, hasThem: false, lostAudio: false, error: null, dialog: null }
 let state = idle
 const subs = new Set<() => void>()
 const set = (p: Partial<RecState>) => { state = { ...state, ...p }; subs.forEach((f) => f()) }
@@ -30,6 +37,7 @@ let host: Host | null = null
 
 interface Run { meeting: Meeting; chunkers: ReturnType<typeof createChunker>[]; release: (() => unknown)[]; timers: ReturnType<typeof setInterval>[]; queue: ReturnType<typeof createUploadQueue<Chunk>> }
 let run: Run | null = null
+let exp = { notes: '', count: 0, at: 0 } // what the last expansion saw
 let notesTimer: ReturnType<typeof setTimeout> | undefined
 let notesDirty = false
 
@@ -62,6 +70,31 @@ async function flushNotes() {
   try { await api.meetingNotes(run.meeting.id, state.notes) } catch { notesDirty = true } // next edit or stop retries
 }
 
+/** Expand now (button) or on the cadence (`auto`). A 409 means one is already running: ignore it. */
+async function expand(auto = false) {
+  const r = run
+  if (!r || state.expanding) return
+  if (auto && !shouldExpand({ lastNotes: exp.notes, notes: state.notes, lastCount: exp.count, count: state.segments.length, inFlight: false, lastAt: exp.at, now: Date.now() })) return
+  const prev = exp
+  exp = { notes: state.notes, count: state.segments.length, at: Date.now() }
+  set({ expanding: true })
+  try {
+    await flushNotes()
+    const { markdown } = await api.meetingExpand(r.meeting.id)
+    if (run === r) set({ expanded: markdown })
+  } catch { exp = { ...prev, at: exp.at } /* 409 busy or offline: retry on the next tick */ } finally { set({ expanding: false }) }
+}
+
+/** The 5 s poll while recording: segments, speaker names and new live-answer cards. */
+async function poll(id: string) {
+  const after = state.hints.reduce((m, h) => Math.max(m, h.createdAt), 0)
+  const [segments, speakers, hints] = await Promise.all([
+    api.meetingSegments(id), api.meetingSpeakers(id).catch(() => state.speakers),
+    state.prefs.liveAnswers ? api.meetingHints(id, after).catch(() => []) : Promise.resolve([]),
+  ])
+  set({ segments, speakers, ...(hints.length ? { hints: [...state.hints, ...hints.filter((h) => !state.hints.some((x) => x.id === h.id))].slice(-5) } : {}) })
+}
+
 export const recorder = {
   subscribe(f: () => void) { subs.add(f); return () => { subs.delete(f) } },
   getSnapshot: () => state,
@@ -73,6 +106,8 @@ export const recorder = {
     set({ notes: text }); notesDirty = true
     clearTimeout(notesTimer); notesTimer = setTimeout(() => void flushNotes(), 800)
   },
+  expandNow: () => expand(),
+  async refreshSpeakers() { if (state.meeting) set({ speakers: await api.meetingSpeakers(state.meeting.id).catch(() => state.speakers) }) },
   clearError() { set({ error: null }) },
 
   async start(o: StartOpts): Promise<void> {
@@ -86,7 +121,7 @@ export const recorder = {
       if (!setup.transcriber.ready) throw new Error(setup.transcriber.hint || 'Set up transcription in Settings (Voice)')
       const sck = await (window.desktop.meetings?.sck.available().catch(() => false) ?? false)
       const provider = resolveProvider(setup, o.providerPick, { sck, deviceChosen: !!o.systemDeviceId }, clientPlatform())
-      const mic = await micStream(o.micDeviceId)
+      const mic = await micStream(o.micDeviceId, { withSystem: provider !== 'mic' })
       release.push(() => mic.getTracks().forEach((t) => t.stop()))
       let them: Source | null = null
       if (provider !== 'mic') { them = await systemSources[provider](o.systemDeviceId, () => set({ lostAudio: true })); release.push(them.stop) }
@@ -109,10 +144,17 @@ export const recorder = {
         })]
       })
       chunkers.forEach((c) => c.start())
-      const timers = [setInterval(() => { api.meetingSegments(meeting.id).then((segments) => set({ segments })).catch(() => {}) }, 5000)]
+      const sp = await api.meetingPrefs().catch(() => null)
+      const prefs = { liveExpand: !!sp?.liveExpand, liveAnswers: !!sp?.liveAnswers }
+      set({ prefs })
+      exp = { notes: '', count: 0, at: Date.now() }
+      const timers = [
+        setInterval(() => { poll(meeting.id).catch(() => {}) }, 5000),
+        setInterval(() => { if (state.prefs.liveExpand) void expand(true) }, EXPAND_EVERY_MS / 3),
+      ]
       run = { meeting, chunkers, release, timers, queue }
       void window.desktop.meetings?.setRecording(true).catch(() => {})
-      set({ phase: 'recording', meeting, localStart: startedAt, notes: meeting.notes ?? '', segments: [], hasThem: meeting.tracks.them !== 'none', lostAudio: false, dialog: null })
+      set({ phase: 'recording', meeting, localStart: startedAt, notes: meeting.notes ?? '', segments: [], speakers: [], hints: [], expanded: meeting.expanded ?? '', expanding: false, hasThem: meeting.tracks.them !== 'none', lostAudio: false, dialog: null })
       host?.openBeside({ type: 'meeting', id: meeting.id, title: meeting.title }, meeting.agentId)
     } catch (e) {
       await freeAll() // tracks never outlive a failed start
