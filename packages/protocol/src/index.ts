@@ -1350,7 +1350,7 @@ export interface MeetingSegment { id: string; meetingId: string; track: 'me' | '
 /** A voice remembered across meetings. `print` is the voiceprint (server-internal; stripped from API responses). */
 export interface MeetingSpeaker { id: string; name: string; print: number[]; meetings: number; updatedAt: number }
 /** One passage of the owner's documents that matches a query. */
-export interface RetrievalHit { source: 'file' | string; title: string; snippet: string; score: number; fileId?: string; agentId?: string; path?: string; line?: number }
+export interface RetrievalHit { source: 'file' | string; title: string; snippet: string; score: number; /** Good enough for an unprompted live hint. */ strong?: boolean; fileId?: string; agentId?: string; path?: string; line?: number }
 /** A live answer: documents that match a question heard in a meeting. */
 export interface MeetingHint { id: string; meetingId: string; segmentId: string; t0: number; query: string; hits: RetrievalHit[]; createdAt: number }
 /** Server-side meeting settings. `notesModel: ''` = the reviewer model. */
