@@ -20,7 +20,7 @@ function longestRun(a: string[], b: string[]): { at: number; len: number } {
 
 const near = (a: MeetingSegment, b: MeetingSegment) => Math.abs(a.t0 - b.t0) <= 5000 || (a.t1 !== undefined && b.t1 !== undefined && a.t0 < b.t1 && b.t0 < a.t1)
 
-/** Sorted by t0 (then `them` before `me`). Speaker bleed: a `me` segment overlapping a `them` one (within 5 s, or by t0..t1) loses its longest common word run: dropped when the run is >60% of its words, cut out when it is >=4 words. ponytail: word overlap, not acoustic echo cancellation. */
+/** Sorted by t0 (then `them` before `me`). Speaker bleed: a `me` segment overlapping a `them` one (within 5 s, or by t0..t1) loses its longest common word run: dropped when the run is >=3 words and >60% of its words (a short "yes" survives), cut out when it is >=4 words. ponytail: word overlap, not acoustic echo cancellation. */
 export function mergeSegments(segs: MeetingSegment[]): MeetingSegment[] {
   const them = segs.filter((s) => s.track === 'them').map((s) => ({ s, w: words(s.text) }))
   const keep = segs.flatMap((s) => {
@@ -32,7 +32,7 @@ export function mergeSegments(segs: MeetingSegment[]): MeetingSegment[] {
       const w = words(toks.join(' '))
       if (!w.length) break
       const run = longestRun(w, t.w)
-      if (run.len / w.length > 0.6) return []
+      if (run.len >= 3 && run.len / w.length > 0.6) return []
       if (run.len < 4) continue
       // words() can split one token in two (e.g. "a-b"), so map word positions back to tokens
       const per = toks.map((k) => words(k).length)

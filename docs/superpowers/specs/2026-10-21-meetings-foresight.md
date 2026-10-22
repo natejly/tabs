@@ -38,7 +38,7 @@ A transcript reference is a markdown link `[mm:ss](meeting:<meetingId>?t=<ms>)`.
 
 **Speakers routes.** `GET /api/meetings/:id/speakers` -> `MeetingSpeaker[]` for the meeting. `PUT /api/meetings/speakers/:id { name }` renames (max 60 chars) and so applies to every meeting that speaker appears in (remembered across meetings). `lineOf` prints the speaker name instead of "Them" when known.
 
-**Dedup (`merge.ts`).** Keep sorting and the bleed rule but do it on word spans: for a `me` segment whose window overlaps a `them` segment within 5 s (or by `t0..t1` when known), find the longest common word run; if it covers >60% of the `me` words, drop the `me` segment; if it covers a run of >=4 words but less, cut that run out of the `me` text and keep the rest. Pure, tested.
+**Dedup (`merge.ts`).** Keep sorting and the bleed rule but do it on word spans: for a `me` segment whose window overlaps a `them` segment within 5 s (or by `t0..t1` when known), find the longest common word run; if it is >=3 words and covers >60% of the `me` words, drop the `me` segment; if it covers a run of >=4 words but less, cut that run out of the `me` text and keep the rest. Pure, tested.
 
 **AEC (renderer).** `micStream` already asks for `echoCancellation: true`; keep it, and when a system source is active also set `autoGainControl: false` so the far side stays quiet in the mic. Chromium on macOS uses the system AEC, which references everything the Mac plays. The dedup above is the backstop.
 
