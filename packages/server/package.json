@@ -9,7 +9,8 @@
     "test": "tsx --test src/*.test.ts src/*/*.test.ts src/plugins/*/*.test.ts",
     "typecheck": "tsc --noEmit",
     "box:build": "docker build -t grokbot-box-display:2 docker/box-display",
-    "eval:ctxindex": "tsx src/eval/ctxindex.ts"
+    "eval:ctxindex": "tsx src/eval/ctxindex.ts",
+    "eval:replay": "tsx src/eval/replay-cli.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "latest",
