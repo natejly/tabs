@@ -85,7 +85,7 @@ export const FUNCTIONS: Record<string, Fn> = {
   },
   Filter: {
     sig: 'Filter(array, field, op, value)', doc: 'rows where field op value; op is == != > < >= <= contains (contains ignores case)',
-    run: ([a, f, op, v]) => { const t = OPS[str(op)]; return t ? arr(a).filter((r) => t(own(r, str(f)), v)) : [] },
+    run: ([a, f, op, v]) => { const t = Object.hasOwn(OPS, str(op)) ? OPS[str(op)] : undefined; return t ? arr(a).filter((r) => t(own(r, str(f)), v)) : [] },
   },
   Each: {
     sig: 'Each(array, "var", template)', doc: 'repeat template for every item; use var inside it (e.g. var.name); component templates make a list of components',
@@ -155,8 +155,8 @@ function ev(e: Expr, env: Env): unknown {
   switch (e.k) {
     case 'Str': case 'Num': case 'Bool': return e.v
     case 'Null': return null
-    case 'Arr': return e.els.map((x) => ev(x, env))
-    case 'Obj': return Object.fromEntries(e.entries.map(([k, x]) => [k, ev(x, env)]))
+    case 'Arr': spend(env); return e.els.map((x) => ev(x, env))
+    case 'Obj': spend(env); return Object.fromEntries(e.entries.map(([k, x]) => [k, ev(x, env)]))
     case 'StateRef': return own(env.state, e.n)
     case 'Data': return env.data ?? null
     case 'Ref': return own(env.locals, e.n)

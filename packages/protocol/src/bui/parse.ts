@@ -311,8 +311,9 @@ export function parseBui(src: string, opts: ParseOpts = {}): BuiParse {
       case 'Str': case 'Num': case 'Bool': case 'Null': case 'Data': return r as Expr
       case 'StateRef': used.add(r.n); return r as Expr
       case 'Ref': return ref(r.n, d)
-      case 'Arr': return { k: 'Arr', els: r.els.map((e: R) => bld(e, d)).filter(def) }
-      case 'Obj': return { k: 'Obj', entries: r.entries.map(([k, v]: [string, R]) => [k, nn(v)]) }
+      // A container holding a statement ref is a node: otherwise `a = [b, b]`, `b = [c, c]`... shares a DAG that expands to 2^n values.
+      case 'Arr': if (r.els.some((e: R) => e.k === 'Ref') && !tick()) return undefined; return { k: 'Arr', els: r.els.map((e: R) => bld(e, d)).filter(def) }
+      case 'Obj': if (r.entries.some(([, v]: [string, R]) => v.k === 'Ref') && !tick()) return undefined; return { k: 'Obj', entries: r.entries.map(([k, v]: [string, R]) => [k, nn(v)]) }
       case 'Comp': return r.at ? fn(r, d) : r.name === 'Action' ? action(r, d) : el(r, d, key)
     }
     if (!tick()) return undefined
@@ -418,7 +419,7 @@ export function fallbackText(parse: BuiParse, data?: unknown): string {
         const rows = (ev(P.rows) as any[] | undefined) ?? []
         if (Array.isArray(cols)) {
           add(cols.map((c) => c?.label ?? c?.key ?? '').join(' | '))
-          if (Array.isArray(rows)) for (const r of rows.slice(0, 3)) add(cols.map((c, i) => (Array.isArray(r) ? r[i] : r?.[c?.key]) ?? '').join(' | '))
+          if (Array.isArray(rows)) for (const r of rows.slice(0, 3)) add(cols.map((c, i) => (Array.isArray(r) ? r[i] : r && typeof r === 'object' && typeof c?.key === 'string' && Object.hasOwn(r, c.key) ? r[c.key] : '') ?? '').join(' | '))
         }
         break
       }
