@@ -49,6 +49,14 @@ test('str_replace with 0 or 2 matches throws and leaves the canvas unchanged', (
   assert.equal(ctx.store<Canvas>('canvases').get(id)!.title, 'T')
 }))
 
+test('replace_all {tsx} converts a legacy html canvas to tsx and compile-checks it', () => withCtx(async ({ ctx, a }) => {
+  const id = await mk(ctx, a)
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.format, undefined)
+  await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'replace_all', tsx: BAD }] }), /Compile error/)
+  await call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'replace_all', tsx: TSX }] })
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.format, 'tsx')
+}))
+
 test('stale baseVersion: unique str_replace rebases, replace_all rejects with the current version', () => withCtx(async ({ ctx, a }) => {
   const id = await mk(ctx, a)
   await call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'str_replace', old: '<p>a</p>', new: '<p>z</p>' }] })
@@ -197,6 +205,9 @@ test('compileCanvas: ok, syntax error with position, disallowed imports', () => 
   assert.throws(() => compileCanvas("import x from 'lodash'\nexport default () => x"), /cannot import "lodash"/)
   assert.throws(() => compileCanvas("export default () => { import('https://x.y/z.js') }"), /cannot import/)
   compileCanvas("import { useState } from 'react'\nexport default () => null")
+  assert.throws(() => compileCanvas("import { z } from 'zod'\nexport default () => null"), /cannot import "zod"/)
+  assert.throws(() => compileCanvas("import 'foo'\nexport default () => null"), /cannot import "foo"/)
+  compileCanvas("import type { X } from 'foo'\nexport default () => null")
 })
 
 test('canvas_create tsx writes format tsx; bad tsx writes nothing; edit recompiles', () => withCtx(async ({ ctx, a }) => {
