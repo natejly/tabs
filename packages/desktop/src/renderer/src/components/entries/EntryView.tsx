@@ -1,6 +1,7 @@
-import type { Entry, TurnStats } from '@grokbot/protocol'
+import type { Entry, ManifestItem, TurnStats } from '@grokbot/protocol'
 import { useState } from 'react'
 import { useApp } from '../../context'
+import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { costLabel, errorView, formatMs, routineChrome, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
@@ -15,6 +16,7 @@ import { MentionText, useMentionNames } from './MentionText'
 import { DigestCard } from './DigestCard'
 import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
+import { CanvasCard } from './CanvasCard'
 import { UiCard } from '../genui/UiCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
@@ -68,9 +70,10 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   const { openBeside } = useApp()
   const now = useNow(60_000)
   if (b.type === 'ui') return <UiCard agentId={entry.agentId} id={b.id} title={b.title} version={b.version} />
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openBeside({ type: 'canvas', id: b.id, title: b.title, version: b.version }, entry.agentId)} />
   return (
     <div className="quiet-card">
-      <span className="quiet-label"><Icon name={b.type === 'canvas' ? 'panel' : 'file'} size={13} /> {b.type === 'canvas' ? 'Canvas' : b.type === 'file' ? 'File' : 'Document'}</span>
+      <span className="quiet-label"><Icon name="file" size={13} /> {b.type === 'file' ? 'File' : 'Document'}</span>
       <strong className="truncate">{b.title}</strong>
       <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
       <span className="spacer" />
@@ -110,6 +113,24 @@ function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message
         </div>
         <div className="pre-wrap"><MentionText text={plain(b.text)} /></div>
       </div>
+    </div>
+  )
+}
+
+/** Numbered like the server's <excerpts> block, so [n] in the reply lines up. */
+function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }) {
+  const { openBeside } = useApp()
+  const seen = new Set<string>()
+  const list = (items ?? []).filter((i) => i.plugin === 'retrieval' && !seen.has(i.id + i.label) && !!seen.add(i.id + i.label))
+  if (!list.length) return null
+  return (
+    <div className="sources hint">Sources:{' '}
+      {list.map((i, n) => {
+        const t = targetOf(i)
+        return t?.t === 'beside'
+          ? <button key={i.id + i.label} type="button" className="chip" onClick={() => openBeside(t.item, agentId)}>[{n + 1}] {i.label}</button>
+          : <span key={i.id + i.label} className="chip">[{n + 1}] {i.label}</span>
+      })}
     </div>
   )
 }
@@ -175,6 +196,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
                 {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
           {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          <Sources items={b.turn?.manifest} agentId={entry.agentId} />
           {!b.streaming && b.text.length > 200 && <div className="assistant-actions"><SaveButton agentId={entry.authorAgentId ?? entry.agentId} get={() => b.text} format="md" /></div>}
           {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
         </div>
