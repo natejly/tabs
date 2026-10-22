@@ -276,3 +276,12 @@ Each needs a design pass of its own, since they drive Mac hardware or Electron. 
 ## Open questions for Nate
 
 1. **Toolchain.** iOS 17 minimum and Xcode 16: pending, Nate to confirm the phone's iOS version and installed Xcode.
+
+## Reactions, replies, question card (parity with desktop)
+
+Spec: `2026-10-22-chat-concurrency-reactions-questions.md`. Same endpoints as desktop; no new server work.
+
+- Reactions render as pills under user and assistant bubbles (the Bot's marked); tapping the owner's own pill removes it. Long-press a bubble for a menu with the nine `REACTION_EMOJI` and Reply. `POST /api/entries/:entryId/reactions { emoji, on }`.
+- Reply sets a "Replying to ..." chip above the composer field (one-line quote, x to clear); `sendPrompt` carries `replyTo`. A bubble with `replyTo` shows a one-line quote of its target above it; tap scrolls to it (nothing shown if the target is not loaded).
+- Per-turn stop: with 2+ turns streaming, each streaming bubble gets a stop button calling `POST /api/interrupt { agentId, messageId }`.
+- `core.choice` card: checkboxes plus Send when `multi`; an "Other..." field plus Send when `other !== false`; a dismiss control on active choice and confirm cards (`dismiss` action). Actions: `answer { option | options (newline-joined ids) | other }`, `dismiss`.

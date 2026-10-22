@@ -1,6 +1,9 @@
 import type { Entry, ManifestItem, TurnStats } from '@grokbot/protocol'
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { api } from '../../api'
+import { reportChatError } from '../../lib/bus'
 import { useApp } from '../../context'
+import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
@@ -137,6 +140,7 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
 
 export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
   const { agents, openBeside, advancedMode } = useApp()
+  const { stopIds } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
   // A different Bot wrote this than the chat's owner: a crew thread, an invited @Bot reply, a routed reply in the main chat.
@@ -159,6 +163,8 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       }
       return (
         <div className="row-user">
+          <div className="msg msg-user">
+          <QuoteLine replyTo={b.replyTo} />
           <div className="bubble user">
             {b.images && b.images.length > 0 && (
               <div className="thumbs">
@@ -181,13 +187,20 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
             {b.text && <div className="pre-wrap"><MentionText text={b.text} /></div>}
             {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
           </div>
+          <ReactionPills entry={entry} reactions={b.reactions} />
+          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} />
+          </div>
         </div>
       )
     case 'assistant_text':
       if (!b.text && b.streaming) return null
       return (
-        <div className={`assistant${b.held && routineChrome(b.proactive, advancedMode) ? ' held' : ''}`}>
+        <div className={`assistant msg${b.held && routineChrome(b.proactive, advancedMode) ? ' held' : ''}`}>
           {byline}
+          <QuoteLine replyTo={b.replyTo} />
+          {b.streaming && stopIds.has(entry.entryId) && (
+            <button type="button" className="btn sm ghost danger turn-stop" aria-label="Stop this reply" title="Stop this reply" onClick={() => void api.interrupt(entry.agentId, b.replyTo).catch((e) => reportChatError(entry.agentId, e))}><Icon name="stop" size={12} /></button>
+          )}
           {b.tag && <MsgTag tag={b.tag} at={entry.createdAt} />}
           {b.proactive?.source === 'routine'
             ? advancedMode && <MetaRow meta={routineMeta(b, 'assistant_text')!} />
@@ -199,6 +212,8 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           <Sources items={b.turn?.manifest} agentId={entry.agentId} />
           {!b.streaming && b.text.length > 200 && <div className="assistant-actions"><SaveButton agentId={entry.authorAgentId ?? entry.agentId} get={() => b.text} format="md" /></div>}
           {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
+          <ReactionPills entry={entry} reactions={b.reactions} />
+          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} />
         </div>
       )
     case 'thinking':
