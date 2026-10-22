@@ -6,7 +6,7 @@ import { emit, on as bus_on } from '../../lib/bus'
 import { isMock } from '../../lib/mock'
 import { MOCK_MEETING, MOCK_SEGMENTS } from '../../lib/meetings/mock'
 import { meetingsOn, prefs } from '../../lib/meetings/prefs'
-import { recorder } from '../../lib/meetings/recorder'
+import { recorder, setOverlayVisible } from '../../lib/meetings/recorder'
 import { clearSession, registerSession, updateSession } from '../../lib/dock'
 import { pillLabel, writingLabel } from '../../lib/meetings/text'
 import { bannerText, pollUpcoming, POLL_MS } from '../../lib/meetings/upcoming'
@@ -30,6 +30,15 @@ export function MeetingHost() {
     closeTab: (key) => { for (const a of agents) panelDispatch(a.id, { t: 'close', id: key }) },
   }), [openBeside, panelDispatch, agents])
 
+  // The assist overlay's visibility drives the recorder's fast chunking and the dock toggle.
+  const [overlayOn, setOverlayOn] = useState(false)
+  useEffect(() => {
+    const ov = window.desktop?.meetings?.overlay
+    if (!ov) return
+    void ov.isVisible().then((v) => { setOverlayOn(v); setOverlayVisible(v) }).catch(() => {})
+    return ov.onVisible((v) => { setOverlayOn(v); setOverlayVisible(v) })
+  }, [])
+
   // One dock session per live meeting. Registered when it starts, patched as phase/title change, cleared when it ends.
   const m = r.meeting, phase = r.phase
   const live = !!m && (phase === 'recording' || phase === 'processing')
@@ -43,12 +52,13 @@ export function MeetingHost() {
       status: rec ? (now: number) => pillLabel(now - r.localStart, r.hasThem) : writingLabel(m.pending),
       controls: [
         { id: 'open', label: 'Open', run: () => openBeside({ type: 'meeting', id: m.id, title: m.title }, m.agentId) },
+        ...(rec ? [{ id: 'assist', label: 'Assist', pressed: overlayOn, run: () => void window.desktop?.meetings?.overlay.toggle() }] : []),
         ...(rec ? [{ id: 'stop', label: 'Stop', danger: true, run: () => void recorder.stop() }] : []),
       ],
     }
     if (sid.current === id) updateSession(id, patch)
     else { sid.current = id; registerSession({ id, plugin: 'meetings', icon: 'mic', Settings: MeetingsSettings, ...patch }) }
-  }, [live, m, phase, r.localStart, r.hasThem, openBeside])
+  }, [live, m, phase, r.localStart, r.hasThem, openBeside, overlayOn])
   useEffect(() => {
     if (live || !sid.current) return
     clearSession(sid.current); sid.current = null

@@ -87,7 +87,7 @@ export function VoiceSection() {
         )}
       </Field>
       <Field label="Quick entry shortcut" error={err}>
-        {(id) => <ShortcutField id={id} value={vs.shortcut} onChange={(s) => save({ shortcut: s })} />}
+        {(id) => <ShortcutField id={id} value={vs.shortcut} defaultValue={DEFAULT_VOICE_SETTINGS.shortcut} onChange={(s) => save({ shortcut: s })} />}
       </Field>
       <Field label="Voice">
         {(id) => (
@@ -136,15 +136,15 @@ export function VoiceSection() {
 }
 
 /** Click, press the keys; Esc puts back the default. The main process says if the shortcut is taken. */
-function ShortcutField({ id, value, onChange }: { id: string; value: string; onChange(s: string): void }) {
+export function ShortcutField({ id, value, onChange, defaultValue, ariaLabel = 'Quick entry shortcut' }: { id: string; value: string; onChange(s: string): void; defaultValue: string; ariaLabel?: string }) {
   const [rec, setRec] = useState(false)
   return (
-    <button id={id} type="button" className="btn" aria-label={`Quick entry shortcut, ${prettyAccelerator(value)}. Click to change.`}
+    <button id={id} type="button" className="btn" aria-label={`${ariaLabel}, ${prettyAccelerator(value)}. Click to change.`}
       onClick={() => setRec(true)} onBlur={() => setRec(false)}
       onKeyDown={(e) => {
         if (!rec) return
         e.preventDefault()
-        if (e.key === 'Escape') { setRec(false); return onChange(DEFAULT_VOICE_SETTINGS.shortcut) }
+        if (e.key === 'Escape') { setRec(false); return onChange(defaultValue) }
         const a = acceleratorFrom(e)
         if (a) { setRec(false); onChange(a) }
       }}>
