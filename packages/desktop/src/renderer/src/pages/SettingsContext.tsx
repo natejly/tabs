@@ -22,7 +22,7 @@ export function ContextFields({ value, onChange }: { value: ResolvedContext; onC
         <span className="item-title">Preset</span>
         <div className="row gap">
           <Segmented<ContextPresetId | 'custom'>
-            label="Context preset" value={preset} onChange={(p) => p !== 'custom' && onChange({ ...CONTEXT_PRESETS[p], contextIndex: value.contextIndex })}
+            label="Context preset" value={preset} onChange={(p) => p !== 'custom' && onChange({ ...CONTEXT_PRESETS[p], contextIndex: value.contextIndex, retrieveExcerpts: value.retrieveExcerpts })}
             options={(Object.keys(PRESET_LABELS) as ContextPresetId[]).map((p) => ({ value: p, label: PRESET_LABELS[p] }))}
           />
           {preset === 'custom' && <span className="badge">Custom</span>}
@@ -64,6 +64,13 @@ export function ContextFields({ value, onChange }: { value: ResolvedContext; onC
           <span className="hint">Files, canvases, documents, skills, past conversations and stored tool outputs become a short index (one line each, about 2k tokens at most) instead of being pasted in. The Bot opens what it needs. Memory and persona stay in the prompt.</span>
         </div>
         <Switch checked={value.contextIndex} label="Context index" onChange={(v) => onChange({ ...value, contextIndex: v })} />
+      </div>
+      <div className="row gap-3">
+        <div className="grow stack">
+          <span className="item-title">Quote relevant file passages in each message</span>
+          <span className="hint">Passages from your files, notes and meetings that match the message are added to the prompt with numbered sources.</span>
+        </div>
+        <Switch checked={value.retrieveExcerpts} label="Quote relevant file passages" onChange={(v) => onChange({ ...value, retrieveExcerpts: v })} />
       </div>
     </>
   )

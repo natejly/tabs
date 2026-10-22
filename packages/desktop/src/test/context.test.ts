@@ -24,3 +24,8 @@ test('a value set through the API still shows in its select; overrides are only 
   assert.deepEqual(overrideOf(v, CONTEXT_PRESETS.balanced), { ownWakeLines: 32, toolSearch: 'local' })
   assert.deepEqual(overrideOf(CONTEXT_PRESETS.balanced, CONTEXT_PRESETS.balanced), {})
 })
+
+test('retrieveExcerpts is not part of a preset', () => {
+  assert.equal(presetOf({ ...CONTEXT_PRESETS.lean, retrieveExcerpts: true }), 'lean')
+  assert.equal(presetOf({ ...CONTEXT_PRESETS.balanced, retrieveExcerpts: false }), 'balanced')
+})
