@@ -198,7 +198,7 @@ test('each Bot reads only what is new since its last turn, and the owner is not 
   void b
 }))
 
-test('the crew thread is a shared thread: provider switch gives a member a fresh model history', run(async ({ cast, ctx, a, crew, owner, idle }) => {
+test('the crew thread is a shared thread: a provider switch keeps member history', run(async ({ cast, ctx, a, crew, owner, idle }) => {
   cast.say(a.id, { text: 'one' }, { text: 'two' })
   await owner('@Ann hi', 'x1')
   await idle()
@@ -209,8 +209,9 @@ test('the crew thread is a shared thread: provider switch gives a member a fresh
   await idle()
   const last = cast.calls.filter((r) => r.agentId === a.id).at(-1)!
   assert.equal(last.model, 'openai:gpt-5')
-  assert.equal(last.messages.length, 1, 'history is not carried across providers')
-  assert.match(JSON.stringify(last.messages), /hi/, 'the cursor reset: the member sees the whole thread')
+  assert.ok(last.messages.length >= 3, 'history is carried across providers')
+  assert.match(JSON.stringify(last.messages), /hi/)
+  assert.match(JSON.stringify(last.messages), /again/)
 }))
 
 test('the crew view feeds the thread transcript and floor routes', run(async ({ ctx, crew }) => {

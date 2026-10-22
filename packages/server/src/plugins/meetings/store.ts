@@ -1,4 +1,4 @@
-import type { Meeting, MeetingCardData, MeetingSegment } from '@grokbot/protocol'
+import type { Meeting, MeetingCardData, MeetingSegment, MeetingSpeaker } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 
 /** The stored record: a Meeting plus private bookkeeping that never leaves the server. */
@@ -6,6 +6,12 @@ export type Rec = Meeting & { cardId?: string; lastChunkAt?: number }
 export const meetings = (ctx: Ctx) => ctx.store<Rec>('meetings')
 export const segments = (ctx: Ctx) => ctx.store<MeetingSegment>('meeting_segments')
 export const segsOf = (ctx: Ctx, meetingId: string): MeetingSegment[] => segments(ctx).list().filter((s) => s.meetingId === meetingId)
+export const speakers = (ctx: Ctx) => ctx.store<MeetingSpeaker>('meeting_speakers')
+/** speaker id -> name for the speakers heard in a meeting. */
+export const speakerNames = (ctx: Ctx, meetingId: string): Record<string, string> => {
+  const ids = new Set(segsOf(ctx, meetingId).flatMap((s) => s.speaker ?? []))
+  return Object.fromEntries(speakers(ctx).list().filter((p) => ids.has(p.id)).map((p) => [p.id, p.name]))
+}
 export const pub = ({ cardId: _c, lastChunkAt: _l, ...m }: Rec): Meeting => m
 
 /** Test seam: the clock and the wait for in-flight chunks. */

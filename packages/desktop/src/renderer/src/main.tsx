@@ -4,6 +4,7 @@ import { App } from './App'
 import { ApprovalGallery } from './components/ApprovalGallery'
 import { CalendarGallery } from './components/CalendarGallery'
 import { ImsgGallery } from './components/ImsgGallery'
+import { Overlay } from './components/overlay/Overlay'
 import { QuickEntry } from './components/QuickEntry'
 import { RowerGallery } from './components/RowerGallery'
 import { BotIdGallery } from './components/BotIdGallery'
@@ -29,4 +30,7 @@ function Root() {
 /** `#/quick` is the floating quick-entry window: it never mounts App (no second SSE stream). */
 const quick = location.hash === '#/quick'
 
-createRoot(document.getElementById('root')!).render(quick ? <QuickEntry /> : <Root />)
+/** `#/overlay` is the assist overlay window: same rule, no App. */
+const overlay = location.hash === '#/overlay'
+
+createRoot(document.getElementById('root')!).render(quick ? <QuickEntry /> : overlay ? <Overlay /> : <Root />)

@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { renderers as google } from '../renderer/src/widgets/google'
 import { AccountChip } from '../renderer/src/widgets/google/accounts'
-import { ACCOUNT_COLORS, colorVar, composeKey, connectLabels, defaultChoices, parseKey, toggleAllowed } from '../renderer/src/lib/googleAccounts'
+import { ACCOUNT_COLORS, colorVar, composeKey, connectLabels, defaultChoices, googleClientError, parseKey, toggleAllowed } from '../renderer/src/lib/googleAccounts'
 
 const chip = (a: object | null | undefined) => renderToStaticMarkup(createElement(AccountChip, { account: a as never }))
 
@@ -58,4 +58,12 @@ test('cards show the account chip only when the data carries one', () => {
     assert.doesNotMatch(show(type, d), /acc-chip/, type)
     assert.match(show(type, { ...d, account }), /acc-chip/, type)
   }
+})
+
+test('googleClientError: needs a googleusercontent client ID and a plausible secret', () => {
+  const id = '123-abc.apps.googleusercontent.com'
+  assert.equal(googleClientError(` ${id} `, ' GOCSPX-abcdefgh '), null)
+  assert.match(googleClientError('nope', 'GOCSPX-abcdefgh')!, /client ID/)
+  assert.match(googleClientError(id, 'short')!, /client secret/)
+  assert.match(googleClientError(id, 'x'.repeat(201))!, /client secret/)
 })
