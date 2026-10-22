@@ -6,6 +6,7 @@ import { audioInputs, clientPlatform, micStream, resolveProvider, systemSources,
 import { createChunker, type Chunk, type Rec } from './chunker'
 import { EXPAND_EVERY_MS, shouldExpand } from './expand'
 import { createUploadQueue } from './uploadQueue'
+import { encodeWav16k } from './wav'
 
 export interface DialogInit { agentId?: string; title: string; calendarEventId?: string; attendees?: string[] }
 export interface RecState {
@@ -35,6 +36,7 @@ const subs = new Set<() => void>()
 const set = (p: Partial<RecState>) => { state = { ...state, ...p }; subs.forEach((f) => f()) }
 let host: Host | null = null
 let overlayVisible = false
+let fastSilenceMs = 700 // meeting pref, read at start
 /** The assist overlay is open: the `them` chunker cuts at pauses (chunker FAST_*). */
 export const setOverlayVisible = (on: boolean) => { overlayVisible = on }
 
@@ -56,14 +58,31 @@ function mediaRec(stream: MediaStream): Rec {
     stop: () => new Promise<Blob>((res) => { if (mr.state === 'inactive') return res(done()); mr.onstop = () => res(done()); mr.stop() }),
   }
 }
+// ponytail: ScriptProcessorNode (deprecated, runs on the main thread, ~85 ms blocks at 4096 frames) over an AudioWorklet to stay in one file; a busy UI thread could drop blocks. Move to a worklet if chunks glitch.
+function pcmRec(m: ReturnType<typeof rmsSource>): Rec {
+  const blocks: Float32Array[] = []
+  let sp: ScriptProcessorNode | undefined
+  return {
+    start() {
+      sp = m.ctx.createScriptProcessor(4096, 1, 1)
+      sp.onaudioprocess = (e) => { blocks.push(new Float32Array(e.inputBuffer.getChannelData(0))) }
+      m.src.connect(sp); sp.connect(m.ctx.destination) // it only runs when connected on; its output is silence
+    },
+    async stop() {
+      if (sp) { sp.onaudioprocess = null; m.src.disconnect(sp); sp.disconnect() }
+      return new Blob([encodeWav16k(blocks, m.ctx.sampleRate) as BlobPart], { type: 'audio/wav' })
+    },
+  }
+}
 // ponytail: sampled every 100 ms, so a very short word can slip under the silence gate; use an AudioWorklet peak if it matters.
 function rmsSource(stream: MediaStream) {
   const ctx = new AudioContext()
   const an = ctx.createAnalyser()
   an.fftSize = 2048
-  ctx.createMediaStreamSource(stream).connect(an)
+  const src = ctx.createMediaStreamSource(stream)
+  src.connect(an)
   const buf = new Float32Array(an.fftSize)
-  return { ctx, rms() { an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; return Math.sqrt(s / buf.length) } }
+  return { ctx, src, rms() { an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; return Math.sqrt(s / buf.length) } }
 }
 
 async function flushNotes() {
@@ -132,7 +151,7 @@ export const recorder = {
 
       const startedAt = Date.now()
       const queue = createUploadQueue<Chunk>({
-        send: (c) => api.meetingChunk(meeting.id, c.track, c.seq, c.t0, c.blob),
+        send: (c) => api.meetingChunk(meeting.id, c.track, c.seq, c.t0, c.blob, { fast: c.fast, end: c.end }),
         wait: sleep,
         onChange: () => { if (queue.lost !== state.lostAudio) set({ lostAudio: queue.lost }) },
       })
@@ -141,7 +160,8 @@ export const recorder = {
         const meter = rmsSource(stream)
         release.push(() => meter.ctx.close())
         return [createChunker({
-          track, startedAt, now: Date.now, rms: meter.rms, newRecorder: () => mediaRec(stream),
+          track, startedAt, now: Date.now, rms: meter.rms, newRecorder: () => (track === 'them' && overlayVisible ? pcmRec(meter) : mediaRec(stream)), // fast mode: wav straight from the AudioContext, no ffmpeg on the server
+          silenceMs: () => fastSilenceMs,
           onChunk: (c) => queue.push(c), onError: () => set({ lostAudio: true }),
           every: (fn, ms) => { const t = setInterval(fn, ms); return () => clearInterval(t) },
           ...(track === 'them' ? { fast: () => overlayVisible } : {}),
@@ -149,6 +169,7 @@ export const recorder = {
       })
       chunkers.forEach((c) => c.start())
       const sp = await api.meetingPrefs().catch(() => null)
+      fastSilenceMs = sp?.fastSilenceMs ?? 700
       const prefs = { liveExpand: !!sp?.liveExpand, liveAnswers: !!sp?.liveAnswers }
       set({ prefs })
       exp = { notes: '', count: 0, at: Date.now() }

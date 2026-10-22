@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { Agent, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
+import type { Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -131,6 +131,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
   onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
+  /** The owner created a Bot through the API (not the main Bot, not an internal create). Not awaited by the request; errors are logged, never fatal. */
+  onAgentCreate?(ctx: Ctx, agent: Agent, input: AgentInput): void | Promise<void>
   /** Host folders to mount read-write into this Bot's box (created if missing). Read when the box is made; a box made without one is replaced when idle. */
   boxMounts?(ctx: Ctx, agentId: string): { host: string; dest: string }[]
   /** Delete what came from `sourcePluginId`; return the count. */

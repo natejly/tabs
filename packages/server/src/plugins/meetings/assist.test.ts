@@ -5,6 +5,9 @@ import { createApp } from '../../http.js'
 import { setRetrieval } from '../../retrieval.js'
 import type { Transcriber } from '../../slots.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
+import { FakeEmbedder } from '../retrieval/fake.js'
+import { noLlamaHint } from '../retrieval/llama.js'
+import { setQcheckEmbedder } from './qcheck.js'
 import { meetings, segments } from './store.js'
 import { setTranscriber } from './slots.js'
 
@@ -129,5 +132,72 @@ test('a model error becomes an error event', async () => {
   assert.equal(r.status, 200)
   const ev = await s.events(r)
   assert.match((ev.at(-1) as { error: string }).error, /script exhausted/)
+  s.cleanup()
+})
+
+// qcheck: the fake embedder is a bag of words, so an exemplar's own text is its nearest neighbour.
+const NOT_Q = 'yeah that makes sense', REAL_Q = 'can you explain how the billing works'
+function veto(embedder: FakeEmbedder, script?: Parameters<typeof setup>[0]) {
+  setQcheckEmbedder(embedder)
+  const s = setup(script)
+  // hold generation until the check has had time to finish (the fake claude ignores the signal)
+  const inner = s.claude.stream.bind(s.claude)
+  s.claude.stream = async (r, h) => (await new Promise((res) => setTimeout(res, 150)), inner(r, h))
+  setRetrieval(s.ctx, { search: async () => [] })
+  return s
+}
+const counting = (fail = false) => { const e = Object.assign(new FakeEmbedder(), { n: 0 }); const embed = e.embed.bind(e); e.embed = async (t, k) => { e.n++; if (fail) throw new Error('down'); return embed(t, k) }; return e }
+
+test('a vetoed auto question aborts the stream, writes {veto:true}, never done', async () => {
+  const s = veto(counting())
+  const m = await s.start()
+  const ev = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q, segId: 's1' }))
+  assert.ok(ev.some((e) => 'veto' in e))
+  assert.ok(ev.every((e) => !('done' in e) && !('t' in e)))
+  s.cleanup()
+})
+
+test('a real question passes the local check', async () => {
+  const s = veto(counting())
+  const m = await s.start()
+  const ev = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: REAL_Q, segId: 's1' }))
+  assert.deepEqual(ev.at(-1), { done: true, model: REVIEWER_MODEL })
+  assert.ok(ev.every((e) => !('veto' in e)))
+  s.cleanup()
+})
+
+test('a failing check means no veto', async () => {
+  const s = veto(counting(true))
+  const m = await s.start()
+  const ev = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q, segId: 's1' }))
+  assert.deepEqual(ev.at(-1), { done: true, model: REVIEWER_MODEL })
+  s.cleanup()
+})
+
+test('an owner-typed question (no segId) and questionCheck off run no check', async () => {
+  const e = counting()
+  const s = veto(e, [[text('a')], [text('b')]])
+  const m = await s.start()
+  assert.deepEqual((await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q }))).at(-1), { done: true, model: REVIEWER_MODEL })
+  await s.req('/prefs', 'PUT', { questionCheck: 'off' })
+  assert.deepEqual((await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q, segId: 's1' }))).at(-1), { done: true, model: REVIEWER_MODEL })
+  assert.equal(e.n, 0)
+  s.cleanup()
+})
+
+test('classify route: question, regex fallback when the embedder is cold, local only', async () => {
+  const s = setup()
+  const m = await s.start()
+  setQcheckEmbedder(new FakeEmbedder())
+  const hot = (await (await s.req(`/${m.id}/classify`, 'POST', { text: REAL_Q })).json()) as { question: boolean }
+  assert.ok(hot.question)
+  const no = (await (await s.req(`/${m.id}/classify`, 'POST', { text: NOT_Q })).json()) as { question: boolean }
+  assert.ok(!no.question)
+  setQcheckEmbedder(Object.assign(new FakeEmbedder(), { ready: () => false }))
+  assert.deepEqual(await (await s.req(`/${m.id}/classify`, 'POST', { text: REAL_Q })).json(), { question: false }) // regex misses the indirect ask
+  // llama-server missing: embedding throws, so the regex detector decides and still catches an obvious question
+  setQcheckEmbedder(Object.assign(new FakeEmbedder(), { embed: async () => { throw new Error(noLlamaHint()) } }))
+  assert.deepEqual(await (await s.req(`/${m.id}/classify`, 'POST', { text: 'what is the status of the launch?' })).json(), { question: true })
+  assert.equal((await s.req(`/${m.id}/classify`, 'POST', { text: 'x'.repeat(1001) })).status, 400)
   s.cleanup()
 })

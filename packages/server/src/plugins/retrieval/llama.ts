@@ -48,7 +48,7 @@ const live = new Set<ChildProcess>()
 process.on('exit', () => { for (const c of live) try { c.kill('SIGKILL') } catch { /* gone */ } })
 
 /** A free loopback port: scanned upward from GROKBOT_LLAMA_PORT_BASE when set, else any. */
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   const base = Number(process.env.GROKBOT_LLAMA_PORT_BASE) || 0
   for (let p = base; p < base + 100 || p === base; p++) {
     const got = await new Promise<number>((res) => {
@@ -61,6 +61,8 @@ async function freePort(): Promise<number> {
   throw new Error('no free port for llama-server')
 }
 
+/** Other servers reuse the lifecycle (whisper-server): their binary, fixed args after the port, ready URL and name. */
+export interface ServerOpts { name: string; bin: () => string | null; fixed?: (port: number) => string[]; health?: string; missing?: string }
 /** One llama-server child, started lazily and shared by every caller. */
 export class LlamaServer {
   error?: string
@@ -71,15 +73,15 @@ export class LlamaServer {
   private crashes: number[] = []
   private stopping = false
   /** `args` pick the model and mode (the rest of the command line is fixed). */
-  constructor(private args: () => string[], private timeoutMs = 600_000) {}
+  constructor(private args: () => string[], private timeoutMs = 600_000, private o?: ServerOpts) {}
   state(): LlamaState { return this.st }
 
   ensure(): Promise<{ port: number }> {
     if (this.p) return this.p
-    const bin = llamaPath()
-    if (!bin) return Promise.reject(new Error(noLlamaHint()))
+    const bin = this.o ? this.o.bin() : llamaPath()
+    if (!bin) return Promise.reject(new Error(this.o?.missing ?? noLlamaHint()))
     this.crashes = this.crashes.filter((t) => Date.now() - t < 3_600_000)
-    if (this.crashes.length >= 3) { this.st = 'failed'; return Promise.reject(new Error(this.error ?? 'llama-server keeps crashing')) }
+    if (this.crashes.length >= 3) { this.st = 'failed'; return Promise.reject(new Error(this.error ?? `${this.o?.name ?? 'llama-server'} keeps crashing`)) }
     this.p = this.start(bin).catch((e) => { this.p = undefined; this.st = 'failed'; this.error = String(e?.message ?? e); throw e })
     return this.p
   }
@@ -87,7 +89,8 @@ export class LlamaServer {
   private async start(bin: string): Promise<{ port: number }> {
     const port = await freePort()
     this.st = 'starting'; this.error = undefined; this.tail = []; this.stopping = false
-    const child = spawn('nice', ['-n', '10', bin, '--host', '127.0.0.1', '--port', String(port), '-c', '2048', '-ub', '2048', '-b', '2048', ...this.args()], { stdio: ['ignore', 'ignore', 'pipe'] })
+    const argv = [...(this.o?.fixed?.(port) ?? ['--host', '127.0.0.1', '--port', String(port), '-c', '2048', '-ub', '2048', '-b', '2048']), ...this.args()]
+    const child = this.o ? spawn(bin, argv, { stdio: ['ignore', 'ignore', 'pipe'] }) : spawn('nice', ['-n', '10', bin, ...argv], { stdio: ['ignore', 'ignore', 'pipe'] }) // ponytail: others are on a latency path, so no nice
     this.child = child; live.add(child)
     let died: string | undefined
     child.stderr!.on('data', (d: Buffer) => {
@@ -100,18 +103,18 @@ export class LlamaServer {
       if (this.child !== child) return
       this.child = undefined; this.p = undefined
       if (this.stopping) { this.st = 'off'; return }
-      died = /unknown model architecture/.test(this.tail.join("\n")) ? TOO_OLD : `${TOO_OLD} [exit ${code ?? sig}: ${this.why()}]`
+      died = this.o ? `${this.o.name} exited [${code ?? sig}: ${this.why()}]` : /unknown model architecture/.test(this.tail.join("\n")) ? TOO_OLD : `${TOO_OLD} [exit ${code ?? sig}: ${this.why()}]`
       this.crashes.push(Date.now()); this.error = died
       this.st = this.crashes.length >= 3 ? 'failed' : 'off'
     })
     const end = Date.now() + this.timeoutMs
     while (Date.now() < end) {
       if (died) throw new Error(died)
-      try { if ((await fetch(`http://127.0.0.1:${port}/health`)).status === 200) { this.st = 'ready'; return { port } } } catch { /* not listening yet */ }
+      try { if ((await fetch(`http://127.0.0.1:${port}${this.o?.health ?? '/health'}`)).status === 200) { this.st = 'ready'; return { port } } } catch { /* not listening yet */ }
       await sleep(250)
     }
     this.stop()
-    throw new Error(`llama-server did not become ready: ${this.why()}`)
+    throw new Error(`${this.o?.name ?? 'llama-server'} did not become ready: ${this.why()}`)
   }
 
   private why = () => (this.tail.filter((l) => / E /.test(l)).slice(-3).concat(this.tail.slice(-2)).join(' | '))

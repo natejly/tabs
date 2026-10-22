@@ -2,7 +2,7 @@ import type { TriggerDef } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { allowedFor } from './accounts.js'
-import { type Account, accounts, g } from './client.js'
+import { type Account, accounts, g, permsOf } from './client.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 export const POLL_MS = 60_000
@@ -108,7 +108,7 @@ export async function pollGmail(ctx: Ctx, ids?: Set<string>): Promise<number> {
   let n = 0
   let err: unknown
   for (const a of accounts(ctx).list()) {
-    if (a.invalid || (ids && !ids.has(a.id))) continue
+    if (a.invalid || permsOf(a).gmail === 'off' || (ids && !ids.has(a.id))) continue
     try { n += await pollAccount(ctx, a) } catch (e) { err ??= e }
   }
   if (err) throw err

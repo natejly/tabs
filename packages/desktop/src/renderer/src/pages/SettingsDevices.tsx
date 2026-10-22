@@ -48,6 +48,7 @@ export function DevicesPage() {
         </ul>
       </Sec>
       <PairDevice />
+      <Capture />
       <PairWithHome />
     </>
   )
@@ -134,6 +135,39 @@ function PairWithHome() {
         <button className="btn" disabled={busy || !url.trim() || code.length !== 6} aria-busy={busy} onClick={go}>Pair</button>
       </div>
       {msg && (msg.kind === 'ok' ? <span className="hint" role="status">{msg.text}</span> : <div className="error-text" role="alert">{msg.text}</div>)}
+    </Sec>
+  )
+}
+
+function Capture() {
+  const { agents } = useApp()
+  const [st, setSt] = useState<Awaited<ReturnType<typeof api.captureStatus>> | null>(null)
+  const [token, setToken] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const load = useCallback(() => { api.captureStatus().then(setSt).catch((e) => setErr(errText(e))) }, [])
+  useEffect(load, [load])
+  const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); load() } catch (e) { setErr(errText(e)) } }
+  return (
+    <Sec title="Browser & Mac capture">
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      <p className="hint">{st?.paired ? `Active since ${new Date(st.createdAt ?? 0).toLocaleDateString()}.` : 'Not set up.'} The token can only send captures. Install steps are in clients/README.md.</p>
+      {token && (
+        <div className="stack gap">
+          <code className="mono">{token}</code>
+          <span className="hint">Shown once. Paste it into the extension or ~/.boathouse-capture.</span>
+          <div><button className="btn sm" onClick={() => { void navigator.clipboard.writeText(token).then(() => setCopied(true)) }}>{copied ? 'Copied' : 'Copy'}</button></div>
+        </div>
+      )}
+      <Field label="Send captures to">{(id) => (
+        <select id={id} value={st?.targetAgentId ?? ''} onChange={(e) => void act(() => api.setCaptureTarget(e.target.value))}>
+          {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+      )}</Field>
+      <div className="row gap">
+        <button className="btn" onClick={() => void act(async () => { setCopied(false); setToken((await api.captureToken()).token) })}>{st?.paired ? 'Rotate token' : 'Create token'}</button>
+        {st?.paired && <button className="btn" onClick={() => void act(async () => { setToken(null); await api.revokeCapture() })}>Revoke</button>}
+      </div>
     </Sec>
   )
 }
