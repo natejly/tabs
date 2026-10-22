@@ -31,3 +31,31 @@ export function redactSecrets(text: string): string {
   out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{20,}/g, `$1${HIDDEN}`)
   return out.replace(/\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)["']?\s*[:=]\s*["']?)(?!\d+(?:\s|$))[^\s"']{8,}/gi, `$1${HIDDEN}`)
 }
+
+/** Redact first, then cut the redacted string: an unfinished secret is unmatched and sits at the very end, so the cut hides it. `window`: a sliding tail, so also drop the leading partial word and any key body whose BEGIN scrolled out. */
+function safeSlice(text: string, window = false): string {
+  const out = redactSecrets(text)
+  let cut = out.split(HIDDEN).join('#'.repeat(HIDDEN.length)).search(/\S*$/) // no secret shape contains whitespace; the placeholder (which does) stays whole
+  const pem = out.lastIndexOf('-----BEGIN') // a closed block is already hidden, so any BEGIN left is unclosed
+  if (pem >= 0) cut = Math.min(cut, pem)
+  for (const s of KNOWN) // known secrets may hold spaces; the 4-char floor keeps one common letter from stalling the stream
+    for (let k = Math.min(s.length, out.length); k >= 4; k--) if (out.endsWith(s.slice(0, k))) { cut = Math.min(cut, out.length - k); break }
+  let from = 0
+  if (window) {
+    from = out.search(/\s|$/)
+    const end = /-----END [A-Z ]*PRIVATE KEY-----/.exec(out)
+    if (end && !out.slice(0, end.index).includes('-----BEGIN')) from = end.index + end[0].length
+  }
+  return out.slice(Math.min(from, cut), cut)
+}
+export const redactStreaming = (text: string): string => safeSlice(text)
+/** Like redactStreaming for a sliding window (last N chars of output). */
+export const redactWindow = (text: string): string => safeSlice(text, true)
+
+/** redactSecrets over every string in a JSON-ish value (depth-capped). */
+export function redactValue<T>(v: T, depth = 0): T {
+  if (typeof v === 'string') return redactSecrets(v) as T
+  if (depth > 8 || !v || typeof v !== 'object') return v
+  if (Array.isArray(v)) return v.map((x) => redactValue(x, depth + 1)) as T
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactValue(x, depth + 1)])) as T
+}

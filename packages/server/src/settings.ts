@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
 import type { Agent, Mode, ResolvedContext, Settings, Surface, ToolSearchMode } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
-import { normModel } from './providers/models.js'
+import { migrateOpenAi, normModel } from './providers/models.js'
 import { HttpError } from './util.js'
 
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
@@ -10,16 +10,18 @@ const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIM
 export const contextFields = z.object({
   ownWakeLines: lim('ownWakeLines'), sharedWakeLines: lim('sharedWakeLines'), filesInlineTokens: lim('filesInlineTokens'),
   clearTrigger: lim('clearTrigger'), clearKeep: lim('clearKeep'), clearAtLeast: lim('clearAtLeast'), heartbeatExchanges: lim('heartbeatExchanges'),
-  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(), contextIndex: z.boolean(),
+  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(), contextIndex: z.boolean(), retrieveExcerpts: z.boolean(),
 })
 export const contextOverride = contextFields.partial().strict()
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
+const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
 const patchSchema = z
   .object({
     model: z.string().min(1).max(200),
+    agentBox: z.string().max(200).nullable(),
     reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
-    timezone: z.string().min(1),
+    timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
     theme: z.enum(['dark', 'light', 'system']),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
@@ -56,7 +58,20 @@ const patchSchema = z
   .strict()
 
 export class SettingsStore {
-  constructor(private db: DB) {}
+  constructor(private db: DB) {
+    // 'UTC' was the stuck legacy default (computed once, then persisted by whole-object PUTs), never a choice: reset it once so the system zone is followed.
+    if (!kvGet(db, 'settings_tz_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.timezone === 'UTC') kvSet(db, 'settings', JSON.stringify({ ...s, timezone: '' }))
+      }
+      kvSet(db, 'settings_tz_migrated', '1')
+    }
+  }
+
+  /** The effective IANA zone: the owner's choice, else the system's. */
+  timezone(): string { return resolveTimezone(this.get().timezone) }
 
   get(): Settings {
     const raw = kvGet(this.db, 'settings')
@@ -76,6 +91,18 @@ export class SettingsStore {
       crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
       activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
     }
+  }
+
+  /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to gpt-6.1-sol; old cheap picks (reviewer, activity line) to gpt-6-luna. */
+  migrateOpenAiModels(): void {
+    const raw = kvGet(this.db, 'settings')
+    if (!raw) return
+    const s = JSON.parse(raw) as Partial<Settings>
+    const next = { ...s }
+    if (s.model) next.model = migrateOpenAi(normModel(s.model))
+    if (s.reviewerModel) next.reviewerModel = migrateOpenAi(normModel(s.reviewerModel), true)
+    if (s.activity?.model) next.activity = { ...s.activity, model: migrateOpenAi(normModel(s.activity.model), true) }
+    if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
 
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */

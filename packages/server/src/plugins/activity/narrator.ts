@@ -1,5 +1,5 @@
 import { REVIEWER_MODEL, type ActivitySettings } from '@grokbot/protocol'
-import { providerOf } from '../../providers/models.js'
+import { OPENAI_CHEAP, providerOf } from '../../providers/models.js'
 
 export const MAX_WORDS = 12
 export const THROTTLE_MS = 4000
@@ -55,11 +55,11 @@ export function cleanLine(raw: unknown): string | undefined {
   return words.length ? `${words.slice(0, MAX_WORDS).join(' ').slice(0, MAX_LINE)}…` : undefined
 }
 
-/** The cheap model for a Bot: the owner's pick, else Haiku on Anthropic / gpt-5-nano on OpenAI, else none (deterministic labels only). */
+/** The cheap model for a Bot: the owner's pick, else Haiku on Anthropic / gpt-6-luna on OpenAI, else none (deterministic labels only). */
 export function pickModel(a: ActivitySettings, botModel: string, reviewerModel: string): string | undefined {
   if (a.model) return a.model
   const p = providerOf(botModel)
-  return p === 'anthropic' ? (providerOf(reviewerModel) === 'anthropic' ? reviewerModel : REVIEWER_MODEL) : p === 'openai' ? 'openai:gpt-5-nano' : undefined
+  return p === 'anthropic' ? (providerOf(reviewerModel) === 'anthropic' ? reviewerModel : REVIEWER_MODEL) : p === 'openai' ? OPENAI_CHEAP : undefined
 }
 
 interface State { act: Activity; seen: Set<string>; dirty: boolean; last: number; gen: number; inflight: boolean; errors: number; timer?: NodeJS.Timeout }

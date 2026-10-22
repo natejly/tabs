@@ -79,3 +79,36 @@ test('mac: a daemon dropping offline and back leaves the Bot\'s tools and system
   assert.equal(await bytes(), online)
   cleanup()
 })
+
+test('mac: prepare routes host tools to the agent box, falls back with a notice, keeps secrets home', async () => {
+  const d = fakeDaemon()
+  const { ctx } = d
+  const hello = (id: string, label: string, home = false) => ctx.bridge.hello(id, { label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, home)
+  hello('home', 'Home Mac', true)
+  hello('m2', 'Box Two')
+  hello('m3', 'Box Three')
+  const agent = ctx.agents.ensureMain()
+  const seen: (string | undefined)[] = []
+  const inner = ctx.bridge.request
+  ctx.bridge.request = ((f: RequestFrame, o: { machineId?: string }) => (seen.push(o.machineId), (inner as Function).call(ctx.bridge, f, o))) as never
+  const c = (a = agent) => ({ ctx, t: { agent: a, tAgentId: a.id, tSessionId: 's' }, turn: { quiet: false }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} }) as never as ToolCtx & Parameters<NonNullable<ReturnType<typeof tool>['prepare']>>[1]
+  const prep = (i: Record<string, unknown>, a = agent) => tool('host_shell').prepare!(i, c(a))
+
+  assert.deepEqual(await prep({ command: 'ls' }), { command: 'ls', device: 'Home Mac', deviceId: 'home' })
+
+  ctx.settings.put({ agentBox: 'm2' })
+  const p = await prep({ command: 'ls' })
+  assert.deepEqual([p.device, p.deviceId], ['Box Two', 'm2'])
+  await tool('host_shell').run(p, c())
+  assert.deepEqual(seen, ['m2'])
+  assert.equal((await prep({ command: 'ls' }, { ...agent, agentBox: 'm3' })).deviceId, 'm3') // per-Bot beats global
+
+  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets stay on your home device; this would send \{\{vault:foo\}\} to Box Two/)
+
+  ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 })
+  const f = await prep({ command: 'ls' })
+  assert.deepEqual([f.device, f.deviceId], ['Home Mac (agent box Box Two is offline)', 'home'])
+  assert.ok(ctx.tx.page(agent.id).some((e) => e.body.kind === 'notice' && /Box Two is offline. Running on Home Mac instead/.test(e.body.text)))
+  assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='agent_box_fallback'").get())
+  d.cleanup()
+})

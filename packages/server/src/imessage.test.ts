@@ -833,8 +833,10 @@ test('imessage: a tool that uses vault secrets is never skipped, whatever its ho
 })
 
 test('imessage: only messages_send defines skipApproval; packages and MCP servers cannot (their tools are built without it)', async () => {
-  const withSkip = BUILTIN.flatMap((p) => p.tools.filter((t) => t.skipApproval || t.prepare).map((t) => `${p.id}.${t.name}`))
-  assert.deepEqual(withSkip, ['imessage.messages_send'])
+  const named = (f: (t: (typeof BUILTIN)[number]['tools'][number]) => unknown) => BUILTIN.flatMap((p) => p.tools.filter(f).map((t) => `${p.id}.${t.name}`))
+  assert.deepEqual(named((t) => t.skipApproval), ['imessage.messages_send'])
+  // `prepare` (resolve a name to an id before the card): the host tools pick a device with it; nothing else may
+  assert.deepEqual(named((t) => t.prepare), ['mac.host_shell', 'mac.host_read_file', 'mac.host_list_directory', 'mac.host_write_file', 'imessage.messages_send'])
   const { manifestOf } = await import('./plugins/packages/store.js')
   const { manifestFor } = await import('./plugins/mcp/servers.js')
   const s = await mk()

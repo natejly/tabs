@@ -11,12 +11,12 @@ import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { cachedModels } from './providers/keys.js'
 import { heardNote, routeVoiceModel } from './voiceRoute.js'
-import { describeModel, providerOf, splitModel } from './providers/models.js'
+import { providerOf } from './providers/models.js'
 import { pruneImages } from './transcript.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
-import { redactSecrets } from './redact.js'
+import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
 import { LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { describeEdits } from './approvals.js'
 import { auditView, closeCall, recheckFor, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
@@ -100,6 +100,8 @@ const canon = (v: unknown): string =>
     : JSON.stringify(v) ?? 'null'
 
 export interface ConversationOpts {
+  /** Manifest items for what plugin `notes` put into the message head. */
+  noteItems?: ManifestItem[]
   t: Target
   signal: AbortSignal
   /** Subagent child: reduced toolset, no subagents. */
@@ -189,10 +191,10 @@ class BlockStreams implements StreamHandlers {
     if (b.entryId) this.ctx.tx.update(b.entryId, this.body(b, streaming))
   }
   private body(b: (typeof this.blocks)[number], streaming: boolean) {
-    if (b.kind === 'thinking') return { kind: 'thinking', summary: b.buf, streaming } as const
+    if (b.kind === 'thinking') return { kind: 'thinking', summary: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming } as const
     const extras = this.pro ? proactiveExtras(this.ctx, this.t.agent, this.pro.source, this.pro.why) : {}
     if ('held' in extras) this.ctx.audit.log('proactive_held', this.t.tAgentId, { source: this.pro?.source })
-    return { kind: 'assistant_text', text: redactSecrets(b.buf), streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...extras } as const
+    return { kind: 'assistant_text', text: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...extras } as const
   }
 }
 
@@ -397,7 +399,7 @@ export class Loop {
     const sid = `${scope}:${o.routine.runId}`
     const ac = new AbortController()
     this.isolated.add(ac)
-    ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.get().timezone) }, { type: 'text', text: wrapRoutinePayload(o.wrapAs, o.text) }] })
+    ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: wrapRoutinePayload(o.wrapAs, o.text) }] })
     try {
       return await this.runConversation({
         t: { agent: o.agent, tAgentId: scope, tSessionId: scope, mSessionId: sid },
@@ -493,11 +495,10 @@ export class Loop {
         await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - run.lastUserAt))))
       }
       for (let m = run.abort.signal.aborted ? undefined : this.next(agentId, run); m; m = run.abort.signal.aborted ? undefined : this.next(agentId, run)) {
-        let agent = ctx.agents.get(agentId)
+        const agent = ctx.agents.get(agentId)
         if (!agent) break
         run.current = m.initiator
         run.turnAt = Date.now()
-        agent = this.sameProvider(agent)
         try {
           if (m.turnModel) ctx.settings.setTurnModel(agentId, m.turnModel)
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, run.abort.signal, m.why ?? 'Heartbeat check')
@@ -535,25 +536,6 @@ export class Loop {
     return { signal: ac.signal, end: () => set.delete(ac) }
   }
 
-  /** True when `agent`'s effective provider differs from the one session `sid` began with (sessions that predate the record were Anthropic's). */
-  providerSwitched(agent: Agent, sid: string): boolean {
-    const { ctx } = this
-    const now = providerOf(ctx.settings.modelFor(agent))
-    const k = `sessionProvider:${sid}`
-    const prev = kvGet(ctx.db, k) || (ctx.msgs.last(sid) ? 'anthropic' : undefined)
-    kvSet(ctx.db, k, now)
-    return !!prev && prev !== now
-  }
-
-  /** A Bot's effective provider changed since its session began: start a fresh session (Anthropic-only history blocks are never translated). */
-  private sameProvider(agent: Agent): Agent {
-    if (agent.kind !== 'bot' || !this.providerSwitched(agent, agent.currentSessionId)) return agent
-    const model = this.ctx.settings.modelFor(agent)
-    const fresh = this.ctx.agents.fresh(agent.id, `Switched to ${describeModel(providerOf(model), splitModel(model).id)?.label ?? splitModel(model).id}; started a fresh conversation.`)
-    this.providerSwitched(fresh, fresh.currentSessionId)
-    return fresh
-  }
-
   /**
    * One turn of a Bot over `t` (its own chat, or a thread a plugin drives): appends the message, runs the tool loop, posts an error card on failure.
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
@@ -565,6 +547,7 @@ export class Loop {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
     let native: ConversationOpts['native']
+    const noteItems: ManifestItem[] = []
     try {
       ctx.msgs.repair(t.mSessionId, (id) => this.recorded(id), m ? undefined : 'Interrupted by restart')
       kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source }))
@@ -572,11 +555,19 @@ export class Loop {
         const plain = m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text
         const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
+        // Plugin `notes` (owner-started turns only). The tool snapshot does not exist yet, so `has` answers true.
+        const noted: { text: string }[] = []
+        if (source === 'user' && m.text.trim()) {
+          for (const p of ctx.plugins.activeFor(t.agent)) {
+            try { const n = await p.notes?.(ctx, t.agent, { text: m.text }, () => true); if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])) } } catch (e) { console.error(`[plugin ${p.id}] notes failed: ${errMsg(e)}`) }
+          }
+        }
         const head: Content = [
-          { type: 'text', text: contextLine(ctx.settings.get().timezone) },
+          { type: 'text', text: contextLine(ctx.settings.timezone()) },
           ...this.viewingNote(t.agent, m.viewing).map((n) => ({ type: 'text' as const, text: `<viewing>${n}</viewing>` })),
           ...(m.heard !== undefined ? [{ type: 'text' as const, text: heardNote(m.heard) }] : []),
           ...notices.map((n) => ({ type: 'text' as const, text: `<notice>${n}</notice>` })),
+          ...noted.map((n) => ({ type: 'text' as const, text: n.text })),
           ...(m.images ?? []).map((i) => ({
             type: 'image' as const,
             source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 },
@@ -589,7 +580,7 @@ export class Loop {
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return ''
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      return await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, ...o })
+      return await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, ...o })
     } catch (e) {
       if (signal.aborted) return ''
       const err = describeApiError(e)
@@ -692,7 +683,7 @@ export class Loop {
     }
     seen.turn = turn
     const manifest: ManifestItem[] = [] // metadata about what went in; never prompt text
-    if (!quiet && !o.child) { addItems(manifest, await injectedItems(ctx, t.agent, snap, o.thread)); saveManifest(ctx, t.tSessionId, manifest) }
+    if (!quiet && !o.child) { addItems(manifest, o.noteItems ?? []); addItems(manifest, await injectedItems(ctx, t.agent, snap, o.thread)); saveManifest(ctx, t.tSessionId, manifest) }
     const guard = new Guard()
     const loopCfg = ctx.settings.get().loop
     const maxRounds = o.child ? loopCfg.subagentMaxRounds : loopCfg.maxRounds
@@ -753,7 +744,7 @@ export class Loop {
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
       // Tell the owner we're on it before the tool cards appear (chat only, not in the model history).
-      if (round === 0 && source === 'user' && !quiet && !o.child && msg.content.some((b) => b.type === 'tool_use' || b.type === 'server_tool_use') && !finalText.trim())
+      if (round === 0 && source === 'user' && !quiet && !o.child && msg.content.some((b) => (b.type === 'tool_use' && b.name !== 'pass') || b.type === 'server_tool_use') && !finalText.trim())
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'assistant_text', text: 'On it, checking now.', streaming: false }, t.author)
 
       if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') {
@@ -899,7 +890,7 @@ export class Loop {
       authorizedBy = 'standing'
       if (def.prepare) {
         input = await def.prepare(input, { ctx, t, turn, signal })
-        ctx.tx.update(entryId, { input }) // the card shows what will really happen
+        ctx.tx.update(entryId, { input: redactValue(input) }) // the card shows what will really happen
       }
       if (surface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
@@ -914,7 +905,7 @@ export class Loop {
         // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
         const redacted = auditView(def.auditRedact, input)
         const skip = !askAnyway && source === 'user' && !o.child && !def.vault && ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, surface) !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
-        if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redacted })
+        if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted) })
         if (!skip) {
           const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[surface] })
           const g = await ctx.approvals.gate({
@@ -925,7 +916,7 @@ export class Loop {
           })
           if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
           authorizedBy = g.authorizedBy
-          if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input }) } // the owner edited: run what they approved
+          if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
         }
       }
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
@@ -951,7 +942,7 @@ export class Loop {
         tail(s) {
           if (closed || Date.now() - lastTail < 200) return
           lastTail = Date.now()
-          ctx.tx.update(entryId, { outputTail: redactSecrets(scrub(s)) })
+          ctx.tx.update(entryId, { outputTail: redactWindow(scrub(s)) })
         },
       }))
       this.taint(snap, turn, u.name)
@@ -981,7 +972,7 @@ export class Loop {
       const now = Date.now()
       this.ctx.tx.add(
         t.tAgentId, t.tSessionId,
-        { kind: 'tool_call', toolUseId: b.id, name: b.name, input: b.input, status: failed ? 'error' : 'done', output: cap(output, ENTRY_OUTPUT_MAX), startedAt: now, endedAt: now },
+        { kind: 'tool_call', toolUseId: b.id, name: b.name, input: redactValue(b.input), status: failed ? 'error' : 'done', output: cap(output, ENTRY_OUTPUT_MAX), startedAt: now, endedAt: now },
         t.author,
       )
     }

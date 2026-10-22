@@ -11,6 +11,7 @@ const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.inst
 
 const agents: PluginManifest = {
   id: 'agents',
+  childExcluded: true,
   name: 'Subagents',
   icon: 'users',
   version: '1.1.0',

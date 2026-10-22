@@ -17,6 +17,8 @@ import { buildSnapshot } from './snapshot.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { ReviewRequest } from './claude.js'
 import { diskFiles } from './plugins/files/disk.js'
+import { ragPlugin } from './ragtest.js'
+import { indexMeeting, startSweep, sweep } from './plugins/meetings/rag.js'
 
 class FakeTranscriber implements Transcriber {
   id = 'fake'
@@ -105,6 +107,7 @@ test('merge: a me segment that mostly repeats a them one is dropped, a partial o
   assert.deepEqual(mergeSegments([them, seg('me', 0, 1500, 'ship the release on friday')]).map((x) => x.track), ['them'])
   const out = mergeSegments([them, seg('me', 0, 1500, 'Right, we should ship the release on friday, but who tests it?')])
   assert.deepEqual(out.map((x) => x.text), [them.text, 'Right, but who tests it?'])
+  assert.deepEqual(mergeSegments([seg('them', 0, 1000, 'yes that works'), seg('me', 0, 1500, 'yes')]).map((x) => x.track), ['them', 'me'])
 })
 
 test('summary: guard re-adds a dropped owner line, file source and versions', async () => {
@@ -497,6 +500,60 @@ test('off in Settings > Plugins: every /api/meetings route is 404, back on when 
   s.cleanup()
 })
 
+test('meeting_search: finds a planted segment through the provider and taints; falls back to a scan without one', async () => {
+  for (const withRag of [true, false]) {
+    const { ctx, cleanup } = withRag ? makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' }) : makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'none' })
+    try {
+      const a = ctx.agents.ensureMain().id
+      meetings(ctx).put({ id: 'm', agentId: a, title: 'Standup', state: 'ended', startedAt: 0, notes: '', tracks: { me: true, them: 'system' } } as never)
+      segments(ctx).put(seg('them', 0, 65_000, 'we should purchase an automobile'))
+      if (withRag) {
+        indexMeeting(ctx, meetings(ctx).get('m')!)
+        await ctx.slots.get('retrieval').idle()
+      }
+      const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
+      const run = (q: string) => ctx.plugins.get('meetings')!.tools.find((x) => x.name === 'meeting_search')!.run({ q }, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn } as never)
+      assert.match(await run(withRag ? 'buy a car' : 'AUTOMOBILE'), /^\[1\] Standup .*\[01:05\] Them: we should purchase an automobile/)
+      assert.equal(turn.tainted, true)
+      assert.ok(turn.sources.has('meetings'))
+    } finally { cleanup() }
+  }
+})
+
+test('meetings sweep: a recording meeting is indexed, and once more after it ends', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' })
+  try {
+    const a = ctx.agents.ensureMain().id
+    const m = { id: 'm', agentId: a, title: 'Live', state: 'recording', startedAt: 0, notes: '', tracks: { me: true, them: 'system' } } as never as Meeting
+    meetings(ctx).put(m)
+    segments(ctx).put(seg('them', 0, 0, 'quarterly roadmap review'))
+    sweep(ctx)
+    const rag = ctx.slots.get('retrieval')
+    await rag.idle()
+    assert.equal((await rag.search('roadmap', { owners: [a], kinds: ['meeting'] })).length, 1)
+    segments(ctx).put(seg('them', 1, 5000, 'hiring plan discussed'))
+    meetings(ctx).put({ ...m, state: 'ended' })
+    sweep(ctx) // the final pass
+    await rag.idle()
+    assert.equal((await rag.search('hiring', { owners: [a], kinds: ['meeting'] })).length, 1)
+  } finally { cleanup() }
+})
+
+test('meetings start: a finished meeting recorded before the index existed is indexed at boot', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' })
+  try {
+    const a = ctx.agents.ensureMain().id
+    meetings(ctx).put({ id: 'm', agentId: a, title: 'Old', state: 'ended', startedAt: 0, notes: '', tracks: { me: true, them: 'system' } } as never as Meeting)
+    segments(ctx).put(seg('them', 0, 0, 'budget freeze announced'))
+    const stop = startSweep(ctx)
+    try {
+      const rag = ctx.slots.get('retrieval')
+      await rag.idle()
+      assert.equal((await rag.search('budget', { owners: [a], kinds: ['meeting'] })).length, 1)
+    } finally { stop() }
+  } finally { cleanup() }
+})
+
 // ---- foresight: links, prefs, expand, summary switch, live answers, Q&A ----
 test('linkTimes: bare times become links, linked ones are untouched, h:mm:ss works', () => {
   assert.equal(linkTimes('a [00:05] b', 'm1'), 'a [00:05](meeting:m1?t=5000) b')
@@ -577,7 +634,7 @@ test('looksLikeQuestion', () => {
 test('hints: a question with a good hit is stored once per 20 s, statements store nothing, lookup does not store', async () => {
   const s = setup()
   const calls: string[] = []
-  setRetrieval(s.ctx, { search: async (q) => (calls.push(q), [{ source: 'file', title: 'p.md', snippet: 'pricing tier', score: q.includes('pricing') ? 3 : 1 }]) })
+  setRetrieval(s.ctx, { search: async (q) => (calls.push(q), [{ source: 'file', title: 'p.md', snippet: 'pricing tier', score: q.includes('pricing') ? 3 : 1, strong: q.includes('pricing') }]) })
   const count = () => s.ctx.store('meeting_hints').list().length
   const m = await s.start()
   s.tr.script = ['we shipped the pricing page', 'what about the pricing?', 'and the pricing again?']
@@ -615,7 +672,7 @@ test('ask: only the meeting with a keyword hit is in context; single-meeting ans
   assert.match(r.answer, /\[01:05\] Them: the pricing change lands in March/)
   assert.doesNotMatch(r.answer, /venue|lunch/) // the other meeting and the line 9 min away are out
   const t = await toolOf(s.ctx, 'meetings', 'meeting_search', a, { q: 'pricing' })
-  assert.equal(t.out, 'Budget sync [01:05] Them: the pricing change lands in March')
+  assert.equal(t.out, '[1] Budget sync [01:05] Them: the pricing change lands in March')
   assert.equal((await toolOf(s.ctx, 'meetings', 'meeting_search', a, { q: 'zzzzz' })).out, 'No matches.')
   assert.equal((await s.req('/ask', 'POST', { q: 'x', meetingIds: ['nope'] })).status, 404)
   s.cleanup()

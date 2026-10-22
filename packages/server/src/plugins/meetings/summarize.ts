@@ -40,7 +40,7 @@ async function condense(ctx: Ctx, agentId: string, lines: string[]): Promise<str
   throw new Error('This meeting is too long to summarize')
 }
 
-export const day =(ctx: Ctx, t: number) => new Date(t).toLocaleDateString('en-CA', { timeZone: ctx.settings.get().timezone })
+export const day = (ctx: Ctx, t: number) => new Date(t).toLocaleDateString('en-CA', { timeZone: ctx.settings.timezone() })
 const fileName = (ctx: Ctx, m: Rec) => `Meeting - ${m.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled'} - ${day(ctx, m.startedAt)}.md`
 
 /** Build the notes, guard the owner's lines, write (or re-version) the file. Sets state ended/failed; never throws. */

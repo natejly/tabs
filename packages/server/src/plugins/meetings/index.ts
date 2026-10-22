@@ -1,6 +1,7 @@
 import type { MeetingCardData } from '@grokbot/protocol'
 import type { PluginManifest } from '../types.js'
 import { delHints } from './hints.js'
+import { startSweep, unindexMeeting } from './rag.js'
 import { meetingRoutes, recoverStale } from './routes.js'
 import { getTranscriber, transcriberHint } from './slots.js'
 import { meetings, segments, segsOf } from './store.js'
@@ -33,9 +34,9 @@ const plugin: PluginManifest = {
   widgets: { 'meetings.card': { parse: parseCard, actions: {} } },
   status: (ctx) => (getTranscriber(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: transcriberHint(ctx) }),
   migrate: (ctx) => { if (!ctx.plugins.isOff('meetings')) recoverStale(ctx) },
+  start: startSweep,
   onAgentDelete: (ctx, agentId) => {
-    for (const m of meetings(ctx).list(agentId)) for (const s of segsOf(ctx, m.id)) segments(ctx).del(s.id)
-    for (const m of meetings(ctx).list(agentId)) delHints(ctx, m.id)
+    for (const m of meetings(ctx).list(agentId)) { unindexMeeting(ctx, m.id); delHints(ctx, m.id); for (const s of segsOf(ctx, m.id)) segments(ctx).del(s.id) }
     meetings(ctx).delByAgent(agentId)
   },
   routes: meetingRoutes,

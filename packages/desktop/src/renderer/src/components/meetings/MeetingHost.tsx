@@ -39,14 +39,6 @@ export function MeetingHost() {
     return ov.onVisible((v) => { setOverlayOn(v); setOverlayVisible(v) })
   }, [])
 
-  // A transcript link in any markdown: open the meeting, then seek once its page has mounted.
-  // ponytail: fixed 300 ms wait for the page to mount; a pending-seek slot if it ever misses.
-  useEffect(() => bus_on('meeting:open', (d) => {
-    const { id, t } = d as { id: string; t: number }
-    openBeside({ type: 'meeting', id, title: 'Meeting' })
-    setTimeout(() => emit('meeting:seek', { id, t }), 300)
-  }), [openBeside])
-
   // One dock session per live meeting. Registered when it starts, patched as phase/title change, cleared when it ends.
   const m = r.meeting, phase = r.phase
   const live = !!m && (phase === 'recording' || phase === 'processing')
@@ -72,6 +64,14 @@ export function MeetingHost() {
     clearSession(sid.current); sid.current = null
   }, [live])
   useEffect(() => () => { if (sid.current) clearSession(sid.current) }, [])
+
+  // A transcript link in any markdown: open the meeting, then seek once its page has mounted.
+  // ponytail: fixed 300 ms wait for the page to mount; a pending-seek slot if it ever misses.
+  useEffect(() => bus_on('meeting:open', (d) => {
+    const { id, t } = d as { id: string; t: number }
+    openBeside({ type: 'meeting', id, title: 'Meeting' })
+    setTimeout(() => emit('meeting:seek', { id, t }), 300)
+  }), [openBeside])
 
   // Poll only while the app is open and nothing is recording.
   useEffect(() => {
