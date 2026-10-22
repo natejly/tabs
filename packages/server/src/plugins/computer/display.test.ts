@@ -27,12 +27,12 @@ function fakeStream() {
   return s
 }
 
-async function setup(opts: { ensure?: 'ready' | 'unavailable' } = {}) {
+async function setup(opts: { ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped' } = {}) {
   const m = makeCtx(new FakeClaude([]))
   const streams: ReturnType<typeof fakeStream>[] = []
   let execs = 0
   const sb = {
-    exec: async () => (execs++, { output: '', exitCode: 0 }), state: async () => 'running' as const,
+    exec: async () => (execs++, { output: '', exitCode: 0 }), state: async () => opts.state ?? ('running' as const),
     display: {
       size: { width: 1280, height: 800 }, ensure: async () => opts.ensure ?? ('ready' as const), status: async () => 'ready' as const,
       screenshot: async () => ({ jpegBase64: '/9j/', width: 640, height: 400 }), input: async () => {},
@@ -189,5 +189,16 @@ test('ws: a client that talks past the handshake before the screen is up is cut 
     w.send(Buffer.from([1]))
     assert.equal(await c, 1008) // the filter refuses the version before anything reaches the box
     assert.equal(Buffer.concat(s.streams[0].sent).length, 0)
+  } finally { s.close() }
+})
+
+test('ws: a stopped box is not woken by a viewer; the socket closes 1011 and nothing is exec\'d', async () => {
+  const s = await setup({ state: 'stopped' })
+  try {
+    const w = s.open(s.url(), [`bearer.${s.token}`])
+    const closed = new Promise<number>((r) => w.once('close', (c) => r(c)))
+    assert.equal(await closed, 1011)
+    assert.equal(s.execs(), 0)
+    assert.equal(s.streams.length, 0)
   } finally { s.close() }
 })

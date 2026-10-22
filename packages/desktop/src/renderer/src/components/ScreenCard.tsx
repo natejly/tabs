@@ -1,7 +1,7 @@
 import type { Agent, DisplayResponse } from '@grokbot/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText, getConnection } from '../api'
-import { bearerProtocol, CONTROL_IDLE_MS, displayWsUrl, INITIAL_CONTROL, retryDelay, screenView, stepControl, viewOnly, type Conn, type ControlEvent } from '../lib/screen'
+import { bearerProtocol, CONTROL_IDLE_MS, controlBar, displayWsUrl, INITIAL_CONTROL, retryDelay, screenView, stepControl, viewOnly, type Conn, type ControlEvent } from '../lib/screen'
 import { ErrorBanner } from '../pages/common'
 import { Skeleton } from '../ui'
 
@@ -61,7 +61,10 @@ export function ScreenCard({ agent }: { agent: Agent }) {
         const wait = retryDelay(attempt.current++)
         if (wait === null || !alive.current) return setConn('failed')
         setConn('retrying')
-        retryTimer.current = setTimeout(() => { void refresh(); void connect() }, wait)
+        retryTimer.current = setTimeout(() => {
+          // Look first: reconnecting to a box that was stopped would wake it.
+          api.display(id).then((r) => { if (!alive.current) return; setD(r); if (r.display === 'ready') void connect(); else setConn('idle') }).catch(() => setConn('idle'))
+        }, wait)
       })
       rfb.current = r
     } catch (e) { setErr(e); setConn('failed') }
@@ -104,6 +107,7 @@ export function ScreenCard({ agent }: { agent: Agent }) {
   }
   const v = screenView(d, conn)
   const working = v.live && !ctl.on && agent.status === 'working'
+  const bar = controlBar(ctl, v.live, agent.name)
   const copy = (t: string) => void navigator.clipboard?.writeText(t)
   return (
     <section className={`pane-section screen-card${pop ? ' popped' : ''}`}>
@@ -113,14 +117,12 @@ export function ScreenCard({ agent }: { agent: Agent }) {
         <span className={`badge ${v.badge.tone}`}>{v.badge.text}</span>
       </div>
       <div className="row gap wrap">
-        <label className="check" title="Mouse and keyboard go to the Bot's screen. It pauses while you do.">
-          <input type="checkbox" role="switch" checked={ctl.on} disabled={!v.live} onChange={() => void apply(ctl.on ? 'off' : 'ask')} />
-          <span>Take control</span>
-        </label>
+        <button className={ctl.on ? 'btn sm' : 'btn sm primary'} disabled={!v.live} aria-pressed={ctl.on} title="Mouse and keyboard go to the Bot's screen. It pauses while you do." onClick={() => void apply(ctl.on ? 'off' : 'ask')}>{ctl.on ? 'Hand back' : 'Take control'}</button>
         <span className="grow" />
         <button className="btn sm ghost" aria-pressed={fit} onClick={() => setFit((x) => !x)}>{fit ? 'Fit' : '100%'}</button>
         <button className="btn sm ghost" aria-pressed={pop} onClick={() => setPop((x) => !x)}>{pop ? 'Close' : 'Pop out'}</button>
       </div>
+      {bar.text && <div className={`screen-control-bar ${bar.tone}`} role="status">{bar.text}</div>}
       <div className={`screen-frame${ctl.on ? ' control' : ''}${v.live ? '' : ' idle'}`}>
         {!d && <Skeleton lines={2} />}
         <div ref={host} className="screen-host" aria-label="Bot's screen" />
@@ -130,7 +132,6 @@ export function ScreenCard({ agent }: { agent: Agent }) {
             {d.display === 'unavailable' && d.state !== 'unavailable' && <button className="btn sm" onClick={() => copy('pnpm box:build')}>Copy build command</button>}
           </div>
         )}
-        {ctl.on && <span className="screen-chip control">You're in control</span>}
         {working && <span className="screen-chip working">Bot is working</span>}
       </div>
       {err != null && !!(err instanceof Error) && <span className="hint">{errText(err)}</span>}

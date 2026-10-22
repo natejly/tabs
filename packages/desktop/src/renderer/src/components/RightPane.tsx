@@ -207,12 +207,17 @@ function Computer({ agent }: { agent: Agent }) {
   const [box, setBox] = useState<BoxResponse | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [resetting, setResetting] = useState(false)
+  const [stopping, setStopping] = useState(false)
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
   useEffect(() => { setBox(null); void loadBox() }, [loadBox])
   const reset = async () => {
     if (!confirm("Reset this Bot's computer? Its files and installed software will be erased.")) return
     setResetting(true)
     try { await api.resetBox(agent.id); await loadBox() } catch (e) { setErr(e) } finally { setResetting(false) }
+  }
+  const stop = async () => {
+    setStopping(true)
+    try { await api.stopBox(agent.id); await loadBox() } catch (e) { setErr(e) } finally { setStopping(false) }
   }
   const label = box ? BOX_LABEL[box.state] ?? { text: box.state, badge: '' } : null
   return (
@@ -229,6 +234,7 @@ function Computer({ agent }: { agent: Agent }) {
         )}
         <div className="row gap">
           <button className="btn sm" onClick={() => { setBox(null); void loadBox() }}>Refresh</button>
+          <button className="btn sm" disabled={stopping || box?.state !== 'running'} aria-busy={stopping} onClick={stop}>Stop</button>
           <button className="btn sm danger" disabled={resetting || box?.state === 'unavailable'} aria-busy={resetting} onClick={reset}>Reset</button>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { rememberSecret } from './redact.js'
 import type { CredentialStore } from './slots.js'
 
 const PREFIX = 'v1:'
@@ -47,8 +48,11 @@ export function fileStore(dataRoot: string): CredentialStore {
   }
   return {
     async get(name) {
-      if (name === MASTER) return key(dataRoot).toString('base64')
-      try { return fs.readFileSync(file(name), 'utf8') } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw e }
+      let v: string
+      if (name === MASTER) v = key(dataRoot).toString('base64')
+      else try { v = fs.readFileSync(file(name), 'utf8') } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw e }
+      rememberSecret(v)
+      return v
     },
     async set(name, value) {
       if (name === MASTER) throw new Error('The master key is not writable through the store') // would silently diverge from secrets.key and orphan every sealed secret

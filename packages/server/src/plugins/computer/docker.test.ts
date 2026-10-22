@@ -33,6 +33,56 @@ test('H9: run flags are hardened, no env/host mounts; idle stop after inactivity
   assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-a1']])
 })
 
+test('stop: stops the box, clears the idle timer, keeps the volumes', async () => {
+  const f = fakeDocker()
+  const box = createDockerBox('img', { idleMs: 40, docker: f.docker })
+  await box.exec('a1', 'echo hi')
+  await box.stop!('a1')
+  await new Promise((r) => setTimeout(r, 120))
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-a1']])
+  assert.ok(!f.calls.some((c) => c[0] === 'volume'))
+})
+
+/** Fake docker where `others` are already running; `busy` names run a real command. */
+function capDocker(others: string[], busy: string[]) {
+  const calls: string[][] = []
+  const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    if (args[0] === 'inspect') return { ...ok, stderr: 'Error: No such object', code: 1 }
+    if (args[0] === 'ps') return { ...ok, stdout: others.join('\n') + '\n' }
+    if (args[0] === 'top') return { ...ok, stdout: `ARGS\nsleep infinity\n${busy.includes(args[1]!) ? 'node build.js\n' : ''}` }
+    return ok
+  }
+  return { calls, docker }
+}
+
+test('cap: starting past the limit stops the idle box, not the busy one', async () => {
+  const f = capDocker(['grokbot-box-x1', 'grokbot-box-x2'], ['grokbot-box-x1'])
+  await createDockerBox('img', { docker: f.docker, maxRunning: 2 }).exec('a1', 'true')
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-x2']])
+  assert.ok(f.calls.some((c) => c[0] === 'run'))
+})
+
+test('cap: more boxes than the limit evicts idle ones until under it', async () => {
+  const f = capDocker(['grokbot-box-x1', 'grokbot-box-x2', 'grokbot-box-x3'], [])
+  await createDockerBox('img', { docker: f.docker, maxRunning: 1 }).exec('a1', 'true')
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-x1'], ['stop', 'grokbot-box-x2'], ['stop', 'grokbot-box-x3']])
+  assert.ok(f.calls.some((c) => c[0] === 'run'))
+})
+
+test('cap: every other box busy rejects the start and runs nothing', async () => {
+  const f = capDocker(['grokbot-box-x1', 'grokbot-box-x2'], ['grokbot-box-x1', 'grokbot-box-x2'])
+  await assert.rejects(createDockerBox('img', { docker: f.docker, maxRunning: 2 }).exec('a1', 'true'), /desktops are running \(limit 2\)/)
+  assert.ok(!f.calls.some((c) => c[0] === 'run' || c[0] === 'stop'))
+})
+
+test('cap: nothing running means nothing evicted, and the limit is sized from docker info', async () => {
+  const f = fakeDocker()
+  await createDockerBox('img', { docker: f.docker }).exec('a1', 'true')
+  assert.ok(f.calls.some((c) => c[0] === 'run') && !f.calls.some((c) => c[0] === 'stop'))
+})
+
 test('resolveImage: explicit override, then the local display image, then the node fallback; new boxes get --shm-size', async () => {
   const has = (built: boolean): DockerFn => async (a) => ({ stdout: '', stderr: '', combined: '', code: a[0] === 'image' && built ? 0 : 1 })
   assert.equal(await resolveImage('my:img', has(true)), 'my:img')

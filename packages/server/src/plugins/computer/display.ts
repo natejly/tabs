@@ -161,6 +161,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
   })
   try {
     if (!sb.display) throw new Error('This computer has no screen')
+    if ((await sb.state(id)) !== 'running') return void ws.close(1011, 'asleep') // a viewer never wakes a box
     if ((await sb.display.ensure(id)) === 'unavailable') return void ws.close(1011, 'no display image')
     if (ws.readyState !== ws.OPEN) return
     const view = await sb.display.view(id)

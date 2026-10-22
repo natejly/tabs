@@ -139,7 +139,7 @@ export async function resolveImage(configured: string, run: DockerFn): Promise<s
   }
 }
 
-export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[] } = {}): Sandbox {
+export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
   const run: DockerFn = o.docker ?? dockerCli
   const bin: DockerBinFn = o.dockerBin ?? dockerBin
   const idleMs = o.idleMs ?? BOX_IDLE_MS
@@ -149,6 +149,8 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
   const stale = new Set<string>()
   const idle = new Map<string, NodeJS.Timeout>()
   const inflight = new Map<string, number>()
+  const lastTouch = new Map<string, number>()
+  let cap = o.maxRunning
   /** Per Bot: do the Bot's commands run as the unprivileged `box` user (display image 2 and later)? Unset until the box was prepared. */
   const iso = new Map<string, boolean>()
   /** `docker exec -u ...` for this Bot: the Bot's own commands as `box`, server-only screen work (`as: 'screen'`) as `chrome`; an older image has neither user. */
@@ -156,6 +158,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
 
   /** H9: (re)arm the idle stop. A box with a running tool call is never stopped. */
   function touch(agentId: string): void {
+    lastTouch.set(agentId, Date.now())
     clearTimeout(idle.get(agentId))
     const t = setTimeout(() => {
       if (inflight.get(agentId)) return touch(agentId)
@@ -222,6 +225,24 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     mounted.add(agentId)
     if (s === 'running') return
     iso.delete(agentId)
+    // ponytail: counts via `docker ps` on every start (no registry); fine at this scale, cache the list if starts ever get hot.
+    if (cap === undefined) {
+      const mem = Number((await run(['info', '--format', '{{.MemTotal}}']).catch(() => undefined))?.stdout.trim())
+      cap = Number.isFinite(mem) && mem > 0 ? Math.min(6, Math.max(1, Math.floor(mem / (2.5 * 1024 ** 3)))) : 3
+    }
+    const others = ((await run(['ps', '--filter', 'label=grokbot.clone=1', '--format', '{{.Names}}']).catch(() => undefined))?.stdout ?? '')
+      .split('\n').map((l) => l.trim()).filter((n) => n.startsWith('grokbot-box-') && n !== name)
+    if (others.length >= cap) {
+      const idOf = (n: string) => n.slice('grokbot-box-'.length)
+      let evicted = 0
+      for (const n of others.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0))) {
+        if (await running(n)) continue
+        clearTimeout(idle.get(idOf(n))); idle.delete(idOf(n)); lastTouch.delete(idOf(n))
+        await run(['stop', n])
+        if (others.length - ++evicted < cap) break
+      }
+      if (others.length - evicted >= cap) throw new Error(`${others.length - evicted} desktops are running (limit ${cap}). Stop one from its Computer tab.`)
+    }
     const r =
       s === 'stopped'
         ? await run(['start', name])
@@ -321,6 +342,14 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
         if (r.code !== 0) throw new Error(r.stderr.trim() || `Could not copy ${p}`)
         try { return untar1(r.stdout, max) } catch (e) { throw new Error(`${p}: ${(e as Error).message}`) }
       }),
+    async stop(agentId) {
+      clearTimeout(idle.get(agentId))
+      idle.delete(agentId)
+      const r = await run(['stop', boxName(agentId)])
+      if (r.code !== 0 && !/no such (object|container)/i.test(r.stderr)) throw new Error(`Could not stop the box: ${r.stderr.trim()}`)
+      iso.delete(agentId)
+      lastTouch.delete(agentId)
+    },
     async reset(agentId) {
       const name = boxName(agentId)
       clearTimeout(idle.get(agentId))
