@@ -1,0 +1,81 @@
+import BoathouseKit
+import SwiftUI
+
+struct LibraryView: View {
+    @Environment(AppState.self) private var state
+    @State private var page: LibraryPage?
+    @State private var kind = ""
+    @State private var author = ""
+    @State private var agentId = ""
+    @State private var query = ""
+    @State private var limit = 100
+    @State private var error: String?
+    @State private var viewing: ViewerItem?
+
+    // lib/library.ts KIND_OPTIONS and AUTHOR_OPTIONS.
+    private static let kinds = [("", "All kinds"), ("doc", "Docs"), ("canvas", "Canvases"), ("file", "Files"), ("code", "Code"), ("upload", "Uploads"), ("google", "Google")]
+    private static let authors = [("", "Anyone"), ("bot", "Made by the Bot"), ("owner", "Yours")]
+
+    var body: some View {
+        List {
+            Section {
+                Picker("Kind", selection: $kind) { ForEach(Self.kinds, id: \.0) { Text($0.1).tag($0.0) } }
+                Picker("Author", selection: $author) { ForEach(Self.authors, id: \.0) { Text($0.1).tag($0.0) } }
+                Picker("Bot", selection: $agentId) {
+                    Text("All Bots").tag("")
+                    ForEach(state.agents.filter { $0.kind == "bot" }) { Text($0.name).tag($0.id) }
+                }
+            }
+            if page == nil || page?.items.isEmpty == true { LoadNote(error: error, empty: page == nil ? nil : "Nothing here", retry: { Task { await load() } }).listRowBackground(Color.clear) }
+            ForEach(page?.items ?? []) { i in row(i) }
+            if let p = page, p.total > p.items.count {
+                Button("Show more (\(p.total - p.items.count) left)") { limit += 100; Task { await load() } }
+            }
+        }
+        .parityChrome("Library")
+        .searchable(text: $query, prompt: "Search titles and contents")
+        .refreshable { await load() }
+        .task(id: "\(kind)|\(author)|\(agentId)|\(query)") {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if !Task.isCancelled { limit = 100; await load() }
+        }
+        .sheet(item: $viewing) { ViewerSheet(item: $0) }
+    }
+
+    private func row(_ i: BoathouseKit.LibraryItem) -> some View {
+        Button { open(i) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Image(systemName: i.kind == "canvas" ? "rectangle.on.rectangle" : i.kind == "google" ? "globe" : "doc").foregroundStyle(Theme.text3)
+                    Text(i.title).font(.subheadline.weight(.medium)).lineLimit(2)
+                    Spacer()
+                    if let a = i.agentId { BotAvatar(agent: state.agent(a), size: 24) }
+                }
+                Text("\(Self.kinds.first { $0.0 == i.kind }?.1.dropLast() ?? "File")\(i.size.map { " · " + ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "") · \(i.author == "bot" ? "Made by the Bot" : "Yours")\(i.updatedAt.map { " · " + Fmt.relative(ms: $0) } ?? "")")
+                    .font(.caption).foregroundStyle(Theme.text3)
+                if let m = i.match { Text(m).font(.caption).foregroundStyle(Theme.text2).lineLimit(2) }
+            }
+        }.buttonStyle(.plain)
+    }
+
+    private func open(_ i: BoathouseKit.LibraryItem) {
+        if let o = i.open {
+            switch o.type {
+            case "doc": viewing = ViewerItem(kind: .document(o.id), title: i.title)
+            case "canvas": viewing = ViewerItem(kind: .canvas(o.id), title: i.title)
+            case "file": viewing = ViewerItem(kind: .file(o.id), title: i.title)
+            default: state.show("Open this one on your Mac.")
+            }
+        } else if let e = i.external, let u = URL(string: e.url), u.scheme == "https" {
+            UIApplication.shared.open(u)
+        } else { state.show("Open this one on your Mac.") }
+    }
+
+    private func load() async {
+        guard let api = state.api else { return }
+        do {
+            page = try await api.library(kind: kind.isEmpty ? nil : kind, author: author.isEmpty ? nil : author, agentId: agentId.isEmpty ? nil : agentId, q: query.isEmpty ? nil : query, limit: limit)
+            error = nil
+        } catch { self.error = error.localizedDescription; if page == nil { page = LibraryPage(items: [], total: 0) } }
+    }
+}
