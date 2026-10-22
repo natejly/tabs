@@ -9,6 +9,7 @@ import { accounts, creds } from '../google/client.js'
 import { deleteFile } from '../files/tools.js'
 import { askMeetings } from './ask.js'
 import { assist, clearAssist } from './assist.js'
+import { stampSegs } from '../../overlayLatency.js'
 import { clearSpeakers, diarizeChunk, diarizeOn } from './diarize.js'
 import { expandNotes } from './expand.js'
 import { clearHints, delHints, hints, maybeHint } from './hints.js'
@@ -16,7 +17,7 @@ import { mergeSegments } from './merge.js'
 import { meetingPrefs, setMeetingPrefs } from './prefs.js'
 import { getRetrieval } from '../../retrieval.js'
 import { captureSetup, getTranscriber, transcriberHint } from './slots.js'
-import { env, meetings, pub, segments, segsOf, speakers, syncCard, type Rec } from './store.js'
+import { env, meetings, pub, segBus, segments, segsOf, speakers, syncCard, type Rec } from './store.js'
 import { unindexMeeting } from './rag.js'
 import { summarize } from './summarize.js'
 
@@ -192,17 +193,20 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     if (!bytes) return c.json({ error: TOO_BIG }, 413)
     const tail = segsOf(ctx, m.id).filter((s) => s.track === track && s.seq < seq).sort((a, b) => a.seq - b.seq).map((s) => s.text).join(' ').slice(-200)
     meetings(ctx).put({ ...(meetings(ctx).get(m.id) ?? m), lastChunkAt: now })
-    const run = t.transcribe({ bytes, mime: type }, { prompt: `${m.title}. ${tail}`.trim() })
+    const received = Date.now(), speechEnd = /^\d{13}$/.test(c.req.query('end') ?? '') ? Number(c.req.query('end')) : undefined, fast = c.req.query('fast') === '1' // a fast cut (pause) takes the warm server, without speaker turns
+    const run = t.transcribe({ bytes, mime: type }, { prompt: `${m.title}. ${tail}`.trim(), fast })
     const set = inflight.get(m.id) ?? inflight.set(m.id, new Set()).get(m.id)!
     set.add(run)
     try {
-      const res = await run, text = res.text.trim()
+      const res = await run, text = res.text.trim(), transcribed = Date.now()
       if (!meetings(ctx).get(m.id)) throw new HttpError(404, 'No such meeting') // deleted while this chunk was being transcribed: keep nothing
       for (const o of segsOf(ctx, m.id)) if (o.track === track && o.seq === seq) segments(ctx).del(o.id) // a retried chunk replaces its earlier rows
       const stored: MeetingSegment[] = []
       if (track === 'them' && res.turns?.length && res.wav && diarizeOn(ctx)) {
         diarizeChunk(ctx, m, { turns: res.turns, wav: res.wav }, t0).forEach((d, i) => stored.push(segments(ctx).put({ id: `${m.id}:them:${seq}:${i}`, meetingId: m.id, track, seq, ...d })))
       } else if (text) stored.push(segments(ctx).put({ id: `${m.id}:${track}:${seq}`, meetingId: m.id, track, seq, t0, text }))
+      stampSegs(stored.map((s) => s.id), { ...(speechEnd ? { speechEnd } : {}), received, transcribed: transcribed - received, stored: Date.now(), ...(res.engine ? { engine: res.engine } : {}) })
+      if (stored.length) segBus.emit(m.id)
       const before = segsOf(ctx, m.id).filter((s) => s.track === track && s.seq < seq).sort((a, b) => b.seq - a.seq)[0]
       stored.forEach((s, i) => void maybeHint(ctx, m, s, stored[i - 1] ?? before)) // fire and forget: never delays or fails the chunk
       return c.json({ text })
@@ -226,7 +230,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     return c.json(hints(ctx).list().filter((h) => h.meetingId === id && h.createdAt > after).sort((a, b) => a.createdAt - b.createdAt))
   })
   app.post('/api/meetings/:id/assist', async (c) => {
-    const b = z.object({ kind: z.enum(['question', 'say', 'screen']), q: z.string().trim().max(1000).optional(), image: z.object({ mediaType: z.enum(['image/jpeg', 'image/png']), data: z.string().max(4_000_000) }).optional() })
+    const b = z.object({ kind: z.enum(['question', 'say', 'screen']), q: z.string().trim().max(1000).optional(), image: z.object({ mediaType: z.enum(['image/jpeg', 'image/png']), data: z.string().max(4_000_000) }).optional(), segId: z.string().max(200).optional() })
       .refine((v) => v.kind !== 'question' || v.q, { message: 'q is required for a question' }).refine((v) => v.kind !== 'screen' || v.image, { message: 'image is required for screen' })
       .parse(await c.req.json().catch(() => ({})))
     const m = get(ctx, c.req.param('id'))
@@ -242,6 +246,18 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ hits: await getRetrieval(ctx).search(q, { agentId: get(ctx, c.req.param('id')).agentId, limit: 5 }) })
   })
 
+  // Pushes the merged list on connect and whenever a segment is stored; the overlay falls back to polling if this drops.
+  app.get('/api/meetings/:id/segments/stream', (c) => {
+    const id = get(ctx, c.req.param('id')).id
+    return streamSSE(c, async (stream) => {
+      let open = true
+      const send = () => void stream.writeSSE({ data: JSON.stringify(mergeSegments(segsOf(ctx, id))) }).catch(() => {})
+      segBus.on(id, send)
+      stream.onAbort(() => { open = false; segBus.off(id, send) })
+      send()
+      while (open) { await stream.sleep(15_000); if (open) await stream.writeSSE({ event: 'ping', data: '' }).catch(() => {}) }
+    })
+  })
   // ponytail: `after` is accepted and ignored; transcripts are small, so the whole merged list is returned.
   app.get('/api/meetings/:id/segments', (c) => c.json(mergeSegments(segsOf(ctx, get(ctx, c.req.param('id')).id))))
 

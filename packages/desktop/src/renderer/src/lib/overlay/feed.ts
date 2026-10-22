@@ -12,14 +12,14 @@ export function questionText(segments: MeetingSegment[], seg: MeetingSegment): s
 }
 
 /** Complete `data:` events in the buffer, plus the unparsed tail to prepend to the next read. */
-export function parseSse(buffer: string): { events: MeetingAssistEvent[]; rest: string } {
+export function parseSse<T = MeetingAssistEvent>(buffer: string): { events: T[]; rest: string } {
   const parts = buffer.split(/\r?\n\r?\n/)
   const rest = parts.pop() ?? ''
-  const events: MeetingAssistEvent[] = []
+  const events: T[] = []
   for (const p of parts) {
     const data = p.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n')
     if (!data) continue
-    try { events.push(JSON.parse(data) as MeetingAssistEvent) } catch { /* not ours */ }
+    try { events.push(JSON.parse(data) as T) } catch { /* not ours */ }
   }
   return { events, rest }
 }

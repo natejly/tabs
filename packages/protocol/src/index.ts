@@ -1371,8 +1371,10 @@ export interface MeetingPrefs {
   assistModel: string
   /** Answer questions heard in the meeting in the overlay without a keypress. */
   autoAnswer: boolean
+  /** Pause (ms) after the other side stops talking before the overlay chunk is cut: lower = faster answers, more mid-sentence cuts. */
+  fastSilenceMs: number
 }
-export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true, assistModel: '', autoAnswer: true }
+export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true, assistModel: '', autoAnswer: true, fastSilenceMs: 700 }
 const QUESTION_START = /^(who|what|when|where|why|how|which|do we|did we|can we|could we|should we|what about|remind me|any update)\b/i
 /** Does this transcript line sound like a question? */
 export const looksLikeQuestion = (text: string): boolean => text.includes('?') || QUESTION_START.test(text.trim())
