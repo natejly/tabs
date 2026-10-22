@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Canvas, CanvasVersion } from '@grokbot/protocol'
 import { createApp } from './http.js'
-import { applyOps, CANVAS_GUIDE, MAX_HTML, restoreVersion } from './plugins/canvas/tools.js'
+import { compileCanvas } from './plugins/canvas/compile.js'
+import { applyOps, CANVAS_GUIDE, MAX_HTML, restoreVersion, writeVersion } from './plugins/canvas/tools.js'
 import { recover, type Ctx } from './ctx.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -15,10 +16,13 @@ function withCtx(fn: (x: { ctx: Ctx; a: string }) => Promise<void> | void): Prom
 }
 const call = (ctx: Ctx, a: string, name: string, input: Record<string, unknown>, turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }) =>
   ctx.plugins.get('canvas')!.tools.find((t) => t.name === name)!.run(input, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn } as never)
+/** A legacy html canvas (canvas_create now only makes tsx). */
 const mk = async (ctx: Ctx, a: string, html = '<p>a</p><p>b</p>') => {
-  const r = await call(ctx, a, 'canvas_create', { title: 'T', html })
-  return /canvas (\S+) /.exec(r)![1]!
+  const now = Date.now()
+  return writeVersion(ctx, { id: `c${now}${Math.random().toString(36).slice(2, 8)}`, agentId: a, title: 'T', version: 0, html, createdAt: now, updatedAt: now }, 'agent').id
 }
+const TSX = `import { Section } from 'boathouse/canvas'\nexport default function Canvas() { return <Section id="s" title="Hi">x</Section> }`
+const mkTsx = async (ctx: Ctx, a: string, tsx = TSX) => /canvas (\S+) /.exec(await call(ctx, a, 'canvas_create', { title: 'T', tsx }))![1]!
 
 test('create, read, edit, versions', () => withCtx(async ({ ctx, a }) => {
   const id = await mk(ctx, a)
@@ -31,7 +35,7 @@ test('create, read, edit, versions', () => withCtx(async ({ ctx, a }) => {
 }))
 
 test('create adds an artifact entry', () => withCtx(async ({ ctx, a }) => {
-  const id = await mk(ctx, a)
+  const id = await mkTsx(ctx, a)
   const e = JSON.stringify(ctx.db.prepare("SELECT data FROM entries WHERE kind='artifact'").all())
   assert.ok(e.includes(id))
 }))
@@ -65,7 +69,7 @@ test('validation: ops shape, baseVersion, title cap (atomic)', () => withCtx(asy
   for (const b of [0, -1, 1.5, '1', undefined]) await assert.rejects(ed(b, [{ op: 'set_title', title: 'x' }]), /positive integer/)
   const long = 'x'.repeat(201)
   await assert.rejects(ed(1, [{ op: 'set_title', title: long }]), /too long/)
-  await assert.rejects(call(ctx, a, 'canvas_create', { title: long, html: 'x' }), /too long/)
+  await assert.rejects(call(ctx, a, 'canvas_create', { title: long, tsx: TSX }), /too long/)
   assert.equal(ctx.store<Canvas>('canvases').get(id)!.version, 1)
   assert.equal(ctx.store<Canvas>('canvases').get(id)!.title, 'T')
 }))
@@ -78,7 +82,7 @@ test('writeVersion is transactional: a failing version put rolls back the canvas
 }))
 
 test('caps and unknown id', () => withCtx(async ({ ctx, a }) => {
-  await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', html: 'x'.repeat(MAX_HTML + 1) }), /too large/)
+  await assert.rejects(call(ctx, a, 'canvas_create', { title: 'T', tsx: 'x'.repeat(MAX_HTML + 1) }), /too large/)
   const id = await mk(ctx, a)
   const ops = Array.from({ length: 51 }, () => ({ op: 'set_title', title: 'q' }))
   await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops }), /50/)
@@ -106,7 +110,7 @@ test('taint: reading a canvas with a source taints the turn', () => withCtx(asyn
   assert.equal(t1.tainted, false)
   const dirty = turn()
   dirty.sources.add('web')
-  const id = (await call(ctx, a, 'canvas_create', { title: 'W', html: 'w' }, dirty), ctx.store<Canvas>('canvases').list(a).find((c) => c.title === 'W')!.id)
+  const id = (await call(ctx, a, 'canvas_create', { title: 'W', tsx: TSX }, dirty), ctx.store<Canvas>('canvases').list(a).find((c) => c.title === 'W')!.id)
   assert.equal(ctx.store<Canvas>('canvases').get(id)!.source, 'web')
   const t2 = turn()
   await call(ctx, a, 'canvas_read', { id }, t2)
@@ -117,7 +121,7 @@ test('taint: reading a canvas with a source taints the turn', () => withCtx(asyn
 test('purgeSource deletes tagged canvases and their versions', () => withCtx(async ({ ctx, a }) => {
   const keep = await mk(ctx, a)
   const turn = { quiet: false, tainted: false, sources: new Set(['web']), source: 'user' as const }
-  await call(ctx, a, 'canvas_create', { title: 'W', html: 'w' }, turn)
+  await call(ctx, a, 'canvas_create', { title: 'W', tsx: TSX }, turn)
   const r = await ctx.plugins.purgeSource('web')
   assert.equal(r.plugins.canvas, 1)
   assert.deepEqual(ctx.store<Canvas>('canvases').list().map((c) => c.id), [keep])
@@ -162,7 +166,7 @@ test('http: list omits html, get/404, versions newest first, restore, delete', (
     const vs = (await (await f(`/api/canvases/${id}/versions`)).json()) as { version: number; author: string; title: string }[]
     assert.deepEqual(vs.map((v) => v.version), [2, 1])
     assert.ok(!('html' in vs[0]!))
-    assert.deepEqual(await (await f(`/api/canvases/${id}/versions/1`)).json(), { version: 1, html: '<p>a</p><p>b</p>', title: 'T' })
+    assert.deepEqual(await (await f(`/api/canvases/${id}/versions/1`)).json(), { version: 1, html: '<p>a</p><p>b</p>', title: 'T', format: 'html' })
     assert.equal((await f(`/api/canvases/${id}/versions/9`)).status, 404)
     const r = await f(`/api/canvases/${id}/restore`, { method: 'POST', body: JSON.stringify({ version: 1 }) })
     const rc = (await r.json()) as { version: number; title: string }
@@ -185,3 +189,47 @@ test('http: deleting a Bot removes its canvases and versions', () =>
     assert.equal(ctx.store<Canvas>('canvases').get(id), undefined)
     assert.equal(ctx.store<CanvasVersion>('canvas_versions').list(id).length, 0)
   }))
+
+const BAD = 'export default function Canvas() { return <div> }'
+test('compileCanvas: ok, syntax error with position, disallowed imports', () => {
+  assert.match(compileCanvas(TSX).js, /require\(['"]boathouse\/canvas['"]\)/)
+  assert.throws(() => compileCanvas(BAD), /Compile error: .*\(\d+:\d+\)/)
+  assert.throws(() => compileCanvas("import x from 'lodash'\nexport default () => x"), /cannot import "lodash"/)
+  assert.throws(() => compileCanvas("export default () => { import('https://x.y/z.js') }"), /cannot import/)
+  compileCanvas("import { useState } from 'react'\nexport default () => null")
+})
+
+test('canvas_create tsx writes format tsx; bad tsx writes nothing; edit recompiles', () => withCtx(async ({ ctx, a }) => {
+  await assert.rejects(call(ctx, a, 'canvas_create', { title: 'B', tsx: BAD }), /Compile error/)
+  assert.equal(ctx.store<Canvas>('canvases').list().length, 0)
+  const id = await mkTsx(ctx, a)
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.format, 'tsx')
+  assert.equal(ctx.store<CanvasVersion>('canvas_versions').get(`${id}:1`)!.format, 'tsx')
+  await assert.rejects(call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'str_replace', old: '>x<', new: '><b' }] }), /Compile error/)
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.version, 1)
+  await call(ctx, a, 'canvas_edit', { id, baseVersion: 1, ops: [{ op: 'replace_all', tsx: 'export default () => null' }] })
+  assert.equal(ctx.store<Canvas>('canvases').get(id)!.html, 'export default () => null')
+  assert.equal(restoreVersion(ctx, id, 1).format, 'tsx')
+}))
+
+test('http: version route returns format and compiled js; legacy html has none', () => withCtx(async ({ ctx, a }) => {
+  const f = api(ctx)
+  const t = await mkTsx(ctx, a), h = await mk(ctx, a)
+  const v = (await (await f(`/api/canvases/${t}/versions/1`)).json()) as { format: string; js: string }
+  assert.equal(v.format, 'tsx')
+  assert.match(v.js, /exports\.default/)
+  assert.deepEqual(await (await f(`/api/canvases/${h}/versions/1`)).json(), { version: 1, html: '<p>a</p><p>b</p>', title: 'T', format: 'html' })
+}))
+
+test('http: canvas state roundtrip, size cap, cleared on delete', () => withCtx(async ({ ctx, a }) => {
+  const f = api(ctx)
+  const id = await mkTsx(ctx, a)
+  assert.deepEqual(await (await f(`/api/canvases/${id}/state`)).json(), { state: {} })
+  assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: { k: [1, 2] } }) })).status, 200)
+  assert.deepEqual(await (await f(`/api/canvases/${id}/state`)).json(), { state: { k: [1, 2] } })
+  assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: { k: 'x'.repeat(70_000) } }) })).status, 413)
+  assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: 'no' }) })).status, 400)
+  assert.equal((await f('/api/canvases/nope/state')).status, 404)
+  await f(`/api/canvases/${id}`, { method: 'DELETE' })
+  assert.equal(ctx.store('canvas_state').get(id), undefined)
+}))

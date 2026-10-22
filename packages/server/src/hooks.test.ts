@@ -204,7 +204,7 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
   assert.ok((all[1] as { cache_control?: unknown }).cache_control)
   assert.equal(all[2]!.text, 'Your memory, oldest first (1 memories). "#a-b" lines are summaries of that range.\n#0 1970-01-01 Owner is a vegetarian')
   assert.match(all[1]!.text, /^Your name is /)
-  assert.match(all[1]!.text, /Canvases: live html pages/)
+  assert.match(all[1]!.text, /Canvases: live React pages/)
   const head = all[0]!.text + all[1]!.text
   for (const l of MEM_LINES) assert.equal(count(head, l), 1)
   assert.equal(count(head, DOC_LINE), 1)

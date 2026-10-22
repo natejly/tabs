@@ -1,6 +1,7 @@
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, protocol } from 'electron'
-import { CANVAS_CSP, parseCanvasUrl } from './canvas'
+import { CANVAS_CSP, isKitUrl, parseCanvasUrl, TSX_CSP, tsxShell } from './canvas'
 import { stopAll } from './control'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
@@ -25,6 +26,9 @@ const overlay = createOverlay({ getMain: () => mainWindow, showMain: () => showM
 protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
 async function serveCanvas(url: string): Promise<Response> {
+  if (isKitUrl(url)) {
+    try { return new Response(await readFile(join(app.getAppPath(), 'out/canvas-kit/runtime.js')), { headers: { 'content-type': 'text/javascript; charset=utf-8', 'x-content-type-options': 'nosniff' } }) } catch { return new Response('Kit not built', { status: 404 }) }
+  }
   const c = parseCanvasUrl(url)
   if (!c) return new Response('Not found', { status: 404 })
   try {
@@ -32,7 +36,11 @@ async function serveCanvas(url: string): Promise<Response> {
       headers: { authorization: `Bearer ${serverToken()}` },
     })
     if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
-    const { html } = (await res.json()) as { html?: unknown }
+    const { html, format, js } = (await res.json()) as { html?: unknown; format?: unknown; js?: unknown }
+    if (format === 'tsx') {
+      if (typeof js !== 'string') return new Response('Bad canvas', { status: 502 })
+      return new Response(tsxShell(js), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': TSX_CSP, 'x-content-type-options': 'nosniff' } })
+    }
     if (typeof html !== 'string') return new Response('Bad canvas', { status: 502 })
     return new Response(html, {
       headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' },

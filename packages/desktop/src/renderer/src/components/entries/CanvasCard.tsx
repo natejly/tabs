@@ -1,5 +1,13 @@
+import { useRef } from 'react'
 import { canvasUrl } from '../../lib/canvasUrl'
+import { useCanvasHost } from '../../lib/canvasState'
 import { Icon } from '../icons'
+
+function CanvasFrame({ id, title, version }: { id: string; title: string; version: number }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  useCanvasHost(frame, id)
+  return <iframe ref={frame} className="canvas-card-frame" title={title} loading="lazy" sandbox="allow-scripts allow-downloads" src={canvasUrl(id, version)} />
+}
 
 /** Chat card for a canvas artifact: the canvas inline (sandboxed, lazy-loaded) with a button that opens it beside the chat. Same chrome as UiCard. */
 export function CanvasCard({ id, title, version, onOpen }: { id: string; title: string; version?: number; onOpen(): void }) {
@@ -10,7 +18,7 @@ export function CanvasCard({ id, title, version, onOpen }: { id: string; title: 
         {version && <span className="tnum">v{version}</span>}
         <button className="btn sm ghost" onClick={onOpen}>Open in panel</button>
       </div>
-      {version && <iframe className="canvas-card-frame" title={title} loading="lazy" sandbox="allow-scripts allow-downloads" src={canvasUrl(id, version)} />}
+      {version && <CanvasFrame id={id} title={title} version={version} />}
     </div>
   )
 }

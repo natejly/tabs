@@ -12,9 +12,9 @@ test('canvas presentations: create, edit diff, unknown id, bad op', async () => 
     const agent = ctx.agents.ensureMain()
     const cv = canvases(ctx).put({ id: 'c1', agentId: agent.id, title: 'Chart', version: 1, html: '<p>a</p>\n<p>b</p>', createdAt: 1, updatedAt: 1 })
     const o = { agent }
-    const c = await tool('canvas_create').present!(ctx, { title: 'New', html: '<b>x</b>' }, o)
+    const c = await tool('canvas_create').present!(ctx, { title: 'New', tsx: 'export default () => null' }, o)
     assert.equal(c.title, 'Create canvas New?')
-    assert.equal(c.fields!.find((f) => f.label === 'Change')!.value, '+<b>x</b>')
+    assert.equal(c.fields!.find((f) => f.label === 'Change')!.value, '+export default () => null')
     const e = await tool('canvas_edit').present!(ctx, { id: cv.id, baseVersion: 1, ops: [{ op: 'str_replace', old: '<p>b</p>', new: '<p>c</p>' }, { op: 'set_title', title: 'Chart 2' }] }, o)
     assert.equal(e.title, 'Edit canvas Chart?')
     assert.equal(e.fields!.find((f) => f.label === 'Change')!.value, '-<p>b</p>\n+<p>c</p>')
