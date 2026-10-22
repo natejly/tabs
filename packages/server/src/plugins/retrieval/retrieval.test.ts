@@ -131,3 +131,17 @@ test('relevance cutoff: a nonsense query gets no semantic-only hits; a paraphras
   assert.equal(h!.ref, 'car')
   assert.ok(h!.sim! >= 0.2 + 0.08 && h!.strong && !h!.kw)
 })
+
+test('search does not wait on a cold embedder: keyword-only, embed never called', async () => {
+  const db = new Database(':memory:')
+  for (const x of RAG_SCHEMA) db.exec(x)
+  const fake = new FakeEmbedder()
+  let cold = false, calls = 0
+  const s = new RagStore(db, { id: fake.id, dims: fake.dims, minSim: fake.minSim, ready: () => !cold, embed: (t, k) => (calls++, fake.embed(t, k)) })
+  s.upsert({ id: 'a', owner: 'o', kind: 'file', ref: 'a', title: 'a.md', text: 'the zeppelin launch', updatedAt: 1 })
+  await s.embedPending(10)
+  cold = true
+  const before = calls
+  assert.deepEqual((await s.search('zeppelin', { owners: ['o'] })).map((h) => h.docId), ['a'])
+  assert.equal(calls, before)
+})

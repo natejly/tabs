@@ -36,7 +36,7 @@ const embedderFor = (ctx: Ctx, id: Engine, s: State): Embedder | undefined => {
   if (id === 'fireworks') return new FireworksEmbedder(() => resolveKey(ctx, 'fireworks')?.key)
   if (id !== 'local') return undefined
   const e = new LlamaEmbedder()
-  return { id: e.id, dims: e.dims, minSim: e.minSim, embed: (t, k, o) => { s.lastEmbed = Date.now(); return e.embed(t, k, o) } }
+  return { id: e.id, dims: e.dims, minSim: e.minSim, ready: () => e.ready(), embed: (t, k, o) => { s.lastEmbed = Date.now(); return e.embed(t, k, o) } }
 }
 
 function state(ctx: Ctx): State {
