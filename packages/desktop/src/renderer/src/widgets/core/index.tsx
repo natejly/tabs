@@ -30,7 +30,7 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
           {multi ? (
             <Actions>
               {options.map((o) => (
-                <label key={o.id} className="wg-check">
+                <label key={o.id} className="wg-check check">
                   <input type="checkbox" checked={picked.includes(o.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, o.id] : p.filter((x) => x !== o.id)))} /> {String(o.label)}
                 </label>
               ))}

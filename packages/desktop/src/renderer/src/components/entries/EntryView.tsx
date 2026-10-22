@@ -2,6 +2,7 @@ import type { Entry, ManifestItem, TurnStats } from '@grokbot/protocol'
 import { useContext, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
+import { answerText } from '../../lib/replies'
 import { useApp } from '../../context'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
@@ -184,7 +185,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
                 ))}
               </div>
             )}
-            {b.text && <div className="pre-wrap"><MentionText text={b.text} /></div>}
+            {b.text && <div className="pre-wrap"><MentionText text={answerText(b.text)} /></div>}
             {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
           </div>
           <ReactionPills entry={entry} reactions={b.reactions} />
