@@ -6,6 +6,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { CodeEvent, CodeSession } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
+import { appRows } from '../../apps.js'
 import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -169,6 +170,14 @@ t('start below 20% free memory returns the percentage and starts nothing until c
   mem.level = () => 20
   assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'y', branch: 'at-20' })).status, 201)
   assert.equal(x.fakes.length, 2)
+})
+
+t('claude-code is a listed built-in plugin (Settings > Plugins) and its row follows the off switch', () => [], async (x) => {
+  const row = () => appRows(x.ctx).find((r) => r.id === 'claude-code')
+  assert.equal(row()?.kind, 'builtin')
+  assert.equal(row()?.enabledGlobally, true)
+  x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
+  assert.equal(row()?.enabledGlobally, false)
 })
 
 t('plugin off: every route is 404 and the start tool refuses', hold, async (x) => {
