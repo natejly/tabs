@@ -64,7 +64,7 @@ const sendPrompt = z.object({
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
   voice: z.object({ model: z.enum(['auto', 'same', 'fast']), heard: z.string().max(2000).optional() }).optional(),
-})
+}).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
 
 /** The owner-token check (constant time), shared with plugin `upgrades` handlers that authenticate a websocket themselves. */
 export function makeAuthed(token: string): (given?: string) => boolean {

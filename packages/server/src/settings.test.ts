@@ -32,3 +32,15 @@ test('an explicit zone resolves to itself', () => {
   assert.equal(ctx.settings.timezone(), 'Pacific/Auckland')
   cleanup()
 })
+
+// Regression: ISSUE-006 — an unknown zone name was saved, then showed up in every prompt's clock and broke new cron routines
+// Found by /qa on 2026-10-21
+test('an unknown timezone is rejected and the old zone is kept; "" still follows the system', () => {
+  const { ctx, cleanup } = mk()
+  ctx.settings.put({ timezone: 'Pacific/Auckland' })
+  assert.throws(() => ctx.settings.put({ timezone: 'Mars/Base' }), /Unknown timezone/)
+  assert.equal(ctx.settings.timezone(), 'Pacific/Auckland')
+  ctx.settings.put({ timezone: '' })
+  assert.equal(ctx.settings.timezone(), systemTimezone())
+  cleanup()
+})

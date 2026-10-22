@@ -102,7 +102,7 @@ export function Library() {
         ) : <ul className="list doc-list">{page.items.map(row)}</ul>}
         {page && page.total > page.items.length && <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
         {autoSave !== null && (
-          <label className="row gap hint">
+          <label className="check">
             <input type="checkbox" checked={autoSave} onChange={(e) => toggleAuto(e.target.checked)} />
             Auto-save long replies (documents over 1,500 words and whole code files) to the Library
           </label>
