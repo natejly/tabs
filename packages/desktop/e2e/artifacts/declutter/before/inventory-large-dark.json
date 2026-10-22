@@ -1150,10 +1150,6 @@
             "label": "Timezone"
           },
           {
-            "kind": "switch",
-            "label": "Allow incoming webhooks"
-          },
-          {
             "kind": "select",
             "label": "Transcription"
           },
@@ -1164,10 +1160,6 @@
           {
             "kind": "button",
             "label": "Download"
-          },
-          {
-            "kind": "select",
-            "label": "Talk mode engine"
           },
           {
             "kind": "button",
@@ -1182,6 +1174,18 @@
             "label": "Play sample"
           },
           {
+            "kind": "switch",
+            "label": "Tweaker mode"
+          },
+          {
+            "kind": "switch",
+            "label": "Allow incoming webhooks"
+          },
+          {
+            "kind": "select",
+            "label": "Talk mode engine"
+          },
+          {
             "kind": "select",
             "label": "Model for spoken turns"
           },
@@ -1192,10 +1196,6 @@
           {
             "kind": "button",
             "label": "Replay"
-          },
-          {
-            "kind": "switch",
-            "label": "Tweaker mode"
           }
         ]
       },
@@ -1229,23 +1229,6 @@
           {
             "kind": "button",
             "label": "Pair"
-          }
-        ]
-      },
-      "Apps": {
-        "count": 3,
-        "controls": [
-          {
-            "kind": "button",
-            "label": "Google WorkspaceNeeds sign-inGmail, Calendar, Tasks, Drive, Docs and Sheets"
-          },
-          {
-            "kind": "button",
-            "label": "Open Google Workspace"
-          },
-          {
-            "kind": "button",
-            "label": "Add server"
           }
         ]
       },
@@ -1492,7 +1475,7 @@
         ]
       },
       "Activity": {
-        "count": 6,
+        "count": 13,
         "controls": [
           {
             "kind": "select",
@@ -1517,6 +1500,34 @@
           {
             "kind": "button",
             "label": "All"
+          },
+          {
+            "kind": "button",
+            "label": "bridge"
+          },
+          {
+            "kind": "button",
+            "label": "credential"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "imsg"
+          },
+          {
+            "kind": "button",
+            "label": "machineId, label"
           }
         ]
       }
@@ -1524,7 +1535,6 @@
     "settingsNav": [
       "General",
       "Devices",
-      "Apps",
       "Plugins",
       "Usage",
       "Activity"
@@ -2689,10 +2699,6 @@
             "label": "Timezone"
           },
           {
-            "kind": "switch",
-            "label": "Allow incoming webhooks"
-          },
-          {
             "kind": "select",
             "label": "Transcription"
           },
@@ -2703,10 +2709,6 @@
           {
             "kind": "button",
             "label": "Download"
-          },
-          {
-            "kind": "select",
-            "label": "Talk mode engine"
           },
           {
             "kind": "button",
@@ -2721,6 +2723,18 @@
             "label": "Play sample"
           },
           {
+            "kind": "switch",
+            "label": "Tweaker mode"
+          },
+          {
+            "kind": "switch",
+            "label": "Allow incoming webhooks"
+          },
+          {
+            "kind": "select",
+            "label": "Talk mode engine"
+          },
+          {
             "kind": "select",
             "label": "Model for spoken turns"
           },
@@ -2731,10 +2745,6 @@
           {
             "kind": "button",
             "label": "Replay"
-          },
-          {
-            "kind": "switch",
-            "label": "Tweaker mode"
           }
         ]
       },
@@ -2768,23 +2778,6 @@
           {
             "kind": "button",
             "label": "Pair"
-          }
-        ]
-      },
-      "Apps": {
-        "count": 3,
-        "controls": [
-          {
-            "kind": "button",
-            "label": "Google WorkspaceNeeds sign-inGmail, Calendar, Tasks, Drive, Docs and Sheets"
-          },
-          {
-            "kind": "button",
-            "label": "Open Google Workspace"
-          },
-          {
-            "kind": "button",
-            "label": "Add server"
           }
         ]
       },
@@ -3067,7 +3060,7 @@
         ]
       },
       "Activity": {
-        "count": 6,
+        "count": 13,
         "controls": [
           {
             "kind": "select",
@@ -3092,12 +3085,64 @@
           {
             "kind": "button",
             "label": "All"
+          },
+          {
+            "kind": "button",
+            "label": "bridge"
+          },
+          {
+            "kind": "button",
+            "label": "credential"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "imsg"
+          },
+          {
+            "kind": "button",
+            "label": "machineId, label"
           }
         ]
       },
       "Models": {
-        "count": 31,
+        "count": 37,
         "controls": [
+          {
+            "kind": "button",
+            "label": "Test"
+          },
+          {
+            "kind": "button",
+            "label": "Replace key"
+          },
+          {
+            "kind": "button",
+            "label": "Test"
+          },
+          {
+            "kind": "button",
+            "label": "Replace key"
+          },
+          {
+            "kind": "input:password",
+            "label": "Fireworks API key"
+          },
+          {
+            "kind": "button",
+            "label": "Save"
+          },
           {
             "kind": "select",
             "label": "Default model"
@@ -3293,60 +3338,6 @@
           }
         ]
       },
-      "Providers": {
-        "count": 6,
-        "controls": [
-          {
-            "kind": "button",
-            "label": "Test"
-          },
-          {
-            "kind": "button",
-            "label": "Replace key"
-          },
-          {
-            "kind": "button",
-            "label": "Test"
-          },
-          {
-            "kind": "button",
-            "label": "Replace key"
-          },
-          {
-            "kind": "input:password",
-            "label": "Fireworks API key"
-          },
-          {
-            "kind": "button",
-            "label": "Save"
-          }
-        ]
-      },
-      "Server": {
-        "count": 5,
-        "controls": [
-          {
-            "kind": "button",
-            "label": "Re-check"
-          },
-          {
-            "kind": "radio",
-            "label": "Local (this computer)"
-          },
-          {
-            "kind": "radio",
-            "label": "Remote"
-          },
-          {
-            "kind": "button",
-            "label": "Save"
-          },
-          {
-            "kind": "button",
-            "label": "Stop all"
-          }
-        ]
-      },
       "Approvals & review": {
         "count": 15,
         "controls": [
@@ -3413,16 +3404,8 @@
         ]
       },
       "Limits": {
-        "count": 5,
+        "count": 7,
         "controls": [
-          {
-            "kind": "input:number",
-            "label": "Daily cap, all Bots"
-          },
-          {
-            "kind": "input:number",
-            "label": "Daily cap, each Bot"
-          },
           {
             "kind": "input:number",
             "label": "Max steps per turn"
@@ -3434,12 +3417,7 @@
           {
             "kind": "input:number",
             "label": "Parallel subagents"
-          }
-        ]
-      },
-      "Crew": {
-        "count": 4,
-        "controls": [
+          },
           {
             "kind": "input:number",
             "label": "Cost cap per owner message"
@@ -3458,9 +3436,29 @@
           }
         ]
       },
-      "Computers": {
-        "count": 53,
+      "System": {
+        "count": 58,
         "controls": [
+          {
+            "kind": "button",
+            "label": "Re-check"
+          },
+          {
+            "kind": "radio",
+            "label": "Local (this computer)"
+          },
+          {
+            "kind": "radio",
+            "label": "Remote"
+          },
+          {
+            "kind": "button",
+            "label": "Save"
+          },
+          {
+            "kind": "button",
+            "label": "Stop all"
+          },
           {
             "kind": "select",
             "label": "Local execution"
@@ -3679,18 +3677,14 @@
     "settingsNav": [
       "General",
       "Devices",
-      "Apps",
       "Plugins",
       "Usage",
       "Activity",
       "Models",
       "Context",
-      "Providers",
-      "Server",
       "Approvals & review",
       "Limits",
-      "Crew",
-      "Computers"
+      "System"
     ]
   }
 }
