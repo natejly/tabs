@@ -8,6 +8,7 @@ import { Avatar, BoathouseMark, ContextMenu, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
+import { CodePill } from './code/CodePill'
 import { MeetingPill } from './meetings/MeetingPill'
 import { useRecorder } from './meetings/hooks'
 import { recorder } from '../lib/meetings/recorder'
@@ -357,6 +358,7 @@ export function Sidebar() {
         {meeting.phase === 'idle' || meeting.phase === 'starting'
           ? <Tile label="Start meeting" onClick={() => recorder.openDialog({ title: '' })}><Icon name="mic" size={20} /></Tile>
           : <MeetingPill />}
+        <CodePill />
         {NAV.map((n) => {
           const count = badge[n.view] ?? 0
           return (

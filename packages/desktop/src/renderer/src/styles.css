@@ -1452,3 +1452,37 @@ button.bchip { cursor: pointer; }
 .mark-strip > b { width: 84px; font: 11px/1 var(--font-mono, monospace); color: var(--text-3); }
 .mark-frame { display: inline-grid; place-items: center; min-width: 40px; color: var(--accent); }
 .mark-frame *, .mark-frame *::before, .mark-frame *::after { animation-play-state: paused !important; animation-delay: var(--f) !important; }
+
+/* ===== Claude Code (pill, session page, diff, activity) ===== */
+.code-pill { -webkit-app-region: no-drag; width: 60px; padding: var(--s-1) 0; display: grid; justify-items: center; gap: 1px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); cursor: pointer; }
+.code-pill:hover { background: var(--surface-hover); }
+.code-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-working); flex: none; }
+.code-dot.waiting { background: var(--warn); }
+.code-dot.pulse { animation: mt-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .code-dot.pulse { animation: none; } }
+.code-page { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); height: 100%; min-height: 0; min-width: 0; }
+.code-body { flex: 1; min-height: 0; overflow-y: auto; }
+.code-body.flush { display: flex; flex-direction: column; overflow: hidden; }
+.code-group { margin: 0; font-size: var(--fs-2); font-weight: 600; }
+.code-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1); }
+.code-row { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); background: var(--surface); border-radius: var(--radius-md); min-width: 0; }
+.code-row.col { flex-direction: column; align-items: stretch; }
+.code-row .stack { min-width: 0; }
+.code-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s-3); }
+.code-repo { gap: var(--s-2); }
+.code-drawer summary { cursor: pointer; color: var(--text-3); font-size: var(--fs-1); }
+.code-drawer pre, .code-out { margin: var(--s-1) 0 0; max-height: 280px; overflow: auto; padding: var(--s-2); background: var(--surface-2); border-radius: var(--radius-sm); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-cmd { color: var(--text-2); overflow-wrap: anywhere; }
+.code-activity-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.code-activity { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-2); padding-right: var(--s-1); }
+.code-jump { position: absolute; right: var(--s-3); bottom: var(--s-3); box-shadow: var(--shadow-1); }
+.code-diff-wrap { display: flex; flex-direction: column; gap: var(--s-2); height: 100%; min-height: 0; }
+.code-diff { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(120px, 36%) 1fr; gap: var(--s-2); }
+.code-files { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.code-files button { width: 100%; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: var(--fs-1); text-align: left; cursor: pointer; }
+.code-files button:hover { background: var(--surface-hover); }
+.code-files button.on { background: var(--accent-soft); color: var(--text); }
+.code-patch { overflow: auto; min-width: 0; background: var(--surface); border-radius: var(--radius-md); padding: var(--s-2); }
+.code-patch .diff-pre { margin: 0; white-space: pre; overflow-wrap: normal; }
+.code-steer { display: flex; gap: var(--s-2); align-items: flex-end; }
+.code-steer textarea { flex: 1; resize: none; }

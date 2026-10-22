@@ -16,7 +16,7 @@ test('aliases and advanced filtering', () => {
   assert.equal(findCommand('nope', true), undefined)
   assert.ok(!matchCommands('', false).some((c) => c.name === 'model'))
   assert.ok(matchCommands('', true).some((c) => c.name === 'model'))
-  assert.deepEqual(matchCommands('c', false).map((c) => c.name), ['clear', 'computer'])
+  assert.deepEqual(matchCommands('c', false).map((c) => c.name), ['clear', 'computer', 'code'])
   assert.deepEqual(matchCommands('ne', false).map((c) => c.name), ['clear'])
   assert.deepEqual(matchCommands('zz', true), [])
 })

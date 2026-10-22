@@ -30,6 +30,11 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'host_read_file': return { label: 'Read (your computer)', preview: str(i.path), mono: true }
     case 'host_write_file': return { label: 'Write (your computer)', preview: str(i.path), mono: true }
     case 'host_list_directory': return { label: 'List (your computer)', preview: str(i.path), mono: true }
+    case 'Bash': return { label: 'Command', preview: `$ ${str(i.command)}`, mono: true }
+    case 'Read': case 'Write': case 'Edit': case 'MultiEdit': case 'NotebookEdit': return { label: t.name, preview: str(i.file_path), mono: true }
+    case 'Grep': case 'Glob': return { label: t.name, preview: str(i.pattern), mono: true }
+    case 'WebFetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
+    case 'Task': return { label: 'Subagent', preview: str(i.description), mono: false }
     case 'computer': return { label: "Bot's screen", preview: describeComputer(i), mono: false }
     case 'web_search': return { label: 'Web search', preview: str(i.query), mono: false }
     case 'web_fetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
