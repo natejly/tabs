@@ -1524,3 +1524,19 @@ body:has(.ov) { background: transparent; }
 .ov-ask input { flex: 1; min-width: 0; }
 .ov-ask select { width: auto; max-width: 130px; }
 .ov-foot { padding: 0 var(--s-3) var(--s-2); flex: none; }
+
+/* message bubbles (Settings > Message bubbles; .transcript.bubbles only, so the full-width layout is untouched when off) */
+.bubbles .bub { display: flex; flex-direction: column; position: relative; }
+.bubbles .bub-user { align-items: flex-end; }
+.bubbles .bub-agent { align-items: flex-start; }
+.bubbles .bub:not(.bub-tail) { margin-bottom: calc(2px - var(--s-4)); }
+.bubbles .bub:focus-visible { outline-offset: 0; }
+.bubbles .bub > div { max-width: 75%; min-width: 0; }
+.bubbles .bub-user .bubble.user { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); border-color: transparent; border-radius: 18px; max-width: none; }
+.bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: 6px; }
+.bubbles .bub-agent .assistant { background: var(--surface-2); border: 1px solid var(--border); border-radius: 18px; padding: var(--s-2) var(--s-4); line-height: var(--lh-3); width: fit-content; max-width: 100%; }
+.bubbles .bub-agent.bub-tail .assistant { border-bottom-left-radius: 6px; }
+.bubbles .assistant :not(pre) > code { background: var(--surface); }
+.bubbles .assistant .codeblock { max-width: 100%; }
+.bubbles .bub-time { font-size: var(--fs-1); color: var(--text-3); margin: 2px var(--s-2) 0; opacity: 0; max-height: 0; overflow: hidden; transition: opacity var(--dur-1) var(--ease), max-height var(--dur-1) var(--ease); }
+.bubbles .bub:hover .bub-time, .bubbles .bub:focus-within .bub-time { opacity: 1; max-height: 20px; }
