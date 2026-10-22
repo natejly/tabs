@@ -27,6 +27,10 @@ export interface TurnState {
   /** Source of the run (suggestions are held for proactive turns, S3). */
   source: Initiator
   why?: string
+  /** Set by `reply_to`: the entry this turn's remaining text replies to (default: the message the turn answers). */
+  replyTo?: string
+  /** The owner message this turn answers (`react` defaults to it). */
+  messageId?: string
 }
 
 export interface ToolCtx {

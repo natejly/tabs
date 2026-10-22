@@ -14,6 +14,8 @@ import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../u
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
+import { ChatEntries } from './entries/reactions'
+import { stoppable } from '../lib/replies'
 import { ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { Icon } from './icons'
@@ -120,6 +122,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   )
 
 
+  useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
   useEffect(() => {
     const offNew = on('new-conversation', startFresh)
     const offStop = on('stop-run', () => { (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
@@ -166,6 +169,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   const items = useMemo(() => groupEntries(entries.filter((e) => visibleEntry(e, advancedMode))), [entries, advancedMode])
 
+  const shared = useMemo(() => ({ entries, stopIds: stoppable(entries) }), [entries])
   const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
 
   // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
@@ -206,6 +210,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const body = (
     <>
       <div className="transcript" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
+        <ChatEntries.Provider value={shared}>
         <div className="transcript-col">
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
@@ -225,6 +230,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           {agent && <Presence agent={agent} />}
           {thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
+        </ChatEntries.Provider>
       </div>
 
       {totals && totals.turns > 0 && (

@@ -334,3 +334,56 @@ test('runOwnerTool refuses a tool that opted in to vault secrets (cards never re
   assert.deepEqual(ran, [])
   s.cleanup()
 })
+
+// ---- question card: multi, Other, dismiss ----
+test('core.choice: multi answer, Other answer, validation, and the answer replies to the card', async () => {
+  const s = mk()
+  const sent: { text: string; replyTo?: string; queue?: boolean }[] = []
+  s.ctx.loop.sendPrompt = (async (r: { text: string; replyTo?: string; queue?: boolean }) => (sent.push(r), { dispatched: true, mode: 'queued' })) as never
+  const add = (data: object) => s.ctx.tx.add(s.main.id, s.main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.choice', data, fallback: 'f', state: 'active' }).entryId
+  const opts = [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }, { id: 'c', label: 'Gamma' }]
+  const multi = add({ title: 'Which?', options: opts, multi: true, other: true })
+  assert.equal((await s.post(multi, 'answer', {})).status, 400) // nothing chosen
+  assert.equal((await s.post(multi, 'answer', { options: 'a\nzzz' })).status, 400)
+  assert.equal((await s.post(multi, 'answer', { other: 'x'.repeat(501) })).status, 400)
+  assert.equal(sent.length, 0)
+  assert.equal((await s.post(multi, 'answer', { options: 'a\nc' })).status, 200)
+  assert.equal(sent[0]!.text, '[Answered "Which?"] Alpha, Gamma')
+  assert.equal(sent[0]!.replyTo, multi)
+  assert.equal(sent[0]!.queue, true)
+  const single = add({ title: 'One?', options: opts })
+  assert.equal((await s.post(single, 'answer', { options: 'a\nb' })).status, 400) // not multi
+  assert.equal((await s.post(single, 'answer', { other: 'Delta' })).status, 200)
+  assert.equal(sent[1]!.text, '[Answered "One?"] Other: Delta')
+  assert.equal(sent[1]!.replyTo, single)
+  const noOther = add({ title: 'Closed?', options: opts, other: false })
+  assert.equal((await s.post(noOther, 'answer', { other: 'Delta' })).status, 400)
+  s.cleanup()
+})
+
+test('core.choice / core.confirm dismiss: card closes, no turn, a notice waits for the next one', async () => {
+  const s = mk()
+  let sent = 0
+  s.ctx.loop.sendPrompt = (async () => (sent++, { dispatched: true, mode: 'queued' })) as never
+  const card = (type: string, data: object) => s.ctx.tx.add(s.main.id, s.main.currentSessionId, { kind: 'widget', pluginId: 'core', type, data, fallback: 'f', state: 'active' }).entryId
+  const a = card('core.choice', { title: 'Which?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] })
+  const b = card('core.confirm', { title: 'Go?', label: 'Do it' })
+  assert.equal((await s.post(a, 'dismiss')).status, 200)
+  assert.equal((await s.post(b, 'dismiss')).status, 200)
+  const w = s.ctx.tx.get(a)!.body
+  assert.ok(w.kind === 'widget' && w.state === 'done' && w.note === 'Dismissed')
+  assert.equal(sent, 0)
+  assert.deepEqual(s.ctx.suggestions.pendingNotices(s.main.id), ['Owner dismissed your question "Which?" without answering.', 'Owner dismissed your question "Go?" without answering.'])
+  assert.equal((await s.post(a, 'dismiss')).status, 409)
+  s.cleanup()
+})
+
+test('ask_owner: multi and other reach the card data', async () => {
+  const s = mk()
+  const { c } = s.toolCtx()
+  const tool = s.ctx.plugins.get('core')!.tools.find((x) => x.name === 'ask_owner')!
+  await tool.run({ title: 'Pick', multi: true, other: false, options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }, { ...c, widget: widgetPoster(s.ctx, 'core', s.t, c.turn, 'tu') })
+  const w = s.ctx.tx.page(s.main.id).find((x) => x.body.kind === 'widget')!.body
+  assert.ok(w.kind === 'widget' && (w.data as { multi: boolean }).multi === true && (w.data as { other: boolean }).other === false)
+  s.cleanup()
+})
