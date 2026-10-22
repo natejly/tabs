@@ -4,8 +4,8 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { assertSafe, buildEnv, interrupt, PushQueue, recoverSessions, resume, startSession, steer, stepOf, stop, tick } from './runner.js'
-import { env as clock, events, sessions, type Rec } from './store.js'
+import { assertSafe, buildEnv, create, interrupt, PushQueue, recoverSessions, resume, startSession, steer, stepOf, stop, tick } from './runner.js'
+import { config, env as clock, events, sessions, type Rec } from './store.js'
 
 interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
 
@@ -260,10 +260,10 @@ test('auth: apiKey sets the key, cli strips it; other variables pass through', (
   }
 })
 
-t('the env reaching the SDK follows auth', [[init()], [init()]], async (x) => {
+t('auth apiKey (the optional alternative): the SDK gets the stored key', [[init()], [init()]], async (x) => {
   await x.start()
   assert.equal((x.fakes[0]!.options.env as Record<string, string>).ANTHROPIC_API_KEY, 'sk-ant-test-1234')
-})
+}, { auth: 'apiKey' })
 t('auth cli: the SDK gets no key variables', [[init()]], async (x) => {
   const saved = process.env.ANTHROPIC_API_KEY
   process.env.ANTHROPIC_API_KEY = 'leaked-from-server'
@@ -285,54 +285,56 @@ t('apiKey auth without a key fails with a hint', [[]], async (x) => {
     if (saved.a !== undefined) process.env.ANTHROPIC_API_KEY = saved.a
     if (saved.c !== undefined) process.env.CLAUDE_KEY = saved.c
   }
-}, {}, false)
+}, { auth: 'apiKey' }, false)
 
-// ---- admission ----
-t('low memory holds a new session (twice) and the next tick starts it after recovery', [[init()], [init()]], async (x) => {
-  x.h.level = 5
-  const a = await x.start({ prompt: 'one' })
-  const b = await x.start({ prompt: 'two' })
-  for (const id of [a, b]) {
-    assert.equal(x.get(id).state, 'queued')
-    assert.equal(x.get(id).holdReason, 'memory')
-    assert.equal(x.get(id).live, false)
-  }
-  assert.ok(events(x.ctx, a).some((e) => e.kind === 'note' && e.text === 'Held: low memory (5% free, floor 15%)'))
-  assert.equal(x.fakes.length, 0)
-  tick(x.ctx)
-  assert.equal(x.fakes.length, 0)
-  x.h.level = 40
-  tick(x.ctx)
-  assert.equal(x.fakes.length, 2)
-  assert.equal(x.get(a).state, 'running')
-  assert.equal(x.get(a).holdReason, undefined)
-  assert.equal(x.fakes[0]!.options.cwd, x.root)
-  await waitFor(() => x.fakes[0]!.pushed.length === 1)
-  assert.equal(x.fakes[0]!.pushed[0]!.message.content, 'one') // FIFO
-  assert.equal(x.fakes[1]!.pushed.length === 0 || x.fakes[1]!.pushed[0]!.message.content === 'two', true)
+// ---- auth default ----
+t('the default config uses the Claude CLI login: no key reaches the SDK even when one is stored', [[init()]], async (x) => {
+  assert.equal(config(x.ctx).auth, 'cli')
+  const saved = process.env.ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_API_KEY = 'leaked-from-server'
+  try {
+    await x.start()
+    const e = x.fakes[0]!.options.env as Record<string, string | undefined>
+    assert.equal(e.ANTHROPIC_API_KEY, undefined)
+    assert.equal(e.CLAUDE_KEY, undefined)
+  } finally { if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved }
 })
 
-t('maxConcurrent holds the next session; a session ending admits the oldest queued one', [[init()], [init()], [init()], [init()]], async (x) => {
-  const ids = []
-  for (const p of ['A', 'B', 'C', 'D']) ids.push(await x.start({ prompt: p }))
-  assert.equal(x.fakes.length, 2)
-  assert.deepEqual(ids.map((i) => x.get(i).state), ['running', 'running', 'queued', 'queued'])
-  assert.equal(x.get(ids[2]!).holdReason, 'concurrency')
-  await stop(x.ctx, ids[0]!)
-  assert.equal(x.fakes.length, 3)
-  await waitFor(() => x.fakes[2]!.pushed.length === 1)
-  assert.equal(x.fakes[2]!.pushed[0]!.message.content, 'C')
-  assert.deepEqual(ids.map((i) => x.get(i).state), ['stopped', 'running', 'running', 'queued'])
-}, { maxConcurrent: 2 })
-
-t('stopping a queued session cancels it', [[]], async (x) => {
-  x.h.level = 1
+// ---- memory confirmation and no session cap ----
+t('resume below 20% free asks first; with confirm it starts; at 20% it starts with no prompt', [[init('sdk-m')], [init('sdk-m')], [init('sdk-m')]], async (x) => {
   const id = await x.start()
   await stop(x.ctx, id)
-  assert.equal(x.get(id).state, 'stopped')
-  x.h.level = 50
+  x.h.level = 12.4
+  assert.deepEqual(await resume(x.ctx, id), { needsConfirmation: true, freeMemoryPct: 12 })
+  assert.equal(x.fakes.length, 1)
+  assert.equal(x.get(id).live, false)
+  assert.equal(await resume(x.ctx, id, undefined, true), undefined)
+  assert.equal(x.fakes.length, 2)
+  assert.equal(x.get(id).live, true)
+  await stop(x.ctx, id)
+  x.h.level = 20
+  assert.equal(await resume(x.ctx, id), undefined)
+  assert.equal(x.fakes.length, 3)
+})
+
+t('there is no concurrent-session cap', [[init()], [init()], [init()], [init()], [init()], [init()]], async (x) => {
+  for (let i = 0; i < 6; i++) await x.start({ prompt: `p${i}` })
+  assert.equal(x.fakes.length, 6)
+  assert.equal(sessions(x.ctx).list().filter((s) => s.live).length, 6)
+})
+
+t('when the plugin is off nothing starts and the tick stops live sessions', [[init()], [init()]], async (x) => {
+  const id = await x.start()
+  await stop(x.ctx, id)
+  const live = await x.start()
+  x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
+  await assert.rejects(resume(x.ctx, id), /off in Settings/)
+  await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'x' }), /off in Settings/)
+  assert.equal(x.fakes.length, 2)
   tick(x.ctx)
-  assert.equal(x.fakes.length, 0)
+  assert.equal(x.get(live).live, false)
+  assert.equal(x.get(live).state, 'stopped')
+  assert.equal(x.fakes[1]!.closed, true)
 })
 
 t('the idle closer closes after idleCloseMin and resume reopens', [[init('sdk-5'), done()], [init('sdk-5')]], async (x) => {

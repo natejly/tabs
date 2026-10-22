@@ -23,7 +23,7 @@ const oneLine = (e: CodeEvent): string => {
     case 'note': return `note: ${e.text.slice(0, 120)}`
   }
 }
-const row = (s: Rec): string => `${s.id} · ${s.title} · ${s.state}${s.holdReason ? ` (held: ${s.holdReason})` : ''} · ${usd(s.costUsd)}${s.step ? ` · ${s.step}` : ''}`
+const row = (s: Rec): string => `${s.id} · ${s.title} · ${s.state} · ${usd(s.costUsd)}${s.step ? ` · ${s.step}` : ''}`
 
 export const codeTools: ToolDef[] = [
   {
@@ -37,6 +37,7 @@ export const codeTools: ToolDef[] = [
       branch: S("Branch/worktree name for 'new' (default: from the title)"),
       model: S('Model id (default: the configured one)'),
       resume: S('Resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
+      confirm: { type: 'boolean', description: 'Set true ONLY after the owner has been told the free-memory percentage and explicitly agreed to start anyway' },
     },
     required: ['repo', 'prompt'],
     write: true,
@@ -47,9 +48,10 @@ export const codeTools: ToolDef[] = [
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
       const s = await create(c.ctx, {
         agentId: c.t.agent.id, source: c.source, repoId: str(i.repo, 'repo'), prompt: str(i.prompt, 'prompt'),
-        title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), resume,
+        title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), resume, confirm: i.confirm === true,
       })
-      return `Started session ${s.id} (${s.state}${s.holdReason ? `, held: ${s.holdReason}` : ''}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. Check progress with claude_code_status.`
+      if ('needsConfirmation' in s) return `Not started: only ${s.freeMemoryPct}% of memory is free. Tell the owner and ask whether to start anyway; if they agree, call claude_code_start again with confirm=true.`
+      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. Check progress with claude_code_status.`
     },
   },
   {
