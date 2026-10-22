@@ -132,12 +132,12 @@ test('genui: the price slider filters table rows', async ({ page, env }) => {
   await expect(rows).toHaveCount(2)
 })
 
-test('genui: a button sends the owner a [UI "..."] message', async ({ page, env }) => {
+test('genui: a button sends the Bot a message labelled as from the app', async ({ page, env }) => {
   const c = GOLDEN.find((x) => x.id === 'feedback-form')!
   const card = await ask(page, env, c.id, c.prompt)
   await card.getByLabel('Your name').fill('Sam')
   await card.getByRole('button', { name: 'Send feedback' }).click()
-  await expect(page.locator('.transcript').getByText(/\[UI "Send feedback"\] Here is my feedback/)).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('.transcript').getByText(/From the "Send feedback" app.*Here is my feedback/)).toBeVisible({ timeout: 20_000 })
 })
 
 test('genui: hostile text stays text', async ({ page, env }) => {
