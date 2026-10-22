@@ -2,7 +2,7 @@ import type { Entry, ManifestItem, TurnStats } from '@grokbot/protocol'
 import { useContext, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
-import { answerText } from '../../lib/replies'
+import { answerText, showsQuote } from '../../lib/replies'
 import { useApp } from '../../context'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
@@ -141,7 +141,7 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
 
 export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
   const { agents, openBeside, advancedMode } = useApp()
-  const { stopIds } = useContext(ChatEntries)
+  const { entries, stopIds } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
   // A different Bot wrote this than the chat's owner: a crew thread, an invited @Bot reply, a routed reply in the main chat.
@@ -198,7 +198,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       return (
         <div className={`assistant msg${b.held && routineChrome(b.proactive, advancedMode) ? ' held' : ''}`}>
           {byline}
-          <QuoteLine replyTo={b.replyTo} />
+          {showsQuote(entries, entry.entryId, b.replyTo) && <QuoteLine replyTo={b.replyTo} />}
           {b.streaming && stopIds.has(entry.entryId) && (
             <button type="button" className="btn sm ghost danger turn-stop" aria-label="Stop this reply" title="Stop this reply" onClick={() => void api.interrupt(entry.agentId, b.replyTo).catch((e) => reportChatError(entry.agentId, e))}><Icon name="stop" size={12} /></button>
           )}
