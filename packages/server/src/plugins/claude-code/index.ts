@@ -55,6 +55,7 @@ const plugin: PluginManifest = {
   },
   start: (ctx) => {
     const t = setInterval(() => tick(ctx), 15_000)
+    t.unref()
     return () => clearInterval(t)
   },
   onAgentDelete: async (ctx, agentId) => {

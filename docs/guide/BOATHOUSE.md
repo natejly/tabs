@@ -48,6 +48,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/computer`: open the Computer tab (the Bot's computer).
 - `/edit`: edit this Bot.
 - `/model <model|default>`: set this Bot's model. Tweaker mode only.
+- `/code [prompt|stop]`: run a Claude Code session (a bare `/code` opens the Claude Code panel; `/code stop` stops the running one).
 - `/meeting [title]`: start recording a meeting (opens the Start dialog with this Bot and the title filled in). `/meeting stop` stops it; a bare `/meeting` while recording shows the live notes. You do this, a Bot cannot.
 - `/talk`: start or end a hands-free voice conversation with this Bot (see Voice).
 - `/guide`: open this guide in the side panel.

@@ -58,7 +58,7 @@ export class LlamaServer {
     if (!bin) return Promise.reject(new Error(this.o?.missing ?? NO_LLAMA))
     this.crashes = this.crashes.filter((t) => Date.now() - t < 3_600_000)
     if (this.crashes.length >= 3) { this.st = 'failed'; return Promise.reject(new Error(this.error ?? `${this.o?.name ?? 'llama-server'} keeps crashing`)) }
-    this.p = this.start(bin).catch((e) => { this.p = undefined; this.st = 'failed'; this.error = String(e?.message ?? e); throw e })
+    this.p = this.start(bin).catch((e) => { if (e?.stopped) throw e; this.p = undefined; this.st = 'failed'; this.error = String(e?.message ?? e); throw e })
     return this.p
   }
 
@@ -86,6 +86,7 @@ export class LlamaServer {
     const end = Date.now() + this.timeoutMs
     while (Date.now() < end) {
       if (died) throw new Error(died)
+      if (this.child !== child) throw Object.assign(new Error(`${this.o?.name ?? 'llama-server'} stopped`), { stopped: true })
       try { if ((await fetch(`http://127.0.0.1:${port}${this.o?.health ?? '/health'}`)).status === 200) { this.st = 'ready'; return { port } } } catch { /* not listening yet */ }
       await sleep(250)
     }

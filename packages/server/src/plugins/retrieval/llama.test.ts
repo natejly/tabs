@@ -56,3 +56,18 @@ test('a binary that rejects the model architecture maps to the too-old message',
     await assert.rejects(new LlamaServer(() => ['--embeddings']).ensure(), (e: Error) => e.message === TOO_OLD)
   } finally { setLlamaPath(undefined); fs.rmSync(dir, { recursive: true }) }
 })
+
+test('stop() during startup ends the ready-poll and leaves the server off', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-llama-'))
+  const bin = path.join(dir, 'llama-server')
+  fs.writeFileSync(bin, '#!/bin/sh\n[ "$1" = --version ] && exit 0\nexec sleep 30\n', { mode: 0o755 })
+  setLlamaPath(bin)
+  try {
+    const s = new LlamaServer(() => ['--embeddings'])
+    const p = s.ensure()
+    await new Promise((r) => setTimeout(r, 300))
+    s.stop()
+    await assert.rejects(p, /stopped/)
+    assert.equal(s.state(), 'off')
+  } finally { setLlamaPath(undefined); fs.rmSync(dir, { recursive: true }) }
+})
