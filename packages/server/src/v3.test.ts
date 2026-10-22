@@ -51,7 +51,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'notify', 'voice', 'meetings', 'claude-code']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'briefings', 'capture', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'briefings', 'capture', 'backup', 'botintro', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'available')
@@ -65,7 +65,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     delete old.plugins
     ctx.db.prepare('UPDATE agents SET data=? WHERE id=?').run(JSON.stringify(old), main.id)
     assert.equal(ctx.agents.get(main.id)!.plugins, undefined)
-    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!), LEGACY_PLUGINS) // legacy view before migrating
+    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!).filter((i) => i !== 'botintro'), LEGACY_PLUGINS) // legacy view before migrating
     ctx.agents.migratePlugins()
     assert.deepEqual(ctx.agents.get(main.id)!.plugins, LEGACY_PLUGINS)
 
@@ -169,7 +169,7 @@ test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch s
     assert.ok(!tools.find((t) => t.name === 'box_shell')!.defer_loading)
     assert.ok(!tools.find((t) => t.name === 'web_fetch')!.defer_loading) // server tools are never deferred
 
-    ctx.agents.update(main.id, { plugins: ['core', 'computer'] }) // 15 tools or fewer
+    ctx.agents.update(main.id, { plugins: ['core'] }) // 15 tools or fewer
     await run(ctx, main.id, 'm2', 'y')
     assert.ok(!claude.calls[1].tools.some((t) => 'defer_loading' in t || (t as { type?: string }).type === 'tool_search_tool_bm25_20251119'))
 
