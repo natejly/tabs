@@ -12,7 +12,7 @@
     "eval:ctxindex": "tsx src/eval/ctxindex.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "latest",
+    "@anthropic-ai/sdk": "^0.137.0",
     "@grokbot/protocol": "workspace:*",
     "@hono/node-server": "^1",
     "@modelcontextprotocol/sdk": "^1.32.1",
