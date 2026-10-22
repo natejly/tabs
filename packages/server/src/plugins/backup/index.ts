@@ -59,8 +59,9 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
   if (busy) throw new HttpError(409, 'A backup is already running')
   busy = true
   const r: Runs = { id: 'runs', at: Date.now(), targets: {} }
-  const tmp = fs.mkdtempSync(path.join(ctx.cfg.dataRoot, 'backup-tmp-'))
+  let tmp = ''
   try {
+    tmp = fs.mkdtempSync(path.join(ctx.cfg.dataRoot, 'backup-tmp-')) // inside the try: a failure here must not leave `busy` stuck
     const db = path.join(tmp, 'server.db')
     await ctx.db.backup(db)
     const bases = TARGETS.map((t) => baseOf(c, t)).filter((b): b is string => !!b)
@@ -79,7 +80,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
       } catch (e) { r.targets[t] = { at, status: 'error', message: errMsg(e) } }
     }
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true })
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true })
     busy = false
   }
   store(ctx).put(r)

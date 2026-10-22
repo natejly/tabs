@@ -288,3 +288,15 @@ test('a fresh install on a new data root lists and restores the old Mac\'s snaps
     assert.equal((await call2('POST', '/verify', { target: 'local', repo: oldRepo, passphrase: 'new mac passphrase' })).json.ok, true)
   } finally { b.cleanup(); s.cleanup() }
 })
+
+test('a failure before the run starts (data folder not writable) does not leave the backup stuck as "already running"', async () => {
+  const s = setup()
+  try {
+    await s.enable()
+    fs.chmodSync(s.root, 0o500)
+    assert.notEqual((await s.call('POST', '/run', {})).status, 200)
+    fs.chmodSync(s.root, 0o700)
+    const again = await s.call('POST', '/run', {})
+    assert.equal(again.status, 200, JSON.stringify(again.json))
+  } finally { fs.chmodSync(s.root, 0o700); s.cleanup() }
+})
