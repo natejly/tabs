@@ -361,6 +361,11 @@ export const api = {
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
   pairStart: (url: string) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url }),
   revokeDevice: (id: string) => req<void>('DELETE', `/api/devices/${id}`),
+  // Browser & Mac capture (plugin capture)
+  captureStatus: () => req<{ paired: boolean; createdAt: number | null; targetAgentId: string | null }>('GET', '/api/capture/status'),
+  captureToken: () => req<{ token: string }>('POST', '/api/capture/token'),
+  revokeCapture: () => req<void>('DELETE', '/api/capture/token'),
+  setCaptureTarget: (targetAgentId: string) => req<unknown>('PUT', '/api/capture/settings', { targetAgentId }),
   box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${agentId}/box`),
   stopBox: (agentId: string) => req<BoxResponse>('POST', `/api/agents/${agentId}/box/stop`),
   resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${agentId}/box/reset`),
