@@ -41,7 +41,6 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const [paneReq, setPaneReq] = useState<{ tab: PaneTab; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState<Live[]>([])
-  useEffect(() => setLive([]), [agentId, sessionId])
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
   const agentId = (crew ?? agent)!.id
@@ -50,6 +49,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   // Only the current session plus any the user revealed; replayed/updated entries of other sessions are ignored.
   const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
+  useEffect(() => setLive([]), [agentId, sessionId])
   const shown = useRef(new Set<string>())
   const add = useCallback((incoming: Entry[]) => setEntries((cur) => mergeEntries(cur, incoming.filter((e) => shown.current.has(e.sessionId)))), [])
   // Scroll anchor for prepends: keep the same content under the viewport.
