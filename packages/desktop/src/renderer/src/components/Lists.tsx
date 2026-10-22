@@ -38,6 +38,32 @@ export function TaskList({ tasks, showAgent }: { tasks: Task[]; showAgent?: bool
   )
 }
 
+/** Reminder text as plain text, with an inline edit of name and message. */
+function ReminderRow({ routine: r, onError }: { routine: Routine; onError: (e: unknown) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(r.name)
+  const [text, setText] = useState(r.reminder ?? '')
+  if (!editing) {
+    return (
+      <div className="row gap">
+        <span className="grow pre-wrap">{r.reminder}</span>
+        <button className="btn sm ghost" onClick={() => { setName(r.name); setText(r.reminder ?? ''); setEditing(true) }}>Edit</button>
+      </div>
+    )
+  }
+  const save = () => api.updateRoutine(r.id, { ...(name.trim() !== r.name ? { name: name.trim() } : {}), ...(text.trim() !== r.reminder ? { reminder: text.trim() } : {}) }).then(() => setEditing(false)).catch(onError)
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void save() }}>
+      <input className="input" aria-label="Routine name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+      <input className="input" aria-label="Reminder message" value={text} maxLength={500} required onChange={(e) => setText(e.target.value)} />
+      <div className="row gap">
+        <button type="submit" className="btn sm primary" disabled={!name.trim() || !text.trim()}>Save</button>
+        <button type="button" className="btn sm" onClick={() => setEditing(false)}>Cancel</button>
+      </div>
+    </form>
+  )
+}
+
 export function RoutineList({ routines, showAgent }: { routines: Routine[]; showAgent?: boolean }) {
   const { agentName } = useApp()
   const [err, setErr] = useState<unknown>(null)
@@ -75,6 +101,7 @@ export function RoutineList({ routines, showAgent }: { routines: Routine[]; show
               {r.trigger.kind === 'cron' && <> · <span className="mono">{r.cron}</span> · {r.timezone}</>}{showAgent ? ` · ${agentName(r.agentId)}` : ''}
             </div>
             <div className="hint">{statusLine(r, now)}</div>
+            {r.reminder && <ReminderRow routine={r} onError={setErr} />}
             {r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
             <div className="row gap">
               <button className="btn sm" onClick={() => run(api.runRoutine(r.id))}>Run now</button>

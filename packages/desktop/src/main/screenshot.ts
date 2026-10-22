@@ -77,6 +77,11 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
+  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'routines') {
+    await routinesStep(wc, dir, setTheme) // fast path: reminder + work-routine messages in simple chat, then the Tweaker-mode meta row
+    console.log('screenshots done')
+    return
+  }
   if (process.env.GROKBOT_SCREENSHOT_ONLY === 'deliver') {
     await deliverStep(wc, dir, setTheme) // fast path: the Delivered and new-files cards in chat, and the Library with mixed items, both themes
     console.log('screenshots done')
@@ -843,4 +848,28 @@ async function approvalsStep(win: BrowserWindow, dir: string): Promise<void> {
     }
   }
   await wc.executeJavaScript("location.hash = ''")
+}
+
+/** The chat with a reminder and a work-routine result: simple chat (light, dark), then Tweaker mode (light, dark). Needs a server seeded with those entries. */
+async function routinesStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
+  for (const [mode, tweaker] of [['simple', false], ['tweaker', true]] as const) {
+    await wc.executeJavaScript(`window.desktop.setAdvancedMode(${tweaker})`)
+    wc.reload()
+    await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+    await sleep(2500)
+    await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`) // the welcome tour
+    for (const theme of ['light', 'dark']) {
+      wc.send('desktop:navigate', 'settings:general')
+      await sleep(900)
+      await setTheme(theme)
+      await sleep(500)
+      wc.send('desktop:navigate', 'chat')
+      await sleep(1800)
+      wc.invalidate()
+      await sleep(400)
+      const file = join(dir, `routine-msgs-${mode}-${theme}.png`)
+      writeFileSync(file, (await wc.capturePage()).toPNG())
+      console.log(file)
+    }
+  }
 }

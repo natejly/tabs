@@ -59,11 +59,22 @@ export function deliverDigest(ctx: Ctx, agent: Agent, now = new Date()): boolean
   // ponytail: digest fires within an hour after digestTime; a server down for that whole hour defers to the next day.
   const due = p.digestTime ? m >= toMinutes(p.digestTime) && m < toMinutes(p.digestTime) + 60 : inActiveHours(now, tz, p.activeHours)
   if (!due) return false
-  const items = held.flatMap((e) =>
-    e.body.kind === 'assistant_text' || e.body.kind === 'routine_report'
-      ? [{ entryId: e.entryId, source: e.body.proactive?.source ?? 'task', why: e.body.proactive?.why ?? '', preview: e.body.text.replace(/\s+/g, ' ').slice(0, 200) }]
-      : [],
-  )
+  const tidy = (s: string) => s.replace(/\s+/g, ' ').trim()
+  const seen = new Set<string>()
+  const items = held.flatMap((e) => {
+    const b = e.body
+    if (b.kind !== 'assistant_text' && b.kind !== 'routine_report') return []
+    const why = tidy(b.proactive?.why ?? '')
+    const preview = tidy(b.text).slice(0, 200)
+    const k = `${why}|${preview}`
+    if (!preview || seen.has(k)) return []
+    seen.add(k)
+    return [{ entryId: e.entryId, source: b.proactive?.source ?? 'task', why, preview }]
+  })
+  if (!items.length) {
+    kvSet(ctx.db, key, String(all[all.length - 1].seq))
+    return false
+  }
   const d = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'digest', items })
   kvSet(ctx.db, key, String(d.seq))
   ctx.audit.log('digest', agent.id, { items: items.length })

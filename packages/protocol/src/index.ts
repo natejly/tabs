@@ -385,6 +385,10 @@ export interface Routine {
   webhookUrlHint?: string
   /** Why it cannot fire right now ("Needs Google", "Webhooks are off"). */
   needs?: string
+  /** Plain reminder: the exact message the Bot sends at fire time, written when the routine was created. No model run. */
+  reminder?: string
+  /** The reminder text was written by the model during a tainted turn: delivered as plain text, never put into a prompt. */
+  reminderUntrusted?: boolean
 }
 /** What a plugin can emit (manifest `triggers`). */
 export interface TriggerDef {
@@ -637,7 +641,7 @@ export interface WidgetActionResponse { entry: Entry }
 /** Discriminated on `kind`. */
 export type EntryBody =
   | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'

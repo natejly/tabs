@@ -1,5 +1,4 @@
 import type { EntryBody } from '@grokbot/protocol'
-import { ProactiveBadge } from './ProactiveBadge'
 
 type Digest = Extract<EntryBody, { kind: 'digest' }>
 
@@ -13,14 +12,14 @@ const jump = (entryId: string) => {
 }
 
 export function DigestCard({ digest }: { digest: Digest }) {
+  const items = digest.items.filter((it) => it.preview.trim())
   return (
     <section className="digest" aria-label="Your digest">
       <h3 className="digest-title">Your digest</h3>
-      {digest.items.length === 0 && <p className="muted">Nothing new</p>}
+      {items.length === 0 && <p className="muted">Nothing new</p>}
       <ul>
-        {digest.items.map((it, i) => (
+        {items.map((it, i) => (
           <li key={it.entryId || i}>
-            <ProactiveBadge source={it.source} why={it.why} />
             <button
               type="button" className="digest-preview" disabled={!it.entryId}
               onClick={() => jump(it.entryId)} title="Jump to message"
