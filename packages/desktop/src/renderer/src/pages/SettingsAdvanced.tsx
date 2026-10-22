@@ -1,4 +1,4 @@
-import type { Agent, BoxResponse, ConciergeMode, BoxState, Effort, ProviderInfo, UsageResponse } from '@grokbot/protocol'
+import type { Agent, BoxResponse, Budget, ConciergeMode, BoxState, Effort, ProviderInfo, UsageResponse } from '@grokbot/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { ModelSelect, useProviders } from '../components/ModelSelect'
@@ -174,8 +174,8 @@ export function LimitsPage({ save }: { save: Save }) {
         ) : <Skeleton lines={2} />}
         <span className="hint">Spend is estimated from token prices. Models without a known price count as $0, so they never count toward a cap.</span>
       </div>
-      {num('Daily cap, all Bots', 'USD per day across every Bot. 0 means no cap.', b.dailyUsdTotal, 0, 100_000, false, (n) => save({ budget: { ...b, dailyUsdTotal: n } }), '$')}
-      {num('Daily cap, each Bot', 'USD per day for each Bot individually. 0 means no cap. The server has no monthly or per-Bot custom caps.', b.dailyUsdPerBot, 0, 100_000, false, (n) => save({ budget: { ...b, dailyUsdPerBot: n } }), '$')}
+      {num('Daily cap, all Bots', 'USD per day across every Bot. 0 means no cap.', b.dailyUsdTotal, 0, 100_000, false, (n) => save({ budget: { dailyUsdTotal: n } as Budget }), '$')}
+      {num('Daily cap, each Bot', 'USD per day for each Bot individually. 0 means no cap. Per-provider and per-feature limits live in Usage.', b.dailyUsdPerBot, 0, 100_000, false, (n) => save({ budget: { dailyUsdPerBot: n } as Budget }), '$')}
       {num('Max steps per turn', 'Model rounds (each may call tools) before a turn stops.', l.maxRounds, 1, 200, true, (n) => save({ loop: { ...l, maxRounds: n } }))}
       {num('Max steps per subagent', 'Rounds a subagent may run.', l.subagentMaxRounds, 1, 100, true, (n) => save({ loop: { ...l, subagentMaxRounds: n } }))}
       {num('Parallel subagents', 'How many subagents one turn may run at once.', l.subagentMaxConcurrent, 1, 10, true, (n) => save({ loop: { ...l, subagentMaxConcurrent: n } }))}

@@ -3,6 +3,9 @@ export const CHUNK_MS = 30_000
 export const SAMPLE_MS = 100
 /** Max RMS (0..1) of a window under this = silence: not uploaded (saves cost, avoids hallucinated text). */
 export const SILENCE_RMS = 0.01
+/** Fast mode (overlay open): cut early at a pause after speech so answers see text sooner. */
+export const FAST_MIN_MS = 4000
+export const FAST_SILENCE_MS = 700
 
 export interface Rec { start(): void; stop(): Promise<Blob> }
 export interface Chunk { track: 'me' | 'them'; seq: number; t0: number; blob: Blob }
@@ -18,15 +21,17 @@ export interface ChunkerDeps {
   /** Calls fn every ms; returns cancel. Injected so tests drive time. */
   every(fn: () => void, ms: number): () => void
   chunkMs?: number
+  /** True while the assist overlay is open. */
+  fast?: () => boolean
 }
 
 export function createChunker(d: ChunkerDeps) {
   const chunkMs = d.chunkMs ?? CHUNK_MS
   let rec: Rec | null = null
   let cancel: (() => void) | null = null
-  let winStart = 0, peak = 0, seq = 0, busy: Promise<void> = Promise.resolve(), stopped = false
+  let winStart = 0, peak = 0, spoke = false, quietSince: number | null = null, seq = 0, busy: Promise<void> = Promise.resolve(), stopped = false
 
-  const begin = () => { winStart = d.now(); peak = 0 }
+  const begin = () => { winStart = d.now(); peak = 0; spoke = false; quietSince = null }
   /** Ends the current window; restarts a recorder unless final. A throwing start leaves `rec` set so stop() still releases it. */
   async function rotate(final: boolean) {
     const old = rec, t0 = winStart - d.startedAt, silent = peak < SILENCE_RMS
@@ -47,8 +52,11 @@ export function createChunker(d: ChunkerDeps) {
       rec = d.newRecorder(); rec.start(); begin()
       cancel = d.every(() => {
         if (stopped) return
-        peak = Math.max(peak, d.rms())
-        if (d.now() - winStart >= chunkMs) void run(false)
+        const v = d.rms(), t = d.now()
+        peak = Math.max(peak, v)
+        if (v >= SILENCE_RMS) { spoke = true; quietSince = null } else quietSince ??= t
+        const pause = d.fast?.() && spoke && t - winStart >= FAST_MIN_MS && quietSince !== null && t - quietSince >= FAST_SILENCE_MS
+        if (t - winStart >= chunkMs || pause) void run(false)
       }, SAMPLE_MS)
     },
     /** Flushes the final partial chunk; afterwards no recorder is left running, even if a restart threw. */
