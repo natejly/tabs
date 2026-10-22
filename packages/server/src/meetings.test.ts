@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile, Meeting, MeetingSegment, MeetingSetup } from '@grokbot/protocol'
+import { DEFAULT_MEETING_PREFS, type BotFile, type Meeting, type MeetingSegment, type MeetingSetup } from '@grokbot/protocol'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
-import { mergeSegments } from './plugins/meetings/merge.js'
+import { linkTimes, mergeSegments } from './plugins/meetings/merge.js'
+import { looksLikeQuestion } from './plugins/meetings/hints.js'
+import { setRetrieval } from './retrieval.js'
 import { jobOf, pickUpcoming } from './plugins/meetings/routes.js'
 import { captureSetup, getTranscriber, setTranscriber } from './plugins/meetings/slots.js'
 import { env, meetings, segments } from './plugins/meetings/store.js'
@@ -15,6 +17,8 @@ import { buildSnapshot } from './snapshot.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { ReviewRequest } from './claude.js'
 import { diskFiles } from './plugins/files/disk.js'
+import { ragPlugin } from './ragtest.js'
+import { indexMeeting, startSweep, sweep } from './plugins/meetings/rag.js'
 
 class FakeTranscriber implements Transcriber {
   id = 'fake'
@@ -96,6 +100,14 @@ test('merge: ordering and echo dedupe', () => {
     seg('me', 2, 500, 'hello'),
   ])
   assert.deepEqual(out.map((x) => x.text), ['hi all', 'hello', 'We should ship the release on Friday.', 'no wait that clashes with the offsite'])
+})
+
+test('merge: a me segment that mostly repeats a them one is dropped, a partial overlap is cut out', () => {
+  const them = seg('them', 0, 1000, 'we should ship the release on friday afternoon')
+  assert.deepEqual(mergeSegments([them, seg('me', 0, 1500, 'ship the release on friday')]).map((x) => x.track), ['them'])
+  const out = mergeSegments([them, seg('me', 0, 1500, 'Right, we should ship the release on friday, but who tests it?')])
+  assert.deepEqual(out.map((x) => x.text), [them.text, 'Right, but who tests it?'])
+  assert.deepEqual(mergeSegments([seg('them', 0, 1000, 'yes that works'), seg('me', 0, 1500, 'yes')]).map((x) => x.track), ['them', 'me'])
 })
 
 test('summary: guard re-adds a dropped owner line, file source and versions', async () => {
@@ -283,7 +295,7 @@ test('tools: scoped to the owning Bot, transcript taints, no start tool, cleanup
   assert.equal(await call(s.ctx, main, 'meeting_transcript', { id: m.id }), '[01:01] Them: spoken words')
   assert.equal(await call(s.ctx, main, 'meeting_transcript', { id: m.id, to: 0 }), 'No transcript.')
   const p = s.ctx.plugins.get('meetings')!
-  assert.deepEqual(p.tools.map((t) => t.name).sort(), ['meeting_get', 'meeting_list', 'meeting_transcript'])
+  assert.deepEqual(p.tools.map((t) => t.name).sort(), ['meeting_get', 'meeting_list', 'meeting_search', 'meeting_transcript'])
   const a = s.ctx.agents.update(main, { plugins: ['core', 'meetings'] })
   assert.ok(buildSnapshot(s.ctx, a).untrusted.has('meeting_transcript'))
   // onAgentDelete
@@ -486,4 +498,188 @@ test('off in Settings > Plugins: every /api/meetings route is 404, back on when 
   assert.equal((await s.req('')).status, 200)
   assert.equal((await s.req('/setup')).status, 200)
   s.cleanup()
+})
+
+test('meeting_search: finds a planted segment through the provider and taints; falls back to a scan without one', async () => {
+  for (const withRag of [true, false]) {
+    const { ctx, cleanup } = withRag ? makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' }) : makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'none' })
+    try {
+      const a = ctx.agents.ensureMain().id
+      meetings(ctx).put({ id: 'm', agentId: a, title: 'Standup', state: 'ended', startedAt: 0, notes: '', tracks: { me: true, them: 'system' } } as never)
+      segments(ctx).put(seg('them', 0, 65_000, 'we should purchase an automobile'))
+      if (withRag) {
+        indexMeeting(ctx, meetings(ctx).get('m')!)
+        await ctx.slots.get('retrieval').idle()
+      }
+      const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
+      const run = (q: string) => ctx.plugins.get('meetings')!.tools.find((x) => x.name === 'meeting_search')!.run({ q }, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn } as never)
+      assert.match(await run(withRag ? 'buy a car' : 'AUTOMOBILE'), /^\[1\] Standup .*\[01:05\] Them: we should purchase an automobile/)
+      assert.equal(turn.tainted, true)
+      assert.ok(turn.sources.has('meetings'))
+    } finally { cleanup() }
+  }
+})
+
+test('meetings sweep: a recording meeting is indexed, and once more after it ends', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' })
+  try {
+    const a = ctx.agents.ensureMain().id
+    const m = { id: 'm', agentId: a, title: 'Live', state: 'recording', startedAt: 0, notes: '', tracks: { me: true, them: 'system' } } as never as Meeting
+    meetings(ctx).put(m)
+    segments(ctx).put(seg('them', 0, 0, 'quarterly roadmap review'))
+    sweep(ctx)
+    const rag = ctx.slots.get('retrieval')
+    await rag.idle()
+    assert.equal((await rag.search('roadmap', { owners: [a], kinds: ['meeting'] })).length, 1)
+    segments(ctx).put(seg('them', 1, 5000, 'hiring plan discussed'))
+    meetings(ctx).put({ ...m, state: 'ended' })
+    sweep(ctx) // the final pass
+    await rag.idle()
+    assert.equal((await rag.search('hiring', { owners: [a], kinds: ['meeting'] })).length, 1)
+  } finally { cleanup() }
+})
+
+test('meetings start: a finished meeting recorded before the index existed is indexed at boot', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [ragPlugin()], { retrieval: 'test' })
+  try {
+    const a = ctx.agents.ensureMain().id
+    meetings(ctx).put({ id: 'm', agentId: a, title: 'Old', state: 'ended', startedAt: 0, notes: '', tracks: { me: true, them: 'system' } } as never as Meeting)
+    segments(ctx).put(seg('them', 0, 0, 'budget freeze announced'))
+    const stop = startSweep(ctx)
+    try {
+      const rag = ctx.slots.get('retrieval')
+      await rag.idle()
+      assert.equal((await rag.search('budget', { owners: [a], kinds: ['meeting'] })).length, 1)
+    } finally { stop() }
+  } finally { cleanup() }
+})
+
+// ---- foresight: links, prefs, expand, summary switch, live answers, Q&A ----
+test('linkTimes: bare times become links, linked ones are untouched, h:mm:ss works', () => {
+  assert.equal(linkTimes('a [00:05] b', 'm1'), 'a [00:05](meeting:m1?t=5000) b')
+  assert.equal(linkTimes('x [1:02:03] y', 'm1'), 'x [62:03](meeting:m1?t=3723000) y')
+  const done = 'see [00:05](meeting:m1?t=5000)'
+  assert.equal(linkTimes(done, 'm1'), done)
+  assert.equal(linkTimes('run `a[00:05]` [00:05]', 'm1'), 'run `a[00:05]` [00:05](meeting:m1?t=5000)') // code spans are left alone
+  assert.equal(linkTimes('[not a time] [1:2]', 'm1'), '[not a time] [1:2]')
+})
+
+test('prefs: defaults, partial PUT merges and persists, bad body is 400', async () => {
+  const s = setup()
+  assert.deepEqual(await (await s.req('/prefs')).json(), DEFAULT_MEETING_PREFS)
+  const p = await (await s.req('/prefs', 'PUT', { summary: false, notesModel: 'm-x', junk: 1 })).json()
+  assert.deepEqual(p, { ...DEFAULT_MEETING_PREFS, notesModel: 'm-x', summary: false })
+  assert.equal(((await (await s.req('/prefs')).json()) as { summary: boolean }).summary, false)
+  assert.equal((await s.req('/prefs', 'PUT', { summary: 'no' })).status, 400)
+  assert.equal((await s.req('/prefs', 'PUT', { notesModel: 'x'.repeat(101) })).status, 400)
+  s.cleanup()
+})
+
+test('expand: links the model citations, stores them, and a second call in flight is 409', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const s = setup(async () => (await gate, { markdown: '- note\n  - _detail_ [00:05]' }))
+  const m = await s.start()
+  await s.req(`/${m.id}/notes`, 'PUT', { text: 'note' })
+  const first = s.req(`/${m.id}/expand`, 'POST')
+  await waitFor(() => s.claude.reviews.length === 1)
+  const second = await s.req(`/${m.id}/expand`, 'POST')
+  assert.equal(second.status, 409)
+  assert.deepEqual(await second.json(), { error: 'busy' })
+  release()
+  const body = await (await first).json() as { markdown: string }
+  assert.equal(body.markdown, `- note\n  - _detail_ [00:05](meeting:${m.id}?t=5000)`)
+  assert.equal(meetings(s.ctx).get(m.id)!.expanded, body.markdown)
+  assert.ok(meetings(s.ctx).get(m.id)!.expandedAt)
+  assert.match(s.claude.reviews[0]!.user, /<transcript>/)
+  s.cleanup()
+})
+
+test('summary off: no model call, file has owner notes and the linked transcript', async () => {
+  const s = setup(() => { throw new Error('the model must not be called') })
+  await s.req('/prefs', 'PUT', { summary: false })
+  const m = await s.start()
+  await s.req(`/${m.id}/notes`, 'PUT', { text: 'my shorthand' })
+  s.tr.script = ['hello from them']
+  await s.chunk(m.id, 'them', 0, 7000)
+  await s.req(`/${m.id}/end`, 'POST')
+  const e = await s.done(m.id)
+  assert.equal(e.state, 'ended')
+  assert.equal(s.claude.reviews.length, 0)
+  const text = diskFiles(s.ctx).get(e.fileId!)!.text
+  assert.match(text, /## Notes\nmy shorthand/)
+  assert.doesNotMatch(text, /Expanded notes/)
+  assert.ok(text.includes(`[00:07](meeting:${m.id}?t=7000) Them: hello from them`))
+  s.cleanup()
+})
+
+test('summary on: a bare cited time in the model output becomes a link', async () => {
+  const s = setup(() => ({ markdown: '- kept\n  - _said it_ [00:01]' }))
+  const m = await s.start()
+  await s.req(`/${m.id}/notes`, 'PUT', { text: 'kept' })
+  s.tr.script = ['said it']
+  await s.chunk(m.id, 'them', 1)
+  await s.req(`/${m.id}/end`, 'POST')
+  const e = await s.done(m.id)
+  assert.ok(diskFiles(s.ctx).get(e.fileId!)!.text.includes(`[00:01](meeting:${m.id}?t=1000)`))
+  assert.ok(s.claude.reviews[0]!.system.includes(`meeting:${m.id}?t=`))
+  s.cleanup()
+})
+
+test('looksLikeQuestion', () => {
+  for (const q of ['what about the pricing?', 'Should we ship', '  remind me later', 'Any update on it', 'is that right?']) assert.equal(looksLikeQuestion(q), true, q)
+  for (const q of ['we shipped it', 'however it goes', 'the whole thing']) assert.equal(looksLikeQuestion(q), false, q)
+})
+
+test('hints: a question with a good hit is stored once per 20 s, statements store nothing, lookup does not store', async () => {
+  const s = setup()
+  const calls: string[] = []
+  setRetrieval(s.ctx, { search: async (q) => (calls.push(q), [{ source: 'file', title: 'p.md', snippet: 'pricing tier', score: q.includes('pricing') ? 3 : 1, strong: q.includes('pricing') }]) })
+  const count = () => s.ctx.store('meeting_hints').list().length
+  const m = await s.start()
+  s.tr.script = ['we shipped the pricing page', 'what about the pricing?', 'and the pricing again?']
+  await s.chunk(m.id, 'them', 0)
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(calls.length, 0)
+  await s.chunk(m.id, 'them', 1)
+  await waitFor(() => count() === 1)
+  const got = await (await s.req(`/${m.id}/hints`)).json() as { createdAt: number; query: string }[]
+  assert.equal(got.length, 1)
+  assert.match(got[0]!.query, /we shipped the pricing page what about the pricing\?/)
+  assert.equal((await (await s.req(`/${m.id}/hints?after=${got[0]!.createdAt}`)).json() as unknown[]).length, 0)
+  await s.chunk(m.id, 'them', 2)
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(count(), 1)
+  const lk = await (await s.req(`/${m.id}/lookup`, 'POST', { q: 'enterprise pricing' })).json() as { hits: { title: string }[] }
+  assert.equal(lk.hits[0]!.title, 'p.md')
+  assert.equal(count(), 1)
+  assert.equal((await s.req(`/${m.id}/lookup`, 'POST', { q: '' })).status, 400)
+  s.cleanup()
+})
+
+test('ask: only the meeting with a keyword hit is in context; single-meeting answers are linked; meeting_search finds the line', async () => {
+  const s = setup((r) => ({ markdown: r.user }))
+  const a = s.ctx.agents.ensureMain().id
+  const mk = (id: string, title: string, lines: [number, string][]) => {
+    meetings(s.ctx).put({ id, agentId: a, title, state: 'ended', startedAt: Date.UTC(2026, 9, 1, 12), notes: '', tracks: { me: true, them: 'device' } })
+    lines.forEach(([t0, text], i) => segments(s.ctx).put({ id: `${id}:them:${i}`, meetingId: id, track: 'them', seq: i, t0, text }))
+  }
+  mk('ma', 'Budget sync', [[0, 'hello'], [65_000, 'the pricing change lands in March'], [600_000, 'far away topic about lunch']])
+  mk('mb', 'Offsite plan', [[0, 'we booked the venue']])
+  const r = await (await s.req('/ask', 'POST', { q: 'when does the pricing change land?' })).json() as { answer: string; meetings: { id: string }[] }
+  assert.deepEqual(r.meetings.map((x) => x.id), ['ma'])
+  assert.match(r.answer, /## Budget sync \(2026-10-01, id ma\)/)
+  assert.match(r.answer, /\[01:05\] Them: the pricing change lands in March/)
+  assert.doesNotMatch(r.answer, /venue|lunch/) // the other meeting and the line 9 min away are out
+  const t = await toolOf(s.ctx, 'meetings', 'meeting_search', a, { q: 'pricing' })
+  assert.equal(t.out, '[1] Budget sync [01:05] Them: the pricing change lands in March')
+  assert.equal((await toolOf(s.ctx, 'meetings', 'meeting_search', a, { q: 'zzzzz' })).out, 'No matches.')
+  assert.equal((await s.req('/ask', 'POST', { q: 'x', meetingIds: ['nope'] })).status, 404)
+  s.cleanup()
+  // one meeting in scope: the model's bare citation is linked
+  const s2 = setup(() => ({ markdown: 'In March [01:05]' }))
+  meetings(s2.ctx).put({ id: 'ma', agentId: s2.ctx.agents.ensureMain().id, title: 'Budget sync', state: 'ended', startedAt: 0, notes: '', tracks: { me: true, them: 'device' } })
+  const one = await (await s2.req('/ask', 'POST', { q: 'anything', meetingIds: ['ma'] })).json() as { answer: string }
+  assert.equal(one.answer, 'In March [01:05](meeting:ma?t=65000)')
+  s2.cleanup()
 })

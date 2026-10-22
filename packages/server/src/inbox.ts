@@ -13,7 +13,7 @@ export const clean = (s: string, max: number): string => {
   const t = s.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ').replace(/\s+/g, ' ').trim()
   return t.length > max ? `${t.slice(0, max - 1)}…` : t
 }
-const HREF = /^chat\/[^?\s/]+(\?entry=[^\s&]+)?$/
+const HREF = /^(chat\/[^?\s/]+(\?entry=[^\s&]+)?|usage)$/
 
 export class Inbox {
   private coll: Coll<InboxItem>

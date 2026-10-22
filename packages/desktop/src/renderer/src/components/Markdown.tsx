@@ -1,8 +1,10 @@
 import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
-import ReactMarkdown, { type Options } from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { containsMath, mermaidClosed, prepMath } from '../lib/md'
+import { emit } from '../lib/bus'
+import { parseMeetingLink } from '../lib/meetings/text'
 import { tokenizeMentions } from '../lib/mentions'
 import { Icon } from './icons'
 import { MermaidBlock } from './MermaidBlock'
@@ -84,6 +86,7 @@ export function Markdown({ text, streaming, saveTo, mentions }: { text: string; 
       <ReactMarkdown
         remarkPlugins={withMath ? [remarkGfm, math.remark] : [remarkGfm]}
         rehypePlugins={withMath ? [math.rehype] : []}
+        urlTransform={(u) => (parseMeetingLink(u) ? u : defaultUrlTransform(u))} // the default drops `meeting:` links
         components={{
           ...(mentions && text.includes('@') ? mentionComponents(mentions) : {}),
           a: ({ href, children }) => (
@@ -91,6 +94,8 @@ export function Markdown({ text, streaming, saveTo, mentions }: { text: string; 
               href={href}
               onClick={(e) => {
                 e.preventDefault()
+                const ml = parseMeetingLink(href)
+                if (ml) return emit('meeting:open', ml)
                 if (href) void window.desktop.openExternal(href).catch(() => {})
               }}
             >

@@ -6,6 +6,7 @@ import { createApp } from './http.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import { caps, diskFiles } from './plugins/files/disk.js'
+import { ragPlugin } from './ragtest.js'
 caps.files = 50 // these tests exercise the cap; the real one is 500
 
 function withCtx(fn: (x: { ctx: Ctx; a: string }) => Promise<void> | void): Promise<void> | void {
@@ -157,3 +158,32 @@ test('migration adds files to existing Bots once', () => withCtx(async ({ ctx, a
   await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core'])
 }))
+
+test('file_search: a paraphrase finds the file by meaning; exact: true and a missing provider use the literal scan', async () => {
+  const calls: { q: string; owners: string[] }[] = []
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [ragPlugin(calls)], { retrieval: 'test' })
+  try {
+    const a = ctx.agents.ensureMain().id
+    const id = await mk(ctx, a, 'We want to buy a car next spring\nsecond line', 'plans.md')
+    const rag = ctx.slots.get('retrieval')
+    rag.upsert({ id: `file:${id}`, owner: a, kind: 'file', ref: id, title: 'plans.md', text: 'We want to buy a car next spring\nsecond line', updatedAt: 1 })
+    rag.upsert({ id: 'file:gone', owner: a, kind: 'file', ref: 'gone', title: 'gone.md', text: 'purchase an automobile', updatedAt: 1 })
+    await rag.idle()
+    const out = await call(ctx, a, 'file_search', { q: 'purchase an automobile' })
+    assert.match(out, new RegExp(`^\\[1\\] plans\\.md:1: We want to buy a car.*\\(id ${id}\\)$`))
+    assert.doesNotMatch(out, /gone/) // not on disk any more
+    const n = calls.length
+    assert.equal(await call(ctx, a, 'file_search', { q: 'purchase an automobile', exact: true }), 'No matches.')
+    assert.equal(calls.length, n)
+    assert.match(await call(ctx, a, 'file_search', { q: 'second line', exact: true }), /plans\.md:2: second line/)
+  } finally { cleanup() }
+})
+
+test('file_search: without a retrieval provider the literal search still works', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'none' })
+  const a = ctx.agents.ensureMain().id
+  try {
+    await mk(ctx, a, 'hello world', 'h.md')
+    assert.match(await call(ctx, a, 'file_search', { q: 'WORLD' }), /h\.md:1: hello world/)
+  } finally { cleanup() }
+})

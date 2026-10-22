@@ -90,6 +90,17 @@ export function withoutToolSearch(tools: ToolParam[]): ToolParam[] {
     })
 }
 
+/** History for Anthropic: drops thinking without a signature, server_tool_use without a result and empty text (all come from other providers). */
+export function forAnthropic(msgs: Msg[]): Msg[] {
+  return msgs.flatMap((m) => {
+    if (typeof m.content === 'string') return [m]
+    const bs = m.content as unknown as { type: string; id?: string; signature?: string; tool_use_id?: string; text?: string }[]
+    const keep = bs.filter((b) =>
+      b.type === 'thinking' ? !!b.signature : b.type === 'redacted_thinking' ? true : b.type === 'text' ? !!b.text : b.type === 'server_tool_use' ? bs.some((r) => r.tool_use_id === b.id) : true)
+    return keep.length ? [{ ...m, content: keep } as unknown as Msg] : []
+  })
+}
+
 export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Tweaker mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
 
 export function createClaude(apiKey: string | undefined): ClaudeClient {
@@ -124,7 +135,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             output_config: { effort: req.effort },
             cache_control: { type: 'ephemeral' },
             system: req.system,
-            messages: req.messages,
+            messages: forAnthropic(req.messages),
             tools: toolsFor(req.tools),
             ...(req.toolChoice === 'none' ? { tool_choice: { type: 'none' as const } } : {}),
             ...(betas.length ? { betas } : {}),
@@ -207,7 +218,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         thinking: { type: 'adaptive', display: req.thinkingDisplay ?? 'summarized' },
         output_config: { effort: req.effort },
         system,
-        messages: req.messages,
+        messages: forAnthropic(req.messages),
         tools: toolsFor(req.tools),
         ...(betas.length ? { betas } : {}),
       },
@@ -222,20 +233,22 @@ export interface Guards {
   usage: Usage
   settings(): Settings
   /** A call was refused for budget: pause that Bot's routines/heartbeat. */
-  onBudgetRefusal(scope: 'total' | 'bot', agentId: string | undefined, message: string): void
+  onBudgetRefusal(scope: 'total' | 'bot' | 'provider' | 'feature', agentId: string | undefined, message: string): void
   audit(kind: string, agentId: string | undefined, data: Record<string, unknown>): void
 }
 
 /** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
-  const before = (agentId: string | undefined, source: string): void => {
+  const before = (agentId: string | undefined, source: string, model?: string): void => {
     if (g.settings().halted) throw new Error('Boathouse is stopped. Resume in Settings.')
-    const over = g.usage.check(agentId)
+    const over = g.usage.check(agentId, { source, model })
     if (!over) return
     if (source === 'activity' || source === 'botid' || source === 'crew-router') throw new Error(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
-    g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope })
-    g.usage.pause(over.scope === 'total' ? '' : agentId!)
-    g.onBudgetRefusal(over.scope, agentId, over.message)
+    g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope, key: over.key })
+    if (over.scope === 'total' || over.scope === 'bot') {
+      g.usage.pause(over.scope === 'total' ? '' : agentId!)
+      g.onBudgetRefusal(over.scope, agentId, over.message)
+    }
     throw new Error(over.message)
   }
   const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage) =>
@@ -243,19 +256,19 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
   return {
     async stream(req, h) {
       const source = req.source ?? 'user'
-      before(req.agentId, source)
+      before(req.agentId, source, req.model)
       const m = await inner.stream(req, h)
       record(req.agentId, source, req.model, m)
       return m
     },
     async review(req) {
       const source = req.source ?? 'reviewer'
-      before(req.agentId, source)
+      before(req.agentId, source, req.model)
       return inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source, model: req.model, tokens }) })
     },
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
-        before(req.agentId, 'prewarm')
+        before(req.agentId, 'prewarm', req.model)
         const m = await inner.prewarm!(req)
         record(req.agentId, 'prewarm', req.model, m)
         return m
