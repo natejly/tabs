@@ -120,7 +120,7 @@ export class Suggestions {
     } else {
       if (!p.name.trim() || !p.prompt.trim()) throw new Error('suggest failed because a routine needs a name and a prompt.')
       try {
-        ctx.scheduler.validate(p.cron, ctx.settings.get().timezone)
+        ctx.scheduler.validate(p.cron, ctx.settings.timezone())
       } catch (e) {
         throw new Error(`suggest failed because the cron is invalid (${errMsg(e)}).`)
       }
