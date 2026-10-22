@@ -1,7 +1,7 @@
 import type { MeetingSegment } from '@grokbot/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { firstLine, newQuestions, parseSse, questionText, rateLimiter, shareNote } from '../renderer/src/lib/overlay/feed'
+import { firstLine, newOthers, newQuestions, parseSse, questionText, rateLimiter, shareNote } from '../renderer/src/lib/overlay/feed'
 
 const seg = (id: string, track: 'me' | 'them', t0: number, text: string, t1?: number): MeetingSegment => ({ id, meetingId: 'm', track, seq: 0, t0, text, t1 })
 
@@ -45,4 +45,17 @@ test('firstLine strips bullets and headings and caps length', () => {
 test('shareNote replaces the visible footer when hiding is on', () => {
   assert.equal(shareNote(false), 'Visible in screen shares.')
   assert.equal(shareNote(true), 'Hidden from screen share')
+})
+
+test('newOthers: unseen them lines the regex did not flag', () => {
+  const s = [seg('a', 'them', 0, 'walk me through the plan'), seg('b', 'them', 1, 'what is the plan'), seg('c', 'me', 2, 'ok'), seg('d', 'them', 3, 'sure')]
+  assert.deepEqual(newOthers(s, new Set(['d'])).map((x) => x.id), ['a'])
+})
+
+test('rateLimiter.release gives the slot back', () => {
+  const ok = rateLimiter(8000, () => 1000)
+  assert.equal(ok(), true)
+  assert.equal(ok(), false)
+  ok.release()
+  assert.equal(ok(), true)
 })
