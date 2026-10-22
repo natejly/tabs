@@ -23,8 +23,9 @@ const bodies = (ctx: Ctx, id: string) => ctx.tx.page(id).map((e: Entry) => e.bod
 test('reminder: fires with no model run, one tagged Bot message, same text as the push, even outside active hours', async () => {
   await withCtx([], async ({ ctx, claude, main, pushes }) => {
     const pro = proactivityOf(ctx.agents.get(main)!)
-    const { localMinutes } = await import('./heartbeat.js')
-    const h = Math.floor(localMinutes(new Date(), ctx.settings.get().timezone) / 60) // the owner's local hour, whatever zone the machine is in
+    ctx.settings.put({ timezone: 'UTC' })
+    const base = new Date('2026-01-15T10:00:00Z') // a fixed clock: the test must not depend on the hour it runs or the machine's zone (a window crossing midnight is a different case)
+    const h = 10
     const pad = (n: number) => String(n % 24).padStart(2, '0')
     ctx.agents.update(main, { proactivity: { ...pro, activeHours: { start: `${pad(h + 2)}:00`, end: `${pad(h + 3)}:00` } } })
     const r = ctx.scheduler.create(main, { name: 'Find jobs', prompt: 'unused', reminder: 'Time to look for jobs.', trigger: { kind: 'once', at: Date.now() + HOUR } })
@@ -186,15 +187,17 @@ test('untrusted reminder: tainted tool call stores prompt "Reminder", delivers p
 
 test('quiet hours: two held work reports make exactly one digest entry listing both', async () => {
   await withCtx([[toolUse('a', 'routine_report', { message: 'First news.' })], [text('ok')], [toolUse('b', 'routine_report', { message: 'Second news.' })], [text('ok')]], async ({ ctx, main }) => {
-    const h = new Date().getUTCHours()
+    ctx.settings.put({ timezone: 'UTC' })
+    const base = new Date('2026-01-15T10:00:00Z') // a fixed clock: the test must not depend on the hour it runs or the machine's zone (a window crossing midnight is a different case)
+    const h = 10
     const pad = (n: number) => String(n % 24).padStart(2, '0')
     ctx.agents.update(main, { proactivity: { ...proactivityOf(ctx.agents.get(main)!), digestTime: null, activeHours: { start: `${pad(h + 2)}:00`, end: `${pad(h + 4)}:00` } } })
     const r = ctx.scheduler.create(main, { name: 'Inbox', prompt: 'check', trigger: { kind: 'webhook' } })
     await ctx.triggers.fireRoutine(r.id)
     await ctx.triggers.fireRoutine(r.id)
     const { deliverDigest } = await import('./heartbeat.js')
-    assert.equal(deliverDigest(ctx, ctx.agents.get(main)!, new Date()), false) // still outside active hours
-    assert.equal(deliverDigest(ctx, ctx.agents.get(main)!, new Date(Date.now() + 2.5 * HOUR)), true)
+    assert.equal(deliverDigest(ctx, ctx.agents.get(main)!, base), false) // still outside active hours
+    assert.equal(deliverDigest(ctx, ctx.agents.get(main)!, new Date(base.getTime() + 2.5 * HOUR)), true)
     const ds = bodies(ctx, main).flatMap((b) => (b.kind === 'digest' ? [b] : []))
     assert.equal(ds.length, 1)
     assert.deepEqual(ds[0]!.items.map((i) => i.preview), ['First news.', 'Second news.'])
