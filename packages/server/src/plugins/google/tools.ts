@@ -5,7 +5,7 @@ import { errMsg } from '../../util.js'
 import { S, str, type Target, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { allowedFor, pick, pickAll, pickConnected } from './accounts.js'
 import { calendars, dayEvents, eventReview, freeBusy, pick as pickCal, rangeEvents } from './calendar.js'
-import { type Account, type Call, g, refOf, relogin } from './client.js'
+import { type Account, assertAllowed, type Call, g, type Level, refOf, relogin, type Service } from './client.js'
 import { mailReview } from './compose.js'
 import { optRecipients, recipients, rfc822 } from './mail.js'
 import { DOC_MIME, recordCreated, SHEET_MIME } from './created.js'
@@ -212,6 +212,7 @@ const gmailTools: GTool[] = [
     },
     required: ['ids'],
     write: true,
+    destructive: (i) => strs(i.add).some((l) => ['TRASH', 'SPAM'].includes(l.toUpperCase())),
     summary: (i) => `Change ${strs(i.ids).length} email(s)`,
     async run(i, c) {
       const ids = strs(i.ids).slice(0, LIST_CAP)
@@ -340,6 +341,7 @@ const calendarTools: GTool[] = [
     properties: { id: S('Event id'), calendarId: S('Calendar id (default primary)') },
     required: ['id'],
     write: true,
+    destructive: () => true,
     summary: (i, a) => `Delete event ${i.id}${from(a)}`,
     async run(i, c) {
       await c.g(`${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'DELETE', query: { sendUpdates: 'none' } })
@@ -561,13 +563,24 @@ const docTools: GTool[] = [
 
 const OUTBOUND = new Set(['gmail_send', 'calendar_create', 'calendar_rsvp'])
 const ALL = new Set(['gmail_search', 'calendar_events', 'tasks_list'])
+/** The minimum access level each tool needs, per service (Tasks ride with Calendar; Docs and Sheets with Drive). */
+const NEED: Record<string, [Service, Level]> = {
+  gmail_search: ['gmail', 'read'], gmail_read: ['gmail', 'read'], gmail_attachment: ['gmail', 'read'], gmail_draft: ['gmail', 'draft'], gmail_modify: ['gmail', 'draft'], gmail_send: ['gmail', 'full'],
+  calendar_events: ['calendar', 'read'], calendar_freebusy: ['calendar', 'read'], tasks_list: ['calendar', 'read'],
+  calendar_create: ['calendar', 'full'], calendar_update: ['calendar', 'full'], calendar_rsvp: ['calendar', 'full'], calendar_delete: ['calendar', 'full'], tasks_create: ['calendar', 'full'], tasks_update: ['calendar', 'full'], tasks_complete: ['calendar', 'full'],
+  drive_search: ['drive', 'read'], drive_read: ['drive', 'read'], docs_read: ['drive', 'read'], sheets_read: ['drive', 'read'],
+  docs_create: ['drive', 'full'], docs_append: ['drive', 'full'], sheets_create: ['drive', 'full'], sheets_write: ['drive', 'full'],
+}
 const bind = (c: ToolCtx, a: Account): GC => ({ ...c, a, g: (url, o = {}) => g(c.ctx, url, o, a.id) })
 
 /** Adds the optional `account` input: validated against the calling Bot's list, defaulted, and (for three read tools) `"all"`. */
 function withAccount(d: GTool): ToolDef {
   const write = !!d.write || OUTBOUND.has(d.name)
   const all = ALL.has(d.name)
-  const named = (x?: { ctx: Ctx; agent: { id: string } }, i: Record<string, unknown> = {}) => (write && x ? pick(x.ctx, x.agent.id, i.account, true) : undefined)
+  const need = NEED[d.name]!
+  /** Every path that picks an account (normal, trusted click, From-override, approval summary/review) goes through this. */
+  const gate = (a: Account): Account => (assertAllowed(a, ...need), a)
+  const named = (x?: { ctx: Ctx; agent: { id: string } }, i: Record<string, unknown> = {}) => (write && x ? gate(pick(x.ctx, x.agent.id, i.account, true)) : undefined)
   const { summary, detail, review, ...rest } = d
   return {
     ...rest,
@@ -576,15 +589,15 @@ function withAccount(d: GTool): ToolDef {
     ...(detail ? { detail: (i: Record<string, unknown>, x?: { ctx: Ctx; agent: { id: string } }) => detail(i, named(x, i)) } : {}),
     ...(review ? { review: async (ctx: Ctx, t: Target, i: Record<string, unknown>) => {
       let a: Account
-      try { a = pick(ctx, t.agent.id, i.account, true) } catch { return undefined } // no usable account: the call fails on its own, nothing to preview
+      try { a = gate(pick(ctx, t.agent.id, i.account, true)) } catch { return undefined } // no usable or allowed account: the call fails on its own, nothing to preview
       return review(ctx, t, i, a)
     } } : {}),
     async run(i, c) {
       if (all && typeof i.account === 'string' && i.account.trim().toLowerCase() === 'all') {
         // One account failing (or signed out) must not hide the others: rows from the rest plus a per-account error list; all failing is an error.
         const rows: unknown[] = []
-        const ok = pickAll(c.ctx, c.t.agent.id)
         const errors = allowedFor(c.ctx, c.t.agent.id).filter((a) => a.invalid).map((a) => ({ account: a.email, error: relogin(a) }))
+        const ok = pickAll(c.ctx, c.t.agent.id).filter((a) => { try { gate(a); return true } catch (e) { errors.push({ account: a.email, error: errMsg(e) }); return false } }) // below Read: skipped and reported
         let failed = 0
         for (const a of ok) {
           try {
@@ -601,9 +614,9 @@ function withAccount(d: GTool): ToolDef {
         let had: string | undefined
         try { had = pick(c.ctx, c.t.agent.id, undefined, false).email } catch { /* the Bot had no usable account */ }
         c.ctx.audit.log('google_from_override', c.t.agent.id, { tool: d.name, from: chosen.email, botAccount: had })
-        return d.run(i, bind(c, chosen))
+        return d.run(i, bind(c, gate(chosen)))
       }
-      return d.run(i, bind(c, pick(c.ctx, c.t.agent.id, i.account, write, c.trusted)))
+      return d.run(i, bind(c, gate(pick(c.ctx, c.t.agent.id, i.account, write, c.trusted))))
     },
   }
 }

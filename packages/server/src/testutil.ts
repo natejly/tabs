@@ -24,6 +24,7 @@ export class FakeClaude implements ClaudeClient {
     const content = typeof next === 'function' ? next(req) : next
     for (const b of content) {
       if (b.type === 'text') (h.start('text'), h.delta('text', b.text))
+      else if (b.type === 'tool_use' && req.streamTools?.includes(b.name)) { const j = JSON.stringify(b.input); for (let i = 0; i < j.length; i += 4) h.toolInput?.(b.id, b.name, j.slice(i, i + 4)) }
       else if (b.type === 'thinking') (h.start('thinking'), b.thinking && h.delta('thinking', b.thinking))
       else if ((b.type as string) === 'redacted_thinking') h.start('thinking')
     }
@@ -70,6 +71,7 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
   const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? [])], slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
   ctx.agents.ensureMain()
   ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
+  ctx.loop.triage = async (i) => ({ verdict: 'steer', target: i.live.at(-1)!.messageId }) // no triage model call from the script; tests of it use `triageDefault`
   return { ctx, root, cleanup: () => (ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }
 }
 

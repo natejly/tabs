@@ -60,3 +60,14 @@ test('page filters by sessionId', () => {
   assert.deepEqual(tx.page('a', undefined, 100, 's2').map((e) => e.seq), [3])
   assert.deepEqual(tx.page('a', 3, 1).map((e) => e.sessionId), ['s1']) // the session before seq 3
 })
+
+test('lastTexts: newest owner/assistant text per agent, skipping tool noise, held and empty', () => {
+  const tx = new Transcript(openDb(':memory:'), new Hub())
+  tx.add('a', 's', { kind: 'user_message', text: 'hi', initiator: 'owner' } as never)
+  tx.add('a', 's', { kind: 'assistant_text', text: 'hello **there**', streaming: false })
+  tx.add('a', 's', { kind: 'assistant_text', text: 'secret', streaming: false, held: true })
+  tx.add('a', 's', { kind: 'assistant_text', text: '', streaming: true })
+  tx.add('a', 's', { kind: 'notice', text: 'noise' })
+  tx.add('b', 's', { kind: 'notice', text: 'only noise' })
+  assert.deepEqual(tx.lastTexts(), { a: 'hello **there**' })
+})
