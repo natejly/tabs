@@ -102,6 +102,6 @@ export function meetingCommand(args: string, s: { recording: boolean; transcribe
   const a = args.trim()
   if (a.toLowerCase() === 'stop') return s.recording ? { kind: 'stop' } : { kind: 'hint', text: 'No meeting is recording' }
   if (s.recording) return { kind: 'show' }
-  if (s.transcriberReady === false) return { kind: 'hint', text: s.hint || 'Add an OpenAI key to record meetings' }
+  if (s.transcriberReady === false) return { kind: 'hint', text: s.hint || 'Set up transcription in Settings (Voice)' }
   return { kind: 'start', title: a }
 }

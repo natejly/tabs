@@ -1327,6 +1327,8 @@ export interface Meeting {
   tracks: { me: true; them: ThemTrack }
   fileId?: string
   error?: string
+  /** Chunks still being transcribed (GET one meeting and POST end only; the local engine can lag a long recording). */
+  pending?: number
 }
 export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string }
 /** `data` of the `meetings.card` widget. */
