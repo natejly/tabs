@@ -144,8 +144,8 @@ export function Settings() {
   )
 }
 
-const MAC_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
-const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', MAC_ZONE])].sort()
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
 
 const SYSTEM = `System (${MAC_ZONE})`
 

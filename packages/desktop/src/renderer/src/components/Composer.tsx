@@ -41,6 +41,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
 }) {
   const { agents, crews, advancedMode, setEditor, openBeside, settings } = useApp()
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
+  // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
+  const warm = () => { if (!isCrew) api.prewarm(agentId) }
   const viewing = useActivePanelItem(agentId)
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
@@ -286,9 +288,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           <textarea
             ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
             placeholder={halted ? 'Stopped' : isCrew ? `Message the crew… type @ to tag a Bot` : `Message ${agentName}…`}
-            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) api.prewarm(agentId) }}
+            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-            onFocus={() => api.prewarm(agentId)}
+            onFocus={warm}
             onPaste={(e) => {
               const files = [...e.clipboardData.files]
               if (files.length) { e.preventDefault(); void addFiles(files) }
@@ -315,7 +317,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </div>
       </form>
       {waiting && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
-      {advancedMode && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+      {advancedMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
     </div>
   )
 }
