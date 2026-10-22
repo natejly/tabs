@@ -1,0 +1,76 @@
+import { CODE_SESSION_STATES, type CodeCardData } from '@grokbot/protocol'
+import { resolveKey } from '../../providers/keys.js'
+import { HttpError } from '../../util.js'
+import type { PluginManifest, WidgetAction } from '../types.js'
+import { enqueue, push, recoverMerges } from './merge.js'
+import { codeRoutes } from './routes.js'
+import { recoverSessions, resume, steer, stop, tick } from './runner.js'
+import { config, merges, sessions } from './store.js'
+import { codeTools } from './tools.js'
+
+const GUIDE = 'Sessions run on the owner\'s Mac in a repo they chose. Start one for a task with a clear brief; check status before steering; queue a merge only when the session says it is done and tests pass. Never claim a merge or push happened unless claude_code_status says so.'
+
+/** Throws on bad data. */
+const parseCard = (v: unknown): CodeCardData => {
+  const d = v as Partial<CodeCardData>
+  if (!d || typeof d !== 'object' || typeof d.sessionId !== 'string' || typeof d.title !== 'string' || typeof d.repo !== 'string' || !CODE_SESSION_STATES.includes(d.state as never) || typeof d.live !== 'boolean') throw new Error('Invalid coding card')
+  if (!Array.isArray(d.files) || d.files.some((f) => typeof f !== 'string') || typeof d.filesCount !== 'number' || typeof d.costUsd !== 'number' || typeof d.turns !== 'number' || typeof d.startedAt !== 'number') throw new Error('Invalid coding card')
+  return { ...d, title: d.title.slice(0, 200), files: d.files.slice(0, 30) } as CodeCardData
+}
+
+const sid = (w: { body: { data: unknown } }): string => (w.body.data as CodeCardData).sessionId
+const act = (f: (...a: Parameters<NonNullable<WidgetAction['run']>>) => Promise<unknown>, note: string): WidgetAction['run'] => async (...a) => (await f(...a), { note })
+
+const plugin: PluginManifest = {
+  id: 'claude-code',
+  name: 'Claude Code',
+  icon: 'code',
+  version: '1.0.0',
+  description: 'Run Claude Code sessions in your repos, with approvals and merge',
+  tools: codeTools,
+  hot: ['claude_code_status'],
+  outbound: [],
+  defaultEnabled: true,
+  collections: ['claude_code_sessions', 'claude_code_merges', 'claude_code_config'],
+  schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
+  guide: GUIDE,
+  widgets: {
+    'claude-code.session': {
+      parse: parseCard,
+      actions: {
+        stop: { run: act((ctx, w) => stop(ctx, sid(w)), 'Stopped') },
+        steer: { input: { text: { type: 'string', max: 4000 } }, run: act((ctx, w, i) => steer(ctx, sid(w), String(i.text ?? '')), 'Sent') },
+        merge: { confirm: true, run: act(async (ctx, w) => void enqueue(ctx, sid(w), 'merge'), 'Queued for QA and merge; you will get a push prompt when it is ready') },
+        resume: { run: async (ctx, w) => { const r = await resume(ctx, sid(w)); if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Resume it from the Claude Code panel to confirm.`); return { note: 'Resumed' } } },
+      },
+    },
+  },
+  status: (ctx) =>
+    !config(ctx).repos.length ? { state: 'needs_connection', hint: 'Add a repo in the Claude Code panel' }
+    : config(ctx).auth === 'apiKey' && !resolveKey(ctx, 'anthropic') ? { state: 'needs_connection', hint: 'Add an Anthropic key, or switch Claude Code back to your Claude login' }
+    : { state: 'ready' },
+  migrate: async (ctx) => {
+    recoverSessions(ctx)
+    await recoverMerges(ctx)
+  },
+  start: (ctx) => {
+    const t = setInterval(() => tick(ctx), 15_000)
+    return () => clearInterval(t)
+  },
+  onAgentDelete: async (ctx, agentId) => {
+    for (const s of sessions(ctx).list(agentId)) {
+      if (s.live) await stop(ctx, s.id).catch(() => {})
+      sessions(ctx).del(s.id)
+    }
+  },
+  inbox: {
+    act: async (ctx, item, action) => {
+      if (action.id !== 'push') throw new HttpError(400, 'Unknown action')
+      const job = merges(ctx).get(item.id.replace(/^merge:/, ''))
+      if (!job) throw new HttpError(404, 'No such merge')
+      await push(ctx, job.id)
+    },
+  },
+  routes: codeRoutes,
+}
+export default plugin

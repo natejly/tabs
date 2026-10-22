@@ -222,3 +222,26 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     cleanup()
   }
 })
+
+test('devices: pairing attempts are rate limited per forwarded client, not per proxy socket', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  try {
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const wrong = code === '000000' ? '111111' : '000000'
+    const attempt = (ip: string) =>
+      fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip, 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code: wrong, label: 'x', platform: 'darwin' }) })
+    for (let i = 0; i < 10; i++) assert.equal((await attempt('9.9.9.9')).status, 400)
+    assert.equal((await attempt('9.9.9.9')).status, 429)
+    assert.equal((await attempt('8.8.8.8')).status, 400)
+    assert.ok(!JSON.stringify(ctx.db.prepare('SELECT data FROM audit').all()).includes(`"${code}"`))
+  } finally {
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})

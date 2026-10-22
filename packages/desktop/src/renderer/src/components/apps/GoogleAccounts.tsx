@@ -1,6 +1,6 @@
 import type { AppRow } from '@grokbot/protocol'
 import { useEffect, useRef, useState } from 'react'
-import { api, type GoogleAccount, type GoogleBotPrefs, type GoogleClientInfo } from '../../api'
+import { api, type GoogleAccount, type GoogleBotPrefs, type GoogleCalendar, type GoogleClientInfo } from '../../api'
 import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { ACCOUNT_COLORS, colorName, colorVar, DEFAULT_HOLD, defaultChoices, googleClientError, HOLD_OPTIONS, toggleAllowed } from '../../lib/googleAccounts'
@@ -10,6 +10,37 @@ import { AccountChip, useGoogleAccounts } from '../../widgets/google/accounts'
 import { signIn } from './signIn'
 
 type Save = (fn: () => Promise<unknown>) => Promise<void>
+
+/** Which of the account's calendars Bots read. Defaults to Google's own "selected" flag; a change is an override that saves at once. */
+function CalendarList({ accountId }: { accountId: string }) {
+  const [open, setOpen] = useState(false)
+  const [cals, setCals] = useState<GoogleCalendar[] | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    api.googleCalendars(accountId).then((c) => { if (live) setCals(c) }).catch((e) => { if (live) setErr(e) })
+    return () => { live = false }
+  }, [open, accountId])
+  const toggle = (c: GoogleCalendar, included: boolean) => {
+    setCals((l) => l && l.map((x) => (x.id === c.id ? { ...x, included } : x)))
+    api.setGoogleCalendar(accountId, c.id, included === c.googleSelected ? null : included).catch((e) => { setErr(e); setCals((l) => l && l.map((x) => (x.id === c.id ? c : x))) })
+  }
+  return (
+    <details className="gacct-fields" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Calendars</summary>
+      <ErrorBanner error={err} onDismiss={() => setErr(null)} />
+      {cals === null ? <p className="hint">{open ? 'Loading...' : ''}</p> : cals.length === 0 ? <p className="hint">No calendars found.</p> : (
+        <div className="stack">
+          <span className="hint">Bots read the checked calendars. Unchecked ones are ignored.</span>
+          {cals.map((c) => (
+            <label key={c.id} className="check"><input type="checkbox" checked={c.included} onChange={(e) => toggle(c, e.target.checked)} /> <span className="acc-dot" style={{ background: c.color ?? 'var(--text-3)' }} aria-hidden="true" /> {c.name}</label>
+          ))}
+        </div>
+      )}
+    </details>
+  )
+}
 
 function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconnectOff }: {
   reconnectOff: boolean; a: GoogleAccount; hold: number; onHold(v: number): void; save: Save; onReconnect(email: string): void; onRemove(): Promise<void>; busy: boolean
@@ -59,6 +90,7 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconn
           {(id) => <><select id={id} value={hold} onChange={(e) => onHold(Number(e.target.value))}>{HOLD_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select><span className="hint">How long a sent email waits so you can undo it. Off sends right after you approve.</span></>}
         </Field>
       </div>
+      {!a.invalid && <CalendarList accountId={a.id} />}
       {a.invalid && <p className="hint gacct-fields">Reconnect opens Google's sign-in for {a.email} and replaces its saved sign-in. Signing in as a different account adds that one instead.</p>}
       {confirming && <p className="hint gacct-fields" role="status">Removing {a.email} revokes Boathouse's access (the token) and deletes its drafts, held and queued emails and Gmail watch position. Press Confirm remove to go ahead.</p>}
     </li>
