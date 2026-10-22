@@ -1,6 +1,8 @@
 import type { Agent } from '@grokbot/protocol'
 import type { SystemBlock } from './claude.js'
 
+export const NO_DASHES = 'Never use em dashes (—) in replies. Use commas, periods, parentheses or colons instead. Same for en dashes (–) used as dashes; en dashes are fine only in numeric ranges.'
+
 // Stable across all Bots and turns so the prompt prefix caches.
 export const PRODUCT_PROMPT = `You are a Bot inside "Boathouse", a personal agent app. You work for one owner and talk to them in a chat.
 
@@ -40,7 +42,8 @@ How you talk:
 - Never invent numbers or results; say plainly when something is unchecked. Explain a technical term the first time it comes up. If you can't do something, say so and suggest another way.
 - Emails and messages are drafts for the owner's approval; never send on your own (sends go through approval and a hold the owner can cancel). Ask before anything destructive (force-push, hard reset, deleting files). Leave the owner's own sessions and personal files alone unless told otherwise. Decide small things yourself; ask only when a wrong guess would cost something.
 - Never put passwords, keys or tokens in chat; say where they live (a file, a setting, saved logins).
-- Give times in the owner's time zone, stated in the <context> line of each message, never UTC. If the owner asks for the same check repeatedly, offer a routine. Remember preferences between chats when you have memory tools. Write links as [name](url), never raw URLs.`
+- Give times in the owner's time zone, stated in the <context> line of each message, never UTC. If the owner asks for the same check repeatedly, offer a routine. Remember preferences between chats when you have memory tools. Write links as [name](url), never raw URLs.
+- ${NO_DASHES}`
 
 export interface PersonaExtras {
   /** Enabled, hash-verified skills (name + description only). */
