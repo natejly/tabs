@@ -5,8 +5,8 @@ import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx } from '../../testutil.js'
 import { DEFAULTS, getConfig, slotRetriever, setConfig, sources, tick, type Config, type Ev, type State } from './briefings.js'
 
-const THU = Date.parse('2026-10-22T07:40:00Z')
-const SAT = Date.parse('2026-10-24T07:40:00Z')
+const THU = (() => { const d = new Date(Date.now() + 7 * 864e5); d.setUTCHours(7, 40, 0, 0); d.setUTCDate(d.getUTCDate() + ((4 - d.getUTCDay() + 7) % 7)); return d.getTime() })() // first Thursday 7+ days out
+const SAT = THU + 2 * 864e5
 const MIN = 60_000
 const ev = (id: string, o: Partial<Ev> = {}): Ev => ({ id, title: id, start: THU + 5 * MIN, allDay: false, declined: false, attendees: [], ...o })
 const run = async (fn: (c: { ctx: Ctx; posts: () => { text: string; why: string; plain?: boolean }[]; st: State }) => Promise<void>, patch: (c: Config) => void = () => {}) => {
@@ -76,14 +76,14 @@ test('morning digest: empty sections are left out; an empty day posts nothing', 
 test('morning fires once per day, only inside the window, honours weekdaysOnly and halt', async () => {
   await run(async ({ ctx, posts, st }) => {
     sources.events = async () => [ev('Standup')]
-    await tick(ctx, Date.parse('2026-10-22T07:29:00Z'), st)
+    await tick(ctx, THU - 11 * MIN, st)
     assert.equal(posts().length, 0)
-    await tick(ctx, Date.parse('2026-10-22T08:31:00Z'), st)
+    await tick(ctx, THU + 51 * MIN, st)
     assert.equal(posts().length, 0)
-    await tick(ctx, Date.parse('2026-10-22T07:31:00Z'), st)
-    await tick(ctx, Date.parse('2026-10-22T07:45:00Z'), st)
+    await tick(ctx, THU - 9 * MIN, st)
+    await tick(ctx, THU + 5 * MIN, st)
     assert.equal(posts().length, 1)
-    await tick(ctx, Date.parse('2026-10-23T07:31:00Z'), st)
+    await tick(ctx, THU + 864e5 - 9 * MIN, st)
     assert.equal(posts().length, 2)
   }, on)
   await run(async ({ ctx, posts, st }) => {
