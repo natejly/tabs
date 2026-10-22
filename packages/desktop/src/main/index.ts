@@ -1,11 +1,13 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, globalShortcut, protocol } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, protocol } from 'electron'
 import { CANVAS_CSP, parseCanvasUrl } from './canvas'
 import { stopAll } from './control'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
+import { pairWithHome } from './pairing'
+import { parsePairLink } from './remote'
 import { createQuickEntry } from './quick-entry'
 import { runScreenshots } from './screenshot'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
@@ -78,12 +80,28 @@ function navigate(view: string) {
   sendNav(view)
 }
 
+/** A boathouse://pair link that arrived before the app was ready. */
+let pendingPair: { url: string; code: string } | null = null
+async function handlePairLink(p: { url: string; code: string }) {
+  if (!app.isReady()) return void (pendingPair = p)
+  showMain()
+  const ask = { type: 'question' as const, message: `Pair this computer with ${p.url}?`, detail: 'Boathouse on this computer will switch to that home device and run the commands it sends. Only continue if you opened this link from your own Boathouse pairing screen.', buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
+  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response !== 0) return
+  const r = await pairWithHome(p)
+  const opts = r.ok
+    ? { type: 'info' as const, message: `Paired with ${p.url}`, detail: 'Restart Boathouse to switch to the home device.', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1 }
+    : { type: 'error' as const, message: 'Pairing failed', detail: r.error ?? 'Unknown error' }
+  const { response } = await (mainWindow ? dialog.showMessageBox(mainWindow, opts) : dialog.showMessageBox(opts))
+  if (r.ok && response === 0) (app.relaunch(), quit())
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', showMain)
-  app.on('open-url', (e, url) => { e.preventDefault(); if (url.startsWith('grokbot-clone://inbox')) navigate(`inbox${url.slice('grokbot-clone://inbox'.length)}`); else showMain() }) // grokbot-clone:// focuses; grokbot-clone://inbox/<id> opens the Agent inbox
+  app.on('open-url', (e, url) => { e.preventDefault(); const p = parsePairLink(url); if (p) void handlePairLink(p); else if (url.startsWith('grokbot-clone://inbox')) navigate(`inbox${url.slice('grokbot-clone://inbox'.length)}`); else showMain() }) // grokbot-clone:// focuses; grokbot-clone://inbox/<id> opens the Agent inbox
   app.setAsDefaultProtocolClient('grokbot-clone')
+  app.setAsDefaultProtocolClient('boathouse')
 
   void app.whenReady().then(() => {
     lockDownSession()
@@ -94,6 +112,7 @@ if (!app.requestSingleInstanceLock()) {
     recordingGuard = registerIpc(() => mainWindow, ready, { quick, openMain: (id) => navigate(`chat:${id}`) })
     const win = open()
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
+    if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
     createTray(showMain, quit)
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
     const q = quick.start()
