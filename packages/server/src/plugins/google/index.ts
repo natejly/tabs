@@ -2,7 +2,7 @@ import type { ToolDef } from '../../tools/types.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
 import { accountRoutes, allowedFor, pick, prefs, prefsOf, removeAll } from './accounts.js'
-import { accounts, creds, choice, NEED_CREDS, nextColor, remember, saveAccount, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
+import { accounts, creds, choice, FULL_PERMS, LEGACY_SCOPES, LEVEL_NAME, NEED_CREDS, nextColor, permsOf, remember, saveAccount, SERVICE_NAME, SERVICES, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
 import { cancelHeld, heldInbox, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
 import { backfillCreated, libraryItems } from './created.js'
@@ -57,10 +57,11 @@ const google: PluginManifest = {
     const { default: def } = prefsOf(ctx, agent.id)
     const rows = allowedFor(ctx, agent.id).filter((a) => !a.invalid)
     if (!rows.length) return undefined
-    return `Google accounts you may use (pass one as \`account\`):\n${rows.map((a) => `- ${choice(a)}${a.id === def ? ' [default]' : ''}`).join('\n')}`
+    return `Google accounts you may use (pass one as \`account\`):\n${rows.map((a) => `- ${choice(a)}${a.id === def ? ' [default]' : ''} (${SERVICES.map((v) => `${SERVICE_NAME[v]}: ${LEVEL_NAME[permsOf(a)[v]].toLowerCase()}`).join(', ')})`).join('\n')}`
   },
   migrate(ctx) {
-    for (const a of accounts(ctx).list()) if (!a.color) accounts(ctx).put({ ...a, color: nextColor(ctx) }) // the legacy 'main' row keeps its id; `sub` is learned on its next token refresh
+    // the legacy 'main' row keeps its id (`sub` is learned on its next token refresh); a row from before permissions keeps the access it had
+    for (const a of accounts(ctx).list()) if (!a.color || !a.perms || !a.granted) accounts(ctx).put({ ...a, color: a.color || nextColor(ctx), perms: a.perms ?? FULL_PERMS, granted: a.granted ?? LEGACY_SCOPES })
     backfillCreated(ctx)
   },
   async connect(ctx, input) {
@@ -76,7 +77,7 @@ const google: PluginManifest = {
     const info = (await r.json().catch(() => ({}))) as { email?: string; sub?: string }
     const email = info.email
     if (!r.ok || !email) throw new Error('Could not read the Google account address')
-    const row = saveAccount(ctx, { sub: info.sub, email, refresh: t.refresh_token })
+    const row = saveAccount(ctx, { sub: info.sub, email, refresh: t.refresh_token, granted: t.scope?.split(' ').filter(Boolean) })
     remember(ctx, row.id, t.access_token, t.expires_in ?? 3600)
     ctx.audit.log('google_connected', undefined, { email })
     return { step: 'done', email }
