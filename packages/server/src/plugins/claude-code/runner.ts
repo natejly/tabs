@@ -51,6 +51,8 @@ interface Live {
   base?: string
 }
 const livesByCtx = new WeakMap<Ctx, Map<string, Live>>()
+/** The live session's shared record, if it is running. */
+export const liveRec = (ctx: Ctx, id: string): Rec | undefined => livesByCtx.get(ctx)?.get(id)?.rec
 const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesByCtx.set(ctx, new Map()), livesByCtx.get(ctx)!)
 const queuedPrompt = new Map<string, string>()
 /** Cumulative modelUsage already recorded, per session. */
@@ -76,7 +78,7 @@ export function save(ctx: Ctx, s: Rec, force = false): void {
   syncTimers.set(s.id, setTimeout(() => {
     syncTimers.delete(s.id)
     try {
-      const f = sessions(ctx).get(s.id)
+      const f = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
       if (f) (lastSync.set(s.id, clock.now()), syncCard(ctx, f))
     } catch { /* ctx closed */ }
   }, SYNC_MS).unref())
@@ -98,11 +100,12 @@ export function assertSafe(o: Options): void {
   if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
   if ('allowedTools' in o) throw new Error('allowedTools is not allowed (it skips canUseTool)')
 }
-/** The SDK's env replaces process.env: strip the Anthropic key variables, then set the key only under auth 'apiKey'. */
+/** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named, then set the key only under auth 'apiKey'. */
 export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, string | undefined> {
   const e: Record<string, string | undefined> = { ...process.env }
   delete e.ANTHROPIC_API_KEY
   delete e.CLAUDE_KEY
+  for (const k of Object.keys(e)) if (/(KEY|TOKEN|SECRET|PASSWORD|PASSWD)/i.test(k)) delete e[k] // the session's shell must not inherit Boathouse's credentials
   if (auth === 'apiKey') {
     const k = resolveKey(ctx, 'anthropic')
     if (!k) throw new Error('Add an Anthropic key (Settings), or switch Claude Code to its own login')
@@ -149,6 +152,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     if (s.state !== 'waiting') setState(ctx, s, 'running')
     else save(ctx, s, true)
   } else if (m.type === 'assistant') {
+    delete s.error // the turn is progressing again
     if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
     for (const b of m.message.content as unknown as Block[]) {
       if (b.type === 'text' && b.text?.trim()) {
@@ -177,11 +181,9 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   } else if (m.type === 'result') result(ctx, l, m)
 }
 
-function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
+/** Record per-model usage deltas and token totals from a result's cumulative modelUsage. */
+function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
   const s = l.rec
-  s.turns += r.num_turns
-  s.costUsd = r.total_cost_usd
-  const mu = r.modelUsage ?? {}
   const prev = seen.get(s.id) ?? (l.resumed ? undefined : {}) // a resumed session's first totals include earlier spend: baseline only
   const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   for (const [model, u] of Object.entries(mu)) {
@@ -197,6 +199,17 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   }
   seen.set(s.id, mu)
   if (Object.keys(mu).length) s.tokens = tot
+}
+
+function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
+  const s = l.rec
+  const mu = r.modelUsage ?? {}
+  const empty = r.total_cost_usd === 0 && r.num_turns === 0 // a zeroed result (e.g. after interrupt) must not reset totals or the usage baseline
+  if (!empty) {
+    s.turns += r.num_turns
+    s.costUsd = Math.max(s.costUsd, r.total_cost_usd)
+    accrue(ctx, l, mu)
+  }
   addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype })
   let err: string | undefined
   if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? `Budget of $${config(ctx).maxBudgetUsd} reached` : r.subtype
@@ -224,6 +237,12 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
   }
 }
 
+/** Deny the pending approval (so no card or inbox item stays pending), then clear it. */
+function denyWaiting(ctx: Ctx, s: Rec): void {
+  if (s.waiting) ctx.approvals.resolve(s.waiting.approvalId, 'deny')
+  delete s.waiting
+}
+
 /** The one place a live session ends. Idempotent: stop, idle close and the generator ending may all arrive. */
 function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?: string): void {
   if (l.done) return
@@ -232,7 +251,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
   s.live = false
   s.endedAt = clock.now()
-  delete s.waiting
+  denyWaiting(ctx, s)
   delete s.step
   if (state === 'failed' && error) {
     s.error = error
@@ -374,9 +393,9 @@ export async function interrupt(ctx: Ctx, id: string): Promise<void> {
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running')
   if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
-  await l.query.interrupt()
+  await l.query.interrupt().catch(() => {}) // the process may already be gone
   delete s.step
-  delete s.waiting
+  denyWaiting(ctx, s)
   l.idleAt = clock.now()
   setState(ctx, s, 'idle')
 }

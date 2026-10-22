@@ -39,6 +39,9 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
   }
 }
 
+/** Pending asks per session, oldest first: two parallel tool prompts must both resolve before the state returns to running. */
+const pendingAsks = new WeakMap<Rec, { approvalId: string; title: string }[]>()
+
 /** Builds the SDK `canUseTool` callback for one session, routed through `ctx.approvals.gate`. `rec` is the live shared record. */
 export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
   return async (toolName, input, o) => {
@@ -48,6 +51,7 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
     const label = o.displayName ?? toolName
     const summary = (o.title ?? label).slice(0, 300)
     let asked = false
+    let mine: { approvalId: string; title: string } | undefined
     const before = ctx.settings.modeFor(t.agent, surface)
     const scrub = (s: string) => ctx.vault?.scrubAll?.(s) ?? s
     const g = await ctx.approvals.gate({
@@ -56,21 +60,25 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
       signal: o.signal, source: rec.source,
       onAsk: (approvalId) => {
         asked = true
-        rec.waiting = { approvalId, title: `Claude Code: ${label}` }
+        mine = { approvalId, title: `Claude Code: ${label}` }
+        pendingAsks.set(rec, [...(pendingAsks.get(rec) ?? []), mine])
+        rec.waiting = mine
         note(ctx, rec, `Waiting for approval: ${toolName}`)
         setState(ctx, rec, 'waiting')
-        void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: scrub(summary).slice(0, 100), urgent: true, click: `grokbot-clone://inbox/approval:${approvalId}` })).catch(() => {})
+        void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${label} needs your approval`, urgent: true, click: `grokbot-clone://inbox/approval:${approvalId}` })).catch(() => {})
       },
     })
     // The gate reports 'approval' for Always too; the Bot's mode flipping to always-allow is how an "Always" click shows.
     const always = g.ok && before !== 'always-allow' && ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, surface) === 'always-allow'
+    const left = (pendingAsks.get(rec) ?? []).filter((a) => a !== mine)
+    pendingAsks.set(rec, left)
     if (!o.signal.aborted && rec.state === 'waiting') {
-      delete rec.waiting
-      setState(ctx, rec, 'running')
+      if (left.length) (rec.waiting = left[left.length - 1], save(ctx, rec, true))
+      else (delete rec.waiting, setState(ctx, rec, 'running'))
     }
     if (g.ok) {
       if (asked && rec.live) note(ctx, rec, `Approved: ${toolName}${always ? ' (always)' : ''}`)
-      return { behavior: 'allow', updatedInput: g.input ?? input, ...(always && o.suggestions?.length ? { updatedPermissions: o.suggestions } : {}) }
+      return { behavior: 'allow', updatedInput: g.input ?? input }
     }
     note(ctx, rec, `Denied: ${toolName}${g.steered ? ' (owner replied in chat)' : ''}`)
     return { behavior: 'deny', message: g.steered ? 'The owner replied in chat instead; ask again if it still matters' : `The owner declined: ${g.reason}` }

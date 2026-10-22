@@ -8,24 +8,27 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { branchOf, diffFiles, git, isClean } from './git.js'
-import { save } from './runner.js'
-import { env as clock, merges, repoOf, sessions } from './store.js'
+import { buildEnv, liveRec, save } from './runner.js'
+import { env as clock, merges, repoOf, sessions, type Rec } from './store.js'
 
 const QA_TIMEOUT_MS = 20 * 60_000
 const TAIL = 20 * 1024
 
 /** Test seam: the QA command runner (stdout and stderr interleaved; `out` is the last 20 KB). */
 export const env = {
-  sh: (cmd: string, cwd: string, timeoutMs: number): Promise<{ exit: number; out: string }> =>
+  sh: (cmd: string, cwd: string, timeoutMs: number, e?: Record<string, string | undefined>): Promise<{ exit: number; out: string }> =>
     new Promise((resolve) => {
-      const p = spawn('sh', ['-c', cmd], { cwd })
+      const p = spawn('sh', ['-c', cmd], { cwd, detached: true, ...(e ? { env: e } : {}) })
       let out = ''
+      let settled = false
+      const fin = (exit: number, o = tailOf(out, TAIL)): void => { if (!settled) (settled = true, clearTimeout(timer), resolve({ exit, out: o })) }
       const add = (b: Buffer) => { out = tailOf(out + b.toString(), TAIL * 2) }
       p.stdout.on('data', add)
       p.stderr.on('data', add)
-      const timer = setTimeout(() => { out += `\n[timed out after ${timeoutMs / 60_000} min]`; p.kill('SIGKILL') }, timeoutMs)
-      p.on('error', (e) => (clearTimeout(timer), resolve({ exit: 127, out: errMsg(e) })))
-      p.on('close', (code) => (clearTimeout(timer), resolve({ exit: code ?? 1, out: tailOf(out, TAIL) })))
+      const timer = setTimeout(() => { out += `\n[timed out after ${timeoutMs / 60_000} min]`; try { process.kill(-p.pid!, 'SIGKILL') } catch { p.kill('SIGKILL') } }, timeoutMs)
+      p.on('error', (err) => fin(127, errMsg(err)))
+      p.on('exit', (code) => void setTimeout(() => fin(code ?? 1), 2000).unref()) // grandchildren holding the pipes open must not hang 'close'
+      p.on('close', (code) => fin(code ?? 1))
     }),
 }
 
@@ -41,6 +44,8 @@ export const idle = async (ctx: Ctx): Promise<void> => {
   }
 }
 
+/** The live record when the session is running (so `merge` lands on the shared object), else the stored one. */
+const recOf = (ctx: Ctx, id: string): Rec | undefined => liveRec(ctx, id) ?? sessions(ctx).get(id)
 const scrub = (ctx: Ctx, s: string): string => ctx.vault?.scrubAll?.(s) ?? s
 const TERMINAL = new Set<CodeMergeJob['state']>(['passed', 'failed', 'conflict', 'merged', 'pushed'])
 
@@ -50,7 +55,7 @@ function update(ctx: Ctx, job: CodeMergeJob, patch: Partial<CodeMergeJob>): void
   Object.assign(job, patch)
   if (stateChanged && TERMINAL.has(job.state) && job.state !== 'pushed') job.endedAt = clock.now()
   merges(ctx).put(job)
-  const s = sessions(ctx).get(job.sessionId)
+  const s = recOf(ctx, job.sessionId)
   if (stateChanged) ctx.audit.log('code_merge', s?.agentId, { jobId: job.id, sessionId: job.sessionId, state: job.state })
   if (s && s.merge?.jobId === job.id && s.merge.state !== job.state) {
     s.merge = { jobId: job.id, state: job.state }
@@ -71,19 +76,22 @@ function qaCommandFor(cwd: string, configured?: string): string | undefined {
   } catch { return undefined }
 }
 
+/** Drains the queue: oldest queued job first, until none is left. */
 async function runNext(ctx: Ctx): Promise<void> {
-  const job = merges(ctx).list().filter((j) => j.state === 'queued').sort((a, b) => a.createdAt - b.createdAt)[0]
-  if (!job) return
-  update(ctx, job, { state: 'running', startedAt: clock.now() })
-  try {
-    await runJob(ctx, job)
-  } catch (e) {
-    update(ctx, job, { state: 'failed', error: scrub(ctx, errMsg(e)) })
+  for (;;) {
+    const job = merges(ctx).list().filter((j) => j.state === 'queued').sort((a, b) => a.createdAt - b.createdAt)[0]
+    if (!job) return
+    update(ctx, job, { state: 'running', startedAt: clock.now() })
+    try {
+      await runJob(ctx, job)
+    } catch (e) {
+      update(ctx, job, { state: 'failed', error: scrub(ctx, errMsg(e)) })
+    }
   }
 }
 
 async function runJob(ctx: Ctx, job: CodeMergeJob): Promise<void> {
-  const s = sessions(ctx).get(job.sessionId)
+  const s = recOf(ctx, job.sessionId)
   const repo = repoOf(ctx, job.repoId)
   const fail = (error: string, extra: Partial<CodeMergeJob> = {}): void => update(ctx, job, { state: 'failed', error, ...extra })
   if (!s || !repo) return fail(!s ? 'The session is gone' : 'The repo is no longer configured')
@@ -98,13 +106,15 @@ async function runJob(ctx: Ctx, job: CodeMergeJob): Promise<void> {
   const qa = qaCommandFor(job.cwd, repo.qa)
   if (!qa) return fail('No QA command for this repo')
   update(ctx, job, { qaCommand: qa })
-  const r = await env.sh(qa, job.cwd, QA_TIMEOUT_MS)
+  const head = (await git(job.cwd, ['rev-parse', 'HEAD'])).trim()
+  const r = await env.sh(qa, job.cwd, QA_TIMEOUT_MS, buildEnv(ctx, 'cli'))
   const qaTail = scrub(ctx, tailOf(r.out, TAIL))
   if (r.exit !== 0) {
     fail(`QA failed (exit ${r.exit})`, { qaExit: r.exit, qaTail })
     ping(ctx, s.agentId, `QA failed: ${s.title}`.slice(0, 100))
     return
   }
+  if (!(await isClean(job.cwd)) || (await git(job.cwd, ['rev-parse', 'HEAD'])).trim() !== head) return fail('The branch changed during QA; queue it again', { qaExit: 0, qaTail })
   if (job.mode === 'qa') return update(ctx, job, { state: 'passed', qaExit: 0, qaTail })
   job.qaExit = 0
   job.qaTail = qaTail
@@ -124,19 +134,21 @@ async function runJob(ctx: Ctx, job: CodeMergeJob): Promise<void> {
     return update(ctx, job, { state: 'conflict', error: `Conflicts: ${paths.join(', ')}` })
   }
   update(ctx, job, { state: 'merged', mergedInto: into })
-  const cardId = sessions(ctx).get(s.id)?.cardId
-  ctx.inbox.publish({
-    id: `merge:${job.id}`, pluginId: 'claude-code', agentId: s.agentId, kind: 'result', title: `Ready to push: ${s.title}`,
-    summary: `Merged ${branch} into ${into}. Push?`, actionable: true, href: cardId ? `chat/${s.agentId}?entry=${cardId}` : `chat/${s.agentId}`,
-    actions: [{ id: 'push', label: 'Push' }],
-  })
-  ping(ctx, s.agentId, 'QA passed, ready to push')
+  try { // the merge is done: a failing notification must not flip the job to failed
+    ctx.inbox.publish({
+      id: `merge:${job.id}`, pluginId: 'claude-code', agentId: s.agentId, kind: 'result', title: `Ready to push: ${s.title}`,
+      summary: `Merged ${branch} into ${into}. Push?`, actionable: true, href: s.cardId ? `chat/${s.agentId}?entry=${s.cardId}` : `chat/${s.agentId}`,
+      actions: [{ id: 'push', label: 'Push' }],
+    })
+    ping(ctx, s.agentId, 'QA passed, ready to push')
+  } catch (e) { console.error('[claude-code] merge notify failed:', errMsg(e)) }
 }
 
 // ---- public API ----
 export function enqueue(ctx: Ctx, sessionId: string, mode: CodeMergeJob['mode']): CodeMergeJob {
-  const s = sessions(ctx).get(sessionId)
+  const s = recOf(ctx, sessionId)
   if (!s) throw new HttpError(404, 'No such session')
+  if (s.state === 'running' || s.state === 'waiting') throw new HttpError(409, 'Wait for the session to finish its turn (or stop it) before merging')
   if (merges(ctx).list().some((j) => j.sessionId === sessionId && (j.state === 'queued' || j.state === 'running'))) throw new HttpError(409, 'This session already has a merge job in progress')
   const job: CodeMergeJob = { id: uid(), sessionId, repoId: s.repoId, branch: s.branch ?? '', cwd: s.cwd, mode, state: 'queued', createdAt: clock.now() }
   merges(ctx).put(job)
@@ -147,6 +159,7 @@ export function enqueue(ctx: Ctx, sessionId: string, mode: CodeMergeJob['mode'])
   return job
 }
 
+const pushing = new Set<string>()
 /** Plain `git push` in the merge target; only from 'merged'. */
 export async function push(ctx: Ctx, jobId: string): Promise<void> {
   const job = merges(ctx).get(jobId)
@@ -154,12 +167,18 @@ export async function push(ctx: Ctx, jobId: string): Promise<void> {
   if (job.state !== 'merged') throw new HttpError(409, 'Only a merged job can be pushed')
   const target = repoOf(ctx, job.repoId)?.mergeInto
   if (!target) throw new HttpError(400, 'The repo has no merge target')
+  if (pushing.has(job.id)) throw new HttpError(409, 'This push is already running')
+  pushing.add(job.id)
   try {
+    if ((await branchOf(target)) !== job.mergedInto) throw new HttpError(409, `The merge target is no longer on ${job.mergedInto}`)
     await git(target, ['push'], { timeout: 120_000 })
   } catch (e) {
+    if (e instanceof HttpError) throw e
     const x = e as { stderr?: unknown }
     update(ctx, job, { error: scrub(ctx, tailOf(String(x.stderr || errMsg(e)), 2000)) })
     throw new HttpError(500, job.error ?? 'Push failed')
+  } finally {
+    pushing.delete(job.id)
   }
   delete job.error
   update(ctx, job, { state: 'pushed', pushedAt: clock.now() })
@@ -198,7 +217,7 @@ export function mergeRoutes(app: Hono, ctx: Ctx): void {
     const j = get(c.req.param('id'))
     if (j.state !== 'queued') throw new HttpError(409, 'Only a queued job can be removed')
     merges(ctx).del(j.id)
-    const s = sessions(ctx).get(j.sessionId)
+    const s = recOf(ctx, j.sessionId)
     if (s?.merge?.jobId === j.id) (delete s.merge, save(ctx, s, true))
     return c.json({ ok: true })
   })

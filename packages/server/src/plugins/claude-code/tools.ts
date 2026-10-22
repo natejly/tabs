@@ -1,4 +1,5 @@
 import type { CodeEvent } from '@grokbot/protocol'
+import { z } from 'zod'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { enqueue } from './merge.js'
 import { create, steer, stop } from './runner.js'
@@ -42,9 +43,11 @@ export const codeTools: ToolDef[] = [
     summary: (i) => `Start Claude Code in ${String(i.repo)}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}`,
     detail: (i) => JSON.stringify(i, null, 2),
     async run(i, c) {
+      const resume = opt(i.resume)
+      if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
       const s = await create(c.ctx, {
         agentId: c.t.agent.id, source: c.source, repoId: str(i.repo, 'repo'), prompt: str(i.prompt, 'prompt'),
-        title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), resume: opt(i.resume),
+        title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), resume,
       })
       return `Started session ${s.id} (${s.state}${s.holdReason ? `, held: ${s.holdReason}` : ''}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. Check progress with claude_code_status.`
     },

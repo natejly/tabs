@@ -2,35 +2,41 @@ import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { CodeDiffFile } from '@grokbot/protocol'
+import { errMsg } from '../../util.js'
 
 export class GitRefused extends Error {}
 /** Test seam: assert nothing was spawned for a refused form. */
 export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd: string; timeout: number; maxBuffer: number }) => Promise<{ stdout: string | Buffer }> }
 
-const ALLOWED = new Set(['status', 'diff', 'log', 'rev-parse', 'merge-base', 'show', 'branch', 'worktree', 'fetch', 'merge', 'push', 'ls-files', 'check-ref-format'])
-const REFUSED_FIRST = new Set(['reset', 'clean', 'rebase', 'checkout', 'rm', 'filter-branch'])
-const REFUSED_ARG = /^(-f|--force|--force-with-lease|--hard|--delete|-D|--mirror|--prune)$|^\+/
-const BRANCH_WRITE = /^(-d|-D|-m|-M|-c|-C|--delete|--move|--copy|--force|-f|-u|--set-upstream-to|--unset-upstream|--edit-description)$/
-const BRANCH_LIST = /^(-l|--list|--contains|--merged|--no-merged|--points-at|--show-current)$/
+export const WORKTREE_NAME = /^[\w.-]{1,64}$/
+const REF = /^(?!-)[\w./-]+$/
+type Pat = string | ((a: string) => boolean)
+const ref: Pat = (a) => REF.test(a)
+const pathArg: Pat = (a) => !!a && !a.startsWith('-') && !a.includes('\0')
+/** The only git invocations the plugin can make; anything else throws before spawning. */
+const SHAPES: Pat[][] = [
+  ['status', '--porcelain'],
+  ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', 'HEAD'],
+  ['merge-base', ref, 'HEAD'],
+  ['worktree', 'list', '--porcelain'],
+  ['worktree', 'add', '-b', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-'), pathArg, ref],
+  ['branch', '--list', '-r', (a) => /^(?!-)[\w./*-]+$/.test(a)],
+  ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)],
+  ['merge', '--no-ff', '--no-edit', ref], ['merge', '--abort'],
+  ['push'],
+  ['diff', '--name-status', '--no-renames', '-z', ref], ['diff', '--name-only', '--diff-filter=U'],
+  ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
+  ['ls-files', '--others', '--exclude-standard', '-z'],
+]
+const allowed = (args: string[]): boolean => SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!))))
 
-/** Allowlisted git (see spec). Throws GitRefused before spawning anything unsafe; returns stdout. */
+/** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
 export async function git(cwd: string, args: string[], { timeout = 60_000 }: { timeout?: number } = {}): Promise<string> {
-  const [cmd = '', sub] = args
-  if (REFUSED_FIRST.has(cmd) || !ALLOWED.has(cmd)) throw new GitRefused(`git ${cmd} is not allowed`)
-  const bad = args.find((a) => REFUSED_ARG.test(a))
-  if (bad) throw new GitRefused(`git ${cmd} ${bad} is not allowed`)
-  if (cmd === 'worktree' && sub !== 'add' && sub !== 'list') throw new GitRefused(`git worktree ${sub ?? ''} is not allowed`)
-  if (cmd === 'branch') {
-    if (args.some((a) => BRANCH_WRITE.test(a))) throw new GitRefused('git branch can only list')
-    if (args.slice(1).some((a) => !a.startsWith('-')) && !args.some((a) => BRANCH_LIST.test(a))) throw new GitRefused('git branch can only list')
-  }
-  if (cmd === 'push' && args.some((a) => a.startsWith(':'))) throw new GitRefused('git push cannot delete refs')
+  if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
   return String((await env.execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024 })).stdout)
 }
 
 // ---- helpers (all through the allowlisted wrapper) ----
-export const WORKTREE_NAME = /^[\w.-]{1,64}$/
-
 /** `git worktree list --porcelain` -> { path, branch?, head }[]. */
 export async function worktrees(repoPath: string): Promise<{ path: string; branch?: string; head: string }[]> {
   const out: { path: string; branch?: string; head: string }[] = []
@@ -64,7 +70,7 @@ export async function diffFiles(cwd: string, base: string): Promise<CodeDiffFile
   const files: { path: string; status: CodeDiffFile['status'] }[] = []
   const ns = (await git(cwd, ['diff', '--name-status', '--no-renames', '-z', mb])).split('\0')
   for (let i = 0; i + 1 < ns.length; i += 2) files.push({ status: ns[i] === 'A' || ns[i] === 'D' ? (ns[i] as 'A' | 'D') : 'M', path: ns[i + 1]! })
-  for (const e of (await git(cwd, ['status', '--porcelain', '-uall', '-z'])).split('\0')) if (e.startsWith('?? ')) files.push({ status: '?', path: e.slice(3) })
+  for (const e of (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0')) if (e) files.push({ status: '?', path: e })
   const out: CodeDiffFile[] = []
   for (const f of files) {
     let patch: string
@@ -72,7 +78,7 @@ export async function diffFiles(cwd: string, base: string): Promise<CodeDiffFile
       patch = f.status === '?' ? await git(cwd, ['diff', '--no-index', '--', '/dev/null', f.path]) : await git(cwd, ['diff', mb, '--', f.path])
     } catch (e) {
       const x = e as { code?: unknown; stdout?: unknown }
-      if (f.status !== '?' || x.code !== 1) throw e // --no-index exits 1 when the files differ
+      if (f.status !== '?' || x.code !== 1) { out.push({ ...f, error: errMsg(e).slice(0, 200) }); continue } // --no-index exits 1 when the files differ
       patch = String(x.stdout ?? '')
     }
     out.push(/^Binary files .* differ$/m.test(patch) ? { ...f, binary: true } : { ...f, patch: patch.length > PATCH_MAX ? patch.slice(0, PATCH_MAX) : patch })
