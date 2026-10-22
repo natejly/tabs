@@ -20,6 +20,8 @@ export function Dock() {
     if (refocus) anchorEl.current?.focus()
     setOpenId(null)
   }, [])
+  // A cleared session must not leave its id behind: the next session with the same id (e.g. 'talk') would pop open by itself.
+  useEffect(() => { if (openId && !open) setOpenId(null) }, [openId, open])
   if (!sessions.length) return null
   const toggle = (s: DockSession, el: HTMLElement) => {
     if (openId === s.id) return close(true)
