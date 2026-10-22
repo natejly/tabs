@@ -115,6 +115,7 @@ test('chart, stat, code render as plain text', () => {
 test('KaTeX is called with trust off and cannot throw', () => {
   assert.equal(KATEX_OPTS.trust, false)
   assert.equal(KATEX_OPTS.throwOnError, false)
+  assert.equal(KATEX_OPTS.strict, 'ignore')
   let got: { tex: string; o: Record<string, unknown> } | undefined
   drawMath({ render: (tex, _el, o) => { got = { tex, o: o as Record<string, unknown> } } }, 'x'.repeat(5000), {} as HTMLElement)
   assert.equal(got!.o.trust, false)

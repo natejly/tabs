@@ -231,7 +231,7 @@ export function pieGeometry(values: (number | null)[], cx: number, cy: number, r
 
 // ---- math ----
 /** Passed to every KaTeX call: no \href/\url, unknown commands render as source, nothing throws. */
-export const KATEX_OPTS = Object.freeze({ trust: false, strict: 'ignore', throwOnError: false, output: 'htmlAndMathml' } as const)
+export const KATEX_OPTS = Object.freeze({ trust: false, strict: 'ignore', throwOnError: false, output: 'htmlAndMathml', displayMode: true } as const)
 export const MAX_TEX = 2000
 /** KaTeX writes its own DOM into `el`; our code never builds markup from the formula. */
 export function drawMath(katex: { render(tex: string, el: HTMLElement, o: object): void }, tex: string, el: HTMLElement): void {
@@ -254,8 +254,8 @@ export function safeLink(url: unknown): string | null {
 }
 export const linkHost = (url: string): string => new URL(url).hostname
 
-/** File-store ids only (no URL, scheme, slash, dot or path). */
-export const FILE_ID = /^[A-Za-z0-9_-]{1,64}$/
+/** File-store ids only (uuids: no URL, scheme, slash, dot or path; anything else is never fetched). */
+export const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const isFileId = (v: unknown): v is string => typeof v === 'string' && FILE_ID.test(v)
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const
 export const isImageType = (t: unknown): boolean => typeof t === 'string' && (IMAGE_TYPES as readonly string[]).includes(t)
