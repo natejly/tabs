@@ -957,6 +957,8 @@ export interface LocalSettings {
   remoteServer?: ServerConnection | null
   /** Desktop only: per-device voice settings (absent = defaults). */
   voice?: VoiceSettings
+  /** Desktop only: meeting overlay shortcuts (absent = defaults). */
+  overlay?: OverlaySettings
 }
 export interface LocalWhisperStatus {
   /** whisper-cli path, null = not installed */

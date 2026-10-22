@@ -1,7 +1,8 @@
-import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type VoiceSettings } from '@grokbot/protocol'
+import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type OverlaySettings, type VoiceSettings } from '@grokbot/protocol'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
+import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateVoicePatch, voiceWithDefaults } from './voice'
 
 export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
@@ -68,5 +69,27 @@ export function setVoice(patch: unknown, applyShortcut: (accel: string) => { ok:
   }
   const settings = { ...getVoice(), ...v.patch }
   write({ ...read(), voice: settings })
+  return { ok: true, settings }
+}
+
+export const getOverlay = (): OverlaySettings => overlayWithDefaults(read().overlay)
+
+/** Like setVoice: apply each changed shortcut, persist only if all registered (earlier ones are rolled back on a later failure). */
+export function setOverlay(patch: unknown, apply: (key: keyof OverlaySettings, accel: string) => { ok: boolean; error?: string }): { ok: true; settings: OverlaySettings } | { ok: false; error: string } {
+  const v = validateOverlayPatch(patch)
+  if ('error' in v) return { ok: false, error: v.error }
+  const cur = getOverlay()
+  const done: (keyof OverlaySettings)[] = []
+  for (const [k, accel] of Object.entries(v.patch) as [keyof OverlaySettings, string][]) {
+    if (accel === cur[k]) continue
+    const r = apply(k, accel)
+    if (!r.ok) {
+      done.forEach((d) => apply(d, cur[d]))
+      return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
+    }
+    done.push(k)
+  }
+  const settings = { ...cur, ...v.patch }
+  write({ ...read(), overlay: settings })
   return { ok: true, settings }
 }
