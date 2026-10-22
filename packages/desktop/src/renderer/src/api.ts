@@ -180,7 +180,7 @@ export const api = {
     const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
     return {
       rows: u?.rows ?? [],
-      today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {} },
+      today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {}, perProvider: u?.today?.perProvider ?? {}, perFeature: u?.today?.perFeature ?? {} },
       budget: { ...DEFAULT_BUDGET, ...(u?.budget ?? {}) },
     }
   },
