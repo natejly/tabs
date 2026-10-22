@@ -96,7 +96,7 @@ function folderCells(memberIds: string[]): { ids: string[]; more: number } {
 }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, tasks, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread } = useApp()
+  const { agents, crews: st, setCrews, tasks, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -364,7 +364,6 @@ export function Sidebar() {
               {sec.ids.map(row)}
             </section>
           ))}
-          <button className="rail-row rail-row-add" onClick={() => setEditor({})}><Icon name="plus" size={16} />New Bot</button>
           <button className="rail-row rail-row-add" onClick={() => setNaming({ anchor: 'new-crew', memberIds: [] })}><Icon name="folder" size={16} />New crew</button>
         </div>
       ) : (
@@ -388,12 +387,13 @@ export function Sidebar() {
             </span>
           </Tile>
         )}
-        <Tile label="New Bot" className="rail-add" onClick={() => setEditor({})}><Icon name="plus" size={18} /></Tile>
         <Tile id="new-crew" label="New crew" className="rail-add" onClick={() => setNaming({ anchor: 'new-crew', memberIds: [] })}><Icon name="folder" size={18} /></Tile>
       </div>
       )}
       <div className="rail-nav">
         <Tile label={wide ? 'Collapse sidebar' : 'Expand sidebar'} onClick={toggleWide}><Icon name="panel" size={20} /></Tile>
+        <Tile label="Search" tip={`Search · ${/Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} /></Tile>
+        <Tile label="New Bot" onClick={() => setEditor({})}><Icon name="newchat" size={20} /></Tile>
         {NAV.map((n) => {
           const count = badge[n.view] ?? 0
           return (
