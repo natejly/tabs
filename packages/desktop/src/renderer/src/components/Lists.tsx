@@ -18,6 +18,7 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
         <span className="grow truncate item-title" title={t.title}>{t.title}</span>
         <span className={`badge ${t.status}`}>{t.status}</span>
       </button>
+      {t.status === 'running' && t.result && <div className="hint truncate">{t.result.split('\n').at(-1)}</div>}
       {open && (
         <div className="task-body">
           <div className="hint">
@@ -33,12 +34,12 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
   )
 }
 
-export function TaskList({ tasks, showAgent }: { tasks: Task[]; showAgent?: boolean }) {
+export function TaskList({ tasks, showAgent, empty = 'No tasks' }: { tasks: Task[]; showAgent?: boolean; empty?: string }) {
   const { agentName } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const now = useNow(30_000)
   if (tasks.length === 0) {
-    return <EmptyState title="No tasks" />
+    return <EmptyState title={empty} />
   }
   return (
     <>

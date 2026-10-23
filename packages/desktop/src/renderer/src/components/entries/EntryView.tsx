@@ -11,7 +11,7 @@ import { displayName, fmtSize } from '../../lib/uploads'
 import { costLabel, decisionWidget, errorView, formatMs, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
-import { Markdown, SaveButton } from '../Markdown'
+import { Markdown } from '../Markdown'
 import { ApprovalCard } from './ApprovalCard'
 import { BotToolCard } from './BotCards'
 import { botToolKind, plain } from '../../lib/exchanges'
@@ -23,7 +23,6 @@ import { SuggestionCard } from './SuggestionCard'
 import { CanvasCard } from './CanvasCard'
 import { UiCard } from '../genui/UiCard'
 import { ProactiveBadge } from './ProactiveBadge'
-import { PlanCard } from './PlanCard'
 import { ToolCard } from './ToolCard'
 import { WidgetCard } from './WidgetCard'
 
@@ -190,7 +189,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
             {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
           </div>
           <ReactionPills entry={entry} reactions={b.reactions} />
-          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} />
+          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} />
           </div>
         </div>
       )
@@ -212,10 +211,9 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
               </>}
           {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
           <Sources items={b.turn?.manifest} agentId={entry.agentId} />
-          {!b.streaming && b.text.length > 200 && <div className="assistant-actions"><SaveButton agentId={entry.authorAgentId ?? entry.agentId} get={() => b.text} format="md" /></div>}
           {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
           <ReactionPills entry={entry} reactions={b.reactions} />
-          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} />
+          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={!b.streaming && b.text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
         </div>
       )
     case 'thinking':
@@ -278,6 +276,6 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       if (!decisionWidget(b.type)) return <div className="tool-line hint" role="status">{b.fallback || b.type}</div>
       return <WidgetCard entry={{ ...entry, body: b }} />
     case 'plan':
-      return <PlanCard todos={b.todos} tweaker={advancedMode} />
+      return null
   }
 }

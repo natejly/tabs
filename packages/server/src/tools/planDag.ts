@@ -170,7 +170,7 @@ export function applyPlan(raw: unknown, prev?: PlanItem[]): PlanResult {
       const b = blockers[0]!
       status.set(id, 'failed')
       blockedBy.set(id, b)
-      reason.set(id, `blocked by ${b} (${status.get(b)})`)
+      reason.set(id, `failed because ${b} (${status.get(b)})`)
     } else if (status.get(id) === 'failed' && byId.get(id)!.reason) reason.set(id, byId.get(id)!.reason!)
   }
 
@@ -200,7 +200,7 @@ export function applyPlan(raw: unknown, prev?: PlanItem[]): PlanResult {
     let why = reason.get(d.id)
     if (st === 'pending') {
       const waiting = d.dependsOn.filter((dep) => status.get(dep) !== 'completed').sort(byIndex)
-      if (waiting.length) { state = 'blocked'; why = `waiting on ${waiting.join(', ')}` }
+      if (waiting.length) { state = 'waiting'; why = `waiting on ${waiting.join(', ')}` }
       else state = 'ready'
     }
     const bb = blockedBy.get(d.id)

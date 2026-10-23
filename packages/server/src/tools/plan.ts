@@ -9,7 +9,7 @@ export const planTools: ToolDef[] = [
   {
     name: 'todo_write',
     description:
-      `Replace the task list. Each item may set id and dependsOn (ids that must be completed first; id defaults to s1, s2, ...). Omit dependsOn on every item to run the list in order. Cycles and unknown ids are rejected. An item can be in_progress only when every dependency is completed, and at most ${PLAN_PARALLEL_CAP} independent ready items run at once, started in list order. Mark an item completed, failed, or cancelled. A failed or cancelled item fails everything downstream, naming that item. Set a failed item back to pending to retry it; its downstream items return to pending. The list is kept so a stopped run continues at the first unfinished step. The owner sees it live.`,
+      `Replace the task list. Each item may set id and dependsOn (ids that must be completed first; id defaults to s1, s2, ...). Omit dependsOn on every item to run the list in order. Cycles and unknown ids are rejected. An item can be in_progress only when every dependency is completed, and at most ${PLAN_PARALLEL_CAP} independent ready items run at once, started in list order. Mark an item completed, failed, or cancelled. A failed or cancelled item fails everything downstream (those items are Failed), naming that item. An item whose dependencies are not finished is Waiting. Blocked is not a dependency state. Set a failed item back to pending to retry it; its downstream items return to Waiting. The list is kept so a stopped run continues at the first unfinished step. The owner sees it in the side panel, not in the chat.`,
     properties: {
       todos: {
         type: 'array',

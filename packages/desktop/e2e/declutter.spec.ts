@@ -56,8 +56,7 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
         m.chat = { header: await inventory(page, '.chat'), banners: await text(page, '.banner, .hint-bar, [role=status], .badge') }
       })
       await soft('right-pane', async () => {
-        await page.getByRole('button', { name: 'Chat menu' }).click()
-        await page.getByRole('menuitem', { name: 'Details' }).click(); await settle()
+        await page.getByRole('button', { name: 'Show side panel' }).click(); await settle()
         await shot('chat-rightpane')
         m.rightPane = await inventory(page, '.chat')
         await page.getByRole('button', { name: 'Hide details' }).click()

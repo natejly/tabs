@@ -1252,7 +1252,7 @@ export class Loop {
           out = scrub(await this.locked(lock, call))
         } catch (e2) {
           const blocked = this.failStep(t, turn, errMsg(e2))
-          throw new Error(`${errMsg(e2)}\nRetried once. Downstream steps cancelled: ${blocked || 'none'}. Do not run them.`)
+          throw new Error(`${errMsg(e2)}\nRetried once. Downstream steps failed: ${blocked || 'none'}. Do not run them.`)
         }
       }
       this.taint(snap, turn, u.name)
@@ -1300,7 +1300,7 @@ export class Loop {
     const todos = failDownstream(cp.todos, cur.id, reason)
     saveCheckpoint(this.ctx.db, t.agent.id, { ...cp, todos })
     if (turn.planEntryId) this.ctx.tx.update(turn.planEntryId, { todos: toPlanItems(todos) })
-    return todos.filter((s) => s.status === 'cancelled' && s.id !== cur.id).map((s) => s.content).join('; ')
+    return todos.filter((s) => s.status === 'failed' && s.id !== cur.id).map((s) => s.content).join('; ')
   }
 
   /** Web search/fetch run on Anthropic's side; surface them as tool_call cards (tool search is internal and stays out of the chat). */

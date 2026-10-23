@@ -23,6 +23,7 @@ import { Trace } from './trace.js'
 import { Triggers } from './plugins/routines/triggers.js'
 import { Scheduler } from './scheduler.js'
 import { SettingsStore } from './settings.js'
+import { Jobs } from './jobs.js'
 import { Tasks } from './tasks.js'
 import { errMsg } from './util.js'
 import { Usage } from './usage.js'
@@ -42,6 +43,7 @@ export interface Ctx {
   claude: ClaudeClient
   bridge: Bridge
   approvals: Approvals
+  jobs: Jobs
   tasks: Tasks
   scheduler: Scheduler
   /** Fires routines for every trigger kind; plugins emit events with `ctx.triggers.forPlugin(id).fire(...)`. */
@@ -107,6 +109,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)
+  ctx.jobs = new Jobs(ctx)
   ctx.tasks = new Tasks(ctx)
   ctx.triggers = new Triggers(ctx)
   ctx.scheduler = new Scheduler(ctx)
@@ -118,6 +121,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
 export async function recover(ctx: Ctx): Promise<void> {
   ctx.approvals.recover()
   ctx.tasks.recover()
+  ctx.jobs.recover()
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
   ctx.agents.migrateModels()

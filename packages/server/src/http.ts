@@ -246,6 +246,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
   // ---- tasks / routines / memories / library ----
   app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
+  app.get('/api/jobs', (c) => c.json(ctx.jobs.list(c.req.query('agentId') || undefined)))
+  app.get('/api/jobs/:id/log', (c) => c.json({ tail: ctx.jobs.tail(c.req.param('id')) }))
+  app.post('/api/jobs/:id/stop', (c) => c.json({ stopped: ctx.jobs.stop(c.req.param('id')) }))
 
 
   // ---- plugins (P3) / skills (K) / suggestions (S) ----

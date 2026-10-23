@@ -96,6 +96,10 @@ export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
     addEvent(ctx, s.id, { kind: 'status', state })
   }
   save(ctx, s, true)
+  const id = `cc:${s.id}`
+  if (state === 'running') {
+    ctx.jobs.open({ id, agentId: s.agentId, sessionId: ctx.agents.get(s.agentId)?.currentSessionId ?? '', kind: 'claude-code', title: s.title, handle: s.id, cwd: s.cwd, wake: false })
+  } else if (state === 'failed' || state === 'stopped') ctx.jobs.complete(id, state === 'failed' ? 'failed' : 'cancelled', { wake: false })
 }
 
 // ---- options ----

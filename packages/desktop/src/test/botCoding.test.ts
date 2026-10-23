@@ -8,7 +8,7 @@ import { BotCoding } from '../renderer/src/components/code/BotCoding'
 import { eventsToLines } from '../renderer/src/lib/code/terminal'
 
 test('tabsFor: no coding dashboard; Context only in Tweaker mode', () => {
-  assert.deepEqual([...tabsFor(false)], ['Details', 'Knowledge', 'Computer'])
+  assert.deepEqual([...tabsFor(false)], ['Details', 'Library', 'Computer'])
   assert.ok(tabsFor(true).includes('Context'))
   assert.ok(!tabsFor(false).includes('Context'))
 })
