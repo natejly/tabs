@@ -81,6 +81,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   upgrades?(ctx: Ctx): { pattern: RegExp; handle(req: IncomingMessage, socket: Duplex, head: Buffer, match: RegExpMatchArray): void }[]
   /** Interactive cards this plugin can post (`ctx.widget`), by namespaced type ('google.email'). */
   widgets?: Record<string, WidgetType>
+  /**
+   * Facts for a proactive check (heartbeat, morning brief). One short plain-text block, or undefined when there is nothing.
+   * Must finish quickly. Throw only when the source failed and the morning brief should try again.
+   */
+  situation?(ctx: Ctx, agent: Agent): string | undefined | Promise<string | undefined>
   /** Persona text, only when the turn has one of this plugin's tools. */
   guide?: string
   /** Own system block(s) after the persona (omit to add none). `thread` is the id of the conversation when it is not the Bot's own (a thread a plugin drives). */

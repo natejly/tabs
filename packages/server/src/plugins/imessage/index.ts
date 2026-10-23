@@ -9,6 +9,8 @@ import { clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { addRecipient, recipients } from './recipients.js'
 import { imessageTools } from './tools.js'
 import { cursors, imessageTriggers, startTrigger } from './trigger.js'
+import { kvGet } from '../../db.js'
+import { ensureWatch, TEXT_WATCH_PROMPT, watchAgent } from '../routines/watch.js'
 import { imessageWidgets } from './widgets.js'
 
 const GUIDE = `Messages (the owner's texts on their Mac):
@@ -52,6 +54,16 @@ export async function checkStatus(ctx: Ctx, fresh = false): Promise<Permissions>
   })().finally(() => inflight.delete(ctx))
   inflight.set(ctx, p)
   return p
+}
+
+/** One standing "needs a reply" watch when Messages is usable and a Bot has it on. */
+function ensureTextWatch(ctx: Ctx): void {
+  const agentId = watchAgent(ctx, 'imessage')
+  if (!agentId) return
+  ensureWatch(ctx, {
+    id: 'imessage', agentId, name: 'New texts', prompt: TEXT_WATCH_PROMPT,
+    trigger: { kind: 'plugin', pluginId: 'imessage', event: 'imessage.new_text' },
+  })
 }
 
 const owner = (app: Hono, ctx: Ctx): void => {
@@ -126,7 +138,15 @@ const imessage: PluginManifest = {
   start: (ctx) => {
     const a = startOutbox(ctx)
     const b = startTrigger(ctx)
-    return () => (a(), b())
+    // The Mac often connects after boot. Keep trying until the watch exists or the owner has turned it off.
+    const arm = () => {
+      if (kvGet(ctx.db, 'watch:imessage') || !watchAgent(ctx, 'imessage') || !getHost().available(ctx).ok) return
+      void checkStatus(ctx).then((p) => { if (p.available && p.status?.fullDiskAccess) ensureTextWatch(ctx) }).catch((e) => console.error('[imessage] watch:', errMsg(e)))
+    }
+    arm()
+    const iv = setInterval(arm, 60_000)
+    iv.unref()
+    return () => (clearInterval(iv), a(), b())
   },
 }
 export default imessage

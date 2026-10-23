@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Icon, type IconName } from '../icons'
 
-const MAP: Record<string, IconName> = { brain: 'brain', globe: 'globe', file: 'file', terminal: 'terminal', layout: 'panel', tool: 'tool', routines: 'routines', library: 'library', sparkle: 'sparkle', book: 'library', plug: 'tool', lock: 'lock', bell: 'info', message: 'send' }
+const MAP: Record<string, IconName> = { brain: 'brain', globe: 'globe', file: 'file', terminal: 'terminal', layout: 'panel', tool: 'tool', routines: 'routines', library: 'library', sparkle: 'sparkle', book: 'library', plug: 'tool', lock: 'lock', bell: 'info', message: 'send', check: 'check' }
 
 /** The plugin icon on a soft tile (not a Pebble). Unknown icon names fall back to the first letter. */
 export function AppIcon({ icon, name, size = 40 }: { icon: string; name: string; size?: number }): ReactNode {

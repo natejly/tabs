@@ -144,7 +144,10 @@ Plugin authors: give a tool an optional `present(ctx, input, { agent })` that re
 ## Routines and heartbeat
 
 - **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in the Details tab, or open the Routines page from the switcher (Cmd+K).
-- **Heartbeat**: in Edit Bot, a Bot can check in on its own at an interval (minimum 30 minutes), with optional **Active hours** and an optional **Daily digest** at a set time. Heartbeats are read-only: the Bot can look things up but not take action. If there is nothing to tell you it stays silent.
+- **Heartbeat**: in Edit Bot, a Bot can check in on its own at an interval (minimum 30 minutes), with optional **Active hours** and an optional **Daily digest** at a set time. Heartbeats are read-only: the Bot can look things up but not take action. It speaks only when something cannot wait (an overdue follow-up, a stuck task, an approval waiting). Otherwise it stays silent.
+- **Morning brief**: once a day, at the digest time (or at the start of active hours if the digest is off), the Bot posts a short brief of the next day's meetings, unread mail, anything waiting on you, and open follow-ups. An empty day stays quiet.
+- **Open loops**: when you agree to do something later, the Bot records it and the brief and the heartbeat can see it.
+- **Watches**: connecting Gmail or Messages starts one watch per account. It messages you only when something new needs a reply.
 - **Tasks**: a Bot can hand a job to a background subagent; progress shows in the Details tab. To work with another Bot, see Bots working together below.
 
 ## Tweaker mode
