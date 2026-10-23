@@ -83,12 +83,26 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
 
     // the prompt gets a one-line index of plugins with tools that are not enabled
     await run(ctx, main.id, 'm1', 'hello')
-    const persona = (claude.calls[0].system[1] as { text: string }).text
+    const persona = claude.calls[0].system.map((b) => (b as { text: string }).text).join('\n') // the list sits after the cached persona
     assert.match(persona, /Not connected: .*Web.*Routines.*Subagents.*Docs/)
     assert.match(persona, /Google Workspace \(google\)/) // has tools now, so the Bot may suggest it
     assert.match(persona, /Code mode \(code\)/) // has tools now
     assert.doesNotMatch(persona, /Voice/) // nothing to suggest yet (no tools)
   })
+})
+
+test('systemBlocks: the cached persona is byte-identical whether or not apps are connected; the lists follow it', () => {
+  const agent = { name: 'Bo', instructions: 'be kind' } as Parameters<typeof systemBlocks>[0]
+  const base = systemBlocks(agent, { context: ['ctx'] })
+  const full = systemBlocks(agent, { context: ['ctx'], notEnabled: ['Google (google)'], needsConnect: ['- Slack'] })
+  assert.deepEqual(full.slice(0, 2), base.slice(0, 2)) // product, cached persona
+  assert.equal(base.length, 3) // plugin context only
+  assert.equal((full[3] as { text: string }).text, 'ctx')
+  assert.match((full[1] as { text: string }).text, /^Your name is Bo/)
+  assert.doesNotMatch((full[1] as { text: string }).text, /Not connected|Enabled but not connected/)
+  const tail = (full[2] as { text: string }).text
+  assert.match(tail, /Not connected: Google \(google\)/)
+  assert.match(tail, /Enabled but not connected yet/)
 })
 
 test('plugins: runtime register (mcp:<id>) contributes tools, unregister removes them, factory resolves ids', async () => {

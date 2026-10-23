@@ -103,7 +103,7 @@ export function AppDetail({ row, onBack, onChanged, autoConnect }: { row: AppRow
         <p className="hint">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package in Settings.` : 'Installed as a plugin package.'}{' '}
           <button type="button" className="btn ghost sm" onClick={() => navigate('settings:plugins')}>Manage in Settings &gt; Plugins</button></p>
       )}
-      {!row.enabledGlobally && <p className="hint" role="status">Off in Settings. Turn it on in Settings &gt; Plugins before a Bot can use it.</p>}
+      {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. {row.app || row.kind !== 'builtin' ? 'Turn it on from the Apps page' : 'Turn it on in Settings > Plugins'} before a Bot can use it.</p>}
       {confirming && <p className="hint" role="status">{what}</p>}
       {row.state === 'needs_connection' && row.account && <p className="hint">Google sign-in expired. Sign in again to keep using it.</p>}
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />

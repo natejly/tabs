@@ -185,7 +185,7 @@ t('plugin off: every route is 404 and the start tool refuses', hold, async (x) =
   x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
   for (const [p, m] of [['/summary', 'GET'], ['/sessions', 'GET'], ['/merges', 'GET'], ['/config', 'GET']] as const) assert.equal((await x.http(p, m)).status, 404, p)
   assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x' })).status, 404)
-  await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x' }), /off in Settings/)
+  await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x' }), /Claude Code is off/)
   assert.equal(x.fakes.length, 0)
   assert.equal(x.ctx.plugins.activeFor(x.ctx.agents.get(x.agentId)!).some((p) => p.id === 'claude-code'), false)
 })
