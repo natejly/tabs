@@ -63,12 +63,17 @@ export function parseBoxProbe(output: string): { alive: boolean; bytes: number; 
 
 export function readTail(file: string | undefined, max = 4000): string {
   if (!file) return ''
+  let fd: number | undefined
   try {
-    const s = fs.readFileSync(file, 'utf8')
-    return s.length > max ? s.slice(-max) : s
+    const size = fs.statSync(file).size
+    const n = Math.min(size, max)
+    const buf = Buffer.alloc(n)
+    fd = fs.openSync(file, 'r')
+    fs.readSync(fd, buf, 0, n, Math.max(0, size - n))
+    return buf.toString('utf8')
   } catch {
     return ''
-  }
+  } finally { if (fd !== undefined) fs.closeSync(fd) }
 }
 
 export function logBytes(file: string | undefined): number {

@@ -190,11 +190,11 @@ export function cachePrefix(system: { cache_control?: unknown }[], tools: { cach
 /** A plugin's context block with who wrote it (the context panel names it; the prompt does not change). */
 export interface ContextPart { plugin: string; label: string; group: ContextGroup; text: string }
 
-/** The plugin `context` blocks in prompt order. */
+/** The plugin `context` blocks in prompt order. One at a time: a hook can depend on an earlier one having finished. */
 export async function contextParts(ctx: Ctx, agent: Agent, snap: Snapshot, thread?: string): Promise<ContextPart[]> {
   const owners = new Set(snap.owner.values())
   const parts: ContextPart[] = []
-  for (const m of ctx.plugins.list().filter((m) => owners.has(m.id) || m.ambient).sort((a, b) => (a.contextOrder ?? 0) - (b.contextOrder ?? 0))) { // awaited one at a time
+  for (const m of ctx.plugins.list().filter((m) => owners.has(m.id) || m.ambient).sort((a, b) => (a.contextOrder ?? 0) - (b.contextOrder ?? 0))) {
     let blocks: string[] = []
     try { blocks = [(await m.context?.(ctx, agent, (t) => snap.owner.has(t), thread)) ?? []].flat() } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`) }
     for (const text of blocks) parts.push({ plugin: m.id, ...(m.contextInfo?.(text) ?? { label: m.name, group: 'plugin' as const }), text })

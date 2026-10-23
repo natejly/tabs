@@ -1,5 +1,5 @@
 import type { Entry, PlanItem } from '@boathouse/protocol'
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
@@ -27,8 +27,9 @@ import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import type { PaneTab } from '../lib/commands'
 import { useTile } from '../lib/tileContext'
-import { RightPane } from './RightPane'
-import { SidePanel } from './SidePanel'
+
+const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
+const SidePanel = lazy(() => import('./SidePanel').then((m) => ({ default: m.SidePanel })))
 
 const PAGE = 100
 
@@ -331,8 +332,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         {body}
       </section>
       {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => setSideOpen(false)} />}
-      {(shownSide === 'file' || shownSide === 'code') && <SidePanel state={panel} dispatch={dispatch} />}
-      {!shownSide && paneOpen && agent && <RightPane agent={agent} request={paneReq} plan={plan} onClose={() => setPaneOpen(false)} />}
+      {(shownSide === 'file' || shownSide === 'code') && <Suspense fallback={null}><SidePanel state={panel} dispatch={dispatch} /></Suspense>}
+      {!shownSide && paneOpen && agent && <Suspense fallback={null}><RightPane agent={agent} request={paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
     </div>
   )
 }
