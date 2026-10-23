@@ -18,7 +18,7 @@ const MODEL_HINT: Record<VoiceModelMode, string> = {
   fast: 'Every spoken turn uses a small fast model of the same provider. Fastest, but it may think less on hard questions.',
 }
 
-/** Settings > Voice: talk-mode status, quick-entry shortcut, voice, microphone. Always shown (not a Tweaker mode item). */
+/** General > Voice: talk-mode status, quick-entry shortcut, voice, microphone. Engine choices live in Settings > Models. */
 export function VoiceSection() {
   const [vs, update] = useVoiceSettings()
   const [info, setInfo] = useState<VoiceInfo | null>(null)
@@ -74,7 +74,6 @@ export function VoiceSection() {
         )}
         {keying && <span className="hint">The key is stored encrypted on the server. Turn on Tweaker mode to manage all provider keys.</span>}
       </div>
-      <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
       <Field label="Quick entry shortcut" error={err}>
         {(id) => <ShortcutField id={id} value={vs.shortcut} defaultValue={DEFAULT_VOICE_SETTINGS.shortcut} onChange={(s) => save({ shortcut: s })} />}
       </Field>
@@ -107,12 +106,13 @@ export function VoiceSection() {
   )
 }
 
-/** Rare voice options, shown under General > Advanced. */
+/** Voice engines (local vs OpenAI transcription, talk-mode engine) and spoken-turn options. Shown only on Settings > Models (Tweaker mode). */
 export function VoiceAdvanced() {
   const [vs, update] = useVoiceSettings()
   const [info, setInfo] = useState<VoiceInfo | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => { voiceInfo().then(setInfo).catch(() => {}) }, [])
+  const refresh = useCallback(() => { voiceInfo().then(setInfo).catch(() => {}) }, [])
+  useEffect(refresh, [refresh])
   const save = async (p: Partial<VoiceSettings>) => {
     setErr(null)
     const r = await update(p).catch((e) => ({ ok: false, error: errText(e) }))
@@ -120,7 +120,9 @@ export function VoiceAdvanced() {
   }
   if (!vs) return null
   return (
-    <>
+    <div className="stack gap-3" role="group" aria-label="Voice engines">
+      <span className="item-title">Voice</span>
+      <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
       <Field label="Talk mode engine" error={err}>
         {(id) => (
           <>
@@ -149,7 +151,7 @@ export function VoiceAdvanced() {
           </select>
         )}
       </Field>
-    </>
+    </div>
   )
 }
 

@@ -29,7 +29,7 @@ export function targetOf(i: ManifestItem): Target | null {
     case 'file': return { t: 'beside', item: { type: 'file', id: i.id, title: i.label } }
     case 'memory': return { t: 'tab', tab: 'Details' }
     case 'skill': return { t: 'go', to: 'apps' }
-    case 'tool': return { t: 'go', to: 'settings:plugins' }
+    case 'tool': return { t: 'go', to: 'settings:apps' }
     case 'index': return { t: 'go', to: 'settings:context' }
     default: return null
   }

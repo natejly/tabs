@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
 import type { Agent, BudgetFeature, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
-import { migrateOpenAi, normModel } from './providers/models.js'
+import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { HttpError } from './util.js'
 
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
@@ -145,7 +145,21 @@ export class SettingsStore {
 
   /** The Bot's override, else the global model ('' = use default). */
   modelFor(agent: Agent): string {
-    return this.turnModels.get(agent.id) ?? (agent.model ? normModel(agent.model) : this.get().model)
+    return this.turnModels.get(agent.id) ?? (agent.model ? normModel(agent.model) : this.globalModel())
+  }
+
+  /** Set by createCtx: does this provider have a key? Lets an untouched default follow the provider the owner actually connected. */
+  keyed?: (p: ProviderId) => boolean
+  /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
+  private globalModel(): string {
+    const m = this.get().model
+    return m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
+  }
+
+  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider. */
+  lowModel(agent?: Agent): string {
+    const r = this.get().reviewerModel
+    return r !== REVIEWER_MODEL ? r : tierModel(providerOf(agent ? this.modelFor(agent) : this.globalModel()), 'low')
   }
 
   /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */

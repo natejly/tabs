@@ -1,13 +1,13 @@
-export const VIEWS = ['chat', 'inbox', 'tasks', 'routines', 'library', 'apps', 'settings'] as const
+export const VIEWS = ['chat', 'inbox', 'tasks', 'routines', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-export const SETTINGS_PAGES = ['general', 'devices', 'plugins', 'usage', 'activity', 'models', 'context', 'approvals', 'limits', 'system'] as const
+export const SETTINGS_PAGES = ['general', 'apps', 'devices', 'usage', 'activity', 'models', 'context', 'approvals', 'limits', 'system'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Tweaker mode is on. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['models', 'context', 'approvals', 'limits', 'system']
 
-/** Retired page ids still resolve (deep links, persisted choice). 'apps' lives in viewTarget. */
-const ALIASES: Record<string, SettingsPage> = { providers: 'models', crew: 'limits', server: 'system', computers: 'system' }
+/** Retired page ids still resolve (deep links, persisted choice). 'plugins' merged into 'apps'; the old 'apps' view is viewTarget. */
+const ALIASES: Record<string, SettingsPage> = { plugins: 'apps', providers: 'models', crew: 'limits', server: 'system', computers: 'system' }
 /** Page for a (possibly retired) id, or null. */
 export const resolvePage = (p: string): SettingsPage | null => (isPage(p) ? p : ALIASES[p] ?? null)
 
@@ -19,5 +19,5 @@ export const settingsPage = (target: string): SettingsPage | null => {
   return resolvePage(p)
 }
 
-/** 'settings:apps' moved out of Settings: it opens the Apps view. */
-export const viewTarget = (target: string): string => (target === 'settings:apps' ? 'apps' : target)
+/** The old 'apps' view is now Settings > Apps. */
+export const viewTarget = (target: string): string => (target === 'apps' ? 'settings:apps' : target)

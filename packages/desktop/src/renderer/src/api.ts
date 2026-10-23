@@ -298,7 +298,7 @@ export const api = {
   /** Take a held send back for editing (cancels it, posts a draft card). */
   editOutbox: (pluginId: string, id: string) => req<{ to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; threadId?: string; draftId?: string; entryId?: string }>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/edit`),
   cancelOutbox: (pluginId: string, id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/cancel`),
-  // plugin manager (Settings > Plugins)
+  // plugin manager (Settings > Apps)
   capabilities: () => req<CapabilitySlot[]>('GET', '/api/capabilities'),
   retrievalStatus: () => req<{ llama?: { path: string; version: string } }>('GET', '/api/retrieval/status'),
   setCapability: (slot: SlotId, provider: string | 'auto' | null, agentId?: string) => req<CapabilitySlot>('PUT', `/api/capabilities/${slot}`, { provider, ...(agentId ? { agentId } : {}) }),

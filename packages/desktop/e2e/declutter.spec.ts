@@ -72,7 +72,7 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
       })
 
       // Top-level destinations
-      for (const [name, via] of [['inbox', 'Agent inbox'], ['library', 'Library'], ['apps', 'Apps'], ['tasks', 'Tasks'], ['routines', 'Routines']] as const) {
+      for (const [name, via] of [['inbox', 'Agent inbox'], ['library', 'Library'], ['tasks', 'Tasks'], ['routines', 'Routines']] as const) {
         await soft(name, async () => {
           const tile = page.getByRole('button', { name: via, exact: true })
           if (await tile.count()) await tile.click(); else await go(name)

@@ -9,7 +9,6 @@ import { HaltedBanner } from './components/HaltedBanner'
 import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
-import { Apps } from './pages/Apps'
 import { Inbox } from './pages/Inbox'
 import { Library } from './pages/Library'
 import { Routines } from './pages/Routines'
@@ -42,7 +41,6 @@ function Shell() {
         {view === 'tasks' && <Tasks />}
         {view === 'routines' && <Routines />}
         {view === 'library' && <Library />}
-        {view === 'apps' && <Apps />}
         {view === 'settings' && <Settings />}
       </main>
       <Dock />
