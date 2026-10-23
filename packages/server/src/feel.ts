@@ -211,10 +211,31 @@ export function saveMemo(db: DB, sessionId: string, m: ThreadMemo): void {
   kvSet(db, memoKey(sessionId), JSON.stringify(m))
 }
 
+const MEMO_LINES = 8
+const ACK = /^(on it|ok|okay|sure|got it|done)[.!]?$/i
+
+/** Rolling resume: keep results and open asks, drop filler, newest eight lines. */
 export function rollMemo(prev: ThreadMemo | undefined, user: string, assistant: string, todos: MemoTodo[], now: number): ThreadMemo {
-  const line = `${user.trim().slice(0, 120)} → ${assistant.trim().replace(/\s+/g, ' ').slice(0, 180)}`.trim()
-  const summary = [prev?.summary, line].filter(Boolean).join('\n').split('\n').slice(-8).join('\n')
-  return { summary, todos, updatedAt: now }
+  const userBit = user.trim().replace(/\s+/g, ' ').slice(0, 160)
+  const asst = assistant.trim().replace(/\s+/g, ' ')
+  const keep = asst && !isNarration(asst) && !ACK.test(asst) ? asst.slice(0, 220) : ''
+  const line = keep ? `${userBit} → ${keep}` : userBit ? `Open: ${userBit}` : ''
+  const prevLines = (prev?.summary ?? '').split('\n').filter((l) => l && l !== line && !(keep && l === `Open: ${userBit}`))
+  const lines = [...prevLines, line].filter(Boolean)
+  const seen = new Set<string>()
+  const uniq: string[] = []
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (seen.has(lines[i]!)) continue
+    seen.add(lines[i]!)
+    uniq.push(lines[i]!)
+  }
+  uniq.reverse()
+  while (uniq.length > MEMO_LINES) {
+    const open = uniq.findIndex((l) => l.startsWith('Open:'))
+    if (open >= 0) uniq.splice(open, 1)
+    else uniq.shift()
+  }
+  return { summary: uniq.join('\n'), todos, updatedAt: now }
 }
 
 /** Injected after a restart or a long gap. Undefined when the chat is still warm. */

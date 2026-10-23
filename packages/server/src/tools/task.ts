@@ -153,7 +153,7 @@ export const taskTools: ToolDef[] = [
     // Older name of ask_bot (and of background copies of yourself); still works.
     name: 'task',
     description:
-      'Hand a self-contained job to a background worker: a copy of you with its own conversation (or, with "agent", another Bot with its own persona and plugins). Pass "tools" as the allowlist it may use; "terminal" grants box_shell / host_shell / host_session_* with the same approval rules as you. Default (tools omitted): your non-shell tools, no terminal. It cannot see this chat, so give complete instructions. You get the result as a new message when it finishes; reply to the owner meanwhile. To follow up on work a worker already did, pass its id as "worker" instead of starting a new one.',
+      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true.',
     properties: {
       description: S('Short title for the job'),
       prompt: S('Complete, self-contained instructions and the expected result'),
@@ -187,7 +187,7 @@ export const taskTools: ToolDef[] = [
   {
     name: 'run_in_background',
     description:
-      'Hand a long, self-contained job to a background worker that runs on a model tier fixed by the job type (lookup/summarize = small, research/data/writing = mid, code/general = your own model). It cannot see this chat, so give complete instructions. The result arrives as a new message; reply to the owner meanwhile. If the output can be checked mechanically, pass "check": a failed check retries once on a stronger tier and the result says whether it passed.',
+      'Hand a long self-contained job to a background worker on a fixed model tier (lookup/summarize small, research/data/writing mid, code/general your model). It cannot see this chat. Pass check when the output can be verified; a failed check retries once on a stronger tier.',
     properties: {
       title: S('Short title for the job'),
       instructions: S('Complete, self-contained instructions and the expected result'),
