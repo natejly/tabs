@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@boathouse/protocol'
-import type { Agent, BudgetFeature, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode } from '@boathouse/protocol'
+import { AUTO_REVIEW_LIMITS, DANGER_IDS, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@boathouse/protocol'
+import type { Agent, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { HttpError } from './util.js'
@@ -47,6 +47,7 @@ const patchSchema = z
       .partial()
       .strict(),
     activity: z.object({ enabled: z.boolean(), model: z.string().max(200) }).partial().strict(),
+    assistant: z.object({ decide: z.boolean(), danger: z.array(z.enum(DANGER_IDS as unknown as [DangerId, ...DangerId[]])).max(DANGER_IDS.length) }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -103,6 +104,7 @@ export class SettingsStore {
       context: { ...DEFAULT_SETTINGS.context, ...s.context },
       crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
       activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
+      assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
     }
   }
 
@@ -139,6 +141,7 @@ export class SettingsStore {
       context: { ...cur.context, ...p.context },
       crew: { ...cur.crew, ...p.crew },
       activity: { ...cur.activity, ...p.activity },
+      assistant: { ...cur.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return this.get()

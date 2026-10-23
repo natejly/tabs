@@ -21,6 +21,7 @@ export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(typ
 /** The one visibility rule for the transcript: Tweaker mode off = simple chat, on = everything. */
 export function visibleEntry(e: Entry, tweaker: boolean): boolean {
   const b = e.body
+  if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration or an unverified done-claim
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || tweaker // Bot-to-Bot cards are part of the chat in every mode
   if (b.kind === 'tool_call' && isReadTool(b.name)) return !b.via || tweaker // one collapsed line, even in normal mode

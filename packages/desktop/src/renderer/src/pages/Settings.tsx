@@ -1,6 +1,6 @@
 import {
-  AUTO_REVIEW_LIMITS, MODES, SURFACES, SURFACE_TITLES,
-  type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
+  AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
+  type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
@@ -152,7 +152,7 @@ export function Settings() {
           {cur === 'loop' && <LoopLog />}
           {cur === 'models' && <ModelsPage save={save} />}
           {cur === 'context' && <ContextPage save={save} />}
-          {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
+          {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><DangerList save={save} /><Corrections /><AutoReview save={save} /></Sec>}
           {cur === 'limits' && <LimitsPage save={save} />}
           {cur === 'system' && <Sec title="System"><ServerSection /><KillSwitch /><LocalExecution /><BotComputers /></Sec>}
         </div>
@@ -345,6 +345,65 @@ function ApprovalSection({ save }: { save: Save }) {
         </Field>
       ))}
     </>
+  )
+}
+
+function DangerList({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const a = settings.assistant ?? DEFAULT_ASSISTANT
+  const toggle = (id: DangerId) => {
+    const danger = a.danger.includes(id) ? a.danger.filter((d) => d !== id) : [...a.danger, id]
+    void save({ assistant: { ...a, danger } })
+  }
+  return (
+    <>
+      <div className="row gap-3">
+        <div className="grow stack">
+          <span className="item-title">Let the Bot decide</span>
+          <span className="hint">Auto-approve tool calls except the list below. Email and messages to other people still need your approval.</span>
+        </div>
+        <Switch checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
+      </div>
+      {DANGER_IDS.map((id) => (
+        <label key={id} className="check"><input type="checkbox" checked={a.danger.includes(id)} onChange={() => toggle(id)} /> {DANGER_LABELS[id]}</label>
+      ))}
+    </>
+  )
+}
+
+function Corrections() {
+  const { agents } = useApp()
+  const main = agents.find((a) => a.isMain)
+  const [rows, setRows] = useState<{ id: string; text: string; draft: string }[]>([])
+  const [err, setErr] = useState<string | null>(null)
+  const load = useCallback(() => {
+    if (!main) return
+    api.memories(main.id).then((ms) => setRows(ms.filter((m) => m.scope === 'bot' && m.text.startsWith('Correction: ')).map((m) => ({ id: m.id, text: m.text, draft: m.text.slice('Correction: '.length) })))).catch((e) => setErr(errText(e)))
+  }, [main])
+  useEffect(() => { load() }, [load])
+  if (!main) return null
+  const saveRow = async (row: { id: string; draft: string }) => {
+    const text = `Correction: ${row.draft.trim()}`.slice(0, 280)
+    try {
+      await api.deleteMemory(row.id)
+      await api.remember(main.id, text)
+      load()
+    } catch (e) { setErr(errText(e)) }
+  }
+  return (
+    <div className="stack gap">
+      <span className="item-title">Corrections</span>
+      <span className="hint">A thumbs-down with a note on a reply. This Bot applies them next time.</span>
+      {err && <Banner kind="error">{err}</Banner>}
+      {rows.length === 0 && <span className="hint">None yet.</span>}
+      {rows.map((row) => (
+        <div key={row.id} className="row gap">
+          <input className="grow" aria-label="Correction" value={row.draft} onChange={(e) => setRows((rs) => rs.map((r) => r.id === row.id ? { ...r, draft: e.target.value } : r))} />
+          <button type="button" className="btn sm" onClick={() => void saveRow(row)}>Save</button>
+          <button type="button" className="btn sm ghost" onClick={() => void api.deleteMemory(row.id).then(load).catch((e) => setErr(errText(e)))}>Delete</button>
+        </div>
+      ))}
+    </div>
   )
 }
 

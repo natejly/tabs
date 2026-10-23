@@ -15,6 +15,7 @@ import { searchAll } from './search.js'
 import { contextOverride } from './settings.js'
 import { hookRoutes } from './hooks.js'
 import { SlotError, slotRoutes } from './slots.js'
+import { feedbackLine } from './feel.js'
 import { errMsg, HttpError, uid } from './util.js'
 
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
@@ -229,6 +230,22 @@ export function createApp(ctx: Ctx, token: string): Hono {
           agentId: bot, messageId: uid(), hidden: true, initiator: 'user', why: `Owner reacted ${emoji}`,
           text: `<reaction emoji="${emoji}" message_id="${e.entryId}">${e.body.text.slice(0, 300).replaceAll('<', '‹')}</reaction>\nThe owner reacted to your message above. 👍/✅ on a question, plan or proposal means yes/approved: go ahead and do it now without asking again. 👎/❓ means something was off: briefly ask what to change, or retry with a fixed answer if the problem is obvious. 👀/😮 or a reaction on a message that asked nothing: usually no reply is needed. If no reply is needed, end the turn with no text at all.`,
         }).catch((err) => console.error('reaction turn failed', errMsg(err)))
+    }
+    return c.json({ entry: updated })
+  })
+  app.post('/api/entries/:entryId/feedback', async (c) => {
+    const { vote, note } = z.object({ vote: z.enum(['up', 'down']).nullable(), note: z.string().max(500).optional() }).parse(await c.req.json())
+    const e = ctx.tx.get(c.req.param('entryId'))
+    if (!e || e.body.kind !== 'assistant_text') throw new HttpError(404, 'No such reply')
+    const updated = ctx.tx.update(e.entryId, { feedback: vote ? { vote, ...(note?.trim() ? { note: note.trim().slice(0, 240) } : {}) } : undefined })
+    const line = vote ? feedbackLine(vote, note ?? '', e.body.text) : undefined
+    const bot = e.authorAgentId ?? e.agentId
+    if (line && ctx.agents.get(bot)?.kind === 'bot') {
+      try {
+        const store = ctx.slots.get('memory', { agent: ctx.agents.get(bot) })
+        const have = await store.list({ agentId: bot, scope: 'bot' })
+        if (!have.some((l) => l.text === line)) await store.note(bot, line, { scope: 'bot', source: 'owner' })
+      } catch (err) { if (!(err instanceof SlotError)) console.error('[feedback] memory skipped', errMsg(err)) }
     }
     return c.json({ entry: updated })
   })

@@ -139,7 +139,10 @@ test('burst: a correction folds into the running turn: it steers, no extra turn 
     await ctx.loop.idle(main.id)
     assert.deepEqual([...claude.seen.keys()], ['a']) // only the original turn ever ran
     assert.match(userText(claude.calls.filter((c) => idOf(c) === 'a').at(-1)!), /actually make it 3pm/)
-    assert.ok(replies(ctx, main.id).every((r) => r.replyTo === 'a') && replies(ctx, main.id).at(-1)!.text === 'Set for 3pm') // every reply belongs to the original turn
+    const rs = replies(ctx, main.id)
+    assert.ok(rs.some((r) => r.replyTo === 'c' && r.text === 'Got it. Folding that in.')) // the interrupt is answered at once
+    assert.equal(rs.at(-1)!.text, 'Set for 3pm')
+    assert.equal(rs.at(-1)!.replyTo, 'a')
   })
 })
 
@@ -246,7 +249,7 @@ test('both: steers the target with the whole message and starts a side turn told
     await send(ctx, main.id, 'a', 'alpha task')
     await started(claude, 'a')
     assert.equal((await send(ctx, main.id, 'b', 'make it blue and also beta thing')).mode, 'steered')
-    await waitFor(() => replies(ctx, main.id).some((r) => r.replyTo === 'b'))
+    await waitFor(() => replies(ctx, main.id).some((r) => r.text === 'B done'))
     assert.match(userText(claude.calls.find((c) => idOf(c) === 'b')!), /already passed to that request/)
     g.open()
     await ctx.loop.idle(main.id)

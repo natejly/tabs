@@ -1,6 +1,7 @@
 import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
+import { clearCheckin } from './feel.js'
 import { uid } from './util.js'
 
 /** Async work (background shell commands, subagents). Results come back as a task_event plus a queued turn. */
@@ -33,6 +34,7 @@ export class Tasks {
     if (result !== undefined) task.result = result
     this.coll.put(task)
     this.ctrls.delete(id)
+    clearCheckin(this.ctx, id)
     this.ctx.hub.publish('task', task)
     this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
     if (status !== 'cancelled' && notify) {
