@@ -4,10 +4,10 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { assertSafe, buildEnv, create, interrupt, PushQueue, recoverSessions, resume, startSession, steer, stepOf, stop, tick } from './runner.js'
+import { assertSafe, buildEnv, create, interrupt, PushQueue, recoverSessions, report, resume, startSession, steer, stepOf, stop, tick } from './runner.js'
 import { config, env as clock, events, sessions, type Rec } from './store.js'
 
-interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
+interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
 
 /** One test with a temp ctx, a scripted SDK, a fake clock and a fake memory level. */
 function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (x: H) => Promise<void>, cfg: Parameters<typeof setup>[2] = {}, key = true): void {
@@ -23,7 +23,7 @@ function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (
     const agentId = ctx.agents.ensureMain().id
     try {
       await fn({
-        ctx, root, agentId, fakes: fake.fakes, h,
+        ctx, root, agentId, fakes: fake.fakes, reports: fake.reports, h,
         start: async (over = {}) => { const r = newRec(agentId, root, over); await startSession(ctx, r); return r.id },
         get: (id) => sessions(ctx).get(id)!,
         kinds: (id) => events(ctx, id, 0, 1000).map((e) => e.kind),
@@ -37,6 +37,32 @@ function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (
     }
   })
 }
+t('a finished turn and a crash tell the Bot; an owner interrupt and stop do not', [[init(), say('Done: added the route'), done()], [init(), { wait: new Gate().promise }], [init(), { end: true }]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  assert.deepEqual(x.reports.map((r) => r.what), ['finished its turn'])
+  assert.equal(x.reports[0]!.id, id)
+  const id2 = await x.start()
+  await waitFor(() => x.get(id2).sdkSessionId === 'sdk-1')
+  await interrupt(x.ctx, id2)
+  await stop(x.ctx, id2)
+  const id3 = await x.start()
+  await waitFor(() => x.get(id3).state === 'failed')
+  assert.deepEqual(x.reports.map((r) => r.what.split(':')[0]), ['finished its turn', 'failed'])
+})
+
+test('report sends a hidden queued prompt from the agent and never throws', () => {
+  const sent: Record<string, unknown>[] = []
+  const ctx = { loop: { sendPrompt: async (r: Record<string, unknown>) => void sent.push(r) } } as unknown as Ctx
+  const s = newRec('a1', '/w', { title: 'Add route', lastText: 'x'.repeat(900) })
+  report(ctx, s, 'finished its turn')
+  assert.equal(sent.length, 1)
+  assert.deepEqual([sent[0]!.agentId, sent[0]!.hidden, sent[0]!.queue, sent[0]!.initiator], ['a1', true, true, 'agent'])
+  assert.match(String(sent[0]!.text), /^\[Claude Code\] Session "Add route" \(.+\) finished its turn\. Last message: x{600}\. Tell the owner.*unless they asked\.$/)
+  report({} as Ctx, s, 'failed: boom')
+  report({ loop: { sendPrompt: () => Promise.reject(new Error('x')) } } as unknown as Ctx, s, 'failed: boom')
+})
+
 const idle = (x: H, id: string) => waitFor(() => x.get(id).state === 'idle')
 
 t('start posts a card, follows the script, collects files and cost', (root) => [[

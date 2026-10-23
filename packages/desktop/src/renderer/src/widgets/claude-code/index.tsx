@@ -31,7 +31,15 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
     <Card>
       <Row><strong className="wg-title truncate">{d.title}</strong><Chip tone={tone}>{stateLabel(d)}</Chip></Row>
       <Row><Meta>{d.repo}{d.branch ? ` · ${d.branch}` : ''}</Meta></Row>
-      {d.state === 'waiting' && <Row><Meta>Answer the card above or in Inbox</Meta></Row>}
+      {d.state === 'waiting' && d.waiting && (
+        <>
+          <Row><Meta>{d.waiting.title}</Meta></Row>
+          <Actions>
+            <button type="button" className="btn sm primary" onClick={() => void act('approve')}>Approve</button>
+            <button type="button" className="btn sm danger" onClick={() => void act('deny')}>Deny</button>
+          </Actions>
+        </>
+      )}
       {d.step && d.state !== 'waiting' && <Row><Meta>{d.step}</Meta></Row>}
       {d.filesCount > 0 && <Row><Meta>{d.files.slice(0, SHOWN).join(', ')}{more > 0 ? ` +${more}` : ''}</Meta></Row>}
       <Row>
