@@ -126,7 +126,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       await c.run(args, {
         newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
         meeting: (a) => meetingsOn(settings) ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Apps'),
-        code: (a) => runCodeCommand(a, agentId, setToast, openBeside),
+        code: (a) => runCodeCommand(a, agentId, setToast),
         toggleTalk: () => emit('talk:toggle', agentId),
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },

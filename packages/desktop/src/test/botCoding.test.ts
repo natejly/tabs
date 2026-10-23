@@ -7,12 +7,10 @@ import { tabsFor } from '../renderer/src/components/RightPane'
 import { BotCoding } from '../renderer/src/components/code/BotCoding'
 import { eventsToLines } from '../renderer/src/lib/code/terminal'
 
-test('tabsFor: Coding only with sessions, Context only in Tweaker mode', () => {
-  assert.ok(!tabsFor(false).includes('Coding'))
-  assert.ok(!tabsFor(true).includes('Coding'))
-  assert.ok(tabsFor(false, true).includes('Coding'))
-  assert.ok(!tabsFor(false, true).includes('Context'))
-  assert.ok(tabsFor(true, true).includes('Context') && tabsFor(true, true).includes('Coding'))
+test('tabsFor: no coding dashboard; Context only in Tweaker mode', () => {
+  assert.deepEqual([...tabsFor(false)], ['Details', 'Knowledge', 'Computer'])
+  assert.ok(tabsFor(true).includes('Context'))
+  assert.ok(!tabsFor(false).includes('Context'))
 })
 
 test('eventsToLines renders text, tool calls, results, notes and the finish line', () => {

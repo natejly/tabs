@@ -20,6 +20,7 @@ import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
 import { ChatEntries, SelectionQuote } from './entries/reactions'
 import { stoppable } from '../lib/replies'
+import { describeTool } from './entries/ToolCard'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { Icon } from './icons'
@@ -44,6 +45,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const [ctxTick, setCtxTick] = useState(0)
   const [hasPrev, setHasPrev] = useState(false)
   const [paneOpen, setPaneOpen] = useState(false)
+  const [watch, setWatch] = useState(false)
   const [paneReq, setPaneReq] = useState<{ tab: PaneTab; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState<Live[]>([])
@@ -134,7 +136,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   useEffect(() => {
     const offNew = on('new-conversation', () => { if (active.current) startFresh() })
     const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
-    const offComputer = on('open-computer', () => { if (!active.current) return; setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab: 'Computer', n: (r?.n ?? 0) + 1 })) })
+    const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); setPaneOpen(false); setWatch(true) })
     return () => { offNew(); offStop(); offComputer() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
@@ -285,6 +287,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
     </>
   )
+  const toolRunning = entries.some((e) => e.body.kind === 'tool_call' && e.body.status === 'running') || live.some((l) => !l.done)
+  const showLive = panel.tabs.length === 0 && (watch || toolRunning)
   if (embedded) return body
   return (
     <div className="chat-layout">
@@ -292,7 +296,27 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         {header}
         {body}
       </section>
-      {panel.tabs.length > 0 ? <SidePanel state={panel} dispatch={dispatch} /> : paneOpen && <RightPane agent={agent!} request={paneReq} />}
+      {panel.tabs.length > 0 ? <SidePanel state={panel} dispatch={dispatch} /> : showLive ? <LiveToolPanel entries={entries} live={live} onClose={() => setWatch(false)} /> : paneOpen && agent && <RightPane agent={agent} request={paneReq} />}
     </div>
+  )
+}
+
+function LiveToolPanel({ entries, live, onClose }: { entries: Entry[]; live: Live[]; onClose(): void }) {
+  const tools = entries.flatMap((e) => (e.body.kind === 'tool_call' ? [e.body] : []))
+  const t = [...tools].reverse().find((x) => x.status === 'running') ?? tools.at(-1)
+  const stream = [...live].reverse().find((l) => !l.done)
+  const described = t ? describeTool(t) : null
+  const title = described?.label ?? stream?.name ?? 'working…'
+  const preview = described?.preview
+  const tail = (t?.outputTail ?? t?.output ?? stream?.input ?? '').split('\n').slice(-12).join('\n')
+  return (
+    <aside className="live-panel" aria-label="Tool running">
+      <div className="row gap">
+        <strong className="grow">working…</strong>
+        <button type="button" className="btn ghost icon" aria-label="Close tool panel" onClick={onClose}><Icon name="x" /></button>
+      </div>
+      <div className="truncate">{title}{preview ? ` · ${preview}` : ''}</div>
+      {tail && <pre className="live-panel-out">{tail}</pre>}
+    </aside>
   )
 }
