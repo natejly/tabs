@@ -33,6 +33,9 @@ function pinUserData(): void {
 }
 pinUserData()
 
+// Smoke and e2e set this so the window never becomes the key window.
+if (process.env.BOATHOUSE_NO_FOCUS && process.platform === 'darwin') app.setActivationPolicy('accessory')
+
 let mainWindow: BrowserWindow | null = null
 let recordingGuard: { onClose: () => Promise<boolean> } | null = null
 const quick = createQuickEntry()
