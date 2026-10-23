@@ -179,7 +179,7 @@ export class Suggestions {
         const st = ctx.plugins.status(m)
         if (st.state === 'ready') return { result: { pluginId: m.id, state: 'enabled' }, detail: `${m.name} is now enabled for you.` }
         // Not connectable yet (or the connection lapsed): it is switched on, its tools appear once the owner connects it.
-        return { result: { pluginId: m.id, state: st.state }, note: 'needs connection', detail: `${m.name} is enabled but not connected yet, so its tools are unavailable until the owner connects it.${st.hint ? ` ${st.hint}` : ''}` }
+        return { result: { pluginId: m.id, state: st.state, connect: `boathouse://connect/${m.id}` }, note: 'needs connection', detail: `${m.name} is enabled, but its tools are unavailable until the owner connects it. ${ctx.plugins.connectNote(m, st.state === 'needs_connection' ? st.hint : undefined)}` }
       }
       case 'agent': {
         const a = ctx.agents.create({ name: p.name, instructions: p.instructions, ...(p.color ? { color: p.color } : {}), ...(p.plugins ? { plugins: p.plugins } : {}) })

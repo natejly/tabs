@@ -38,7 +38,7 @@ const notify: PluginManifest = {
   defaultEnabled: true,
   collections: ['notify_config'],
   guide: GUIDE,
-  status: (ctx) => (config(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Set up your phone in Apps' }),
+  status: (ctx) => (config(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Pair your phone with ntfy on this app\'s page.' }),
   purge: (ctx) => void configs(ctx).del('main'),
   routes: (app, ctx) => {
     app.get('/api/apps/notify', (c) => c.json(view(ctx)))

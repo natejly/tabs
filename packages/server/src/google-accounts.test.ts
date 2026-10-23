@@ -125,7 +125,7 @@ test('tokens are per account and invalid_grant marks only that account', async (
   assert.ok(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'notice' && /b@x\.com/.test(e.body.text)))
   await assert.rejects(s.run('tasks_list', { account: 'b@x.com' }), /sign in again/)
   accounts(s.ctx).put({ ...accounts(s.ctx).get('a')!, invalid: true })
-  assert.deepEqual(google.status!(s.ctx), { state: 'needs_connection' })
+  assert.deepEqual(google.status!(s.ctx), { state: 'needs_connection', hint: 'Sign in with a Google account.' })
   s.cleanup()
 })
 

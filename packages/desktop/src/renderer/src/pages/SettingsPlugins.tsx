@@ -2,18 +2,20 @@ import type { AppRow, CapabilitySlot, CatalogEntry, PackageInfo, PackagePreview,
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { AppIcon } from '../components/apps/AppIcon'
+import { ConnectButton } from '../components/apps/ConnectButton'
 import { InstallDialog, stagePicked } from '../components/plugins/InstallDialog'
 import { Hash, ReviewDialog } from '../components/plugins/ReviewDialog'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
 import { autoLabel, confirmText, optionDisabled, optionLabel, providerPill, visibleSlots } from '../lib/capabilities'
+import { pillOf } from '../lib/apps'
 import { groupPlugins, kindLabel, originLabel } from '../lib/plugins'
 import { Banner, EmptyState, Field, SkeletonList, Switch } from '../ui'
 import { ErrorBanner } from './common'
 
 const TONE: Record<ToolPolicy, string> = { allow: 'ok', ask: 'warn', block: 'bad' }
 
-function Row({ r, onOpen, onToggle, busy }: { r: AppRow; onOpen(): void; onToggle(on: boolean): void; busy: boolean }) {
+function Row({ r, onOpen, onToggle, onChanged, busy }: { r: AppRow; onOpen(): void; onToggle(on: boolean): void; onChanged(): void; busy: boolean }) {
   return (
     <li className="plug-row">
       <AppIcon icon={r.icon} name={r.name} size={36} />
@@ -23,6 +25,7 @@ function Row({ r, onOpen, onToggle, busy }: { r: AppRow; onOpen(): void; onToggl
           {(r.state === 'needs_review' || r.package?.needsReview) && <span className="badge warn">Review changes</span>}</span>
         <span className="hint truncate">{r.package ? `From ${originLabel(r.package.origin)}` : r.source ? `From ${r.source.replace(/^pkg:/, '')}` : r.description}</span>
       </button>
+      {r.connect && r.state === 'needs_connection' && r.enabledGlobally && <><span className={`badge ${pillOf(r).tone}`}>{pillOf(r).label}</span><ConnectButton row={r} onChanged={onChanged} onOpenApp={onOpen} /></>}
       {r.alwaysOn ? <span className="hint">Always on</span>
         : <Switch label={`${r.name} on for the whole app`} checked={r.enabledGlobally} disabled={busy} onChange={onToggle} />}
     </li>
@@ -250,7 +253,7 @@ export function SettingsPluginsPage() {
   const group = (title: string, list: AppRow[], empty?: string) => (list.length || empty) ? (
     <section className="stack gap" aria-label={title}>
       <h3 className="sec-title">{title}</h3>
-      {list.length ? <ul className="list">{list.map((r) => <Row key={r.id} r={r} busy={busy} onOpen={() => setOpen(r.id)} onToggle={(on) => toggle(r, on)} />)}</ul> : <p className="hint">{empty}</p>}
+      {list.length ? <ul className="list">{list.map((r) => <Row key={r.id} r={r} busy={busy} onOpen={() => setOpen(r.id)} onToggle={(on) => toggle(r, on)} onChanged={load} />)}</ul> : <p className="hint">{empty}</p>}
     </section>
   ) : null
 
