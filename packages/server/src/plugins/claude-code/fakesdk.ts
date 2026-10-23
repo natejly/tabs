@@ -44,16 +44,17 @@ export class FakeQuery {
 
 /** Swap the runner's SDK seam. Each query() takes the next script; `fakes` records what was created. */
 export function installFake(scripts: Step[][]): { fakes: FakeQuery[]; reports: { id: string; what: string }[]; restore(): void } {
-  const orig = runnerEnv.query, origReport = runnerEnv.report
+  const orig = runnerEnv.query, origReport = runnerEnv.report, origCli = runnerEnv.resolveCli
   const fakes: FakeQuery[] = []
   const reports: { id: string; what: string }[] = []
+  runnerEnv.resolveCli = () => undefined
   runnerEnv.report = (_c, s, what) => void reports.push({ id: s.id, what })
   runnerEnv.query = ((p: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
     const f = new FakeQuery(p.prompt, p.options ?? {}, scripts.shift() ?? [])
     fakes.push(f)
     return f.asQuery()
   }) as never
-  return { fakes, reports, restore: () => void (runnerEnv.query = orig, runnerEnv.report = origReport) }
+  return { fakes, reports, restore: () => void (runnerEnv.query = orig, runnerEnv.report = origReport, runnerEnv.resolveCli = origCli) }
 }
 
 // ---- scripted messages ----

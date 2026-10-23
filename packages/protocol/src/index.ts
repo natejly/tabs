@@ -1458,6 +1458,8 @@ export interface CodeConfig {
   /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
   auth: 'apiKey' | 'cli'
   model?: string
+  /** Absolute path to the claude CLI; empty = auto-detect. */
+  cliPath?: string
   defaultAgentId?: string
   permissions?: CodePermissions
 }
