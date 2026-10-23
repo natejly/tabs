@@ -12,7 +12,7 @@ type Tab = 'thread' | 'activity'
 
 /** A crew: header (name, members, settings, Stop) over the shared Thread or the Bot-to-Bot Activity. */
 export function CrewView() {
-  const { selectedCrew: crew, agents, crewFloors, select } = useApp()
+  const { selectedCrew: crew, agents, crewFloors, select, advancedMode } = useApp()
   const [tab, setTab] = useState<Tab>('thread')
   const [settings, setSettings] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -46,13 +46,15 @@ export function CrewView() {
             <button className="btn ghost icon" aria-label="Crew settings" onClick={() => setSettings(true)}><Icon name="settings" /></button>
           </Tip>
         </header>
-        <div className="tabs crew-tabs" role="tablist">
-          {(['thread', 'activity'] as const).map((t) => (
-            <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t === 'thread' ? 'Thread' : 'Activity'}</button>
-          ))}
-        </div>
+        {advancedMode && (
+          <div className="tabs crew-tabs" role="tablist">
+            {(['thread', 'activity'] as const).map((t) => (
+              <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t === 'thread' ? 'Thread' : 'Activity'}</button>
+            ))}
+          </div>
+        )}
         {err && <div className="error-text crew-err" role="alert">{err}</div>}
-        {tab === 'thread' ? <Chat embedded /> : <div className="crew-activity"><BotMessages crewId={crew.id} /></div>}
+        {!advancedMode || tab === 'thread' ? <Chat embedded /> : <div className="crew-activity"><BotMessages crewId={crew.id} /></div>}
       </section>
       {settings && <CrewSettings id={crew.id} onClose={() => setSettings(false)} />}
     </div>

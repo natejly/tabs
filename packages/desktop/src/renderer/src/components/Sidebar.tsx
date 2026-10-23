@@ -98,7 +98,7 @@ function folderCells(memberIds: string[]): { ids: string[]; more: number } {
 }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen } = useApp()
+  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen, advancedMode } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -190,7 +190,7 @@ export function Sidebar() {
   }
 
   // ---- tiles ----
-  const state = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)} />
+  const state = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : advancedMode ? agentStatusLabel(a.status) : undefined} />
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
     if (!a) return null

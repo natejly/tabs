@@ -42,7 +42,7 @@ function reveal(id: string) {
 
 /** ⌘K palette: crews and Bots, or a typed search across chats, files, tasks and routines. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, setView, openBeside, selected } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, setView, openBeside, selected, advancedMode } = useApp()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
@@ -170,7 +170,7 @@ export function Switcher() {
                 {a?.hidden && <span className="badge">Hidden</span>}
                 <span className="spacer" />
                 {c ? <span className="hint">{plural(c.memberIds.length, 'Bot')}</span>
-                  : <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span>}
+                  : advancedMode ? <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span> : a!.status === 'waiting' ? <span className="hint">Needs your OK</span> : null}
               </li>
             )
           })}

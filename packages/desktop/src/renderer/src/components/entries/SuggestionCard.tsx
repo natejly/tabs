@@ -11,7 +11,7 @@ const STATUS = { accepted: 'Accepted', dismissed: 'Dismissed' } as const
 
 /** A Bot's proposal (skill, Bot, crew, routine, app): read the full text, then Accept or Dismiss. */
 export function SuggestionCard({ s }: { s: Suggestion }) {
-  const { navigate } = useApp()
+  const { navigate, advancedMode } = useApp()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -21,7 +21,7 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
     try { await fn() } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <div className={`suggestion${s.held ? ' held' : ''}`} role="group" aria-label={s.title}>
+    <div className={`suggestion${advancedMode && s.held ? ' held' : ''}`} role="group" aria-label={s.title}>
       <div className="approval-head">
         <strong className="approval-title">{s.title}</strong>
         {s.status !== 'open' && <span className={`badge ${s.status === 'accepted' ? 'ok' : ''}`}>{STATUS[s.status]}</span>}
