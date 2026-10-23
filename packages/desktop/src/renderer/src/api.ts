@@ -263,8 +263,9 @@ export const api = {
   restoreGenui: (id: string, version: number) => req<unknown>('POST', `/api/genui/${id}/restore`, { version }),
   deleteGenui: (id: string) => req<void>('DELETE', `/api/genui/${id}`),
   // onboarding
-  onboarding: () => req<{ show: boolean; done: boolean }>('GET', '/api/onboarding'),
+  onboarding: () => req<{ show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null }>('GET', '/api/onboarding'),
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
+  startOnboarding: (resume = false) => req<{ done: boolean; agentId: string; entryId: string | null; step: string; paused: boolean }>('POST', '/api/onboarding/start', { resume }),
   // apps
   apps: () => req<AppRow[]>('GET', '/api/apps'),
   imessagePermissions: () => (isMock() ? Promise.resolve(mockImsgPermissions()) : req<ImsgPermissions>('GET', '/api/apps/imessage/permissions')),

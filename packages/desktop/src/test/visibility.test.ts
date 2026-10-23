@@ -34,6 +34,7 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
   assert.equal(isReadTool('web_search'), true)
   assert.equal(isReadTool('box_shell'), false)
   assert.equal(decisionWidget('botintro.summary'), true)
+  assert.equal(decisionWidget('onboarding.setup'), true)
   assert.equal(decisionWidget('google.draft'), true)
   assert.equal(decisionWidget('google.email'), false)
   assert.equal(decisionWidget('shop.purchase'), true)

@@ -111,6 +111,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     return () => { cancelled = true }
   }, [agentId, sessionId, add, probe])
   useEffect(() => load(), [load])
+  useEffect(() => on('refresh-chat', () => load()), [load])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
 
   // Wait for the transcript so `since` starts from what we already have.

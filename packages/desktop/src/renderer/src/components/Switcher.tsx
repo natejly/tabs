@@ -61,6 +61,7 @@ export function Switcher() {
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
+  const [resumeSetup, setResumeSetup] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
 
@@ -77,15 +78,23 @@ export function Switcher() {
     const start = phrase || fuzzyMatch(query, 'Start a task') >= 0
       ? [{ id: 'start-task', label: 'Start a task', icon: 'sparkle' as IconName, run: 'start-task' }]
       : []
+    const resume = resumeSetup ? [{ id: 'resume-setup', label: 'Resume setup', icon: 'sparkle' as IconName, run: 'resume-setup' }] : []
     const head = COMMANDS.slice(0, -2)
     const tail = COMMANDS.slice(-2)
-    return [...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...head, ...pages, ...start, ...tail]
+    return [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...head, ...pages, ...start, ...tail]
       .filter((c) => !q || c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0)
-  }, [query, q, selected, advancedMode])
+  }, [query, q, selected, advancedMode, resumeSetup])
   const shown = hits.q === q ? hits.hits : []
   const loading = !!q && hits.q !== q
   const total = shown.length + ranked.length + cmds.length
 
+  useEffect(() => {
+    if (!switcherOpen) return
+    setResumeSetup(false)
+    let dead = false
+    api.onboarding().then((s) => { if (!dead) setResumeSetup(!s.done) }).catch(() => {})
+    return () => { dead = true }
+  }, [switcherOpen])
   useEffect(() => {
     if (!switcherOpen) return
     setQuery('')
@@ -132,7 +141,8 @@ export function Switcher() {
     if (j < ranked.length) return select((ranked[j]!.crew ?? ranked[j]!.bot!).id)
     const c = cmds[j - ranked.length]
     if (!c) return
-    if (c.run === 'new-bot') setEditor({})
+    if (c.run === 'resume-setup') emit('resume-setup')
+    else if (c.run === 'new-bot') setEditor({})
     else if (c.run === 'new-crew') emit('new-crew')
     else if (c.run === 'edit' && selected) setEditor({ agent: selected })
     else if (c.run === 'start-task') {

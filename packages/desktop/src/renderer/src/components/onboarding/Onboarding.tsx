@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { COLORS } from '../../lib/bean'
-import { on } from '../../lib/bus'
+import { emit, on } from '../../lib/bus'
 import { openAppNext } from '../../lib/tour'
 import { Banner, Field, MarkOnWater, Modal } from '../../ui'
 import { AppIcon } from '../apps/AppIcon'
@@ -39,8 +39,20 @@ export function Onboarding() {
     setHave(texts); setAbout(parseOwnerNotes(texts)); setRows(apps)
     setMode('open')
   }, [])
-  useEffect(() => { api.onboarding().then((s) => { if (s.show) void start() }).catch(() => {}) }, [start])
+  // Fresh install: the setup card lives in the main Bot's chat. Replay from Settings still opens the tour.
+  useEffect(() => {
+    let dead = false
+    api.onboarding().then(async (s) => {
+      if (dead || !s.show) return
+      await api.startOnboarding(false)
+      emit('refresh-chat')
+    }).catch(() => {})
+    return () => { dead = true }
+  }, [])
   useEffect(() => on('open-onboarding', () => { void start() }), [start])
+  useEffect(() => on('resume-setup', () => {
+    void api.startOnboarding(true).then(() => emit('refresh-chat')).catch(() => {})
+  }), [])
 
   // Step 4: pick up a connection finished in Settings > Apps.
   useEffect(() => {
