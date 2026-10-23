@@ -1,4 +1,4 @@
-export type PaneTab = 'Details' | 'Knowledge' | 'Library' | 'Computer' | 'Context'
+export type PaneTab = 'Details' | 'Knowledge' | 'Computer' | 'Context'
 /** What a command may do; Composer/Chat supply the real implementations. */
 export interface CommandEnv {
   newChat(): void
@@ -48,7 +48,7 @@ export const COMMANDS: Command[] = [
   },
   pane('memory', 'Details', 'Show memory'),
   pane('knowledge', 'Knowledge', 'Show instructions and files'),
-  pane('library', 'Library', "Show this Bot's canvases"),
+  pane('library', 'Knowledge', "Show this Bot's files"),
   pane('computer', 'Computer', "Show the Bot's computer"),
   { ...pane('context', 'Context', "Show what is in this chat's prompt (Tweaker mode only)"), advancedOnly: true },
   { name: 'edit', description: "Edit this Bot", run: (_, e) => e.edit() },

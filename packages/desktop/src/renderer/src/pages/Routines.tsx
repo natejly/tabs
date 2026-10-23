@@ -3,7 +3,7 @@ import { RoutineList } from '../components/Lists'
 import { useApp } from '../context'
 
 export function Routines() {
-  const { routines } = useApp()
+  const { routines, tasks } = useApp()
   return (
     <div className="page">
       <div className="page-head">
@@ -12,7 +12,7 @@ export function Routines() {
         </div>
       </div>
       <AddRoutine />
-      <RoutineList routines={routines} showAgent />
+      <RoutineList routines={routines} tasks={tasks} showAgent />
     </div>
   )
 }

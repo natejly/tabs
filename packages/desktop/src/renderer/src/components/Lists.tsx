@@ -78,8 +78,9 @@ function ReminderRow({ routine: r, onError }: { routine: Routine; onError: (e: u
   )
 }
 
-export function RoutineList({ routines, showAgent }: { routines: Routine[]; showAgent?: boolean }) {
-  const { agentName } = useApp()
+export function RoutineList({ routines, tasks = [], showAgent }: { routines: Routine[]; tasks?: Task[]; showAgent?: boolean }) {
+  const { agentName, advancedMode } = useApp()
+  const runs = advancedMode ? tasks : []
   const [err, setErr] = useState<unknown>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
@@ -89,7 +90,7 @@ export function RoutineList({ routines, showAgent }: { routines: Routine[]; show
   const labels = useMemo(() => triggerLabels(plugins), [plugins])
   const shown = routines.filter((r) => !removed.has(r.id))
   const run = (p: Promise<unknown>) => p.catch(setErr)
-  if (shown.length === 0) {
+  if (shown.length === 0 && runs.length === 0) {
     return <EmptyState title="No routines" />
   }
   const target = shown.find((r) => r.id === menu?.id)
@@ -102,11 +103,12 @@ export function RoutineList({ routines, showAgent }: { routines: Routine[]; show
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <ul className="list compact">
+      <ul className="list compact task-list">
         {shown.map((r) => (
           <li key={r.id} id={`routine-${r.id}`} className="item-col">
             <div className="row gap">
               <span className="grow truncate item-title" title={r.name}>{r.name}</span>
+              <span className="badge">{r.trigger.kind === 'once' ? 'Task' : 'Recurring'}</span>
               {r.until && <span className="badge info">Watch</span>}
               <span className={`badge ${r.state === 'active' ? 'ok' : ''}`}>{r.state === 'active' ? 'Active' : r.state === 'done' ? 'Done' : 'Paused'}</span>
             </div>
@@ -125,6 +127,7 @@ export function RoutineList({ routines, showAgent }: { routines: Routine[]; show
             </div>
           </li>
         ))}
+        {runs.map((t) => <TaskRow key={t.id} task={t} agent={showAgent ? agentName(t.agentId) : undefined} now={now} onError={setErr} />)}
       </ul>
       {menu && target && <ContextMenu x={menu.x} y={menu.y} items={items(target)} onClose={() => setMenu(null)} />}
     </>
