@@ -44,8 +44,16 @@ test('API-created Bot: Bot speaks first, no user message, state asked; main Bot 
   assert.equal(s.state(main.id), undefined)
   assert.equal(s.claude.calls.length, 1)
   const rows = s.ctx.store<{ id: string; state: string; at: number }>('botintro')
+  const { buildSnapshot, cachePrefix } = await import('../../snapshot.js')
+  const askedAgent = s.ctx.agents.get(id)!
+  const askedSnap = buildSnapshot(s.ctx, askedAgent, { session: askedAgent.currentSessionId })
+  assert.ok(askedSnap.params.some((t) => (t as { name?: string }).name === 'propose_bot_profile'))
   rows.put({ id, state: 'asked', at: Date.now() - 8 * 86_400_000 })
-  assert.ok(!(await import('../../snapshot.js')).buildSnapshot(s.ctx, s.ctx.agents.get(id)!).params.some((t) => (t as { name: string }).name === 'propose_bot_profile'))
+  const expiredSnap = buildSnapshot(s.ctx, askedAgent, { session: askedAgent.currentSessionId })
+  assert.ok(!expiredSnap.params.some((t) => (t as { name?: string }).name === 'propose_bot_profile'))
+  // Regression: ISSUE-002 — setup starting or expiring must not move the cached tool prefix
+  // Found by /qa on 2026-10-23
+  assert.equal(cachePrefix([], askedSnap.params), cachePrefix([], expiredSnap.params))
   s.cleanup()
 })
 

@@ -85,6 +85,8 @@ interface Entry { plugin: string; name: string; hot: boolean; def?: ToolDef; par
 
 export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Snapshot {
   const entries: Entry[] = []
+  // Non-hot tools, including ones `when` is hiding. load_tools lists their plugins, and that list must not change when `when` flips.
+  const latent: { plugin: string; name: string; pluginName: string }[] = []
   const outbound = new Set<string>()
   const untrusted = new Set<string>()
   const hostFirst = ctx.settings.get().taskLocation === 'host'
@@ -100,8 +102,11 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     const shown = (def: ToolDef) => def.when?.(ctx, agent) !== false
     const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent)
     for (const def of v?.tools ?? m.tools) {
-      if ((o.child && def.parentOnly) || !take(def.name) || !shown(def)) continue
-      entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name) || (hostFirst && def.name.startsWith('host_')), def: described(ctx, agent, def, o.session) })
+      if ((o.child && def.parentOnly) || !take(def.name)) continue
+      const hot = m.hot.includes(def.name) || (hostFirst && def.name.startsWith('host_'))
+      if (!hot) latent.push({ plugin: m.id, name: def.name, pluginName: m.name })
+      if (!shown(def)) continue
+      entries.push({ plugin: m.id, name: def.name, hot, def: described(ctx, agent, def, o.session) })
     }
     for (const param of v?.serverTools ?? m.serverTools ?? []) {
       const name = serverToolName(param)
@@ -134,12 +139,12 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const eager = [...stable, ...extraEntries]
   const searchTool = local && lazy.length ? searchDef(lazy.map((e) => ({ name: e.name, description: e.def!.description }))) : undefined
   const cold = new Map<string, { id: string; name: string; tools: string[] }>()
-  for (const e of entries) {
-    if (!e.def || e.hot) continue
-    const g = cold.get(e.plugin) ?? { id: e.plugin, name: ctx.plugins.get(e.plugin)?.name ?? e.plugin, tools: [] }
+  for (const e of latent) {
+    const g = cold.get(e.plugin) ?? { id: e.plugin, name: e.pluginName, tools: [] }
     g.tools.push(e.name)
     cold.set(e.plugin, g)
   }
+  for (const g of cold.values()) g.tools.sort()
   const loadTool = scoped && cold.size ? loadToolsDef([...cold.values()]) : undefined
 
   // Strict only on the first MAX_STRICT_TOOLS eager client tools (snapshot order); deferred tools never.
