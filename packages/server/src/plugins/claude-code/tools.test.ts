@@ -61,7 +61,7 @@ const idOf = (s: string) => /session (\S+)/.exec(s)![1]!
 
 t('tool metadata: the state-changing tools are write tools', () => [], async (x) => {
   const tools = x.ctx.plugins.get('claude-code')!.tools
-  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['claude_code_start', true], ['claude_code_status', false], ['claude_code_steer', true], ['claude_code_stop', false], ['claude_code_merge', true]])
+  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['claude_code_start', true], ['claude_code_status', false], ['claude_code_steer', true], ['claude_code_resume', true], ['claude_code_logs', false], ['claude_code_stop', false], ['claude_code_merge', true]])
 })
 
 t('claude_code_start with worktree new creates the worktree and branch, starts the session and posts the card', hold, async (x) => {
@@ -145,6 +145,17 @@ t('routes: config validation rejects a path that is not a git work tree', () => 
   assert.equal((await x.http('/config', 'PUT', { ...cfg, repos: [{ id: 'z', label: 'Z', path: x.repo, base: 'main' }] })).status, 200)
 })
 
+t('routes: config permissions round trip, defaults kept when omitted, validated', () => [], async (x) => {
+  const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
+  assert.deepEqual(cfg.permissions, { mode: 'ask', allowedTools: [], skipPermissions: false })
+  const { permissions: _p, ...bare } = cfg
+  assert.deepEqual(((await (await x.http('/config', 'PUT', bare)).json()) as typeof DEFAULT_CONFIG).permissions, { mode: 'ask', allowedTools: [], skipPermissions: false })
+  const perms = { mode: 'allowed', allowedTools: ['git', 'WebFetch'], skipPermissions: true }
+  assert.deepEqual(((await (await x.http('/config', 'PUT', { ...bare, permissions: perms })).json()) as typeof DEFAULT_CONFIG).permissions, perms)
+  assert.deepEqual(((await (await x.http('/config', 'PUT', bare)).json()) as typeof DEFAULT_CONFIG).permissions, perms) // omitted keeps what is saved
+  for (const bad of [{ ...perms, mode: 'yolo' }, { ...perms, allowedTools: ['']}, { ...perms, allowedTools: Array(51).fill('x') }, { ...perms, skipPermissions: 'yes' }]) assert.equal((await x.http('/config', 'PUT', { ...bare, permissions: bad })).status, 400)
+})
+
 t('routes: worktrees list for the picker', () => [], async (x) => {
   g(x.repo, 'worktree', 'add', '-q', '-b', 'side', path.join(x.repo, '.claude', 'worktrees', 'side'))
   const r = await x.http('/repos/r1/worktrees')
@@ -154,23 +165,46 @@ t('routes: worktrees list for the picker', () => [], async (x) => {
   assert.equal((await x.http('/repos/nope/worktrees')).status, 404)
 })
 
-t('start below 20% free memory returns the percentage and starts nothing until confirm=true', hold, async (x) => {
+t('start below 20% free memory asks the Bot to ask the owner; confirm yes starts it', hold, async (x) => {
   mem.level = () => 15
-  const r = await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x', branch: 'low-mem' })
-  assert.equal(r.status, 200)
-  assert.deepEqual(await r.json(), { needsConfirmation: true, freeMemoryPct: 15 })
+  for (const extra of [{}, { confirm: 'no' }]) assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'low-mem', ...extra }), /free memory is 15%.*Ask the owner.*confirm: 'yes'/)
   assert.equal(x.fakes.length, 0)
   assert.equal(sessions(x.ctx).list().length, 0)
-  for (const extra of [{}, { confirm: true }]) assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'low-mem', ...extra }), /free memory is 15%.*Claude Code panel/)
-  assert.equal(x.fakes.length, 0)
-  assert.equal(sessions(x.ctx).list().length, 0)
-  assert.equal(x.ctx.plugins.get('claude-code')!.tools.some((d) => 'confirm' in d.properties), false)
-  const ok = await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x', branch: 'low-mem', confirm: true })
-  assert.equal(ok.status, 201)
+  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'low-mem', confirm: 'yes' }), /Started session/)
   assert.equal(x.fakes.length, 1)
   mem.level = () => 20
-  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'y', branch: 'at-20' })).status, 201)
+  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'y', branch: 'at-20' }), /Started session/)
   assert.equal(x.fakes.length, 2)
+})
+
+t('there is no HTTP route to start a session', hold, async (x) => {
+  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x' })).status, 404)
+  assert.equal(x.fakes.length, 0)
+})
+
+t('claude_code_resume resumes an own stopped session, asks first when memory is low', hold, async (x) => {
+  const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', worktree: 'none' }))
+  await assert.rejects(x.call(x.agentId, 'claude_code_resume', { id: 'nope' }), /No such session/)
+  await assert.rejects(x.call(x.other, 'claude_code_resume', { id }), /No such session/)
+  await stop(x.ctx, id)
+  mem.level = () => 15
+  assert.match(await x.call(x.agentId, 'claude_code_resume', { id }), /free memory is 15%.*confirm: 'yes'/)
+  assert.equal(x.fakes.length, 1)
+  assert.match(await x.call(x.agentId, 'claude_code_resume', { id, prompt: 'go on', confirm: 'yes' }), /Resumed/)
+  await waitFor(() => x.fakes[1]!.pushed.length === 1)
+  assert.equal(x.fakes[1]!.pushed[0]!.message.content, 'go on')
+})
+
+t('claude_code_logs returns the last events with a header, capped and scoped to the owner', () => [], async (x) => {
+  const r = newRec(x.agentId, x.repo, { state: 'idle' })
+  sessions(x.ctx).put(r)
+  for (let i = 0; i < 60; i++) addEvent(x.ctx, r.id, { kind: 'note', text: `n${i}` })
+  const l3 = (await x.call(x.agentId, 'claude_code_logs', { id: r.id, limit: 3 })).split('\n')
+  assert.deepEqual(l3.slice(1), ['note: n57', 'note: n58', 'note: n59'])
+  assert.match(l3[0]!, new RegExp(r.id))
+  assert.equal((await x.call(x.agentId, 'claude_code_logs', { id: r.id })).split('\n').length, 51)
+  assert.equal((await x.call(x.agentId, 'claude_code_logs', { id: r.id, limit: 999 })).split('\n').length, 61)
+  await assert.rejects(x.call(x.other, 'claude_code_logs', { id: r.id }), /No such session/)
 })
 
 t('claude-code is a listed built-in plugin (Settings > Plugins) and its row follows the off switch', () => [], async (x) => {
@@ -184,19 +218,14 @@ t('claude-code is a listed built-in plugin (Settings > Plugins) and its row foll
 t('plugin off: every route is 404 and the start tool refuses', hold, async (x) => {
   x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
   for (const [p, m] of [['/summary', 'GET'], ['/sessions', 'GET'], ['/merges', 'GET'], ['/config', 'GET']] as const) assert.equal((await x.http(p, m)).status, 404, p)
-  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x' })).status, 404)
   await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x' }), /Claude Code is off/)
   assert.equal(x.fakes.length, 0)
   assert.equal(x.ctx.plugins.activeFor(x.ctx.agents.get(x.agentId)!).some((p) => p.id === 'claude-code'), false)
 })
 
 t('routes: session lifecycle, validation and errors', hold, async (x) => {
-  assert.equal((await x.http('/sessions', 'POST', { prompt: 'x' })).status, 400)
-  assert.equal((await x.http('/sessions', 'POST', { repoId: 'nope', prompt: 'x' })).status, 404)
-  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x', worktree: '/etc' })).status, 400)
-  const mk = await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'Add route', branch: 'add-route' })
-  assert.equal(mk.status, 201)
-  const s = (await mk.json()) as CodeSession & { cardId?: string }
+  const id0 = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'Add route', branch: 'add-route' }))
+  const s = (await (await x.http(`/sessions/${id0}`)).json()) as CodeSession & { cardId?: string }
   assert.equal(s.state, 'running')
   assert.equal(s.live, true)
   assert.equal(s.agentId, x.agentId)
@@ -235,15 +264,11 @@ t('routes: session lifecycle, validation and errors', hold, async (x) => {
 
 t('routes: resuming a terminal session by uuid in an existing folder', () => [[init()]], async (x) => {
   const uuid = '0b6c1d6e-1f2a-4c3b-9d4e-5f6a7b8c9d0e'
-  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', resume: 'not-a-uuid' })).status, 400)
-  const r = await x.http('/sessions', 'POST', { repoId: 'r1', resume: uuid, worktree: x.repo })
-  assert.equal(r.status, 201)
-  const s = (await r.json()) as CodeSession
+  const s = sessions(x.ctx).get(idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', resume: uuid, worktree: x.repo, prompt: 'go' })))!
   assert.equal(s.cwd, x.repo)
-  assert.equal(s.sdkSessionId, uuid)
   assert.equal(x.fakes[0]!.options.resume, uuid)
   await waitFor(() => x.fakes[0]!.pushed.length === 1)
-  assert.equal(x.fakes[0]!.pushed[0]!.message.content, 'Continue.')
+  assert.equal(x.fakes[0]!.pushed[0]!.message.content, 'go')
 })
 
 t('routes: events paging with after and limit', () => [], async (x) => {
@@ -285,12 +310,9 @@ t('budget: claude_code_start returns the limit error and never starts the SDK wh
   x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } })
   x.ctx.usage.record({ agentId: x.agentId, source: 'claude-code', model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
   await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: 'none' }), /Daily claude-code spend limit reached/)
-  const r = await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'p', worktree: 'none' })
-  assert.equal(r.status, 429)
-  assert.match(((await r.json()) as { error: string }).error, /Daily claude-code spend limit reached/)
   assert.equal(x.fakes.length, 0)
   assert.equal(sessions(x.ctx).list().length, 0)
-  assert.equal(x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal').length, 2)
+  assert.equal(x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal').length, 1)
   x.ctx.settings.put({ budget: { hardStop: false } })
   assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: 'none' }), /Started session/)
 })

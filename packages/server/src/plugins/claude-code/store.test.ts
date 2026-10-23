@@ -1,3 +1,4 @@
+import { DEFAULT_CODE_PERMISSIONS } from '@grokbot/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
@@ -13,12 +14,15 @@ const mk = () => makeCtx(new FakeClaude([]))
 test('config defaults and round trip', () => {
   const { ctx, cleanup } = mk()
   try {
-    assert.deepEqual(config(ctx), DEFAULT_CONFIG)
+    assert.deepEqual(config(ctx), { ...DEFAULT_CONFIG, permissions: DEFAULT_CODE_PERMISSIONS })
     assert.equal(config(ctx).auth, 'cli')
     assert.equal('maxConcurrent' in config(ctx) || 'minMemoryPct' in config(ctx), false)
     saveConfig(ctx, { ...DEFAULT_CONFIG, auth: 'apiKey', repos: [{ id: 'r1', path: '/x', label: 'X', base: 'origin/build' }] })
     assert.equal(config(ctx).auth, 'apiKey')
     assert.equal(config(ctx).repos[0]!.label, 'X')
+    assert.deepEqual(config(ctx).permissions, DEFAULT_CODE_PERMISSIONS)
+    saveConfig(ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'auto' } as never })
+    assert.deepEqual(config(ctx).permissions, { ...DEFAULT_CODE_PERMISSIONS, mode: 'auto' })
   } finally { cleanup() }
 })
 

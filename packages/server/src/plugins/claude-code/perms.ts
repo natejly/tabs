@@ -1,11 +1,13 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
-import type { Surface } from '@grokbot/protocol'
+import type { CodePermissions, Surface } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Target } from '../../tools/types.js'
 import { cap, uid } from '../../util.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { note, save, setState } from './runner.js'
-import type { Rec } from './store.js'
+import { config, type Rec } from './store.js'
 
 /** SDK tool -> approval surface. Anything unknown (MCP tools) is treated like a shell. */
 export function surfaceFor(toolName: string): Surface {
@@ -39,6 +41,55 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
   }
 }
 
+const READ = ['Read', 'Glob', 'Grep', 'LS']
+const EDITS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
+const segments = (cmd: string): string[] => cmd.split(/&&|\|\||;|\||\n/).map((x) => x.trim()).filter(Boolean)
+const words = (seg: string): string[] => seg.split(/\s+/).map((w) => w.replace(/^['"]+|['"]+$/g, '')).filter(Boolean)
+
+/** A Bash command with a git force push (--force, --force-with-lease, -f, +refspec) or a hard reset, in any `&&`/`;`/`|` segment. */
+export function dangerous(toolName: string, input: Record<string, unknown>): boolean {
+  if (toolName !== 'Bash') return false
+  return segments(str(input.command).replace(/['"]/g, '')).some((seg) => {
+    const w = words(seg)
+    if (/^(echo|printf)$/.test(w[0] ?? '')) return false
+    const g = w.indexOf('git') // anywhere: sudo/env/command/sh -c wrappers; over-cautious, a false positive is only a prompt
+    if (g < 0) return false
+    const i = w.indexOf('push', g)
+    if (i > 0 && w.slice(i + 1).some((a) => a === '--force' || a === '--force-if-includes' || a.startsWith('--force-with-lease') || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || /^\+[^\s+]/.test(a))) return true
+    const r = w.indexOf('reset', g)
+    return r > 0 && w.slice(r + 1).includes('--hard')
+  })
+}
+
+/** realpath, resolving only the part that exists (a file about to be created still lives under its real parent). */
+const real = (p: string): string => {
+  try { return fs.realpathSync(p) } catch { const d = path.dirname(p); return d === p ? p : path.join(real(d), path.basename(p)) }
+}
+const inside = (cwd: string, p: string): boolean => {
+  const c = real(path.resolve(cwd)), r = real(path.resolve(cwd, p))
+  return r === c || r.startsWith(c + path.sep)
+}
+const pathIn = (i: Record<string, unknown>): string | undefined => str(i.file_path) || str(i.path) || str(i.notebook_path) || undefined
+/** Whole-word prefix match: entry "git" matches "git status" but not "gitx"; "pnpm test" matches "pnpm test -r". */
+const prefixed = (seg: string, entry: string): boolean => {
+  const e = words(entry), w = words(seg)
+  return e.length > 0 && e.every((x, n) => w[n] === x)
+}
+
+/** May this tool call run without asking the owner? Pure policy: no gate, no card. */
+export function autoAllowed(perms: CodePermissions, cwd: string, toolName: string, input: Record<string, unknown>): boolean {
+  const p = pathIn(input)
+  if (READ.includes(toolName)) return inside(cwd, p ?? cwd)
+  const file = EDITS.includes(toolName)
+  if (file && !(p && inside(cwd, p))) return false
+  if (perms.mode === 'auto') return file
+  if (perms.mode !== 'allowed') return false
+  if (toolName !== 'Bash') return perms.allowedTools.includes(toolName)
+  const cmd = str(input.command)
+  if (!cmd.trim() || /\$\(|`|>|<\(/.test(cmd)) return false
+  return segments(cmd).every((seg) => perms.allowedTools.some((e) => prefixed(seg, e)))
+}
+
 /** Pending asks per session, oldest first: two parallel tool prompts must both resolve before the state returns to running. */
 const pendingAsks = new WeakMap<Rec, { approvalId: string; title: string }[]>()
 
@@ -49,18 +100,20 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
     if (!t) return { behavior: 'deny', message: 'The Bot that owns this session no longer exists' }
     const surface = surfaceFor(toolName)
     const label = o.displayName ?? toolName
+    const risky = dangerous(toolName, input)
+    if (!risky && (config(ctx).permissions.skipPermissions || autoAllowed(config(ctx).permissions, rec.cwd, toolName, input))) return { behavior: 'allow', updatedInput: input }
+    const heading = `Claude Code: ${label}${risky ? ' (force-push/hard reset)' : ''}`
     const summary = (o.title ?? label).slice(0, 300)
     let asked = false
     let mine: { approvalId: string; title: string } | undefined
-    const before = ctx.settings.modeFor(t.agent, surface)
     const scrub = (s: string) => ctx.vault?.scrubAll?.(s) ?? s
     const g = await ctx.approvals.gate({
       t, surface, toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-      input, summary: scrub(summary), detail: scrub(detailOf(toolName, input)), title: `Claude Code: ${label}`,
+      input, summary: scrub(summary), detail: scrub(detailOf(toolName, input)), title: heading, strict: true,
       signal: o.signal, source: rec.source,
       onAsk: (approvalId) => {
         asked = true
-        mine = { approvalId, title: `Claude Code: ${label}` }
+        mine = { approvalId, title: heading }
         pendingAsks.set(rec, [...(pendingAsks.get(rec) ?? []), mine])
         rec.waiting = mine
         note(ctx, rec, `Waiting for approval: ${toolName}`)
@@ -68,8 +121,6 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
         void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${label} needs your approval`, urgent: true, click: `grokbot-clone://inbox/approval:${approvalId}` })).catch(() => {})
       },
     })
-    // The gate reports 'approval' for Always too; the Bot's mode flipping to always-allow is how an "Always" click shows.
-    const always = g.ok && before !== 'always-allow' && ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, surface) === 'always-allow'
     const left = (pendingAsks.get(rec) ?? []).filter((a) => a !== mine)
     pendingAsks.set(rec, left)
     if (!o.signal.aborted && rec.state === 'waiting') {
@@ -77,7 +128,7 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
       else (delete rec.waiting, setState(ctx, rec, 'running'))
     }
     if (g.ok) {
-      if (asked && rec.live) note(ctx, rec, `Approved: ${toolName}${always ? ' (always)' : ''}`)
+      if (asked && rec.live) note(ctx, rec, `Approved: ${toolName}`)
       return { behavior: 'allow', updatedInput: g.input ?? input }
     }
     note(ctx, rec, `Denied: ${toolName}${g.steered ? ' (owner replied in chat)' : ''}`)
