@@ -34,7 +34,7 @@ test('fast chunk + assist with segId appends one latency row (ids and ms only); 
   const r = await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: 'why?', segId: `${m.id}:them:0` })
   await s.events(r)
   const file = path.join(s.ctx.cfg.dataRoot, 'logs', 'overlay-latency.jsonl')
-  await waitFor(() => fs.existsSync(file))
+  await waitFor(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').endsWith('\n'))
   const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>)
   assert.equal(rows.length, 1)
   assert.ok((rows[0]!.totalMs as number) >= 1000 && typeof rows[0]!.cutMs === 'number' && typeof rows[0]!.askToFirstTokenMs === 'number')
