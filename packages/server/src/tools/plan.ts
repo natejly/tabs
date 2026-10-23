@@ -34,10 +34,10 @@ export const planTools: ToolDef[] = [
         return { content, status: o.status as PlanStatus }
       })
       const { turn, ctx, t } = c
-      if (!turn.quiet) {
+      if (!turn.quiet || t.sideSessionId) {
         const prev = turn.planEntryId && ctx.tx.get(turn.planEntryId)
         if (prev) ctx.tx.update(prev.entryId, { todos })
-        else turn.planEntryId = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'plan', todos }, t.author).entryId
+        else turn.planEntryId = ctx.tx.add(t.tAgentId, t.sideSessionId ?? t.tSessionId, { kind: 'plan', todos }, t.author).entryId
       }
       const done = todos.filter((x) => x.status === 'completed').length
       return `Plan updated: ${done}/${todos.length} done.`

@@ -34,11 +34,24 @@ export class Tasks {
     this.ctrls.delete(id)
     this.ctx.hub.publish('task', task)
     this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
+    if (task.kind === 'subagent') {
+      const parent = this.ctx.agents.get(task.agentId)
+      this.ctx.trace.event({
+        type: 'subagent', phase: 'finish', taskId: task.id, parentAgentId: task.agentId,
+        parentSessionId: parent?.currentSessionId, status,
+      })
+    }
     if (status !== 'cancelled' && notify) {
-      // Hand the result back to the Bot as a new turn.
-      const text = `[Background ${task.kind} task "${task.title}" ${status === 'done' ? 'finished' : 'failed'}]\n${result ?? ''}`
-      const why = `${task.kind === 'subagent' ? 'Subagent' : 'Background command'} "${task.title}" ${status === 'done' ? 'finished' : 'failed'}`
-      void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why }).catch(() => {})
+      // Hand the result back. A subagent wakes the parent to speak; the raw result is not a chat message.
+      const done = status === 'done' ? 'finished' : 'failed'
+      const sub = task.kind === 'subagent'
+      const text = sub
+        ? `[Background subagent task "${task.title}" ${done}]\n${result ?? ''}\n\nReply to the owner with this. Your message ends the turn.`
+        : `[Background ${task.kind} task "${task.title}" ${done}]\n${result ?? ''}`
+      const why = `${sub ? 'Subagent' : 'Background command'} "${task.title}" ${done}`
+      void this.ctx.loop.sendPrompt({
+        agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(sub ? { silent: true } : {}),
+      }).catch(() => {})
     }
   }
 
@@ -58,7 +71,9 @@ export class Tasks {
   private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled'): void {
     const a = this.ctx.agents.get(task.agentId)
     if (!a) return
-    this.ctx.tx.add(a.id, a.currentSessionId, {
+    // Subagent events live on the child session so they don't render as the parent's last message.
+    const sessionId = task.kind === 'subagent' ? `sub:${task.id}` : a.currentSessionId
+    this.ctx.tx.add(a.id, sessionId, {
       kind: 'task_event', taskId: task.id, taskKind: task.kind, title: task.title, event,
       ...(task.result !== undefined && event !== 'started' ? { result: task.result.slice(0, 4000) } : {}),
     })

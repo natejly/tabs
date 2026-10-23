@@ -10,6 +10,7 @@ import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } f
 import { boxName } from './box.js'
 import { bridgeRoutes } from './bridge.js'
 import type { Ctx } from './ctx.js'
+import { searchAll } from './search.js'
 import { errMsg, HttpError } from './util.js'
 
 const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
@@ -167,6 +168,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ ok: true })
   })
   app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
+  app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)) }))
   app.get('/api/audit', (c) =>
     c.json(ctx.audit.list({ agentId: c.req.query('agentId') || undefined, limit: Number(c.req.query('limit')) || 200, before: c.req.query('before') || undefined })),
   )
@@ -184,6 +186,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   // ---- tasks / routines / memories / library ----
   app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
+
+  app.get('/api/search', (c) => c.json({ hits: searchAll(ctx, c.req.query('q') ?? '') }))
 
   app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined)))
   app.patch('/api/routines/:id', async (c) => {

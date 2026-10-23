@@ -39,6 +39,8 @@ interface Queued {
   why?: string
   /** Deliver `text` to the model wrapped as untrusted data under this name (H10). */
   wrapAs?: string
+  /** Subagent handoff: the model sees `text`, the owner does not, and the reply is a normal assistant message. */
+  silent?: boolean
 }
 class Run {
   abort = new AbortController()
@@ -77,7 +79,9 @@ export interface ConversationOpts {
   source?: Initiator
   /** Why-you're-seeing-this for proactive output. */
   why?: string
-  /** Restrict to these client tools (heartbeat). */
+  /** Reply is a normal assistant message (subagent result handed back to the parent). */
+  silent?: boolean
+  /** Restrict to these tool names (heartbeat, subagent allowlist). */
   tools?: string[]
   /** The turn starts with untrusted content already read (routine payloads): P5 taint from round one. */
   untrusted?: boolean
@@ -89,16 +93,20 @@ class BlockStreams implements StreamHandlers {
   /** `pro` set = proactive turn: text is held back until final, NO_REPLY dropped, entries marked (P5). */
   constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }) {}
 
+  /** Quiet runs skip the owner chat. A subagent side session still records its own transcript. */
+  private get record(): boolean { return !this.quiet || !!this.t.sideSessionId }
+  private sess = (): string => this.t.sideSessionId ?? this.t.tSessionId
+
   start(kind: 'text' | 'thinking'): void {
     this.blocks.push({ kind, buf: '', last: 0 })
   }
   delta(kind: 'text' | 'thinking', text: string): void {
     const b = this.blocks.at(-1)
-    if (this.quiet || !b || b.kind !== kind || (this.pro && kind === 'text')) return
+    if (!this.record || !b || b.kind !== kind || (this.pro && kind === 'text')) return
     b.buf += text
     if (!b.entryId) {
       if (b.buf.trim()) {
-        b.entryId = this.ctx.tx.add(this.t.tAgentId, this.t.tSessionId, this.body(b, true), this.t.author).entryId
+        b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, true), this.t.author).entryId
         b.last = Date.now()
       }
       return
@@ -116,13 +124,13 @@ class BlockStreams implements StreamHandlers {
     content.filter((b) => b.type === 'text' || b.type === 'thinking').forEach((fb, i) => {
       const b = (this.blocks[i] ??= { kind: fb.type as 'text' | 'thinking', buf: '', last: 0 })
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
-      if (this.quiet) return
+      if (!this.record) return
       if (this.pro && b.kind === 'text' && b.buf.trim() === 'NO_REPLY') {
         this.ctx.audit.log('no_reply', this.t.tAgentId, { source: this.pro.source, why: this.pro.why })
         return
       }
       if (b.entryId) this.flush(b, false)
-      else if (b.buf.trim()) b.entryId = this.ctx.tx.add(this.t.tAgentId, this.t.tSessionId, this.body(b, false), this.t.author).entryId
+      else if (b.buf.trim()) b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, false), this.t.author).entryId
     })
   }
   private flush(b: (typeof this.blocks)[number], streaming: boolean): void {
@@ -154,7 +162,7 @@ export class Loop {
   hasActiveRun = (agentId: string): boolean => this.runs.has(agentId)
 
   /** Start a turn, or queue the message behind the active run. Idempotent per messageId. */
-  async sendPrompt(req: SendPromptRequest & { initiator?: Initiator; why?: string; wrapAs?: string }): Promise<SendPromptResponse> {
+  async sendPrompt(req: SendPromptRequest & { initiator?: Initiator; why?: string; wrapAs?: string; silent?: boolean }): Promise<SendPromptResponse> {
     const { ctx } = this
     const agent = ctx.agents.get(req.agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
@@ -175,9 +183,9 @@ export class Loop {
     if (!this.allowWake(agent.id, initiator)) return { dispatched: true, mode: 'queued' }
     const q: Queued = {
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, initiator, at: Date.now(),
-      ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}),
+      ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(req.silent ? { silent: true } : {}),
     }
-    if (initiator !== 'heartbeat')
+    if (initiator !== 'heartbeat' && !req.silent)
       ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), initiator }, undefined, q.messageId)
     const active = this.runs.get(agent.id)
     const run = active ?? new Run()
@@ -350,7 +358,7 @@ export class Loop {
         try {
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, run.abort.signal, m.why ?? 'Heartbeat check')
           else if (agent.kind === 'room') await this.roomTurn(agent, m, run)
-          else await this.safeTurn({ agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, m, run, m.initiator, m.why)
+          else await this.safeTurn({ agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, m, run, m.initiator, m.why, m.silent)
         } finally {
           run.current = undefined
         }
@@ -380,13 +388,13 @@ export class Loop {
         return []
       })
       const text = `You are in the group chat "${room.name}". New messages since your last turn:\n\n${lines.join('\n')}\n\nReply to the group as ${member.name}. Keep it brief; other members take their turn after you.`
-      await this.safeTurn(t, { text, images: m.images }, run, m.initiator, m.why)
+      await this.safeTurn(t, { text, images: m.images }, run, m.initiator, m.why, m.silent)
       ctx.agents.setStatus(member.id, 'idle')
     }
   }
 
   /** `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). */
-  private async safeTurn(t: Target, m: { text: string; images?: ImageInput[]; wrapAs?: string } | undefined, run: Run, source: Initiator, why?: string): Promise<void> {
+  private async safeTurn(t: Target, m: { text: string; images?: ImageInput[]; wrapAs?: string } | undefined, run: Run, source: Initiator, why?: string, silent?: boolean): Promise<void> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
     try {
@@ -406,7 +414,7 @@ export class Loop {
         ]
         ctx.msgs.append(t.mSessionId, { role: 'user', content })
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return
-      await this.runConversation({ t, signal: run.abort.signal, source, why, untrusted: source === 'routine' }) // H10/P5: routine payloads are untrusted data
+      await this.runConversation({ t, signal: run.abort.signal, source, why, silent, untrusted: source === 'routine' }) // H10/P5: routine payloads are untrusted data
     } catch (e) {
       if (run.abort.signal.aborted) return
       const err = describeApiError(e)
@@ -447,7 +455,8 @@ export class Loop {
     const snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools })
     if (o.child) this.snapshots.delete(t.mSessionId) // one-shot sessions need no memory of their snapshot
     const system = buildSystem(ctx, t.agent, snap)
-    const pro = !quiet && source !== 'user' && source !== 'heartbeat' ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
+    // A subagent result is the parent continuing the owner's turn, not a proactive ping (no Subagent/Held badge).
+    const pro = !o.silent && !quiet && !o.child && source !== 'user' && source !== 'heartbeat' ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
       quiet, source, why: pro?.why ?? o.why,
       tainted: !!o.untrusted, sources: new Set(o.untrusted ? [source] : []),
@@ -465,6 +474,7 @@ export class Loop {
     for (let round = 0; round < maxRounds; round++) {
       if (signal.aborted) return finalText
       status('thinking')
+      ctx.trace.event({ type: 'step', agentId: t.agent.id, sessionId: t.mSessionId, round, source, child: !!o.child })
       const settings = ctx.settings.get()
       const lastRound = round === maxRounds - 1 // L6: no tools on the last allowed round, so the turn ends with a summary
       const streams = new BlockStreams(ctx, t, quiet, pro)
@@ -474,7 +484,7 @@ export class Loop {
         msg = await ctx.claude.stream(
           {
             model: t.agent.model || settings.model, system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
-            effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
+            effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source, child: !!o.child,
             thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: settings.loop.compaction,
             ...(lastRound ? { toolChoice: 'none' as const } : {}),
           },
@@ -553,9 +563,10 @@ export class Loop {
     const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
     const outbound = snap.outbound.has(u.name)
     const surface = def?.surface ?? (outbound ? OUTBOUND_SURFACE : undefined)
+    const startedAt = Date.now()
     const entry = ctx.tx.add(
-      t.tAgentId, t.tSessionId,
-      { kind: 'tool_call', toolUseId: u.id, name: u.name, ...(surface ? { surface } : {}), input, status: 'running', startedAt: Date.now() },
+      t.tAgentId, t.sideSessionId ?? t.tSessionId,
+      { kind: 'tool_call', toolUseId: u.id, name: u.name, ...(surface ? { surface } : {}), input, status: 'running', startedAt },
       t.author,
     )
     let closed = false
@@ -567,6 +578,7 @@ export class Loop {
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
       ctx.tx.update(entry.entryId, { status: s, output: cap(output, ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now() })
+      ctx.trace.event({ type: 'tool', name: u.name, ms: Date.now() - startedAt, ok: s === 'done', status: s, agentId: t.agent.id, child: !!o.child })
       ctx.audit.log('tool_call', t.agent.id, { tool: u.name, input, surface, authorizedBy, status: s, outputSize: output.length, source })
       return { type: 'tool_result', tool_use_id: u.id, content: forModel ?? (output || '(empty)'), ...(isError ? { is_error: true } : {}) }
     }
@@ -622,7 +634,7 @@ export class Loop {
         : failed ? `Error: ${rc?.error_code}` : rc?.url ?? ''
       const now = Date.now()
       this.ctx.tx.add(
-        t.tAgentId, t.tSessionId,
+        t.tAgentId, t.sideSessionId ?? t.tSessionId,
         { kind: 'tool_call', toolUseId: b.id, name: b.name, input: b.input, status: failed ? 'error' : 'done', output: cap(output, ENTRY_OUTPUT_MAX), startedAt: now, endedAt: now },
         t.author,
       )

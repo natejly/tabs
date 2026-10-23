@@ -18,6 +18,7 @@ import { Scheduler } from './scheduler.js'
 import { SettingsStore } from './settings.js'
 import { Tasks } from './tasks.js'
 import { errMsg } from './util.js'
+import { Trace } from './trace.js'
 import { Usage } from './usage.js'
 import { Messages, Transcript } from './transcript.js'
 
@@ -43,6 +44,7 @@ export interface Ctx {
   skills: Skills
   outputs: Outputs
   suggestions: Suggestions
+  trace: Trace
   /** A collection a plugin declared in `collections`; throws on any other name. */
   store<T extends object>(name: string): Coll<T>
 }
@@ -57,9 +59,10 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
   const audit = new Audit(db, cfg.dataRoot)
   const settings = new SettingsStore(db)
   const usage = new Usage(db, () => settings.get())
+  const trace = new Trace(cfg.dataRoot)
   const stores = new Map<string, Coll<object>>()
   const ctx = {
-    cfg, db, hub, tx, audit, usage, settings,
+    cfg, db, hub, tx, audit, usage, settings, trace,
     msgs: new Messages(db),
     agents: new Agents(db, hub, tx),
     // H1/H7: every model call is budget- and kill-switch-checked here.
@@ -67,6 +70,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
       usage,
       settings: () => settings.get(),
       audit: (k, a, d) => audit.log(k, a, d),
+      trace: (row) => trace.event(row),
       // Pause routines of the Bot (or all Bots when the total cap is hit). Heartbeats read usage.isPaused().
       onBudgetRefusal: (scope, agentId) => {
         for (const r of ctx.scheduler.list(scope === 'total' ? undefined : agentId)) if (!r.paused) ctx.scheduler.update(r.id, { paused: true })

@@ -8,6 +8,8 @@ export interface Target {
   tSessionId: string
   mSessionId: string // Claude message history session
   author?: string // authorAgentId on entries (room members)
+  /** Subagent transcript (`sub:<taskId>`). Owner-facing cards stay on `tSessionId`. */
+  sideSessionId?: string
 }
 
 /** Mutable per-turn state shared by every tool call of one runConversation. */
