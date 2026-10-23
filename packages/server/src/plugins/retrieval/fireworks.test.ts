@@ -20,5 +20,5 @@ test('fireworks request shape, batching of 64, key header, query instruction', a
   assert.ok(Math.abs(Math.hypot(...out[0]!) - 1) < 1e-5)
   await e.embed(['hi'], 'query')
   assert.equal(calls[2]!.body.input[0], 'Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: hi')
-  await assert.rejects(new FireworksEmbedder(() => undefined, f).embed(['x'], 'query'), /No Fireworks API key/)
+  await assert.rejects(new FireworksEmbedder(() => undefined, f).embed(['x'], 'query'), /Fireworks API key/)
 })

@@ -4,6 +4,7 @@ import ReactMarkdown, { defaultUrlTransform, type Options } from 'react-markdown
 import remarkGfm from 'remark-gfm'
 import { containsMath, mermaidClosed, prepMath } from '../lib/md'
 import { emit } from '../lib/bus'
+import { parseConnectLink } from '../lib/connect'
 import { parseMeetingLink } from '../lib/meetings/text'
 import { tokenizeMentions } from '../lib/mentions'
 import { Icon } from './icons'
@@ -86,7 +87,7 @@ export function Markdown({ text, streaming, saveTo, mentions }: { text: string; 
       <ReactMarkdown
         remarkPlugins={withMath ? [remarkGfm, math.remark] : [remarkGfm]}
         rehypePlugins={withMath ? [math.rehype] : []}
-        urlTransform={(u) => (parseMeetingLink(u) ? u : defaultUrlTransform(u))} // the default drops `meeting:` links
+        urlTransform={(u) => (parseMeetingLink(u) || parseConnectLink(u) ? u : defaultUrlTransform(u))} // the default drops `meeting:` and `boathouse:` links
         components={{
           ...(mentions && text.includes('@') ? mentionComponents(mentions) : {}),
           a: ({ href, children }) => (
@@ -96,6 +97,8 @@ export function Markdown({ text, streaming, saveTo, mentions }: { text: string; 
                 e.preventDefault()
                 const ml = parseMeetingLink(href)
                 if (ml) return emit('meeting:open', ml)
+                const cl = href && parseConnectLink(href)
+                if (cl) return emit('navigate', `connect:${cl}`)
                 if (href) void window.desktop.openExternal(href).catch(() => {})
               }}
             >

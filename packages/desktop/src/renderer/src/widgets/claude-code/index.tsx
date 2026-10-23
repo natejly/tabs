@@ -59,4 +59,29 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
 // Open and Resume stay usable on a finished card: WidgetFrame keeps this renderer enabled in every state.
 ;(CodingCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.session': CodingCard }
+interface PickData { brief: { prompt: string; title?: string }; asked?: string; choices: { path: string; label: string; configured: boolean }[]; result?: { sessionId: string; repo: string; title: string } }
+
+/** The agent asked for a session without a known repo: the owner's click picks the folder and starts it. */
+const PickRepoCard: FC<WidgetProps> = ({ data, state, act }) => {
+  const d = data as PickData
+  const { openBeside } = useApp()
+  const open = state === 'active'
+  const choose = async () => { const p = await window.desktop.pickFolder().catch(() => null); if (p) void act('pick', { path: p }) }
+  return (
+    <Card>
+      <Row><strong className="wg-title truncate">Choose repo</strong>{d.result && <Chip tone="ok">Started</Chip>}</Row>
+      <Row><Meta>{d.brief.title || d.brief.prompt.split('\n')[0]}</Meta></Row>
+      {d.result && <Row><Meta>Started in {d.result.repo}</Meta></Row>}
+      {open && (
+        <Actions>
+          {d.choices.map((c) => <button key={c.path} type="button" className="btn sm" title={c.path} onClick={() => void act('pick', { path: c.path })}>{c.label}</button>)}
+          <button type="button" className="btn sm primary" onClick={() => void choose()}>Choose folder…</button>
+        </Actions>
+      )}
+      {d.result && <Actions><button type="button" className="btn sm" onClick={() => openBeside({ type: 'code', id: d.result!.sessionId, title: d.result!.title })}>Open session</button></Actions>}
+    </Card>
+  )
+}
+;(PickRepoCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
+
+export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.session': CodingCard, 'claude-code.pick_repo': PickRepoCard }

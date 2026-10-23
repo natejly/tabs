@@ -2,6 +2,7 @@ import type { CodeEvent } from '@grokbot/protocol'
 import { z } from 'zod'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { enqueue } from './merge.js'
+import { matchRepo, pickChoices } from './repos.js'
 import { create, steer, stop } from './runner.js'
 import { events, sessions, type Rec } from './store.js'
 
@@ -28,9 +29,9 @@ const row = (s: Rec): string => `${s.id} · ${s.title} · ${s.state} · ${usd(s.
 export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_start',
-    description: "Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. The owner sees a card in this chat and approves the session's risky steps.",
+    description: "Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. The owner sees a card in this chat and approves the session's risky steps. If repo is missing or not configured, the owner gets a 'Choose repo' card to pick the folder and the session starts when they do; you cannot add repos yourself.",
     properties: {
-      repo: S('Repo id or label'),
+      repo: S('Repo id or label (optional; omit to let the owner choose the folder)'),
       prompt: S('The brief for the session'),
       title: S('Short title (default: first line of the brief)'),
       worktree: S("'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
@@ -38,17 +39,24 @@ export const codeTools: ToolDef[] = [
       model: S('Model id (default: the configured one)'),
       resume: S('Resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
     },
-    required: ['repo', 'prompt'],
+    required: ['prompt'],
     write: true,
-    summary: (i) => `Start Claude Code in ${String(i.repo)}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}`,
+    summary: (i) => `Start Claude Code in ${String(i.repo ?? 'a repo the owner picks')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}`,
     detail: (i) => JSON.stringify(i, null, 2),
     async run(i, c) {
       const resume = opt(i.resume)
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
-      const s = await create(c.ctx, {
-        agentId: c.t.agent.id, source: c.source, repoId: str(i.repo, 'repo'), prompt: str(i.prompt, 'prompt'),
-        title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), resume,
-      })
+      const prompt = str(i.prompt, 'prompt')
+      const brief = { prompt, title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), resume }
+      const repo = matchRepo(c.ctx, opt(i.repo))
+      if (!repo) {
+        const asked = opt(i.repo)
+        const choices = await pickChoices(c.ctx)
+        const posted = c.widget('claude-code.pick_repo', { brief, ...(asked ? { asked } : {}), choices }, `Choose the repo folder for "${(brief.title ?? prompt).slice(0, 80)}": ${choices.map((x) => x.label).join(' / ') || 'Choose folder'}`)
+        if (!posted) return 'Not started: no repo is configured for this request and no card could be shown. Ask the owner to open the Claude Code app and add a repo folder.'
+        return "Waiting for the owner to choose which repo folder to use: a 'Choose repo' card is in the chat. The session starts as soon as they pick one. Do not retry or ask again."
+      }
+      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. The owner has to start the session from the Claude Code panel, where a confirm dialog appears. Tell them; do not retry.`
       return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. Check progress with claude_code_status.`
     },

@@ -16,7 +16,7 @@ const pathArg: Pat = (a) => !!a && !a.startsWith('-') && !a.includes('\0')
 /** The only git invocations the plugin can make; anything else throws before spawning. */
 const SHAPES: Pat[][] = [
   ['status', '--porcelain'],
-  ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', 'HEAD'],
+  ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'],
   ['merge-base', ref, 'HEAD'],
   ['worktree', 'list', '--porcelain'],
   ['worktree', 'add', '-b', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-'), pathArg, ref],

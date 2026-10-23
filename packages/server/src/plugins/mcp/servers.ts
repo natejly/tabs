@@ -227,8 +227,8 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
       const cur = servers(ctx).get(id)
       if (!cur) return { state: 'error', error: 'Removed' }
       const owner = cur.source ? ctx.plugins.get(cur.source) : undefined
-      if (cur.source && (!owner || ctx.plugins.status(owner).state !== 'ready')) return { state: 'needs_connection', hint: ctx.plugins.isOff(cur.source) ? 'Off in Settings' : 'Review the package in Settings > Plugins' }
-      if (!cur.hash) return { state: 'needs_connection' }
+      if (cur.source && (!owner || ctx.plugins.status(owner).state !== 'ready')) return { state: 'needs_connection', hint: ctx.plugins.isOff(cur.source) ? 'Turn it on in Settings > Plugins.' : 'Review the package in Settings > Plugins.' }
+      if (!cur.hash) return { state: 'needs_connection', hint: 'Connect this server with its URL.' }
       if (cur.pending) return { state: 'needs_review' }
       return { state: 'ready' }
     },

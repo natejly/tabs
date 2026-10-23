@@ -43,9 +43,10 @@ const google: PluginManifest = {
   guide: GUIDE,
   routes: (app, ctx) => (outboxRoutes(app, ctx), accountRoutes(app, ctx)),
   inbox: { act: async (ctx, item) => cancelHeld(ctx, item.id.slice('held:'.length)), reconcile: heldInbox },
+  connectVia: (ctx) => (creds(ctx) ? { kind: 'oauth' } : { kind: 'open', target: 'app', label: 'Add Google credentials' }),
   status: (ctx) => {
     if (!creds(ctx)) return { state: 'needs_connection', hint: NEED_CREDS }
-    return accounts(ctx).list().some((a) => !a.invalid) ? { state: 'ready' } : { state: 'needs_connection' }
+    return accounts(ctx).list().some((a) => !a.invalid) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Sign in with a Google account.' }
   },
   account: (ctx) => {
     const rows = accounts(ctx).list()

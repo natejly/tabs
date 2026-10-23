@@ -1,10 +1,12 @@
 /** App-wide event bus. Events: 'new-conversation' (⌘N), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay): the welcome tour listens. */
 export const bus = new EventTarget()
-export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'open-computer' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error'
+export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'open-computer' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate'
 /** 'reply-to' carries { agentId, entryId, quote } (the composer shows a "Replying to" chip). */
 /** 'quote-text' carries { agentId, text } (the composer inserts it as a Markdown quote). */
 /** 'chat-error' carries { agentId, message } (Chat shows it in its error banner). */
 /** 'meeting:open' / 'meeting:seek' carry { id, t } (a transcript link: open the meeting, then scroll to t ms). */
+/** 'apps:open': an app was queued with openAppNext while the Apps page is already showing; it takes it. */
+/** 'navigate' carries a navigate() target (for components that render outside the app context, e.g. Markdown links). */
 /** 'talk:toggle' carries the agentId as its detail (the /talk provider listens). */
 export const emit = (name: BusEvent, detail?: unknown): void => { bus.dispatchEvent(new CustomEvent(name, { detail })) }
 /** Subscribe; returns an unsubscribe function (use in useEffect cleanup). */

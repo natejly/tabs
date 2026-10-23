@@ -11,15 +11,15 @@ export function groupPlugins(rows: AppRow[], query = ''): { builtin: AppRow[]; p
     if (!match(r, query)) continue
     const k = kindLabel(r)
     if (k === 'Package') out.packages.push(r)
-    else if (r.kind === 'builtin') out.builtin.push(r)
+    else if (r.kind === 'builtin' && !r.app) out.builtin.push(r)
   }
   return out
 }
 
-/** Settings > Apps groups: connected accounts and MCP servers. */
+/** Settings > Apps groups: apps and MCP servers. */
 export function groupSettingsApps(rows: AppRow[], query = ''): { accounts: AppRow[]; mcp: AppRow[] } {
   const hit = rows.filter((r) => !r.id.startsWith('pkg:') && !r.package && match(r, query))
-  return { accounts: hit.filter((r) => r.kind === 'account'), mcp: hit.filter((r) => r.kind === 'mcp') }
+  return { accounts: hit.filter((r) => r.kind === 'account' || (r.app && r.kind !== 'mcp')), mcp: hit.filter((r) => r.kind === 'mcp') }
 }
 
 export const originLabel = (o: PackageOrigin): string =>
