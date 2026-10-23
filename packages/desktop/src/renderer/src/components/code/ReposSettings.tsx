@@ -1,8 +1,9 @@
-import type { CodeConfig, CodeRepo } from '@grokbot/protocol'
+import { DEFAULT_CODE_PERMISSIONS, type CodeConfig, type CodePermissions, type CodeRepo } from '@grokbot/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { useApp } from '../../context'
 import { codeApi, type CodeWorktree } from '../../lib/code/api'
+import { addTool, MODES, TOOL_SUGGESTIONS } from '../../lib/code/permissions'
 import { Banner, Field } from '../../ui'
 import { useCodeConfig } from './hooks'
 
@@ -13,7 +14,7 @@ const AUTH: { value: CodeConfig['auth']; label: string }[] = [
 const base = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? ''
 const newRepo = (): CodeRepo => ({ id: `repo-${Math.random().toString(36).slice(2, 8)}`, path: '', label: '', base: 'origin/main' })
 
-/** Repos and the plugin's global limits; one Save sends the whole config. */
+/** Repos, permissions and the app's global limits; one Save sends the whole config. */
 export function ReposSettings() {
   const { agents } = useApp()
   const { config, reload } = useCodeConfig()
@@ -58,6 +59,7 @@ export function ReposSettings() {
           {(id) => <select id={id} value={draft.defaultAgentId ?? ''} onChange={(e) => setDraft({ ...draft, defaultAgentId: e.target.value || undefined })}><option value="">Main</option>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
         </Field>
       </section>
+      <PermissionsSection value={draft.permissions ?? DEFAULT_CODE_PERMISSIONS} onChange={(permissions) => { setOk(false); setDraft({ ...draft, permissions }) }} />
       {err && <Banner kind="error">{err}</Banner>}
       <div className="row gap">
         <button type="button" className="btn primary" disabled={busy} aria-busy={busy} onClick={() => void save()}>Save</button>
@@ -104,5 +106,50 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
       </div>
       <div className="row"><span className="spacer" /><button type="button" className="btn sm danger" onClick={remove}>Remove</button></div>
     </div>
+  )
+}
+
+function PermissionsSection({ value: p, onChange }: { value: CodePermissions; onChange(p: CodePermissions): void }) {
+  const [entry, setEntry] = useState('')
+  const [asking, setAsking] = useState(false)
+  const set = (x: Partial<CodePermissions>) => onChange({ ...p, ...x })
+  const add = () => { set({ allowedTools: addTool(p.allowedTools, entry) }); setEntry('') }
+  return (
+    <section className="stack gap-3">
+      <h3 className="code-group">Permissions</h3>
+      <Field label="When a session wants to act">
+        {(id) => <><select id={id} value={p.mode} onChange={(e) => set({ mode: e.target.value as CodePermissions['mode'] })}>{MODES.map((m) => <option key={m.value} value={m.value}>{m.label} ({m.hint})</option>)}</select><span className="hint">Force-push and hard reset always ask.</span></>}
+      </Field>
+      {p.mode === 'allowed' && (
+        <Field label="Allowed tools">
+          {(id) => (
+            <div className="stack gap-2">
+              <div className="row gap wrap">
+                {p.allowedTools.map((t) => <span key={t} className="badge mono">{t} <button type="button" className="btn sm" aria-label={`Remove ${t}`} onClick={() => set({ allowedTools: p.allowedTools.filter((x) => x !== t) })}>×</button></span>)}
+                {p.allowedTools.length === 0 && <span className="hint">None yet: everything but reading asks.</span>}
+              </div>
+              <div className="row gap">
+                <input id={id} className="grow mono" list="code-tool-suggestions" value={entry} placeholder="Pick or type a tool or command, like git or Edit" onChange={(e) => setEntry(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
+                <datalist id="code-tool-suggestions">{TOOL_SUGGESTIONS.filter((t) => !p.allowedTools.includes(t)).map((t) => <option key={t} value={t} />)}</datalist>
+                <button type="button" className="btn sm" disabled={!entry.trim()} onClick={add}>Add</button>
+              </div>
+            </div>
+          )}
+        </Field>
+      )}
+      <label className="row gap">
+        <input type="checkbox" checked={p.skipPermissions || asking} onChange={(e) => { if (!e.target.checked) { setAsking(false); set({ skipPermissions: false }) } else setAsking(true) }} />
+        <span>Skip permission prompts</span>
+      </label>
+      {asking && !p.skipPermissions && (
+        <div className="card stack gap-2" role="alertdialog" aria-label="Skip permission prompts">
+          <p>Sessions will run everything without asking, except force-push and hard reset. Only turn this on for repos you trust.</p>
+          <div className="row gap">
+            <button type="button" className="btn sm danger" onClick={() => { set({ skipPermissions: true }); setAsking(false) }}>Skip prompts</button>
+            <button type="button" className="btn sm" onClick={() => setAsking(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </section>
   )
 }
