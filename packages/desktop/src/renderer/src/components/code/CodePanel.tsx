@@ -1,14 +1,12 @@
 import type { CodeSession } from '@grokbot/protocol'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { errText } from '../../api'
 import { useApp } from '../../context'
 import { codeApi } from '../../lib/code/api'
-import { codeStore } from '../../lib/code/store'
 import { isLive, stateBadge, stateLabel, usd } from '../../lib/code/text'
 import { Banner } from '../../ui'
-import { useCode, useCodeConfig, usePanelOpen, usePoll } from './hooks'
+import { useCodeConfig, usePanelOpen, usePoll } from './hooks'
 import { MergeQueue } from './MergeQueue'
-import { NewSessionDialog } from './NewSessionDialog'
 import { ReposSettings } from './ReposSettings'
 
 type Tab = 'sessions' | 'merges' | 'repos'
@@ -18,34 +16,24 @@ const TABS: { id: Tab; label: string }[] = [{ id: 'sessions', label: 'Sessions' 
 export function CodePanel() {
   usePanelOpen()
   const [tab, setTab] = useState<Tab>('sessions')
-  const [dialog, setDialog] = useState<{ prompt?: string; agentId?: string } | null>(null)
-  const { newRequest } = useCode()
-  useEffect(() => {
-    if (!newRequest) return
-    setDialog({ prompt: newRequest.prompt, agentId: newRequest.agentId })
-    setTab('sessions')
-    codeStore.clearNew()
-  }, [newRequest])
   return (
     <div className="code-page">
       <header className="mt-head">
         <h2 className="truncate">Claude Code</h2>
-        <button type="button" className="btn primary sm" onClick={() => setDialog({})}>New session</button>
       </header>
       <div className="tabs" role="tablist">
         {TABS.map((t) => <button key={t.id} type="button" role="tab" className="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>)}
       </div>
       <div className="code-body">
-        {tab === 'sessions' && <Sessions onNew={() => setDialog({})} />}
+        {tab === 'sessions' && <Sessions />}
         {tab === 'merges' && <MergeQueue />}
         {tab === 'repos' && <ReposSettings />}
       </div>
-      {dialog && <NewSessionDialog init={dialog} onClose={() => setDialog(null)} />}
     </div>
   )
 }
 
-function Sessions({ onNew }: { onNew(): void }) {
+function Sessions() {
   const { openBeside } = useApp()
   const { data, err, reload } = usePoll(codeApi.sessions, 1500)
   const { config } = useCodeConfig()
@@ -71,7 +59,7 @@ function Sessions({ onNew }: { onNew(): void }) {
   return (
     <div className="stack gap-3">
       {stopErr && <p className="error-text" role="alert">{stopErr}</p>}
-      {data.length === 0 && <p className="hint">No sessions yet. <button type="button" className="btn sm" onClick={onNew}>New session</button></p>}
+      {data.length === 0 && <p className="hint">No sessions yet. Ask your Bot in chat to start one.</p>}
       {groups.filter((g) => g.rows.length).map((g) => (
         <section key={g.name} className="stack gap-1">
           <h3 className="code-group">{g.name} <span className="muted tnum">{g.rows.length}</span></h3>

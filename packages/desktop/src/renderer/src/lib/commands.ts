@@ -13,7 +13,7 @@ export interface CommandEnv {
   openGuide(): void
   /** `/meeting` arguments; the UI decides (start dialog, stop, show page, hint). */
   meeting(args: string): Promise<void> | void
-  /** `/code` arguments; the UI decides (open the panel, New session, stop, hint). */
+  /** `/code` arguments; the UI decides (open the panel, stop, hint). */
   code(args: string): Promise<void> | void
   toggleTalk(): void
   notify(msg: string): void
@@ -66,7 +66,7 @@ export const COMMANDS: Command[] = [
   { name: 'talk', description: 'Start or end a hands-free voice conversation', run: (_, e) => e.toggleTalk() },
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
-  { name: 'code', args: '[prompt|stop]', description: 'Run a Claude Code session', run: (a, e) => e.code(a) },
+  { name: 'code', args: '[stop]', description: 'Open Claude Code, or stop its running session', run: (a, e) => e.code(a) },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
 ]
 

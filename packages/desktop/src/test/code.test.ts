@@ -11,16 +11,16 @@ test('/code decisions', () => {
   const idle = { hasLive: false }
   assert.equal(codeCommand('', idle), 'open')
   assert.equal(codeCommand('   ', { hasLive: true }), 'open')
-  assert.deepEqual(codeCommand('  add a hello route ', idle), { kind: 'new', prompt: 'add a hello route' })
+  assert.equal(codeCommand('  add a hello route ', idle), 'open')
   assert.equal(codeCommand('stop', { hasLive: true }), 'stop')
   assert.equal(codeCommand('STOP', { hasLive: true }), 'stop')
   assert.deepEqual(codeCommand('stop', idle), { kind: 'hint', text: 'No coding session is running' })
-  assert.deepEqual(codeCommand('stop the server crash', idle), { kind: 'new', prompt: 'stop the server crash' })
+  assert.equal(codeCommand('stop the server crash', idle), 'open')
 })
 
 test('/code is a listed owner command wired to env.code', () => {
   const c = COMMANDS.find((x) => x.name === 'code')!
-  assert.equal(c.args, '[prompt|stop]')
+  assert.equal(c.args, '[stop]')
   assert.equal(c.advancedOnly, undefined)
   let got = ''
   void c.run('hi', { code: (a: string) => { got = a } } as never)
@@ -146,4 +146,11 @@ test('store: 404/409 clears the summary, network errors keep it', async () => {
   await store.refresh()
   assert.equal(store.getSnapshot().summary, null)
   off()
+})
+
+test('addTool trims, drops blanks and duplicates', async () => {
+  const { addTool } = await import('../renderer/src/lib/code/permissions')
+  assert.deepEqual(addTool(['git'], '  pnpm test '), ['git', 'pnpm test'])
+  assert.deepEqual(addTool(['git'], 'git'), ['git'])
+  assert.deepEqual(addTool(['git'], '   '), ['git'])
 })

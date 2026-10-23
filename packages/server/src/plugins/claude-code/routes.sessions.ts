@@ -9,7 +9,7 @@ import { candidates } from './candidates.js'
 import { git, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { addRepo, isRepo } from './repos.js'
-import { create, interrupt, resume, steer, stop } from './runner.js'
+import { interrupt, resume, steer, stop } from './runner.js'
 import { config, events, merges, pub, repoOf, saveConfig, sessions } from './store.js'
 
 const Repo = z.object({
@@ -20,15 +20,12 @@ const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
   maxBudgetUsd: z.number().positive().max(1000),
   idleCloseMin: z.number().int().min(1).max(1440), auth: z.enum(['apiKey', 'cli']), model: z.string().max(100).optional(), defaultAgentId: z.string().max(100).optional(),
+  permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean() }).optional(),
 })
 
 /** The repo's shared .git dir as an absolute realpath: equal for a checkout and its worktrees. */
 const commonDir = async (cwd: string): Promise<string> => fs.realpathSync(path.resolve(cwd, (await git(cwd, ['rev-parse', '--git-common-dir'])).trim()))
 
-const Create = z.object({
-  repoId: z.string().min(1).max(64), worktree: z.string().max(1000).optional(), branch: z.string().max(64).optional(), prompt: z.string().max(50_000).default(''),
-  title: z.string().max(200).optional(), agentId: z.string().max(100).optional(), model: z.string().max(100).optional(), resume: z.string().uuid().optional(), confirm: z.boolean().optional(),
-})
 const Steer = z.object({ text: z.string().min(1).max(4000), priority: z.enum(['now', 'next']).optional() })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
@@ -54,7 +51,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     for (const r of p.data.repos) {
       if (r.mergeInto && (await commonDir(r.path).catch(() => 'a')) !== (await commonDir(r.mergeInto).catch(() => 'b'))) throw new HttpError(400, `repos.${r.id}.mergeInto: the merge target must be a checkout of the same repo`)
     }
-    saveConfig(ctx, p.data)
+    saveConfig(ctx, { ...p.data, permissions: p.data.permissions ?? config(ctx).permissions })
     return c.json(config(ctx))
   })
 
@@ -78,12 +75,6 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   }
   // `?all=1` is accepted for the panel; there is no per-Bot filter to lift, so the list is always everything.
   app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map(pub)))
-  app.post('/api/claude-code/sessions', async (c) => {
-    const b = await body(c, Create)
-    const agentId = b.agentId ?? config(ctx).defaultAgentId ?? ctx.agents.ensureMain().id
-    const s = await create(ctx, { ...b, prompt: b.prompt ?? '', agentId, source: 'user' })
-    return 'needsConfirmation' in s ? c.json(s) : c.json(pub(s), 201)
-  })
   app.get('/api/claude-code/sessions/:id', (c) => c.json(pub(get(c.req.param('id')))))
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
     const b = await body(c, Steer)
