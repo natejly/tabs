@@ -29,6 +29,9 @@ export interface ToolCtx {
   ctx: Ctx
   t: Target
   signal: AbortSignal
+  // ponytail: only box_shell and task hand off on steer; other long tools (host_*, web, MCP) still hold the turn until they return.
+  /** Fires when the owner has steered the turn and this tool round has run past the grace: a long tool should hand its work to a background task and return at once; short tools ignore it. */
+  steer?: AbortSignal
   toolUseId: string
   /** The transcript entry of this call. */
   toolEntryId: string

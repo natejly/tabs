@@ -1,4 +1,4 @@
-import { errMsg } from '../util.js'
+import { errMsg, STEERED, untilSteered } from '../util.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
 /** Kept for the legacy tool name and old tests; the limit now comes from Settings.loop.subagentMaxConcurrent. */
@@ -41,7 +41,15 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     return `Started subagent task ${task.id} ("${i.description}"). You will receive its result as a new message when it finishes.`
   }
   try {
-    const text = await run(AbortSignal.any([c.signal, signal]))
+    const work = run(AbortSignal.any([c.signal, signal]))
+    const r = await untilSteered(work, c.steer)
+    if (r === STEERED) {
+      work
+        .then((text) => ctx.tasks.finish(task.id, 'done', text || '(no output)'))
+        .catch((e) => ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e)))
+      return `Handed off: the owner sent a message, so subagent task ${task.id} ("${i.description}") keeps working in the background; its result arrives as a message.`
+    }
+    const text = r
     ctx.tasks.finish(task.id, 'done', text || '(no output)', false)
     return text || '(no output)'
   } catch (e) {

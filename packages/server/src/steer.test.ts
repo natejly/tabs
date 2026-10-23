@@ -34,8 +34,10 @@ function slowClaude(script: ConstructorParameters<typeof FakeClaude>[0], holdCal
 class SlowBox extends FakeBox {
   release!: () => void
   private gate = new Promise<void>((r) => (this.release = r))
-  override async exec(a: string, command: string) {
+  aborted = false
+  override async exec(a: string, command: string, o?: { signal?: AbortSignal }) {
     this.commands.push(command)
+    o?.signal?.addEventListener('abort', () => { this.aborted = true; this.release() }, { once: true })
     await this.gate
     return { output: `ran: ${command}\n`, exitCode: 0 }
   }
@@ -483,5 +485,81 @@ test('steer: steering neither adds nor clears taint', async () => {
     } finally {
       cleanup()
     }
+  }
+})
+
+type Blk = { type: string; content?: string; text?: string; is_error?: boolean }
+
+test('steer: a long foreground box_shell hands off to a background task after the grace and the owner is answered first', async () => {
+  const box = new SlowBox()
+  const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [text('on it')], [text('got the output')]])
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    ctx.loop.detachMs = 30
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'list')
+    await waitFor(() => box.commands.length === 1)
+    assert.equal((await send(ctx, main.id, 's1', 'quick question')).mode, 'steered')
+    await waitFor(() => claude.calls.length === 2) // box still held
+    const blocks = lastUser(claude.calls[1]) as unknown as Blk[]
+    assert.equal(blocks[0].type, 'tool_result')
+    assert.ok(!blocks[0].is_error && /background task/.test(blocks[0].content!))
+    assert.deepEqual(blocks[1], { type: 'text', text: 'quick question' })
+    const task = ctx.tasks.list(main.id).find((x) => x.kind === 'shell')!
+    assert.equal(task.status, 'running')
+    box.release()
+    await waitFor(() => ctx.tasks.list(main.id).find((x) => x.id === task.id)!.status === 'done')
+    await ctx.loop.idle(main.id)
+    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Background shell task.*ran: ls/)
+  } finally {
+    cleanup()
+  }
+})
+
+test('steer: tasks.cancel aborts a handed-off shell command', async () => {
+  const box = new SlowBox()
+  const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [text('on it')]])
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    ctx.loop.detachMs = 30
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'list')
+    await waitFor(() => box.commands.length === 1)
+    await send(ctx, main.id, 's1', 'hey')
+    await waitFor(() => claude.calls.length === 2)
+    const task = ctx.tasks.list(main.id).find((x) => x.kind === 'shell')!
+    assert.equal(ctx.tasks.cancel(task.id), true)
+    assert.equal(box.aborted, true)
+    await ctx.loop.idle(main.id)
+  } finally {
+    cleanup()
+  }
+})
+
+test('steer: a long foreground subagent hands off the same way', async () => {
+  // call order: parent, child (held), parent after the steer, parent after the result
+  const { claude, release } = slowClaude([[toolUse('k1', 'task', { description: 'slow', prompt: 'work' })], [text('child result')], [text('started')], [text('thanks')]], 1)
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    ctx.loop.detachMs = 30
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { subagent: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'go')
+    await waitFor(() => claude.calls.length === 2) // child call held
+    await send(ctx, main.id, 's1', 'hello?')
+    await waitFor(() => claude.calls.length === 3)
+    const blocks = lastUser(claude.calls[2]) as unknown as Blk[]
+    assert.ok(!blocks[0].is_error && /Handed off/.test(blocks[0].content!))
+    assert.deepEqual(blocks[1], { type: 'text', text: 'hello?' })
+    const task = ctx.tasks.list(main.id).find((x) => x.kind === 'subagent')!
+    assert.equal(task.status, 'running')
+    release()
+    await waitFor(() => ctx.tasks.list(main.id).find((x) => x.id === task.id)!.status === 'done')
+    await ctx.loop.idle(main.id)
+    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Background subagent task \\"slow\\" finished/)
+  } finally {
+    cleanup()
   }
 })

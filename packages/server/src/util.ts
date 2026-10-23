@@ -8,6 +8,14 @@ export class HttpError extends Error {
   }
 }
 
+export const STEERED = Symbol('steered')
+/** Resolves with `work`'s value, or STEERED if `steer` fires first (work keeps running). */
+export function untilSteered<T>(work: Promise<T>, steer?: AbortSignal): Promise<T | typeof STEERED> {
+  if (!steer) return work
+  if (steer.aborted) return Promise.resolve(STEERED)
+  return Promise.race([work, new Promise<typeof STEERED>((r) => steer.addEventListener('abort', () => r(STEERED), { once: true }))])
+}
+
 export const MAX_OUTPUT = 100_000
 /** Keep head + tail of long output. */
 export function cap(s: string, max = MAX_OUTPUT): string {

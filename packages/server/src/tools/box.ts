@@ -1,7 +1,12 @@
-import { cap, errMsg } from '../util.js'
-import { optNum, S, str, type ToolDef } from './types.js'
+import { cap, errMsg, STEERED, untilSteered } from '../util.js'
+import { optNum, S, str, type ToolCtx, type ToolDef } from './types.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
+
+const track = (c: ToolCtx, id: string, work: Promise<{ output: string; exitCode: number | null }>) =>
+  work
+    .then((r) => c.ctx.tasks.finish(id, r.exitCode === 0 ? 'done' : 'failed', cap(fmt(r.output, r.exitCode), 20_000)))
+    .catch((e) => c.ctx.tasks.finish(id, 'failed', errMsg(e)))
 
 export const boxTools: ToolDef[] = [
   {
@@ -24,14 +29,17 @@ export const boxTools: ToolDef[] = [
       if (i.background === true) {
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
         const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, 'shell', command.slice(0, 80))
-        c.ctx.box
-          .exec(c.t.agent.id, command, { timeoutSec: timeoutSec ?? 3600, signal })
-          .then((r) => c.ctx.tasks.finish(task.id, r.exitCode === 0 ? 'done' : 'failed', cap(fmt(r.output, r.exitCode), 20_000)))
-          .catch((e) => c.ctx.tasks.finish(task.id, 'failed', errMsg(e)))
+        track(c, task.id, c.ctx.box.exec(c.t.agent.id, command, { timeoutSec: timeoutSec ?? 3600, signal }))
         return `Started background task ${task.id}. You will get a message when it finishes.`
       }
-      const r = await c.ctx.box.exec(c.t.agent.id, command, { timeoutSec, signal: c.signal, onChunk: c.tail })
-      return fmt(r.output, r.exitCode)
+      const ac = new AbortController()
+      c.signal.addEventListener('abort', () => ac.abort(), { once: true })
+      const work = c.ctx.box.exec(c.t.agent.id, command, { timeoutSec, signal: ac.signal, onChunk: c.tail })
+      const r = c.vaultAllows ? await work : await untilSteered(work, c.steer) // a call that used vault secrets is never handed off
+      if (r !== STEERED) return fmt(r.output, r.exitCode)
+      const { task } = c.ctx.tasks.start(c.t.tAgentId, 'shell', command.slice(0, 80), ac)
+      track(c, task.id, work)
+      return `Handed off: the owner sent a message, so this command keeps running as background task ${task.id}; its output arrives as a message when it finishes.`
     },
   },
   {

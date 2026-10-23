@@ -13,10 +13,9 @@ export class Tasks {
 
   list = (agentId?: string): Task[] => this.coll.list(agentId)
 
-  start(agentId: string, kind: TaskKind, title: string): { task: Task; signal: AbortSignal } {
+  start(agentId: string, kind: TaskKind, title: string, ctrl = new AbortController()): { task: Task; signal: AbortSignal } {
     const task: Task = { id: uid(), agentId, kind, title, status: 'running', startedAt: Date.now() }
     this.coll.put(task)
-    const ctrl = new AbortController()
     this.ctrls.set(task.id, ctrl)
     this.ctx.hub.publish('task', task)
     this.event(task, 'started')

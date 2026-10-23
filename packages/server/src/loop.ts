@@ -24,6 +24,7 @@ const FLUSH_MS = 100 // ~10 Hz streaming upserts
 // P1: inbound turn priority; a higher one preempts a running lower one.
 const PRIORITY: Record<Initiator, number> = { user: 3, task: 2, routine: 1, heartbeat: 0 }
 const BATCH_MS = 1500 // P2
+const DETACH_MS = 2000 // a steered turn's long tools hand off to a background task after this
 // P4 wake limits
 const WAKE_GAP_MS = 30_000
 const FLOOD_MAX = 5
@@ -61,6 +62,8 @@ class Run {
   turnAt = 0
   lastUserAt = 0
   resume?: { source: Initiator }
+  /** Tool rounds in flight. */
+  rounds = new Set<AbortController>()
 }
 
 /** H2/H3 per-run counters. */
@@ -101,6 +104,8 @@ export interface ConversationOpts {
   extraTools?: ToolDef[]
   /** Owner messages sent into this turn since the last boundary, as content to append (undefined/empty: none). Called after each model step and tool round. */
   steer?: () => Promise<Content | undefined>
+  /** Registers a tool round: the loop aborts `ac` once an owner steer has waited `detachMs`. Returns the deregistration. */
+  round?: (ac: AbortController) => () => void
   /** This turn's request sends `content` in place of the stored user message at index `at` (see `attachmentContent`). */
   native?: { at: number; content: Content }
 }
@@ -175,6 +180,8 @@ export class Loop {
   private isolated = new Set<AbortController>()
   /** P2 window in ms (tests shrink it). */
   batchMs = BATCH_MS
+  /** Grace before a steered turn's long tools hand off (tests shrink it). */
+  detachMs = DETACH_MS
   constructor(private ctx: Ctx) {}
 
   hasActiveRun = (agentId: string): boolean => this.runs.has(agentId)
@@ -225,6 +232,7 @@ export class Loop {
       for (const m of ctx.plugins.list()) {
         try { m.onSteer?.(ctx, { agentId: agent.id, sessionId: agent.currentSessionId, since: live!.turnAt }) } catch (e) { console.error(`[plugin ${m.id}] onSteer failed: ${errMsg(e)}`) }
       }
+      for (const ac of live!.rounds) setTimeout(() => ac.abort(), this.detachMs)
       return { dispatched: true, mode: 'steered' }
     }
     if (active) return { dispatched: true, mode: 'queued' }
@@ -533,7 +541,7 @@ export class Loop {
         ctx.msgs.append(t.mSessionId, { role: 'user', content: [...head, ...(att?.history ?? []), ...tail] })
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return
-      await this.runConversation({ t, signal: run.abort.signal, source, why, native, untrusted: source === 'routine', ...(source === 'user' ? { steer: () => this.takeSteers(t, run) } : {}) }) // H10/P5: routine payloads are untrusted data
+      await this.runConversation({ t, signal: run.abort.signal, source, why, native, untrusted: source === 'routine', ...(source === 'user' ? { steer: () => this.takeSteers(t, run), round: (ac: AbortController) => { run.rounds.add(ac); if (run.queue.some((q) => q.steer)) setTimeout(() => ac.abort(), this.detachMs); return () => run.rounds.delete(ac) } } : {}) }) // H10/P5: routine payloads are untrusted data
     } catch (e) {
       if (run.abort.signal.aborted) return
       const err = describeApiError(e)
@@ -724,7 +732,14 @@ export class Loop {
       const soft = new Map(uses.map((u) => [u, prior || uses.some((x) => x !== u && risky(x))]))
       for (const u of uses) this.taint(snap, turn, u.name)
       if (uses.length > 1) for (const u of uses) if (risky(u) && !snap.untrusted.has(u.name)) { turn.tainted = true; turn.sources.add(snap.owner.get(u.name) ?? u.name) }
-      const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
+      const ac = new AbortController()
+      const off = o.round?.(ac)
+      let results: ToolResult[]
+      try {
+        results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!, false, ac.signal)))
+      } finally {
+        off?.()
+      }
       ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...((await o.steer?.()) ?? [])] }) // the owner's steers ride in after the tool results
       if (!quiet && !o.child) {
         uses.forEach((u, i) => { if (!results[i]?.is_error) addItems(manifest, openedItems(ctx, t.agent, snap, u.name, (u.input ?? {}) as Record<string, unknown>, results[i]?.content ?? '')) })
@@ -746,7 +761,7 @@ export class Loop {
     turn.sources.add(snap.owner.get(tool) ?? tool)
   }
 
-  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false): Promise<ToolResult> {
+  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false, steer?: AbortSignal): Promise<ToolResult> {
     const { ctx } = this
     const { t, signal } = o
     const source = o.source ?? 'user'
@@ -808,12 +823,12 @@ export class Loop {
       status('working')
       let lastTail = 0
       const out = scrub(await def.run(sealed?.input ?? input, {
-        ctx, t, signal, authorizedBy, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
+        ctx, t, signal, steer, authorizedBy, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
         // A tool that calls other tools (callsTools): same pipeline per call, against a snapshot with nothing deferred. Results are not spilled.
         callTool: async (name, input) => {
           full ??= buildSnapshot(ctx, t.agent, { child: o.child, only: o.tools, provider: providerOf(ctx.settings.modelFor(t.agent)), session: t.mSessionId, all: true })
-          const r = await this.runTool(o, full, turn, { type: 'tool_use', id: uid(), name, input } as ToolUse, status, guard, turn.tainted, true)
+          const r = await this.runTool(o, full, turn, { type: 'tool_use', id: uid(), name, input } as ToolUse, status, guard, turn.tainted, true, steer)
           return { text: typeof r.content === 'string' ? r.content : JSON.stringify(r.content), isError: !!r.is_error }
         },
         tail(s) {
