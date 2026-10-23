@@ -8,7 +8,7 @@ import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
-import { costLabel, errorView, formatMs, routineChrome, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
+import { costLabel, errorView, formatMs, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown, SaveButton } from '../Markdown'
@@ -196,7 +196,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
     case 'assistant_text':
       if (!b.text && b.streaming) return null
       return (
-        <div className={`assistant msg${b.held && routineChrome(b.proactive, advancedMode) ? ' held' : ''}`}>
+        <div className={`assistant msg${b.held && advancedMode ? ' held' : ''}`}>
           {byline}
           {showsQuote(entries, entry.entryId, b.replyTo) && <QuoteLine replyTo={b.replyTo} />}
           {b.streaming && stopIds.has(entry.entryId) && (
@@ -206,8 +206,8 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           {b.proactive?.source === 'routine'
             ? advancedMode && <MetaRow meta={routineMeta(b, 'assistant_text')!} />
             : <>
-                {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
-                {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
+                {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={advancedMode && b.held} />}
+                {advancedMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
           {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
           <Sources items={b.turn?.manifest} agentId={entry.agentId} />

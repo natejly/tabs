@@ -328,7 +328,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
                 if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
               }
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(e.altKey) }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(advancedMode && e.altKey) }
             }}
           />
           {showStop ? (
@@ -336,7 +336,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               <Icon name="stop" size={14} />
             </button></Tip>
           ) : (
-            <Tip label={busy ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
+            <Tip label={busy && advancedMode ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>

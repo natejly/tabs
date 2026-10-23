@@ -207,7 +207,9 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     <header className="chat-head">
       <Avatar agent={agent!} size="md" />
       <div className="chat-title">
-        <BotLabel agent={agent!} heading meta={<span className="status"><span className={`dot ${agent!.status}`} aria-hidden="true" /> {agentStatusLabel(agent!.status)}</span>} />
+        <BotLabel agent={agent!} heading meta={advancedMode
+          ? <span className="status"><span className={`dot ${agent!.status}`} aria-hidden="true" /> {agentStatusLabel(agent!.status)}</span>
+          : agent!.status === 'waiting' ? <span className="status">Needs your OK</span> : undefined} />
       </div>
       <span className="spacer" />
       {tile && (
@@ -254,9 +256,9 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             const r = runs[i]
             return bubbles && r.side ? <BubbleWrap key={it.entry.entryId} side={r.side} tail={r.tail} at={it.entry.createdAt}>{view}</BubbleWrap> : view
           })}
-          {live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
+          {advancedMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && <Presence agent={agent} />}
-          {thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
+          {crew && (advancedMode ? !!thinking : busy) && <div className="crew-thinking" role="status">{advancedMode && <span className="dot thinking" aria-hidden="true" />} {advancedMode ? thinking : 'working…'}</div>}
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
