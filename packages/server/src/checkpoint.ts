@@ -2,7 +2,7 @@ import type { Initiator, PlanItem, PlanStatus } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { isDestructive } from './destructive.js'
 
-/** One retry, then the step and everything that waits on it are cancelled. */
+/** One retry, then the step and everything that waits on it are failed. */
 export const PLAN_RETRY_MS = 50
 
 export interface DagStep {
@@ -57,7 +57,7 @@ export function stuck(todos: DagStep[]): boolean {
   return todos.some(open) && !nextStep(todos)
 }
 
-/** Cancel `id` and every step that depends on it, directly or further down the DAG. */
+/** Fail `id` and every step that depends on it, directly or further down the DAG. */
 export function failDownstream(todos: DagStep[], id: string, reason: string): DagStep[] {
   const drop = new Set<string>()
   if (todos.some((t) => t.id === id)) drop.add(id)
@@ -71,8 +71,8 @@ export function failDownstream(todos: DagStep[], id: string, reason: string): Da
   }
   return todos.map((t) => {
     if (!drop.has(t.id)) return t
-    const result = t.id === id ? reason.slice(0, 500) : (t.result ?? 'Blocked: an earlier step failed.')
-    return { ...t, status: 'cancelled' as const, result }
+    const result = t.id === id ? reason.slice(0, 500) : (t.result ?? 'Failed: an earlier step failed.')
+    return { ...t, status: 'failed' as const, result }
   })
 }
 

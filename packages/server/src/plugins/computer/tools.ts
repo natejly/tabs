@@ -35,7 +35,7 @@ export const boxTools: ToolDef[] = [
         const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, 'shell', command.slice(0, 80))
         const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
         box
-          .exec(c.t.agent.id, command, { timeoutSec: timeoutSec ?? 3600, signal })
+          .exec(c.t.agent.id, command, { timeoutSec: timeoutSec ?? 3600, signal, onChunk: (s) => c.ctx.jobs.appendByHandle(task.id, s) })
           .then((r) => c.ctx.tasks.finish(task.id, r.exitCode === 0 ? 'done' : 'failed', cap(fmt(r.output, r.exitCode), 20_000)))
           .catch((e) => c.ctx.tasks.finish(task.id, 'failed', errMsg(e)))
         return `Started background task ${task.id}. You will get a message when it finishes.`

@@ -1,4 +1,4 @@
-import type { Agent, BoxResponse, BoxState, Canvas, MemoryLine } from '@boathouse/protocol'
+import type { Agent, BoxResponse, BoxState, Canvas, MemoryLine, PlanItem } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -12,8 +12,11 @@ import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
 import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
-import { RoutineList } from './Lists'
+import { RoutineList, TaskList } from './Lists'
+import { Workers } from './Workers'
 import { ChromeImport } from './ChromeImport'
+import { PlanCard } from './entries/PlanCard'
+import { ScreenCard } from './ScreenCard'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
@@ -22,7 +25,7 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export const ALL_TABS = ['Details', 'Knowledge', 'Computer', 'Context'] as const
+export const ALL_TABS = ['Details', 'Library', 'Computer', 'Context'] as const
 export type Tab = (typeof ALL_TABS)[number]
 /** Context (what is in the prompt) is Tweaker mode only. Tool runs use the live side panel, not a tab. */
 export const tabsFor = (tweaker: boolean): readonly Tab[] => ALL_TABS.filter((t) => t !== 'Context' || tweaker)
@@ -33,7 +36,7 @@ const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
 
 const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
 
-export function RightPane({ agent, request, onClose }: { agent: Agent; request?: { tab: Tab; n: number } | null; onClose?: () => void }) {
+export function RightPane({ agent, request, plan, onClose }: { agent: Agent; request?: { tab: Tab; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
   const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
   const { advancedMode } = useApp()
   const TABS = tabsFor(advancedMode)
@@ -61,8 +64,8 @@ export function RightPane({ agent, request, onClose }: { agent: Agent; request?:
         {onClose && <Tip label="Hide details"><button type="button" className="btn ghost icon sm" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
-        {tab === 'Details' && <Details agent={agent} />}
-        {tab === 'Knowledge' && <Knowledge agent={agent} />}
+        {tab === 'Details' && <Details agent={agent} plan={plan} />}
+        {tab === 'Library' && <Library agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
         {tab === 'Context' && advancedMode && <ContextPanel agent={agent} onTab={pick} />}
       </div>
@@ -96,8 +99,9 @@ function Activity({ agent }: { agent: Agent }) {
   )
 }
 
-function Details({ agent }: { agent: Agent }) {
+function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
   const { tasks, routines, advancedMode } = useApp()
+  const work = tasks.filter((t) => t.agentId === agent.id)
   const [mine, setMine] = useState<MemoryLine[] | null>(null)
   const [shared, setShared] = useState<MemoryLine[] | null>(null)
   const [err, setErr] = useState<unknown>(null)
@@ -136,9 +140,24 @@ function Details({ agent }: { agent: Agent }) {
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {advancedMode && <Activity agent={agent} />}
+      <Workers agentId={agent.id} />
+      {!!plan?.length && (
+        <section className="pane-section">
+          <h3 className="pane-title">Checklist</h3>
+          <PlanCard todos={plan} tweaker={advancedMode} />
+        </section>
+      )}
+      <section className="pane-section">
+        <h3 className="pane-title">Subagents</h3>
+        <TaskList tasks={work.filter((t) => t.kind === 'subagent')} empty="No subagents" />
+      </section>
+      <section className="pane-section">
+        <h3 className="pane-title">Tasks</h3>
+        <TaskList tasks={work.filter((t) => t.kind !== 'subagent')} />
+      </section>
       <section className="pane-section">
         <h3 className="pane-title">Routines</h3>
-        <RoutineList routines={routines.filter((r) => r.agentId === agent.id)} tasks={tasks.filter((t) => t.agentId === agent.id)} />
+        <RoutineList routines={routines.filter((r) => r.agentId === agent.id)} />
         <AddRoutine agentId={agent.id} />
       </section>
       <section className="pane-section">
@@ -153,7 +172,7 @@ function Details({ agent }: { agent: Agent }) {
   )
 }
 
-function Knowledge({ agent }: { agent: Agent }) {
+function Library({ agent }: { agent: Agent }) {
   const { setEditor } = useApp()
   return (
     <>
@@ -202,6 +221,7 @@ function BotLibrary({ agent }: { agent: Agent }) {
 }
 
 function Computer({ agent }: { agent: Agent }) {
+  const { tasks } = useApp()
   const [box, setBox] = useState<BoxResponse | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [resetting, setResetting] = useState(false)
@@ -237,6 +257,11 @@ function Computer({ agent }: { agent: Agent }) {
         </div>
       </div>
     </section>
+    <section className="pane-section">
+      <h3 className="pane-title">Terminal sessions</h3>
+      <TaskList tasks={tasks.filter((t) => t.agentId === agent.id && t.kind === 'shell')} empty="No terminal sessions" />
+    </section>
+    {agent.kind === 'bot' && <ScreenCard key={agent.id} agent={agent} />}
     {agent.kind === 'bot' && <ChromeImport key={agent.id} agent={agent} />}
     </>
   )

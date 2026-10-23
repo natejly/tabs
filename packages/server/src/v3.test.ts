@@ -48,10 +48,10 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'code', 'notify', 'voice', 'meetings', 'claude-code']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'code', 'notify', 'voice', 'meetings', 'claude-code', 'cursor']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'briefings', 'capture', 'backup', 'botintro', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'briefings', 'capture', 'backup', 'botintro', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'enabled')
@@ -295,14 +295,14 @@ test('L5: todo_write stores the dependency graph, cascade, and retry', async () 
     await run(ctx, main.id, 'm1', 'plan it')
     const first = toolOut(ctx, main.id, 'p1')!
     assert.equal(first.status, 'done')
-    assert.match(first.output ?? '', /blocked by a \(failed\)/)
+    assert.match(first.output ?? '', /failed because a \(failed\)/)
     const plans = entries(ctx, main.id, 'plan')
     assert.equal(plans.length, 1)
     const b = plans[0].body
     assert.ok(b.kind === 'plan')
     assert.equal(b.todos[0].status, 'in_progress')
     assert.equal(b.todos[1].status, 'pending')
-    assert.equal(b.todos[1].state, 'blocked')
+    assert.equal(b.todos[1].state, 'waiting')
     assert.match(toolOut(ctx, main.id, 'p2')!.output ?? '', /waiting on a/)
     await run(ctx, main.id, 'm2', 'bad graph')
     const bad = toolOut(ctx, main.id, 'p3')!

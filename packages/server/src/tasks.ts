@@ -13,7 +13,7 @@ export class Tasks {
 
   list = (agentId?: string): Task[] => this.coll.list(agentId)
 
-  start(agentId: string, kind: TaskKind, title: string, worker?: string): { task: Task; signal: AbortSignal } {
+  start(agentId: string, kind: TaskKind, title: string, worker?: string, track = true): { task: Task; signal: AbortSignal } {
     const task: Task = { id: uid(), agentId, kind, title, status: 'running', startedAt: Date.now() }
     if (kind === 'subagent') task.worker = worker ?? task.id
     this.coll.put(task)
@@ -21,7 +21,20 @@ export class Tasks {
     this.ctrls.set(task.id, ctrl)
     this.ctx.hub.publish('task', task)
     this.event(task, 'started')
+    if (track) {
+      const sessionId = this.ctx.agents.get(agentId)?.currentSessionId ?? ''
+      this.ctx.jobs.open({ agentId, sessionId, kind, title, handle: task.id, wake: false })
+    }
     return { task, signal: ctrl.signal }
+  }
+
+  /** Latest line while the task is still running. The side panel reads `result`. */
+  progress(id: string, line: string): void {
+    const task = this.coll.get(id)
+    if (!task || task.status !== 'running') return
+    task.result = line.slice(0, 4000)
+    this.coll.put(task)
+    this.ctx.hub.publish('task', task)
   }
 
   /** `notify` false: the caller already has the result (foreground task); no follow-up turn. */
@@ -35,6 +48,7 @@ export class Tasks {
     this.ctrls.delete(id)
     this.ctx.hub.publish('task', task)
     this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
+    this.ctx.jobs.completeByHandle(id, status === 'done' ? 'done' : status === 'failed' ? 'failed' : 'cancelled', { wake: false })
     if (status !== 'cancelled' && notify) {
       // A subagent handoff is hidden: the Bot's reply is what the owner sees, and it ends the turn. A shell task stays a proactive notice.
       const sub = task.kind === 'subagent'

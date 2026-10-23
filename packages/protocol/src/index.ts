@@ -94,6 +94,8 @@ export interface Settings {
   crew: CrewSettings
   /** Simple chat's live "what it's doing" line (Tweaker › Models). */
   activity: ActivitySettings
+  /** Minutes a job log may sit unchanged before the supervisor calls it stalled. */
+  jobStallMin: number
 }
 export interface ActivitySettings {
   enabled: boolean
@@ -233,6 +235,7 @@ export const DEFAULT_SETTINGS: Settings = {
   context: DEFAULT_CONTEXT,
   crew: DEFAULT_CREW_SETTINGS,
   activity: { enabled: true, model: '' },
+  jobStallMin: 10,
 }
 
 // ---- 1.1 Agents ----
@@ -397,6 +400,28 @@ export interface Task {
   result?: string
   startedAt: number
   endedAt?: number
+}
+export type JobKind = 'cursor' | 'claude-code' | 'shell' | 'subagent' | 'build' | 'coding'
+export type JobStatus = 'running' | 'done' | 'failed' | 'stalled' | 'cancelled'
+/** A long-running job the supervisor tracks. Exit comes from the pid, not from a screen scrape. */
+export interface Job {
+  id: string
+  agentId: string
+  sessionId: string
+  kind: JobKind
+  title: string
+  status: JobStatus
+  pid?: number
+  /** Task id, Claude session id, or another handle when there is no local pid. */
+  handle?: string
+  logPath: string
+  startedAt: number
+  endedAt?: number
+  exitCode?: number | null
+  commits?: string[]
+  cwd?: string
+  /** Last lines written to the log. */
+  tail?: string
 }
 export type RoutineTrigger =
   | { kind: 'cron'; cron: string }
@@ -937,6 +962,7 @@ export interface SseChannelMap {
   entry: Entry
   agent: Agent
   task: Task
+  job: Job
   routine: Routine
   machine: Machine
   canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
@@ -952,7 +978,7 @@ export interface SseChannelMap {
   toolinput: ToolInputEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'job', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
@@ -1322,8 +1348,8 @@ export type ConnectStep = { step?: string; [k: string]: unknown }
 
 // ---- v3: plan (L5) ----
 export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled' | 'failed'
-/** Derived view. `blocked` and `ready` are pending items; the rest match `status`. */
-export type PlanState = 'blocked' | 'ready' | 'in_progress' | 'completed' | 'failed' | 'cancelled'
+/** Derived view. `waiting` is pending on unfinished dependencies. `blocked` is pending for some other reason. `ready` is pending and runnable. The rest match `status`. */
+export type PlanState = 'waiting' | 'blocked' | 'ready' | 'in_progress' | 'completed' | 'failed' | 'cancelled'
 export interface PlanItem {
   content: string
   status: PlanStatus
