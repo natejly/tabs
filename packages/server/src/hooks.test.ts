@@ -20,7 +20,7 @@ const memAppend = (ctx: ReturnType<typeof mk>['ctx'], a: string) => mem(ctx).app
 const mk = (...plugins: PluginManifest[]) => makeCtx(new FakeClaude([]), undefined, plugins)
 const system = async (ctx: ReturnType<typeof mk>['ctx'], plugins: string[]) => {
   const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
-  return buildSystem(ctx, a, buildSnapshot(ctx, a))
+  return (await buildSystem(ctx, a, buildSnapshot(ctx, a))).filter((b) => !/^(Not connected|Enabled but not connected)/.test(b.text)) // the connection list is its own block, tested in v3.test.ts
 }
 
 test('collections create a usable store; undeclared throws', () => {

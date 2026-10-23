@@ -262,7 +262,7 @@ export function SettingsPluginsPage() {
       {cur ? <Detail r={cur} onBack={() => setOpen(null)} reload={load} onStage={setReview} /> : (
         <section className="sec" aria-label="Plugins">
           <h2 className="sec-title">Plugins</h2>
-          <p className="hint">Boathouse features and extensions: meetings, voice, desktops, Claude Code, memory and installed packages. Turn one off and no Bot gets its tools or guide; per-Bot use and tool permissions are on the Apps page.{advancedMode ? ' Packages are pinned by SHA-256; an update shows a diff first.' : ''}</p>
+          <p className="hint">Boathouse features and extensions: meetings, voice, desktops, memory and installed packages. Turn one off and no Bot gets its tools or guide; per-Bot use and tool permissions are on the Apps page.{advancedMode ? ' Packages are pinned by SHA-256; an update shows a diff first.' : ''}</p>
           <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
           <input className="input" type="search" aria-label="Search plugins" placeholder="Search plugins" value={q} onChange={(e) => setQ(e.target.value)} />
           {rows === null ? <SkeletonList rows={4} /> : (
