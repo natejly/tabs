@@ -47,7 +47,6 @@ const patchSchema = z
       .partial()
       .strict(),
     activity: z.object({ enabled: z.boolean(), model: z.string().max(200) }).partial().strict(),
-    jobStallMin: z.number().int().min(1).max(24 * 60),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -61,6 +60,7 @@ const patchSchema = z
         codeMode: z.boolean(),
         subagentMaxConcurrent: z.number().int().min(1).max(10),
         subagentMaxRounds: z.number().int().min(1).max(100),
+        jobStallMin: z.number().int().min(1).max(240),
         profile: z.string().max(20_000), // cap enforced in put() so an oversized pre-migration value can still round-trip
         /** Old name of `profile`, still accepted from old clients. */
         globalInstructions: z.string().max(20_000),

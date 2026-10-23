@@ -1,215 +1,146 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import path from 'node:path'
-import type { Job, JobKind, JobStatus } from '@boathouse/protocol'
-import type { Ctx } from './ctx.js'
-import { kvGet, kvSet } from './db.js'
-import { tailOf, uid } from './util.js'
+import type { Task, TaskKind } from '@boathouse/protocol'
 
-const KEY = 'jobs'
 export const DEFAULT_STALL_MIN = 10
+const BOX_LOG = /^\/tmp\/bh-[0-9a-f-]{16,}\.log$/i
 
-/** PID exists. EPERM means it exists and we cannot signal it. Not a name search. */
-export function pidAlive(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' }
+/** A claim that work is moving needs a supervisor event, a log line, or a commit. Empty evidence is not progress. */
+export function progressGrounded(e: { event?: string; log?: string; commit?: string }): boolean {
+  return [e.event, e.log, e.commit].some((s) => !!s?.trim())
 }
 
-export interface Evidence { status?: string; log?: string; commits?: string[]; exitCode?: number | null }
-
-const FILE = /`([^`\n]{1,200})`/g
-const DONE = /\b(done|finished|completed|passed)\b/i
-const FAIL = /\bfailed\b/i
-const VAGUE = /waiting for chat|finish loading|almost done|still loading|queued follow-up/i
-
-/** A progress sentence is grounded only when the evidence (status, log, commits) confirms each concrete claim. */
-export function claimGrounded(text: string, ev: Evidence): { ok: boolean; missing: string[] } {
-  const hay = `${ev.status ?? ''}\n${ev.log ?? ''}\n${(ev.commits ?? []).join('\n')}`
-  const missing: string[] = []
-  if (DONE.test(text) && ev.status !== 'done') missing.push('status done')
-  if (FAIL.test(text) && ev.status !== 'failed' && ev.status !== 'stalled') missing.push('status failed')
-  if (VAGUE.test(text) && !VAGUE.test(hay)) missing.push('confirming log')
-  for (const m of text.matchAll(FILE)) if (!hay.includes(m[1]!)) missing.push(m[1]!)
-  return { ok: missing.length === 0, missing }
-}
-
-type Stored = Job & { wake: boolean; head?: string }
-
-const sha = (s: string) => /^[0-9a-f]{7,40}$/.test(s)
-
-function headOf(cwd: string): string | undefined {
+export function pidAlive(pid: number, kill: (pid: number, sig: number) => boolean = process.kill): boolean {
+  if (!Number.isInteger(pid) || pid <= 1) return false
   try {
-    const s = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, timeout: 2000, encoding: 'utf8' }).trim()
-    return sha(s) ? s : undefined
-  } catch { return undefined }
-}
-
-function commitsSince(cwd: string, from: string): string[] {
-  if (!sha(from)) return []
-  try {
-    return execFileSync('git', ['log', '--oneline', `${from}..HEAD`], { cwd, timeout: 5000, encoding: 'utf8' })
-      .split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 20)
-  } catch { return [] }
-}
-
-/** Long-running work: pid or handle, a log file, stall detection, one wake on exit or stall. */
-export class Jobs {
-  private rows: Stored[] = []
-  private seen = new Map<string, { bytes: number; at: number }>()
-  private timer?: NodeJS.Timeout
-  constructor(private ctx: Ctx) { this.rows = this.load() }
-
-  list(agentId?: string): Job[] {
-    return this.rows.filter((j) => !agentId || j.agentId === agentId).map((j) => this.pub(j))
-  }
-
-  open(i: { id?: string; agentId: string; sessionId: string; kind: JobKind; title: string; handle?: string; cwd?: string; wake?: boolean }): Job {
-    const cur = i.id ? this.rows.find((j) => j.id === i.id) : undefined
-    if (cur && (cur.status === 'running' || cur.status === 'stalled')) return this.pub(cur)
-    const id = i.id ?? uid()
-    const logPath = path.join(this.ctx.cfg.dataRoot, 'job-logs', `${id}.log`)
-    fs.mkdirSync(path.dirname(logPath), { recursive: true })
-    const job: Stored = {
-      id, agentId: i.agentId, sessionId: i.sessionId, kind: i.kind, title: i.title.slice(0, 200),
-      status: 'running', handle: i.handle, cwd: i.cwd, logPath, startedAt: Date.now(), wake: i.wake !== false,
-      ...(i.cwd ? { head: headOf(i.cwd) } : {}),
-    }
-    this.rows.push(job)
-    this.seen.set(id, { bytes: 0, at: job.startedAt })
-    this.save()
-    this.ctx.hub.publish('job', this.pub(job))
-    return this.pub(job)
-  }
-
-  /** Record the OS pid. Exit is observed later by pidAlive, not by scraping a screen. */
-  attach(id: string, proc: { pid?: number }): void {
-    const j = this.rows.find((x) => x.id === id)
-    if (!j || !proc.pid) return
-    j.pid = proc.pid
-    this.save()
-    this.ctx.hub.publish('job', this.pub(j))
-  }
-
-  append(id: string, text: string): void {
-    const j = this.rows.find((x) => x.id === id)
-    if (!j || !text) return
-    fs.appendFileSync(j.logPath, text.endsWith('\n') ? text : `${text}\n`)
-    j.tail = tailOf((j.tail ?? '') + text, 800)
-    const sz = this.size(j)
-    this.seen.set(j.id, { bytes: sz, at: Date.now() })
-    if (j.status === 'stalled') j.status = 'running'
-    this.save()
-    this.ctx.hub.publish('job', this.pub(j))
-  }
-
-  appendByHandle(handle: string, text: string): void {
-    const j = this.rows.find((x) => x.handle === handle && (x.status === 'running' || x.status === 'stalled'))
-    if (j) this.append(j.id, text)
-  }
-
-  complete(id: string, status: Exclude<JobStatus, 'running'>, extra?: { exitCode?: number | null; wake?: boolean }): void {
-    const j = this.rows.find((x) => x.id === id)
-    if (!j || j.status === 'done' || j.status === 'failed' || j.status === 'cancelled') return
-    this.finish(j, status, extra)
-  }
-
-  completeByHandle(handle: string, status: Exclude<JobStatus, 'running'>, extra?: { exitCode?: number | null; wake?: boolean }): void {
-    const j = this.rows.find((x) => x.handle === handle && (x.status === 'running' || x.status === 'stalled'))
-    if (!j || (j.pid && pidAlive(j.pid))) return
-    this.finish(j, status, extra)
-  }
-
-  stop(id: string): boolean {
-    const j = this.rows.find((x) => x.id === id)
-    if (!j || (j.status !== 'running' && j.status !== 'stalled')) return false
-    if (j.pid && pidAlive(j.pid)) { try { process.kill(j.pid, 'SIGTERM') } catch { /* already gone */ } }
-    this.finish(j, 'cancelled', { wake: j.wake })
-    if (j.handle) this.ctx.tasks.cancel(j.handle)
+    kill(pid, 0)
     return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM'
   }
+}
 
-  tail(id: string, n = 80): string {
-    const j = this.rows.find((x) => x.id === id)
-    if (!j) return ''
-    try { return fs.readFileSync(j.logPath, 'utf8').split('\n').slice(-n).join('\n') } catch { return j.tail ?? '' }
+export const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
+
+/** Detach a box command, log it, and print the wrapper pid. The pid is what we reattach to. */
+export function backgroundLaunch(id: string, command: string, timeoutSec = 3600): { cmd: string; log: string } {
+  if (!/^[0-9a-f-]{16,}$/i.test(id)) throw new Error('bad job id')
+  const sec = Math.max(1, Math.min(86_400, Math.floor(timeoutSec)))
+  const log = `/tmp/bh-${id}.log`
+  const script = `timeout -k 5 ${sec} bash -lc ${shQuote(command)}\necho $? > ${shQuote(`${log}.exit`)}\n`
+  return { log, cmd: `setsid bash -lc ${shQuote(script)} > ${shQuote(log)} 2>&1 < /dev/null & echo $!` }
+}
+
+export function parsePid(output: string): number | undefined {
+  const line = output.trim().split('\n').map((s) => s.trim()).filter(Boolean).at(-1) ?? ''
+  if (!/^[1-9]\d*$/.test(line)) return undefined
+  const n = Number(line)
+  return n > 1 && n < 2 ** 31 ? n : undefined
+}
+
+export function shellJobKind(command: string): Extract<TaskKind, 'shell' | 'build' | 'cli'> {
+  const c = command.trim()
+  if (/\b(claude|cursor|codex|aider)\b/i.test(c)) return 'cli'
+  if (/^(npm|pnpm|yarn|bun|cargo|go|make|tsc|gradle|mvn)\b/.test(c) && /\b(build|compile)\b/.test(c)) return 'build'
+  if (/\b(npm|pnpm|yarn|bun)\s+run\s+build\b/.test(c)) return 'build'
+  return 'shell'
+}
+
+/** `kill -0` on the pid we stored. Never a name search. */
+export function boxProbeScript(pid: number, log: string): string {
+  if (!Number.isInteger(pid) || pid <= 1) throw new Error('bad pid')
+  if (!BOX_LOG.test(log)) throw new Error('bad log')
+  return `if kill -0 ${pid} 2>/dev/null; then echo ALIVE; else echo DEAD; fi; echo BYTES:$(wc -c < ${log} 2>/dev/null || echo 0); echo CODE:$(cat ${log}.exit 2>/dev/null); echo TAIL; tail -c 2000 ${log} 2>/dev/null || true`
+}
+
+export function parseBoxProbe(output: string): { alive: boolean; bytes: number; exitCode: number | null; tail: string } | null {
+  if (!/^ALIVE|^DEAD/m.test(output)) return null
+  const bytes = Number(output.match(/^BYTES:(\d+)/m)?.[1] ?? 0)
+  const codeRaw = output.match(/^CODE:(.*)$/m)?.[1]?.trim() ?? ''
+  const i = output.indexOf('\nTAIL\n')
+  return { alive: /^ALIVE/m.test(output), bytes: Number.isFinite(bytes) ? bytes : 0, exitCode: /^\d+$/.test(codeRaw) ? Number(codeRaw) : null, tail: i >= 0 ? output.slice(i + 6) : '' }
+}
+
+export function readTail(file: string | undefined, max = 4000): string {
+  if (!file) return ''
+  try {
+    const s = fs.readFileSync(file, 'utf8')
+    return s.length > max ? s.slice(-max) : s
+  } catch {
+    return ''
   }
+}
 
-  /** Stall when the log has not grown. A dead pid is an exit. */
-  tick(now = Date.now()): void {
-    const limit = this.stallMs()
-    for (const j of [...this.rows]) {
-      if (j.status !== 'running' && j.status !== 'stalled') continue
-      if (j.pid && !pidAlive(j.pid)) { this.finish(j, 'failed', { exitCode: null }); continue }
-      if (j.status !== 'running') continue
-      const sz = this.size(j)
-      const prev = this.seen.get(j.id) ?? { bytes: sz, at: j.startedAt }
-      if (sz !== prev.bytes) { this.seen.set(j.id, { bytes: sz, at: now }); continue }
-      if (now - prev.at >= limit) this.finish(j, 'stalled', { wake: true })
-    }
+export function logBytes(file: string | undefined): number {
+  if (!file) return 0
+  try { return fs.statSync(file).size } catch { return 0 }
+}
+
+export function readExit(logPath: string | undefined): number | null {
+  if (!logPath) return null
+  try {
+    const s = fs.readFileSync(`${logPath}.exit`, 'utf8').trim()
+    return /^\d+$/.test(s) ? Number(s) : null
+  } catch {
+    return null
   }
+}
 
-  recover(): void {
-    for (const j of [...this.rows]) {
-      if (j.status !== 'running' && j.status !== 'stalled') continue
-      if (j.pid && pidAlive(j.pid)) { this.seen.set(j.id, { bytes: this.size(j), at: Date.now() }); continue }
-      if (j.pid) this.finish(j, 'failed', { exitCode: null, wake: j.wake })
-    }
-    this.timer?.unref?.()
-    clearInterval(this.timer)
-    this.timer = setInterval(() => { try { this.tick() } catch { /* a stall check must not take down the server */ } }, 30_000)
-    this.timer.unref?.()
+/** Commits in `cwd` since the job started. Empty when it is not a repo. */
+export function commitsSince(cwd: string, sinceMs: number): string[] {
+  if (!cwd || !fs.existsSync(cwd)) return []
+  try {
+    const out = execFileSync('git', ['-C', cwd, 'log', `--since=${new Date(sinceMs).toISOString()}`, '--pretty=format:%h %s'], { timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    return out.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 20)
+  } catch {
+    return []
   }
+}
 
-  stopTimer(): void { clearInterval(this.timer) }
+export function jobWake(o: {
+  kind: string
+  title: string
+  status: 'done' | 'failed' | 'cancelled' | 'stalled'
+  worker?: string
+  exitCode?: number | null
+  logTail?: string
+  commits?: string[]
+  result?: string
+}): string {
+  const verb = o.status === 'done' ? 'finished' : o.status === 'stalled' ? 'stalled' : o.status === 'failed' ? 'failed' : 'cancelled'
+  const head = o.kind === 'subagent'
+    ? `[Background subagent task "${o.title}" ${verb} (worker ${o.worker})]`
+    : `[Background ${o.kind} task "${o.title}" ${verb}]`
+  const body = [
+    head,
+    `status: ${o.status}`,
+    `exitCode: ${o.exitCode ?? 'unknown'}`,
+    `logTail:\n${(o.logTail ?? '').trim() || '(empty)'}`,
+    `commits:\n${o.commits?.length ? o.commits.join('\n') : '(none)'}`,
+    o.result?.trim() ?? '',
+  ].filter((s) => s !== '').join('\n')
+  if (o.status === 'stalled') return `${body}\n\nThe log has not grown. Check the job and tell the owner. Do not claim it is still making progress.`
+  if (o.kind === 'subagent') return `${body}\n\nReply to the owner with this. Your message ends the turn. To follow up on this work: task {worker: "${o.worker}"}`
+  return body
+}
 
-  private finish(j: Stored, status: Exclude<JobStatus, 'running'>, extra?: { exitCode?: number | null; wake?: boolean }): void {
-    if (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled') return
-    j.status = status
-    j.endedAt = Date.now()
-    if (extra?.exitCode !== undefined) j.exitCode = extra.exitCode
-    if (j.cwd && j.head) j.commits = commitsSince(j.cwd, j.head)
-    j.tail = tailOf(this.tail(j.id), 800)
-    this.save()
-    this.ctx.hub.publish('job', this.pub(j))
-    if (extra?.wake === false || (!j.wake && status !== 'stalled')) return
-    const text = [
-      `[Job ${j.kind} "${j.title}" ${j.status}]`,
-      `status: ${j.status}`,
-      `exit: ${j.exitCode ?? 'none'}`,
-      j.commits?.length ? `commits:\n${j.commits.join('\n')}` : 'commits: none',
-      `log:\n${j.tail || '(empty)'}`,
-      'Tell the owner only what this message, the log, or these commits confirm. If it is not here, say you do not have it.',
-      ...(j.kind === 'cursor' ? ['A follow-up is another cursor_run with resume set to the session id in the log. Do not paste into a terminal.'] : []),
-    ].join('\n')
-    const hidden = j.kind === 'subagent' || j.kind === 'cursor'
-    void this.ctx.loop.sendPrompt({
-      agentId: j.agentId, messageId: uid(), text, initiator: 'task',
-      why: `Job "${j.title}" ${j.status}`,
-      ...(hidden ? { hidden: true, plain: true } : {}),
-    }).catch(() => {})
+type JobRow = Pick<Task, 'id' | 'kind' | 'title' | 'status'> & { stalledAt?: number; pid?: number; logBytes?: number }
+
+/** Facts the model may repeat. No progress sentence is added here. */
+export function jobContext(tasks: JobRow[]): string {
+  const live = tasks.filter((t) => t.status === 'running')
+  if (!live.length) return ''
+  const lines = live.map((t) => `- ${t.title} (${t.kind}) status=${t.stalledAt ? 'stalled' : 'running'} pid=${t.pid ?? '-'} ${t.logBytes ? `log=${t.logBytes}b` : 'no log growth yet'}`)
+  return `<jobs>\n${lines.join('\n')}\nA progress claim needs a job event, log growth, or a git commit from this list. Do not add any.\n</jobs>`
+}
+
+export function jobBlocks(tasks: JobRow[]): { type: 'text'; text: string }[] {
+  const text = jobContext(tasks)
+  return text ? [{ type: 'text', text }] : []
+}
+
+export function killPid(pid: number): void {
+  try { process.kill(-pid, 'SIGTERM') } catch {
+    try { process.kill(pid, 'SIGTERM') } catch { /* already gone */ }
   }
-
-  private stallMs(): number {
-    const n = this.ctx.settings.get().jobStallMin
-    return (typeof n === 'number' && n >= 1 ? n : DEFAULT_STALL_MIN) * 60_000
-  }
-
-  private size(j: Stored): number {
-    try { return fs.statSync(j.logPath).size } catch { return 0 }
-  }
-
-  private pub(j: Stored): Job {
-    const { wake: _w, head: _h, ...rest } = j
-    return rest
-  }
-
-  private load(): Stored[] {
-    const raw = kvGet(this.ctx.db, KEY)
-    if (!raw) return []
-    try {
-      const rows = JSON.parse(raw) as Stored[]
-      return Array.isArray(rows) ? rows : []
-    } catch { return [] }
-  }
-
-  private save(): void { kvSet(this.ctx.db, KEY, JSON.stringify(this.rows)) }
 }

@@ -1,35 +1,32 @@
 import type { Ctx } from '../../ctx.js'
-import { errMsg } from '../../util.js'
+import { errMsg, uid } from '../../util.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { beginRun, cursorModel, type Job, type Sink } from './run.js'
 
 const GUIDE = 'Coding in a git repo uses cursor_run: non-interactive, new worktree, no tmux and no pasted prompts. A follow-up while a run is going is queued and starts with --resume. Report only git status and the run output. Never say it is loading or finished before that result.'
 
-function sinkFor(ctx: Ctx, taskId: string, open: () => string, signal: AbortSignal): Sink & { bind(proc: { pid?: number }): void } {
+function sinkFor(ctx: Ctx, agentId: string, taskId: string, title: string, signal: AbortSignal): Sink {
   return {
     signal,
-    bind: (proc) => ctx.jobs.attach(open(), proc),
-    progress: (line) => { ctx.jobs.append(open(), line); ctx.tasks.progress(taskId, line) },
+    progress: (line) => ctx.tasks.touchHandle(taskId, line),
     finish: (ok, summary) => {
-      const id = open()
-      ctx.jobs.append(id, summary)
-      ctx.jobs.complete(id, ok ? 'done' : 'failed', { exitCode: ok ? 0 : 1 })
       ctx.tasks.finish(taskId, ok ? 'done' : 'failed', summary, false)
+      const verb = ok ? 'finished' : 'failed'
+      const text = `[Cursor run "${title}" ${verb}]\n${summary}\n\nReply to the owner with the files and the run output above. Your message ends the turn. A follow-up is another cursor_run with resume set to the session id above. Do not paste into a terminal, and do not claim a check the output does not show.`
+      void ctx.loop.sendPrompt({ agentId, messageId: uid(), text, initiator: 'task', why: `Cursor run "${title}" ${verb}`, hidden: true, plain: true }).catch(() => {})
     },
   }
 }
 
 async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn'>): Promise<string> {
-  const { task, signal } = ctx.tasks.start(job.agentId, 'subagent', job.title, undefined, false)
-  let jobId = ''
-  const open = () => jobId || (jobId = ctx.jobs.open({
-    agentId: job.agentId, sessionId: ctx.agents.get(job.agentId)?.currentSessionId ?? '',
-    kind: 'cursor', title: job.title, handle: task.id, cwd: job.repo, wake: true,
-  }).id)
-  const sink = sinkFor(ctx, task.id, open, signal)
+  const { task, signal } = ctx.tasks.start(job.agentId, 'cli', job.title, undefined, {
+    sessionId: ctx.agents.get(job.agentId)?.currentSessionId, where: 'host', watchPid: false, cwd: job.repo,
+  })
+  ctx.tasks.attach(task.id, { handle: task.id })
+  const sink = sinkFor(ctx, job.agentId, task.id, job.title, signal)
   let how: 'started' | 'queued'
-  try { how = await beginRun(ctx, { ...job, taskId: task.id, onSpawn: (proc) => sink.bind(proc) }, sink) }
+  try { how = await beginRun(ctx, { ...job, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
   catch (e) { ctx.tasks.finish(task.id, 'failed', errMsg(e), false); throw e }
   return how === 'queued'
     ? `Queued a resumed cursor run (${task.id}). It starts with --resume when the current run exits. Do not type into a terminal, and do not claim it has started.`

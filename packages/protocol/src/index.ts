@@ -94,8 +94,6 @@ export interface Settings {
   crew: CrewSettings
   /** Simple chat's live "what it's doing" line (Tweaker › Models). */
   activity: ActivitySettings
-  /** Minutes a job log may sit unchanged before the supervisor calls it stalled. */
-  jobStallMin: number
 }
 export interface ActivitySettings {
   enabled: boolean
@@ -125,6 +123,8 @@ export interface LoopSettings {
   codeMode: boolean
   subagentMaxConcurrent: number
   subagentMaxRounds: number
+  /** Wake the owning Bot when a background job's log has not grown for this many minutes. */
+  jobStallMin: number
   /** "About you": owner facts shown to every Bot (<= PROFILE_MAX chars). Migrated from the old globalInstructions. */
   profile: string
 }
@@ -179,6 +179,7 @@ export const DEFAULT_LOOP: LoopSettings = {
   codeMode: true,
   subagentMaxConcurrent: 4,
   subagentMaxRounds: 15,
+  jobStallMin: 10,
   profile: '',
 }
 export const BUDGET_FEATURES = ['chat', 'routines', 'tasks', 'heartbeat', 'agents', 'claude-code', 'background'] as const
@@ -235,7 +236,6 @@ export const DEFAULT_SETTINGS: Settings = {
   context: DEFAULT_CONTEXT,
   crew: DEFAULT_CREW_SETTINGS,
   activity: { enabled: true, model: '' },
-  jobStallMin: 10,
 }
 
 // ---- 1.1 Agents ----
@@ -387,11 +387,13 @@ export function normalizeLayout(layout: CrewLayout, agents: Pick<Agent, 'id' | '
 }
 
 // ---- 1.7 Routines / Tasks / Memory / Library / Machines ----
-export type TaskKind = 'subagent' | 'shell'
+export type TaskKind = 'subagent' | 'shell' | 'cli' | 'build'
 export type TaskStatus = 'running' | 'done' | 'failed' | 'cancelled'
 export interface Task {
   id: string
   agentId: string
+  /** Chat the job was started from. */
+  sessionId?: string
   kind: TaskKind
   title: string
   status: TaskStatus
@@ -400,28 +402,22 @@ export interface Task {
   result?: string
   startedAt: number
   endedAt?: number
-}
-export type JobKind = 'cursor' | 'claude-code' | 'shell' | 'subagent' | 'build' | 'coding'
-export type JobStatus = 'running' | 'done' | 'failed' | 'stalled' | 'cancelled'
-/** A long-running job the supervisor tracks. Exit comes from the pid, not from a screen scrape. */
-export interface Job {
-  id: string
-  agentId: string
-  sessionId: string
-  kind: JobKind
-  title: string
-  status: JobStatus
+  /** OS pid, on this machine or inside the Bot's computer (`where`). */
   pid?: number
-  /** Task id, Claude session id, or another handle when there is no local pid. */
+  /** Identity when there is no pid (subagent, coding session, tmux). */
   handle?: string
-  logPath: string
-  startedAt: number
-  endedAt?: number
-  exitCode?: number | null
-  commits?: string[]
+  logPath?: string
   cwd?: string
-  /** Last lines written to the log. */
-  tail?: string
+  exitCode?: number | null
+  where?: 'host' | 'box'
+  boxAgentId?: string
+  /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
+  watchPid?: boolean
+  logBytes?: number
+  /** When the log last grew. */
+  logAt?: number
+  /** Set while a stall notice is outstanding. Cleared when the log grows. */
+  stalledAt?: number
 }
 export type RoutineTrigger =
   | { kind: 'cron'; cron: string }
@@ -769,7 +765,7 @@ export type EntryBody =
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
-  | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
+  | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
   | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file' | 'ui'; id: string; title: string; version?: number }
   | {
@@ -962,7 +958,6 @@ export interface SseChannelMap {
   entry: Entry
   agent: Agent
   task: Task
-  job: Job
   routine: Routine
   machine: Machine
   canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
@@ -978,7 +973,7 @@ export interface SseChannelMap {
   toolinput: ToolInputEvent
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'job', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----

@@ -97,7 +97,7 @@ export interface Job {
   title: string
   resume?: string
   taskId: string
-  onSpawn?(proc: Proc & { pid?: number }): void
+  onSpawn?(proc: Proc & { pid?: number }, cwd: string): void
 }
 
 export interface Sink {
@@ -151,7 +151,7 @@ export async function beginRun(ctx: Ctx, job: Job, sink: Sink, h: Hooks = hooks)
 
 function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): void {
   const proc = h.spawn('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume }), job.cwd)
-  job.onSpawn?.(proc)
+  job.onSpawn?.(proc, job.cwd)
   const live: Live = { cwd: job.cwd, sessionId: job.resume, queue: [], proc }
   livesOf(ctx).set(job.agentId, live)
   let parsed = empty()
