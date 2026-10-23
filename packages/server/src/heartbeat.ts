@@ -4,6 +4,7 @@ import type { Ctx } from './ctx.js'
 import { hasOpenAIKey, predicate } from './decisions.js'
 import { Coll, kvGet, kvSet } from './db.js'
 import type { Loop } from './loop.js'
+import { jobBlocks } from './jobs.js'
 import { contextLine } from './prompt.js'
 import { errMsg } from './util.js'
 import { presentationText } from './present.js'
@@ -130,6 +131,7 @@ export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: A
     role: 'user',
     content: [
       { type: 'text', text: contextLine(ctx.settings.timezone()) },
+      ...jobBlocks(ctx.tasks.list(agent.id)),
       { type: 'text', text: summary },
     ],
   })

@@ -241,7 +241,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       if (b.taskKind === 'subagent' && b.event === 'finished' && b.result) return <SubagentResult title={b.title} result={b.result} />
       return (
         <div className={`quiet-card task-${b.event}`}>
-          <span className="quiet-label">{b.taskKind === 'subagent' ? 'Subagent' : 'Shell task'} {b.event}</span>
+          <span className="quiet-label">{b.taskKind === 'subagent' ? 'Subagent' : b.taskKind === 'cli' ? 'Coding' : b.taskKind === 'build' ? 'Build' : 'Shell task'} {b.event}</span>
           <strong className="truncate">{b.title}</strong>
           {b.result && <details className="quiet-more"><summary>Result</summary><pre>{b.result}</pre></details>}
         </div>
