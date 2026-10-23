@@ -3,7 +3,7 @@ import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@gr
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
-import { deliverDigest, inActiveHours } from './heartbeat.js'
+import { deliverBrief, deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
 import { HttpError, uid } from './util.js'
 
@@ -49,6 +49,7 @@ export class Scheduler {
       const due = now.getTime() - (a.lastHeartbeatAt ?? 0) >= Math.max(30, p.heartbeat.everyMinutes) * 60_000
       if (p.heartbeat.enabled && due && inActiveHours(now, tz, p.activeHours) && !ctx.usage.isPaused(a.id)) void ctx.loop.heartbeat(a.id).catch((e) => console.warn('[heartbeat]', e))
       deliverDigest(ctx, a, now)
+      void deliverBrief(ctx, a, now).catch((e) => console.warn('[brief]', e))
     }
   }
 

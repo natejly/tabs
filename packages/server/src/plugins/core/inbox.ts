@@ -1,4 +1,4 @@
-import type { Entry, InboxAction, InboxPublish } from '@grokbot/protocol'
+import type { Agent, Entry, InboxAction, InboxPublish } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetEntry } from '../types.js'
@@ -27,6 +27,13 @@ export function watchWidgets(ctx: Ctx): () => void {
     if (e.body.state === 'active') ctx.inbox.publish(widgetItem(e as WidgetEntry))
     else ctx.inbox.retract(`widget:${e.entryId}`)
   })
+}
+
+/** Actionable inbox rows for this Bot, for the heartbeat and the morning brief. */
+export function inboxSituation(ctx: Ctx, agent: Agent): string | undefined {
+  const items = ctx.inbox.list({ agentId: agent.id }).filter((i) => i.actionable && !i.archived).slice(0, 8)
+  if (!items.length) return undefined
+  return `Waiting on the owner:\n${items.map((i) => `- ${i.title}${i.summary ? `: ${i.summary}` : ''}`).join('\n')}`
 }
 
 /** Inline actions of core items: approvals (re-verified server-side), ask_owner cards, suggestion dismiss. */

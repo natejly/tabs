@@ -309,6 +309,7 @@ export function BotEditor() {
 
         {tab === 'proactivity' && (
           <>
+            <p className="hint">Once a day, a short brief is posted when there is something to say: at the digest time, or at the start of active hours if the digest is off.</p>
             <div className="pro-row">
               <div className="grow item-title">Heartbeat</div>
               <Switch checked={hbOn} onChange={setHbOn} label="Heartbeat" />

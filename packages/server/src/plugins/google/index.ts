@@ -5,6 +5,7 @@ import { accountRoutes, allowedFor, pick, prefs, prefsOf, removeAll } from './ac
 import { accounts, creds, choice, NEED_CREDS, nextColor, remember, saveAccount, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
 import { cancelHeld, heldInbox, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
+import { ensureMailWatches, googleSituation } from './brief.js'
 import { backfillCreated, libraryItems } from './created.js'
 import { presenters } from './present.js'
 import { googleTools } from './tools.js'
@@ -41,6 +42,7 @@ const google: PluginManifest = {
   widgets: googleWidgets,
   triggers: gmailTriggers,
   guide: GUIDE,
+  situation: googleSituation,
   routes: (app, ctx) => (outboxRoutes(app, ctx), accountRoutes(app, ctx)),
   inbox: { act: async (ctx, item) => cancelHeld(ctx, item.id.slice('held:'.length)), reconcile: heldInbox },
   status: (ctx) => {
@@ -78,6 +80,7 @@ const google: PluginManifest = {
     if (!r.ok || !email) throw new Error('Could not read the Google account address')
     const row = saveAccount(ctx, { sub: info.sub, email, refresh: t.refresh_token })
     remember(ctx, row.id, t.access_token, t.expires_in ?? 3600)
+    ensureMailWatches(ctx)
     ctx.audit.log('google_connected', undefined, { email })
     return { step: 'done', email }
   },
@@ -89,9 +92,13 @@ const google: PluginManifest = {
   },
   onAgentDelete: (ctx, id) => (outbox(ctx).delByAgent(id), drafts(ctx).delByAgent(id), prefs(ctx).delByAgent(id)),
   start: (ctx) => {
+    // A Bot may be given Google after boot. Creating the watch is cheap and does nothing once it exists.
+    ensureMailWatches(ctx)
+    const iv = setInterval(() => ensureMailWatches(ctx), 60_000)
+    iv.unref()
     const a = startOutbox(ctx)
     const b = startGmailTrigger(ctx)
-    return () => (a(), b())
+    return () => (clearInterval(iv), a(), b())
   },
 }
 export default google

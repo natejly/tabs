@@ -7,7 +7,7 @@ import { coreIndex, ctxTools, forgetSummaries, indexBlock, sweepSummaries } from
 import { CORE_GUIDE, guideText, migrateGuide } from './guide.js'
 import type { PluginManifest } from '../types.js'
 import { libraryRoutes } from './library.js'
-import { coreInbox, watchWidgets } from './inbox.js'
+import { coreInbox, inboxSituation, watchWidgets } from './inbox.js'
 import { injected, opened } from '../manifest.js'
 import { collect } from './ctxindex.js'
 import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
@@ -28,6 +28,7 @@ const core: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   guide: CORE_GUIDE,
+  situation: inboxSituation,
   migrate: migrateGuide,
   // The context index (a Bot's opt-in Tweaker › Context switch) goes last, so it ends the cached system prefix.
   contextOrder: 1000,
