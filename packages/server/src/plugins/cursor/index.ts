@@ -8,10 +8,10 @@ import { beginRun, cursorModel, pauseLive, type Job, type Sink } from './run.js'
 
 const GUIDE = 'Coding in a git repo uses cursor_run: non-interactive, new worktree, no tmux and no pasted prompts. A follow-up while a run is going is queued and starts with --resume. Report only git status and the run output. Never say it is loading or finished before that result.'
 
-function sinkFor(ctx: Ctx, agentId: string, taskId: string, title: string, signal: AbortSignal): Sink {
+function sinkFor(ctx: Ctx, agentId: string, taskId: string, handle: string, title: string, signal: AbortSignal): Sink {
   return {
     signal,
-    progress: (line) => ctx.tasks.touchHandle(taskId, line),
+    progress: (line) => ctx.tasks.touchHandle(handle, line),
     finish: (ok, summary) => {
       ctx.tasks.finish(taskId, ok ? 'done' : 'failed', summary, false)
       const verb = ok ? 'finished' : 'failed'
@@ -33,8 +33,9 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn'>): Promise<strin
   const { task, signal } = ctx.tasks.start(job.agentId, 'cli', job.title, undefined, {
     sessionId: ctx.agents.get(job.agentId)?.currentSessionId, where: 'host', watchPid: false, cwd: job.repo,
   })
-  ctx.tasks.attach(task.id, { handle: task.id })
-  const sink = sinkFor(ctx, job.agentId, task.id, job.title, signal)
+  const handle = `cursor:${task.id}`
+  ctx.tasks.attach(task.id, { handle })
+  const sink = sinkFor(ctx, job.agentId, task.id, handle, job.title, signal)
   let how: 'started' | 'queued'
   try { how = await beginRun(ctx, { ...job, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
   catch (e) { ctx.tasks.finish(task.id, 'failed', errMsg(e), false); throw e }

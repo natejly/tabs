@@ -150,8 +150,19 @@ export class Tasks {
           continue
         }
         if (t.logPath && t.where !== 'box') this.noteGrowth(t, logBytes(t.logPath), now, stallMs)
+        // ponytail: one git log per coding job per sweep. Drop it if the sweep gets slow.
+        if (t.status === 'running' && this.rememberCommit(t)) { this.coll.put(t); this.ctx.hub.publish('task', t) }
       } catch { /* one bad job does not stop the sweep */ }
     }
+  }
+
+  /** First commit since start, for coding jobs. The panel shows this and nothing the supervisor has not seen. */
+  private rememberCommit(t: Task): boolean {
+    if (t.kind !== 'cli' || !t.cwd) return false
+    const c = commitsSince(t.cwd, t.startedAt)[0]
+    if (!c || c === t.commit) return false
+    t.commit = c
+    return true
   }
 
   private seedLog(task: Task): void {
@@ -187,6 +198,7 @@ export class Tasks {
     task.exitCode = exitCode
     const logTail = task.where === 'box' ? (this.tails.get(task.id) ?? result ?? '') : readTail(task.logPath)
     const commits = task.cwd ? commitsSince(task.cwd, task.startedAt) : []
+    if (task.kind === 'cli' && commits[0]) task.commit = commits[0]
     const text = jobWake({ kind: task.kind, title: task.title, status, worker: task.worker, exitCode, logTail, commits, result })
     task.result = (result ?? text).slice(0, 20_000)
     this.coll.put(task)
