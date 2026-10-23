@@ -18,3 +18,14 @@ export function stoppable(entries: Entry[]): Set<string> {
   const live = entries.filter((e) => e.body.kind === 'assistant_text' && e.body.streaming && e.body.replyTo)
   return new Set(new Set(live.map((e) => (e.body as { replyTo?: string }).replyTo)).size > 1 ? live.map((e) => e.entryId) : [])
 }
+
+/** Whether an assistant reply shows its quote line: only when it is out of order (a later owner message was answered first) or quotes a Bot message. */
+export function showsQuote(entries: Entry[], entryId: string, replyTo: string | undefined): boolean {
+  const ti = entries.findIndex((e) => e.entryId === replyTo)
+  const at = entries.findIndex((e) => e.entryId === entryId)
+  if (ti < 0 || at < 0) return false
+  if (entries[ti].body.kind === 'assistant_text') return true
+  // A later owner message that got its own answer means this reply is out of order; steered text (later message unanswered) stays unquoted.
+  return entries.slice(ti + 1, at).some((e) => e.body.kind === 'user_message' && e.body.initiator === 'user' && !e.body.from
+    && entries.some((x) => x.body.kind === 'assistant_text' && x.body.replyTo === e.entryId))
+}
