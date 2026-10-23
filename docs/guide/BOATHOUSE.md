@@ -346,6 +346,14 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 
 **Watch**: turn on "Keep watching until done" (or ask the Bot: "tell me when my package arrives"). The routine keeps running on its trigger until the Bot says the thing has happened, then it stops itself. A watch also stops after 30 days or 200 runs, so a forgotten one cannot run forever.
 
+**What the Bot does on its own**
+- A long job, a routine, or a wait it starts is registered with the job supervisor, with an end condition and a check interval. You hear when it finishes or stalls. The watch pauses or deletes itself when that job is done.
+- "Every morning", "let me know when", "keep an eye on", and "remind me" become a routine immediately. If the ask is fuzzy, the Bot offers one and waits for a yes.
+- If the Bot says it will check back, or act once something lands, that promise becomes a scheduled follow-up.
+- Check-ins only arrive for a real change, a decision, or a blocker.
+- After it finishes something you are likely to ask for again, it offers one next step and waits for a yes.
+- A morning digest lands in the Inbox around the daily digest time: overnight runs, what's waiting on you, and what's scheduled today. A quiet morning posts nothing.
+
 **Reminders**: "remind me to X at T" makes a plain reminder. The Bot writes the reminder text when it creates the routine, and at the time it just sends that text as a normal message (small "Reminder" tag and time) and the same text to your phone, titled with the Bot's name. No model run happens, and quiet hours never delay it. Older routines that only remind are converted automatically.
 
 **Quiet by default**: a triggered run happens in the background and adds nothing to your chat unless the Bot decides you should know. When it does, you get one normal message from the Bot, tagged with the routine's name (for example "Morning inbox check"), and, if the Bot asks for it, a push on your phone titled with the routine's name. No "Routine", "Held" or "Watch finished" labels in the simple chat: with Tweaker mode on, they show as one small row above the message. The routine's row in the Bot's Details tab shows the trigger, the next run (or "On event" / "Done"), and the last result: "Reported: ...", "Nothing to report", or an error. Five errors in a row pause the routine.
