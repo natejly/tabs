@@ -14,7 +14,7 @@ export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
 /** Cards the owner approves, edits, or sends. Everything else is a line. */
 const DECISION_WIDGET = new Set([
   'core.choice', 'core.confirm', 'google.draft', 'google.event',
-  'computer.newfiles', 'botintro.offer', 'botintro.summary', 'claude-code.pick_repo', 'meetings.card',
+  'computer.newfiles', 'botintro.offer', 'botintro.summary', 'onboarding.setup', 'claude-code.pick_repo', 'meetings.card',
 ])
 export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || /purchase|checkout/i.test(type)
 
