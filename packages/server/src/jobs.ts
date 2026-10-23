@@ -90,7 +90,7 @@ export function readExit(logPath: string | undefined): number | null {
 export function commitsSince(cwd: string, sinceMs: number): string[] {
   if (!cwd || !fs.existsSync(cwd)) return []
   try {
-    const out = execFileSync('git', ['-C', cwd, 'log', `--since=${new Date(sinceMs).toISOString()}`, '--pretty=format:%h %s'], { timeout: 5000, encoding: 'utf8' })
+    const out = execFileSync('git', ['-C', cwd, 'log', `--since=${new Date(sinceMs).toISOString()}`, '--pretty=format:%h %s'], { timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     return out.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 20)
   } catch {
     return []
