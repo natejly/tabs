@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Job, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit, on } from './lib/bus'
@@ -32,7 +32,6 @@ interface AppState {
   loadExchanges(opts?: { agentId?: string; crewId?: string; limit?: number }): Promise<void>
   setMutedPairs(m: Muted[]): void
   tasks: Task[]
-  jobs: Job[]
   routines: Routine[]
   machines: Machine[]
   settings: Settings
@@ -122,7 +121,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [exchanges, setExchanges] = useState<Record<string, BotExchange>>({})
   const [mutedPairs, setMutedPairs] = useState<Muted[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
-  const [jobs, setJobs] = useState<Job[]>([])
   const [routines, setRoutines] = useState<Routine[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
   const [inbox, setInbox] = useState<InboxItem[]>([])
@@ -153,9 +151,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   viewRef.current = { view, selectedId }
 
   const load = useCallback(async () => {
-    const [a, t, r, m, s, sec, jobs] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null), api.jobs().catch(() => [] as Job[])])
+    const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null)])
     if (sec) setCrews(sec)
-    setAgents(a); setTasks(t); setJobs(jobs); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
+    setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     api.agentPreviews().then(setPreviews).catch(() => {}) // older servers have none
     api.inbox().then((r) => setInbox(r.items)).catch(() => {}) // older servers have no inbox
     setSelectedId((cur) => cur && (a.some((x) => x.id === cur) || sec?.crews.some((c) => c.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
@@ -319,7 +317,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'activity') setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } })
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
-      else if (m.channel === 'job') setJobs((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
       else if (m.channel === 'crews') setCrews(m.data)
@@ -331,7 +328,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [ready, advancedMode])
 
   const value = useMemo<AppState>(() => ({
-    agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, jobs, routines, machines, settings,
+    agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
     saveSettings: async (s) => { setSettings(s); setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(s)) }) },
     patchSettings: async (patch) => {
       const cur = settingsRef.current
@@ -361,7 +358,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, jobs, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, previews, botEvents, activity, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, previews, botEvents, activity, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 

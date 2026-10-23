@@ -72,7 +72,7 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
   ctx.agents.ensureMain()
   ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
   ctx.loop.triage = async (i) => ({ verdict: 'steer', target: i.live.at(-1)!.messageId }) // no triage model call from the script; tests of it use `triageDefault`
-  return { ctx, root, cleanup: () => (ctx.jobs.stopTimer(), ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }
+  return { ctx, root, cleanup: () => (ctx.tasks.stop(), ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }
 }
 
 export async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {

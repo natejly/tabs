@@ -1,5 +1,6 @@
 import { presentShell } from './present.js'
 import { isDestructive } from '../../destructive.js'
+import { backgroundLaunch, parsePid, shellJobKind } from '../../jobs.js'
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
@@ -32,12 +33,20 @@ export const boxTools: ToolDef[] = [
       if (controlFor(c.ctx).blocksBot(c.t.agent.id)) return OWNER_HAS_IT
       if (i.background === true) {
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
-        const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, 'shell', command.slice(0, 80))
+        const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id })
+        const launched = backgroundLaunch(task.id, command, timeoutSec ?? 3600)
         const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
         box
-          .exec(c.t.agent.id, command, { timeoutSec: timeoutSec ?? 3600, signal, onChunk: (s) => c.ctx.jobs.appendByHandle(task.id, s) })
-          .then((r) => c.ctx.tasks.finish(task.id, r.exitCode === 0 ? 'done' : 'failed', cap(fmt(r.output, r.exitCode), 20_000)))
-          .catch((e) => c.ctx.tasks.finish(task.id, 'failed', errMsg(e)))
+          .exec(c.t.agent.id, launched.cmd, { timeoutSec: Math.min(timeoutSec ?? 30, 60), signal })
+          .then((r) => {
+            const pid = parsePid(r.output)
+            if (!pid) {
+              c.ctx.tasks.finish(task.id, r.exitCode === 0 ? 'done' : 'failed', cap(fmt(r.output, r.exitCode), 20_000))
+              return
+            }
+            c.ctx.tasks.attach(task.id, { pid, logPath: launched.log, where: 'box', boxAgentId: c.t.agent.id, watchPid: true })
+          })
+          .catch((e) => c.ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), !signal.aborted))
         return `Started background task ${task.id}. You will get a message when it finishes.`
       }
       const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, command, { timeoutSec, signal: c.signal, onChunk: c.tail })

@@ -13,7 +13,7 @@ import { BotFiles } from './BotFiles'
 import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
 import { RoutineList, TaskList } from './Lists'
-import { Workers } from './Workers'
+import { BackgroundWorkers } from './Workers'
 import { ChromeImport } from './ChromeImport'
 import { PlanCard } from './entries/PlanCard'
 import { ScreenCard } from './ScreenCard'
@@ -140,7 +140,7 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {advancedMode && <Activity agent={agent} />}
-      <Workers agentId={agent.id} />
+      {advancedMode && <BackgroundWorkers agentId={agent.id} variant="pane" />}
       {!!plan?.length && (
         <section className="pane-section">
           <h3 className="pane-title">Checklist</h3>

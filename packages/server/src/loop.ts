@@ -6,6 +6,7 @@ import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
 import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat.js'
 import { wrapRoutinePayload } from './payload.js'
+import { jobBlocks } from './jobs.js'
 import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
@@ -818,6 +819,7 @@ export class Loop {
         }
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.timezone()) },
+          ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
           ...this.replyNote(m.replyTo),
           ...(m.parallel ? [{ type: 'text' as const, text: m.parallel }] : []),
@@ -1009,6 +1011,10 @@ export class Loop {
         streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: isPriced(model), ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
       }
       streams.finish(msg.content)
+      if (o.child) {
+        const m = /^sub:([^:]+)/.exec(t.mSessionId)
+        if (m) ctx.tasks.touchHandle(`sub:${m[1]}`)
+      }
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
       // Tell the owner we're on it before the tool cards appear (chat only, not in the model history).
