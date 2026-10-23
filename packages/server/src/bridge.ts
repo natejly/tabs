@@ -2,7 +2,8 @@ import crypto from 'node:crypto'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@grokbot/protocol'
-import type { Machine, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@grokbot/protocol'
+import type { Agent, Machine, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@grokbot/protocol'
+import { isLoopback } from './auth.js'
 import { Coll, type DB } from './db.js'
 import type { Hub } from './events.js'
 import { uid } from './util.js'
@@ -12,7 +13,11 @@ const ONLINE_WINDOW_MS = 30_000 // H8: online = watch stream open or polled with
 const PICKUP_MS = 30_000 // H8: a request the daemon has not picked up by then fails
 const CRED_TTL_MS = 12 * 3600_000 // H11
 const REDELIVER_MS = 30_000
-export const OFFLINE_MESSAGE = 'Your computer is offline or not responding. Use your own computer (box_* tools) instead if the task can run there.'
+export const OFFLINE_MESSAGE = 'Your computer is offline or not responding'
+/** The daemon took the request but did not answer in time (same message as offline, so callers that show it are unchanged). */
+export class BridgeTimeoutError extends Error {
+  constructor() { super(OFFLINE_MESSAGE) }
+}
 
 export interface BridgeOpts {
   /** H7: refuse requests while the kill switch is on. */
@@ -65,12 +70,17 @@ export class Bridge {
     return a.length === b.length && crypto.timingSafeEqual(a, b)
   }
 
+  revokeCredential(machineId: string): void {
+    this.db.prepare('DELETE FROM credentials WHERE machine_id=?').run(machineId)
+  }
+
   // ---- machines ----
-  hello(machineId: string, h: UcHelloRequest): Machine {
+  hello(machineId: string, h: UcHelloRequest, home = false): Machine {
     const label = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
     const m: Machine = {
       machineId, label, localRoot: h.localRoot, supervised: !!h.supervised,
-      lastSeen: Date.now(), localToolPermission: h.localToolPermission,
+      lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: h.platform ?? 'darwin', // an old daemon without it is a Mac
+      ...(home ? { home: true } : {}),
     }
     this.machines.put(m)
     const out = { ...m, online: true }
@@ -86,11 +96,20 @@ export class Bridge {
   }
   /** Machines with `online` computed (H8). */
   listMachines(): Machine[] {
-    return this.machines.list().map((m) => ({ ...m, online: this.isConnected(m) }))
+    return this.machines.list().map((m) => ({ ...m, platform: m.platform ?? 'darwin', online: this.isConnected(m) }))
   }
-  /** Most recently seen machine that is currently connected. */
-  connectedMachine(): Machine | undefined {
-    return this.machines.list().filter((m) => this.isConnected(m)).sort((a, b) => b.lastSeen - a.lastSeen)[0]
+  /** `preferred` if connected, else the connected home machine, else the most recently seen connected one. */
+  connectedMachine(preferred?: string): Machine | undefined {
+    const up = this.machines.list().filter((m) => this.isConnected(m)).sort((a, b) => b.lastSeen - a.lastSeen)
+    return up.find((m) => m.machineId === preferred) ?? up.find((m) => m.home) ?? up[0]
+  }
+  /** Where an agent's host tools run: its box (else the global one, else home). An offline box falls back to home/most recent and says which one it skipped. */
+  resolveBox(agent: Agent, settings: { agentBox: string | null }): { machine: Machine; fallbackFrom?: Machine } | undefined {
+    const wanted = agent.agentBox ?? settings.agentBox
+    const machine = this.connectedMachine(wanted ?? undefined)
+    if (!machine) return undefined
+    if (!wanted || machine.machineId === wanted) return { machine }
+    return { machine, fallbackFrom: this.machines.get(wanted) ?? ({ machineId: wanted, label: 'an unpaired computer' } as Machine) } // a forgotten box is still announced
   }
 
   // ---- daemon-facing ----
@@ -129,16 +148,17 @@ export class Bridge {
    */
   request(
     frame: RequestFrame,
-    o: { onFrame?: (f: ResponseFrame) => void; signal?: AbortSignal; timeoutMs: number },
+    o: { onFrame?: (f: ResponseFrame) => void; signal?: AbortSignal; timeoutMs: number; /** Run on this machine; offline = reject (the caller decides on a fallback). */ machineId?: string },
   ): Promise<ResponseFrame> {
     if (this.opts.halted?.()) return Promise.reject(new Error('Boathouse is stopped. Resume in Settings.'))
-    const machine = this.connectedMachine()
+    const machine = this.connectedMachine(o.machineId)
+    if (o.machineId && machine?.machineId !== o.machineId) return Promise.reject(new Error(OFFLINE_MESSAGE))
     if (!machine)
-      return Promise.reject(new Error(this.machines.list().length ? OFFLINE_MESSAGE : 'No computer is connected. Open the desktop app. Use your own computer (box_* tools) instead if the task can run there.'))
+      return Promise.reject(new Error(this.machines.list().length ? OFFLINE_MESSAGE : 'No computer is connected. Open the desktop app.'))
     const rid = 'requestId' in frame ? frame.requestId : uid()
     const audit = (kind: string, extra: Record<string, unknown> = {}) =>
       this.opts.audit?.(kind, undefined, { machineId: machine.machineId, requestId: rid, type: frame.type, ...extra })
-    audit('bridge_request', frame.type === 'upload' ? { path: frame.path } : { ...frame, contentBase64: undefined })
+    audit('bridge_request', frame.type === 'upload' ? { path: frame.path } : frame.type === 'imsg' ? { op: frame.op } : { ...frame, contentBase64: undefined }) // imsg args hold message text and handles: never logged
     return new Promise((resolve, reject) => {
       const done = (fn: () => void) => {
         clearTimeout(timer)
@@ -155,7 +175,7 @@ export class Bridge {
       const timer = setTimeout(() => {
         cancel()
         audit('bridge_expired', { reason: 'timeout', timeoutMs: o.timeoutMs })
-        done(() => reject(new Error(OFFLINE_MESSAGE)))
+        done(() => reject(new BridgeTimeoutError()))
       }, o.timeoutMs)
       // H8: the daemon never picked it up -> drop it from the queue and fail fast.
       const pickupTimer = setTimeout(() => {
@@ -200,7 +220,7 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
     await next()
   })
 
-  app.post('/hello', async (c) => c.json(bridge.hello(c.get('machineId'), await c.req.json<UcHelloRequest>())))
+  app.post('/hello', async (c) => c.json(bridge.hello(c.get('machineId'), await c.req.json<UcHelloRequest>(), isLoopback(c))))
 
   app.get('/watch', (c) => {
     const machineId = c.get('machineId')

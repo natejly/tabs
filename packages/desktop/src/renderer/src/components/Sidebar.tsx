@@ -1,105 +1,443 @@
-import type { Agent } from '@grokbot/protocol'
+import { CREW_COLORS, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@grokbot/protocol'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { api, errText } from '../api'
 import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
-import { Avatar, Kbd } from '../ui'
+import { previewText } from '../lib/preview'
+import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin, type DropTarget, type Zone } from '../lib/rail'
+import { Avatar, BoathouseMark, ContextMenu, Tip, type MenuItem } from '../ui'
+import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
+import { BotLabel } from './BotId'
+import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { Icon, type IconName } from './icons'
+import { Splitter, usePane } from './Splitter'
 
-const NAV: { view: View; label: string; icon: IconName }[] = [
-  { view: 'tasks', label: 'Tasks', icon: 'tasks' },
-  { view: 'routines', label: 'Routines', icon: 'routines' },
-]
-const FOOT: { view: View; label: string; icon: IconName }[] = [
-  { view: 'library', label: 'Library', icon: 'library' },
+const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
+const RAIL_MIN = 72
+const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
+const NAV: { view: View; label: string; icon: IconName; apps?: boolean }[] = [
+  { view: 'settings', label: 'Apps', icon: 'apps', apps: true }, // Settings > Apps tab
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
-const SETTINGS_VIEWS: View[] = ['settings', 'activity', 'usage']
+
+type TileProps = {
+  label: string; tip?: ReactNode; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'
+  onClick(): void; onContextMenu?(e: React.MouseEvent): void; children: ReactNode
+  drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
+}
+/** Icon tile with a shared tooltip; optionally a drag source and drop target. */
+function Tile({ label, tip = label, active, className = '', id, list, onClick, onContextMenu, children, drag }: TileProps) {
+  return (
+    <Tip label={tip} side="right">
+      <button
+        className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined}
+        data-id={id} data-list={list} data-drop={drag?.mark}
+        onClick={onClick} onContextMenu={onContextMenu}
+        draggable={!!drag} onDragStart={drag && ((e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id ?? ''); e.dataTransfer.setData('application/x-boathouse-bot', id ?? ''); drag.start() })}
+        onDragEnd={drag?.end} onDragOver={drag && ((e) => drag.over(e, e.currentTarget))} onDrop={drag && ((e) => drag.drop(e, e.currentTarget))}
+      >
+        {children}
+      </button>
+    </Tip>
+  )
+}
+
+type Menu =
+  | { kind: 'agent'; agent: Agent; x: number; y: number; confirm: boolean }
+  | { kind: 'crew'; crew: Crew; x: number; y: number; confirm: 'delete' | null; files?: number }
+
+/** Small inline popover to name a crew, anchored to a rail tile. Rename saves on blur; a new crew is only made on Enter. */
+function NamePop({ anchor, label, initial, saveOnBlur, onSubmit, onDone }: {
+  anchor: string; label: string; initial: string; saveOnBlur: boolean; onSubmit(name: string): void; onDone(): void
+}) {
+  const [name, setName] = useState(initial)
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const done = useRef(false)
+  useLayoutEffect(() => {
+    const r = document.querySelector(`.rail [data-id="${anchor}"]`)?.getBoundingClientRect()
+    setAt(r ? { x: r.right + 10, y: r.top + r.height / 2 } : { x: 80, y: 120 })
+  }, [anchor])
+  useEffect(() => { input.current?.select() }, [at])
+  if (!at) return null
+  const finish = (save: boolean) => {
+    if (done.current) return
+    done.current = true
+    const n = name.trim()
+    if (save && n && n !== initial) onSubmit(n)
+    onDone()
+  }
+  return (
+    <form className="rail-rename" style={{ left: at.x, top: at.y }} onSubmit={(e) => { e.preventDefault(); finish(true) }} role="dialog" aria-label={label}>
+      <input ref={input} autoFocus value={name} maxLength={60} aria-label={label} placeholder="Crew name" onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(false) } }} onBlur={() => finish(saveOnBlur)} />
+    </form>
+  )
+}
+
+type Group = 'pinned' | 'crews' | 'recent' | 'bench'
+const GROUP_LABEL: Record<Group, string> = { pinned: 'Pinned', crews: 'Crews', recent: 'Recent', bench: 'Bench' }
+const COLLAPSE_KEY = 'rail-collapsed'
+/** Collapsed groups are remembered per device; storage may be unavailable. */
+function loadCollapsed(): Group[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLLAPSE_KEY) ?? '[]') as unknown
+    return Array.isArray(v) ? (v.filter((x): x is Group => x in GROUP_LABEL)) : []
+  } catch { return [] }
+}
+function saveCollapsed(l: Group[]) { try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(l)) } catch { /* storage unavailable */ } }
+
+const WIDE_W = 264
+/** Default width: the old expand toggle ('rail-expanded') seeds wide for users who never dragged. */
+function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
+
+/** Folder-grid cells: up to 4 avatars, or 3 and "+N" when there are more than 4 members. */
+function folderCells(memberIds: string[]): { ids: string[]; more: number } {
+  return memberIds.length > 4 ? { ids: memberIds.slice(0, 3), more: memberIds.length - 3 } : { ids: memberIds, more: 0 }
+}
 
 export function Sidebar() {
-  const {
-    agents, tasks, selectedId, select, view, setView, setEditor, setSwitcherOpen, unread,
-    waitingCount, halted, showAvatars,
-  } = useApp()
-  const bots = agents.filter((a) => a.kind === 'bot')
-  const rooms = agents.filter((a) => a.kind === 'room')
+  const { agents, crews: st, setCrews, tasks, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, page, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen } = useApp()
+  const [menu, setMenu] = useState<Menu | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
+  const [settingsId, setSettingsId] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  /** A new crew being named: the tile it hangs off and the Bots it starts with. */
+  const [naming, setNaming] = useState<{ anchor: string; memberIds: string[] } | null>(null)
+  const [collapsed, setCollapsed] = useState<Group[]>(loadCollapsed)
+  const [benchOpen, setBenchOpen] = useState(false)
+  const [dialog, setDialog] = useState<{ kind: 'archive' | 'merge'; agent: Agent } | null>(null)
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [over, setOver] = useState<{ id: string; zone: Zone | 'pin' } | null>(null)
+  const refocus = useRef<string | null>(null)
+
+  const allBots = agents.filter((a) => a.kind === 'bot')
+  // The mark is the default chat: the main Bot, else the first Bot.
+  const home = allBots.find((a) => a.isMain) ?? allBots[0]
+  const byId = new Map(agents.map((a) => [a.id, a]))
+  const railAgents = agents.filter((a) => a !== home).map((a) => ({ ...a, isMain: false }))
+  const crewIds = st.crews.map((s) => s.id)
+  const layout = normalizeLayout(st.layout, railAgents, crewIds)
+  const now = Date.now()
+  const model = railModel(railAgents, st, { keep: view === 'chat' ? selectedId : null, now, unread })
   const runningTasks = tasks.filter((t) => t.status === 'running').length
-  const badge: Partial<Record<View, number>> = { tasks: runningTasks, settings: waitingCount }
+  const badge: Partial<Record<View, number>> = { tasks: runningTasks }
+  const isOpen = (g: Group) => !collapsed.includes(g)
+  const toggle = (g: Group) => setCollapsed((c) => { const n = c.includes(g) ? c.filter((x) => x !== g) : [...c, g]; saveCollapsed(n); return n })
 
-  const nav = (items: typeof NAV) => (
-    <ul className="side-list side-nav">
-      {items.map((n) => {
-        const count = badge[n.view] ?? 0
-        const on = n.view === 'settings' ? SETTINGS_VIEWS.includes(view) : view === n.view
-        return (
-          <li key={n.view}>
-            <button
-              className={`side-item${on ? ' active' : ''}`}
-              aria-current={on ? 'page' : undefined}
-              onClick={() => setView(n.view)}
-            >
-              <Icon name={n.icon} />
-              <span className="side-name">{n.label}</span>
-              {count > 0 && <span className={`badge ${n.view === 'settings' ? 'warn' : 'info'}`} aria-label={`${count} ${n.view === 'settings' ? 'waiting' : 'running'}`}>{count}</span>}
-            </button>
-          </li>
-        )
-      })}
-    </ul>
-  )
-
-  const item = (a: Agent) => {
-    const active = view === 'chat' && selectedId === a.id
-    const isUnread = unread.has(a.id) && !active
-    return (
-      <li key={a.id}>
-        <button
-          className={`side-item${active ? ' active' : ''}`}
-          aria-current={active ? 'page' : undefined}
-          onClick={() => select(a.id)}
-        >
-          {showAvatars ? <Avatar agent={a} size="sm" /> : <span className={`dot ${a.status}`} role="img" aria-label={agentStatusLabel(a.status)} />}
-          <span className="side-name truncate">{a.name}</span>
-          {isUnread && <span className="unread-dot" role="img" aria-label="Unread messages" />}
-        </button>
-      </li>
-    )
+  const apply = (next: CrewLayout) => {
+    setCrews({ ...st, layout: next })
+    api.saveLayout(next).then(setCrews).catch(() => api.crews().then(setCrews).catch(() => {}))
+  }
+  const resync = () => { void api.crews().then(setCrews).catch(() => {}); void refreshAgents() }
+  /** Create a crew, open it, and open its settings so the owner can add members. */
+  const createCrew = async (name: string, memberIds: string[]) => {
+    try {
+      const c = await api.createCrew({ name, memberIds })
+      void refreshAgents()
+      setCrews(await api.crews())
+      select(c.id)
+      setSettingsId(c.id)
+    } catch (e) { setToast(errText(e)); resync() }
+  }
+  const ctx = (a?: Agent) => a ? (e: React.MouseEvent) => { e.preventDefault(); setMenu({ kind: 'agent', agent: a, x: e.clientX, y: e.clientY, confirm: false }) } : undefined
+  const crewCtx = (c: Crew) => (e: React.MouseEvent) => {
+    e.preventDefault()
+    setMenu({ kind: 'crew', crew: c, x: e.clientX, y: e.clientY, confirm: null })
+    api.files(c.id).then((l) => setMenu((m) => (m?.kind === 'crew' && m.crew.id === c.id ? { ...m, files: l.length } : m))).catch(() => {})
+  }
+  const bringBack = (a: Agent) => {
+    api.archiveAgent(a.id, false).then(() => { setToast(`Brought back ${a.name}.`); void refreshAgents() }).catch((e) => setToast(errText(e)))
   }
 
-  return (
-    <nav className="sidebar" aria-label="Main">
-      <div className="side-top">
-        <div className="brand">Boathouse</div>
-      </div>
-      <button className="side-search" onClick={() => setSwitcherOpen(true)} aria-label="Search Bots and pages (Command K)">
-        <Icon name="search" size={14} />
-        <span className="grow">Search…</span>
-        <Kbd>⌘K</Kbd>
+  // ---- drag and drop ----
+  const zoneOf = (e: DragEvent, el: HTMLElement): Zone => {
+    const r = el.getBoundingClientRect()
+    const y = (e.clientY - r.top) / r.height
+    return y < 0.25 ? 'before' : y > 0.75 ? 'after' : 'into'
+  }
+  const dragFor = (id: string): TileProps['drag'] => ({
+    start: () => setDragId(id),
+    end: () => { setDragId(null); setOver(null) },
+    over: (e, el) => {
+      if (!dragId) return
+      const zone = zoneOf(e, el)
+      if (!dropOn(layout, dragId, { id, zone })) return setOver((o) => (o ? null : o))
+      e.preventDefault()
+      e.stopPropagation()
+      setOver((o) => (o?.id === id && o.zone === zone ? o : { id, zone }))
+    },
+    drop: (e, el) => {
+      e.preventDefault()
+      e.stopPropagation()
+      finish({ id, zone: zoneOf(e, el) })
+    },
+    mark: over?.id === id ? over.zone : undefined,
+  })
+  const finish = (t: DropTarget) => {
+    const d = dragId
+    setDragId(null); setOver(null)
+    const r = d ? dropOn(layout, d, t) : null
+    if (!r) return
+    if ('createWith' in r) setNaming({ anchor: 'id' in t ? t.id : r.createWith[0], memberIds: r.createWith })
+    else apply(r.layout)
+  }
+  const pinZone = {
+    onDragOver: (e: DragEvent) => { if (dragId && dropOn(layout, dragId, { pin: true })) { e.preventDefault(); setOver({ id: 'pin', zone: 'pin' }) } },
+    onDragLeave: () => setOver((o) => (o?.id === 'pin' ? null : o)),
+    onDrop: (e: DragEvent) => { e.preventDefault(); finish({ pin: true }) },
+  }
+
+  // ---- tiles ----
+  const state = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : agentStatusLabel(a.status)} />
+  const item = (id: string, list: 'pins' | 'rail') => {
+    const a = byId.get(id)
+    if (!a) return null
+    const active = view === 'chat' && selectedId === a.id
+    const isUnread = (unread.has(a.id) || a.markedUnread) && !active
+    return (
+      <Tile key={a.id} id={a.id} list={list} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden ? ' hidden-bot' : ''}`} onClick={() => select(a.id)} onContextMenu={ctx(a)} drag={dragFor(a.id)}>
+        <Avatar agent={a} size={38} />
+        {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+        {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
+      </Tile>
+    )
+  }
+  // Expanded rows: avatar, bold name, one-line preview. Drag-drop stays icon-rail only (use the context menu's Move to crew).
+  const row = (id: string) => {
+    const a = byId.get(id)
+    if (!a) return null
+    const active = view === 'chat' && selectedId === a.id
+    const isUnread = (unread.has(a.id) || a.markedUnread) && !active
+    return (
+      <button key={a.id} data-id={a.id} className={`rail-row${active ? ' active' : ''}${a.hidden ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
+        onClick={() => select(a.id)} onContextMenu={ctx(a)}>
+        <span className="rail-row-av">
+          <Avatar agent={a} size={38} />
+          {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+          {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
+        </span>
+        <span className="rail-row-txt">
+          <b className="truncate">{a.name}</b>
+          <span className="rail-row-prev truncate">{a.status === 'waiting' ? 'Needs your OK' : previewText(previews[a.id] ?? '')}</span>
+        </span>
       </button>
-
-      <div className="side-scroll">
-        <div className="side-section">Bots</div>
-        {bots.length === 0
-          ? <p className="side-empty">No Bots</p>
-          : <ul className="side-list">{bots.map(item)}</ul>}
-        <div className="side-section">Group chats</div>
-        {rooms.length > 0 && <ul className="side-list">{rooms.map(item)}</ul>}
+    )
+  }
+  const crewTile = (c: Crew, memberIds: string[]) => {
+    const active = view === 'chat' && selectedId === c.id
+    const cells = folderCells(memberIds)
+    return (
+      <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
+        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)}>
+          {memberIds.length === 0
+            ? <span className="folder-ico"><Icon name="folder" size={22} /></span>
+            : (
+              <span className="folder-grid" aria-hidden="true">
+                {cells.ids.map((id) => <Avatar key={id} agent={byId.get(id) ?? { id }} size={17} />)}
+                {cells.more > 0 && <span className="folder-more">+{cells.more}</span>}
+              </span>
+            )}
+          {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+        </Tile>
+        <span className="rail-label truncate" aria-hidden="true">{c.name}</span>
       </div>
+    )
+  }
+  const head = (g: Group, count?: number) => (
+    <button key={`h-${g}`} className="rail-head" aria-expanded={isOpen(g)} onClick={() => toggle(g)} aria-label={`${GROUP_LABEL[g]}${count ? `, ${count}` : ''}`}>
+      <Icon name="chevron" size={9} />{GROUP_LABEL[g]}
+    </button>
+  )
 
-      {halted && (
-        <div className="side-stop">
-          <div className="side-halted" role="status"><span className="dot bad" /> Stopped</div>
+  // ArrowUp/Down moves focus between tiles; Alt+ArrowUp/Down moves the focused item.
+  const arrows = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const t = [...e.currentTarget.querySelectorAll<HTMLElement>('.rail-tile')]
+    const cur = document.activeElement as HTMLElement
+    e.preventDefault()
+    if (e.altKey) {
+      const id = cur?.dataset.id
+      if (!id) return
+      const next = nudge(layout, id, e.key === 'ArrowDown' ? 1 : -1, cur.dataset.list === 'pins' ? 'pins' : 'rail')
+      if (next !== layout) { refocus.current = id; apply(next) }
+      return
+    }
+    t[t.indexOf(cur) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+  }
+  useEffect(() => {
+    if (!refocus.current) return
+    document.querySelector<HTMLElement>(`.rail [data-id="${refocus.current}"]`)?.focus()
+    refocus.current = null
+  })
+
+  // ---- menus ----
+  const agentMenu = (m: Extract<Menu, { kind: 'agent' }>): MenuItem[] => {
+    const a = m.agent
+    const isHome = a === home
+    const base: MenuItem[] = [
+      m.confirm
+        ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(a.id).catch(() => {}) } }
+        : { label: 'New chat', icon: 'newchat', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: true }) },
+      { label: `Edit ${a.name}`, icon: 'edit', onSelect: () => setEditor({ agent: a }) },
+    ]
+    const tail: MenuItem[] = [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }]
+    if (isHome) return [...base, ...tail]
+    const pinned = layout.pins.includes(a.id)
+    const mine = a.homeCrewId && crewIds.includes(a.homeCrewId) ? a.homeCrewId : undefined
+    return [
+      { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) },
+      {
+        label: 'Move to crew', icon: 'folder', sub: [
+          ...st.crews.map((s) => ({ label: s.name, checked: s.id === mine, onSelect: () => apply(moveToCrew(layout, a.id, s.id)) })),
+          { label: 'New crew…', onSelect: () => setNaming({ anchor: a.id, memberIds: [a.id] }) },
+          ...(mine ? [{ label: 'Remove from crew', onSelect: () => apply(removeFromCrew(layout, a.id)) }] : []),
+        ],
+      },
+      ...base,
+      { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } },
+      ...tail,
+      'sep',
+      { label: a.hidden ? 'Show in sidebar' : 'Hide from sidebar', icon: 'eyeoff', onSelect: () => { api.updateAgent(a.id, { hidden: !a.hidden }).catch(() => {}) } },
+      ...(a.archived ? [{ label: 'Bring back', icon: 'check' as const, onSelect: () => bringBack(a) }] : [{ label: 'Archive…', icon: 'x' as const, onSelect: () => setDialog({ kind: 'archive', agent: a }) }]),
+    ]
+  }
+  const crewMenu = (m: Extract<Menu, { kind: 'crew' }>): MenuItem[] => {
+    const c = m.crew
+    const n = m.files ?? 0
+    // Ungroup keeps the files (they move to the main Bot, and a toast says so). Only Delete crew deletes them, after a second click that states the count.
+    const ungroup: MenuItem = {
+      label: n ? `Ungroup (${n} file${n === 1 ? '' : 's'} move to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
+      onSelect: () => {
+        api.deleteCrew(c.id).then((r) => {
+          if (r.movedFiles) setToast(`Ungrouped ${c.name}. ${r.movedFiles} file${r.movedFiles === 1 ? '' : 's'} moved to ${r.movedTo?.name ?? 'the main Bot'}.`)
+          if (selectedId === c.id) navigate('chat')
+          resync()
+        }).catch(resync)
+      },
+    }
+    const remove: MenuItem = m.confirm === 'delete'
+      ? { label: `Delete crew${n ? ` and ${n} file${n === 1 ? '' : 's'}` : ''}? Click to confirm`, icon: 'check', onSelect: () => { api.deleteCrew(c.id, true).then(() => { if (selectedId === c.id) navigate('chat'); resync() }).catch(resync) } }
+      : { label: 'Delete crew', icon: 'x', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: 'delete' }) }
+    return [
+      { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(c.id) },
+      { label: 'Color', icon: 'sparkle', sub: CREW_COLORS.map((col) => ({ label: COLOR_LABEL[col], checked: col === c.color, onSelect: () => { api.updateCrew(c.id, { color: col }).catch(() => {}) } })) },
+      { label: 'Crew settings…', icon: 'settings', onSelect: () => setSettingsId(c.id) },
+      'sep',
+      { label: 'New Bot here', icon: 'plus', onSelect: () => setEditor({ homeCrewId: c.id }) },
+      'sep',
+      ungroup,
+      remove,
+    ]
+  }
+
+  const rail = usePane('boathouse.railWidth', defaultWidth(), RAIL_MIN, RAIL_MAX, RAIL_SNAP)
+  const wide = rail.size >= RAIL_SNAP
+  const renamingCrew = st.crews.find((s) => s.id === renaming)
+  const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
+  const top = [
+    { label: 'Search', tip: `Search · ${/Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'}`, icon: 'search' as IconName, active: switcherOpen, onClick: () => setSwitcherOpen(true) },
+    { label: 'Library', tip: 'Library', icon: 'library' as IconName, active: view === 'library', onClick: () => setView('library') },
+    { label: 'New Bot', tip: 'New Bot', icon: 'newchat' as IconName, active: false, onClick: () => setEditor({}) },
+  ]
+  const shownPins = model.pinned.length > 0 || !!dragId
+  return (
+    <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: rail.size }}>
+      <Splitter pane={rail} edge="right" label="Resize sidebar" />
+      <div className="rail-drag" />
+      <Tile label="Agent inbox" tip={inboxUnread > 0 ? `Agent inbox · ${inboxUnread} unread` : 'Agent inbox'} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}>
+        <Icon name="bell" size={20} />
+        {inboxUnread > 0 && <span className="badge rail-badge accent" aria-label={`${inboxUnread} unread`}>{inboxUnread > 99 ? '99+' : inboxUnread}</span>}
+      </Tile>
+      <Tile
+        label={home?.name ?? 'aboathouse'} tip={home ? state(home) : 'aboathouse'} className="rail-mark"
+        active={!!home && view === 'chat' && selectedId === home.id} onClick={() => home ? select(home.id) : navigate('chat')} onContextMenu={ctx(home)}
+      >
+        <BoathouseMark status={home?.status} />
+        {home && (unread.has(home.id) || home.markedUnread) && !(view === 'chat' && selectedId === home.id) && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+        {home?.status === 'waiting' && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
+      </Tile>
+      <hr className="rail-div" />
+      <div className="rail-top">
+        {top.map((t) => wide
+          ? <button key={t.label} className={`rail-row${t.active ? ' active' : ''}`} aria-current={t.active ? 'page' : undefined} onClick={t.onClick}><Icon name={t.icon} size={20} />{t.label}</button>
+          : <Tile key={t.label} label={t.label} tip={t.tip} active={t.active} onClick={t.onClick}><Icon name={t.icon} size={20} /></Tile>)}
+      </div>
+      {wide ? (
+        <div className="rail-scroll rail-rows">
+          {railSections(model, railAgents, view === 'chat' ? selectedId : null).map((sec) => (
+            <section key={sec.crew?.id ?? 'unassigned'} className="rail-sec">
+              {sec.crew
+                ? <button className="rail-sec-head" onClick={() => select(sec.crew!.id)} onContextMenu={crewCtx(sec.crew)}>{sec.crew.name}</button>
+                : <span className="rail-sec-head">Unassigned</span>}
+              {sec.ids.map(row)}
+            </section>
+          ))}
         </div>
-      )}
-
-      {nav(NAV)}
-      <div className="side-create">
-        <button className="btn sm" onClick={() => setEditor({ mode: 'bot' })}>
-          <Icon name="plus" size={13} /> New Bot
-        </button>
-        <button className="btn sm" onClick={() => setEditor({ mode: 'room' })}>
-          <Icon name="plus" size={13} /> New Group
-        </button>
+      ) : (
+      <div className="rail-scroll" onKeyDown={arrows}>
+        {shownPins && head('pinned', model.pinned.length)}
+        {shownPins && (isOpen('pinned') || !!dragId) && (
+          <div className={`rail-pins${over?.id === 'pin' ? ' over' : ''}${model.pinned.length === 0 ? ' empty' : ''}`} {...pinZone} aria-label="Pinned">
+            {model.pinned.length === 0 ? <span className="rail-pin-hint"><Icon name="pin" size={14} /></span> : model.pinned.map((id) => item(id, 'pins'))}
+          </div>
+        )}
+        {model.crews.length > 0 && head('crews', model.crews.length)}
+        {isOpen('crews') && model.crews.map((t) => crewTile(t.crew, t.memberIds))}
+        {model.recent.length > 0 && head('recent', model.recent.length)}
+        {isOpen('recent') && model.recent.map((id) => item(id, 'rail'))}
+        {benchAgents.length > 0 && head('bench', benchAgents.length)}
+        {benchAgents.length > 0 && isOpen('bench') && (
+          <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
+            <span className="bench-ico" aria-hidden="true">
+              <span className="bench-avs">{benchAgents.slice(0, 3).map(({ agent }) => <Avatar key={agent.id} agent={agent} size={16} />)}</span>
+              <span className="bench-n tnum">{benchAgents.length}</span>
+            </span>
+          </Tile>
+        )}
       </div>
-      {nav(FOOT)}
+      )}
+      <div className="rail-nav">
+        {NAV.map((n) => {
+          const count = n.apps ? 0 : badge[n.view] ?? 0
+          const dots = <>
+            {count > 0 && <span className="badge rail-badge info" aria-label={`${count} running`}>{count}</span>}
+            {n.view === 'settings' && !n.apps && waitingCount > 0 && <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
+          </>
+          const on = view === n.view && (page === 'apps') === !!n.apps
+          const open = () => n.apps ? navigate('settings:apps') : setView(n.view)
+          const entry = wide
+            ? <button key={n.label} className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-current={on ? 'page' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}{dots}</button>
+            : <Tile key={n.label} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} />{dots}</Tile>
+          if (!n.apps) return entry
+          const newCrew = () => setNaming({ anchor: 'new-crew', memberIds: [] })
+          return <Fragment key={n.label}>{entry}{wide
+            ? <button className="rail-row rail-row-nav" data-id="new-crew" onClick={newCrew}><Icon name="folder" size={20} />New crew</button>
+            : <Tile id="new-crew" label="New crew" onClick={newCrew}><Icon name="folder" size={20} /></Tile>}</Fragment>
+        })}
+      </div>
+      {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
+      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : crewMenu(menu)} />}
+      {renamingCrew && (
+        <NamePop anchor={renamingCrew.id} label="Crew name" initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
+          onSubmit={(n) => { void api.updateCrew(renamingCrew.id, { name: n }).catch(() => {}) }} />
+      )}
+      {naming && (
+        <NamePop anchor={naming.anchor} label="Name the crew" initial="" saveOnBlur={false} onDone={() => setNaming(null)}
+          onSubmit={(n) => { void createCrew(n, naming.memberIds) }} />
+      )}
+      {settingsId && <CrewSettings id={settingsId} onClose={() => setSettingsId(null)} />}
+      {benchOpen && (
+        <BenchPanel items={benchAgents} now={now} onClose={() => setBenchOpen(false)} onOpen={(a) => select(a.id)}
+          onArchive={(a) => { setBenchOpen(false); setDialog({ kind: 'archive', agent: a }) }}
+          onMerge={(a) => { setBenchOpen(false); setDialog({ kind: 'merge', agent: a }) }}
+          onBringBack={(a) => { setBenchOpen(false); bringBack(a) }} />
+      )}
+      {dialog?.kind === 'archive' && <ArchiveDialog agent={dialog.agent} onClose={() => setDialog(null)} onDone={(m) => { setToast(m); void refreshAgents() }} />}
+      {dialog?.kind === 'merge' && (
+        <MergeDialog agent={dialog.agent} others={allBots.filter((b) => b.id !== dialog.agent.id && !b.archived)} onClose={() => setDialog(null)} onDone={(m) => { setToast(m); resync() }} />
+      )}
     </nav>
   )
 }

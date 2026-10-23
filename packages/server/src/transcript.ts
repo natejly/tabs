@@ -42,11 +42,16 @@ export class Transcript {
     return r ? row(r) : undefined
   }
 
-  /** Newest `limit` entries with seq < before, returned oldest first. */
-  page(agentId: string, before?: number, limit = 100): Entry[] {
+  /** Widget entries of one plugin still waiting on the owner (boot reconcile). */
+  activeWidgets(pluginId: string): Entry[] {
+    return this.db.prepare("SELECT data FROM entries WHERE kind='widget' AND json_extract(data,'$.body.state')='active' AND json_extract(data,'$.body.pluginId')=?").all(pluginId).map(row)
+  }
+
+  /** Newest `limit` entries with seq < before (optionally of one session), returned oldest first. */
+  page(agentId: string, before?: number, limit = 100, sessionId?: string): Entry[] {
     const rows = this.db
-      .prepare('SELECT data FROM entries WHERE agent_id=? AND seq<? ORDER BY seq DESC LIMIT ?')
-      .all(agentId, before ?? Number.MAX_SAFE_INTEGER, Math.min(Math.max(limit, 1), 500))
+      .prepare(`SELECT data FROM entries WHERE agent_id=? AND seq<?${sessionId ? ' AND session_id=?' : ''} ORDER BY seq DESC LIMIT ?`)
+      .all(agentId, before ?? Number.MAX_SAFE_INTEGER, ...(sessionId ? [sessionId] : []), Math.min(Math.max(limit, 1), 500))
     return rows.map(row).reverse()
   }
 
@@ -58,15 +63,27 @@ export class Transcript {
     return rows.map(row).reverse()
   }
 
-  /** Entries of an agent after a seq, oldest first (room context). */
+  /** Entries of an agent after a seq, oldest first (thread context). */
   after(agentId: string, seq: number): Entry[] {
     return this.db.prepare('SELECT data FROM entries WHERE agent_id=? AND seq>? ORDER BY seq').all(agentId, seq).map(row)
+  }
+
+  count(agentId: string): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM entries WHERE agent_id=?').get(agentId) as { n: number }).n
   }
 
   lastUserText(agentId: string): string {
     const r = this.db.prepare("SELECT data FROM entries WHERE agent_id=? AND kind='user_message' ORDER BY seq DESC LIMIT 1").get(agentId)
     const b = r ? row(r).body : undefined
     return b?.kind === 'user_message' ? b.text : ''
+  }
+
+  /** Newest owner/assistant text per agent (raw, capped): the expanded sidebar's preview line. Held and still-empty entries are skipped. */
+  lastTexts(): Record<string, string> {
+    const w = "kind IN ('user_message','assistant_text') AND json_extract(data,'$.body.text')<>'' AND COALESCE(json_extract(data,'$.body.held'),0)=0"
+    // bare column + MAX(seq): SQLite takes t from the max row, one pass
+    const rows = this.db.prepare(`SELECT agent_id AS id, substr(json_extract(data,'$.body.text'),1,400) AS t, MAX(seq) FROM entries WHERE ${w} GROUP BY agent_id`).all() as { id: string; t: string }[]
+    return Object.fromEntries(rows.map((r) => [r.id, r.t]))
   }
 
   /** The tool_call entry for a Claude tool_use id (restart recovery). */
@@ -105,12 +122,57 @@ export class Transcript {
       .slice(0, limit)
   }
 
+  /**
+   * Past conversations of an agent (every session but `except`): id, when it last moved, and its owner/assistant text in order. Newest `limit` sessions.
+   * `tainted`: untrusted content was read in it, or something other than the owner started a turn (assistant text may quote that content).
+   */
+  sessions(agentId: string, except: string, limit = 30): { id: string; updatedAt: number; tainted: boolean; messages: { role: 'owner' | 'you'; at: number; text: string }[] }[] {
+    const ids = this.db
+      .prepare("SELECT session_id AS s FROM entries WHERE agent_id=? AND session_id<>? AND kind IN ('user_message','assistant_text') GROUP BY session_id ORDER BY MAX(seq) DESC LIMIT ?")
+      .all(agentId, except, limit) as { s: string }[]
+    return ids.map(({ s }) => {
+      const messages: { role: 'owner' | 'you'; at: number; text: string }[] = []
+      let tainted = false
+      for (const e of this.db.prepare("SELECT data FROM entries WHERE agent_id=? AND session_id=? AND kind IN ('user_message','assistant_text','tool_call') ORDER BY seq").all(agentId, s).map(row)) {
+        const b = e.body
+        if (b.kind === 'tool_call') tainted ||= !!b.tainted
+        else if (b.kind === 'user_message') (messages.push({ role: 'owner', at: e.createdAt, text: b.text }), (tainted ||= b.initiator !== 'user'))
+        else if (b.kind === 'assistant_text' && !b.streaming) messages.push({ role: 'you', at: e.createdAt, text: b.text })
+      }
+      return { id: s, updatedAt: messages.at(-1)?.at ?? 0, tainted, messages }
+    })
+  }
+
   removeAgent(agentId: string): void {
     this.db.prepare('DELETE FROM entries WHERE agent_id=?').run(agentId)
   }
 }
 
+export const IMAGE_STUB = '[image removed: it was too large or unreadable for the model]'
+
 /** Append-only Claude MessageParams per session. Earlier turns are never rewritten. */
+export const SCREENSHOT_STUB = '[screenshot omitted]'
+/**
+ * Images a tool handed the model (`ToolCtx.attach`) are big and go stale at once: keep only the latest `keep`, turn the older
+ * ones into a short text. Pure; messages with nothing to change are returned as they are. User-attached images are never touched.
+ */
+export function pruneImages(msgs: Msg[], keep = 2): Msg[] {
+  const isImg = (b: unknown) => (b as { type?: string })?.type === 'image'
+  const results = (m: Msg) => (m.role === 'user' && Array.isArray(m.content) ? m.content.filter((b) => b.type === 'tool_result') : [])
+  let n = msgs.reduce((a, m) => a + results(m).reduce((x, r) => x + (Array.isArray(r.content) ? r.content.filter(isImg).length : 0), 0), 0)
+  if (n <= keep) return msgs
+  let drop = n - keep
+  return msgs.map((m) => {
+    if (drop <= 0 || !results(m).some((r) => Array.isArray(r.content) && r.content.some(isImg))) return m
+    const content = (m.content as Exclude<Msg['content'], string>).map((b) =>
+      b.type === 'tool_result' && Array.isArray(b.content)
+        ? { ...b, content: b.content.map((x) => (isImg(x) && drop > 0 ? (drop--, { type: 'text' as const, text: SCREENSHOT_STUB }) : x)) }
+        : b,
+    )
+    return { ...m, content } as Msg
+  })
+}
+
 export class Messages {
   constructor(private db: DB) {}
   append(sessionId: string, msg: Msg): void {
@@ -121,6 +183,9 @@ export class Messages {
       .prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id')
       .all(sessionId)
       .map((r) => JSON.parse((r as { data: string }).data) as Msg)
+  }
+  clear(sessionId: string): void {
+    this.db.prepare('DELETE FROM messages WHERE session_id=?').run(sessionId)
   }
   last(sessionId: string): Msg | undefined {
     const r = this.db.prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId)
@@ -143,6 +208,30 @@ export class Messages {
         return { type: 'tool_result' as const, tool_use_id: id, content: k ? k.content || '(empty)' : why, ...(k && !k.isError ? {} : { is_error: true }) }
       }),
     })
+  }
+  /** Replace every image block in the session (incl. inside tool results) with a text stub. Returns whether any changed. */
+  stripImages(sessionId: string): boolean {
+    const stub = { type: 'text', text: IMAGE_STUB }
+    const walk = (c: unknown): unknown =>
+      Array.isArray(c) ? c.map((b) => (b?.type === 'image' ? stub : b?.type === 'tool_result' ? { ...b, content: walk(b.content) } : b)) : c
+    let changed = false
+    const upd = this.db.prepare('UPDATE messages SET data=? WHERE id=?')
+    for (const r of this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]) {
+      if (!r.data.includes('"image"')) continue
+      const m = JSON.parse(r.data) as Msg
+      const next = JSON.stringify({ ...m, content: walk(m.content) })
+      if (next !== r.data) (upd.run(next, r.id), (changed = true))
+    }
+    return changed
+  }
+  /** `pruneImages` on the stored history, so at most `keep` tool images persist. */
+  pruneToolImages(sessionId: string, keep = 2): void {
+    const rows = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]
+    if (!rows.some((r) => r.data.includes('"image"'))) return
+    const before = rows.map((r) => JSON.parse(r.data) as Msg)
+    const after = pruneImages(before, keep)
+    const upd = this.db.prepare('UPDATE messages SET data=? WHERE id=?')
+    after.forEach((m, i) => { if (m !== before[i]) upd.run(JSON.stringify(m), rows[i].id) })
   }
   /** Keep only the last `turns` exchanges (a turn starts at a user message that is not a tool_result). Isolated sessions only (heartbeat). */
   trim(sessionId: string, turns: number): void {

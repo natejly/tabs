@@ -1,0 +1,465 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { CodeConfig, CodeNeedsConfirm, Initiator } from '@grokbot/protocol'
+import type { Ctx } from '../../ctx.js'
+import { resolveKey } from '../../providers/keys.js'
+import { HttpError, errMsg, tailOf, uid } from '../../util.js'
+import { resolveClaudeCli } from './cli.js'
+import { fakeQuery } from './fakeprovider.js'
+import { addWorktree, worktrees } from './git.js'
+import { mem } from './memory.js'
+import { canUseToolFor } from './perms.js'
+import { addEvent, config, env as clock, repoOf, sessions, syncCard, type Rec } from './store.js'
+
+/** Test seam: the SDK (a stub under GROKBOT_FAKE_PROVIDER, like the model providers). */
+export const env = { query: (process.env.GROKBOT_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.GROKBOT_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)) }
+
+export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
+/** The SDK\'s "native binary not found" error becomes an actionable repair message. */
+export const cliError = (e: unknown): string => (/Native CLI binary .* not found/s.test(errMsg(e)) ? CLI_MISSING : errMsg(e))
+
+/** Async iterable that blocks until a message is pushed and ends on close: keeps the SDK process open for steering. */
+export class PushQueue<T> implements AsyncIterable<T> {
+  private q: T[] = []
+  private waiting: ((r: IteratorResult<T>) => void)[] = []
+  private closed = false
+  push(v: T): boolean {
+    if (this.closed) return false
+    const w = this.waiting.shift()
+    if (w) w({ value: v, done: false })
+    else this.q.push(v)
+    return true
+  }
+  close(): void {
+    this.closed = true
+    for (const w of this.waiting.splice(0)) w({ value: undefined, done: true })
+  }
+  [Symbol.asyncIterator](): AsyncIterator<T> {
+    return {
+      next: () => (this.q.length ? Promise.resolve({ value: this.q.shift()!, done: false }) : this.closed ? Promise.resolve({ value: undefined, done: true }) : new Promise((r) => this.waiting.push(r))),
+      return: async () => (this.close(), { value: undefined, done: true }),
+    }
+  }
+}
+
+interface Live {
+  query: Query
+  input: PushQueue<SDKUserMessage>
+  abort: AbortController
+  /** The one shared record: every mutation goes through it, then `save`. */
+  rec: Rec
+  resumed: boolean
+  done: boolean
+  idleAt?: number
+  interrupted?: boolean
+  /** Step text without the " · 12s" progress suffix. */
+  base?: string
+}
+const livesByCtx = new WeakMap<Ctx, Map<string, Live>>()
+/** The live session's shared record, if it is running. */
+export const liveRec = (ctx: Ctx, id: string): Rec | undefined => livesByCtx.get(ctx)?.get(id)?.rec
+const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesByCtx.set(ctx, new Map()), livesByCtx.get(ctx)!)
+/** Cumulative modelUsage already recorded, per session. */
+const seen = new Map<string, Record<string, ModelUsage>>()
+const lastSync = new Map<string, number>()
+const syncTimers = new Map<string, NodeJS.Timeout>()
+const SYNC_MS = 500
+
+const userMsg = (text: string, priority?: 'now' | 'next'): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
+
+/** Persist, and sync the chat card: at most one update per 500 ms per session unless `force` (a trailing flush follows a skipped one). */
+export function save(ctx: Ctx, s: Rec, force = false): void {
+  sessions(ctx).put(s)
+  const now = clock.now()
+  if (force || now - (lastSync.get(s.id) ?? -Infinity) >= SYNC_MS) {
+    lastSync.set(s.id, now)
+    clearTimeout(syncTimers.get(s.id))
+    syncTimers.delete(s.id)
+    syncCard(ctx, s)
+    return
+  }
+  if (syncTimers.has(s.id)) return
+  syncTimers.set(s.id, setTimeout(() => {
+    syncTimers.delete(s.id)
+    try {
+      const f = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
+      if (f) (lastSync.set(s.id, clock.now()), syncCard(ctx, f))
+    } catch { /* ctx closed */ }
+  }, SYNC_MS).unref())
+}
+export const note = (ctx: Ctx, s: Rec, text: string): void => void addEvent(ctx, s.id, { kind: 'note', text })
+/** Change state (status event on a real change) and flush the card. */
+export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
+  if (s.state !== state) {
+    s.state = state
+    addEvent(ctx, s.id, { kind: 'status', state })
+  }
+  save(ctx, s, true)
+}
+
+// ---- options ----
+/** Anti-goals, enforced in code: the runner never auto-approves anything. */
+export function assertSafe(o: Options): void {
+  if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
+  if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
+  if ('allowedTools' in o) throw new Error('allowedTools is not allowed (it skips canUseTool)')
+}
+/** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named, then set the key only under auth 'apiKey'. */
+export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, string | undefined> {
+  const e: Record<string, string | undefined> = { ...process.env }
+  delete e.ANTHROPIC_API_KEY
+  delete e.CLAUDE_KEY
+  for (const k of Object.keys(e)) if (/(KEY|TOKEN|SECRET|PASSWORD|PASSWD)/i.test(k)) delete e[k] // the session's shell must not inherit Boathouse's credentials
+  if (auth === 'apiKey') {
+    const k = resolveKey(ctx, 'anthropic')
+    if (!k) throw new Error('Add an Anthropic key (Settings), or switch Claude Code to its own login')
+    e.ANTHROPIC_API_KEY = k.key
+  }
+  return e
+}
+
+// ---- labels ----
+const EDIT = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+const pathOf = (i: Record<string, unknown>): string | undefined => (typeof i.file_path === 'string' ? i.file_path : typeof i.notebook_path === 'string' ? i.notebook_path : undefined)
+const relTo = (cwd: string, p: string): string => {
+  const r = path.isAbsolute(p) ? path.relative(cwd, p) : p
+  return r.startsWith('..') ? p : r || p
+}
+export function stepOf(cwd: string, name: string, i: Record<string, unknown>): string {
+  const p = pathOf(i)
+  if (name === 'Bash') return `Running ${String(i.command ?? '').slice(0, 60)}`
+  if (EDIT.has(name)) return p ? `Editing ${relTo(cwd, p)}` : 'Editing'
+  if (name === 'Read') return p ? `Reading ${relTo(cwd, p)}` : 'Reading'
+  if (name === 'Grep' || name === 'Glob') return 'Searching'
+  if (name === 'Agent' || name === 'Task') return 'Delegating'
+  return name
+}
+const addFile = (s: Rec, p: string): void => {
+  const r = relTo(s.cwd, p)
+  if (!s.files.includes(r) && s.files.length < 200) s.files.push(r)
+}
+const capInput = (i: unknown): unknown => {
+  const j = JSON.stringify(i) ?? ''
+  return j.length <= 2048 ? i : `${j.slice(0, 2048)}...`
+}
+const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
+
+// ---- message loop ----
+type Block = { type: string; text?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; content?: unknown; is_error?: boolean }
+
+function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
+  const s = l.rec
+  if (m.type === 'system' && m.subtype === 'init') {
+    s.sdkSessionId = m.session_id
+    s.model = m.model
+    s.startedAt ??= clock.now()
+    if (s.state !== 'waiting') setState(ctx, s, 'running')
+    else save(ctx, s, true)
+  } else if (m.type === 'assistant') {
+    delete s.error // the turn is progressing again
+    if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
+    for (const b of m.message.content as unknown as Block[]) {
+      if (b.type === 'text' && b.text?.trim()) {
+        s.lastText = b.text.slice(0, 2048)
+        addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
+      } else if (b.type === 'tool_use' && b.id && b.name) {
+        const input = b.input ?? {}
+        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capInput(input) })
+        l.base = s.step = stepOf(s.cwd, b.name, input)
+        const p = EDIT.has(b.name) ? pathOf(input) : undefined
+        if (p) addFile(s, p)
+      }
+    }
+    save(ctx, s)
+  } else if (m.type === 'user') {
+    const content = m.message.content
+    for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
+      if (b.type === 'tool_result' && b.tool_use_id) addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, tail: tailOf(textOf(b.content), 2048), isError: !!b.is_error })
+    }
+    const fp = (m.tool_use_result as { filePath?: unknown } | undefined)?.filePath
+    if (typeof fp === 'string') addFile(s, fp)
+    save(ctx, s)
+  } else if (m.type === 'tool_progress') {
+    s.step = `${l.base ?? m.tool_name} · ${Math.round(m.elapsed_time_seconds)}s`
+    save(ctx, s)
+  } else if (m.type === 'result') result(ctx, l, m)
+}
+
+/** Record per-model usage deltas and token totals from a result's cumulative modelUsage. */
+function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
+  const s = l.rec
+  const prev = seen.get(s.id) ?? (l.resumed ? undefined : {}) // a resumed session's first totals include earlier spend: baseline only
+  const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  for (const [model, u] of Object.entries(mu)) {
+    tot.input += u.inputTokens
+    tot.output += u.outputTokens
+    tot.cacheRead += u.cacheReadInputTokens
+    tot.cacheWrite += u.cacheCreationInputTokens
+    if (!prev) continue
+    const p = prev[model]
+    const d = (a: number, b?: number) => Math.max(0, a - (b ?? 0))
+    const tokens = { input: d(u.inputTokens, p?.inputTokens), output: d(u.outputTokens, p?.outputTokens), cacheRead: d(u.cacheReadInputTokens, p?.cacheReadInputTokens), cacheWrite: d(u.cacheCreationInputTokens, p?.cacheCreationInputTokens), serverTools: d(u.webSearchRequests, p?.webSearchRequests) }
+    if (Object.values(tokens).some((n) => n > 0)) ctx.usage.record({ agentId: s.agentId, source: 'claude-code', model, tokens })
+  }
+  seen.set(s.id, mu)
+  if (Object.keys(mu).length) s.tokens = tot
+}
+
+/** Tell the owning Bot (hidden turn) that a session turn ended or failed, so it reports in chat. Never throws. */
+export function report(ctx: Ctx, s: Rec, what: string): void {
+  try {
+    const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${(s.lastText ?? '(none)').slice(0, 600)}. Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
+    void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true })).catch(() => {})
+  } catch { /* no loop (tests) */ }
+}
+
+function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
+  const s = l.rec
+  const mu = r.modelUsage ?? {}
+  const empty = r.total_cost_usd === 0 && r.num_turns === 0 // a zeroed result (e.g. after interrupt) must not reset totals or the usage baseline
+  if (!empty) {
+    s.turns += r.num_turns
+    s.costUsd = Math.max(s.costUsd, r.total_cost_usd)
+    accrue(ctx, l, mu)
+  }
+  addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype })
+  let err: string | undefined
+  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? `Budget of $${config(ctx).maxBudgetUsd} reached` : r.subtype
+  else if (r.is_error) err = r.result
+  if (l.interrupted && r.subtype === 'error_during_execution') err = undefined // the result of our own interrupt
+  const byOwner = l.interrupted
+  l.interrupted = false
+  if (err) (s.error = err, note(ctx, s, `Turn ended: ${err}`))
+  else delete s.error
+  delete s.step
+  delete s.waiting
+  delete l.base
+  l.idleAt = clock.now()
+  setState(ctx, s, 'idle')
+  if (!byOwner) env.report(ctx, s, err ? `failed: ${err}` : 'finished its turn')
+}
+
+async function pump(ctx: Ctx, l: Live): Promise<void> {
+  try {
+    for await (const m of l.query) {
+      try { handle(ctx, l, m) } catch (e) { console.error('[claude-code] message failed:', errMsg(e)) }
+    }
+    finish(ctx, l, 'failed', 'The Claude Code process ended unexpectedly')
+  } catch (e) {
+    const err = `${cliError(e)}${l.rec.stderrTail ? `\n${l.rec.stderrTail.trim()}` : ''}`
+    finish(ctx, l, 'failed', ctx.vault?.scrubAll?.(err) ?? err)
+  }
+}
+
+/** Deny the pending approval (so no card or inbox item stays pending), then clear it. */
+function denyWaiting(ctx: Ctx, s: Rec): void {
+  if (s.waiting) ctx.approvals.resolve(s.waiting.approvalId, 'deny')
+  delete s.waiting
+}
+
+/** The one place a live session ends. Idempotent: stop, idle close and the generator ending may all arrive. */
+function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?: string): void {
+  if (l.done) return
+  l.done = true
+  const s = l.rec
+  if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
+  s.live = false
+  s.endedAt = clock.now()
+  denyWaiting(ctx, s)
+  delete s.step
+  if (state === 'failed' && error) {
+    s.error = error
+    note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
+  }
+  setState(ctx, s, state)
+  if (state === 'failed') env.report(ctx, s, `failed: ${error ?? 'unknown error'}`)
+  try { tick(ctx) } catch { /* ctx closed */ }
+}
+function shut(l: Live): void {
+  l.input.close()
+  l.abort.abort()
+  try { l.query.close?.() } catch { /* already closed */ }
+}
+
+// ---- admission ----
+/** Below this free-memory percentage a start needs the owner's explicit confirmation. */
+export const LOW_MEMORY_PCT = 20
+const OFF = 'Claude Code is off. Turn it on from the Apps page'
+/** Throws when the plugin is off; otherwise the free-memory percentage if a start must be confirmed first. */
+function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
+  if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
+  const level = mem.level()
+  if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
+}
+
+function failNow(ctx: Ctx, s: Rec, msg: string): void {
+  s.live = false
+  s.error = msg
+  s.endedAt = clock.now()
+  note(ctx, s, `Failed: ${msg}`)
+  setState(ctx, s, 'failed')
+}
+
+/** The budget hard stop, before any SDK query: throws 429 naming the limit; audited like withGuards' refusals. */
+function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
+  const over = ctx.usage.check(s.agentId, { source: 'claude-code', model })
+  if (!over) return
+  ctx.audit.log('budget_refusal', s.agentId, { source: 'claude-code', message: over.message, scope: over.scope, key: over.key })
+  throw new HttpError(429, over.message)
+}
+
+/** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
+function spawn(ctx: Ctx, s: Rec, first: string): void {
+  const c = config(ctx)
+  budgetGate(ctx, s, s.model ?? c.model)
+  if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
+  let sdkEnv: Record<string, string | undefined>
+  try { sdkEnv = buildEnv(ctx, c.auth) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  let cli: string | undefined
+  try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  const abort = new AbortController()
+  const input = new PushQueue<SDKUserMessage>()
+  input.push(userMsg(first))
+  s.stderrTail = ''
+  const model = s.model ?? c.model
+  const options: Options = {
+    cwd: s.cwd, ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
+    permissionMode: 'default', canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
+    abortController: abort, stderr: (d: string) => void (s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096)),
+    settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+  }
+  assertSafe(options)
+  let q: Query
+  try { q = env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
+  const l: Live = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
+  livesOf(ctx).set(s.id, l)
+  s.live = true
+  s.startedAt ??= clock.now()
+  s.step = 'Starting'
+  for (const k of ['waiting', 'error', 'endedAt'] as const) delete s[k]
+  setState(ctx, s, 'running')
+  void pump(ctx, l)
+}
+
+/** Persist the record and spawn the SDK query. The caller has already passed `admit`. */
+export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
+  sessions(ctx).put(rec)
+  try { spawn(ctx, rec, rec.prompt) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
+}
+
+const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'
+
+/** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
+export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean }): Promise<Rec | CodeNeedsConfirm> {
+  const ask = admit(ctx, o.confirm)
+  if (ask) return ask
+  const repo = repoOf(ctx, o.repoId)
+  if (!repo) throw new HttpError(404, `No such repo "${o.repoId}"`)
+  if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
+  if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
+  const title = (o.title?.trim() || o.prompt.trim().split('\n')[0]!.slice(0, 60) || 'Resumed session').slice(0, 200)
+  const wt = o.worktree || (o.resume ? 'none' : 'new')
+  let cwd = repo.path
+  let branch: string | undefined
+  try {
+    if (wt === 'new') {
+      const made = await addWorktree(repo.path, o.branch?.trim() || `${slug(title)}-${uid().slice(0, 4)}`, repo.base)
+      cwd = made.path
+      branch = made.branch
+    } else {
+      const real = (p: string) => { try { return fs.realpathSync(p) } catch { return p } }
+      const hit = (await worktrees(repo.path)).find((w) => real(w.path) === real(wt === 'none' ? repo.path : wt))
+      if (!hit) throw new HttpError(400, 'That folder is not a worktree of this repo')
+      cwd = hit.path
+      branch = hit.branch
+    }
+  } catch (e) {
+    throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
+  }
+  const rec: Rec = {
+    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source,
+    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(),
+  }
+  await startSession(ctx, rec)
+  return sessions(ctx).get(rec.id) ?? rec
+}
+
+const need = (ctx: Ctx, id: string): Rec => {
+  const s = livesOf(ctx).get(id)?.rec ?? sessions(ctx).get(id)
+  if (!s) throw new HttpError(404, 'No such session')
+  return s
+}
+
+export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now'): Promise<void> {
+  const s = need(ctx, id)
+  const l = livesOf(ctx).get(id)
+  if (!l) throw new HttpError(409, 'The session is not running; resume it first')
+  if (!text.trim()) throw new HttpError(400, 'Nothing to send')
+  l.input.push(userMsg(text, priority))
+  note(ctx, s, `Owner${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}`)
+  if (s.state === 'idle') {
+    delete l.idleAt
+    s.step = 'Thinking'
+    setState(ctx, s, 'running')
+  }
+}
+
+export async function interrupt(ctx: Ctx, id: string): Promise<void> {
+  const s = need(ctx, id)
+  const l = livesOf(ctx).get(id)
+  if (!l) throw new HttpError(409, 'The session is not running')
+  if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
+  await l.query.interrupt().catch(() => {}) // the process may already be gone
+  delete s.step
+  denyWaiting(ctx, s)
+  l.idleAt = clock.now()
+  setState(ctx, s, 'idle')
+}
+
+export async function stop(ctx: Ctx, id: string): Promise<void> {
+  const s = need(ctx, id)
+  const l = livesOf(ctx).get(id)
+  if (!l) {
+    if (s.state !== 'queued') return
+    s.endedAt = clock.now()
+    return setState(ctx, s, 'stopped')
+  }
+  finish(ctx, l, 'stopped')
+  shut(l)
+}
+
+export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean): Promise<CodeNeedsConfirm | undefined> {
+  const s = need(ctx, id)
+  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running')
+  const ask = admit(ctx, confirm)
+  if (ask) return ask
+  spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt))
+}
+
+/** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */
+export function tick(ctx: Ctx): void {
+  const c = config(ctx)
+  const now = clock.now()
+  const off = ctx.plugins.isOff('claude-code')
+  for (const l of [...livesOf(ctx).values()]) {
+    if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
+    if (l.rec.state !== 'idle' || !l.idleAt || now - l.idleAt <= c.idleCloseMin * 60_000) continue
+    note(ctx, l.rec, `Closed after ${c.idleCloseMin} min idle; Resume continues it`)
+    finish(ctx, l, 'idle')
+    shut(l)
+  }
+}
+
+/** Boot: live sessions become idle and not live. */
+export function recoverSessions(ctx: Ctx): void {
+  for (const s of sessions(ctx).list()) {
+    if (!s.live) continue
+    s.live = false
+    if (s.state === 'running' || s.state === 'waiting' || s.state === 'idle') s.state = 'idle'
+    delete s.waiting
+    delete s.step
+    note(ctx, s, 'Server restarted; Resume continues it')
+    save(ctx, s, true)
+  }
+}

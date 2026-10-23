@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { test } from 'node:test'
+import WebSocket from 'ws'
+import { ensureToken } from '../../config.js'
+import { createApp } from '../../http.js'
+import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import { upgradeListener } from '../../upgrade.js'
+import { controlFor } from './control.js'
+import type { PluginManifest } from '../types.js'
+import { limits } from './display.js'
+import { useSandbox, type DisplayStream, type Sandbox } from './sandbox.js'
+
+const HELLO = Buffer.from('RFB 003.008\n')
+const key = Buffer.from([4, 1, 0, 0, 0, 0, 0, 65])
+const upd = Buffer.from([3, 0, 0, 0, 0, 0, 5, 0, 5, 0])
+
+function fakeStream() {
+  const sent: Buffer[] = []
+  let data: (b: Buffer) => void = () => {}
+  let onClose: () => void = () => {}
+  let closed = false
+  const s: DisplayStream & { sent: Buffer[]; push(b: Buffer): void; die(): void; closed(): boolean } = {
+    sent, send: (b) => void sent.push(b), onData: (cb) => void (data = cb), onClose: (cb) => void (onClose = cb),
+    close: () => { closed = true; onClose() }, push: (b) => data(b), die: () => onClose(), closed: () => closed,
+  }
+  return s
+}
+
+const devPlugin: PluginManifest = { id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined) }
+
+async function setup(opts: { ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped' } = {}) {
+  const m = makeCtx(new FakeClaude([]), undefined, [devPlugin])
+  const streams: ReturnType<typeof fakeStream>[] = []
+  let execs = 0
+  const sb = {
+    exec: async () => (execs++, { output: '', exitCode: 0 }), state: async () => opts.state ?? ('running' as const),
+    display: {
+      size: { width: 1280, height: 800 }, ensure: async () => opts.ensure ?? ('ready' as const), status: async () => 'ready' as const,
+      screenshot: async () => ({ jpegBase64: '/9j/', width: 640, height: 400 }), input: async () => {},
+      view: async () => ({ kind: 'rfb' as const, open: async () => { const s = fakeStream(); streams.push(s); return s } }),
+    },
+  } as unknown as Sandbox
+  useSandbox(m.ctx, sb)
+  const agent = m.ctx.agents.ensureMain()
+  const token = ensureToken(m.ctx.cfg.dataRoot)
+  const server: Server = createServer()
+  server.on('upgrade', upgradeListener(m.ctx))
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  const port = (server.address() as AddressInfo).port
+  const url = (id = agent.id, q = '') => `ws://127.0.0.1:${port}/api/agents/${id}/display/ws${q}`
+  const open = (u: string, protocols?: string[], headers?: Record<string, string>) => new WebSocket(u, protocols, { headers })
+  const settle = (w: WebSocket) => new Promise<{ ok: boolean; code?: number }>((res) => {
+    w.once('open', () => res({ ok: true }))
+    w.once('unexpected-response', (_q, r) => res({ ok: false, code: r.statusCode }))
+    w.once('error', () => res({ ok: false, code: 0 })) // 0: the server dropped the socket without answering
+  })
+  const app = createApp(m.ctx, token)
+  return { ...m, agent, token, url, open, settle, streams, app, execs: () => execs, close: () => (server.closeAllConnections(), server.close(), m.cleanup()) }
+}
+
+test('ws auth: missing or wrong token 401, query-string token 400, bad Origin 403, unknown agent 404, container names in the path go nowhere', async () => {
+  const s = await setup()
+  try {
+    assert.deepEqual(await s.settle(s.open(s.url())), { ok: false, code: 401 })
+    assert.deepEqual(await s.settle(s.open(s.url(), ['bearer.wrong'])), { ok: false, code: 401 })
+    assert.deepEqual(await s.settle(s.open(s.url(s.agent.id, `?token=${s.token}`), [`bearer.${s.token}`])), { ok: false, code: 400 })
+    assert.deepEqual(await s.settle(s.open(s.url(), [`bearer.${s.token}`], { Origin: 'https://evil.example' })), { ok: false, code: 403 })
+    assert.deepEqual(await s.settle(s.open(s.url('nope'), [`bearer.${s.token}`])), { ok: false, code: 404 })
+    assert.deepEqual(await s.settle(s.open(s.url('grokbot-box-x/../../etc', ''), [`bearer.${s.token}`])), { ok: false, code: 0 }) // no route: socket destroyed
+    assert.deepEqual(await s.settle(s.open(s.url('grokbot-box-x', ''), [`bearer.${s.token}`])), { ok: false, code: 404 }) // a container name is not an agent
+    assert.equal(s.streams.length, 0)
+    const dev = s.open(s.url(), ['bearer.dev-tok'])
+    assert.equal((await s.settle(dev)).ok, true) // a paired-device token is accepted
+    assert.equal(dev.protocol, 'bearer.dev-tok')
+    dev.close()
+    assert.ok(s.ctx.audit.list().filter((e) => e.kind === 'auth_failure').length >= 2)
+    assert.ok(!JSON.stringify(s.ctx.audit.list()).includes(s.token))
+  } finally { s.close() }
+})
+
+test('ws: pipes RFB both ways; view-only drops input, control passes it; answers with the bearer subprotocol only', async () => {
+  const s = await setup()
+  try {
+    const w = s.open(s.url(), [`bearer.${s.token}`], { Origin: 'file://' })
+    assert.equal((await s.settle(w)).ok, true)
+    assert.equal(w.protocol, `bearer.${s.token}`)
+    await waitFor(() => s.streams.length === 1)
+    const got: Buffer[] = []
+    w.on('message', (d) => got.push(d as Buffer))
+    s.streams[0].push(HELLO)
+    await waitFor(() => got.length === 1)
+    assert.deepEqual(got[0], HELLO)
+    for (const b of [HELLO, Buffer.from([1]), Buffer.from([1])]) w.send(b)
+    w.send(Buffer.concat([key, upd]))
+    await waitFor(() => Buffer.concat(s.streams[0].sent).includes(upd))
+    assert.ok(!Buffer.concat(s.streams[0].sent).includes(key), 'view-only: key event must not reach the box')
+    const base = s.execs()
+    controlFor(s.ctx).start(s.agent.id)
+    w.send(key)
+    await waitFor(() => Buffer.concat(s.streams[0].sent).includes(key))
+    assert.ok(s.execs() > base, 'owner input counts as box activity')
+    w.close()
+    await waitFor(() => s.streams[0].closed())
+    assert.equal(controlFor(s.ctx).active(s.agent.id), false, 'the last window closing hands the screen back')
+  } finally { s.close() }
+})
+
+test('ws: a server that does not speak RFB 3.8 is dropped; an unknown client message closes; the box dying closes the socket', async () => {
+  const s = await setup()
+  try {
+    const bad = s.open(s.url(), [`bearer.${s.token}`])
+    await s.settle(bad)
+    await waitFor(() => s.streams.length === 1)
+    const closed = new Promise<number>((r) => bad.once('close', (c) => r(c)))
+    s.streams[0].push(Buffer.from('SSH-2.0-OpenSSH\n'))
+    assert.equal(await closed, 1011)
+
+    const w = s.open(s.url(), [`bearer.${s.token}`])
+    await s.settle(w)
+    await waitFor(() => s.streams.length === 2)
+    const c2 = new Promise<number>((r) => w.once('close', (c) => r(c)))
+    for (const b of [HELLO, Buffer.from([1]), Buffer.from([1]), Buffer.from([99])]) w.send(b)
+    assert.equal(await c2, 1008)
+
+    const w3 = s.open(s.url(), [`bearer.${s.token}`])
+    await s.settle(w3)
+    await waitFor(() => s.streams.length === 3)
+    const c3 = new Promise<number>((r) => w3.once('close', (c) => r(c)))
+    s.streams[2].die()
+    assert.equal(await c3, 1001)
+  } finally { s.close() }
+})
+
+test('ws: a third viewer is refused; no display image closes with 1011; an idle socket closes', async () => {
+  const s = await setup()
+  try {
+    const a = s.open(s.url(), [`bearer.${s.token}`]); const b = s.open(s.url(), [`bearer.${s.token}`])
+    await Promise.all([s.settle(a), s.settle(b)])
+    assert.deepEqual(await s.settle(s.open(s.url(), [`bearer.${s.token}`])), { ok: false, code: 429 })
+    a.close(); b.close()
+    await waitFor(() => s.streams.every((x) => x.closed()))
+    const was = limits.idleMs
+    limits.idleMs = 30
+    try {
+      const w = s.open(s.url(), [`bearer.${s.token}`])
+      const closed = new Promise<number>((r) => w.once('close', (c) => r(c)))
+      await s.settle(w)
+      assert.equal(await closed, 1000) // nothing moved for idleMs
+    } finally { limits.idleMs = was }
+  } finally { s.close() }
+  const u = await setup({ ensure: 'unavailable' })
+  try {
+    const w = u.open(u.url(), [`bearer.${u.token}`])
+    const code = new Promise<number>((r) => w.once('close', (c) => r(c)))
+    await u.settle(w)
+    assert.equal(await code, 1011)
+  } finally { u.close() }
+})
+
+test('routes: need the owner token; state does not start anything; control and wake behave; screenshot is a rate-limited JPEG', async () => {
+  const s = await setup()
+  try {
+    const auth = { authorization: `Bearer ${s.token}` }
+    const id = s.agent.id
+    for (const [m, p] of [['GET', ''], ['POST', '/wake'], ['POST', '/control'], ['GET', '/screenshot']] as const)
+      assert.equal((await s.app.request(`/api/agents/${id}/display${p}`, { method: m })).status, 401, p)
+    const st = await (await s.app.request(`/api/agents/${id}/display`, { headers: auth })).json()
+    assert.deepEqual(st, { state: 'running', display: 'ready', width: 1280, height: 800, control: false })
+    assert.equal(s.execs(), 0)
+    const on = await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ on: true }) })
+    assert.deepEqual(await on.json(), { control: true })
+    assert.equal(controlFor(s.ctx).active(id), true)
+    await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) })
+    assert.equal(controlFor(s.ctx).active(id), false)
+    assert.deepEqual(s.ctx.audit.list().filter((e) => e.kind === 'display_control').map((e) => e.data.on), [false, true])
+    assert.equal((await s.app.request(`/api/agents/${id}/display/wake`, { method: 'POST', headers: auth })).status, 200)
+    assert.equal((await s.app.request(`/api/agents/${id}/display/wake`, { method: 'POST', headers: auth })).status, 429)
+    const shot = await s.app.request(`/api/agents/${id}/display/screenshot`, { headers: auth })
+    assert.equal(shot.headers.get('content-type'), 'image/jpeg')
+    assert.equal(shot.headers.get('cache-control'), 'no-store')
+    assert.equal((await s.app.request(`/api/agents/${id}/display/screenshot`, { headers: auth })).status, 429)
+    assert.equal((await s.app.request(`/api/agents/nope/display`, { headers: auth })).status, 404)
+  } finally { s.close() }
+})
+
+test('ws: a client that talks past the handshake before the screen is up is cut off; RFB 3.3 is refused', async () => {
+  const s = await setup()
+  try {
+    const w = s.open(s.url(), [`bearer.${s.token}`])
+    await s.settle(w)
+    await waitFor(() => s.streams.length === 1)
+    const c = new Promise<number>((r) => w.once('close', (code) => r(code)))
+    w.send(Buffer.from('RFB 003.003\n'))
+    w.send(Buffer.from([1]))
+    assert.equal(await c, 1008) // the filter refuses the version before anything reaches the box
+    assert.equal(Buffer.concat(s.streams[0].sent).length, 0)
+  } finally { s.close() }
+})
+
+test('ws: a stopped box is not woken by a viewer; the socket closes 1011 and nothing is exec\'d', async () => {
+  const s = await setup({ state: 'stopped' })
+  try {
+    const w = s.open(s.url(), [`bearer.${s.token}`])
+    const closed = new Promise<number>((r) => w.once('close', (c) => r(c)))
+    assert.equal(await closed, 1011)
+    assert.equal(s.execs(), 0)
+    assert.equal(s.streams.length, 0)
+  } finally { s.close() }
+})

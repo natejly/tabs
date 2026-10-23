@@ -1,9 +1,10 @@
 import { CORE_PLUGIN } from '@grokbot/protocol'
-import type { Agent, PluginInfo, PluginState } from '@grokbot/protocol'
+import type { Agent, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@grokbot/protocol'
 import { serverToolName, type PluginManifest, type PluginStatus } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, SCHEMA } from '../db.js'
 import type { Ctx } from '../ctx.js'
+import { checkProvisions, SLOTS } from '../slots.js'
 import { errMsg } from '../util.js'
 
 const tableOf = (ddl: string) => /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\[]?(\w+)/i.exec(ddl)?.[1]?.toLowerCase()
@@ -30,15 +31,28 @@ export function checkDeclarations(ms: PluginManifest[]): { colls: string[]; sche
 
 type Factory = (id: string) => PluginManifest | undefined
 
+/** Provider-only plugins (engines with nothing to show) never appear as apps or suggestions. */
+export const providerOnly = (m: PluginManifest): boolean => !!m.provides?.length && !m.tools.length && !m.consumes?.length
+export const isHidden = (m: PluginManifest): boolean => !!m.hidden || m.suggestable === false || providerOnly(m)
+
+export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connection.provider === 'mcp' ? 'mcp' : 'account') : 'builtin')
+
 export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> => ({
   id: m.id, name: m.name, icon: m.icon, version: m.version, description: m.description,
   tools: [...m.tools.map((t) => t.name), ...(m.serverTools ?? []).map(serverToolName)],
   hot: m.hot, outbound: m.outbound,
+  ...(m.triggers?.length ? { triggers: m.triggers } : {}),
   ...(m.skills ? { skills: m.skills } : {}),
   ...(m.connection ? { connection: m.connection } : {}),
+  kind: kindOf(m),
+  ...(m.app ? { app: true } : {}),
+  ...(m.hidden || m.suggestable === false ? { hidden: true } : {}),
   defaultEnabled: m.defaultEnabled,
   ...(m.requires ? { requires: m.requires } : {}),
-  ...(m.id === CORE_PLUGIN ? { alwaysOn: true } : {}),
+  ...(m.provides?.length ? { provides: m.provides.map(({ slot, id, label }) => ({ slot, id, label })) } : {}),
+  ...(m.consumes?.length ? { consumes: m.consumes } : {}),
+  ...(m.id === CORE_PLUGIN || m.alwaysOn ? { alwaysOn: true } : {}),
+  ...(m.source ? { source: m.source } : {}),
 })
 
 /**
@@ -49,11 +63,13 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
 export class Plugins {
   private map = new Map<string, PluginManifest>()
   private factories = new Map<string, Factory>()
+  private stops: (() => void)[] = []
   constructor(private ctx: Ctx) {
-    for (const m of BUILTIN) this.map.set(m.id, m)
+    for (const m of BUILTIN) this.register(m)
   }
 
   register(m: PluginManifest): void {
+    checkProvisions(m, this.map.values())
     this.map.set(m.id, m)
   }
   unregister(id: string): void {
@@ -75,14 +91,56 @@ export class Plugins {
   list(): PluginManifest[] {
     return [...this.map.values()]
   }
+  /** The plugin whose conversation driver owns thread `id`, if any. */
+  threadDriver(id: string): PluginManifest | undefined {
+    return this.list().find((p) => p.threads?.owns(this.ctx, id))
+  }
+
+  /** Settings > Plugins: the owner turned this plugin off for the whole app. */
+  isOff(id: string): boolean {
+    return id !== CORE_PLUGIN && this.ctx.settings.get().disabledPlugins.includes(id)
+  }
+
+  /** A skill that a plugin manages (source `pkg:<id>`) is usable only while that plugin is ready. */
+  skillOk(s: Pick<Skill, 'source'>): boolean {
+    const owner = s.source.includes(':') ? this.get(s.source) : undefined
+    return !s.source.includes(':') || (!!owner && this.status(owner).state === 'ready')
+  }
 
   /** Readiness of the plugin itself, independent of any Bot. */
   status(m: PluginManifest): PluginStatus {
+    if (this.isOff(m.id)) return { state: 'needs_connection', hint: m.app || m.connection ? 'Turned off. Turn it on from the Apps page.' : 'Turned off in Settings > Plugins.' }
+    let st: PluginStatus
     try {
-      return m.status?.(this.ctx) ?? { state: 'ready' }
+      st = m.status?.(this.ctx) ?? { state: 'ready' }
     } catch (e) {
       return { state: 'error', error: errMsg(e) }
     }
+    if (st.state !== 'ready') return st
+    // A consumer is only as ready as its slots' global providers. Client slots depend on the request, so their routes check them.
+    for (const slot of m.consumes ?? []) {
+      if (SLOTS[slot].side === 'client') continue
+      const s = this.ctx.slots.status(slot)
+      if (s.state === 'ready') continue
+      const msg = (s.state === 'error' ? s.error : s.state === 'needs_connection' ? (s.hint ?? 'needs setup') : 'needs review').replace(/[.\s]+$/, '')
+      const prov = s.provider ? ` (${this.ctx.slots.providers(slot).find((x) => x.p.id === s.provider)?.p.label ?? s.provider})` : ''
+      return { state: 'needs_connection', hint: `${SLOTS[slot].label}${prov} is not ready: ${msg}. Choose or fix a provider in Settings > Plugins.` }
+    }
+    return st
+  }
+
+  /** How the owner connects `m`: its own descriptor, else by connection type; a consumer whose engine is missing opens Settings > Plugins. */
+  connectVia(m: PluginManifest): ConnectVia {
+    const own = m.connectVia?.(this.ctx)
+    if (own) return own
+    if (m.connection) return { kind: m.connection.provider === 'mcp' ? 'mcp' : 'oauth' }
+    const ownReady = (() => { try { return (m.status?.(this.ctx) ?? { state: 'ready' }).state === 'ready' } catch { return false } })()
+    return ownReady && !this.isOff(m.id) && m.consumes?.length ? { kind: 'open', target: 'settings:plugins' } : { kind: 'open', target: 'app' }
+  }
+
+  /** Agent-facing text for a plugin that needs connecting, with the deep link the owner can click. */
+  connectNote(m: PluginManifest, hint?: string): string {
+    return `${m.name} needs connecting${hint ? `: ${hint.replace(/[.\s]+$/, '')}` : ''}. The owner can connect it here: boathouse://connect/${m.id}`
   }
 
   defaultIds(): string[] {
@@ -92,21 +150,26 @@ export class Plugins {
   /** Plugin ids a Bot has turned on (`core` always; unmigrated Bots get the pre-v3 set). Unknown ids are kept so a reconnecting MCP server comes back enabled. */
   idsFor(agent: Agent): string[] {
     const ids = agent.plugins ?? LEGACY_PLUGINS
-    return [CORE_PLUGIN, ...ids.filter((i) => i !== CORE_PLUGIN)]
+    const on = this.list().filter((m) => m.alwaysOn && m.id !== CORE_PLUGIN).map((m) => m.id) // hidden always-on plugins (`alwaysOn`)
+    return [CORE_PLUGIN, ...on, ...ids.filter((i) => i !== CORE_PLUGIN && !on.includes(i))]
   }
 
   /** Manifests that are enabled for the Bot AND ready: these contribute tools. */
   activeFor(agent: Agent): PluginManifest[] {
-    return this.idsFor(agent).flatMap((id) => {
+    const on = this.idsFor(agent).flatMap((id) => {
       const m = this.get(id)
       return m && this.status(m).state === 'ready' ? [m] : []
     })
+    // Providers of the slots those plugins use bring their extra tools into the turn.
+    const have = new Set(on.map((m) => m.id))
+    const extra = this.ctx.slots.providerPlugins([...new Set(on.flatMap((m) => m.consumes ?? []))], agent).filter((id) => !have.has(id)).flatMap((id) => this.get(id) ?? [])
+    return [...on, ...extra]
   }
 
   info(m: PluginManifest, agent?: Agent): PluginInfo {
     const st = this.status(m)
     const on = m.id === CORE_PLUGIN || (agent ? this.idsFor(agent).includes(m.id) : false)
-    const state: PluginState = st.state === 'error' ? 'error' : st.state === 'needs_connection' ? 'needs_connection' : on ? 'enabled' : 'available'
+    const state: PluginState = st.state === 'ready' ? (on ? 'enabled' : 'available') : st.state
     return { ...toDto(m), state, ...(st.state === 'error' ? { error: st.error } : {}) }
   }
 
@@ -115,10 +178,42 @@ export class Plugins {
     return this.list().map((m) => this.info(m, agent))
   }
 
+  /** Effective policy of one tool: the owner's global override, else the plugin's default (connected-app writes and every MCP tool ask first). */
+  policy(pluginId: string | undefined, tool: string): ToolPolicy {
+    return this.ctx.settings.get().toolPolicy[tool] ?? this.defaultPolicy(pluginId, tool)
+  }
+  defaultPolicy(pluginId: string | undefined, tool: string): ToolPolicy {
+    const c = pluginId ? this.get(pluginId) : undefined
+    return c?.connection && (c.connection.provider === 'mcp' || c.outbound.includes(tool)) ? 'ask' : 'allow'
+  }
+
+  /** Run every plugin's `start` (after migrate); `stop()` ends them. */
+  start(): void {
+    for (const p of this.list()) {
+      try {
+        const stop = p.start?.(this.ctx)
+        if (stop) this.stops.push(stop)
+      } catch (e) { console.error(`[plugin ${p.id}] start failed: ${errMsg(e)}`) }
+    }
+  }
+  stop(): void {
+    for (const s of this.stops.splice(0)) try { s() } catch (e) { console.error(`[plugin] stop failed: ${errMsg(e)}`) }
+  }
+
   /** P3: names for the prompt's one-line "not connected" index: plugins with tools that this Bot has not enabled. */
   notEnabled(agent: Agent): string[] {
     const on = new Set(this.idsFor(agent))
-    return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && (m.tools.length || m.serverTools?.length)).map((m) => `${m.name} (${m.id})`)
+    return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && !providerOnly(m) && !this.isOff(m.id) && (m.tools.length || m.serverTools?.length || m.suggestable === true)).map((m) => `${m.name} (${m.id})`)
+  }
+
+  /** Connect notes (with deep links) for plugins this Bot has enabled whose tools are missing until the owner connects them. */
+  needsConnect(agent: Agent): string[] {
+    return this.idsFor(agent).flatMap((id) => {
+      const m = this.get(id)
+      if (!m || id === CORE_PLUGIN || this.isOff(id) || isHidden(m)) return []
+      const st = this.status(m)
+      return st.state === 'needs_connection' ? [this.connectNote(m, st.hint)] : []
+    })
   }
 
   /**
@@ -137,7 +232,7 @@ export class Plugins {
     try { await this.get(pluginId)?.purge?.(ctx) } catch (e) { fail(pluginId, 'purge', e) }
     const plugins: Record<string, number> = {}
     for (const p of this.list()) {
-      try { if (p.purgeSource) plugins[p.id] = p.purgeSource(ctx, pluginId) } catch (e) { fail(p.id, 'purgeSource', e) }
+      try { if (p.purgeSource) plugins[p.id] = await p.purgeSource(ctx, pluginId) } catch (e) { fail(p.id, 'purgeSource', e) }
     }
     ctx.audit.log('plugin_purged', undefined, { pluginId, outputs, plugins, ...(errors.length ? { errors } : {}) })
     return { outputs, plugins }

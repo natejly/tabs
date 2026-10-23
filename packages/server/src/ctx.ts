@@ -2,23 +2,29 @@ import { Agents } from './agents.js'
 import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
 import { Bridge } from './bridge.js'
-import { createDockerBox, type Box } from './box.js'
 import { withGuards, type ClaudeClient } from './claude.js'
 import { loadConfig, type Config } from './config.js'
 import { COLLS, Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
+import { wireBudgetAlerts } from './budget.js'
+import { Inbox } from './inbox.js'
 import { Loop } from './loop.js'
 import { Outputs } from './outputs.js'
-import { BUILTIN } from './plugins/builtin.js'
+import { resolveKey } from './providers/keys.js'
+import { BUILTIN, SLOT_DEFAULTS, SLOT_DYNAMIC } from './plugins/builtin.js'
 import { checkDeclarations, Plugins } from './plugins/registry.js'
 import type { PluginManifest } from './plugins/types.js'
+import type { VaultHooks } from './tools/types.js'
+import { Slots } from './slots.js'
+import type { SlotId } from '@grokbot/protocol'
 import { Skills } from './skills.js'
 import { Suggestions } from './suggestions.js'
+import { Trace } from './trace.js'
+import { Triggers } from './plugins/routines/triggers.js'
 import { Scheduler } from './scheduler.js'
 import { SettingsStore } from './settings.js'
 import { Tasks } from './tasks.js'
 import { errMsg } from './util.js'
-import { Trace } from './trace.js'
 import { Usage } from './usage.js'
 import { Messages, Transcript } from './transcript.js'
 
@@ -34,22 +40,27 @@ export interface Ctx {
   agents: Agents
   settings: SettingsStore
   claude: ClaudeClient
-  box: Box
   bridge: Bridge
   approvals: Approvals
   tasks: Tasks
   scheduler: Scheduler
+  /** Fires routines for every trigger kind; plugins emit events with `ctx.triggers.forPlugin(id).fire(...)`. */
+  triggers: Triggers
   loop: Loop
   plugins: Plugins
+  slots: Slots
   skills: Skills
   outputs: Outputs
   suggestions: Suggestions
   trace: Trace
+  inbox: Inbox
+  /** Installed by the vault plugin at boot. */
+  vault?: VaultHooks
   /** A collection a plugin declared in `collections`; throws on any other name. */
   store<T extends object>(name: string): Coll<T>
 }
 
-export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; plugins?: PluginManifest[] }): Ctx {
+export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>> }): Ctx {
   const cfg = o.cfg ?? loadConfig()
   const manifests = [...BUILTIN, ...(o.plugins ?? [])]
   const decl = checkDeclarations(manifests)
@@ -76,7 +87,6 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
         for (const r of ctx.scheduler.list(scope === 'total' ? undefined : agentId)) if (!r.paused) ctx.scheduler.update(r.id, { paused: true })
       },
     }),
-    box: o.box ?? createDockerBox(cfg.boxImage),
     bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
     store: <T extends object>(name: string) => {
       if (!decl.colls.includes(name)) throw new Error(`undeclared collection ${name}`)
@@ -87,13 +97,18 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; box?: Box; pl
   } as Ctx
   ctx.plugins = new Plugins(ctx)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
+  settings.keyed = (p) => !!resolveKey(ctx, p)
+  ctx.slots = new Slots(ctx, { ...SLOT_DEFAULTS, ...o.slotDefaults }, Object.fromEntries(Object.entries(SLOT_DYNAMIC).filter(([k]) => !o.slotDefaults?.[k as SlotId])))
   ctx.skills = new Skills(db, cfg.dataRoot, () => ctx.cfg.claudeSkillsDir)
   ctx.outputs = new Outputs(cfg.dataRoot)
   ctx.suggestions = new Suggestions(ctx)
+  ctx.inbox = new Inbox(ctx)
+  wireBudgetAlerts(ctx)
   ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)
   ctx.tasks = new Tasks(ctx)
+  ctx.triggers = new Triggers(ctx)
   ctx.scheduler = new Scheduler(ctx)
   ctx.loop = new Loop(ctx)
   return ctx
@@ -105,6 +120,8 @@ export async function recover(ctx: Ctx): Promise<void> {
   ctx.tasks.recover()
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
+  ctx.agents.migrateModels()
+  ctx.settings.migrateOpenAiModels()
   for (const p of ctx.plugins.list()) {
     try {
       await p.migrate?.(ctx)
@@ -112,6 +129,8 @@ export async function recover(ctx: Ctx): Promise<void> {
       console.error(`[migrate] ${p.id}:`, errMsg(e))
     }
   }
+  ctx.plugins.start()
+  ctx.inbox.reconcile() // after start: sources have settled, re-publish what still waits and drop the stale
   ctx.agents.ensureMain()
   ctx.outputs.sweep() // L3: 7-day expiry
   ctx.scheduler.start()

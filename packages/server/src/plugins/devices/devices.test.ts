@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict'
+import type { Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { test } from 'node:test'
+import { serve } from '@hono/node-server'
+import { ensureToken } from '../../config.js'
+import { createApp } from '../../http.js'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import type { Entry } from '@grokbot/protocol'
+import { net } from '../notify/push.js'
+import { Pairing } from './pairing.js'
+
+test('pairing: single use, expiry, 3 wrong guesses burn the code, per-IP limit', () => {
+  let t = 1000
+  const p = new Pairing(() => t)
+  let { code } = p.start('http://x')
+  assert.equal(p.complete(code), 'ok')
+  assert.equal(p.complete(code), 'wrong') // single use
+  ;({ code } = p.start('http://x'))
+  t += 5 * 60_000 + 1
+  assert.equal(p.complete(code), 'expired')
+  ;({ code } = p.start('http://x'))
+  const bad = code === '000000' ? '111111' : '000000'
+  for (let i = 0; i < 3; i++) assert.equal(p.complete(bad), 'wrong')
+  assert.equal(p.complete(code), 'wrong') // burned
+  for (let i = 0; i < 10; i++) assert.ok(p.allow('1.1.1.1'))
+  assert.equal(p.allow('1.1.1.1'), false)
+  assert.ok(p.allow('2.2.2.2'))
+  t += 61_000
+  assert.ok(p.allow('1.1.1.1'))
+})
+
+test('devices: pairing, device-token scope, revoke, no secrets in audit', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  const j = (body: unknown) => JSON.stringify(body)
+  try {
+    // unauthenticated surface is pinned
+    assert.equal((await fetch(base + '/health')).status, 200)
+    assert.notEqual((await fetch(base + '/hooks/x', { method: 'POST' })).status, 401)
+    assert.notEqual((await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
+    for (const p of ['/api/agents', '/events', '/api/devices']) assert.equal((await fetch(base + p)).status, 401, p)
+
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: j({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const complete = (headers: Record<string, string>, c = code) =>
+      fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: j({ code: c, label: 'Work Mac', platform: 'darwin', machineId: 'm-work' }) })
+
+    // a proxied request with no Tailscale identity is refused; with it, accepted
+    assert.equal((await complete({ 'x-forwarded-for': '9.9.9.9' })).status, 403)
+    const wrong = await complete({ 'x-forwarded-for': '9.9.9.9', 'tailscale-user-login': 'me@x.com' }, code === '000000' ? '111111' : '000000')
+    assert.equal(wrong.status, 400)
+    const ok = await complete({ 'x-forwarded-for': '9.9.9.9', 'tailscale-user-login': 'me@x.com' })
+    assert.equal(ok.status, 200)
+    const { deviceId, deviceToken } = (await ok.json()) as { deviceId: string; deviceToken: string }
+    assert.equal(deviceId, 'm-work')
+    assert.equal((await complete({ 'tailscale-user-login': 'me@x.com' })).status, 400) // code is single use
+
+    // device token: reads fine, cannot manage devices or mint someone else's credential
+    const dev = { authorization: `Bearer ${deviceToken}`, 'content-type': 'application/json' }
+    assert.equal((await fetch(base + '/api/agents', { headers: dev })).status, 200)
+    const sse = new AbortController()
+    const ev = await fetch(`${base}/events?token=${deviceToken}`, { signal: sse.signal })
+    assert.equal(ev.status, 200)
+    sse.abort()
+    assert.equal((await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: dev, body: j({ url: 'http://x.io' }) })).status, 403)
+    assert.equal((await fetch(base + '/api/devices', { headers: dev })).status, 403)
+    assert.equal((await fetch(base + '/api/devices/m-work', { method: 'DELETE', headers: dev })).status, 403)
+    assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: dev, body: j({ machineId: 'm-other', label: 'x' }) })).status, 403)
+    assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: dev, body: j({ machineId: 'm-work', label: 'Work Mac' }) })).status, 200)
+
+    // owner sees it, offline until its daemon says hello
+    const list = (await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]
+    const row = list.find((d) => d.id === 'm-work')
+    assert.deepEqual([row.online, row.revocable, row.kind], [false, true, 'computer'])
+
+    // revoke: token dead, credential gone
+    assert.equal((await fetch(base + '/api/devices/m-work', { method: 'DELETE', headers: owner })).status, 200)
+    assert.equal((await fetch(base + '/api/agents', { headers: dev })).status, 401)
+    assert.equal((await fetch(base + '/api/devices/m-work', { method: 'DELETE', headers: owner })).status, 404)
+    assert.equal(ctx.bridge.verify('anything', 'm-work'), false)
+    assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='auth_failure'").get())
+    assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='device_revoked'").get())
+    assert.equal((await (await fetch(base + '/api/devices', { headers: owner })).json() as any[]).some((d) => d.id === 'm-work'), false)
+
+    // the token and the code never reach the audit log
+    const dump = JSON.stringify(ctx.db.prepare('SELECT data FROM audit').all())
+    assert.ok(!dump.includes(deviceToken) && !dump.includes(`"${code}"`))
+    // ponytail: the open-/events-stream-ends-on-revoke path needs SSE_HEARTBEAT_MS (a protocol const) to be injectable; not asserted here.
+  } finally {
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})
+
+test('devices: pairing a machine id that is already paired is a 409 and creates no second row', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  try {
+    const pair = async () => {
+      const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+      return fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Work Mac', platform: 'darwin', machineId: 'm-dup' }) })
+    }
+    const hello = (id: string, home: boolean) => ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, home)
+    hello('m-dup', false) // legacy Remote laptop: machine row exists, no device row
+    assert.equal((await pair()).status, 200)
+    const again = await pair()
+    assert.equal(again.status, 409)
+    assert.deepEqual(await again.json(), { error: 'That computer is already paired' })
+    assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).filter((d) => d.id === 'm-dup').length, 1)
+
+    // never take over the home daemon
+    hello('home', true)
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const homeTry = await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'x', platform: 'darwin', machineId: 'home' }) })
+    assert.equal(homeTry.status, 409)
+
+    // revoke drops the machine row and the stale agent-box default; no ghost row
+    ctx.settings.put({ agentBox: 'm-dup' })
+    assert.equal((await fetch(base + '/api/devices/m-dup', { method: 'DELETE', headers: owner })).status, 200)
+    assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).some((d) => d.id === 'm-dup'), false)
+    assert.equal(ctx.bridge.machines.get('m-dup'), undefined)
+    assert.equal(ctx.settings.get().agentBox, null)
+
+    // and a revoked computer can pair again
+    assert.equal((await pair()).status, 200)
+  } finally {
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})
+
+test('devices: ios pairs, /me is open to a device token only for itself, phone topic is stable, ping rules, /open', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  ctx.plugins.start() // recover() does this at boot
+  const real = net.fetch
+  const calls: { url: string; init: RequestInit }[] = []
+  net.fetch = async (url, init) => (calls.push({ url: String(url), init: init ?? {} }), new Response('ok'))
+  const approval = (id: string, status: 'pending' | 'approved' = 'pending'): Entry => ({ seq: 1, updatedSeq: 1, entryId: id, agentId: 'a1', sessionId: 's', createdAt: 1, body: { kind: 'approval', approvalId: 'x', toolUseId: 't', surface: 'host_shell', title: 'Secret bot title', summary: 'Secret summary', detail: '', status } })
+  const text = (id: string, over: object): Entry => ({ seq: 1, updatedSeq: 1, entryId: id, agentId: 'a1', sessionId: 's', createdAt: 1, body: { kind: 'assistant_text', text: 'private words', streaming: false, proactive: { source: 'routine', why: 'w' }, ...over } })
+  const pub = (e: Entry) => ctx.hub.publish('entry', e)
+  try {
+    // no ios device yet: no ping, and the topic route is owner-only
+    pub(approval('e0'))
+    assert.equal(calls.length, 0)
+    const dev = { authorization: 'Bearer nope' }
+    assert.equal((await fetch(base + '/api/devices/phone', { headers: dev })).status, 401)
+
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const ok = await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'My iPhone', platform: 'ios' }) })
+    assert.equal(ok.status, 200)
+    const { deviceId, deviceToken } = (await ok.json()) as { deviceId: string; deviceToken: string }
+    const d = { authorization: `Bearer ${deviceToken}` }
+    assert.deepEqual(await (await fetch(base + '/api/devices/me', { headers: d })).json(), { deviceId, label: 'My iPhone' })
+    assert.deepEqual(await (await fetch(base + '/api/devices/me', { headers: owner })).json(), { kind: 'owner' })
+    assert.equal((await fetch(base + '/api/devices/me')).status, 401)
+    for (const p of ['/api/devices', '/api/devices/phone']) assert.equal((await fetch(base + p, { headers: d })).status, 403, p)
+
+    const ph = (await (await fetch(base + '/api/devices/phone', { headers: owner })).json()) as { topic: string; ntfyUrl: string }
+    assert.match(ph.topic, /^[a-z2-7]{52}$/)
+    assert.equal(ph.ntfyUrl, `ntfy://ntfy.sh/${ph.topic}`)
+    assert.equal(((await (await fetch(base + '/api/devices/phone', { headers: owner })).json()) as { topic: string }).topic, ph.topic)
+
+    // approval: urgent, exact payload, deep link; dedupe per entry; decided approvals stay quiet
+    pub(approval('e1'))
+    pub(approval('e1'))
+    pub(approval('e2', 'approved'))
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(calls.length, 1)
+    const h = calls[0]!.init.headers as Record<string, string>
+    assert.equal(calls[0]!.url, `https://ntfy.sh/${ph.topic}`)
+    assert.deepEqual([h.Title, calls[0]!.init.body, h.Priority, h.Click], ['Boathouse', 'Check Boathouse', '4', 'boathouse://chat/a1?entry=e1'])
+
+    // proactive text: not while streaming or held, once when done; plain replies never ping; spend-limit errors do
+    pub(text('t1', { streaming: true }))
+    pub(text('t1', { held: true }))
+    pub(text('t2', { proactive: undefined }))
+    pub(text('t1', {}))
+    pub(text('t1', {}))
+    pub({ ...approval('x'), entryId: 'er', body: { kind: 'error', message: 'Daily spend limit reached' } })
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(calls.length, 3)
+    assert.ok(calls.slice(1).every((c) => (c.init.headers as Record<string, string>).Priority === undefined && c.init.body === 'Check Boathouse'))
+    assert.ok(!calls.some((c) => JSON.stringify(c).match(/Secret|private|bot/i)))
+
+    // 20 an hour for everything but approvals
+    for (let i = 0; i < 25; i++) pub(text(`m${i}`, {}))
+    pub(approval('e3'))
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(calls.length, 3 + 18 + 1)
+
+    // revoked phone: silent again
+    await fetch(base + `/api/devices/${deviceId}`, { method: 'DELETE', headers: owner })
+    pub(approval('e4'))
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(calls.length, 22)
+
+    // /open: public, redirects to the app link, rejects odd ids
+    const o = await fetch(base + '/open?agent=a1&entry=e-1_x')
+    assert.equal(o.status, 200)
+    const html = await o.text()
+    assert.ok(html.includes('url=boathouse://chat/a1?entry=e-1_x') && html.includes('Open Boathouse'))
+    for (const q of ['agent=a1&entry=<script>', 'agent=a/b', 'entry=e1', 'agent=' + 'a'.repeat(65)]) assert.equal((await fetch(base + '/open?' + q)).status, 400, q)
+  } finally {
+    net.fetch = real
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})
+
+test('devices: pairing attempts are rate limited per forwarded client, not per proxy socket', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  try {
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const wrong = code === '000000' ? '111111' : '000000'
+    const attempt = (ip: string) =>
+      fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip, 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code: wrong, label: 'x', platform: 'darwin' }) })
+    for (let i = 0; i < 10; i++) assert.equal((await attempt('9.9.9.9')).status, 400)
+    assert.equal((await attempt('9.9.9.9')).status, 429)
+    assert.equal((await attempt('8.8.8.8')).status, 400)
+    assert.ok(!JSON.stringify(ctx.db.prepare('SELECT data FROM audit').all()).includes(`"${code}"`))
+  } finally {
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})

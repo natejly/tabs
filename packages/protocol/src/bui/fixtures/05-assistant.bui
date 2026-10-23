@@ -1,0 +1,3 @@
+$pick = "UA 212"
+$seats = 2
+root = Card("Choose", [Select("Flight", $pick, ["UA 212", "DL 90"]), NumberInput("Seats", $seats, 1, 9), Button("Pick this", @ToAssistant("Pick this", {flight: $pick, seats: $seats}), "primary")])

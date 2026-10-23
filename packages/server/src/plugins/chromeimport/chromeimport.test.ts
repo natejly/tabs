@@ -1,0 +1,416 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { test } from 'node:test'
+import type { ChromeCookie, ChromeGrant, ChromeImportResult, RequestFrame, ResponseFrame } from '@grokbot/protocol'
+import { BridgeTimeoutError } from '../../bridge.js'
+import { createApp } from '../../http.js'
+import type { Browser, CdpClient } from '../../slots.js'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import type { PluginManifest } from '../types.js'
+import chromeimport, { reconcile } from './index.js'
+
+const SENTINEL = 'SENTINEL_COOKIE_VALUE'
+const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+const ck = (host: string, name: string, over: Partial<ChromeCookie> = {}): ChromeCookie => ({ host, name, value: `${SENTINEL}-${name}`, path: '/', secure: true, httpOnly: true, sameSite: 'Lax', expires: 2_000_000_000, ...over })
+
+/** An in-memory cookie jar behind the CDP calls the plugin uses. An already-expired cookie is a delete, like Chromium. */
+function jar() {
+  const cookies: { name: string; value: string; domain: string; path: string; [k: string]: unknown }[] = []
+  const calls: { method: string; params: any }[] = []
+  let failSet: Error | undefined
+  const client = (): CdpClient => ({
+    close() {},
+    async send(method, params: any = {}) {
+      calls.push({ method, params })
+      if (method === 'Storage.getCookies') return { cookies: cookies.map((c) => ({ ...c })) }
+      if (method === 'Storage.setCookies') {
+        if (failSet) throw failSet
+        for (const c of params.cookies) {
+          const i = cookies.findIndex((x) => x.name === c.name && x.domain === c.domain && x.path === c.path)
+          if (i >= 0) cookies.splice(i, 1)
+          if (!(c.expires !== undefined && c.expires < 100)) cookies.push({ ...c })
+        }
+        return {}
+      }
+      throw new Error(`unexpected ${method}`)
+    },
+  })
+  return { cookies, calls, client, failWith: (e?: Error) => { failSet = e } }
+}
+
+function setup(o: { daemon?: Partial<{ cookies: ChromeCookie[]; refuse: string; timeout: boolean; origins: unknown[] }>; darwin?: boolean } = {}) {
+  const j = jar()
+  const state = { running: true, ensure: 'ready' as 'ready' | 'unavailable' }
+  const listeners = new Set<() => void>()
+  const browser: Browser = {
+    ensure: async () => state.ensure,
+    cdp: async () => (state.running ? j.client() : null),
+    onStart: (_id, cb) => (listeners.add(cb), () => void listeners.delete(cb)),
+  }
+  const fake: PluginManifest = {
+    id: 'fakebrowser', name: 'Fake browser', icon: 'x', version: '1', description: 'x', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false,
+    provides: [{ slot: 'browser', id: 'fakeb', label: 'Fake', impl: browser }],
+  }
+  const m = makeCtx(new FakeClaude([]), undefined, [fake], { browser: 'fakeb' })
+  const { ctx } = m
+  if (o.darwin !== false) ctx.bridge.hello('m1', { label: 'My Mac', localRoot: '/', supervised: false, localToolPermission: 'ask', capabilities: { shell: true, read: true, ls: true, upload: true, download: true, chrome: true }, platform: 'darwin' })
+  const frames: RequestFrame[] = []
+  const daemon = { cookies: [] as ChromeCookie[], ...o.daemon }
+  ctx.bridge.request = async (frame: RequestFrame): Promise<ResponseFrame> => {
+    frames.push(frame)
+    if (daemon.timeout) throw new BridgeTimeoutError()
+    if (daemon.refuse) return { type: 'refused', requestId: (frame as any).requestId, reason: daemon.refuse }
+    if (frame.type === 'chrome_origins') return { type: 'chrome', requestId: frame.requestId, profiles: [{ dir: 'Default', name: 'Me' }], origins: (daemon.origins as never) ?? [{ site: 'github.com', cookies: 2, lastUsed: 1, hosts: ['github.com'] }] }
+    if (frame.type === 'chrome_cookies') return { type: 'chrome', requestId: frame.requestId, cookies: daemon.cookies.map((c) => ({ ...c })), skipped: { 'github.com': 1 } }
+    throw new Error('unexpected frame')
+  }
+  const events: unknown[] = []
+  ctx.hub.subscribe((ch, p) => void events.push([ch, p]))
+  const app = createApp(ctx, 'tok')
+  const bot = ctx.agents.create({ name: 'Bot' })
+  const post = (path: string, body: unknown) => app.request(path, { method: 'POST', headers: H, body: JSON.stringify(body) })
+  const get = (path: string) => app.request(path, { headers: H })
+  const imp = (sites: string[], over: Record<string, unknown> = {}) => post('/api/chromeimport/import', { agentId: bot.id, sites, ...over })
+  const grants = async () => (await (await get(`/api/chromeimport/grants?agentId=${bot.id}`)).json()) as ChromeGrant[]
+  return { ...m, ...j, jar: j, events, state, listeners, frames, daemon, app, bot, post, get, imp, grants }
+}
+const GH = [ck('.github.com', 'sess'), ck('api.github.com', 'tok', { sameSite: 'None', expires: undefined }), ck('github.com', 'x', { sameSite: 'unspecified', secure: false })]
+
+/** Everything the plugin could have written anywhere. */
+function leaks(s: ReturnType<typeof setup>, logged: string[]): string[] {
+  const tables = (s.ctx.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name)
+  const dump = JSON.stringify([
+    tables.map((t) => s.ctx.db.prepare(`SELECT * FROM ${t}`).all()), // the whole database
+    s.ctx.audit.list(), logged, s.events, s.frames.filter((f) => f.type !== 'chrome_cookies'),
+  ])
+  return dump.includes(SENTINEL) ? [dump.slice(Math.max(0, dump.indexOf(SENTINEL) - 80), dump.indexOf(SENTINEL) + 80)] : []
+}
+async function captured<T>(fn: () => Promise<T>): Promise<{ r: T; logged: string[] }> {
+  const logged: string[] = []
+  const orig = { e: console.error, l: console.log, w: console.warn }
+  console.error = console.log = console.warn = (...a: unknown[]) => void logged.push(a.map((x) => (x instanceof Error ? `${x.message}\n${x.stack}` : typeof x === 'string' ? x : JSON.stringify(x))).join(' '))
+  try { return { r: await fn(), logged } } finally { Object.assign(console, { error: orig.e, log: orig.l, warn: orig.w }) }
+}
+
+test('the plugin registers no tools and has no model path; the core files hold no chrome code', () => {
+  assert.deepEqual(chromeimport.tools, [])
+  assert.deepEqual(chromeimport.outbound, [])
+})
+
+test('core files hold no chrome code (plugin hooks only)', () => {
+  for (const f of ['http.ts', 'db.ts', 'prompt.ts', 'loop.ts', 'ctx.ts', 'snapshot.ts', 'toolpipeline.ts', 'agents.ts', 'approvals.ts', 'plugins/types.ts', 'plugins/registry.ts']) {
+    const hit = /chrome/i.exec(fs.readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8'))
+    assert.equal(hit, null, `${f} mentions "${hit?.[0]}"`)
+  }
+})
+
+test('import injects exactly the returned cookies with their attributes, records origins and counts only, and leaks no value anywhere', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const { r, logged } = await captured(async () => s.imp(['github.com']))
+  try {
+    assert.equal(r.status, 200)
+    const res = (await r.json()) as ChromeImportResult
+    assert.deepEqual(res.imported, { 'github.com': 3 })
+    assert.deepEqual(res.skipped, { 'github.com': 1 })
+    assert.deepEqual(s.cookies.map((c) => [c.name, c.domain, c.sameSite, c.secure, c.httpOnly, c.expires]).sort(), [
+      ['sess', '.github.com', 'Lax', true, true, 2_000_000_000], ['tok', 'api.github.com', 'None', true, true, undefined], ['x', 'github.com', undefined, false, true, 2_000_000_000],
+    ])
+    const rows = await s.grants()
+    assert.equal(rows.length, 1)
+    assert.deepEqual({ site: rows[0]!.site, cookieCount: rows[0]!.cookieCount, status: rows[0]!.status, machine: rows[0]!.machine }, { site: 'github.com', cookieCount: 3, status: 'active', machine: 'My Mac' })
+    assert.ok(!Object.keys(rows[0]!).some((k) => /value|cookie$/i.test(k)))
+    assert.deepEqual(leaks(s, logged), [])
+    assert.deepEqual(s.frames.map((f) => f.type), ['chrome_cookies'])
+    assert.equal((s.frames[0] as any).authorizedBy, 'approval')
+    const audit = s.ctx.audit.list().find((e) => e.kind === 'chrome_import')!
+    assert.deepEqual(audit.data, { agentId: s.bot.id, sites: ['github.com'], counts: { 'github.com': 3 }, skipped: { 'github.com': 1 }, nowAsking: ['box_shell'] })
+  } finally { s.cleanup() }
+})
+
+test('SameSite=None without Secure is sent unspecified (CDP would reject the whole batch)', async () => {
+  const s = setup({ daemon: { cookies: [ck('.a.com', 'n', { sameSite: 'None', secure: false })] } })
+  try {
+    assert.equal((await s.imp(['a.com'])).status, 200)
+    assert.equal(s.cookies[0]!.sameSite, undefined)
+  } finally { s.cleanup() }
+})
+
+test('a daemon reply with an unrequested host is dropped before it reaches the browser', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.evil.com', 'steal'), ck('evil-github.com', 'near'), ck('notgithub.com', 'near2')] } })
+  try {
+    assert.equal((await s.imp(['github.com'])).status, 200)
+    assert.deepEqual(s.cookies.map((c) => c.name).sort(), ['sess', 'tok', 'x'])
+  } finally { s.cleanup() }
+})
+
+test('invalid sites are 400: scheme, path, uppercase, wildcard, empty, none, too many', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    for (const bad of [['https://github.com'], ['github.com/x'], ['GitHub.com'], ['*'], ['*.github.com'], [''], [], Array.from({ length: 51 }, (_, i) => `s${i}.com`), ['a b.com'], ['a'.repeat(254)]]) {
+      assert.equal((await s.imp(bad)).status, 400, JSON.stringify(bad).slice(0, 40))
+    }
+    assert.equal((await s.post('/api/chromeimport/import', { agentId: 'nope', sites: ['a.com'] })).status, 404)
+    assert.deepEqual(s.frames, [])
+  } finally { s.cleanup() }
+})
+
+test('errors: no Mac 409, no browser 409 (before any Keychain prompt), timeout 504, Keychain refusal 409; none leave a grant', async () => {
+  const none = setup({ darwin: false, daemon: { cookies: GH } })
+  const a = await none.imp(['github.com'])
+  assert.equal(a.status, 409)
+  assert.equal(((await a.json()) as { code: string }).code, 'unavailable')
+  assert.equal((await none.get('/api/chromeimport/origins')).status, 409)
+  none.cleanup()
+
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    s.state.running = false
+    const b = await s.imp(['github.com'])
+    assert.equal(b.status, 409)
+    assert.equal(((await b.json()) as { code: string }).code, 'no_browser')
+    s.state.running = true
+    s.state.ensure = 'unavailable'
+    assert.equal(((await (await s.imp(['github.com'])).json()) as { code: string }).code, 'no_browser')
+    assert.deepEqual(s.frames, [], 'the owner was never asked for the Keychain')
+    s.state.ensure = 'ready'
+    s.daemon.timeout = true
+    const t = await s.imp(['github.com'])
+    assert.equal(t.status, 504)
+    assert.equal(((await t.json()) as { code: string }).code, 'timeout')
+    s.daemon.timeout = false
+    s.daemon.refuse = 'Keychain access was denied.'
+    const k = await s.imp(['github.com'])
+    assert.equal(k.status, 409)
+    assert.deepEqual(await k.json(), { error: 'Keychain access was denied.', code: 'refused' })
+    assert.deepEqual(await s.grants(), [])
+    assert.deepEqual(s.cookies, [])
+  } finally { s.cleanup() }
+})
+
+test('a CDP failure fails the whole import: no grant row, nothing half-recorded, and no value in the error, the response or the logs', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  s.failWith(new Error(`Invalid cookie fields ${SENTINEL}`))
+  const { r, logged } = await captured(async () => s.imp(['github.com']))
+  try {
+    assert.equal(r.status, 502)
+    const text = JSON.stringify(await r.json())
+    assert.ok(!text.includes(SENTINEL))
+    assert.deepEqual(await s.grants(), [])
+    assert.deepEqual(leaks(s, logged), [])
+    assert.ok(!logged.join('\n').includes(SENTINEL))
+  } finally { s.cleanup() }
+})
+
+test('a daemon error carrying a value never reaches logs or the response (rewrapped, not rethrown)', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  s.ctx.bridge.request = async () => { throw new Error(`boom ${SENTINEL}`) }
+  const { r, logged } = await captured(async () => s.imp(['github.com']))
+  try {
+    assert.equal(r.status, 409)
+    assert.ok(!JSON.stringify(await r.json()).includes(SENTINEL))
+    assert.ok(!logged.join('\n').includes(SENTINEL))
+  } finally { s.cleanup() }
+})
+
+test('re-import replaces a site (a stale cookie is overwritten, one the browser no longer sends is gone) and keeps one grant', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    s.cookies.push({ name: 'botmade', value: 'b', domain: 'gist.github.com', path: '/' })
+    s.daemon.cookies = [ck('.github.com', 'sess', { value: 'FRESH' })]
+    const r = await s.imp(['github.com'])
+    assert.deepEqual(((await r.json()) as ChromeImportResult).imported, { 'github.com': 1 })
+    assert.deepEqual(s.cookies.map((c) => [c.name, c.value]), [['sess', 'FRESH']])
+    const rows = await s.grants()
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0]!.cookieCount, 1)
+  } finally { s.cleanup() }
+})
+
+test('revoke deletes the site and its subdomains (including ones the Bot added) and the row; other sites stay', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  try {
+    await s.imp(['github.com', 'notion.so'])
+    s.cookies.push({ name: 'botmade', value: 'b', domain: 'gist.github.com', path: '/' })
+    const [gh] = (await s.grants()).filter((g) => g.site === 'github.com')
+    const r = await s.app.request(`/api/chromeimport/grants/${gh!.id}`, { method: 'DELETE', headers: H })
+    assert.deepEqual(await r.json(), { status: 'removed' })
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'])
+    assert.deepEqual((await s.grants()).map((g) => g.site), ['notion.so'])
+  } finally { s.cleanup() }
+})
+
+test('with the browser down, revoke becomes `revoking` and finishes when the browser starts', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    s.state.running = false
+    const [g] = await s.grants()
+    const r = await s.app.request(`/api/chromeimport/grants/${g!.id}`, { method: 'DELETE', headers: H })
+    assert.deepEqual(await r.json(), { status: 'pending' })
+    assert.equal((await s.grants())[0]!.status, 'revoking')
+    assert.equal(s.cookies.length, 3)
+    assert.ok(s.listeners.size > 0, 'subscribed to the browser start')
+    s.state.running = true
+    for (const cb of [...s.listeners]) cb()
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(s.cookies, [])
+    assert.deepEqual(await s.grants(), [])
+  } finally { s.cleanup() }
+})
+
+test('Forget imported sessions removes every grant and cookie of that Bot only', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  try {
+    await s.imp(['github.com', 'notion.so'])
+    const other = s.ctx.agents.create({ name: 'Other' })
+    s.ctx.store<ChromeGrant>('chromeimport_grants').put({ id: 'o1', agentId: other.id, site: 'x.com', importedAt: 1, cookieCount: 1, status: 'active', machine: 'm' })
+    const r = await s.post('/api/chromeimport/forget', { agentId: s.bot.id })
+    assert.deepEqual(await r.json(), { status: 'removed', count: 2 })
+    assert.deepEqual(s.cookies, [])
+    assert.deepEqual(await s.grants(), [])
+    assert.equal(s.ctx.store<ChromeGrant>('chromeimport_grants').list(other.id).length, 1)
+  } finally { s.cleanup() }
+})
+
+test('after a computer reset (empty profile): grants are marked missing on the next start, revoke is a no-op success, Re-import restores', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    s.cookies.length = 0 // box.reset wiped the profile
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal((await s.grants())[0]!.status, 'missing')
+    assert.equal((await s.imp(['github.com'])).status, 200)
+    assert.equal((await s.grants())[0]!.status, 'active')
+    assert.equal(s.cookies.length, 3)
+    s.cookies.length = 0
+    const [g] = await s.grants()
+    assert.deepEqual(await (await s.app.request(`/api/chromeimport/grants/${g!.id}`, { method: 'DELETE', headers: H })).json(), { status: 'removed' })
+  } finally { s.cleanup() }
+})
+
+test('deleting the Bot clears its grants', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    await chromeimport.onAgentDelete!(s.ctx, s.bot.id)
+    assert.equal(s.ctx.store<ChromeGrant>('chromeimport_grants').list(s.bot.id).length, 0)
+  } finally { s.cleanup() }
+})
+
+test('the model sees the signed-in site names and nothing from a cookie; no grants, no line; revoking rows are omitted', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  try {
+    assert.equal(await chromeimport.context!(s.ctx, s.bot, () => false), undefined)
+    await s.imp(['github.com', 'notion.so'])
+    const line = String(await chromeimport.context!(s.ctx, s.bot, () => false))
+    assert.match(line, /signed in as the owner on: github\.com, notion\.so/)
+    assert.ok(!line.includes(SENTINEL))
+    const gh = (await s.grants()).find((g) => g.site === 'github.com')!
+    s.ctx.store<ChromeGrant>('chromeimport_grants').put({ ...gh, status: 'revoking' })
+    assert.match(String(await chromeimport.context!(s.ctx, s.bot, () => false)), /on: notion\.so \(/)
+  } finally { s.cleanup() }
+})
+
+test('imported sessions make the Bot ask before acting on its screen, whatever mode the owner had', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    s.ctx.agents.update(s.bot.id, { approvalModes: { computer: 'always-allow' } as never })
+    const res = (await (await s.imp(['github.com'])).json()) as ChromeImportResult
+    assert.equal(res.asking, true)
+    assert.equal(s.ctx.settings.modeFor(s.ctx.agents.get(s.bot.id)!, 'computer'), 'needs-approval')
+    assert.equal(((await (await s.imp(['github.com'])).json()) as ChromeImportResult).asking, false)
+  } finally { s.cleanup() }
+})
+
+test('imported sessions also make the Bot ask before every shell command; the owner can turn that off per Bot and a later import does not undo it', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    const modes = () => (['computer', 'box_shell'] as const).map((x) => s.ctx.settings.modeFor(s.ctx.agents.get(s.bot.id)!, x))
+    assert.deepEqual(modes(), ['needs-approval', 'auto-review'], 'the defaults before any import')
+    s.ctx.agents.update(s.bot.id, { approvalModes: { box_shell: 'always-allow' } as never })
+    assert.equal(((await (await s.imp(['github.com'])).json()) as ChromeImportResult).asking, true)
+    assert.deepEqual(modes(), ['needs-approval', 'needs-approval'])
+    s.ctx.agents.update(s.bot.id, { approvalModes: { ...s.ctx.agents.get(s.bot.id)!.approvalModes, box_shell: 'always-allow' } })
+    await s.imp(['github.com'])
+    assert.equal(modes()[1], 'always-allow', "the owner's choice stands")
+    // the shell really asks: the box_shell surface is what box_shell and box_write_file are gated on
+    const { boxTools } = await import('../computer/tools.js')
+    assert.deepEqual(boxTools.filter((t) => t.surface === 'box_shell').map((t) => t.name), ['box_shell', 'box_write_file'])
+  } finally { s.cleanup() }
+})
+
+test('a shared domain is no site: github.io, co.uk and s3.amazonaws.com are refused before anything is asked of the Mac', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    for (const site of ['github.io', 'co.uk', 's3.amazonaws.com']) assert.equal((await s.imp([site])).status, 400, site)
+    assert.equal((await s.imp(['alice.github.io'])).status, 200)
+    assert.equal(s.frames.filter((f) => f.type === 'chrome_cookies').length, 1)
+  } finally { s.cleanup() }
+})
+
+test('pending removals survive a server restart: a fresh start() listens again and finishes them, now if the browser is already up', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    s.state.running = false
+    const [g] = await s.grants()
+    await s.app.request(`/api/chromeimport/grants/${g!.id}`, { method: 'DELETE', headers: H })
+    assert.equal((await s.grants())[0]!.status, 'revoking')
+    // "restart": the in-memory watch is gone, the stored row is not
+    const listening = s.listeners.size
+    const stop = (await Promise.resolve(chromeimport.start!(s.ctx))) as () => void
+    assert.ok(s.listeners.size >= listening, 'listening again')
+    s.state.running = true
+    for (const cb of [...s.listeners]) cb()
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(s.cookies, [])
+    assert.deepEqual(await s.grants(), [])
+    // and when the browser is already running at startup, nothing waits for another start
+    s.state.running = true
+    await s.imp(['github.com'])
+    s.state.running = false
+    const [g2] = await s.grants()
+    await s.app.request(`/api/chromeimport/grants/${g2!.id}`, { method: 'DELETE', headers: H })
+    s.state.running = true
+    chromeimport.start!(s.ctx)
+    await new Promise((r) => setTimeout(r, 100))
+    assert.deepEqual(await s.grants(), [])
+    stop()
+  } finally { s.cleanup() }
+})
+
+test('no tool and no Bot-reachable route can start an import or read the Keychain: the login source is used only by this plugin, and every route is owner-only', () => {
+  const root = new URL('../../', import.meta.url)
+  const walk = (d: URL): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(new URL(`${e.name}/`, d)) : [new URL(e.name, d).pathname]))
+  const users = walk(root).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && /browser-logins|chrome_cookies|chrome_origins/.test(fs.readFileSync(f, 'utf8'))).map((f) => f.slice(root.pathname.length))
+  assert.deepEqual(users.sort(), ['plugins/builtin.ts', 'plugins/chromeimport/index.ts', 'plugins/chromeimport/logins.ts', 'slots.ts'].sort())
+  const hit = /chromeimport/.exec(fs.readFileSync(new URL('plugins/builtin.ts', root), 'utf8'))
+  assert.ok(hit, 'registered as a plugin without tools')
+})
+
+test('origins: lists what Chrome has (no values) with the Mac name; status says available on a Mac and why not elsewhere', async () => {
+  const s = setup()
+  try {
+    const r = (await (await s.get('/api/chromeimport/origins')).json()) as { machine: string; profiles: unknown[]; origins: { site: string }[] }
+    assert.equal(r.machine, 'My Mac')
+    assert.deepEqual(r.origins.map((o) => o.site), ['github.com'])
+    assert.deepEqual(await (await s.get('/api/chromeimport/status')).json(), { available: true, label: 'Chrome on macOS' })
+  } finally { s.cleanup() }
+  const lin = setup({ darwin: false })
+  try {
+    lin.ctx.bridge.hello('l1', { label: 'Linux', localRoot: '/', supervised: false, localToolPermission: 'ask', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' })
+    const st = (await (await lin.get('/api/chromeimport/status')).json()) as { available: boolean; hint: string }
+    assert.equal(st.available, false)
+    assert.match(st.hint, /Not available on this platform/)
+  } finally { lin.cleanup() }
+})
+
+test('the routes are owner-only', async () => {
+  const s = setup()
+  try {
+    for (const [m, p] of [['GET', '/api/chromeimport/origins'], ['POST', '/api/chromeimport/import'], ['GET', '/api/chromeimport/grants'], ['POST', '/api/chromeimport/forget'], ['DELETE', '/api/chromeimport/grants/x']]) {
+      assert.equal((await s.app.request(p!, { method: m })).status, 401, p)
+    }
+  } finally { s.cleanup() }
+})

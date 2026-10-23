@@ -1,46 +1,74 @@
+import type { RoutineTrigger } from '@grokbot/protocol'
+import { presentRoutineCreate, presentRoutineDelete, presentRoutineUpdate } from '../plugins/routines/present.js'
+import { triggerSchema } from '../plugins/routines/triggers.js'
 import { S, str, type ToolDef } from './types.js'
 
 const TZ = S('IANA timezone, e.g. America/New_York (defaults to the owner setting)')
+const TRIGGER = {
+  type: 'object',
+  description:
+    'What wakes the routine. {kind:"cron",cron} recurring; {kind:"once",at} one-shot at an epoch-ms time in the future; {kind:"webhook"} an incoming web call (the owner copies its URL in the app; you never see it); {kind:"plugin",pluginId,event,key?} an app event such as {pluginId:"google",event:"gmail.new_mail"}. Default: cron.',
+  properties: {
+    kind: { type: 'string', enum: ['cron', 'once', 'webhook', 'plugin'] },
+    cron: S('For cron'), at: { type: 'number', description: 'For once: epoch milliseconds' },
+    pluginId: S('For plugin'), event: S('For plugin'), key: S('For plugin: narrows the event, e.g. a Gmail label'),
+  },
+  required: ['kind'],
+}
+const UNTIL = { type: 'boolean', description: 'Watch: keep running on every trigger until you call routine_report with done:true' }
+const trig = (v: unknown): RoutineTrigger | undefined => (v === undefined ? undefined : triggerSchema.parse(v))
+const when = (r: { trigger: RoutineTrigger; state: string; nextRunAt: number | null }) =>
+  r.state !== 'active' ? r.state : r.nextRunAt ? `next ${new Date(r.nextRunAt).toISOString()}` : 'on event'
+const label = (t: RoutineTrigger) => (t.kind === 'cron' ? t.cron : t.kind === 'once' ? `once ${new Date(t.at).toISOString()}` : t.kind === 'plugin' ? `${t.pluginId}.${t.event}${t.key ? `[${t.key}]` : ''}` : 'webhook')
 
 export const routineTools: ToolDef[] = [
   {
     name: 'routine_create',
     description:
-      'Create a recurring routine. When it fires, the prompt is sent to you as a new message. Write the prompt as a complete instruction to your future self. cron is a standard 5-field cron expression.',
-    properties: { name: S('Short name'), prompt: S('What to do each time'), cron: S('Cron expression, e.g. "0 9 * * 1-5"'), timezone: TZ },
-    required: ['name', 'prompt', 'cron'],
+      'Create a routine. When it fires, the prompt is sent to you as a new message. Write the prompt as a complete instruction to your future self. Use cron (5-field) for recurring work, or trigger for a one-shot time, a webhook or an app event. Set until:true to keep watching until you report done.',
+    properties: { name: S('Short name'), prompt: S('What to do each time (omit for a plain reminder)'), reminder: S('Plain reminder only: the exact message to send the owner when it fires, written now ("Time to look for jobs."). Nothing runs at fire time; no prompt needed.'), cron: S('Cron expression, e.g. "0 9 * * 1-5"'), trigger: TRIGGER, until: UNTIL, timezone: TZ },
+    required: ['name'],
     surface: 'automation_write',
-    summary: (i) => `Create routine "${i.name}" (${i.cron})`,
-    detail: (i) => `${i.name}\ncron: ${i.cron}${i.timezone ? ` (${i.timezone})` : ''}\n\n${i.prompt}`,
+    summary: (i) => {
+      const k = (i.trigger as { kind?: string } | undefined)?.kind ?? 'cron'
+      return `Create routine "${i.name}" (${k === 'cron' ? (i.cron ?? (i.trigger as { cron?: string } | undefined)?.cron ?? 'cron') : `${k} trigger`})`
+    },
+    present: presentRoutineCreate,
+    detail: (i) => `${i.name}\ntrigger: ${JSON.stringify(i.trigger ?? { kind: 'cron', cron: i.cron })}${i.until ? ' (watch until done)' : ''}${i.timezone ? ` (${i.timezone})` : ''}\n\n${i.reminder ? `reminder: ${i.reminder}` : i.prompt}`,
     async run(i, c) {
+      const reminder = typeof i.reminder === 'string' && i.reminder.trim() ? i.reminder.trim().slice(0, 500) : undefined
       const r = c.ctx.scheduler.create(c.t.tAgentId, {
-        name: str(i.name, 'name'), prompt: str(i.prompt, 'prompt'), cron: str(i.cron, 'cron'),
-        timezone: typeof i.timezone === 'string' ? i.timezone : undefined,
+        name: str(i.name, 'name'), prompt: reminder ? 'Reminder' : str(i.prompt, 'prompt'), reminder, reminderUntrusted: reminder && c.turn.tainted ? true : undefined, cron: typeof i.cron === 'string' ? i.cron : undefined,
+        trigger: trig(i.trigger), until: i.until === true, timezone: typeof i.timezone === 'string' ? i.timezone : undefined,
       })
-      return `Created routine ${r.id}. Next run: ${r.nextRunAt ? new Date(r.nextRunAt).toISOString() : 'none'}`
+      return `Created routine ${r.id}. ${r.nextRunAt ? `Next run: ${new Date(r.nextRunAt).toISOString()}` : 'It runs when its trigger fires.'}`
     },
   },
   {
     name: 'routine_update',
-    description: 'Change a routine (name, prompt, cron, timezone) or pause/resume it.',
+    description: 'Change a routine (name, prompt, reminder text, cron, trigger, until, timezone) or pause/resume it.',
     properties: {
-      id: S('Routine id'), name: S('New name'), prompt: S('New prompt'), cron: S('New cron expression'), timezone: TZ,
+      id: S('Routine id'), name: S('New name'), prompt: S('New prompt'), reminder: S('New reminder text (reminder routines only)'), cron: S('New cron expression'), trigger: TRIGGER, until: UNTIL, timezone: TZ,
       paused: { type: 'boolean', description: 'true to pause, false to resume' },
     },
     required: ['id'],
     surface: 'automation_write',
+    present: presentRoutineUpdate,
     summary: (i) => `Update routine ${i.id}`,
     async run(i, c) {
       const mine = c.ctx.scheduler.get(str(i.id, 'id'))
       if (!mine || mine.agentId !== c.t.tAgentId) throw new Error('No such routine')
+      const reminder = typeof i.reminder === 'string' ? i.reminder.trim().slice(0, 500) || undefined : undefined
       const r = c.ctx.scheduler.update(mine.id, {
         name: typeof i.name === 'string' ? i.name : undefined,
         prompt: typeof i.prompt === 'string' ? i.prompt : undefined,
+        reminder, reminderUntrusted: reminder ? c.turn.tainted : undefined,
         cron: typeof i.cron === 'string' ? i.cron : undefined,
         timezone: typeof i.timezone === 'string' ? i.timezone : undefined,
         paused: typeof i.paused === 'boolean' ? i.paused : undefined,
+        trigger: trig(i.trigger), until: typeof i.until === 'boolean' ? i.until : undefined,
       })
-      return `Updated routine ${r.id}. Next run: ${r.nextRunAt ? new Date(r.nextRunAt).toISOString() : 'none (paused)'}`
+      return `Updated routine ${r.id}. ${r.nextRunAt ? `Next run: ${new Date(r.nextRunAt).toISOString()}` : r.state === 'active' ? 'It runs when its trigger fires.' : `State: ${r.state}`}`
     },
   },
   {
@@ -49,6 +77,7 @@ export const routineTools: ToolDef[] = [
     properties: { id: S('Routine id') },
     required: ['id'],
     surface: 'automation_write',
+    present: presentRoutineDelete,
     summary: (i) => `Delete routine ${i.id}`,
     async run(i, c) {
       const mine = c.ctx.scheduler.get(str(i.id, 'id'))
@@ -66,8 +95,23 @@ export const routineTools: ToolDef[] = [
     async run(_i, c) {
       const rs = c.ctx.scheduler.list(c.t.tAgentId)
       return rs.length
-        ? rs.map((r) => `${r.id} | ${r.name} | ${r.cron} (${r.timezone}) | ${r.paused ? 'paused' : `next ${r.nextRunAt ? new Date(r.nextRunAt).toISOString() : '?'}`}`).join('\n')
+        ? rs.map((r) => `${r.id} | ${r.name} | ${label(r.trigger)}${r.until ? ' | watch' : ''} (${r.timezone}) | ${when(r)}`).join('\n')
         : 'No routines.'
     },
   },
 ]
+
+/** Offered only inside a triggered routine run (loop `extraTools`); never in the normal tool list. */
+export const routineReportTool: ToolDef = {
+  name: 'routine_report',
+  plugin: 'routines',
+  description:
+    'Tell the owner something from this routine run. A triggered run is silent unless you call this. Call it only when the owner would want to know. For a watch, set done:true when the thing you were waiting for has happened. Write it as if speaking directly to the owner: short and plain, no meta narration ("Reminder delivered", "as you asked", "I can help right now" offers). It must also let your next run pick up from it (max 500 chars).',
+  properties: { message: S('What the owner should know'), notify: { type: 'boolean', description: 'Also push to their phone (a short headline only)' }, done: { type: 'boolean', description: 'Watch finished: stop this routine' } },
+  required: ['message'],
+  summary: () => 'Report to the owner',
+  async run(i, c) {
+    if (!c.routine) throw new Error('routine_report only works inside a triggered routine run')
+    return c.ctx.triggers.report(c, { message: str(i.message, 'message').slice(0, 500), notify: i.notify === true, done: i.done === true })
+  },
+}

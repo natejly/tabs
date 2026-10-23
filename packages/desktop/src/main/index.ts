@@ -1,30 +1,46 @@
-import { app, BrowserWindow, globalShortcut, protocol } from 'electron'
-import { CANVAS_CSP, parseCanvasUrl } from './canvas'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { app, BrowserWindow, dialog, globalShortcut, protocol } from 'electron'
+import { CANVAS_CSP, isKitUrl, parseCanvasUrl, TSX_CSP, tsxShell } from './canvas'
 import { stopAll } from './control'
-import { startDaemon, stopHeartbeat } from './daemon'
+import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
+import { createOverlay } from './overlay'
+import { pairWithHome } from './pairing'
+import { parsePairLink } from './remote'
+import { createQuickEntry } from './quick-entry'
 import { runScreenshots } from './screenshot'
-import { SERVER_URL } from './paths'
-import { ensureServer, readToken, stopSpawnedServer } from './server'
+import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
 import { createTray } from './tray'
+import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 
 let mainWindow: BrowserWindow | null = null
+let recordingGuard: { onClose: () => Promise<boolean> } | null = null
+const quick = createQuickEntry()
+const overlay = createOverlay({ getMain: () => mainWindow, showMain: () => showMain() })
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
 async function serveCanvas(url: string): Promise<Response> {
+  if (isKitUrl(url)) {
+    try { return new Response(await readFile(join(app.getAppPath(), 'out/canvas-kit/runtime.js')), { headers: { 'content-type': 'text/javascript; charset=utf-8', 'x-content-type-options': 'nosniff' } }) } catch { return new Response('Kit not built', { status: 404 }) }
+  }
   const c = parseCanvasUrl(url)
   if (!c) return new Response('Not found', { status: 404 })
   try {
-    const res = await fetch(`${SERVER_URL}/api/canvases/${c.id}/versions/${c.version}`, {
-      headers: { authorization: `Bearer ${readToken()}` },
+    const res = await fetch(`${serverUrl()}/api/canvases/${c.id}/versions/${c.version}`, {
+      headers: { authorization: `Bearer ${serverToken()}` },
     })
     if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
-    const { html } = (await res.json()) as { html?: unknown }
+    const { html, format, js } = (await res.json()) as { html?: unknown; format?: unknown; js?: unknown }
+    if (format === 'tsx') {
+      if (typeof js !== 'string') return new Response('Bad canvas', { status: 502 })
+      return new Response(tsxShell(js), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': TSX_CSP, 'x-content-type-options': 'nosniff' } })
+    }
     if (typeof html !== 'string') return new Response('Bad canvas', { status: 502 })
     return new Response(html, {
       headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' },
@@ -40,7 +56,9 @@ function open(): BrowserWindow {
   win.on('close', (e) => {
     if (lifecycle.isQuitting) return
     e.preventDefault()
-    win.hide() // stay alive in the tray
+    if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // a /talk call must release the mic
+    // While recording, ask first; "Stop and close" stops capture, then hides as usual.
+    void (recordingGuard?.onClose() ?? Promise.resolve(false)).then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
   })
   win.on('closed', () => { mainWindow = null })
   return win
@@ -58,30 +76,62 @@ function quit() {
   app.quit()
 }
 
+/** A navigate request that arrived before the app or the renderer was ready (cold start from a phone-notification link). */
+let pendingNav: string | null = null
+function sendNav(view: string) {
+  const wc = mainWindow?.webContents
+  if (!wc) return void (pendingNav = view)
+  if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:navigate', view), 1500)) // let React subscribe
+  wc.send('desktop:navigate', view)
+}
 function navigate(view: string) {
+  if (!app.isReady()) return void (pendingNav = view)
   showMain()
-  mainWindow?.webContents.send('desktop:navigate', view)
+  sendNav(view)
+}
+
+/** A boathouse://pair link that arrived before the app was ready. */
+let pendingPair: { url: string; code: string } | null = null
+async function handlePairLink(p: { url: string; code: string }) {
+  if (!app.isReady()) return void (pendingPair = p)
+  showMain()
+  const ask = { type: 'question' as const, message: `Pair this computer with ${p.url}?`, detail: 'Boathouse on this computer will switch to that home device and run the commands it sends. Only continue if you opened this link from your own Boathouse pairing screen.', buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
+  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response !== 0) return
+  const r = await pairWithHome(p)
+  const opts = r.ok
+    ? { type: 'info' as const, message: `Paired with ${p.url}`, detail: 'Restart Boathouse to switch to the home device.', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1 }
+    : { type: 'error' as const, message: 'Pairing failed', detail: r.error ?? 'Unknown error' }
+  const { response } = await (mainWindow ? dialog.showMessageBox(mainWindow, opts) : dialog.showMessageBox(opts))
+  if (r.ok && response === 0) (app.relaunch(), quit())
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', showMain)
-  app.on('open-url', (e) => { e.preventDefault(); showMain() }) // grokbot-clone:// just focuses
+  app.on('open-url', (e, url) => { e.preventDefault(); const p = parsePairLink(url); if (p) void handlePairLink(p); else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`); else if (url.startsWith('grokbot-clone://inbox')) navigate(`inbox${url.slice('grokbot-clone://inbox'.length)}`); else showMain() }) // grokbot-clone:// focuses; grokbot-clone://inbox/<id> opens the Agent inbox
   app.setAsDefaultProtocolClient('grokbot-clone')
+  app.setAsDefaultProtocolClient('boathouse')
 
   void app.whenReady().then(() => {
     lockDownSession()
+    if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    registerIpc(() => mainWindow, ready)
+    recordingGuard = registerIpc(() => mainWindow, ready, { quick, overlay, openMain: (id) => navigate(`chat:${id}`) })
     const win = open()
+    if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
+    if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
     createTray(showMain, quit)
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
+    const q = quick.start()
+    if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
+    const o = overlay.start()
+    if (!o.ok) console.error('[desktop] overlay shortcuts:', o.errors.join('; '))
     const shots = process.env.GROKBOT_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
-    if (!shots) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
+    if (!shots && !(process.env.GROKBOT_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
     void ready
       .then(() => {
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate))
@@ -89,18 +139,22 @@ if (!app.requestSingleInstanceLock()) {
       })
       .catch(() => {})
     if (shots) {
-      void runScreenshots(win, ready, shots)
+      void runScreenshots(win, ready, shots, quick)
         .catch((e) => console.error('[desktop] screenshot:', e))
         .finally(() => { if (process.env.GROKBOT_SCREENSHOT_QUIT === '1') quit() })
     }
     app.on('activate', showMain)
+    startUpdater()
   })
 
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
   app.on('before-quit', () => {
     lifecycle.isQuitting = true
+    quick.release()
+    overlay.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
+    stopDaemon()
     stopSpawnedServer()
   })
 }

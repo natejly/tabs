@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+const src = readFileSync(new URL('../renderer/src/components/Composer.tsx', import.meta.url), 'utf8')
+
+test('composer: "+" Attach files button, no mic, no read-aloud control, no attach caps', () => {
+  assert.match(src, /aria-label="Attach files"[^>]*onClick=\{\(\) => fileInput\.current\?\.click\(\)\}>\s*<Icon name="plus" \/>/)
+  assert.match(src, /<Tip label="Attach files"/)
+  assert.doesNotMatch(src, /MicButton|SpeakerToggle|Read replies aloud|insertDictation|stopSpeaking/)
+  assert.doesNotMatch(src, /MAX_ATTACHMENTS|too large|up to \d+/)
+  assert.match(src, /onPaste=/) // paste attach stays
+  assert.match(src, /addEventListener\('drop'/) // drag-anywhere stays
+})

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Tip } from '../../ui'
 import { Icon } from '../icons'
 
 const SOURCE: Record<string, string> = { routine: 'Routine', heartbeat: 'Heartbeat', task: 'Subagent' }
@@ -13,9 +14,9 @@ export function ProactiveBadge({ source, why, held }: { source: string; why: str
         {source && <span className="badge accent">{sourceLabel(source)}</span>}
         {held && <span className="badge warn">Held</span>}
         {why && (
-          <button type="button" className="proactive-why" aria-expanded={open} aria-label="Why you're seeing this" title={why} onClick={() => setOpen((v) => !v)}>
+          <Tip label="Why you're seeing this"><button type="button" className="proactive-why" aria-expanded={open} aria-label="Why you're seeing this" onClick={() => setOpen((v) => !v)}>
             <Icon name="info" size={12} />
-          </button>
+          </button></Tip>
         )}
       </div>
       {open && why && <div className="proactive-reason">{why}</div>}

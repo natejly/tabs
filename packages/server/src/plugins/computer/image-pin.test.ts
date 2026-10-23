@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../docker/box-display')
+const read = (f: string) => fs.readFileSync(path.join(dir, f), 'utf8')
+
+test('box-display image: pinned base and packages, no published ports, VNC loopback only, DevTools only a pipe on a private socket', () => {
+  const df = read('Dockerfile')
+  const lines = df.split('\n').filter((l) => !l.trim().startsWith('#'))
+  const code = lines.join('\n')
+  const from = lines.find((l) => /^FROM /.test(l))!
+  assert.match(from, /^FROM node:20-bookworm@sha256:[0-9a-f]{64}$/)
+  assert.ok(!/latest/.test(code))
+  assert.ok(!/EXPOSE/.test(code))
+  const pkgs = code.match(/apt-get install[^&]*/)![0].split(/\s+/).filter((w) => /^[a-z0-9][a-z0-9.+-]*(=|$)/.test(w) && w !== 'apt-get' && w !== 'install' && w !== 'y')
+  assert.ok(pkgs.length >= 10)
+  for (const p of pkgs) assert.match(p, /^[a-z0-9.+-]+=\S+$/, `${p} needs an exact version`)
+  for (const need of ['xvfb', 'openbox', 'chromium', 'x11vnc', 'xdotool', 'scrot', 'imagemagick', 'socat']) assert.ok(pkgs.some((p) => p.startsWith(`${need}=`)), need)
+  assert.ok(!/CHANGEME|TODO|<digest>|placeholder/i.test(df))
+  assert.match(code, /corepack enable/)
+  const display = read('box-display')
+  assert.match(display, /x11vnc[^\n]*-localhost/)
+  assert.match(display, /Xvfb[^\n]*-nolisten tcp/)
+  // DevTools: never a TCP port, only Chromium's pipe, shared on a unix socket inside the chrome user's 0700 home
+  const broker = read('box-cdp-broker'), launcher = read('box-browser')
+  assert.match(broker, /--remote-debugging-pipe/)
+  assert.match(broker, /cdp\.sock/)
+  for (const f of [broker, launcher]) assert.ok(!/remote-debugging-port|remote-debugging-address|9222/.test(f))
+  assert.match(code, /useradd[^\n]*-u 1100[^\n]*box[\s\S]*useradd[^\n]*chrome/)
+  assert.ok(!/sudo|usermod|addgroup|adduser/.test(code), 'no sudo, and the two users share no group')
+  assert.match(code, /chmod 700 \/home\/box \/home\/chrome/)
+})

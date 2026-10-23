@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { sandboxContract } from '../../slots.contract.js'
+import { boxName, createDockerBox, DEFAULT_BOX_IMAGE, DISPLAY_BOX_IMAGE, HARDENING_FLAGS, resolveImage, type DockerFn } from './docker.js'
+
+/** Fake docker CLI: records calls; the container "exists" after `run`. */
+function fakeDocker() {
+  const calls: string[][] = []
+  let exists = false
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'inspect') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'Error: No such object', code: 1 }
+    if (args[0] === 'run') exists = true
+    return ok
+  }
+  return { calls, docker }
+}
+
+test('H9: run flags are hardened, no env/host mounts; idle stop after inactivity', async () => {
+  const f = fakeDocker()
+  const box = createDockerBox('img', { idleMs: 40, docker: f.docker })
+  await box.exec('a1', 'echo hi')
+  const run = f.calls.find((c) => c[0] === 'run')!
+  const joined = run.join(' ')
+  for (const flag of ['--security-opt no-new-privileges', '--pids-limit 512', '--cap-drop NET_RAW', '--cap-drop SYS_ADMIN', '--label grokbot.clone=1'])
+    assert.ok(joined.includes(flag), flag)
+  assert.equal(HARDENING_FLAGS.length, 10)
+  assert.ok(!run.includes('-e') && !run.includes('--env') && !run.includes('--privileged'))
+  assert.deepEqual(run.filter((_, i) => run[i - 1] === '-v'), ['grokbot-box-a1:/home/box', 'grokbot-box-a1-chrome:/home/chrome']) // only named volumes
+  assert.ok(!f.calls.some((c) => c[0] === 'stop'))
+  await new Promise((r) => setTimeout(r, 120))
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-a1']])
+})
+
+test('stop: stops the box, clears the idle timer, keeps the volumes', async () => {
+  const f = fakeDocker()
+  const box = createDockerBox('img', { idleMs: 40, docker: f.docker })
+  await box.exec('a1', 'echo hi')
+  await box.stop!('a1')
+  await new Promise((r) => setTimeout(r, 120))
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-a1']])
+  assert.ok(!f.calls.some((c) => c[0] === 'volume'))
+})
+
+/** Fake docker where `others` are already running; `busy` names run a real command. */
+function capDocker(others: string[], busy: string[]) {
+  const calls: string[][] = []
+  const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    if (args[0] === 'inspect') return { ...ok, stderr: 'Error: No such object', code: 1 }
+    if (args[0] === 'ps') return { ...ok, stdout: others.join('\n') + '\n' }
+    if (args[0] === 'top') return { ...ok, stdout: `ARGS\nsleep infinity\n${busy.includes(args[1]!) ? 'node build.js\n' : ''}` }
+    return ok
+  }
+  return { calls, docker }
+}
+
+test('cap: starting past the limit stops the idle box, not the busy one', async () => {
+  const f = capDocker(['grokbot-box-x1', 'grokbot-box-x2'], ['grokbot-box-x1'])
+  await createDockerBox('img', { docker: f.docker, maxRunning: 2 }).exec('a1', 'true')
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-x2']])
+  assert.ok(f.calls.some((c) => c[0] === 'run'))
+})
+
+test('cap: more boxes than the limit evicts idle ones until under it', async () => {
+  const f = capDocker(['grokbot-box-x1', 'grokbot-box-x2', 'grokbot-box-x3'], [])
+  await createDockerBox('img', { docker: f.docker, maxRunning: 1 }).exec('a1', 'true')
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'grokbot-box-x1'], ['stop', 'grokbot-box-x2'], ['stop', 'grokbot-box-x3']])
+  assert.ok(f.calls.some((c) => c[0] === 'run'))
+})
+
+test('cap: every other box busy rejects the start and runs nothing', async () => {
+  const f = capDocker(['grokbot-box-x1', 'grokbot-box-x2'], ['grokbot-box-x1', 'grokbot-box-x2'])
+  await assert.rejects(createDockerBox('img', { docker: f.docker, maxRunning: 2 }).exec('a1', 'true'), /desktops are running \(limit 2\)/)
+  assert.ok(!f.calls.some((c) => c[0] === 'run' || c[0] === 'stop'))
+})
+
+test('cap: nothing running means nothing evicted, and the limit is sized from docker info', async () => {
+  const f = fakeDocker()
+  await createDockerBox('img', { docker: f.docker }).exec('a1', 'true')
+  assert.ok(f.calls.some((c) => c[0] === 'run') && !f.calls.some((c) => c[0] === 'stop'))
+})
+
+test('resolveImage: explicit override, then the local display image, then the node fallback; new boxes get --shm-size', async () => {
+  const has = (built: boolean): DockerFn => async (a) => ({ stdout: '', stderr: '', combined: '', code: a[0] === 'image' && built ? 0 : 1 })
+  assert.equal(await resolveImage('my:img', has(true)), 'my:img')
+  assert.equal(await resolveImage(DEFAULT_BOX_IMAGE, has(true)), DISPLAY_BOX_IMAGE)
+  assert.equal(await resolveImage(DEFAULT_BOX_IMAGE, has(false)), DEFAULT_BOX_IMAGE)
+  assert.equal(await resolveImage(DEFAULT_BOX_IMAGE, async () => { throw new Error('no docker') }), DEFAULT_BOX_IMAGE)
+  const f = fakeDocker()
+  await createDockerBox(DEFAULT_BOX_IMAGE, { docker: f.docker }).exec('a2', 'true')
+  const run = f.calls.find((c) => c[0] === 'run')!
+  assert.deepEqual(run.slice(run.indexOf('--shm-size'), run.indexOf('--shm-size') + 2), ['--shm-size', '512m'])
+})
+
+/** Fake docker with an in-memory file map: enough for the Sandbox contract (no spawn). */
+function fileDocker(): DockerFn {
+  let exists = false
+  const files = new Map<string, string>()
+  const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+  return async (args, o) => {
+    if (args[0] === 'inspect') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'Error: No such object', code: 1 }
+    if (args[0] === 'run') exists = true
+    if (args[0] === 'rm') exists = false
+    if (args[0] !== 'exec') return ok
+    if (args[1] === '-i') {
+      const [, , , cmd, ...rest] = args
+      if (cmd === 'cat') return { ...ok, stdout: files.get(rest[1]!) ?? '' }
+      if (cmd === 'sh') return (files.set(rest[rest.length - 1]!, o?.input ?? ''), ok)
+      if (cmd === 'ls') {
+        const dir = rest[rest.length - 1]!
+        const out = [...files.keys()].filter((f) => f.slice(0, f.lastIndexOf('/')) === dir).map((f) => `-rw-r--r-- 1 box box 0 Jan 1 ${f.slice(f.lastIndexOf('/') + 1)}`).join('\n')
+        return { ...ok, stdout: out }
+      }
+      return ok
+    }
+    const command = args[args.length - 1]!
+    if (o?.signal?.aborted) return { ...ok, code: 137 }
+    const out = `${command}\n`
+    o?.onChunk?.(out)
+    const m = /^exit (\d+)/.exec(command)
+    return { ...ok, stdout: out, combined: out, code: m ? Number(m[1]) : 0 }
+  }
+}
+sandboxContract('docker', () => ({ ...createDockerBox('img', { docker: fileDocker() }), spawn: undefined })) // spawn needs the real docker CLI
+
+
+test('files folder: a new box mounts the Bot folder at ~/files; an older box without the mount is replaced once, its volume kept', async () => {
+  const calls: string[][] = []
+  let mounts = '/home/box ', exists = true
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'No such object', code: 1 }
+    if (args[0] === 'inspect') return { ...ok, stdout: mounts }
+    if (args[0] === 'rm') exists = false
+    if (args[0] === 'run') { exists = true; mounts = '/home/box /home/box/files ' }
+    return ok
+  }
+  const box = createDockerBox('img', { docker, mounts: (id) => [{ host: `/data/bots/${id}/files`, dest: '/home/box/files' }] })
+  await box.exec('a1', 'ls')
+  const run = calls.find((c) => c[0] === 'run')!
+  assert.deepEqual(run.filter((_, i) => run[i - 1] === '-v'), ['grokbot-box-a1:/home/box', 'grokbot-box-a1-chrome:/home/chrome', '/data/bots/a1/files:/home/box/files'])
+  assert.ok(calls.some((c) => c[0] === 'rm' && c.includes('grokbot-box-a1')) && !calls.some((c) => c[0] === 'volume'), 'the old box goes, the volume stays')
+  const runs = calls.filter((c) => c[0] === 'run').length
+  await box.exec('a1', 'ls')
+  assert.equal(calls.filter((c) => c[0] === 'run').length, runs, 'checked once per run, not on every call')
+})
+
+test('files folder: an old running box with something running in it is not replaced; the output says so, and it is replaced once idle', async () => {
+  const calls: string[][] = []
+  let mounts = '/home/box ', exists = true, procs = 'ARGS\nsleep infinity\nnode server.js\n'
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    const ok = { stdout: '', stderr: '', combined: 'out', code: 0 }
+    if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'No such object', code: 1 }
+    if (args[0] === 'inspect') return { ...ok, stdout: mounts }
+    if (args[0] === 'top') return { ...ok, stdout: procs }
+    if (args[0] === 'rm') exists = false
+    if (args[0] === 'run') { exists = true; mounts = '/home/box /home/box/files ' }
+    return ok
+  }
+  const box = createDockerBox('img', { docker, mounts: (id) => [{ host: `/data/bots/${id}/files`, dest: '/home/box/files' }] })
+  const r = await box.exec('a1', 'ls')
+  assert.ok(!calls.some((c) => c[0] === 'rm' || c[0] === 'run'), 'a process is running: nothing is killed')
+  assert.match(r.output, /notice: this computer will be rebuilt/)
+  procs = 'ARGS\nsleep infinity\n'
+  const r2 = await box.exec('a1', 'ls')
+  assert.ok(calls.some((c) => c[0] === 'rm') && calls.some((c) => c[0] === 'run'), 'idle now: replaced')
+  assert.doesNotMatch(r2.output, /notice/)
+})
+
+test('docker sandbox: label is the container name', () => {
+  assert.equal(createDockerBox('img', { docker: fileDocker() }).label('a1'), boxName('a1'))
+})
+
+test('isolation: with box-provision in the image the Bot runs as `box`, only server code as `chrome`; an image without it runs as before; an old display image is replaced', async () => {
+  const calls: string[][] = []
+  let image = 'grokbot-box-display:1', exists = true, provision = 0
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'image') return ok
+    if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'No such object', code: 1 }
+    if (args[0] === 'inspect') return { ...ok, stdout: image }
+    if (args[0] === 'top') return { ...ok, stdout: 'ARGS\nsleep infinity\n' }
+    if (args[0] === 'rm') exists = false
+    if (args[0] === 'run') { exists = true; image = DISPLAY_BOX_IMAGE }
+    if (args[0] === 'exec' && args.includes('command -v box-provision >/dev/null || exit 3; box-provision && echo isolated')) return image === DISPLAY_BOX_IMAGE ? (provision++, { ...ok, stdout: 'isolated\n' }) : { ...ok, code: 3 }
+    return ok
+  }
+  const box = createDockerBox(DEFAULT_BOX_IMAGE, { docker })
+  await box.exec('a1', 'ls', { as: 'screen' })
+  assert.ok(calls.some((c) => c[0] === 'rm'), 'the box made from display image 1 is replaced')
+  assert.ok(calls.some((c) => c[0] === 'exec' && c.includes('-u') && c[c.indexOf('-u') + 1] === 'root' && c.includes('sh')), 'prepared as root')
+  const ex = (cmd: string) => calls.filter((c) => c[0] === 'exec' && c.includes('bash') && c[c.length - 1] === cmd).at(-1)!
+  await box.exec('a1', 'whoami')
+  assert.deepEqual(ex('whoami').slice(0, 3), ['exec', '-u', 'box'])
+  assert.deepEqual(ex('ls').slice(0, 3), ['exec', '-u', 'chrome'])
+  await box.readFile('a1', '/home/box/x'); await box.writeFile('a1', '/home/box/y', 'z'); await box.list('a1', '/home/box')
+  for (const c of calls.filter((c) => c[0] === 'exec' && c[1] === '-i')) assert.deepEqual(c.slice(2, 4), ['-u', 'box'], `file tools run as box: ${c.join(' ')}`)
+  assert.equal(provision, 1, 'prepared once per start, not per call')
+  assert.equal(await box.isolated!('a1'), true)
+  await box.reset('a1')
+  assert.ok(calls.some((c) => c[0] === 'volume' && c.includes('grokbot-box-a1-chrome')), 'the browser volume goes with the Bot')
+
+  const plain = fakeDocker()
+  const b2 = createDockerBox('img', { docker: plain.docker })
+  await b2.exec('p1', 'ls', { as: 'screen' })
+  assert.ok(!plain.calls.some((c) => c.includes('-u') && c[c.indexOf('-u') + 1] !== 'root'), 'no users to switch to')
+  assert.equal(await b2.isolated!('p1'), false)
+})
+
+test('boxPath: the browser profile (old and new location) can never be copied out', async () => {
+  const { boxPath } = await import('./docker.js')
+  for (const p of ['/home/chrome/.chrome-profile/Default/Cookies', '.chrome-profile/Default/Cookies', '~/.chrome-profile', '/home/box/.chrome-profile/../.chrome-profile/Default', '/home/chrome']) assert.throws(() => boxPath(p), /browser|outside/, p)
+  assert.equal(boxPath('/home/box/.chrome-profile2/x'), '/home/box/.chrome-profile2/x')
+})

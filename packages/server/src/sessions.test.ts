@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { q, readCmd, sendCmd, sessionTarget, startCmd, stopCmd } from './tools/host.js'
+import { q, readCmd, sendCmd, sessionTarget, startCmd, stopCmd } from './plugins/mac/tools.js'
 
 test('hostile input stays inside single quotes', () => {
   const evil = `'; rm -rf ~ #`

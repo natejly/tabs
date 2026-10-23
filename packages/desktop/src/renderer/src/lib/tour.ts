@@ -1,0 +1,4 @@
+/** Hand-off to the Apps page: which app to open on arrival (read once), and whether to start its connect flow. */
+let pending: { id: string; connect: boolean } | null = null
+export const openAppNext = (id: string, connect = false): void => { pending = { id, connect } }
+export const takeOpenApp = (): { id: string; connect: boolean } | null => { const p = pending; pending = null; return p }

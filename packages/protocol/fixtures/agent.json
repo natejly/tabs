@@ -1,0 +1,35 @@
+{
+  "id": "a-1",
+  "name": "Scout",
+  "emoji": "🚣",
+  "color": "#3b82f6",
+  "instructions": "Help with trips.",
+  "model": "claude-sonnet-4-5",
+  "kind": "bot",
+  "isMain": false,
+  "status": "idle",
+  "currentSessionId": "sess-1",
+  "approvalModes": {
+    "host_shell": "needs-approval"
+  },
+  "proactivity": {
+    "heartbeat": {
+      "enabled": true,
+      "everyMinutes": 120
+    },
+    "activeHours": {
+      "start": "09:00",
+      "end": "21:00"
+    },
+    "digestTime": "08:30"
+  },
+  "plugins": [
+    "core",
+    "google"
+  ],
+  "homeCrewId": "crew-1",
+  "lastActiveAt": 1760000000000,
+  "role": "Trip planner",
+  "roleBy": "auto",
+  "createdAt": 1759000000000
+}

@@ -1,34 +1,37 @@
-import type { Routine, Task } from '@grokbot/protocol'
-import { useState } from 'react'
-import { api } from '../api'
+import type { PluginInfo, Routine, Task } from '@grokbot/protocol'
+import { useEffect, useMemo, useState } from 'react'
+import { api, getConnection } from '../api'
 import { useApp } from '../context'
-import { formatRelative, formatTime12 } from '../lib/format'
+import { formatRelative } from '../lib/format'
+import { maskUrl, statusLine, triggerChip, triggerLabels, webhookUrl } from '../lib/routines'
+import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
-import { EmptyState, useNow } from '../ui'
+import { ContextMenu, EmptyState, useNow, type MenuItem } from '../ui'
 
-const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-
-/** Minimal cron -> English. Returns null when the expression is not one of the simple shapes. */
-export function humanCron(cron: string): string | null {
-  const p = cron.trim().split(/\s+/)
-  if (p.length !== 5) return null
-  const [m, h, dom, mon, dow] = p
-  const step = /^\*\/(\d+)$/.exec(m)
-  if (step && h === '*' && dom === '*' && mon === '*' && dow === '*') return `Every ${step[1]} minutes`
-  if (!/^\d+$/.test(m) || dom !== '*' || mon !== '*') return null
-  if (h === '*' && dow === '*') return m === '0' ? 'Every hour' : `Hourly at :${m.padStart(2, '0')}`
-  if (!/^\d+$/.test(h)) return null
-  const t = formatTime12(`${h.padStart(2, '0')}:${m.padStart(2, '0')}`)
-  if (dow === '*') return `Daily at ${t}`
-  if (dow === '1-5') return `Weekdays at ${t}`
-  if (/^[0-6]$/.test(dow)) return `${DOW[Number(dow)]}s at ${t}`
-  return null
+/** Folded to one line; the result (markdown) shows on expand. */
+export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: Task; agent?: string; now: number; onError: (e: unknown) => void; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(!!defaultOpen)
+  return (
+    <li id={`task-${t.id}`} className="item-col task-row">
+      <button className="task-head row gap" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="task-caret" aria-hidden>{open ? '▾' : '▸'}</span>
+        <span className="grow truncate item-title" title={t.title}>{t.title}</span>
+        <span className={`badge ${t.status}`}>{t.status}</span>
+      </button>
+      {open && (
+        <div className="task-body">
+          <div className="hint">
+            {t.kind === 'shell' ? 'Shell' : 'Subagent'}{agent ? ` · ${agent}` : ''} · started {formatRelative(t.startedAt, now)}
+          </div>
+          {t.result && <div className="task-result"><Markdown text={t.result} /></div>}
+        </div>
+      )}
+      {t.status === 'running' && (
+        <div className="row"><button className="btn sm" onClick={() => api.cancelTask(t.id).catch(onError)}>Cancel</button></div>
+      )}
+    </li>
+  )
 }
-
-const futureOrPast = (ms: number | null | undefined, now: number) =>
-  !ms ? '—' : ms > now ? `in ${Math.max(1, Math.round((ms - now) / 60_000))}m` : formatRelative(ms, now)
-const nextLabel = (ms: number, now: number) =>
-  ms - now > 3_600_000 ? new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : futureOrPast(ms, now)
 
 export function TaskList({ tasks, showAgent }: { tasks: Task[]; showAgent?: boolean }) {
   const { agentName } = useApp()
@@ -40,24 +43,38 @@ export function TaskList({ tasks, showAgent }: { tasks: Task[]; showAgent?: bool
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <ul className="list compact">
+      <ul className="list compact task-list">
         {[...tasks].sort((a, b) => b.startedAt - a.startedAt).map((t) => (
-          <li key={t.id} id={`task-${t.id}`} className="item-col">
-            <div className="row gap">
-              <span className="grow truncate item-title" title={t.title}>{t.title}</span>
-              <span className={`badge ${t.status}`}>{t.status}</span>
-            </div>
-            <div className="hint">
-              {t.kind === 'shell' ? 'Shell' : 'Subagent'}{showAgent ? ` · ${agentName(t.agentId)}` : ''} · started {formatRelative(t.startedAt, now)}
-            </div>
-            {t.result && <pre className="output">{t.result}</pre>}
-            {t.status === 'running' && (
-              <div className="row"><button className="btn sm" onClick={() => api.cancelTask(t.id).catch(setErr)}>Cancel</button></div>
-            )}
-          </li>
+          <TaskRow key={t.id} task={t} agent={showAgent ? agentName(t.agentId) : undefined} now={now} onError={setErr} />
         ))}
       </ul>
     </>
+  )
+}
+
+/** Reminder text as plain text, with an inline edit of name and message. */
+function ReminderRow({ routine: r, onError }: { routine: Routine; onError: (e: unknown) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(r.name)
+  const [text, setText] = useState(r.reminder ?? '')
+  if (!editing) {
+    return (
+      <div className="row gap">
+        <span className="grow pre-wrap">{r.reminder}</span>
+        <button className="btn sm ghost" onClick={() => { setName(r.name); setText(r.reminder ?? ''); setEditing(true) }}>Edit</button>
+      </div>
+    )
+  }
+  const save = () => api.updateRoutine(r.id, { ...(name.trim() !== r.name ? { name: name.trim() } : {}), ...(text.trim() !== r.reminder ? { reminder: text.trim() } : {}) }).then(() => setEditing(false)).catch(onError)
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void save() }}>
+      <input className="input" aria-label="Routine name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+      <input className="input" aria-label="Reminder message" value={text} maxLength={500} required onChange={(e) => setText(e.target.value)} />
+      <div className="row gap">
+        <button type="submit" className="btn sm primary" disabled={!name.trim() || !text.trim()}>Save</button>
+        <button type="button" className="btn sm" onClick={() => setEditing(false)}>Cancel</button>
+      </div>
+    </form>
   )
 }
 
@@ -65,12 +82,23 @@ export function RoutineList({ routines, showAgent }: { routines: Routine[]; show
   const { agentName } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const now = useNow(30_000)
+  useEffect(() => { api.plugins().then(setPlugins).catch(() => {}) }, [])
+  const labels = useMemo(() => triggerLabels(plugins), [plugins])
   const shown = routines.filter((r) => !removed.has(r.id))
   const run = (p: Promise<unknown>) => p.catch(setErr)
   if (shown.length === 0) {
     return <EmptyState title="No routines" />
   }
+  const target = shown.find((r) => r.id === menu?.id)
+  const items = (r: Routine): MenuItem[] => [
+    ...(r.trigger.kind === 'webhook'
+      ? [{ label: 'Copy webhook URL', icon: 'copy' as const, onSelect: () => void run(copyWebhook(r.id)) }, { label: 'Regenerate secret', onSelect: () => { if (confirm('Regenerate the secret? The old URL stops working.')) void run(api.regenerateWebhook(r.id)) } }, 'sep' as const]
+      : []),
+    { label: 'Delete', onSelect: () => { if (confirm(`Delete routine "${r.name}"?`)) void run(api.deleteRoutine(r.id).then(() => setRemoved((s) => new Set(s).add(r.id)))) } },
+  ]
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
@@ -79,30 +107,55 @@ export function RoutineList({ routines, showAgent }: { routines: Routine[]; show
           <li key={r.id} id={`routine-${r.id}`} className="item-col">
             <div className="row gap">
               <span className="grow truncate item-title" title={r.name}>{r.name}</span>
-              <span className={`badge ${r.paused ? '' : 'ok'}`}>{r.paused ? 'Paused' : 'Active'}</span>
+              {r.until && <span className="badge info">Watch</span>}
+              <span className={`badge ${r.state === 'active' ? 'ok' : ''}`}>{r.state === 'active' ? 'Active' : r.state === 'done' ? 'Done' : 'Paused'}</span>
             </div>
             <div className="hint">
-              {humanCron(r.cron) ?? 'Custom schedule'} · <span className="mono">{r.cron}</span> · {r.timezone}{showAgent ? ` · ${agentName(r.agentId)}` : ''}
+              <span className="badge accent">{triggerChip(r, labels)}</span>
+              {r.trigger.kind === 'cron' && <> · <span className="mono">{r.cron}</span> · {r.timezone}</>}{showAgent ? ` · ${agentName(r.agentId)}` : ''}
             </div>
-            <div className="hint">
-              Last run {r.lastRunAt ? formatRelative(r.lastRunAt, now) : 'never'} · Next {r.paused || !r.nextRunAt ? '—' : nextLabel(r.nextRunAt, now)}
-            </div>
+            <div className="hint">{statusLine(r, now)}</div>
+            {r.reminder && <ReminderRow routine={r} onError={setErr} />}
+            {r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
             <div className="row gap">
               <button className="btn sm" onClick={() => run(api.runRoutine(r.id))}>Run now</button>
-              <button className="btn sm" onClick={() => run(api.setRoutinePaused(r.id, !r.paused))}>{r.paused ? 'Resume' : 'Pause'}</button>
+              {r.state !== 'done' && <button className="btn sm" onClick={() => run(api.setRoutinePaused(r.id, r.state === 'active'))}>{r.state === 'active' ? 'Pause' : 'Resume'}</button>}
               <span className="spacer" />
-              <button
-                className="btn sm danger"
-                onClick={() => {
-                  if (confirm(`Delete routine "${r.name}"?`)) void run(api.deleteRoutine(r.id).then(() => setRemoved((s) => new Set(s).add(r.id))))
-                }}
-              >
-                Delete
-              </button>
+              <button className="btn sm ghost" aria-haspopup="menu" aria-label={`More actions for ${r.name}`} onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); setMenu({ id: r.id, x: b.left, y: b.bottom + 4 }) }}>More</button>
             </div>
           </li>
         ))}
       </ul>
+      {menu && target && <ContextMenu x={menu.x} y={menu.y} items={items(target)} onClose={() => setMenu(null)} />}
     </>
+  )
+}
+
+async function fullWebhookUrl(id: string): Promise<string> {
+  const [{ path }, conn] = await Promise.all([api.routineWebhook(id), getConnection()])
+  return webhookUrl(conn.url, path)
+}
+const copyWebhook = async (id: string) => navigator.clipboard.writeText(await fullWebhookUrl(id))
+
+/** The secret URL of a webhook routine: masked until Reveal; the secret is fetched only on demand. */
+function WebhookRow({ routine: r }: { routine: Routine }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [shown, setShown] = useState(false)
+  const [err, setErr] = useState<unknown>(null)
+  const [copied, setCopied] = useState(false)
+  const load = () => fullWebhookUrl(r.id).then((u) => (setUrl(u), u))
+  const hint = r.webhookUrlHint ?? `/hooks/${r.id}`
+  return (
+    <div className="stack webhook-row">
+      <ErrorBanner error={err} onDismiss={() => setErr(null)} />
+      <div className="row gap">
+        <span className="mono truncate grow webhook-url" title="Webhook URL">{shown && url ? url : maskUrl(`${hint}?k=x`)}</span>
+        <button className="btn sm" onClick={() => (shown ? setShown(false) : void load().then(() => setShown(true)).catch(setErr))}>{shown ? 'Hide' : 'Reveal'}</button>
+        <button className="btn sm" onClick={() => void (url ? Promise.resolve(url) : load()).then((u) => navigator.clipboard.writeText(u)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(setErr)}>{copied ? 'Copied' : 'Copy'}</button>
+        <button className="btn sm" onClick={() => { if (confirm('Regenerate the secret? The old URL stops working.')) void api.regenerateWebhook(r.id).then(load).catch(setErr) }}>Regenerate</button>
+      </div>
+      {r.needs === 'Webhooks are off' && <div className="hint">Webhooks are off. Turn on "Allow incoming webhooks" in Settings.</div>}
+      <div className="hint">Anyone with this URL can wake this routine. It only works if your server is reachable from the internet (a Remote server, reverse proxy or tunnel is your setup). Proxy logs may show the secret; regenerate it if it leaks.</div>
+    </div>
   )
 }

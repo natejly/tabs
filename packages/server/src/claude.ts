@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { Effort, Initiator, Settings } from '@grokbot/protocol'
+import { ProviderError } from './providers/wire.js'
 import { tokensOf, type Tokens, type Usage } from './usage.js'
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage
@@ -27,11 +28,17 @@ export interface TurnRequest {
   /** L4: beta context editing / compaction, each default on; the client also drops one if the API rejects it. */
   contextEditing?: boolean
   compaction?: boolean
+  /** Context-editing thresholds (default `CLEAR_TOOL_USES`). */
+  clear?: { trigger: number; keep: number; atLeast: number }
+  /** Tool names whose partial input JSON is forwarded to `StreamHandlers.toolInput`. */
+  streamTools?: string[]
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
   start(kind: 'text' | 'thinking'): void
   delta(kind: 'text' | 'thinking', text: string): void
+  /** A piece of a streamed tool's input JSON (only for `TurnRequest.streamTools`). */
+  toolInput?(id: string, name: string, delta: string): void
 }
 export interface ReviewRequest {
   model: string
@@ -39,6 +46,8 @@ export interface ReviewRequest {
   user: string
   schema: Record<string, unknown>
   agentId?: string
+  /** Usage ledger source (default 'reviewer'). */
+  source?: string
   /** Set by the budget wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
 }
@@ -64,6 +73,9 @@ export const CLEAR_TOOL_USES = {
   exclude_tools: ['todo_write'],
 }
 
+const clearEdit = (c?: TurnRequest['clear']) =>
+  c ? { ...CLEAR_TOOL_USES, trigger: { type: 'input_tokens' as const, value: c.trigger }, keep: { type: 'tool_uses' as const, value: c.keep }, clear_at_least: { type: 'input_tokens' as const, value: c.atLeast } } : CLEAR_TOOL_USES
+
 /** The API refused `strict` (e.g. a strict-tool limit): send plain tools, our own input validation still runs. */
 export function withoutStrict(tools: ToolParam[]): ToolParam[] {
   return tools.map((t) => {
@@ -84,7 +96,18 @@ export function withoutToolSearch(tools: ToolParam[]): ToolParam[] {
     })
 }
 
-export const NO_KEY_MESSAGE = 'No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY in .env'
+/** History for Anthropic: drops thinking without a signature, server_tool_use without a result and empty text (all come from other providers). */
+export function forAnthropic(msgs: Msg[]): Msg[] {
+  return msgs.flatMap((m) => {
+    if (typeof m.content === 'string') return [m]
+    const bs = m.content as unknown as { type: string; id?: string; signature?: string; tool_use_id?: string; text?: string }[]
+    const keep = bs.filter((b) =>
+      b.type === 'thinking' ? !!b.signature : b.type === 'redacted_thinking' ? true : b.type === 'text' ? !!b.text : b.type === 'server_tool_use' ? bs.some((r) => r.tool_use_id === b.id) : true)
+    return keep.length ? [{ ...m, content: keep } as unknown as Msg] : []
+  })
+}
+
+export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Tweaker mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
 
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {
@@ -108,7 +131,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       const useEdit = contextEditOn && req.contextEditing !== false
       const useCompact = compactOn && req.compaction !== false
       const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(useEdit ? [CONTEXT_EDIT_BETA] : []), ...(useCompact ? [COMPACT_BETA] : [])]
-      const edits = [...(useEdit ? [CLEAR_TOOL_USES] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
+      const edits = [...(useEdit ? [clearEdit(req.clear)] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
       try {
         const s = client.beta.messages.stream(
           {
@@ -118,7 +141,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             output_config: { effort: req.effort },
             cache_control: { type: 'ephemeral' },
             system: req.system,
-            messages: req.messages,
+            messages: forAnthropic(req.messages),
             tools: toolsFor(req.tools),
             ...(req.toolChoice === 'none' ? { tool_choice: { type: 'none' as const } } : {}),
             ...(betas.length ? { betas } : {}),
@@ -127,13 +150,17 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           },
           { signal: req.signal },
         )
+        const uses = new Map<number, { id: string; name: string }>()
         for await (const ev of s) {
           if (ev.type === 'content_block_start') {
             const t = ev.content_block.type
+            if (ev.content_block.type === 'tool_use' && req.streamTools?.includes(ev.content_block.name)) uses.set(ev.index, { id: ev.content_block.id, name: ev.content_block.name })
             if (t === 'text' || t === 'thinking') h.start(t)
+            else if (t === 'redacted_thinking') h.start('thinking') // no readable text: the UI keeps a bare "Thinking…"
           } else if (ev.type === 'content_block_delta') {
             if (ev.delta.type === 'text_delta') h.delta('text', ev.delta.text)
             else if (ev.delta.type === 'thinking_delta') h.delta('thinking', ev.delta.thinking)
+            else if (ev.delta.type === 'input_json_delta') { const u = uses.get(ev.index); if (u) h.toolInput?.(u.id, u.name, ev.delta.partial_json) }
           }
         }
         const fin = await s.finalMessage()
@@ -147,7 +174,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             console.warn('[claude] server-side fallback beta rejected (400); continuing without it')
             continue
           }
-          if (strictOn && /strict/.test(m)) {
+          if (strictOn && /strict|additionalproperties|tools\.\d+/.test(m)) {
             strictOn = false
             console.warn(`[claude] strict tools rejected (400: ${e.message}); continuing without strict`)
             continue
@@ -200,7 +227,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         thinking: { type: 'adaptive', display: req.thinkingDisplay ?? 'summarized' },
         output_config: { effort: req.effort },
         system,
-        messages: req.messages,
+        messages: forAnthropic(req.messages),
         tools: toolsFor(req.tools),
         ...(betas.length ? { betas } : {}),
       },
@@ -215,53 +242,53 @@ export interface Guards {
   usage: Usage
   settings(): Settings
   /** A call was refused for budget: pause that Bot's routines/heartbeat. */
-  onBudgetRefusal(scope: 'total' | 'bot', agentId: string | undefined, message: string): void
+  onBudgetRefusal(scope: 'total' | 'bot' | 'provider' | 'feature', agentId: string | undefined, message: string): void
   audit(kind: string, agentId: string | undefined, data: Record<string, unknown>): void
   trace?(row: Record<string, unknown>): void
 }
 
 /** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
-  const before = (agentId: string | undefined, source: string): void => {
+  const before = (agentId: string | undefined, source: string, model?: string): void => {
     if (g.settings().halted) throw new Error('Boathouse is stopped. Resume in Settings.')
-    const over = g.usage.check(agentId)
+    const over = g.usage.check(agentId, { source, model })
     if (!over) return
-    g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope })
-    g.usage.pause(over.scope === 'total' ? '' : agentId!)
-    g.onBudgetRefusal(over.scope, agentId, over.message)
+    if (source === 'activity' || source === 'botid' || source === 'crew-router') throw new Error(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
+    g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope, key: over.key })
+    if (over.scope === 'total' || over.scope === 'bot') {
+      g.usage.pause(over.scope === 'total' ? '' : agentId!)
+      g.onBudgetRefusal(over.scope, agentId, over.message)
+    }
     throw new Error(over.message)
   }
   const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false) => {
     const tokens = tokensOf(m)
-    const costUsd = g.usage.record({ agentId, source, model, tokens })
+    g.usage.record({ agentId, source, model, tokens })
     g.trace?.({
-      type: 'model', model, agentId, source, latencyMs, costUsd, child,
+      type: 'model', model, agentId, source, latencyMs, child,
       input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
     })
   }
   return {
     async stream(req, h) {
       const source = req.source ?? 'user'
-      before(req.agentId, source)
+      before(req.agentId, source, req.model)
       const t0 = Date.now()
       const m = await inner.stream(req, h)
       record(req.agentId, source, req.model, m, Date.now() - t0, req.child === true)
       return m
     },
     async review(req) {
-      before(req.agentId, 'reviewer')
+      const source = req.source ?? 'reviewer'
+      before(req.agentId, source, req.model)
       const t0 = Date.now()
-      let costUsd = 0
-      const out = await inner.review({
-        ...req,
-        onUsage: (tokens) => { costUsd = g.usage.record({ agentId: req.agentId, source: 'reviewer', model: req.model, tokens }) },
-      })
-      g.trace?.({ type: 'model', model: req.model, agentId: req.agentId, source: 'reviewer', latencyMs: Date.now() - t0, costUsd, child: false })
+      const out = await inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source, model: req.model, tokens }) })
+      g.trace?.({ type: 'model', model: req.model, agentId: req.agentId, source, latencyMs: Date.now() - t0, child: false })
       return out
     },
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
-        before(req.agentId, 'prewarm')
+        before(req.agentId, 'prewarm', req.model)
         const t0 = Date.now()
         const m = await inner.prewarm!(req)
         record(req.agentId, 'prewarm', req.model, m, Date.now() - t0)
@@ -280,5 +307,17 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     if (e.status === 401) return { message: 'The Claude API key was rejected', code: 'auth' }
     return { message: `Model error (${e.status ?? 'network'}): ${e.message}`, code: 'api_error' }
   }
+  if (e instanceof ProviderError) {
+    if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
+    if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
+    if (e.status === 503 || e.status === 529 || (e.status ?? 0) >= 500) return { message: 'Model provider is overloaded', code: 'overloaded' }
+    return { message: `Model error (${e.status ?? 'network'}): ${e.message}`, code: 'api_error' }
+  }
   return { message: e instanceof Error ? e.message : String(e) }
+}
+
+/** A 400 that blames an image block in the history (too large, bad dimensions, undecodable). */
+export function isImageError(e: unknown): boolean {
+  const x = e as { status?: number; message?: string }
+  return x?.status === 400 && /image\.source|image dimensions|image exceeds|could not process image/i.test(x.message ?? '')
 }

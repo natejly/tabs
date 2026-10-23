@@ -1,0 +1,87 @@
+import crypto from 'node:crypto'
+import type { Ctx } from '../../ctx.js'
+import { open, seal } from '../../secrets.js'
+import { HttpError } from '../../util.js'
+
+export type PushResult = 'sent' | 'failed' | 'limited' | 'unconfigured'
+export const DEFAULT_SERVER = 'https://ntfy.sh'
+export const PUSH_TIMEOUT_MS = 5000
+export const PUSHES_PER_HOUR = 20
+const TOPIC = /^[A-Za-z0-9_-]{8,64}$/
+const B32 = 'abcdefghijklmnopqrstuvwxyz234567'
+
+/** Injectable for tests. */
+export const net = { fetch: (input: string | URL, init?: RequestInit): Promise<Response> => globalThis.fetch(input, init) }
+export const clock = { now: () => Date.now() }
+
+export interface NotifyConfig { id: 'main'; provider: 'ntfy'; topicSealed: string; server: string }
+export const configs = (ctx: Ctx) => ctx.store<NotifyConfig>('notify_config')
+export const config = (ctx: Ctx): NotifyConfig | undefined => configs(ctx).get('main')
+
+export const newTopic = (): string => `boathouse-${Array.from(crypto.randomBytes(20), (b) => B32[b % 32]).join('')}`
+export const mask = (t: string): string => (t.length <= 4 ? '…' : `${t.slice(0, 2)}…${t.slice(-2)}`)
+
+/** https only, except localhost; no credentials, path or query. */
+export function checkServer(v: unknown): string {
+  let u: URL
+  try { u = new URL(String(v)) } catch { throw new HttpError(400, 'The server must be a URL such as https://ntfy.sh') }
+  const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1'
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new HttpError(400, 'The server must use https')
+  if (u.username || u.password || u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) throw new HttpError(400, 'Give just the server address, without a path or login')
+  return u.origin
+}
+export function checkTopic(v: unknown): string {
+  if (typeof v !== 'string' || !TOPIC.test(v)) throw new HttpError(400, 'The topic must be 8-64 letters, digits, - or _')
+  return v
+}
+
+/** Save the config; returns the plain topic once so the owner can type it into the phone app. */
+export function saveConfig(ctx: Ctx, i: { topic?: unknown; server?: unknown }): { topic: string; server: string } {
+  const cur = config(ctx)
+  const topic = i.topic !== undefined ? checkTopic(i.topic) : cur ? open(ctx.cfg.dataRoot, cur.topicSealed) : newTopic()
+  const server = i.server !== undefined ? checkServer(i.server) : cur?.server ?? DEFAULT_SERVER
+  configs(ctx).put({ id: 'main', provider: 'ntfy', topicSealed: seal(ctx.cfg.dataRoot, topic), server })
+  ctx.audit.log('notify_configured', undefined, { server }) // never the topic
+  return { topic, server }
+}
+
+const sent = new Map<string, number[]>()
+const header = (s: string): string => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`)
+
+const CLICK = /^(grokbot-clone|boathouse):\/\//
+/** One POST to <server>/<topic>; throws on a network error or a non-2xx. Shared with the devices plugin's phone ping. */
+export async function post(server: string, topic: string, m: { title?: string; message: string; urgent?: boolean; click?: string }): Promise<void> {
+  const res = await net.fetch(`${server}/${topic}`, {
+    method: 'POST',
+    headers: { ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}), ...(m.click && CLICK.test(m.click) ? { Click: m.click } : {}) },
+    body: m.message.slice(0, 500),
+    signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+}
+
+/** POST to <server>/<topic>. 5 s timeout, no retries, 20 pushes per hour per Bot. */
+export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string }): Promise<PushResult> {
+  const c = config(ctx)
+  if (!c) return 'unconfigured'
+  const now = clock.now()
+  const recent = (sent.get(agentId) ?? []).filter((t) => now - t < 3_600_000)
+  if (recent.length >= PUSHES_PER_HOUR) {
+    sent.set(agentId, recent)
+    return 'limited'
+  }
+  recent.push(now)
+  sent.set(agentId, recent)
+  try {
+    await post(c.server, open(ctx.cfg.dataRoot, c.topicSealed), m)
+    ctx.audit.log('notify_sent', agentId, { urgent: !!m.urgent, chars: m.message.length }) // never the topic or the text
+    return 'sent'
+  } catch (e) {
+    ctx.audit.log('notify_failed', agentId, { error: e instanceof Error ? e.name : 'error' })
+    return 'failed'
+  }
+}
+
+export const ntfyNotifier = { push }
+/** Test hook: forget the per-Bot counters. */
+export const resetPushLimits = (): void => sent.clear()

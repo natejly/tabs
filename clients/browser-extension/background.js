@@ -1,0 +1,68 @@
+// All network access lives here. Token is in chrome.storage.local.
+const api = typeof browser !== 'undefined' ? browser : chrome;
+const SOURCE = /Safari/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent) ? 'safari' : 'chrome';
+
+async function post(payload) {
+  const { serverUrl = 'http://localhost:4000', token = '' } = await api.storage.local.get(['serverUrl', 'token']);
+  if (!token) throw new Error('No capture token. Open the extension options.');
+  const res = await fetch(serverUrl.replace(/\/+$/, '') + '/capture', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify({ source: SOURCE, ...payload }),
+  });
+  if (res.status === 401) throw new Error('Token rejected (401). Check the token in options.');
+  if (res.status === 400 && payload.__test) return 'ok';
+  if (!res.ok) throw new Error('Server said ' + res.status);
+  return 'Sent.';
+}
+
+// Runs inside the page. Must be self-contained.
+function extract() {
+  const el = document.querySelector('article') || document.querySelector('main') || document.body;
+  const text = (el ? el.innerText : '').replace(/\s+/g, ' ').trim().slice(0, 1024 * 1024);
+  return { title: document.title, url: location.href, selection: String(getSelection()), text };
+}
+
+async function sendTab(tab, mode, note) {
+  const [{ result }] = await api.scripting.executeScript({ target: { tabId: tab.id }, func: extract });
+  if (mode === 'selection') {
+    if (!result.selection.trim()) throw new Error('Nothing selected.');
+    return post({ kind: 'selection', url: result.url, title: result.title, text: result.selection, note });
+  }
+  return post({ kind: 'page', url: result.url, title: result.title, text: result.text, note });
+}
+
+async function activeTab() {
+  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+api.runtime.onMessage.addListener((msg, _sender, reply) => {
+  (async () => {
+    if (msg.type === 'send') return sendTab(await activeTab(), msg.mode, msg.note);
+    // Empty body: valid token -> 400, bad token -> 401.
+    if (msg.type === 'test') return post({ __test: true, kind: 'bad' });
+    throw new Error('unknown message');
+  })().then((m) => reply({ ok: true, message: m }), (e) => reply({ ok: false, message: e.message }));
+  return true;
+});
+
+api.runtime.onInstalled.addListener(() => {
+  for (const [id, title, contexts] of [
+    ['page', 'Send page to Boathouse', ['page']],
+    ['selection', 'Send selection to Boathouse', ['selection']],
+    ['link', 'Send link to Boathouse', ['link']],
+  ]) api.contextMenus.create({ id, title, contexts });
+});
+
+api.contextMenus.onClicked.addListener(async (info, tab) => {
+  try {
+    if (info.menuItemId === 'link') await post({ kind: 'link', url: info.linkUrl, title: info.linkUrl });
+    else await sendTab(tab, info.menuItemId, '');
+    api.action.setBadgeText({ text: 'OK' });
+  } catch (e) {
+    api.action.setBadgeText({ text: '!' });
+    console.error('Boathouse capture:', e.message);
+  }
+  setTimeout(() => api.action.setBadgeText({ text: '' }), 3000);
+});

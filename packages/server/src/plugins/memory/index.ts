@@ -1,124 +1,169 @@
-import { HttpError } from '../../util.js'
-import { legacy, mem, migrateMemory, oneLine, parseBlock } from './optmem.js'
-import { S, str, type ToolDef } from '../../tools/types.js'
+import { z } from 'zod'
+import type { MemoryScope } from '@grokbot/protocol'
+import type { Ctx } from '../../ctx.js'
+import { SlotError, type MemoryStore } from '../../slots.js'
+import { kvGet, kvSet } from '../../db.js'
+import { errMsg, HttpError } from '../../util.js'
+import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
+import { injected, opened } from '../manifest.js'
+import { presentNote } from './present.js'
 
-const GUIDE = `- memory_note / memory_nap / memory_recall / memory_zoom / memory_forget: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. If memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_recall {regex} searches every memory word for word, memory_forget drops a bad summary. Subagents have no memory tools.`
+const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. memory_recall {query} searches every memory word for word when your memory block does not have the detail. Subagents have no memory tools.
+- Two memories. Yours (default) is for your own work: tasks, what you learned doing them, project details. The shared owner memory ("What you know about the owner" block) is read by every Bot: put a lasting fact ABOUT THE OWNER there (name, location, family, work, stable preferences) with memory_note {text, scope: "owner"}, never task details or one-offs. It is only accepted in a chat with the owner after you read nothing untrusted; otherwise it is refused and you note it as your own memory instead. memory_recall {query, scope: "owner"} searches only the shared memory.`
 
-const range = (i: Record<string, unknown>) => parseBlock(str(i.range, 'range'))
-const RANGE = S('Block id as shown in your memory, like 16-31 (inclusive)')
-const idOf = (lo: number, hi: number) => `${lo}-${hi - 1}`
+export const OWNER_REFUSAL = 'Shared memory can only be written from a normal chat with the owner, before reading untrusted content. Note it as your own memory instead, or ask the owner to repeat it in a fresh chat.'
+
+/** A shared write is trusted only in a clean turn the owner started; anything else must not shape what every Bot believes. The rule is the same for every provider, so it lives here. */
+const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
+const scopeOf = (v: unknown): MemoryScope | undefined => (v === 'owner' || v === 'bot' ? v : undefined)
+const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner: a lasting fact about the owner themselves, shared with every Bot' }
+const store = (c: ToolCtx) => c.ctx.slots.get('memory', { agent: c.t.agent })
+
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+/** Meaning-and-words search through the retrieval slot, laid out like the provider's regex recall; undefined = no provider or nothing found (the regex path then answers). */
+async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | undefined): Promise<string | undefined> {
+  const id = c.t.agent.id
+  try {
+    const hits = await c.ctx.slots.get('retrieval').search(query, { owners: scope === 'owner' ? ['owner'] : scope === 'bot' ? [id] : [id, 'owner'], kinds: ['memory'], k: 20 })
+    if (!hits.length) return undefined
+    const m = store(c)
+    const lines = new Map((await Promise.all([scope === 'owner' ? [] : m.list({ agentId: id, scope: 'bot' }), scope === 'bot' ? [] : m.list({ scope: 'owner' })])).flat().map((l) => [l.id, l]))
+    const shared: string[] = [], own: string[] = []
+    for (const h of hits) {
+      const l = lines.get(h.ref)
+      if (l) (l.scope === 'owner' ? shared : own).push(`#${l.index} ${day(l.createdAt)} ${l.text}`)
+    }
+    const n = shared.length + own.length
+    if (!n) return undefined
+    return `${[shared.length && `Shared (owner):\n${shared.join('\n')}`, own.length && (shared.length ? `Yours:\n${own.join('\n')}` : own.join('\n'))].filter(Boolean).join('\n\n')}\n${n} match${n === 1 ? '' : 'es'} (by meaning and words).`
+  } catch (e) {
+    if (e instanceof SlotError) return undefined
+    throw e
+  }
+}
 
 // Sub-agents never get these (parentOnly): they cannot judge what is already known.
 const tools: ToolDef[] = [
   {
     name: 'memory_note',
     description: 'Record one permanent memory: one line, max 280 bytes. Use whenever you learn something new or something worth keeping happens. If the result asks for a compression, do it (memory_nap) before your next action.',
-    properties: { text: S('One line, max 280 bytes') },
+    properties: { text: S('One line, max 280 bytes'), scope: SCOPE },
     required: ['text'],
     parentOnly: true,
-    summary: (i) => `Note: ${i.text}`,
+    present: presentNote,
+    summary: (i) => `${i.scope === 'owner' ? 'Note (shared)' : 'Note'}: ${i.text}`,
     async run(i, c) {
+      const scope = scopeOf(i.scope) ?? 'bot'
+      if (scope === 'owner' && !cleanOwnerTurn(c)) return OWNER_REFUSAL
       const source = [...c.turn.sources][0] // ponytail: first untrusted source of the turn; a memory shaped by several is purged with the first
-      const n = mem(c.ctx).append(c.t.agent.id, str(i.text, 'text'), source)
-      const nap = mem(c.ctx).nextNap(c.t.agent.id)
-      return `Saved as #${n}.${nap ? `\n\n${nap}` : ''}`
-    },
-  },
-  {
-    name: 'memory_nap',
-    description: 'Answer a due compression: store the one-line summary (max 280 bytes) of a block, exactly as a memory_note result or your memory asked.',
-    properties: { range: RANGE, text: S('The summary, one line, max 280 bytes') },
-    required: ['range', 'text'],
-    parentOnly: true,
-    summary: (i) => `Compress #${i.range}`,
-    async run(i, c) {
-      const m = mem(c.ctx), a = c.t.agent.id
-      const [lo, hi] = range(i)
-      const first = m.pending(a)[0]
-      if (!first) return 'Nothing left to compress.'
-      if (first[0] !== lo || first[1] !== hi) {
-        if (m.node(a, lo, hi) !== undefined) return `${idOf(lo, hi)} is already settled.`
-        throw new Error(`Wrong block: ${idOf(lo, hi)} is not due. Blocks are built in order; the next is ${idOf(first[0], first[1])}.`)
-      }
-      m.putNode(a, lo, hi, oneLine(str(i.text, 'text')))
-      const nap = m.nextNap(a)
-      return `${idOf(lo, hi)} saved.${nap ? `\n\n${nap}` : '\nNothing left to compress.'}`
+      return store(c).note(c.t.agent.id, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })
     },
   },
   {
     name: 'memory_recall',
-    description: 'Search every memory ever recorded, word for word, with a case-insensitive regex. Newest matches first fit; use it when your memory block does not have the detail.',
-    properties: { regex: S('JavaScript regular expression') },
-    required: ['regex'],
+    description: 'Search every memory ever recorded (yours and the shared owner memory), by meaning and by words. A regular expression is still accepted. Use it when your memory block does not have the detail.',
+    properties: { query: S('What to look for: words, a question, or a regular expression'), scope: { ...SCOPE, description: 'owner: search only the shared owner memory; bot: only your own; default both' } },
+    required: ['query'],
     parentOnly: true,
-    summary: (i) => `Recall: ${i.regex}`,
+    summary: (i) => `Recall: ${i.query ?? i.regex}`,
     async run(i, c) {
-      return mem(c.ctx).recall(c.t.agent.id, str(i.regex, 'regex'))
-    },
-  },
-  {
-    name: 'memory_zoom',
-    description: 'Open a summary node ("#a-b" line in your memory) into its two halves, down to the raw memories.',
-    properties: { range: RANGE },
-    required: ['range'],
-    parentOnly: true,
-    summary: (i) => `Zoom #${i.range}`,
-    async run(i, c) {
-      return mem(c.ctx).zoom(c.t.agent.id, ...range(i))
-    },
-  },
-  {
-    name: 'memory_forget',
-    description: 'Drop a bad summary node (and the nodes built on it); it is re-requested at the next compression. The raw memories are never lost.',
-    properties: { range: RANGE },
-    required: ['range'],
-    parentOnly: true,
-    summary: (i) => `Forget summary #${i.range}`,
-    async run(i, c) {
-      const m = mem(c.ctx), a = c.t.agent.id
-      const [lo, hi] = range(i)
-      if (m.node(a, lo, hi) === undefined) throw new Error(`No summary at ${idOf(lo, hi)}.`)
-      const n = m.forget(a, lo, hi)
-      const nap = m.nextNap(a)
-      return `Forgot ${n} summar${n === 1 ? 'y' : 'ies'}, from ${idOf(lo, hi)} up.${nap ? `\n\n${nap}` : ''}`
+      const scope = scopeOf(i.scope)
+      // `regex` is the pre-slots name: a model that copies it from an old transcript still works.
+      const query = str(i.query ?? i.regex, 'query')
+      if (!/[\\|()\[\]^$*+?{}]/.test(query)) {
+        const hybrid = await recallHybrid(c, query, scope)
+        if (hybrid) return hybrid
+      }
+      return store(c).recall(c.t.agent.id, query, scope ? { scope } : {})
     },
   },
 ]
+
+const line = z.object({ scope: z.enum(['bot', 'owner']), agentId: z.string(), text: z.string(), createdAt: z.number(), source: z.string().optional() })
+const IMPORT_MAX = 5_000_000
+
+/** Run a provider cleanup; a missing provider is logged, not thrown. */
+async function viaProvider<T>(ctx: Ctx, what: string, fallback: T, fn: (m: MemoryStore) => Promise<T>): Promise<T> {
+  try { return await fn(ctx.slots.get('memory')) } catch (e) { console.error(`[plugin memory] ${what} failed: ${errMsg(e)}`); return fallback }
+}
 
 const memory: PluginManifest = {
   id: 'memory',
   name: 'Memory',
   icon: 'brain',
   version: '1.0.0',
-  description: 'Permanent memory: append-only log with a summary tree (OptMem)',
+  description: 'Permanent memory, kept by the memory provider chosen in Settings',
   tools,
   hot: ['memory_note', 'memory_recall'],
   outbound: [],
   defaultEnabled: true,
-  collections: ['memories'],
-  schema: [
-    `CREATE TABLE IF NOT EXISTS mem_log(agent_id TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, source TEXT, dead INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(agent_id, idx))`,
-    `CREATE TABLE IF NOT EXISTS mem_tree(agent_id TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(agent_id, lo, hi))`,
-  ],
+  consumes: ['memory'],
   guide: GUIDE,
-  // OptMem wake: only for turns that can read memory (never sub-agents); the nap request only if they can answer it.
-  context: (ctx, agent, has) => (has('memory_recall') ? mem(ctx).wake(agent.id, has('memory_nap')) : undefined),
-  migrate: migrateMemory,
-  onAgentDelete: (ctx, id) => {
-    legacy(ctx).delByAgent(id)
-    mem(ctx).delByAgent(id)
+  // Only for turns that can read memory (never sub-agents). The provider lays the blocks out.
+  context: async (ctx, agent, has) => (has('memory_recall') ? await ctx.slots.get('memory', { agent }).wake(agent.id, has, { agent }) : undefined),
+  contextInfo: (b) => ({ label: b.startsWith('What you know about the owner') ? 'Shared memory' : 'Memory', group: 'memory' }),
+  // The newest lines are what wake shows verbatim; older ones are summaries, so only these are listed. Gone providers list nothing.
+  injected: async (ctx, agent, has) => {
+    if (!has('memory_recall')) return []
+    const cx = ctx.settings.contextFor(agent)
+    try {
+      const m = ctx.slots.get('memory', { agent })
+      const last = async (scope: MemoryScope, n: number) => (n > 0 ? (await m.list(scope === 'owner' ? { scope } : { agentId: agent.id, scope })).slice(-Math.min(n, 8)) : []).map((l) => injected('memory', 'memory', l.id, l.text))
+      return [...(await last('owner', cx.sharedWakeLines)), ...(await last('bot', cx.ownWakeLines))]
+    } catch (e) {
+      if (e instanceof SlotError) return []
+      throw e
+    }
   },
-  purgeSource: (ctx, src) => {
-    let n = 0
-    for (const m of legacy(ctx).list()) if (m.source === src) n += legacy(ctx).del(m.id) ? 1 : 0
-    return n + mem(ctx).purgeSource(src)
+  opened: (_ctx, _agent, tool, i) => (tool === 'memory_recall' ? [opened('memory', 'search', `memory:${String(i.query ?? i.regex)}`, `memory_recall ${String(i.query ?? i.regex)}`)] : []),
+  // Once: this plugin used to be part of the always-on core. Existing installs (legacy import already done) are left as the owner set them.
+  migrate: (ctx) => {
+    for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })
+    if (kvGet(ctx.db, 'memory.plugin_given')) return
+    if (!kvGet(ctx.db, 'memory.migrated')) for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('memory')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'memory'] })
+    kvSet(ctx.db, 'memory.plugin_given', '1')
   },
+  onAgentDelete: (ctx, id) => viaProvider(ctx, 'onAgentDelete', undefined, (m) => m.onAgentDelete(id)),
+  purgeSource: (ctx, src) => viaProvider(ctx, 'purgeSource', 0, (m) => m.purgeSource(src)),
   routes: (app, ctx) => {
-    app.get('/api/memories', (c) => c.json(mem(ctx).list(c.req.query('agentId') || undefined)))
-    app.delete('/api/memories/:id', (c) => {
-      if (!mem(ctx).remove(c.req.param('id'))) throw new HttpError(404, 'No such memory')
+    const scopeQ = (v: string | undefined) => scopeOf(v)
+    const provider = (agentId?: string) => ctx.slots.get('memory', { agent: agentId ? ctx.agents.get(agentId) : undefined })
+    app.get('/api/memories', async (c) => {
+      const agentId = c.req.query('agentId') || undefined, scope = scopeQ(c.req.query('scope'))
+      return c.json(await provider(agentId).list({ ...(agentId ? { agentId } : {}), ...(scope ? { scope } : {}) }))
+    })
+    // Owner-written note: same one-line/280-byte validation as memory_note, no model turn. `shared` writes the shared owner memory.
+    app.post('/api/memories', async (c) => {
+      const { agentId, text, shared } = z.object({ agentId: z.string(), text: z.string(), shared: z.boolean().optional() }).parse(await c.req.json())
+      if (!ctx.agents.get(agentId)) throw new HttpError(404, 'No such Bot')
+      try { await provider(agentId).note(shared ? 'owner' : agentId, text, { scope: shared ? 'owner' : 'bot', source: 'owner' }) } catch (e) { throw new HttpError(400, errMsg(e)) }
+      return c.json({ ok: true }, 201)
+    })
+    app.delete('/api/memories/:id', async (c) => {
+      if (!(await provider().remove(c.req.param('id')))) throw new HttpError(404, 'No such memory')
       return c.json({ ok: true })
+    })
+    // JSON lines {scope, agentId, text, createdAt, source?}: the owner-driven way to move memory between providers.
+    app.get('/api/memories/export', async (c) => {
+      const agentId = c.req.query('agentId') || undefined, scope = scopeQ(c.req.query('scope'))
+      const lines = await provider(agentId).list({ ...(agentId ? { agentId } : {}), ...(scope ? { scope } : {}) })
+      const body = lines.map((l) => JSON.stringify({ scope: l.scope, agentId: l.agentId, text: l.text, createdAt: l.createdAt, ...(l.source ? { source: l.source } : {}) })).join('\n')
+      return c.body(body, 200, { 'content-type': 'text/plain; charset=utf-8' })
+    })
+    app.post('/api/memories/import', async (c) => {
+      const raw = await c.req.text()
+      if (raw.length > IMPORT_MAX) throw new HttpError(413, 'Import is over 5 MB')
+      const rows = raw.split('\n').filter((l) => l.trim()).map((l, n) => {
+        try { return line.parse(JSON.parse(l)) } catch { throw new HttpError(400, `Line ${n + 1} is not a memory line`) }
+      })
+      const m = provider()
+      let imported = 0
+      for (const r of rows) {
+        try { await m.note(r.agentId, r.text, { scope: r.scope, ...(r.source ? { source: r.source } : {}), at: r.createdAt }) } catch (e) { throw new HttpError(400, `Line ${imported + 1}: ${errMsg(e)}`) }
+        imported++
+      }
+      return c.json({ imported })
     })
   },
 }

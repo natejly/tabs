@@ -44,7 +44,7 @@ test('auto-review rule limits', () => {
 
 import {
   budgetBar, formatActiveHours, formatCountdown, formatRelative, formatTime12, formatTokens, formatUsd, intervalLabel,
-  isValidHHMM, summarizeUsage,
+  isValidHHMM, spendLabel, summarizeUsage,
 } from '../renderer/src/lib/format'
 import {
   agentStatusLabel, fuzzyMatch, groupEntries, isExpiring, rankAgents, summarizeTools,
@@ -122,13 +122,29 @@ test('groupEntries groups only consecutive tool calls', () => {
     tool(5, 'web_search', { query: 'cats' }),
     text(6),
   ])
-  assert.deepEqual(items.map((i) => i.type), ['entry', 'tools', 'entry', 'tools', 'entry'])
+  // thinking between tool calls folds into the run
+  assert.deepEqual(items.map((i) => i.type), ['entry', 'tools', 'entry'])
   const g = items[1] as Extract<(typeof items)[number], { type: 'tools' }>
-  assert.equal(g.entries.length, 2)
-  assert.equal(g.summary, 'Ran 2 commands')
-  const single = items[3] as typeof g
-  assert.equal(single.entries.length, 1)
-  assert.equal(single.summary, 'Searched the web for cats')
+  assert.equal(g.entries.length, 4)
+  assert.equal(g.summary, 'Used 3 tools')
+  const lone = groupEntries([tool(1, 'web_search', { query: 'cats' }), text(2)])
+  assert.equal((lone[0] as typeof g).summary, 'Searched the web for cats')
+})
+
+test('groupEntries folds progress text between tools, not the final answer', () => {
+  const say = (seq: number, t: string, streaming = false) => ent(seq, { kind: 'assistant_text', text: t, streaming })
+  const items = groupEntries([
+    ent(1, { kind: 'user_message', text: 'go' } as EntryBody), say(2, 'On it'),
+    tool(3, 'box_shell', { command: 'ls' }), ent(4, { kind: 'thinking', summary: 'x', streaming: false }),
+    say(5, 'Found 3 files'), tool(6, 'box_shell', { command: 'pwd' }), say(7, 'Done'),
+  ])
+  assert.deepEqual(items.map((i) => i.type), ['entry', 'entry', 'tools', 'entry'])
+  const g = items[2] as Extract<(typeof items)[number], { type: 'tools' }>
+  assert.equal(g.entries.length, 4)
+  assert.equal(g.note, 'Found 3 files')
+  assert.equal((items[3] as { entry: Entry }).entry.seq, 7)
+  const s = groupEntries([tool(1, 'box_shell', { command: 'ls' }), say(2, 'wr', true)])
+  assert.deepEqual(s.map((i) => i.type), ['tools', 'entry'])
 })
 
 test('subagent transcript is hidden unless tweaker, then folded under the spawn', () => {
@@ -172,9 +188,10 @@ test('fuzzy matching and agent ranking', () => {
   assert.equal(fuzzyMatch('xyz', 'Research Bot'), -1)
   assert.ok(fuzzyMatch('res', 'Research Bot') > fuzzyMatch('res', 'The Resident'))
   assert.ok(fuzzyMatch('bo', 'Research Bot') > fuzzyMatch('bo', 'Rubicon'))
-  const mk = (name: string, kind: 'bot' | 'room' = 'bot') => ({ name, kind }) as Agent
-  const list = [mk('Team', 'room'), mk('Zed'), mk('Alpha')]
-  assert.deepEqual(rankAgents('', list).map((a) => a.name), ['Zed', 'Alpha', 'Team'])
+  const mk = (name: string, role?: string) => ({ name, kind: 'bot', role }) as Agent
+  const list = [mk('Team'), mk('Zed'), mk('Alpha', 'Mail & calendar')]
+  assert.deepEqual(rankAgents('', list).map((a) => a.name), ['Team', 'Zed', 'Alpha'])
+  assert.deepEqual(rankAgents('mail cal', list).map((a) => a.name), ['Alpha'])
   assert.deepEqual(rankAgents('al', list).map((a) => a.name), ['Alpha'])
   assert.deepEqual(rankAgents('ZE', list).map((a) => a.name), ['Zed'])
   assert.equal(agentStatusLabel('waiting'), 'Waiting for you')
@@ -197,6 +214,13 @@ test('summarizeUsage', () => {
   assert.equal(summarizeUsage([]).totalUsd, 0)
 })
 
+test('unpriced usage shows a dash, mixed groups show the known cost', () => {
+  const row = (priced: boolean | undefined, usd: number): UsageRow => ({ day: 'd', agentId: 'a', source: 'user', model: 'm', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, usd, ...(priced === undefined ? {} : { priced }) })
+  assert.equal(spendLabel(summarizeUsage([row(false, 0)]).byBot[0]), '—')
+  assert.equal(spendLabel(summarizeUsage([row(false, 0), row(true, 1.5)]).byBot[0]), '$1.50')
+  assert.equal(spendLabel(summarizeUsage([row(undefined, 2)]).byBot[0]), '$2.00') // older server: no flag
+})
+
 test('audit helpers', () => {
   const ev = (id: string, kind: string, data: Record<string, unknown>, agentId?: string): AuditEvent => ({ id, ts: 1, kind, data, ...(agentId ? { agentId } : {}) })
   assert.equal(auditCategory('tool_call'), 'tool')
@@ -205,6 +229,7 @@ test('audit helpers', () => {
   assert.equal(auditCategory('bridge_expired'), 'bridge')
   assert.equal(auditCategory('whatever'), 'system')
   assert.equal(summarizeAudit(ev('1', 'tool_call', { tool: 'box_shell', input: { command: 'ls -la' }, status: 'ok' })), 'box_shell ls -la (ok)')
+  assert.equal(summarizeAudit(ev('1b', 'tool_call', { tool: 'host_shell', input: { command: 'ls', device: 'Mac mini' }, status: 'ok' })), 'host_shell ls (ok · on Mac mini)')
   assert.equal(summarizeAudit(ev('2', 'settings_change', { changes: { model: 1, theme: 2 } })), 'Changed model, theme')
   assert.equal(summarizeAudit(ev('3', 'bridge_expired', { reason: 'timeout' })), 'timeout')
   assert.equal(summarizeAudit(ev('4', 'x', { a: 1, b: 2 })), 'a, b')

@@ -1,37 +1,52 @@
 import { BotEditor } from './components/BotEditor'
-import { Chat } from './components/Chat'
+import { ChatArea } from './components/ChatArea'
+import { CodeDockHost } from './components/code/CodeDockHost'
+import { Dock } from './components/Dock'
+import { CrewView } from './components/CrewView'
+import { MeetingHost } from './components/meetings/MeetingHost'
+import { Onboarding } from './components/onboarding/Onboarding'
 import { HaltedBanner } from './components/HaltedBanner'
 import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
+import { Inbox } from './pages/Inbox'
 import { Library } from './pages/Library'
 import { Routines } from './pages/Routines'
 import { Settings } from './pages/Settings'
 import { Tasks } from './pages/Tasks'
-import { Avatar, EmptyState } from './ui'
+import { TalkProvider } from './components/TalkProvider'
+import { Avatar, EmptyState, MarkOnWater } from './ui'
 
 function Shell() {
-  const { view, selected, editor } = useApp()
+  const { view, selected, selectedCrew, editor, setEditor } = useApp()
   return (
     <div className="app">
       <Sidebar />
       <main className="main">
         <HaltedBanner />
-        {view === 'chat' && (selected
-          ? <Chat key={selected.id} />
+        <MeetingHost />
+        <CodeDockHost />
+        {view === 'chat' && (selectedCrew
+          ? <CrewView key={selectedCrew.id} />
+          : selected
+          ? <ChatArea />
           : (
             <EmptyState
-              icon={<Avatar agent={{ id: 'first-bot', name: 'Bot' }} size="xl" />}
+              icon={<MarkOnWater size={72} />}
               title="No Bots"
+              action={<button className="btn primary" onClick={() => setEditor({})}>Create a Bot</button>}
             />
           ))}
+        {view === 'inbox' && <Inbox />}
         {view === 'tasks' && <Tasks />}
         {view === 'routines' && <Routines />}
         {view === 'library' && <Library />}
-        {(view === 'settings' || view === 'activity' || view === 'usage') && <Settings />}
+        {view === 'settings' && <Settings />}
       </main>
-      {editor && <BotEditor key={editor.agent?.id ?? editor.mode} />}
+      <Dock />
+      {editor && <BotEditor key={editor.agent?.id ?? 'new'} />}
       <Switcher />
+      <Onboarding />
     </div>
   )
 }
@@ -39,7 +54,7 @@ function Shell() {
 export function App() {
   return (
     <AppProvider>
-      <Shell />
+      <TalkProvider><Shell /></TalkProvider>
     </AppProvider>
   )
 }

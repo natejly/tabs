@@ -1,0 +1,3 @@
+$max = 400
+root = Stack([Slider("Max price", $max, 100, 900, 10), Table(cols, @Filter(data.flights, "price", "<=", $max))])
+cols = [{key: "carrier", label: "Carrier"}, {key: "price", label: "Price", type: "number"}]

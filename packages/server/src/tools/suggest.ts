@@ -11,14 +11,15 @@ function payloadOf(i: Record<string, unknown>): SuggestionPayload {
       return { kind, pluginId: str(i.pluginId, 'pluginId') }
     case 'agent':
       return { kind, name: str(i.name, 'name'), instructions: str(i.instructions, 'instructions'), ...(opt(i.color) ? { color: opt(i.color) } : {}), ...(list(i.plugins) ? { plugins: list(i.plugins) } : {}) }
-    case 'group_chat':
-      return { kind, name: str(i.name, 'name'), memberIds: list(i.memberIds) ?? [] }
+    case 'crew':
+    case 'group_chat': // the old name
+      return { kind: 'crew' as const, name: str(i.name, 'name'), memberIds: list(i.memberIds) ?? [] }
     case 'skill':
       return { kind, name: str(i.name, 'name'), description: str(i.description, 'description'), body: str(i.body, 'body') }
     case 'routine':
       return { kind, name: str(i.name, 'name'), prompt: str(i.prompt, 'prompt'), cron: str(i.cron, 'cron') }
     default:
-      throw new Error('suggest failed because "kind" must be integration, agent, group_chat, skill or routine.')
+      throw new Error('suggest failed because "kind" must be integration, agent, crew, skill or routine.')
   }
 }
 
@@ -26,16 +27,16 @@ export const suggestTools: ToolDef[] = [
   {
     name: 'suggest',
     description:
-      'Propose something to the owner as a one-line card they can Accept or Dismiss. Nothing happens until they accept. Kinds: integration {pluginId} (a plugin from the not-connected list that would clearly beat what you can do now), agent {name, instructions, color?, plugins?} (a new Bot), group_chat {name, memberIds} (existing Bot ids, or "new:<name>" for an agent you suggested in the same turn), skill {name, description, body}, routine {name, prompt, cron}. Always give a short reason. At most 2 open suggestions; do not repeat one.',
+      'Propose something to the owner as a one-line card they can Accept or Dismiss. Nothing happens until they accept. Kinds: integration {pluginId} (a plugin from the not-connected list that would clearly beat what you can do now), agent {name, instructions, color?, plugins?} (a new Bot), crew {name, memberIds} (a group of Bots with a shared brief and one thread; existing Bot ids, or "new:<name>" for an agent you suggested in the same turn), skill {name, description, body}, routine {name, prompt, cron}. Always give a short reason. At most 2 open suggestions; do not repeat one.',
     properties: {
-      kind: { type: 'string', enum: ['integration', 'agent', 'group_chat', 'skill', 'routine'] },
+      kind: { type: 'string', enum: ['integration', 'agent', 'crew', 'skill', 'routine'] },
       reason: S('One short sentence: why this helps the owner'),
       pluginId: S('integration: plugin id'),
-      name: S('agent / group_chat / skill / routine: name'),
+      name: S('agent / crew / skill / routine: name'),
       instructions: S('agent: the new Bot\'s instructions'),
       color: S('agent: optional hex color'),
       plugins: { type: 'array', items: { type: 'string' }, description: 'agent: plugin ids to enable (default: the standard set)' },
-      memberIds: { type: 'array', items: { type: 'string' }, description: 'group_chat: Bot ids or "new:<name>"' },
+      memberIds: { type: 'array', items: { type: 'string' }, description: 'crew: Bot ids or "new:<name>"' },
       description: S('skill: when to use it (one or two sentences)'),
       body: S('skill: the full instructions (markdown)'),
       prompt: S('routine: what to do each time'),
