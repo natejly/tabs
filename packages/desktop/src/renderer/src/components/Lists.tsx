@@ -4,8 +4,34 @@ import { api, getConnection } from '../api'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
 import { maskUrl, statusLine, triggerChip, triggerLabels, webhookUrl } from '../lib/routines'
+import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
 import { ContextMenu, EmptyState, useNow, type MenuItem } from '../ui'
+
+/** Folded to one line; the result (markdown) shows on expand. */
+export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: Task; agent?: string; now: number; onError: (e: unknown) => void; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(!!defaultOpen)
+  return (
+    <li className="item-col task-row">
+      <button className="task-head row gap" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="task-caret" aria-hidden>{open ? '▾' : '▸'}</span>
+        <span className="grow truncate item-title" title={t.title}>{t.title}</span>
+        <span className={`badge ${t.status}`}>{t.status}</span>
+      </button>
+      {open && (
+        <div className="task-body">
+          <div className="hint">
+            {t.kind === 'shell' ? 'Shell' : 'Subagent'}{agent ? ` · ${agent}` : ''} · started {formatRelative(t.startedAt, now)}
+          </div>
+          {t.result && <div className="task-result"><Markdown text={t.result} /></div>}
+        </div>
+      )}
+      {t.status === 'running' && (
+        <div className="row"><button className="btn sm" onClick={() => api.cancelTask(t.id).catch(onError)}>Cancel</button></div>
+      )}
+    </li>
+  )
+}
 
 export function TaskList({ tasks, showAgent }: { tasks: Task[]; showAgent?: boolean }) {
   const { agentName } = useApp()
@@ -17,21 +43,9 @@ export function TaskList({ tasks, showAgent }: { tasks: Task[]; showAgent?: bool
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <ul className="list compact">
+      <ul className="list compact task-list">
         {[...tasks].sort((a, b) => b.startedAt - a.startedAt).map((t) => (
-          <li key={t.id} className="item-col">
-            <div className="row gap">
-              <span className="grow truncate item-title" title={t.title}>{t.title}</span>
-              <span className={`badge ${t.status}`}>{t.status}</span>
-            </div>
-            <div className="hint">
-              {t.kind === 'shell' ? 'Shell' : 'Subagent'}{showAgent ? ` · ${agentName(t.agentId)}` : ''} · started {formatRelative(t.startedAt, now)}
-            </div>
-            {t.result && <pre className="output">{t.result}</pre>}
-            {t.status === 'running' && (
-              <div className="row"><button className="btn sm" onClick={() => api.cancelTask(t.id).catch(setErr)}>Cancel</button></div>
-            )}
-          </li>
+          <TaskRow key={t.id} task={t} agent={showAgent ? agentName(t.agentId) : undefined} now={now} onError={setErr} />
         ))}
       </ul>
     </>
