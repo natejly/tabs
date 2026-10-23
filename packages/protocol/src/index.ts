@@ -1618,7 +1618,7 @@ export interface MeetingsDesktopApi {
     onSettings(cb: (s: OverlaySettings) => void): () => void
   }
 }
-/** `GET /api/search?q=` hit. `fileType` set for library docs and canvases. */
+/** `GET /api/search?q=` hit. `fileType` set for library docs, canvases, and Bot files. */
 export type SearchKind = 'chat' | 'file' | 'task' | 'routine'
 export interface SearchHit {
   kind: SearchKind
@@ -1628,7 +1628,7 @@ export interface SearchHit {
   agentId?: string
   /** Set when the hit is a message, so the client can scroll to it. */
   entryId?: string
-  fileType?: 'doc' | 'canvas'
+  fileType?: 'doc' | 'canvas' | 'file'
   version?: number
 }
 

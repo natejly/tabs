@@ -165,6 +165,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   }
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => void
+  /** Called at the end of recover(), after the main Bot exists. */
+  booted?(ctx: Ctx): void
 }
 
 export interface TurnDone {

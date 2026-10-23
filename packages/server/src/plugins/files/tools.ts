@@ -38,7 +38,8 @@ export const FILES_GUIDE = `Files: real files in a folder of this Bot (md, txt, 
 - Change a file with file_edit and str_replace, not by recreating it. Make new ones with file_create {path, text}; folders are made as needed ("notes/plan.md"). Move with file_move {from, to}, remove with file_delete {path} (the owner can restore it from Trash). Find text with file_search {q, folder?}.
 - Files marked (crew) are shared with your crew: address them as "${SHARED_PREFIX}path" or by id. Everything else is yours alone. Crew files are not in your computer: use the file tools for them.
 - PDF, DOCX, XLSX and image files the owner uploaded are read-only: file_read gives their extracted text (a spreadsheet as a markdown table of its first rows per sheet). For exact cell values or formulas, use code on the file in your box.
-- Files the owner attached to a message that were not shown whole are opened with attachment_read {id, from?, to?, page?, sheet?, query?}: line, page or row ranges, or a search inside the file.`
+- Files the owner attached to a message that were not shown whole are opened with attachment_read {id, from?, to?, page?, sheet?, query?}: line, page or row ranges, or a search inside the file.
+- When your answer is a report or a plan, call share_page so the owner gets a standalone HTML page they can open in Files. Tell them the path.`
 
 const kindOf = (name: string): BotFile['kind'] => textKindOf(name) ?? (CODE_EXT.has(extOf(name)) ? 'txt' : (() => { throw new Error(BAD_TYPE) })())
 const textOk = (t: string) => {

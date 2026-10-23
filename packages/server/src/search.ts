@@ -1,5 +1,6 @@
 import type { Canvas, LibraryDocument, SearchHit } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
+import { files } from './plugins/files/tools.js'
 
 const PER = 8
 
@@ -56,6 +57,18 @@ export function searchAll(ctx: Ctx, raw: string): SearchHit[] {
     hits.push({
       kind: 'file', id: c.id, title: c.title, agentId: c.agentId, fileType: 'canvas', version: c.version,
       detail: has(c.title, words) ? 'Canvas' : snippet(plain, word),
+    })
+  }
+
+  n = 0
+  for (const f of files(ctx).meta()) {
+    if (n >= PER) break
+    const label = f.path ?? f.name
+    if (!has(`${label}\n${f.text.slice(0, 500)}`, words)) continue
+    n++
+    hits.push({
+      kind: 'file', id: f.id, title: label, agentId: f.agentId, fileType: 'file', version: f.version,
+      detail: has(label, words) ? 'File' : snippet(f.text, word),
     })
   }
 

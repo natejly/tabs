@@ -65,7 +65,11 @@ export function startHaltedPoll(): void {
         headers: { authorization: `Bearer ${serverToken()}` },
         signal: AbortSignal.timeout(3000),
       })
-      if (res.ok) halted = halted || ((await res.json()) as { halted?: boolean }).halted === true
+      if (res.ok) {
+        const body = (await res.json()) as { halted?: boolean; budget?: { ntfy?: boolean } }
+        halted = halted || body.halted === true
+        state.notify = body.budget?.ntfy !== false
+      }
     } catch { /* server down: local file only */ }
     if (halted !== state.halted) { state.halted = halted; emitState() }
   }

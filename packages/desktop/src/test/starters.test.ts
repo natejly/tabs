@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { startersFor } from '../renderer/src/lib/starters'
+import { BOT_TEMPLATES } from '../renderer/src/lib/templates'
 
 const GENERIC = ['Summarize a web page', 'Plan my week', 'Write a script for me', 'Check something on my Mac']
 
@@ -25,4 +26,16 @@ test('an enabled tool is enough, and an unmatched Bot stays on its own role', ()
   assert.equal(books.length, 3)
   assert.ok(books.every((t) => t.includes('Keeps the books')))
   assert.ok(GENERIC.every((g) => !books.includes(g)))
+})
+
+test('preset templates each get their own empty-chat tasks', () => {
+  const by = (id: string) => {
+    const input = BOT_TEMPLATES.find((t) => t.id === id)!.input
+    return { name: input.name ?? id, role: input.role, instructions: input.instructions, plugins: input.plugins, skills: input.skills }
+  }
+  assert.deepEqual(startersFor(by('coding')), ['Fix a bug in this repo', 'Explain how this code works', 'Write a test for the change'])
+  assert.deepEqual(startersFor(by('inbox')), ['Summarize unread email', 'Draft a reply I can send', 'Find a thread from this week'])
+  assert.deepEqual(startersFor(by('research')), ['Look this up and summarize it', 'Compare two options for me', 'What changed about this recently'])
+  assert.ok(by('coding').skills?.includes('coding'))
+  assert.ok(by('coding').plugins?.includes('coding') && by('coding').plugins?.includes('claude-code'))
 })

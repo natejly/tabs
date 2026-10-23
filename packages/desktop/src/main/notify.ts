@@ -1,18 +1,30 @@
 import type { Entry } from '@boathouse/protocol'
 import { Notification, type BrowserWindow } from 'electron'
-import { notificationFor } from './logic'
-import { agentName } from './state'
+import { groupNotes, notificationFor, type DeskNote } from './logic'
+import { agentName, state } from './state'
 
 const seen = new Set<string>()
+const pending: (DeskNote & { key: string })[] = []
+let timer: NodeJS.Timeout | undefined
 
-/** Shows a native notification for the entry if it qualifies. Clicking opens that chat. */
+function flush(getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
+  timer = undefined
+  const batch = pending.splice(0)
+  if (!batch.length || !state.notify || getWindow()?.isFocused() || !Notification.isSupported()) return
+  for (const g of groupNotes(batch)) {
+    const note = new Notification({ title: g.title, body: g.body })
+    note.on('click', () => open(`chat:${g.agentId}`))
+    note.show()
+  }
+}
+
+/** Queues a native notification. Notes for one chat in the same short window are grouped. Clicking opens that chat. */
 export function notifyEntry(entry: Entry, getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
-  if (getWindow()?.isFocused()) return
+  if (!state.notify || getWindow()?.isFocused()) return
   const n = notificationFor(entry, agentName(entry.agentId))
   if (!n || seen.has(n.key) || !Notification.isSupported()) return
   seen.add(n.key)
   if (seen.size > 500) seen.delete(seen.values().next().value as string)
-  const note = new Notification({ title: n.title, body: n.body })
-  note.on('click', () => open(`chat:${entry.agentId}`))
-  note.show()
+  pending.push({ ...n, agentId: entry.agentId, agentName: agentName(entry.agentId) })
+  timer ??= setTimeout(() => flush(getWindow, open), 1200)
 }

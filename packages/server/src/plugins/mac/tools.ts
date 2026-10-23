@@ -1,4 +1,5 @@
 import { presentShell } from '../computer/present.js'
+import { blockDelegatedCli, hasCodingSkill } from '../coding/gate.js'
 import { isDestructive } from '../../destructive.js'
 import { Capture, cap } from '../../util.js'
 import { PLACEHOLDER } from '../vault/resolve.js'
@@ -47,8 +48,10 @@ export const hostTools: ToolDef[] = [
     present: presentShell('Run a command on your Mac?'),
     destructive: (i) => isDestructive(String(i.command ?? '')),
     async run(i, c) {
+      const command = str(i.command, 'command')
+      blockDelegatedCli(command, hasCodingSkill(c.t.agent))
       const out = new Capture()
-      const r = await exec(c).exec(str(i.command, 'command'), {
+      const r = await exec(c).exec(command, {
         cwd: typeof i.cwd === 'string' ? i.cwd : undefined, timeoutSec: optNum(i.timeoutSec) ?? 120, signal: c.signal, authorizedBy: c.authorizedBy, ...mid(i),
         onChunk: (s) => { out.push(s); c.tail(out.recent()) },
       })
@@ -106,7 +109,9 @@ export const hostTools: ToolDef[] = [
     summary: (i) => `Start terminal session ${i.name}: ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: raw,
     async run(i, c) {
-      await tmux(c, startCmd(i.name, str(i.command, 'command'), typeof i.cwd === 'string' && i.cwd ? i.cwd : undefined), i)
+      const command = str(i.command, 'command')
+      blockDelegatedCli(command, hasCodingSkill(c.t.agent))
+      await tmux(c, startCmd(i.name, command, typeof i.cwd === 'string' && i.cwd ? i.cwd : undefined), i)
       return `Started session ${i.name}. Use host_session_read to see its screen.`
     },
   },

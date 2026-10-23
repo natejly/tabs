@@ -5,6 +5,7 @@ import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
 import { agentBoxLabel } from '../lib/devices'
 import { roleFields } from '../lib/botIdForm'
+import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { BladeSwatch } from './BotId'
 import { Icon } from './icons'
 import { OverlapDialog } from './OverlapDialog'
@@ -107,6 +108,19 @@ export function BotEditor() {
 
   if (!editor) return null
   const close = () => setEditor(null)
+  const useTemplate = async (t: BotTemplate) => {
+    setBusy(true)
+    setErr(null)
+    try {
+      const saved = await api.createAgent(t.input)
+      await refreshAgents()
+      close()
+      select(saved.id)
+    } catch (e2) {
+      setErr(errText(e2))
+      setBusy(false)
+    }
+  }
   const intervals = INTERVALS.includes(hbMin) ? INTERVALS : [...INTERVALS, hbMin].sort((a, b) => a - b)
 
   const pro: Proactivity = {
@@ -230,10 +244,16 @@ export function BotEditor() {
         </>
       }>
         <form id="bot-describe" className="stack gap-3" onSubmit={(e) => void describe(e)}>
+          <div className="row wrap gap-3">
+            {BOT_TEMPLATES.map((t) => (
+              <button key={t.id} type="button" className="chip" disabled={busy} title={t.description} onClick={() => void useTemplate(t)}>{t.label}</button>
+            ))}
+          </div>
           <Field label="What is this Bot for?">
             {(id) => <textarea id={id} rows={4} autoFocus value={desc} placeholder="Keep my inbox tidy and draft replies" onChange={(e) => setDesc(e.target.value)} />}
           </Field>
-          <span className="hint">Boathouse suggests a name, role and look, and checks whether a Bot already does this.</span>
+          <span className="hint">Start from a template, or describe the job. Boathouse suggests a name, role and look, and checks whether a Bot already does this.</span>
+          {err && <div className="error-text" role="alert">{err}</div>}
         </form>
       </Modal>
     )
