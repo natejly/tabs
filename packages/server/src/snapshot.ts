@@ -170,5 +170,6 @@ export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread
     context: (await contextParts(ctx, agent, snap, thread)).map((p) => p.text),
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),
+    needsConnect: ctx.plugins.needsConnect(agent),
   })
 }
