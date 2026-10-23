@@ -109,7 +109,7 @@ export class Plugins {
 
   /** Readiness of the plugin itself, independent of any Bot. */
   status(m: PluginManifest): PluginStatus {
-    if (this.isOff(m.id)) return { state: 'needs_connection', hint: 'Turned off in Settings > Plugins.' }
+    if (this.isOff(m.id)) return { state: 'needs_connection', hint: m.app || m.connection ? 'Turned off. Turn it on from the Apps page.' : 'Turned off in Settings > Plugins.' }
     let st: PluginStatus
     try {
       st = m.status?.(this.ctx) ?? { state: 'ready' }
