@@ -1,10 +1,24 @@
+import { SURFACES, type Mode, type Surface } from '@grokbot/protocol'
+
 export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
 export const SETTINGS_PAGES = ['general', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'approvals', 'limits', 'system', 'loop'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Tweaker mode is on. */
-export const ADVANCED_PAGES: readonly SettingsPage[] = ['models', 'context', 'approvals', 'limits', 'system', 'loop']
+export const ADVANCED_PAGES: readonly SettingsPage[] = ['devices', 'models', 'context', 'approvals', 'limits', 'system', 'loop']
+
+export const AUTONOMY: { id: Mode; label: string }[] = [
+  { id: 'needs-approval', label: 'Ask me first' },
+  { id: 'auto-review', label: 'Review, then act' },
+  { id: 'always-allow', label: 'Act on its own' },
+  { id: 'blocked', label: "Don't act" },
+]
+/** One posture when every surface agrees; 'mixed' when Tweaker mode set them apart. */
+export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
+  const vals = SURFACES.map((s) => modes[s])
+  return vals.every((v) => v === vals[0]) ? vals[0]! : 'mixed'
+}
 
 /** Retired page ids still resolve (deep links, persisted choice). 'plugins' merged into 'apps'; tasks into routines. */
 const ALIASES: Record<string, SettingsPage> = { plugins: 'apps', providers: 'models', crew: 'limits', server: 'system', computers: 'system', tasks: 'routines' }

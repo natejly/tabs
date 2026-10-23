@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ADVANCED_PAGES, VIEWS, resolvePage, settingsPage, viewTarget } from '../renderer/src/lib/nav'
+import { SURFACES, type Mode } from '@grokbot/protocol'
+import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, resolvePage, settingsPage, viewTarget } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
@@ -23,7 +24,14 @@ test('retired page ids alias to their new home', () => {
     assert.equal(resolvePage(old), now)
   }
   assert.equal(resolvePage('apps'), 'apps')
-  assert.deepEqual([...ADVANCED_PAGES], ['models', 'context', 'approvals', 'limits', 'system', 'loop'])
+  assert.deepEqual([...ADVANCED_PAGES], ['devices', 'models', 'context', 'approvals', 'limits', 'system', 'loop'])
+})
+
+test('autonomy is one mode, or mixed when surfaces disagree', () => {
+  const same = Object.fromEntries(SURFACES.map((s) => [s, 'needs-approval'])) as Record<(typeof SURFACES)[number], Mode>
+  assert.equal(autonomyOf(same), 'needs-approval')
+  assert.equal(autonomyOf({ ...same, host_shell: 'blocked' }), 'mixed')
+  assert.deepEqual(AUTONOMY.map((m) => m.id), ['needs-approval', 'auto-review', 'always-allow', 'blocked'])
 })
 
 test('inbox is a navigable view', () => {

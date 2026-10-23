@@ -11,7 +11,8 @@ import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
-import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
+import { ADVANCED_PAGES, AUTONOMY, autonomyOf, type SettingsPage } from '../lib/nav'
+import { ModelSelect, useProviders } from '../components/ModelSelect'
 import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
@@ -101,39 +102,44 @@ export function Settings() {
           {cur === 'general' && (
             <>
             <Sec title="General">
-              <Field label="Theme">
-                {(id) => (
-                  <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
-                    <option value="dark">Dark</option>
-                    <option value="light">Light</option>
-                    <option value="system">System</option>
-                  </select>
-                )}
-              </Field>
-              <Field label="Message bubbles">
-                {(id) => (
-                  <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
-                    <option value="auto">Auto (on unless Tweaker mode)</option>
-                    <option value="on">On</option>
-                    <option value="off">Off</option>
-                  </select>
-                )}
-              </Field>
-              <TimezoneSection save={save} />
-              <VoiceSection />
-              <LocalSwitch label="Tweaker mode" hint="Show models, limits, approvals and full chat details" checked={advancedMode} set={setAdvancedMode} />
+              <DefaultModel save={save} />
+              <Autonomy save={save} />
+              <Notifications save={save} />
+              <LocalSwitch label="Tweaker mode" hint="Show the rest of Settings, and full chat details" checked={advancedMode} set={setAdvancedMode} />
               {advancedMode && (
-                <div className="field">
-                  <div className="row gap-3">
-                    <div className="grow stack">
-                      <span className="item-title">Allow incoming webhooks</span>
-                      <span className="hint">Lets a routine's secret URL wake a Bot. Needs a server reachable from the internet.</span>
+                <>
+                  <Field label="Theme">
+                    {(id) => (
+                      <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
+                        <option value="dark">Dark</option>
+                        <option value="light">Light</option>
+                        <option value="system">System</option>
+                      </select>
+                    )}
+                  </Field>
+                  <Field label="Message bubbles">
+                    {(id) => (
+                      <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
+                        <option value="auto">Auto (on unless Tweaker mode)</option>
+                        <option value="on">On</option>
+                        <option value="off">Off</option>
+                      </select>
+                    )}
+                  </Field>
+                  <TimezoneSection save={save} />
+                  <VoiceSection />
+                  <div className="field">
+                    <div className="row gap-3">
+                      <div className="grow stack">
+                        <span className="item-title">Allow incoming webhooks</span>
+                        <span className="hint">Lets a routine's secret URL wake a Bot. Needs a server reachable from the internet.</span>
+                      </div>
+                      <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
                     </div>
-                    <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
                   </div>
-                </div>
+                  <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
+                </>
               )}
-              <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
             </Sec>
             </>
           )}
@@ -150,6 +156,50 @@ export function Settings() {
           {cur === 'limits' && <LimitsPage save={save} />}
           {cur === 'system' && <Sec title="System"><ServerSection /><KillSwitch /><LocalExecution /><BotComputers /></Sec>}
         </div>
+      </div>
+    </div>
+  )
+}
+
+function DefaultModel({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const { list } = useProviders()
+  return (
+    <Field label="Model">
+      {(id) => list ? <ModelSelect id={id} list={list} value={settings.model} label="Model" onChange={(v) => save({ model: v })} /> : <span className="hint">Loading models…</span>}
+    </Field>
+  )
+}
+
+function Autonomy({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const cur = autonomyOf(settings.approvalModes)
+  return (
+    <Field label="Autonomy">
+      {(id) => (
+        <select id={id} aria-label="Autonomy" value={cur} onChange={(e) => {
+          const mode = e.target.value as Mode
+          if (!(AUTONOMY.some((m) => m.id === mode))) return
+          void save({ approvalModes: Object.fromEntries(SURFACES.map((s) => [s, mode])) as SettingsT['approvalModes'] })
+        }}>
+          {cur === 'mixed' && <option value="mixed">Mixed</option>}
+          {AUTONOMY.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+        </select>
+      )}
+    </Field>
+  )
+}
+
+function Notifications({ save }: { save: Save }) {
+  const { settings } = useApp()
+  return (
+    <div className="field">
+      <div className="row gap-3">
+        <div className="grow stack">
+          <span className="item-title">Notifications</span>
+          <span className="hint">Push budget and approval alerts to your phone. Set the phone up under Apps.</span>
+        </div>
+        <Switch checked={settings.budget.ntfy} label="Notifications" onChange={(v) => void save({ budget: { ...settings.budget, ntfy: v } })} />
       </div>
     </div>
   )
