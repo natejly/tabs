@@ -205,14 +205,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue, undefined, payload.replyTo)
       last.current = null
     } catch (e) {
-      onPending?.(false)
       setError(errText(e))
       // Put the message back so nothing is lost.
       setText((cur) => cur || payload.text)
       setImages((cur) => (cur.length ? cur : payload.images))
       setDocs((cur) => (cur.length ? cur : payload.docs))
       setChips((cur) => (cur.length ? cur : payload.mentions))
-    } finally { setSending(false) }
+    } finally { onPending?.(false); setSending(false) }
   }
 
   const ready = docs.filter((d) => d.ref)

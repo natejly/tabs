@@ -708,6 +708,11 @@ test('L9: task background returns immediately and notifies on completion; unknow
     assert.match(toolOut(ctx, main.id, 'k1')!.output ?? '', /Started worker/)
     assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /no Bot with id or name "nope"/)
     assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Background subagent task \\"bg\\" finished/)
+    const parent = ctx.tx.page(main.id, undefined, 500, main.currentSessionId)
+    const last = parent.at(-1)!.body
+    assert.equal(last.kind, 'assistant_text')
+    if (last.kind === 'assistant_text') assert.equal(last.proactive, undefined)
+    assert.equal(parent.some((e) => e.body.kind === 'user_message' && e.body.initiator === 'task'), false)
     const log = ctx.trace.tail(200).map((l) => JSON.parse(l) as { type?: string; phase?: string })
     assert.ok(log.some((e) => e.type === 'step'))
     assert.ok(log.some((e) => e.type === 'tool'))

@@ -1613,7 +1613,7 @@ button.reaction-pill { cursor: pointer; }
 .bar-pop { position: absolute; top: 100%; right: 0; margin-top: 2px; display: flex; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.15)); }
 .bar-pop.menu { flex-direction: column; min-width: 96px; }
 .bar-pop.menu button { justify-content: flex-start; padding: 0 var(--s-2); font-size: var(--fs-1); color: var(--text); }
-.selection-quote { position: fixed; z-index: 50; transform: translate(-50%, calc(-100% - 6px)); box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.15)); }
+.selection-quote, .selection-quote:active { position: fixed; z-index: 200; transform: translateX(-50%); transition: none; box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.15)); pointer-events: auto; }
 .turn-stop { position: absolute; top: 0; right: 0; }
 /* bubbles: the bar floats above the shell, pills straddle its bottom edge, the quote reads as a reply header */
 .bubbles .msg-user { max-width: 100%; }
@@ -1626,6 +1626,9 @@ button.reaction-pill { cursor: pointer; }
 .bubbles .msg > .reaction-bar { top: 50%; transform: translateY(-50%); }
 .bubbles .msg-user > .reaction-bar { right: calc(100% + var(--s-1)); }
 .bubbles .assistant.msg > .reaction-bar { right: auto; left: calc(100% + var(--s-1)); }
+.bubbles .msg > .reaction-bar::before { content: ''; position: absolute; top: -12px; bottom: -12px; width: calc(var(--s-1) + 8px); }
+.bubbles .msg-user > .reaction-bar::before { left: 100%; }
+.bubbles .assistant.msg > .reaction-bar::before { right: 100%; }
 .bubbles .msg-user > .reaction-bar .bar-pop { right: 0; }
 .bubbles .assistant.msg > .reaction-bar .bar-pop { right: auto; left: 0; }
 .settings-page .page { padding: 0; overflow: visible; }
