@@ -1,4 +1,4 @@
-import type { BotFile } from '@grokbot/protocol'
+import type { BotFile } from '@boathouse/protocol'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'

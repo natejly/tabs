@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AppRow, Entry } from '@grokbot/protocol'
+import type { AppRow, Entry } from '@boathouse/protocol'
 import type { Block } from './claude.js'
 import { recover } from './ctx.js'
 import { createApp } from './http.js'

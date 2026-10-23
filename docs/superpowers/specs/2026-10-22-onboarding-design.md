@@ -1,12 +1,12 @@
 # Onboarding (first-run flow)
 
-Status: design, 2026-10-22, revised after builder check. Builds on the About-you profile (already in `build`: `settings.loop.profile`, `PROFILE_MAX`, plugin `profile`), the apps/tool-policy spec (lives in the `swarm-apps` worktree; `build` does not have it yet), the Pebble avatar (`components/Pebble.tsx`, `lib/bean.ts`), and the providers/settings spec for Settings layout. Reference: landing, meet, computer-demo, jobs onboarding.
+Status: design, 2026-10-22, revised after builder check. Builds on the About-you profile (already in `build`: `settings.loop.profile`, `PROFILE_MAX`, plugin `profile`), the apps/tool-policy spec (lives in the `swarm-apps` worktree; `build` does not have it yet), the Pebble avatar (`components/Pebble.tsx`, `lib/bean.ts`), and the providers/settings spec for Settings layout. Reference: Boathouse's landing, meet, computer-demo, jobs onboarding.
 
 Size: medium, about 1.5 to 2.5 engineer-days. Server about 100 lines (settings key, 2 routes, `Transcript.count`, new test file) plus about 40 for the Pebble/BeanRower color change and its test. Renderer about 600 to 800 lines (`Onboarding.tsx` with 5 steps, pure helper modules, `examplePrompts.ts`, CSS, `App.tsx` mount, Settings replay row). Main risk: step 4, because it rides on the Apps connect flow from `swarm-apps`.
 
 ## Why
 
-A new owner opens Boathouse and sees an empty chat with one default Bot and no idea what it can do. The goal is to walk the owner from a welcome to a first real task in about a minute, with the avatar reacting along the way, in five short screens, and the last one runs real prompts so the first minute ends with the owner seeing the Bot do something.
+A new owner opens Boathouse and sees an empty chat with one default Bot and no idea what it can do. Boathouse walks the owner from a welcome to a first real task in about a minute, with the avatar reacting along the way. We do the same, in five short screens, and the last one runs real prompts so the first minute ends with the owner seeing the Bot do something.
 
 ## Goals
 

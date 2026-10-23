@@ -1,4 +1,4 @@
-# The Bot's computer with a screen. Opt-in: build once with `pnpm box:build` (tag grokbot-box-display:2).
+# The Bot's computer with a screen. Opt-in: build once with `pnpm box:build` (tag boathouse-box-display:2).
 # Superset of the default box (node 20, npm, git, curl, python3, build tools) so existing Bots keep working after a reset.
 FROM node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
 

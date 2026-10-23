@@ -1,4 +1,4 @@
-import type { BotFile, LibraryDocument } from '@grokbot/protocol'
+import type { BotFile, LibraryDocument } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { canvases, writeVersion } from '../canvas/tools.js'
 import { files, freePath, writeFile } from '../files/tools.js'

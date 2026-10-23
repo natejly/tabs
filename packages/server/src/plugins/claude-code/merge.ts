@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { CodeMergeJob } from '@grokbot/protocol'
+import type { CodeMergeJob } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'

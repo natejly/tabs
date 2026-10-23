@@ -9,7 +9,7 @@ import { boxOf, expect, test } from './fixtures'
 /**
  * First-time-user journeys. Each step saves a screenshot to <repo>/e2e/artifacts/<journey>/<NN-step>-<size>-<theme>.png
  * (git-ignored) so the flow can be reviewed by eye; the assertions are the stable part.
- * The scripted model (GROKBOT_FAKE_SCRIPT) answers only the prompts added by `script()` below; everything else echoes.
+ * The scripted model (BOATHOUSE_FAKE_SCRIPT) answers only the prompts added by `script()` below; everything else echoes.
  */
 const here = dirname(fileURLToPath(import.meta.url))
 const ART = join(here, '../../../e2e/artifacts')
@@ -405,7 +405,7 @@ test('journey 6: right pane tasks fold, Coding tab watches a Bot-started session
   })
   try {
     await send(page, 'please start a coding session')
-    await expect(page.getByText('Add greeting')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('group', { name: /Coding "Add greeting"/ })).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('#pane-tab-Coding')).toHaveCount(0)
     await shot('coding-card')
     await page.getByRole('button', { name: 'Steer', exact: true }).click()

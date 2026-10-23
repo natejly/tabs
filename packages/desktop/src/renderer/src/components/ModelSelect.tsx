@@ -1,4 +1,4 @@
-import type { ProviderInfo } from '@grokbot/protocol'
+import type { ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

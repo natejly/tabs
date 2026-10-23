@@ -1,4 +1,4 @@
-import type { LibraryItem, LibraryKind, LibraryPage } from '@grokbot/protocol'
+import type { LibraryItem, LibraryKind, LibraryPage } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'

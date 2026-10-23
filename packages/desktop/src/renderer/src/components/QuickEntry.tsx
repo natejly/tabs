@@ -1,4 +1,4 @@
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'

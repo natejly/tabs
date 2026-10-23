@@ -1,4 +1,4 @@
-import type { ImsgError, ImsgOp } from '@grokbot/protocol'
+import type { ImsgError, ImsgOp } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
 

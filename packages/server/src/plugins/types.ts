@@ -1,12 +1,12 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { Provision } from '../slots.js'
-import type { SlotId } from '@grokbot/protocol'
+import type { SlotId } from '@boathouse/protocol'
 import type { Target, ToolDef, TurnState } from '../tools/types.js'
 
 /** One openable thing in the context index. */

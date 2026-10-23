@@ -1,6 +1,6 @@
 const SECRET = /(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)/i
 
-/** Copy of `env` without secret-looking variables (and GROKBOT_UC_CREDENTIAL). Used for every spawned shell. */
+/** Copy of `env` without secret-looking variables (and BOATHOUSE_UC_CREDENTIAL). Used for every spawned shell. */
 export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(env)) if (!SECRET.test(k)) out[k] = v

@@ -3,7 +3,7 @@ import { closeSync, openSync, readFileSync } from 'node:fs'
 import { getRemoteServer } from './local-settings'
 import { sseBackoffMs } from './logic'
 import { app } from 'electron'
-import { dataFile, forkPackaged, launchSpec, logsDir } from './paths'
+import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { LOCAL_URL, normalizeServerUrl, resolveServer, type RemoteServer } from './remote'
 import { lifecycle } from './state'
 
@@ -29,7 +29,8 @@ export async function ensureServer(): Promise<void> {
     }
     throw new Error('Quit while waiting for the remote server')
   }
-  const { BOATHOUSE_GH_TOKEN: _updaterToken, ...env } = process.env // the updater token is for the main process only
+  const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
+  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot() })
   let exited = false
   if (app.isPackaged) {
     const child = forkPackaged('server', [], scrubUndefined(env))

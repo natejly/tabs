@@ -1,4 +1,4 @@
-import type { AgentStatus } from '@grokbot/protocol'
+import type { AgentStatus } from '@boathouse/protocol'
 import { Pebble } from './components/Pebble'
 import { badgeOf, RoleBadge } from './components/RoleBadge'
 import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'

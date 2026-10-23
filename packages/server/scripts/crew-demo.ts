@@ -1,9 +1,9 @@
-// Screenshot demo server: seeds a Crews story into GROKBOT_DATA_ROOT and serves it on PORT with a scripted model (no API key, no network).
-// Usage: GROKBOT_DATA_ROOT=/tmp/x PORT=47123 pnpm exec tsx scripts/crew-demo.ts   (prints "ready"; Ctrl-C to stop)
+// Screenshot demo server: seeds a Crews story into BOATHOUSE_DATA_ROOT and serves it on PORT with a scripted model (no API key, no network).
+// Usage: BOATHOUSE_DATA_ROOT=/tmp/x PORT=47123 pnpm exec tsx scripts/crew-demo.ts   (prints "ready"; Ctrl-C to stop)
 import fs from 'node:fs'
 import path from 'node:path'
 import { serve } from '@hono/node-server'
-import type { BotExchange } from '@grokbot/protocol'
+import type { BotExchange } from '@boathouse/protocol'
 import { ensureToken, loadConfig } from '../src/config.js'
 import { createCtx, recover } from '../src/ctx.js'
 import { Coll } from '../src/db.js'
@@ -12,8 +12,8 @@ import { saveExchange } from '../src/plugins/agents/exchange.js'
 import { createCrew, writeLayout, state } from '../src/plugins/crew/store.js'
 import { Cast } from '../src/plugins/crew/testcast.js'
 
-const root = process.env.GROKBOT_DATA_ROOT
-if (!root) throw new Error('set GROKBOT_DATA_ROOT')
+const root = process.env.BOATHOUSE_DATA_ROOT
+if (!root) throw new Error('set BOATHOUSE_DATA_ROOT')
 const port = Number(process.env.PORT ?? 0)
 if (port < 47000 || port > 48999) throw new Error('PORT must be 47000-48999')
 fs.mkdirSync(root, { recursive: true, mode: 0o700 })

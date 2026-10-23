@@ -1,4 +1,4 @@
-import { DEFAULT_PROACTIVITY, type Agent } from '@grokbot/protocol'
+import { DEFAULT_PROACTIVITY, type Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'

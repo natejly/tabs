@@ -1,4 +1,4 @@
-import type { Agent, ManifestItem } from '@grokbot/protocol'
+import type { Agent, ManifestItem } from '@boathouse/protocol'
 import type { TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'

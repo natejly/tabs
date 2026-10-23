@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Skill, SkillCandidate, SkillDetail } from '@grokbot/protocol'
+import type { Skill, SkillCandidate, SkillDetail } from '@boathouse/protocol'
 import { Coll, type DB } from './db.js'
 import { HttpError, uid } from './util.js'
 

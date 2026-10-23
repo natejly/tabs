@@ -1,4 +1,4 @@
-import type { UploadKind } from '@grokbot/protocol'
+import type { UploadKind } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { assertRoom, discardStaged, readBlob, type Staged } from '../../uploads/blobs.js'

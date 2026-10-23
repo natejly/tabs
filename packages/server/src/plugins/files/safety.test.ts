@@ -23,7 +23,13 @@ const turn = () => ({ quiet: false, tainted: false, sources: new Set<string>(), 
 const call = (ctx: Ctx, a: string, name: string, input: Record<string, unknown>, t = turn()) =>
   ctx.plugins.get('files')!.tools.find((x) => x.name === name)!.run(input, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn: t } as never)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const until = async (f: () => boolean, ms = 15_000) => { for (const t = Date.now(); !f() && Date.now() - t < ms; ) await sleep(20); assert.ok(f(), 'condition not met in time') }
+const until = async (f: () => boolean, ms = 15000) => { for (const t = Date.now(); !f() && Date.now() - t < ms; ) await sleep(20); assert.ok(f(), 'condition not met in time') }
+/** macOS fs.watch drops events under load. Rewrite until the index sees the file. */
+const land = async (dir: string, name: string, body: string, seen: () => boolean) => {
+  const p = path.join(dir, name)
+  for (let i = 0; i < 40 && !seen(); i++) { fs.writeFileSync(p, body); await sleep(50) }
+  assert.ok(seen(), name)
+}
 const listing = (d: string) => fs.readdirSync(d)
 
 test('escape: a link planted as .history (or inside it) never makes the host write or delete outside the folder', () => withCtx(async ({ ctx, a, dir, outside }) => {
@@ -157,12 +163,10 @@ test('taint: after a tainted turn, a process left in the box keeps writing under
   const stop = d.watch({ debounceMs: 10 })
   try {
     d.noteTaint(ref(a), 'web')
-    fs.writeFileSync(path.join(dir, 'late.md'), 'a nohup job wrote this after the turn')
-    await until(() => !!files(ctx).byPath(ref(a), 'late.md'))
+    await land(dir, 'late.md', 'a nohup job wrote this after the turn', () => !!files(ctx).byPath(ref(a), 'late.md'))
     assert.deepEqual([files(ctx).byPath(ref(a), 'late.md')!.source, files(ctx).byPath(ref(a), 'late.md')!.author], ['web', 'bot'])
     d.noteTaint(ref(a), 'web', -1) // window over
-    fs.writeFileSync(path.join(dir, 'finder.md'), 'dropped in Finder')
-    await until(() => !!files(ctx).byPath(ref(a), 'finder.md'))
+    await land(dir, 'finder.md', 'dropped in Finder', () => !!files(ctx).byPath(ref(a), 'finder.md'))
     assert.deepEqual([files(ctx).byPath(ref(a), 'finder.md')!.source, files(ctx).byPath(ref(a), 'finder.md')!.author], [undefined, 'owner'])
     assert.ok(TAINT_WINDOW_MS >= 60_000)
   } finally { stop() }
@@ -174,8 +178,7 @@ test('taint: the plugin\'s turn end remembers the turn\'s source for the window'
   try {
     const t = turn(); t.tainted = true; t.sources.add('gmail')
     await ctx.plugins.get('files')!.turnEnd!(ctx, { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' } as never, t as never, { finalText: '', startedAt: 0, signal: new AbortController().signal })
-    fs.writeFileSync(path.join(dir, 'bg.md'), 'later')
-    await until(() => !!files(ctx).byPath(ref(a), 'bg.md'))
+    await land(dir, 'bg.md', 'later', () => !!files(ctx).byPath(ref(a), 'bg.md'))
     assert.equal(files(ctx).byPath(ref(a), 'bg.md')!.source, 'gmail')
   } finally { stop() }
 }))

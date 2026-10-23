@@ -1,4 +1,4 @@
-import type { SseChannel, SseChannelMap } from '@grokbot/protocol'
+import type { SseChannel, SseChannelMap } from '@boathouse/protocol'
 
 export type Subscriber = (channel: SseChannel, payload: SseChannelMap[SseChannel]) => void
 

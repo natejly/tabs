@@ -1,4 +1,4 @@
-import type { ChromeGrant, ChromeImportResult, ChromeOrigin } from '@grokbot/protocol'
+import type { ChromeGrant, ChromeImportResult, ChromeOrigin } from '@boathouse/protocol'
 import { formatRelative } from './format'
 
 /** The pure side of the "Import from Chrome" flow: what the pickers list, what the preview says, and the fixed copy. */

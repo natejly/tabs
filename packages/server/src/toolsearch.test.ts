@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Block, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { addMac, FakeClaude, makeCtx, text, toolUse } from './testutil.js'
-import { loadedTools, rank } from './toolsearch.js'
+import { intentNames, loadedTools, rank } from './toolsearch.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; id: string }) => Promise<void>): Promise<void> {
@@ -63,38 +63,36 @@ test('local search: modes. off sends everything, local forces search, native doe
   })
 })
 
-test('local search: a per-Bot override wins; a call by name runs and loads; blocked tools are never found', async () => {
-  await withCtx([[toolUse('u1', 'routine_list', {})], [toolUse('s1', 'tool_search', { query: 'shell command' })], [text('ok')]], async ({ ctx, claude, id }) => {
+test('local search: a per-Bot override wins; unloaded tools are refused with a hint; blocked tools are never found', async () => {
+  await withCtx([[toolUse('u1', 'host_list_directory', { path: '/' })], [toolUse('s1', 'tool_search', { query: 'shell command' })], [text('ok')]], async ({ ctx, claude, id }) => {
     ctx.settings.put({ model: 'openai:gpt-5', loop: { toolSearch: 'off' }, toolPolicy: { host_shell: 'block' } })
     ctx.agents.update(id, { context: { toolSearch: 'auto' } })
     await run(ctx, id, 'm1', 'x')
-    const n0 = names(claude.calls[0]!)
-    assert.ok(n0.includes('tool_search'))
-    assert.ok(!n0.includes('routine_list'))
-    const body = ctx.tx.toolCall('u1')?.body
-    assert.match(body?.kind === 'tool_call' ? body.output ?? '' : '', /No routines/)
-    assert.ok(loadedTools(ctx, ctx.agents.get(id)!.currentSessionId).includes('routine_list'))
+    assert.ok(names(claude.calls[0]!).includes('tool_search'))
+    const out = (tid: string) => { const b = ctx.tx.toolCall(tid)?.body; return b?.kind === 'tool_call' ? b : undefined }
+    assert.match(out('u1')!.output ?? '', /not loaded yet.*tool_search/)
     assert.ok(!names(claude.calls[2]!).includes('host_shell')) // blocked: filtered before it can be found
   })
 })
 
-test('anthropic auto sends core tools plus namespace loaders, not every cold schema', async () => {
-  await withCtx([[text('a')]], async ({ ctx, claude, id }) => {
-    await run(ctx, id, 'm1', 'x')
-    const n = claude.calls[0]!.tools as { type?: string; name: string }[]
-    assert.ok(n.some((t) => t.name === 'load_namespace') && n.some((t) => t.name === 'tool_search'))
-    assert.ok(!n.some((t) => t.type === 'tool_search_tool_bm25_20251119'))
-    assert.ok(!n.some((t) => t.name === 'host_shell'))
-  })
+test('intentNames: a namespace word selects that plugin tools', () => {
+  const docs = [
+    { name: 'host_shell', plugin: 'mac', pluginName: 'Your computer' },
+    { name: 'host_read_file', plugin: 'mac', pluginName: 'Your computer' },
+    { name: 'box_shell', plugin: 'computer', pluginName: "Bot's computer" },
+  ]
+  assert.deepEqual(intentNames(docs, 'run this on my mac').sort(), ['host_read_file', 'host_shell'])
+  assert.deepEqual(intentNames(docs, 'hello'), [])
+  assert.deepEqual(intentNames(docs, 'machine'), [])
 })
 
-test('anthropic native keeps server tool search', async () => {
+test('anthropic auto sends hot tools plus load_tools, not every schema', async () => {
   await withCtx([[text('a')]], async ({ ctx, claude, id }) => {
-    ctx.settings.put({ loop: { toolSearch: 'native' } })
     await run(ctx, id, 'm1', 'x')
     const n = claude.calls[0]!.tools as { type?: string; name: string }[]
-    assert.equal(n[0]!.type, 'tool_search_tool_bm25_20251119')
-    assert.ok(!n.some((t) => t.name === 'tool_search'))
+    assert.ok(n.some((t) => t.name === 'load_tools'))
+    assert.ok(n.some((t) => t.name === 'box_shell'))
+    assert.ok(!n.some((t) => t.name === 'host_shell' || t.name === 'tool_search' || t.type === 'tool_search_tool_bm25_20251119'))
   })
 })
 

@@ -1,4 +1,4 @@
-import type { EntryBody, Presentation } from '@grokbot/protocol'
+import type { EntryBody, Presentation } from '@boathouse/protocol'
 import { ApprovalCardView } from './entries/ApprovalCardView'
 
 type A = Extract<EntryBody, { kind: 'approval' }>

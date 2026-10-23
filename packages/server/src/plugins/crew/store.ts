@@ -1,4 +1,4 @@
-import { EMPTY_LAYOUT, normalizeLayout, type Agent, type Crew, type CrewLayout, type CrewsState } from '@grokbot/protocol'
+import { EMPTY_LAYOUT, normalizeLayout, type Agent, type Crew, type CrewLayout, type CrewsState } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { uid } from '../../util.js'

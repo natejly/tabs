@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react'
-import type { CodeNeedsConfirm } from '@grokbot/protocol'
+import type { CodeNeedsConfirm } from '@boathouse/protocol'
 import { startConfirmed } from '../../lib/code/confirm'
 import { Modal } from '../../ui'
 

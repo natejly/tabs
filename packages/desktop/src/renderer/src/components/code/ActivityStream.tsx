@@ -1,4 +1,4 @@
-import type { CodeEvent } from '@grokbot/protocol'
+import type { CodeEvent } from '@boathouse/protocol'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { eventsToEntries } from '../../lib/code/events'
 import { groupEntries } from '../../lib/groupEntries'

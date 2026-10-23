@@ -1,4 +1,4 @@
-import type { CodeEvent, Entry } from '@grokbot/protocol'
+import type { CodeEvent, Entry } from '@boathouse/protocol'
 
 const clock = (ms: number) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s` }
 

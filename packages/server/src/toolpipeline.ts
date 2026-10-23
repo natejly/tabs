@@ -1,4 +1,4 @@
-import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@grokbot/protocol'
+import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import { toolSurface, type Target, type ToolCtx, type ToolDef, type TurnState } from './tools/types.js'

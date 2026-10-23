@@ -1,22 +1,29 @@
-import type { PlanItem, PlanStatus } from '@grokbot/protocol'
+import { loadCheckpoint, nextStep, saveCheckpoint, stepsFrom } from '../checkpoint.js'
 import { S, type ToolDef } from './types.js'
+import { PLAN_PARALLEL_CAP, applyPlan, formatPlan } from './planDag.js'
 
-const STATUSES: PlanStatus[] = ['pending', 'in_progress', 'completed', 'cancelled']
-export const MAX_PLAN_ITEMS = 50
+const STATUSES = ['pending', 'in_progress', 'completed', 'cancelled', 'failed']
 
 /** L5: replaces the whole list; one plan card per turn, updated in place. */
 export const planTools: ToolDef[] = [
   {
     name: 'todo_write',
     description:
-      'Write your plan for a task with 3 or more steps: the full list every time (it replaces the previous list). Keep exactly one item in_progress, mark items completed as you finish them, cancelled if dropped. The owner sees it live.',
+      `Replace the task list. Each item may set id and dependsOn (ids that must be completed first; id defaults to s1, s2, ...). Omit dependsOn on every item to run the list in order. Cycles and unknown ids are rejected. An item can be in_progress only when every dependency is completed, and at most ${PLAN_PARALLEL_CAP} independent ready items run at once, started in list order. Mark an item completed, failed, or cancelled. A failed or cancelled item fails everything downstream, naming that item. Set a failed item back to pending to retry it; its downstream items return to pending. The list is kept so a stopped run continues at the first unfinished step. The owner sees it live.`,
     properties: {
       todos: {
         type: 'array',
         description: 'The complete list',
         items: {
           type: 'object',
-          properties: { content: S('What to do, one short line'), status: { type: 'string', enum: STATUSES } },
+          properties: {
+            id: S('Stable id. Defaults to s1, s2, ... Referenced by dependsOn.'),
+            content: S('What to do, one short line'),
+            status: { type: 'string', enum: STATUSES },
+            dependsOn: { type: 'array', items: { type: 'string' }, description: 'Ids that must be completed first. Omit on every item to run in order.' },
+            reason: S('Why this item failed, when you mark it failed'),
+            result: S('What a finished step produced, when you have it'),
+          },
           required: ['content', 'status'],
           additionalProperties: false,
         },
@@ -25,22 +32,26 @@ export const planTools: ToolDef[] = [
     required: ['todos'],
     summary: () => 'Update plan',
     async run(i, c) {
-      const raw = i.todos
-      if (!Array.isArray(raw) || raw.length > MAX_PLAN_ITEMS) throw new Error(`todo_write failed because "todos" must be a list of at most ${MAX_PLAN_ITEMS} items. Send the full list again.`)
-      const todos: PlanItem[] = raw.map((x, n) => {
-        const o = (x ?? {}) as Record<string, unknown>
-        const content = typeof o.content === 'string' ? o.content.trim().slice(0, 300) : ''
-        if (!content || !STATUSES.includes(o.status as PlanStatus)) throw new Error(`todo_write failed because item ${n + 1} needs a "content" and a status of ${STATUSES.join(', ')}. Fix it and send the full list again.`)
-        return { content, status: o.status as PlanStatus }
-      })
       const { turn, ctx, t } = c
-      if (!turn.quiet || t.sideSessionId) {
-        const prev = turn.planEntryId && ctx.tx.get(turn.planEntryId)
-        if (prev) ctx.tx.update(prev.entryId, { todos })
-        else turn.planEntryId = ctx.tx.add(t.tAgentId, t.sideSessionId ?? t.tSessionId, { kind: 'plan', todos }, t.author).entryId
+      const stored = turn.planEntryId ? ctx.tx.get(turn.planEntryId) : undefined
+      const prev = stored?.body.kind === 'plan' ? stored.body.todos : undefined
+      const prevCp = loadCheckpoint(ctx.db, t.agent.id)
+      const same = prevCp && prevCp.sessionId === t.mSessionId ? prevCp : undefined
+      const result = applyPlan(i.todos, prev)
+      if (same) {
+        for (const todo of result.todos) {
+          const old = same.todos.find((x) => x.id === todo.id)
+          if (old?.result && !todo.result) todo.result = old.result
+        }
       }
-      const done = todos.filter((x) => x.status === 'completed').length
-      return `Plan updated: ${done}/${todos.length} done.`
+      const steps = stepsFrom(result.todos)
+      if (!turn.quiet || t.sideSessionId) {
+        if (stored?.body.kind === 'plan') ctx.tx.update(stored.entryId, { todos: result.todos })
+        else turn.planEntryId = ctx.tx.add(t.tAgentId, t.sideSessionId ?? t.tSessionId, { kind: 'plan', todos: result.todos }, t.author).entryId
+      }
+      saveCheckpoint(ctx.db, t.agent.id, { sessionId: t.mSessionId, source: c.source, todos: steps, effects: same ? same.effects : [] })
+      const nxt = nextStep(steps)
+      return formatPlan(result) + (nxt ? `\nNext: ${nxt.id} ${nxt.content}.` : '')
     },
   },
 ]

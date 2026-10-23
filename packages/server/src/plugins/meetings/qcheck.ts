@@ -1,5 +1,5 @@
 import type { Embedder } from '../retrieval/embedder.js'
-import { looksLikeQuestion } from '@grokbot/protocol'
+import { looksLikeQuestion } from '@boathouse/protocol'
 import { LlamaEmbedder, embedServer, noLlamaHint, llamaPath } from '../retrieval/llama.js'
 
 /** Score below VETO drops a regex hit; above CATCH, a line the regex missed counts as a question. Tuned on src/eval/qcheck.eval.test.ts. */

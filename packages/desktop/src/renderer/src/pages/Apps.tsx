@@ -1,4 +1,4 @@
-import type { AppRow, CapabilitySlot, Skill, StageResponse } from '@grokbot/protocol'
+import type { AppRow, CapabilitySlot, Skill, StageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api'
 import { AddMcpDialog } from '../components/apps/AddMcpDialog'

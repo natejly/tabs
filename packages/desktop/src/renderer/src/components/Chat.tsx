@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -52,20 +52,9 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
   const agentId = (crew ?? agent)!.id
-  const [pending, setPending] = useState(false)
-  const sawBusy = useRef(false)
   const tile = useTile()
   const active = useRef(true) // split-screen: window shortcuts and bus events act only in the focused tile
   active.current = !tile || tile.focused
-  useEffect(() => { setPending(false); sawBusy.current = false }, [agentId])
-  useEffect(() => on('bot-busy', (d) => { if (active.current && (d as { agentId?: string })?.agentId === agentId) setPending(true) }), [agentId])
-  useEffect(() => on('bot-idle', (d) => { if ((d as { agentId?: string })?.agentId === agentId) setPending(false) }), [agentId])
-  useEffect(() => {
-    const s = agent?.status
-    if (!s) return
-    if (s !== 'idle') { sawBusy.current = true; setPending(false) }
-    else if (sawBusy.current) { sawBusy.current = false; setPending(false) }
-  }, [agent?.status])
   const panel = panels[agentId] ?? panelInit
   const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])
 
@@ -209,8 +198,11 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     setTimeout(() => el.classList.remove('entry-flash'), 2200) // no cleanup: clearing the request re-runs this effect
   }, [loaded, focusEntry, agentId, setFocusEntry])
 
+  const [pending, setPending] = useState(false)
+  useEffect(() => { if (agent && agent.status !== 'idle') setPending(false) }, [agent])
   if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : agent!.status !== 'idle'
+  const presence = agent && pending && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
@@ -272,7 +264,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             return bubbles && r.side ? <BubbleWrap key={it.entry.entryId} side={r.side} tail={r.tail} at={it.entry.createdAt}>{view}</BubbleWrap> : view
           })}
           {advancedMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
-          {agent && <Presence agent={agent} pending={crew ? false : pending} />}
+          {presence && <Presence agent={presence} />}
           {crew && (advancedMode ? !!thinking : busy || pending) && <div className="crew-thinking" role="status">{advancedMode && <span className="dot thinking" aria-hidden="true" />} {advancedMode ? thinking : 'working…'}</div>}
         </div>
         <SelectionQuote agentId={agentId} />
@@ -293,7 +285,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
         </div>
       )}
-      <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy} waiting={waiting} halted={halted}
+      <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
         onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
         onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
     </>

@@ -1,5 +1,5 @@
-import type { EntryBody } from '@grokbot/protocol'
-import { isWidgetUrl } from '@grokbot/protocol'
+import type { EntryBody } from '@boathouse/protocol'
+import { isWidgetUrl } from '@boathouse/protocol'
 import { useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { heldView, sentView } from '../../lib/composer'

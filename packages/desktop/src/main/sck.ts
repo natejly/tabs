@@ -3,7 +3,7 @@
  *
  * The helper is native/sck/main.swift (ScreenCaptureKit). It streams `[u32 LE len][s16le mono 48k PCM]` frames on stdout
  * and prints `READY` / `ERR <sentence>` on stderr.
- * Build: `pnpm --filter @grokbot/desktop build:sck` (also part of `build`, darwin only) compiles it with swiftc to
+ * Build: `pnpm --filter @boathouse/desktop build:sck` (also part of `build`, darwin only) compiles it with swiftc to
  * resources/native/boathouse-sck (gitignored).
  * Lookup (binaryPath in meetings.ts): packaged -> process.resourcesPath/bin/boathouse-sck (staged by scripts/package.mjs); dev -> resources/native next to
  * the package; otherwise, on darwin with swiftc, it is compiled on first use into <userData>/bin/boathouse-sck.

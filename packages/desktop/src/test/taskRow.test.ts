@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { Task } from '@grokbot/protocol'
+import type { Task } from '@boathouse/protocol'
 import { TaskRow } from '../renderer/src/components/Lists'
 
 const task = { id: 't1', agentId: 'a', kind: 'subagent', title: 'Dig', status: 'done', startedAt: 1, result: 'Hello **bold**' } as unknown as Task

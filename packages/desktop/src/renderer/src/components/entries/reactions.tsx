@@ -1,5 +1,6 @@
-import { REACTION_EMOJI, type Entry, type Reaction, type ReactionEmoji } from '@grokbot/protocol'
+import { REACTION_EMOJI, type Entry, type Reaction, type ReactionEmoji } from '@boathouse/protocol'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api } from '../../api'
 import { emit, reportChatError } from '../../lib/bus'
 import { answerText, quoteOf } from '../../lib/replies'
@@ -93,12 +94,17 @@ export function SelectionQuote({ agentId }: { agentId: string }) {
       const host = (node instanceof Element ? node : node?.parentElement)?.closest('.transcript')
       if (!s || !text || s.rangeCount === 0 || !host || !host.contains(s.focusNode) || host.getAttribute('data-agent') !== agentId) return hide()
       const r = s.getRangeAt(0).getBoundingClientRect()
-      setSel({ x: r.left + r.width / 2, y: r.top, text })
+      const next = { x: r.left + r.width / 2, y: r.top, text }
+      setSel((cur) => cur?.text === text ? cur : next)
     }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') hide() }
-    document.addEventListener('selectionchange', change); document.addEventListener('keydown', key); window.addEventListener('scroll', hide, true)
-    return () => { document.removeEventListener('selectionchange', change); document.removeEventListener('keydown', key); window.removeEventListener('scroll', hide, true) }
+    document.addEventListener('selectionchange', change); document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('selectionchange', change); document.removeEventListener('keydown', key) }
   }, [agentId])
   if (!sel) return null
-  return <button type="button" className="btn sm selection-quote" style={{ left: sel.x, top: sel.y }} onMouseDown={(e) => e.preventDefault()} onClick={() => { emit('quote-text', { agentId, text: sel.text }); window.getSelection()?.removeAllRanges(); setSel(null) }}>Add to chat</button>
+  // Portaled: a fixed button inside the scrolling transcript sits under that scroller, so the click never lands.
+  return createPortal(
+    <button type="button" className="btn sm selection-quote" style={{ left: sel.x, top: sel.y - 34 }} onMouseDown={(e) => e.preventDefault()} onClick={() => { emit('quote-text', { agentId, text: sel.text }); window.getSelection()?.removeAllRanges(); setSel(null) }}>Add to chat</button>,
+    document.body,
+  )
 }

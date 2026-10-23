@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
-import type { CodePermissions, Surface } from '@grokbot/protocol'
+import type { CodePermissions, Surface } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { ntfyNotifier } from '../notify/push.js'
@@ -67,7 +67,7 @@ t('an ask creates an approval card in the owning Bot chat, an inbox item and one
   assert.ok(x.ctx.inbox.list().some((i) => i.id === `approval:${id}`))
   assert.equal(x.pushes.length, 1)
   assert.doesNotMatch(JSON.stringify(x.pushes[0]), /hunter2|make deploy/)
-  assert.deepEqual(x.pushes[0], { agentId: x.agentId, title: 'Claude Code needs approval', message: 'Claude Code: Bash needs your approval', urgent: true, click: `grokbot-clone://inbox/approval:${id}` })
+  assert.deepEqual(x.pushes[0], { agentId: x.agentId, title: 'Claude Code needs approval', message: 'Claude Code: Bash needs your approval', urgent: true, click: `boathouse://inbox/approval:${id}` })
   assert.ok(events(x.ctx, x.rec.id).some((e) => e.kind === 'note' && e.text === 'Waiting for approval: Bash'))
   x.ctx.approvals.resolve(id, 'deny')
   await p

@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb } from '@grokbot/protocol'
+import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb } from '@boathouse/protocol'
 import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
 
@@ -49,6 +49,8 @@ export interface ToolCtx {
   source: Initiator
   /** Subagent children may not spawn more subagents. */
   isChild: boolean
+  /** Subagent tool allowlist. Undefined = the default set (no terminal tools for a child). */
+  grant?: readonly string[]
   turn: TurnState
   /** Set when {{vault:...}} placeholders were filled in: may this host receive them (every redirect hop must pass)? */
   vaultAllows?: (host: string) => boolean

@@ -6,7 +6,7 @@ import type { PanelItem } from '../../lib/panel'
 import { Skeleton, useNow } from '../../ui'
 import { GenUiHost } from '../genui/GenUiHost'
 import { ActionButton } from '../../widgets/kit'
-import { parseBui } from '@grokbot/protocol'
+import { parseBui } from '@boathouse/protocol'
 
 type Versions = Awaited<ReturnType<typeof api.genuiVersions>>
 

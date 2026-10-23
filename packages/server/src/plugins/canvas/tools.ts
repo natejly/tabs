@@ -1,4 +1,4 @@
-import type { Canvas } from '@grokbot/protocol'
+import type { Canvas } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { readRange, RANGE_PROPS } from '../../tools/range.js'

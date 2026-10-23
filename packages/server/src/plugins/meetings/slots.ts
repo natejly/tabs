@@ -1,4 +1,4 @@
-import type { CaptureProviderId, CaptureProviderInfo } from '@grokbot/protocol'
+import type { CaptureProviderId, CaptureProviderInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { transcriberFor } from '../voice/index.js'
 import type { Transcriber } from '../../slots.js'

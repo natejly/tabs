@@ -1,4 +1,4 @@
-import type { Entry, ManifestItem, TurnStats } from '@grokbot/protocol'
+import type { Entry, ManifestItem, TurnStats } from '@boathouse/protocol'
 import { useContext, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
@@ -23,6 +23,7 @@ import { SuggestionCard } from './SuggestionCard'
 import { CanvasCard } from './CanvasCard'
 import { UiCard } from '../genui/UiCard'
 import { ProactiveBadge } from './ProactiveBadge'
+import { PlanCard } from './PlanCard'
 import { ToolCard } from './ToolCard'
 import { WidgetCard } from './WidgetCard'
 
@@ -276,5 +277,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
     case 'widget':
       if (!decisionWidget(b.type)) return <div className="tool-line hint" role="status">{b.fallback || b.type}</div>
       return <WidgetCard entry={{ ...entry, body: b }} />
+    case 'plan':
+      return <PlanCard todos={b.todos} tweaker={advancedMode} />
   }
 }

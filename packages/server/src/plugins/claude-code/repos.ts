@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { CodeConfig, CodeRepo } from '@grokbot/protocol'
+import type { CodeConfig, CodeRepo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { candidates } from './candidates.js'

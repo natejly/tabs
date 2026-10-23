@@ -2,8 +2,8 @@
  * Retrieval eval: plants ~30 documents (notes, code, sheets, transcripts, pdf text, memory lines) into a RagStore and asks 40 questions,
  * 20 that share a content word with the answer and 20 that share none (asserted at load), plus 2 whose answer belongs to another owner.
  *
- *   pnpm --filter @grokbot/server eval:rag     keyword + hybrid-fake, and the local engine rows when llama-server and the model are reachable
- *   GROKBOT_LLAMA_SERVER / GROKBOT_LLAMA_MODEL / GROKBOT_LLAMA_PORT_BASE point the local rows at a llama-server that supports EmbeddingGemma 2
+ *   pnpm --filter @boathouse/server eval:rag     keyword + hybrid-fake, and the local engine rows when llama-server and the model are reachable
+ *   BOATHOUSE_LLAMA_SERVER / BOATHOUSE_LLAMA_MODEL / BOATHOUSE_LLAMA_PORT_BASE point the local rows at a llama-server that supports EmbeddingGemma 2
  */
 import Database from 'better-sqlite3'
 import type { RagDoc, RagHit } from '../slots.js'
@@ -811,7 +811,7 @@ export const table = (rows: Row[]): string => {
 
 /** Rows for the local engine: the same server at 256 (default), 128 and 512 Matryoshka dims. Stops the server it started. */
 export async function runLocal(): Promise<Awaited<ReturnType<typeof runEval>>[]> {
-  const server = new LlamaServer(() => ['--embeddings', '-m', process.env.GROKBOT_LLAMA_MODEL!])
+  const server = new LlamaServer(() => ['--embeddings', '-m', process.env.BOATHOUSE_LLAMA_MODEL!])
   const rows: Awaited<ReturnType<typeof runEval>>[] = []
   try {
     for (const dims of [256, 128, 512]) {
@@ -823,7 +823,7 @@ export async function runLocal(): Promise<Awaited<ReturnType<typeof runEval>>[]>
   return rows
 }
 /** The local engine is usable when llama-server runs and a model file is named. */
-export const localAvailable = (): boolean => !!process.env.GROKBOT_LLAMA_MODEL && !!llamaPath()
+export const localAvailable = (): boolean => !!process.env.BOATHOUSE_LLAMA_MODEL && !!llamaPath()
 
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const rows = [await runEval(undefined, {}, 'keyword'), await runEval(new FakeEmbedder(), {}, 'hybrid-fake')]
@@ -834,7 +834,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       rows.push(...local)
       worst = local[0]!.misses // rows[0] is hybrid-local
     } catch (e) { console.log('local engine unavailable: ' + (e as Error).message) }
-  } else console.log('(local rows skipped: set GROKBOT_LLAMA_SERVER and GROKBOT_LLAMA_MODEL)')
+  } else console.log('(local rows skipped: set BOATHOUSE_LLAMA_SERVER and BOATHOUSE_LLAMA_MODEL)')
   console.log(table(rows))
   if (worst.length) {
     console.log('\nhybrid-local, 5 worst questions')

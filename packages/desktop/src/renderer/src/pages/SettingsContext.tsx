@@ -1,4 +1,4 @@
-import { CONTEXT_PRESETS, TOOL_SEARCH_MODES, type ContextPresetId, type ContextResponse, type ResolvedContext, type Settings, type ToolSearchMode } from '@grokbot/protocol'
+import { CONTEXT_PRESETS, TOOL_SEARCH_MODES, type ContextPresetId, type ContextResponse, type ResolvedContext, type Settings, type ToolSearchMode } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'

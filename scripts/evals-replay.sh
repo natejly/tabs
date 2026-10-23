@@ -3,7 +3,7 @@
 # Usage: scripts/evals-replay.sh [extra replay args, e.g. --model anthropic:claude-haiku-5-5]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-pnpm --filter @grokbot/server eval:replay replay "$@"
+pnpm --filter @boathouse/server eval:replay replay "$@"
 if [ -n "${BOATHOUSE_EVAL_ANTHROPIC_KEY:-}${ANTHROPIC_API_KEY:-}" ]; then
-  pnpm --filter @grokbot/server eval:replay replay --real "$@"
+  pnpm --filter @boathouse/server eval:replay replay --real "$@"
 fi

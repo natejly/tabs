@@ -1,4 +1,4 @@
-import { normalizeLayout, type Agent, type Crew, type CrewLayout, type CrewsState } from '@grokbot/protocol'
+import { normalizeLayout, type Agent, type Crew, type CrewLayout, type CrewsState } from '@boathouse/protocol'
 
 // Pure rail model + layout edits (unit-tested). Every edit takes a normalized layout and returns a new one; the Sidebar PUTs it.
 

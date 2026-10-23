@@ -1,4 +1,4 @@
-import type { InboxAction, InboxItem, InboxPublish } from '@grokbot/protocol'
+import type { InboxAction, InboxItem, InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { redactSecrets } from './redact.js'

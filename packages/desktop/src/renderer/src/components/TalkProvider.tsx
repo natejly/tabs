@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, getConnection, speakBlob, transcribe, voiceInfo } from '../api'
 import { on } from '../lib/bus'

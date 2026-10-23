@@ -1,4 +1,4 @@
-import type { ChromeCookie } from '@grokbot/protocol'
+import type { ChromeCookie } from '@boathouse/protocol'
 import type { CdpClient } from '../../slots.js'
 
 /** A cookie host belongs to `site` when it is the site or a subdomain of it. Never a substring. */

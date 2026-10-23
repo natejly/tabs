@@ -1,6 +1,6 @@
 import zlib from 'node:zlib'
 import { z } from 'zod'
-import type { PackagePreview } from '@grokbot/protocol'
+import type { PackagePreview } from '@boathouse/protocol'
 import { hashFiles, validateSkillMd } from '../../skills.js'
 
 /**

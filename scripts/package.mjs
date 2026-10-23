@@ -38,7 +38,7 @@ cpSync(resolve(pdfjs.resolve('pdfjs-dist/package.json'), '../legacy/build/pdf.wo
 cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
 mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
 
-run('pnpm', ['--filter', '@grokbot/desktop', 'build'])
+run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
 const sck = resolve(root, 'packages/desktop/resources/native/boathouse-sck') // built by the desktop build (swiftc); signed with the app via Resources/bin
 if (existsSync(sck)) cpSync(sck, `${stage}/bin/boathouse-sck`)
 const env = { ...process.env }

@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 
 export type PingReason = 'approval' | 'text' | 'error'
 

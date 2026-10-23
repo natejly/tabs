@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { BotFile, BotFileVersion } from '@grokbot/protocol'
+import type { BotFile, BotFileVersion } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { byExt, textKindOf } from '../../uploads/detect.js'
 import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'

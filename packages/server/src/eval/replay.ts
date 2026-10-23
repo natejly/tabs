@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
-import type { Agent, Entry } from '@grokbot/protocol'
+import type { Agent, Entry } from '@boathouse/protocol'
 import type { ClaudeClient } from '../claude.js'
 import { Coll } from '../db.js'
 import { providerOf } from '../providers/models.js'

@@ -286,10 +286,7 @@ test('ctxtoc: deleting an item, a conversation, a Bot, or turning the switch off
 })
 
 test('ctxtoc: flag off leaves conversation_read and document_read out of the tool list', () => {
-  const snap = (index: boolean) => { const m = mk(index); const s = buildSnapshot(m.ctx, m.agent()); m.cleanup(); return s }
-  const off = snap(false), on = snap(true)
-  const names = (s: ReturnType<typeof snap>) => s.params.map((p) => (p as { name?: string }).name)
-  for (const n of ['ctx_search', 'conversation_read']) { assert.ok(!names(off).includes(n), n); assert.ok(names(on).includes(n), n) }
-  assert.ok(!names(off).includes('document_read'))
-  assert.ok(on.unloaded.has('document_read')) // cold docs tool: schema stays out until that namespace loads
+  const names = (index: boolean) => { const m = mk(index); const n = buildSnapshot(m.ctx, m.agent()).params.map((p) => (p as { name?: string }).name); m.cleanup(); return n }
+  const off = names(false), on = names(true)
+  for (const n of ['ctx_search', 'conversation_read', 'document_read']) { assert.ok(!off.includes(n), n); assert.ok(on.includes(n), n) }
 })

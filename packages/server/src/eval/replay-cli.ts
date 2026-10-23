@@ -1,13 +1,13 @@
 /**
  * Record real chats as replay cases and re-run them against a scripted fake model (deterministic) or a real one.
  *
- *   pnpm --filter @grokbot/server eval:replay record --agent Boathouse --id my-case [--session <id>] [--redact <word>]...   save a chat as a case
- *   pnpm --filter @grokbot/server eval:replay list                                                                  one line per case
- *   pnpm --filter @grokbot/server eval:replay replay [--only <id>]... [--json <file>]                               fake model (what CI runs)
- *   pnpm --filter @grokbot/server eval:replay replay --real [--model <provider:id>] [--grader <provider:id>]       real model (costs money)
+ *   pnpm --filter @boathouse/server eval:replay record --agent Boathouse --id my-case [--session <id>] [--redact <word>]...   save a chat as a case
+ *   pnpm --filter @boathouse/server eval:replay list                                                                  one line per case
+ *   pnpm --filter @boathouse/server eval:replay replay [--only <id>]... [--json <file>]                               fake model (what CI runs)
+ *   pnpm --filter @boathouse/server eval:replay replay --real [--model <provider:id>] [--grader <provider:id>]       real model (costs money)
  */
+import { resolveDataRoot } from '@boathouse/protocol/dataroot'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { CASES_DIR, fakeClientFor, formatResults, loadCases, realClient, recordCase, runCase, saveCase, type CaseResult } from './replay.js'
@@ -28,7 +28,7 @@ if (cmd === 'record') {
   if (!v.agent || !v.id) { console.error('record needs --agent and --id'); process.exit(2) }
   const id = v.id as string
   if (fs.existsSync(path.join(dir, `${id}.json`))) console.error(`warning: overwriting existing case ${id}`)
-  const dataRoot = (v['data-root'] as string | undefined) ?? process.env.GROKBOT_DATA_ROOT ?? path.join(os.homedir(), '.grokbot-clone')
+  const dataRoot = (v['data-root'] as string | undefined) ?? resolveDataRoot()
   const c = recordCase({ dataRoot, agent: v.agent as string, id, session: v.session as string | undefined, names: v.redact as string[] | undefined })
   console.log(`${saveCase(c, dir)} (${c.steps.length} steps)`)
 } else if (cmd === 'list') {

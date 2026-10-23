@@ -1,4 +1,4 @@
-import type { Device, PairStartResponse, TailscaleStatus } from '@grokbot/protocol'
+import type { Device, PairStartResponse, TailscaleStatus } from '@boathouse/protocol'
 import QRCode from 'qrcode'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../api'

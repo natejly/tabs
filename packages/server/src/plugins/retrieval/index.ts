@@ -1,4 +1,4 @@
-import type { BotFile } from '@grokbot/protocol'
+import type { BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { MemoryStore, Provision, RagDoc, Retrieval } from '../../slots.js'
 import { resolveKey } from '../../providers/keys.js'

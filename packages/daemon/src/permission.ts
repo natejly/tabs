@@ -1,4 +1,4 @@
-import { PERMISSION_ORDER, type AuthorizedBy, type LocalAction, type LocalSettings, type PermissionLevel } from '@grokbot/protocol'
+import { PERMISSION_ORDER, type AuthorizedBy, type LocalAction, type LocalSettings, type PermissionLevel } from '@boathouse/protocol'
 
 export type Decision = { allow: true } | { allow: false; reason: string }
 

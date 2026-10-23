@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { AuditEvent } from '@grokbot/protocol'
+import type { AuditEvent } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import { redactSecrets } from './redact.js'
 import { uid } from './util.js'

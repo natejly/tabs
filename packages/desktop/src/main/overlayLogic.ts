@@ -1,4 +1,4 @@
-import { DEFAULT_OVERLAY_SETTINGS, type OverlaySettings, type OverlayShortcutKey } from '@grokbot/protocol'
+import { DEFAULT_OVERLAY_SETTINGS, type OverlaySettings, type OverlayShortcutKey } from '@boathouse/protocol'
 import { validateAccelerator } from './voice'
 
 type Rect = { x: number; y: number; width: number; height: number }

@@ -1,8 +1,7 @@
 # Boathouse — build spec
 
-A personal agent app (see `personal-agent/docs/` for the
-reverse-engineering source). Same architecture, same product loop, Claude instead
-of Grok. Everything runs on one machine for now, but the "cloud" server and the local daemon talk only over HTTP
+Architecture and product loop. The model is Claude (see `personal-agent/docs/reverse-engineering/boathouse/` for the
+reverse-engineering notes). Everything runs on one machine for now, but the "cloud" server and the local daemon talk only over HTTP
 so they can be split later.
 
 ```
@@ -19,8 +18,7 @@ so they can be split later.
 - pnpm workspace, TypeScript (strict), Node 20 (no `node:sqlite`; use `better-sqlite3`). ESM everywhere.
 - Packages: `packages/protocol`, `packages/server`, `packages/daemon`, `packages/desktop` (Electron main,
   preload and the React renderer, built with `electron-vite`). There is no standalone web app.
-- Data root: `~/.grokbot-clone/` (mode 0700), override `GROKBOT_DATA_ROOT`. **Never touch `~/.grokbot`** (that is
-  the protected data dir on this machine).
+- Data root: `~/.boathouse/` (mode 0700), override `BOATHOUSE_DATA_ROOT`. An existing `~/.grokbot-clone` is still used until `~/.boathouse` has data. **Never touch `~/.grokbot`** (another app's data directory on this machine).
 - Claude key: `ANTHROPIC_API_KEY`, falling back to `CLAUDE_KEY`. The server loads `.env` from the repo root and
   then from `../../.env` relative to the repo root is NOT assumed — document `cp ../.env .env` instead. Use
   `dotenv` or `process.loadEnvFile` (Node 20.12+ has it).
@@ -36,24 +34,24 @@ so they can be split later.
 
 ## 1. Server ("cloud", `packages/server`, port 4000)
 
-Auth: single owner. On first start create `~/.grokbot-clone/server.json` `{token}` (32 random bytes hex, 0600).
+Auth: single owner. On first start create `~/.boathouse/server.json` `{token}` (32 random bytes hex, 0600).
 Every `/api/*` and `/events` request needs `Authorization: Bearer <token>` (SSE also accepts `?token=`). The token
 reaches the renderer only through the desktop preload. CORS: allow only the electron-vite dev origin
 (`http://localhost:5173`) and `file://`/`null` origins for the packaged renderer.
 
-SQLite `~/.grokbot-clone/server.db`. Tables (names are suggestions):
+SQLite `~/.boathouse/server.db`. Tables (names are suggestions):
 `agents, sessions, messages (append-only Claude MessageParams per session), entries (transcript), approvals,
 routines, tasks, memories, documents, machines, uc_requests, settings`.
 
 ### 1.1 Agents ("Bots")
 `Agent {id, name, emoji, color, instructions, model, kind: 'bot'|'room', memberAgentIds: string[], isMain,
 status: 'idle'|'thinking'|'working'|'waiting', currentSessionId, createdAt}`.
-`EnsureDefaultMainAgent` on boot: one Bot named "Grok" (isMain). Rooms (group chats) are agents with
+`EnsureDefaultMainAgent` on boot: one Bot named "Boathouse" (isMain). Rooms (group chats) are agents with
 `kind:'room'`; a user message to a room makes each member take one turn in order (`RequestRoomMemberTurn`),
 each member seeing the room transcript so far as context; member replies are entries in the room transcript
 attributed by `authorAgentId`.
 
-### 1.2 Transcript entries (the only output channel)
+### 1.2 Transcript entries (the only output channel, like `BoathouseTranscriptEntry`)
 `Entry {seq, updatedSeq, entryId, agentId, sessionId, kind, authorAgentId?, body, createdAt}`.
 `seq` is per-agent monotonic; any update bumps a global `updatedSeq`. Kinds and bodies:
 - `user_message {text, images?: {mediaType, dataBase64}[], initiator: 'user'|'routine'|'task'}`
@@ -124,8 +122,8 @@ with `client.beta.messages.stream(...)`:
 | `spawn_subagent {title, instructions}` | `subagent` | server: child loop (same Bot, own session, box tools + web + memory, `effort:'low'`), Task kind `subagent`; when done, a `task_event` lands in the parent transcript and a turn is queued for the parent with the result |
 | `write_document {title, format: 'markdown'|'html', content, documentId?}` | — | server Library, emits `document` entry |
 
-Box: container `grokbot-box-<agentId>` from image `GROKBOT_BOX_IMAGE` (default `node:20-bookworm`), started
-lazily with `docker run -d --name ... -v grokbot-box-<agentId>:/home/box -w /home/box <image> sleep infinity`,
+Box: container `boathouse-box-<agentId>` from image `BOATHOUSE_BOX_IMAGE` (default `node:20-bookworm`), started
+lazily with `docker run -d --name ... -v boathouse-box-<agentId>:/home/box -w /home/box <image> sleep infinity`,
 `--memory 2g --cpus 2`. If docker is missing, box tools return an error saying so. Output capped at 100 KB
 (keep head+tail). Default timeout 120 s.
 
@@ -183,14 +181,14 @@ Response frames:
 ## 3. Daemon (`packages/daemon`)
 
 - Entry `main.ts`. Started by the desktop app (detached child with IPC) or by hand: `pnpm --filter daemon start`.
-- Config from env/args: `GROKBOT_SERVER_URL` (default `http://localhost:4000`), credential handed over by IPC
-  message `{type:'grokbot-local-exec-credential', credential, machineId}` or env `GROKBOT_UC_CREDENTIAL`.
-  Standalone mode: if neither, read the owner token from `~/.grokbot-clone/server.json` and mint one.
+- Config from env/args: `BOATHOUSE_SERVER_URL` (default `http://localhost:4000`), credential handed over by IPC
+  message `{type:'boathouse-local-exec-credential', credential, machineId}` or env `BOATHOUSE_UC_CREDENTIAL`.
+  Standalone mode: if neither, read the owner token from `~/.boathouse/server.json` and mint one.
 - State files in the data root (0600): `local-exec-daemon.json {pid, startedAt, generation}` (newer daemon
   supersedes older: exit if file pid != own pid, checked every 10 s), `local-exec-supervisor.json {pid, at}`
   (written by desktop every 30 s; daemon exits "unsupervised" if stale > 90 s and no inflight requests —
   only when started with `--supervised`).
-- Local settings: `~/.grokbot-clone/settings.json {localToolPermission: 'ask'|'always'|'never' (default 'ask'),
+- Local settings: `~/.boathouse/settings.json {localToolPermission: 'ask'|'always'|'never' (default 'ask'),
   localToolPermissionCeiling?: same, localRoot?: string (default $HOME)}`, re-read on every request.
 - Permission decision `decide(action, authorizedBy, settings)` (`action` ∈ run-command, read-file,
   list-directory, write-file); effective = min(permission, ceiling) with never<ask<always:
@@ -201,14 +199,14 @@ Response frames:
 - Path scoping: read/ls/upload resolve against `localRoot`; reject `..` escapes and symlinks that resolve outside
   ("Path is outside the allowed local-exec root"). Cap files at 100 MiB. Shell is not path-scoped (cwd must
   exist, else fall back to localRoot and say so on stderr).
-- Shell: `spawn('/bin/zsh', ['-lc', command])`, env adds `GROKBOT_AGENT=1`, stream stdout/stderr chunks
+- Shell: `spawn('/bin/zsh', ['-lc', command])`, env adds `BOATHOUSE_AGENT=1`, stream stdout/stderr chunks
   (batch every 100 ms), kill process group on timeout/cancel.
 - Transport: open watch SSE; on `notify`/`heartbeat` with pendingCount>0 or every 15 s safety poll → poll →
   execute (concurrently) → submit; ack on next poll. Exponential backoff on disconnect (1 s → 30 s).
 
 ## 4. Renderer (`packages/desktop/src/renderer`, electron-vite dev port 5173)
 
-Gets server URL + token from `window.desktop.getServerConnection()` (desktop only; no browser mode). One SSE connection per open view. Dark theme by default (Grok-like: near-black background,
+Gets server URL + token from `window.desktop.getServerConnection()` (desktop only; no browser mode). One SSE connection per open view. Dark theme by default (Boathouse-like: near-black background,
 white text, subtle borders), light theme supported via tokens.
 
 Screens (left sidebar + main + optional right pane):
@@ -237,12 +235,12 @@ Screens (left sidebar + main + optional right pane):
   except clipboard-sanitized-write (the original lacks this; we fix it).
 - Loads the electron-vite dev server URL in dev (`ELECTRON_RENDERER_URL`), else the built renderer `index.html`.
 - On start: if `GET http://localhost:4000/health` fails, spawn the server (`node --import tsx packages/server/src/main.ts` in dev).
-  Read the owner token from `~/.grokbot-clone/server.json`, mint a daemon credential, spawn the daemon detached
+  Read the owner token from `~/.boathouse/server.json`, mint a daemon credential, spawn the daemon detached
   with an IPC channel, hand over the credential via IPC, `unref()`. Write `local-exec-supervisor.json` every 30 s.
 - Preload exposes `window.desktop = {environment: {platform, isDesktop: true}, getServerConnection(),
   getLocalToolPermission(), setLocalToolPermission(p), openExternal(url)}` via `contextBridge`, each an
   `ipcRenderer.invoke` whose handler checks the sender is the main window.
-- Single instance lock; deep link scheme `grokbot-clone://` (just focuses the window).
+- Single instance lock; deep link scheme `boathouse://` (just focuses the window).
 
 ## 6. Out of scope (deliberately, for now)
 Cursor/xAI accounts, billing, Slack/Teams, voice calls, VNC desktop streaming, macOS computer use sidecar,

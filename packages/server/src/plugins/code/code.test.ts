@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import type { Sandbox } from '../../slots.js'
 import { createDockerBox, type BoxSpawnOpts } from '../computer/docker.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
@@ -60,6 +60,44 @@ const run = (b: ScriptBox, o: { bridge?: Bridge; limits?: Partial<Limits>; signa
 
 // ---------- RPC framing ----------
 
+test('runCode: independent calls overlap, capped by maxParallel', async () => {
+  let inflight = 0, max = 0
+  const b = new ScriptBox(async (p) => {
+    p.emit(
+      { t: 'call', id: 1, name: 'a', input: {} },
+      { t: 'call', id: 2, name: 'b', input: {} },
+      { t: 'call', id: 3, name: 'c', input: {} },
+      { t: 'call', id: 4, name: 'd', input: {} },
+    )
+    await waitFor(() => p.replies.length === 4)
+    p.emit({ t: 'done', v: 'ok' })
+    p.exit(0)
+  })
+  await run(b, {
+    limits: { maxParallel: 2 },
+    bridge: bridge(async () => {
+      inflight++
+      max = Math.max(max, inflight)
+      await new Promise((r) => setTimeout(r, 40))
+      inflight--
+      return 'ok'
+    }),
+  })
+  assert.equal(max, 2)
+})
+
+test('callable: a child gets no terminal tools unless the grant names them', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    assert.ok(callable(ctx, a).some((t) => t.name === 'box_shell'))
+    assert.ok(!callable(ctx, a, true).some((t) => t.name === 'box_shell'))
+    const granted = callable(ctx, a, true, ['box_shell', 'todo_write']).map((t) => t.name)
+    assert.ok(granted.includes('box_shell') && granted.includes('todo_write'))
+    assert.ok(!granted.includes('host_shell'))
+  } finally { cleanup() }
+})
+
 test('Lines: frames split across chunks and several per chunk come out whole', () => {
   const l = new Lines()
   assert.deepEqual(l.push('{"t":"lo'), [])
@@ -101,28 +139,6 @@ test('runCode: a thrown error keeps the logs and fails; a program that dies sile
 })
 
 // ---------- limits ----------
-
-test('limits: parallel calls stay within maxInflight and all reach the bridge', async () => {
-  let cur = 0, max = 0, n = 0
-  const b = new ScriptBox(async (p) => {
-    for (let i = 1; i <= 5; i++) p.emit({ t: 'call', id: i, name: 't', input: { i } })
-    await waitFor(() => p.replies.length === 5)
-    p.emit({ t: 'done' }); p.exit(0)
-  })
-  await run(b, {
-    limits: { maxInflight: 2 },
-    bridge: bridge(async () => {
-      n++
-      cur++
-      max = Math.max(max, cur)
-      await new Promise((r) => setTimeout(r, 20))
-      cur--
-      return 'ok'
-    }),
-  })
-  assert.equal(n, 5)
-  assert.equal(max, 2)
-})
 
 test('limits: the 51st call is refused without reaching the bridge', async () => {
   let n = 0
@@ -403,7 +419,7 @@ test('describe: stubs for hot tools are in the execute description; the rest are
   try {
     await s.run1()
     const tool = (s.fake.calls[0]!.tools as { name: string; description: string }[]).find((t) => t.name === 'execute')!
-    assert.match(tool.description, /3 or more dependent calls/)
+    assert.match(tool.description, /3 or more dependent tool calls/)
     assert.match(tool.description, /declare const tools/)
     assert.match(tool.description, /box_shell\(\{command: string/)
     assert.doesNotMatch(tool.description, /\bexecute\(/)
@@ -413,7 +429,7 @@ test('describe: stubs for hot tools are in the execute description; the rest are
 // ---------- real Deno in a real Docker box (CODEMODE_DOCKER=1) ----------
 
 test('docker: real Deno runs code with tool calls, and malicious code cannot reach the network, files or env', { skip: !process.env.CODEMODE_DOCKER }, async () => {
-  const image = process.env.GROKBOT_BOX_IMAGE ?? 'node:20-bookworm'
+  const image = process.env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm'
   const box = createDockerBox(image)
   const agent = `codemode-test-${process.pid}`
   const sb: CodeSandbox = { exec: (a, c, o) => box.exec(a, c, o), writeFile: (a, p, c) => box.writeFile(a, p, c), spawn: (a, argv, o) => box.spawn!(a, argv, o) }

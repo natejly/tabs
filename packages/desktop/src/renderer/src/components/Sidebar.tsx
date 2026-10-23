@@ -1,4 +1,4 @@
-import { CREW_COLORS, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@grokbot/protocol'
+import { CREW_COLORS, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useApp, type View } from '../context'

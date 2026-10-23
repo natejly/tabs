@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, EntryBody, TurnStats } from '@grokbot/protocol'
+import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
 import { decisionWidget, errorView, isReadTool, recentTurns, routineChrome, routineMeta, visibleEntry } from '../renderer/src/lib/visibility'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
@@ -21,6 +21,7 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
     { kind: 'error', message: 'boom' },
     { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: {}, fallback: 'f', state: 'active' },
     { kind: 'routine_report', routineId: 'r', name: 'Watch', text: 'Package arrived', done: true },
+    { kind: 'plan', todos: [{ content: 'Ship', status: 'pending' }] },
   ]
   for (const b of hidden) { assert.equal(visibleEntry(e(b), false), false, b.kind); assert.equal(visibleEntry(e(b), true), true, b.kind) }
   for (const b of shown) assert.equal(visibleEntry(e(b), false), true, b.kind)
@@ -28,6 +29,7 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
   assert.equal(visibleEntry(search, false), true)
   assert.equal(isReadTool('web_search'), true)
   assert.equal(isReadTool('box_shell'), false)
+  assert.equal(decisionWidget('botintro.summary'), true)
   assert.equal(decisionWidget('google.draft'), true)
   assert.equal(decisionWidget('google.email'), false)
   assert.equal(decisionWidget('shop.purchase'), true)

@@ -1,4 +1,4 @@
-import type { RoutineTrigger } from '@grokbot/protocol'
+import type { RoutineTrigger } from '@boathouse/protocol'
 import { presentRoutineCreate, presentRoutineDelete, presentRoutineUpdate } from '../plugins/routines/present.js'
 import { triggerSchema } from '../plugins/routines/triggers.js'
 import { S, str, type ToolDef } from './types.js'

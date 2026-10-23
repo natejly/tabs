@@ -1,5 +1,5 @@
-import type { DesktopApi, VoiceSettings } from '@grokbot/protocol'
-import { DEFAULT_VOICE_SETTINGS } from '@grokbot/protocol'
+import type { DesktopApi, VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_VOICE_SETTINGS } from '@boathouse/protocol'
 import { useEffect, useSyncExternalStore } from 'react'
 import { mockVoice } from './mock'
 

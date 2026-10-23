@@ -1,4 +1,4 @@
-import type { MeetingSegment } from '@grokbot/protocol'
+import type { MeetingSegment } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { firstLine, newOthers, newQuestions, parseSse, questionText, rateLimiter, shareNote } from '../renderer/src/lib/overlay/feed'

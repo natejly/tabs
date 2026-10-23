@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import type { CredentialIpcMessage, CredentialResponse, Platform, UcHelloRequest } from '@grokbot/protocol'
+import type { CredentialIpcMessage, CredentialResponse, Platform, UcHelloRequest } from '@boathouse/protocol'
 import { createAudit } from './audit.js'
 import { scrubProcessEnv } from './env.js'
 import { createExecutor } from './executor.js'
@@ -13,13 +13,13 @@ import { createTransport } from './transport.js'
 
 const log = (m: string) => console.log(`[daemon ${new Date().toISOString()}] ${m}`)
 const supervised = process.argv.includes('--supervised')
-const serverUrl = process.env.GROKBOT_SERVER_URL || 'http://localhost:4000'
+const serverUrl = process.env.BOATHOUSE_SERVER_URL || 'http://localhost:4000'
 const root = dataRoot()
-const envCredential = process.env.GROKBOT_UC_CREDENTIAL
+const envCredential = process.env.BOATHOUSE_UC_CREDENTIAL
 scrubProcessEnv() // D2: nothing secret stays in the daemon's own env (or leaks into shells)
 
 function machineId(): string {
-  if (process.env.GROKBOT_MACHINE_ID) return process.env.GROKBOT_MACHINE_ID
+  if (process.env.BOATHOUSE_MACHINE_ID) return process.env.BOATHOUSE_MACHINE_ID
   const f = join(root, 'machine-id')
   try { return readPrivateText(f) || mint() } catch { return mint() }
   function mint() { const id = randomUUID(); writePrivateText(f, id); return id }
@@ -33,7 +33,7 @@ async function getCredential(): Promise<{ credential: string; machineId: string;
     const msg = await new Promise<CredentialIpcMessage | null>((res) => {
       const t = setTimeout(() => res(null), 10_000)
       parentPort.once('message', (e) => {
-        if ((e.data as CredentialIpcMessage)?.type === 'grokbot-local-exec-credential') { clearTimeout(t); res(e.data as CredentialIpcMessage) }
+        if ((e.data as CredentialIpcMessage)?.type === 'boathouse-local-exec-credential') { clearTimeout(t); res(e.data as CredentialIpcMessage) }
       })
     })
     if (msg) return { credential: msg.credential, machineId: msg.machineId }
@@ -42,14 +42,14 @@ async function getCredential(): Promise<{ credential: string; machineId: string;
     const msg = await new Promise<CredentialIpcMessage | null>((res) => {
       const t = setTimeout(() => res(null), 10_000)
       process.on('message', (m: unknown) => {
-        if ((m as CredentialIpcMessage)?.type === 'grokbot-local-exec-credential') { clearTimeout(t); res(m as CredentialIpcMessage) }
+        if ((m as CredentialIpcMessage)?.type === 'boathouse-local-exec-credential') { clearTimeout(t); res(m as CredentialIpcMessage) }
       })
     })
     if (msg) return { credential: msg.credential, machineId: msg.machineId }
     log('no IPC credential within 10 s; trying standalone mint')
   }
   const sj = join(root, 'server.json')
-  if (!existsSync(sj)) throw new Error(`no credential: set GROKBOT_UC_CREDENTIAL or start the server (missing ${sj})`)
+  if (!existsSync(sj)) throw new Error(`no credential: set BOATHOUSE_UC_CREDENTIAL or start the server (missing ${sj})`)
   const { token } = JSON.parse(readFileSync(sj, 'utf8')) as { token: string }
   const id = machineId()
   return { credential: await mint(token, id), machineId: id, standalone: true }

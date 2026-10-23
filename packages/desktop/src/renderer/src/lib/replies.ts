@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 
 /** A tapped question card is sent as `[Answered "title"] pick`; the owner's bubble shows just the pick (the quote line above it names the question). */
 export const answerText = (t: string): string => t.replace(/^\[Answered "[^\n]*?"\] ?(?=\S)/, '')

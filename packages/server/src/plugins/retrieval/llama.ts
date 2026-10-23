@@ -4,18 +4,18 @@ import net from 'node:net'
 import { DIMS, QUERY_PREFIX, truncateNormalize, type Embedder } from './embedder.js'
 
 export const MODEL = { hf: 'ggml-org/embeddinggemma-2-GGUF:Q8_0', id: 'local:embeddinggemma-2-270m-q8' }
-export const TOO_OLD = 'llama-server is too old for EmbeddingGemma 2: brew upgrade llama.cpp (or set GROKBOT_LLAMA_SERVER)'
+export const TOO_OLD = 'llama-server is too old for EmbeddingGemma 2: brew upgrade llama.cpp (or set BOATHOUSE_LLAMA_SERVER)'
 
 const BREW = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew']
 export const hasBrew = (): boolean => BREW.some((p) => fs.existsSync(p))
-export const NO_BREW = 'Needs llama-server: install Homebrew from https://brew.sh, then run `brew install llama.cpp` in Terminal (or set GROKBOT_LLAMA_SERVER)'
-export const NO_LLAMA_BREW = 'Needs llama-server: run `brew install llama.cpp` in Terminal (or set GROKBOT_LLAMA_SERVER)'
+export const NO_BREW = 'Needs llama-server: install Homebrew from https://brew.sh, then run `brew install llama.cpp` in Terminal (or set BOATHOUSE_LLAMA_SERVER)'
+export const NO_LLAMA_BREW = 'Needs llama-server: run `brew install llama.cpp` in Terminal (or set BOATHOUSE_LLAMA_SERVER)'
 export const noLlamaHint = (brew = hasBrew()): string => (brew ? NO_LLAMA_BREW : NO_BREW)
 
 /** Where llama-server may live, best first: env override, Homebrew (Apple silicon, Intel), PATH, the packaged app's bundle. */
 export function llamaCandidates(): string[] {
   const res = (process as { resourcesPath?: string }).resourcesPath
-  return [process.env.GROKBOT_LLAMA_SERVER, '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server', res ? `${res}/bin/llama-server` : undefined].filter((c): c is string => !!c)
+  return [process.env.BOATHOUSE_LLAMA_SERVER, '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server', res ? `${res}/bin/llama-server` : undefined].filter((c): c is string => !!c)
 }
 const probeBin = (c: string): string | null => {
   const r = spawnSync(c, ['--version'], { encoding: 'utf8', timeout: 10_000 })
@@ -47,9 +47,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const live = new Set<ChildProcess>()
 process.on('exit', () => { for (const c of live) try { c.kill('SIGKILL') } catch { /* gone */ } })
 
-/** A free loopback port: scanned upward from GROKBOT_LLAMA_PORT_BASE when set, else any. */
+/** A free loopback port: scanned upward from BOATHOUSE_LLAMA_PORT_BASE when set, else any. */
 export async function freePort(): Promise<number> {
-  const base = Number(process.env.GROKBOT_LLAMA_PORT_BASE) || 0
+  const base = Number(process.env.BOATHOUSE_LLAMA_PORT_BASE) || 0
   for (let p = base; p < base + 100 || p === base; p++) {
     const got = await new Promise<number>((res) => {
       const s = net.createServer()
@@ -127,7 +127,7 @@ export class LlamaServer {
   }
 }
 
-const modelArgs = () => (process.env.GROKBOT_LLAMA_MODEL ? ['-m', process.env.GROKBOT_LLAMA_MODEL] : ['-hf', MODEL.hf])
+const modelArgs = () => (process.env.BOATHOUSE_LLAMA_MODEL ? ['-m', process.env.BOATHOUSE_LLAMA_MODEL] : ['-hf', MODEL.hf])
 /** The shared embedding server. */
 export const embedServer = new LlamaServer(() => ['--embeddings', ...modelArgs()])
 
@@ -161,10 +161,10 @@ export class LlamaEmbedder implements Embedder {
   }
 }
 
-/** Optional cross-encoder: only when GROKBOT_LLAMA_RERANKER names a GGUF file. */
+/** Optional cross-encoder: only when BOATHOUSE_LLAMA_RERANKER names a GGUF file. */
 export class LlamaReranker {
-  private server = new LlamaServer(() => ['--reranking', '-m', process.env.GROKBOT_LLAMA_RERANKER!])
-  get available(): boolean { return !!process.env.GROKBOT_LLAMA_RERANKER }
+  private server = new LlamaServer(() => ['--reranking', '-m', process.env.BOATHOUSE_LLAMA_RERANKER!])
+  get available(): boolean { return !!process.env.BOATHOUSE_LLAMA_RERANKER }
   async rerank(query: string, documents: string[]): Promise<number[]> {
     if (!this.available) throw new Error('no reranker model configured')
     const { port } = await this.server.ensure()

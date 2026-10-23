@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ChromeGrant, ChromeOrigin } from '@grokbot/protocol'
+import type { ChromeGrant, ChromeOrigin } from '@boathouse/protocol'
 import { confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/lib/chromeimport'
 
 const NOW = 1_800_000_000_000

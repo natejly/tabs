@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AppRow, PackageDiff, PackagePreview } from '@grokbot/protocol'
+import type { AppRow, PackageDiff, PackagePreview } from '@boathouse/protocol'
 import { formatSize, groupPage, groupPlugins, groupSettingsApps, kindLabel, originLabel, reviewWarnings, summarizeDiff } from '../renderer/src/lib/plugins'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })

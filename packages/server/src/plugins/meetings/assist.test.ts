@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { REVIEWER_MODEL, type Meeting, type MeetingAssistEvent, type RetrievalHit } from '@grokbot/protocol'
+import { REVIEWER_MODEL, type Meeting, type MeetingAssistEvent, type RetrievalHit } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import { setRetrieval } from '../../retrieval.js'
 import type { Transcriber } from '../../slots.js'

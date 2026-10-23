@@ -1,8 +1,8 @@
-import type { ExactRequest } from '@grokbot/protocol'
+import type { ExactRequest } from '@boathouse/protocol'
 import type { TurnRequest } from '../../claude.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { PROVIDER_IDS } from '@grokbot/protocol'
+import { PROVIDER_IDS } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 

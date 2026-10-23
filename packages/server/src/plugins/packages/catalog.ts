@@ -1,4 +1,4 @@
-import type { CatalogEntry, CatalogResponse } from '@grokbot/protocol'
+import type { CatalogEntry, CatalogResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { download, deps } from './net.js'

@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 
 /** Merge entries by entryId keeping the highest updatedSeq; result ordered by seq. Does not mutate inputs. */
 export function mergeEntries(current: Entry[], incoming: Entry[]): Entry[] {

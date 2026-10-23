@@ -1,6 +1,6 @@
 # Voice: Dictation, Quick Entry, Talk Mode
 
-Status: design, 2026-10-22. This covers dictation and a global quick-entry (`claude-desktop/findings/native.md` Info.plist `Microphone`/`SpeechRecognition`, `Dictation*`). This fills out the `voice` plugin stub in `packages/server/src/plugins/voice/index.ts`.
+Status: design, 2026-10-22. Boathouse and Claude Desktop both ship dictation and a global quick-entry (`docs/reverse-engineering/boathouse/findings/renderer.md` §Voice and §Settings "Microphone"; `claude-desktop/findings/native.md` Info.plist `Microphone`/`SpeechRecognition`, `Dictation*`). This fills out the `voice` plugin stub in `packages/server/src/plugins/voice/index.ts`.
 
 Size: medium-large, about 25 files and 2.5-3.5k lines including tests (server ~500, desktop main ~600, renderer ~900, tests ~700-900). Three sonnet-sized tasks: server, desktop main (+ protocol types), renderer. Hard parts: no packaging config exists yet, no renderer component harness (so renderer tests are pure logic), and the soft coupling to providers/apps.
 
@@ -20,9 +20,9 @@ Typing a thought to a Bot is slower than saying it, and the Bot should be one ke
 ## Non-goals
 
 - On-device speech recognition (SFSpeechRecognizer, Swift helper, whisper.cpp). Too heavy; revisit if owners want offline dictation.
-- Voice calls, phone calls, meeting join, wake word, hands-free "always listening" loop (Grok's `sand_voice_call`).
+- Voice calls, phone calls, meeting join, wake word, hands-free "always listening" loop (Boathouse's `sand_voice_call`).
 - Voice-message attachments stored in the transcript. Audio is transcribed and thrown away.
-- Per-Bot voices. One voice setting per device.
+- Per-Bot voices (Boathouse's `setBoathouseAgentVoice`). One voice setting per device.
 - Windows/Linux. The shortcut and `say` paths are macOS; other platforms hide the TTS-local engine and still get dictation if `MediaRecorder` works.
 
 ## Anti-goals

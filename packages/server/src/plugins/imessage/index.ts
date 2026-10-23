@@ -1,4 +1,4 @@
-import type { ImsgPerson, ImsgStatus } from '@grokbot/protocol'
+import type { ImsgPerson, ImsgStatus } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'

@@ -1,4 +1,4 @@
-import type { Entry, EntryBody } from '@grokbot/protocol'
+import type { Entry, EntryBody } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Msg } from './claude.js'
@@ -190,6 +190,20 @@ export class Messages {
   last(sessionId: string): Msg | undefined {
     const r = this.db.prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId)
     return r ? (JSON.parse((r as { data: string }).data) as Msg) : undefined
+  }
+  /** Add a note to the last user message, or append one. A second `<resume>` note is ignored. */
+  appendNote(sessionId: string, text: string): void {
+    const row = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId) as { id: number; data: string } | undefined
+    if (row) {
+      const m = JSON.parse(row.data) as Msg
+      if (m.role === 'user') {
+        const content = typeof m.content === 'string' ? [{ type: 'text' as const, text: m.content }] : m.content
+        if (content.some((b) => b.type === 'text' && b.text.includes('<resume>'))) return
+        this.db.prepare('UPDATE messages SET data=? WHERE id=?').run(JSON.stringify({ ...m, content: [...content, { type: 'text', text }] }), row.id)
+        return
+      }
+    }
+    this.append(sessionId, { role: 'user', content: text })
   }
   /**
    * If the session ends with unanswered tool_use blocks (crash/restart), answer them so the next request is valid.

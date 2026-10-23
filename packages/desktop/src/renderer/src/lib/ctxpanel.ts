@@ -1,4 +1,4 @@
-import type { ContextResponse, ContextSource, ManifestItem } from '@grokbot/protocol'
+import type { ContextResponse, ContextSource, ManifestItem } from '@boathouse/protocol'
 import type { PanelItem } from './panel'
 
 export interface Slice { id: string; label: string; group: ContextSource['group'] | 'free'; tokens: number; pct: number }

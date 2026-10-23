@@ -1,4 +1,4 @@
-import type { Presentation } from '@grokbot/protocol'
+import type { Presentation } from '@boathouse/protocol'
 
 /** Domain + path as an item; href only for http(s). An unparseable URL is shown raw. */
 export function urlItem(url: string): NonNullable<Presentation['items']>[number] {

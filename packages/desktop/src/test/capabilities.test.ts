@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CapabilitySlot } from '@grokbot/protocol'
+import type { CapabilitySlot } from '@boathouse/protocol'
 import { autoLabel, confirmText, defaultLabel, optionDisabled, optionLabel, providerPill, visibleSlots } from '../renderer/src/lib/capabilities'
 
 type P = CapabilitySlot['providers'][number]

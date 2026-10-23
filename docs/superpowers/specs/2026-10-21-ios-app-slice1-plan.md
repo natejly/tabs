@@ -29,7 +29,7 @@ Free Apple ID sideload; `tailscale serve` only; a device token has full owner ri
 
 1. `Platform` and `PLATFORMS` += `'ios'`.
 2. `GET /api/devices/me` reachable by a device token (the existing `ownerOnly` on `/api/devices/*` must not block it); returns `{deviceId, label}`. The app uses it to validate its token at launch.
-3. `push.ts`: `Click` accepts `boathouse://` as well as `grokbot-clone://`; export what the devices plugin needs.
+3. `push.ts`: `Click` accepts `boathouse://` as well as `boathouse://`; export what the devices plugin needs.
 4. Phone ping in the `devices` plugin: a 32-byte base32 phone topic generated once and kept in its store; owner-only `GET /api/devices/phone` returns `{topic, ntfyUrl: 'ntfy://ntfy.sh/<topic>'}`; an `entry` hub subscription sends title "Boathouse", body "Check Boathouse", click `boathouse://chat/<agentId>?entry=<entryId>` for a pending approval (urgent, exempt from the rate limit), a proactive `assistant_text` that is done streaming, and an `error` starting with "Daily spend limit". Only while at least one unrevoked `ios` device is paired.
 5. Public `GET /open?agent=&entry=`: a tiny HTML page that redirects to `boathouse://chat/…` and shows an "Open Boathouse" link. Unauthenticated, no content.
 6. `packages/server/src/fixtures.test.ts` writes one JSON sample per `EntryBody` kind plus `Agent` to `packages/protocol/fixtures/`; the Swift fixture test decodes them all.
@@ -55,6 +55,6 @@ Deferred to later slices: Files tab editing (M5), Pebble animation, haptics, Dyn
 
 ## Verification
 
-- `pnpm --filter @grokbot/server typecheck` and `pnpm --filter @grokbot/protocol typecheck`; the touched server test files run one at a time with `tsx --test`.
+- `pnpm --filter @boathouse/server typecheck` and `pnpm --filter @boathouse/protocol typecheck`; the touched server test files run one at a time with `tsx --test`.
 - `swift test` in `app/ios/BoathouseKit`.
 - `xcodebuild build` for `iphoneos` without signing, and for the simulator if possible.

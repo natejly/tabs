@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@grokbot/protocol'
+import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers, TurnRequest } from './claude.js'
 import { describeApiError, isImageError } from './claude.js'
 import { checkImage } from './image.js'
@@ -17,13 +17,14 @@ import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
 import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
-import { LOAD_NAMESPACE, LOCAL_SEARCH_NAME, markLoaded } from './toolsearch.js'
+import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { describeEdits } from './approvals.js'
+import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, recheckFor, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { buildPresentation } from './present.js'
-import { SURFACE_TITLES } from '@grokbot/protocol'
+import { SURFACE_TITLES } from '@boathouse/protocol'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
@@ -78,6 +79,8 @@ interface Queued {
   replyTo?: string
   /** Sources of the sending turn's untrusted content: the receiving turn starts tainted. */
   inheritSources?: string[]
+  /** See ConversationOpts.plain. */
+  plain?: boolean
 }
 /** The owner turns running now, as triage sees them. */
 export interface TriageInput { agentId?: string; text: string; replyTo?: string; live: { messageId: string; text: string; replyEntryIds?: string[] }[] }
@@ -133,6 +136,8 @@ export interface ConversationOpts {
   source?: Initiator
   /** Why-you're-seeing-this for proactive output. */
   why?: string
+  /** The reply is a normal assistant message: no Subagent badge, not held (a subagent handing its result back). */
+  plain?: boolean
   /** Restrict to these client tools (heartbeat). */
   tools?: string[]
   /** The turn starts with untrusted content already read (routine payloads): P5 taint from round one. */
@@ -168,16 +173,21 @@ export class BlockStreams implements StreamHandlers {
   /** `pro` set = proactive turn: text is held back until final, NO_REPLY dropped, entries marked (P5). */
   constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }, private hold?: (text: string) => void, private replyTo?: () => string | undefined) {}
 
+  /** A subagent's own transcript. An ask_bot child keeps its cards on the parent (they nest under the ask). */
+  private sess(): string { return this.t.sideSessionId && !this.t.via ? this.t.sideSessionId : this.t.tSessionId }
+  /** Quiet owner turns record nothing. A subagent still records onto its side session. */
+  private get record(): boolean { return !this.quiet || !!(this.t.sideSessionId && !this.t.via) }
+
   start(kind: 'text' | 'thinking'): void {
     this.blocks.push({ kind, buf: '', last: 0 })
   }
   delta(kind: 'text' | 'thinking', text: string): void {
     const b = this.blocks.at(-1)
-    if (this.quiet || this.hold || !b || b.kind !== kind || (this.pro && kind === 'text')) return
+    if (!this.record || this.hold || !b || b.kind !== kind || (this.pro && kind === 'text')) return
     b.buf += text
     if (!b.entryId) {
       if (b.buf.trim()) {
-        b.entryId = this.ctx.tx.add(this.t.tAgentId, this.t.tSessionId, this.body(b, true), this.t.author).entryId
+        b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, true), this.t.author).entryId
         b.last = Date.now()
       }
       return
@@ -204,7 +214,7 @@ export class BlockStreams implements StreamHandlers {
     // Scrubbed like the final input: secret shapes and vault values hidden; mid-stream the unfinished tail is held back (a secret may be half-written).
     const clean = done ? redactSecrets(s.buf) : redactStreaming(s.buf)
     const input = this.ctx.vault?.scrubAll?.(clean) ?? clean
-    this.ctx.hub.publish('toolinput', { type: 'tool_input', agentId: this.t.tAgentId, sessionId: this.t.tSessionId, toolUseId: id, name: s.name, input, ...(done ? { done } : {}) })
+    this.ctx.hub.publish('toolinput', { type: 'tool_input', agentId: this.t.tAgentId, sessionId: this.sess(), toolUseId: id, name: s.name, input, ...(done ? { done } : {}) })
   }
   private endInputs(): void {
     for (const [id, s] of this.ins) this.pubInput(id, s, true)
@@ -225,13 +235,13 @@ export class BlockStreams implements StreamHandlers {
         if (b.kind === 'text' && b.buf.trim()) this.hold(b.buf)
         return
       }
-      if (this.quiet) return
+      if (!this.record) return
       if (this.pro && b.kind === 'text' && b.buf.trim() === 'NO_REPLY') {
         this.ctx.audit.log('no_reply', this.t.tAgentId, { source: this.pro.source, why: this.pro.why })
         return
       }
       if (b.entryId) this.flush(b, false)
-      else if (b.buf.trim() || b.kind === 'thinking') b.entryId = this.ctx.tx.add(this.t.tAgentId, this.t.tSessionId, this.body(b, false), this.t.author).entryId
+      else if (b.buf.trim() || b.kind === 'thinking') b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, false), this.t.author).entryId
     })
   }
   private flush(b: (typeof this.blocks)[number], streaming: boolean): void {
@@ -279,7 +289,7 @@ export class Loop {
   hasActiveRun = (agentId: string): boolean => this.runs.has(agentId)
 
   /** Start a turn, or queue the message behind the active run. Idempotent per messageId. */
-  async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; inheritSources?: string[] }): Promise<SendPromptResponse> {
+  async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; /** Reply is a normal message, not a proactive badge. */ plain?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; inheritSources?: string[] }): Promise<SendPromptResponse> {
     const { ctx } = this
     const driver = ctx.plugins.threadDriver(req.agentId)
     if (driver) return driver.threads!.send(ctx, req)
@@ -302,8 +312,6 @@ export class Loop {
     for (let r = this.runs.get(agent.id); r?.abort.signal.aborted; r = this.runs.get(agent.id)) await r.done
 
     if (!this.allowWake(agent.id, initiator)) return { dispatched: true, mode: 'queued' }
-    // Show working before the batch window and the model call. Don't cover an approval that's already waiting.
-    if (initiator === 'user' && !req.hidden && agent.status !== 'waiting') ctx.agents.setStatus(agent.id, 'thinking')
     let attachments: AttachmentRef[] | undefined
     if (req.attachments?.length) {
       const owner = ctx.plugins.list().find((p) => p.claimAttachments)
@@ -319,7 +327,7 @@ export class Loop {
       ...(initiator === 'user' && req.voice?.heard !== undefined ? { heard: req.voice.heard } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
-      ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}),
+      ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.plain ? { plain: true } : {}),
     }
     if (initiator !== 'heartbeat' && !req.hidden)
       ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
@@ -340,6 +348,7 @@ export class Loop {
     }
     if (active) return { dispatched: true, mode: 'queued' }
     this.runs.set(agent.id, run)
+    if (q.initiator === 'user') ctx.agents.setStatus(agent.id, 'thinking') // before the batch wait, so the chat shows working as soon as the send lands
     run.done = this.drain(agent.id, run)
     return { dispatched: true, mode: 'started' }
   }
@@ -669,8 +678,8 @@ export class Loop {
   }
 
   /** L1: the session's tool snapshot. Called once per turn: identical params reuse the stored object, so requests stay byte-identical. */
-  private snapshotFor(agent: Agent, mSessionId: string, o: { child?: boolean; only?: string[]; extra?: ToolDef[] } = {}): Snapshot {
-    const snap = buildSnapshot(this.ctx, agent, { ...o, provider: providerOf(this.ctx.settings.modelFor(agent)), session: mSessionId })
+  private snapshotFor(agent: Agent, mSessionId: string, o: { child?: boolean; only?: string[]; extra?: ToolDef[]; hint?: string } = {}): Snapshot {
+    const snap = buildSnapshot(this.ctx, agent, { ...o, hint: o.hint ?? userHint(this.ctx, mSessionId), provider: providerOf(this.ctx.settings.modelFor(agent)), session: mSessionId })
     const key = JSON.stringify(snap.params)
     const prev = this.snapshots.get(mSessionId)
     if (prev?.key === key) return prev.snap
@@ -688,13 +697,16 @@ export class Loop {
       if (this.runs.has(agent.id)) continue
       const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat')
       queue.forEach((q) => this.unsteer(q)) // a steer pending at the restart runs as a normal queued message
-      const f = JSON.parse(kvGet(ctx.db, `inflight:${agent.id}`) || 'null') as { session: string; source: Initiator } | null
+      const f = JSON.parse(kvGet(ctx.db, `inflight:${agent.id}`) || 'null') as { session: string; source: Initiator; step?: string } | null
       const last = agent.kind === 'bot' && f?.session === agent.currentSessionId ? ctx.msgs.last(agent.currentSessionId) : undefined
       const unanswered = !!last && (last.role === 'user' || (Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use')))
-      if (!queue.length && !unanswered) continue
+      const cp = loadCheckpoint(ctx.db, agent.id)
+      const planned = !!(cp && cp.sessionId === agent.currentSessionId && nextStep(cp.todos))
+      if (!queue.length && !unanswered && !planned) continue
       const run = new Run()
       run.queue = queue
       if (unanswered && f) run.resume = { source: f.source }
+      else if (planned && cp) run.resume = { source: cp.source }
       this.runs.set(agent.id, run)
       ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: unanswered })
       run.done = this.drain(agent.id, run)
@@ -737,7 +749,7 @@ export class Loop {
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, ac.signal, m.why ?? 'Heartbeat check')
           else {
             const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-            const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.initiator === 'user' ? { steer: () => this.takeSteers(t, run) } : {}) })
+            const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { steer: () => this.takeSteers(t, run) } : {}) })
             if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId))
           }
         } finally {
@@ -778,7 +790,7 @@ export class Loop {
    */
   async runTurn(
     t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; from?: BotFrom; inheritSources?: string[] } | undefined,
-    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'why' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
+    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'why' | 'plain' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
@@ -786,7 +798,13 @@ export class Loop {
     const noteItems: ManifestItem[] = []
     try {
       ctx.msgs.repair(t.mSessionId, (id) => this.recorded(id), m ? undefined : 'Interrupted by restart')
-      kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source }))
+      if (m && t.mSessionId === t.agent.currentSessionId) clearCheckpoint(ctx.db, t.agent.id)
+      else if (!m) {
+        const cp = loadCheckpoint(ctx.db, t.agent.id)
+        if (cp && cp.sessionId === t.mSessionId && nextStep(cp.todos)) ctx.msgs.appendNote(t.mSessionId, resumeNote(cp))
+      }
+      const step = nextStep(loadCheckpoint(ctx.db, t.agent.id)?.todos ?? [])
+      kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(step ? { step: step.id } : {}) }))
       if (m) {
         const plain = m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text
         const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
@@ -922,7 +940,7 @@ export class Loop {
     let snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools })
     if (o.child) this.snapshots.delete(t.mSessionId) // one-shot sessions need no memory of their snapshot
     const system = await buildSystem(ctx, t.agent, snap, o.thread)
-    const pro = !quiet && source !== 'user' && source !== 'agent' && source !== 'heartbeat' && !o.hold ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
+    const pro = !o.plain && !quiet && source !== 'user' && source !== 'agent' && source !== 'heartbeat' && !o.hold ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
       quiet, source, why: pro?.why ?? o.why, ...(o.chain ? { chain: o.chain } : {}),
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
@@ -946,6 +964,7 @@ export class Loop {
 
     for (let round = 0; round < maxRounds; round++) {
       if (signal.aborted) return finalText
+      ctx.trace.event({ type: 'step', round, agentId: t.agent.id, child: !!o.child, sessionId: t.mSessionId })
       status('thinking')
       const settings = ctx.settings.get()
       const cx = ctx.settings.contextFor(t.agent)
@@ -1077,7 +1096,7 @@ export class Loop {
         ctx.msgs.append(t.mSessionId, { role: 'assistant', content: [{ type: 'text', text: '(done)' }] as never })
         return ''
       }
-      if (snap.local && uses.some((u) => u.name === LOCAL_SEARCH_NAME || u.name === LOAD_NAMESPACE)) snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools }) // matches join the tool list from the next call
+      if (uses.some((u) => u.name === LOAD_TOOLS_NAME || (snap.local && u.name === LOCAL_SEARCH_NAME))) snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools }) // loaded namespaces join the list after the cache breakpoint
 
       // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
       if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 1)) && !signal.aborted)
@@ -1105,23 +1124,16 @@ export class Loop {
   }
 
   private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false): Promise<ToolResult> {
+    const started = Date.now()
     const { ctx } = this
     const { t, signal } = o
     const source = o.source ?? 'user'
-    let def = snap.defs.find((d) => d.name === u.name)
-    // Schema was omitted from the prompt. A call by name still runs, and the schema joins the next turn.
-    if (snap.unloaded.has(u.name)) {
-      markLoaded(ctx, t.mSessionId, [u.name])
-      if (!def) {
-        const plugin = snap.owner.get(u.name)
-        def = plugin ? ctx.plugins.get(plugin)?.tools.find((d) => d.name === u.name) : undefined
-      }
-    }
+    const def = snap.defs.find((d) => d.name === u.name)
     let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
     const outbound = snap.outbound.has(u.name) || (!!def?.outboundWhenTainted && softTaint)
     const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
     const surface = surfaceOf(def, outbound, policy, input)
-    const entryId = openCall(ctx, t, { toolUseId: u.id, name: u.name, surface, input })
+    const entryId = openCall(ctx, o.child && t.sideSessionId && !t.via ? { ...t, tSessionId: t.sideSessionId } : t, { toolUseId: u.id, name: u.name, surface, input })
     let closed = false
     let full: Snapshot | undefined
     let used: string[] = []
@@ -1131,7 +1143,6 @@ export class Loop {
     let thumb: Thumb | undefined
     let editNote: string | undefined
     let edited: string[] = []
-    const toolStarted = Date.now()
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
       if (editNote) { output = `${editNote}\n${output}`; if (forModel) forModel = `${editNote}\n${forModel}` } // tell the model what the owner changed
@@ -1140,16 +1151,15 @@ export class Loop {
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
       closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source, thumb })
-      ctx.trace.event({ type: 'tool', name: u.name, status: s, agentId: t.agent.id, child: !!o.child, durationMs: Date.now() - toolStarted })
+      ctx.trace.event({ type: 'tool', name: u.name, status: s, agentId: t.agent.id, child: !!o.child, durationMs: Date.now() - started })
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
       const text = forModel ?? (output || '(empty)')
       // Images go to the model only on a direct call: a bridged call (code mode) hands its result to a program, which gets the text.
       return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError && !bridged ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
     }
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
-    if (!def) return finish('error', snap.unloaded.has(u.name)
-      ? `${u.name} is not loaded yet. Call load_namespace {namespace} for its plugin, or tool_search {query}, then call it again.`
-      : `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
+    if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
+    if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     try {
       authorizedBy = 'standing'
@@ -1157,31 +1167,48 @@ export class Loop {
         input = await def.prepare(input, { ctx, t, turn, signal })
         ctx.tx.update(entryId, { input: redactValue(input) }) // the card shows what will really happen
       }
-      if (surface) {
+      const destructive = !!def.destructive?.(input)
+      const hard = irreversible(u.name, input, { outbound, destructive })
+      const planned = planOpen(ctx.db, t.agent.id, t.mSessionId, turn.planEntryId)
+      const side = u.name !== 'todo_write' && !!(def.write || outbound || surface || hard)
+      const ek = effectKey(u.name, input)
+      const cp0 = loadCheckpoint(ctx.db, t.agent.id)
+      if (side && cp0?.sessionId === t.mSessionId) {
+        const prev = cp0.effects.find((e) => e.key === ek)
+        if (prev) return finish('done', `Already done in this plan; not run again.\n${prev.result}`, false)
+      }
+      this.touchInflight(t)
+      const gateSurface = surface ?? (planned && hard ? 'writes' as const : undefined)
+      if (gateSurface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
         // A tool that gates once content was read must not gate itself for being the thing that read it: only earlier (or sibling) reads count.
         const tainted = (outbound && turn.tainted) || (!!def.gateWhenTainted && softTaint)
-        const destructive = !!def.destructive?.(input)
-        const askAnyway = tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
-        const force = askAnyway || outbound // sends and destructive calls always ask
-        if (destructive) ctx.audit.log('destructive_forced_approval', t.agent.id, { tool: u.name })
-        if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
-        // A tool may waive the prompt (the owner's allow-list), but only on an attended owner turn: never past Ask, a blocked surface,
-        // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
-        const redacted = auditView(def.auditRedact, input)
-        const skip = !askAnyway && source === 'user' && !o.child && !def.vault && ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, surface) !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
-        if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted) })
-        if (!skip) {
-          const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[surface] })
-          const g = await ctx.approvals.gate({
-            t, surface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-            summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
-            review: def.review && (() => def.review!(ctx, t, input)),
-            recheck: recheckFor(ctx, t, turn, def, signal),
-          })
-          if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
-          authorizedBy = g.authorizedBy
-          if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
+        const mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, gateSurface)
+        // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
+        if (planned && !hard && mode !== 'blocked' && policy !== 'block') {
+          ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
+        } else {
+          const askAnyway = tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
+          const force = askAnyway || outbound || (planned && hard) // sends and destructive calls always ask; a plan's irreversible step asks even when the surface is always-allow
+          if (destructive) ctx.audit.log('destructive_forced_approval', t.agent.id, { tool: u.name })
+          if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
+          // A tool may waive the prompt (the owner's allow-list), but only on an attended owner turn: never past Ask, a blocked surface,
+          // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
+          const redacted = auditView(def.auditRedact, input)
+          const skip = !askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
+          if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted) })
+          if (!skip) {
+            const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] })
+            const g = await ctx.approvals.gate({
+              t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
+              summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
+              review: def.review && (() => def.review!(ctx, t, input)),
+              recheck: recheckFor(ctx, t, turn, def, signal),
+            })
+            if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
+            authorizedBy = g.authorizedBy
+            if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
+          }
         }
       }
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
@@ -1195,8 +1222,8 @@ export class Loop {
       // ponytail: lock key guessed from input field names; give tools an explicit `lockKey(input)` if a plugin needs finer keys.
       const res = ['path', 'file', 'id', 'documentId', 'canvasId', 'routineId', 'to'].map((k) => input[k]).find((v) => v !== undefined && v !== null)
       const lock = (def.write || surface) && !def.callsTools ? `${t.agent.id}:${snap.owner.get(u.name)}:${res === undefined ? '*' : String(res)}` : undefined
-      const out = scrub(await this.locked(lock, () => def.run(sealed?.input ?? input, {
-        ctx, t, signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
+      const call = () => def.run(sealed?.input ?? input, {
+        ctx, t, signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
         attach(imgs, th) {
           for (const i of imgs) images.push({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.dataBase64 } })
@@ -1213,8 +1240,23 @@ export class Loop {
           lastTail = Date.now()
           ctx.tx.update(entryId, { outputTail: redactWindow(scrub(s)) })
         },
-      })))
+      })
+      let out: string
+      try {
+        out = scrub(await this.locked(lock, call))
+      } catch (e) {
+        if (signal.aborted || !planned) throw e
+        await new Promise((r) => setTimeout(r, PLAN_RETRY_MS))
+        if (signal.aborted) throw e
+        try {
+          out = scrub(await this.locked(lock, call))
+        } catch (e2) {
+          const blocked = this.failStep(t, turn, errMsg(e2))
+          throw new Error(`${errMsg(e2)}\nRetried once. Downstream steps cancelled: ${blocked || 'none'}. Do not run them.`)
+        }
+      }
       this.taint(snap, turn, u.name)
+      if (side) this.noteEffect(t, turn, u.name, input, out)
       // L3: long results are stored server-side; the model gets head + tail and reads the rest with output_read.
       const spill = ctx.settings.contextFor(t.agent).spillChars
       if (!bridged && u.name !== 'output_read' && out.length > spill) {
@@ -1225,6 +1267,40 @@ export class Loop {
     } catch (e) {
       return signal.aborted ? finish('cancelled', 'Cancelled', true) : finish('error', scrub(errMsg(e)), true)
     }
+  }
+
+  /** Refresh the in-flight step id so a crash mid-step still knows where the plan was. */
+  private touchInflight(t: Target): void {
+    const raw = kvGet(this.ctx.db, `inflight:${t.tAgentId}`)
+    if (!raw) return
+    try {
+      const cur = JSON.parse(raw) as { session: string; source: Initiator }
+      const step = nextStep(loadCheckpoint(this.ctx.db, t.agent.id)?.todos ?? [])
+      kvSet(this.ctx.db, `inflight:${t.tAgentId}`, JSON.stringify({ ...cur, ...(step ? { step: step.id } : {}) }))
+    } catch { /* a bad inflight row is replaced on the next turn */ }
+  }
+
+  /** Remember a successful side effect on the open plan so a resume does not run it again. */
+  private noteEffect(t: Target, turn: TurnState, name: string, input: Record<string, unknown>, output: string): void {
+    const cp = loadCheckpoint(this.ctx.db, t.agent.id)
+    if (!cp || cp.sessionId !== t.mSessionId) return
+    const step = cp.todos.find((s) => s.status === 'in_progress')
+    const next = rememberEffect(cp, effectKey(name, input), output, step?.id)
+    saveCheckpoint(this.ctx.db, t.agent.id, next)
+    if (turn.planEntryId) this.ctx.tx.update(turn.planEntryId, { todos: toPlanItems(next.todos) })
+    this.touchInflight(t)
+  }
+
+  /** Cancel the current step and every step that waits on it. Returns the downstream step names. */
+  private failStep(t: Target, turn: TurnState, reason: string): string {
+    const cp = loadCheckpoint(this.ctx.db, t.agent.id)
+    if (!cp || cp.sessionId !== t.mSessionId) return ''
+    const cur = cp.todos.find((s) => s.status === 'in_progress') ?? nextStep(cp.todos)
+    if (!cur) return ''
+    const todos = failDownstream(cp.todos, cur.id, reason)
+    saveCheckpoint(this.ctx.db, t.agent.id, { ...cp, todos })
+    if (turn.planEntryId) this.ctx.tx.update(turn.planEntryId, { todos: toPlanItems(todos) })
+    return todos.filter((s) => s.status === 'cancelled' && s.id !== cur.id).map((s) => s.content).join('; ')
   }
 
   /** Web search/fetch run on Anthropic's side; surface them as tool_call cards (tool search is internal and stays out of the chat). */
@@ -1240,12 +1316,25 @@ export class Loop {
         : failed ? `Error: ${rc?.error_code}` : rc?.url ?? ''
       const now = Date.now()
       this.ctx.tx.add(
-        t.tAgentId, t.tSessionId,
+        t.tAgentId, t.sideSessionId && !t.via ? t.sideSessionId : t.tSessionId,
         { kind: 'tool_call', toolUseId: b.id, name: b.name, input: redactValue(b.input), status: failed ? 'error' : 'done', output: cap(output, ENTRY_OUTPUT_MAX), startedAt: now, endedAt: now },
         t.author,
       )
     }
   }
+}
+
+/** Latest user text, for intent routing. Not part of the cached prefix. */
+function userHint(ctx: Ctx, session: string): string {
+  const msgs = ctx.msgs.load(session)
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i]!
+    if (m.role !== 'user') continue
+    const c = m.content
+    if (typeof c === 'string') return c
+    if (Array.isArray(c)) return c.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n')
+  }
+  return ''
 }
 
 const FINAL_NOTE =

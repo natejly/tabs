@@ -1,4 +1,4 @@
-import type { Meeting, MeetingSegment, MeetingSetup } from '@grokbot/protocol'
+import type { Meeting, MeetingSegment, MeetingSetup } from '@boathouse/protocol'
 
 // #mock fixtures for screenshots: no server, no devices.
 export const MOCK_SETUP: MeetingSetup = {

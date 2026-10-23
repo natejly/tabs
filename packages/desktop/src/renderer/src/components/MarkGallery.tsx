@@ -1,4 +1,4 @@
-import type { AgentStatus } from '@grokbot/protocol'
+import type { AgentStatus } from '@boathouse/protocol'
 import type { CSSProperties } from 'react'
 import { BoathouseMark, MarkOnWater } from '../ui'
 import { Pebble } from './Pebble'

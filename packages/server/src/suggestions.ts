@@ -1,5 +1,5 @@
-import { MAX_OPEN_SUGGESTIONS } from '@grokbot/protocol'
-import type { Suggestion, SuggestionKind, SuggestionPayload, SuggestionStatus } from '@grokbot/protocol'
+import { MAX_OPEN_SUGGESTIONS } from '@boathouse/protocol'
+import type { Suggestion, SuggestionKind, SuggestionPayload, SuggestionStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll, kvGet, kvSet } from './db.js'
 import { proactiveExtras, type ProactiveSource } from './heartbeat.js'

@@ -1,4 +1,4 @@
-import type { AgentStatus } from '@grokbot/protocol'
+import type { AgentStatus } from '@boathouse/protocol'
 import { BeanRower } from './BeanRower'
 import { Pebble } from './Pebble'
 import { COLORS } from '../lib/bean'
