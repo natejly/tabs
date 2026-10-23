@@ -347,7 +347,7 @@ test('journey 7: settings apps tab, plugins section, tweaker gates voice engines
   await tweaker.click()
 })
 
-test('journey 6: right pane tasks fold, Coding tab watches a Bot-started session', async ({ page, env }, info) => {
+test('journey 6: subagents fold, a Code-list click focuses Coding sessions', async ({ page, env }, info) => {
   const shot = shooter(page, 'bot-details', info)
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -370,8 +370,9 @@ test('journey 6: right pane tasks fold, Coding tab watches a Bot-started session
   await page.getByRole('button', { name: 'Show side panel' }).click()
   const pane = page.locator('.pane-body')
   await expect(pane).toBeVisible()
-  await expect(page.locator('#pane-tab-Coding')).toHaveCount(0)
-  await shot('no-coding-tab')
+  await expect(page.getByRole('tab', { name: 'Coding sessions' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Subagents' }).click()
+  await shot('subagents-tab')
 
   const rowsL = page.locator('.task-list > li')
   await expect(rowsL).toHaveCount(2)
@@ -392,14 +393,15 @@ test('journey 6: right pane tasks fold, Coding tab watches a Bot-started session
   expect(await noHScroll('.task-list'), 'task list does not scroll sideways').toBe(true)
   const b0 = await boxOf(rowsL.nth(0)), b1 = await boxOf(rowsL.nth(1))
   expect(b1.y, 'next task row sits below the expanded one').toBeGreaterThanOrEqual(b0.y + b0.height - 1)
+  await head.click()
+  await expect(head).toHaveAttribute('aria-expanded', 'false')
+  await page.getByRole('tab', { name: 'Details' }).click()
   for (const h of ['Routines', 'Memory']) {
     const heading = page.getByRole('heading', { name: h, exact: true })
     await heading.scrollIntoViewIfNeeded()
     await expect(heading).toBeVisible()
   }
   await shot('routines-memory-reachable')
-  await head.click()
-  await expect(head).toHaveAttribute('aria-expanded', 'false')
 
   // A real repo for Claude Code, then the Bot starts a session the way it does in chat.
   const repo = join(env.root, 'throwaway-repo')
@@ -416,10 +418,14 @@ test('journey 6: right pane tasks fold, Coding tab watches a Bot-started session
     const row = page.locator('.rail').getByRole('button', { name: /Add greeting/ })
     await expect(row).toBeVisible({ timeout: 30_000 })
     await row.click()
+    const focused = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
+    await expect(focused).toBeVisible()
+    await expect(focused).toHaveAttribute('aria-current', 'true')
+    await shot('coding-tab')
+    await focused.click()
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
     await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
-    await expect(page.locator('#pane-tab-Coding')).toHaveCount(0)
     await shot('coding-panel')
     await panel.getByRole('button', { name: 'Steer', exact: true }).click()
     const steer = panel.getByLabel('Steer this session')
@@ -427,7 +433,7 @@ test('journey 6: right pane tasks fold, Coding tab watches a Bot-started session
     await steer.press('Enter')
     await expect(steer).toHaveValue('')
     await panel.getByRole('button', { name: 'Stop', exact: true }).click()
-    await expect(panel.getByRole('button', { name: 'Resume' })).toBeVisible({ timeout: 10_000 })
+    await expect(panel.getByRole('button', { name: 'Resume' }).first()).toBeVisible({ timeout: 10_000 })
     await shot('coding-stopped')
   } finally { restore() }
 })

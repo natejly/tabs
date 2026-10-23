@@ -1,6 +1,6 @@
 /** App-wide event bus. Events: 'new-conversation' (⌘N), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay): the welcome tour listens. */
 export const bus = new EventTarget()
-export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'open-computer' | 'show-side' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew'
+export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'open-computer' | 'show-side' | 'open-pane' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew'
 /** 'reply-to' carries { agentId, entryId, quote } (the composer shows a "Replying to" chip). */
 /** 'quote-text' carries { agentId, text } (the composer inserts it as a Markdown quote). */
 /** 'chat-error' carries { agentId, message } (Chat shows it in its error banner). */
@@ -9,6 +9,21 @@ export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'op
 /** 'navigate' carries a navigate() target (for components that render outside the app context, e.g. Markdown links). */
 /** 'new-crew': the More menu asked to name a crew; the sidebar opens the name popover. */
 /** 'show-side': open the chat's side panel. Chat is mounted, so the event is enough. */
+/** 'open-pane': open the Bot panel on a tab. `requestPane` sets this; Chat consumes it. */
+export type PaneRequest = { tab: string; focus?: string }
+let panePending: PaneRequest | null = null
+let paneNow: PaneRequest | null = null
+const paneSubs = new Set<() => void>()
+export const requestPane = (tab: string, focus?: string, emitNow = true): void => {
+  panePending = { tab, focus }
+  paneNow = panePending
+  paneSubs.forEach((f) => f())
+  if (emitNow) emit('open-pane')
+}
+export const consumePane = (): PaneRequest | null => { const p = panePending; panePending = null; return p }
+export const notePane = (tab: string, focus?: string): void => { paneNow = { tab, focus }; paneSubs.forEach((f) => f()) }
+export const currentPane = (): PaneRequest | null => paneNow
+export const subscribePane = (cb: () => void): (() => void) => { paneSubs.add(cb); return () => paneSubs.delete(cb) }
 let sidePending = false
 /** Chat is not mounted yet (another page, or a different Bot is about to take the view). It consumes this on mount. */
 export const requestSide = (): void => { sidePending = true }

@@ -1,4 +1,4 @@
-export type PaneTab = 'Details' | 'Library' | 'Computer' | 'Context'
+export type PaneTab = 'Details' | 'Subagents' | 'Coding sessions' | 'Library' | 'Computer' | 'Context'
 /** What a command may do; Composer/Chat supply the real implementations. */
 export interface CommandEnv {
   newChat(): void
