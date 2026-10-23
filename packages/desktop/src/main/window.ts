@@ -92,7 +92,7 @@ export function createWindow(): BrowserWindow {
   const sync = () => win.setBackgroundColor(windowBg())
   nativeTheme.on('updated', sync)
   win.on('closed', () => nativeTheme.off('updated', sync))
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => (process.env.BOATHOUSE_NO_FOCUS ? win.showInactive() : win.show()))
   secureWindow(win)
   return win
 }

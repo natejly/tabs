@@ -75,12 +75,15 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
         env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1' },
       })
       await app.firstWindow()
-      await app.evaluate(({ BrowserWindow }, [w, h]) => {
+      await app.evaluate(({ BrowserWindow, app: electronApp }, [w, h, quiet]) => {
         const win = BrowserWindow.getAllWindows()[0]!
         win.setMinimumSize(300, 300)
         win.setContentSize(w!, h!)
-        win.show()
-      }, [size.width, size.height])
+        if (quiet) {
+          electronApp.setActivationPolicy?.('accessory')
+          win.showInactive()
+        } else win.show()
+      }, [size.width, size.height, process.env.BOATHOUSE_NO_FOCUS ? 1 : 0])
       await use({ url, token, app, throwaway, errors: [], root, fakeScript })
     } finally {
       await app?.close().catch(() => {})
