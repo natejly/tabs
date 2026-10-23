@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
+import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import type { PanelItem } from '../lib/panel'
 import { Avatar } from '../ui'
 import { BotLabel } from './BotId'
@@ -17,6 +18,21 @@ const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | st
   { id: 'usage', label: 'Usage', icon: 'usage', run: 'usage' },
   { id: 'new-crew', label: 'New crew', icon: 'folder', run: 'new-crew' },
   { id: 'new-bot', label: 'New bot', icon: 'plus', run: 'new-bot' },
+]
+
+const SETTING_JUMPS: { id: SettingsPage; label: string }[] = [
+  { id: 'general', label: 'General' },
+  { id: 'apps', label: 'Apps' },
+  { id: 'devices', label: 'Devices' },
+  { id: 'usage', label: 'Usage' },
+  { id: 'activity', label: 'Activity' },
+  { id: 'routines', label: 'Routines' },
+  { id: 'models', label: 'Models' },
+  { id: 'context', label: 'Context' },
+  { id: 'approvals', label: 'Approvals' },
+  { id: 'limits', label: 'Limits' },
+  { id: 'system', label: 'System' },
+  { id: 'loop', label: 'Loop log' },
 ]
 
 type Row = { crew: Crew; bot?: undefined } | { bot: Agent; crew?: undefined }
@@ -55,7 +71,17 @@ export function Switcher() {
     return [...cs.map((x): Row => ({ crew: x.c })), ...rankAgents(query, q ? agents : agents.filter((a) => !a.archived)).map((a): Row => ({ bot: a }))]
   }, [query, agents, crews.crews])
   const q = query.trim()
-  const cmds = useMemo(() => [...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...COMMANDS].filter((c) => !q || fuzzyMatch(query, c.label) >= 0), [query, q, selected])
+  const cmds = useMemo(() => {
+    const pages = SETTING_JUMPS.filter((p) => advancedMode || !ADVANCED_PAGES.includes(p.id)).map((p) => ({ id: `set-${p.id}`, label: `Settings: ${p.label}`, icon: 'settings' as IconName, run: `settings:${p.id}` }))
+    const phrase = /\s/.test(query.trim())
+    const start = phrase || fuzzyMatch(query, 'Start a task') >= 0
+      ? [{ id: 'start-task', label: 'Start a task', icon: 'sparkle' as IconName, run: 'start-task' }]
+      : []
+    const head = COMMANDS.slice(0, -2)
+    const tail = COMMANDS.slice(-2)
+    return [...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...head, ...pages, ...start, ...tail]
+      .filter((c) => !q || c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0)
+  }, [query, q, selected, advancedMode])
   const shown = hits.q === q ? hits.hits : []
   const loading = !!q && hits.q !== q
   const total = shown.length + ranked.length + cmds.length
@@ -93,7 +119,7 @@ export function Switcher() {
       return
     }
     if (h.kind === 'file' && h.fileType) {
-      const item: PanelItem = { type: h.fileType === 'canvas' ? 'canvas' : 'doc', id: h.id, title: h.title, version: h.version }
+      const item: PanelItem = { type: h.fileType === 'canvas' ? 'canvas' : h.fileType === 'file' ? 'file' : 'doc', id: h.id, title: h.title, version: h.version }
       openBeside(item, h.agentId)
       return
     }
@@ -109,6 +135,12 @@ export function Switcher() {
     if (c.run === 'new-bot') setEditor({})
     else if (c.run === 'new-crew') emit('new-crew')
     else if (c.run === 'edit' && selected) setEditor({ agent: selected })
+    else if (c.run === 'start-task') {
+      const id = selected?.id ?? agents.find((a) => !a.archived)?.id
+      if (id) select(id)
+      navigate('chat')
+      emit('prefill', q)
+    }
     else navigate(c.run)
   }
   const onKey = (e: React.KeyboardEvent) => {

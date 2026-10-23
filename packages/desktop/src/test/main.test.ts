@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { scrubEnv } from '../main/env'
-import { daemonBackoffMs, notificationFor, parseSse, redactToken, statusLabel } from '../main/logic'
+import { daemonBackoffMs, groupNotes, notificationFor, parseSse, redactToken, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
   const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', BOATHOUSE_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
@@ -31,13 +31,32 @@ test('notificationFor', () => {
   assert.equal(notificationFor(entry(ap), 'Bob')?.title, 'Bob needs approval')
   assert.equal(notificationFor(entry(ap), 'Bob')?.body, 'Run: ls')
   assert.equal(notificationFor(entry({ ...ap, status: 'approved' }), 'Bob'), null)
-  const pro = { kind: 'assistant_text', text: 'x'.repeat(300), streaming: false, proactive: { source: 'routine', why: 'w' } } as const
-  assert.equal(notificationFor(entry(pro), 'Bob')?.body.length, 140)
-  assert.equal(notificationFor(entry({ ...pro, held: true }), 'Bob'), null)
-  assert.equal(notificationFor(entry({ ...pro, streaming: true }), 'Bob'), null)
+  const job = { kind: 'assistant_text', text: 'x'.repeat(300), streaming: false, proactive: { source: 'task', why: 'w' } } as const
+  assert.equal(notificationFor(entry(job), 'Bob')?.body.length, 140)
+  assert.equal(notificationFor(entry({ ...job, proactive: { source: 'routine', why: 'w' } }), 'Bob'), null)
+  assert.equal(notificationFor(entry({ ...job, held: true }), 'Bob'), null)
+  assert.equal(notificationFor(entry({ ...job, streaming: true }), 'Bob'), null)
   assert.equal(notificationFor(entry({ kind: 'assistant_text', text: 'hi', streaming: false }), 'Bob'), null)
   assert.ok(notificationFor(entry({ kind: 'error', message: 'Daily spend limit reached' }), 'Bob'))
+  assert.ok(notificationFor(entry({ kind: 'error', message: 'The job failed' }), 'Bob'))
   assert.equal(notificationFor(entry({ kind: 'error', message: 'boom' }), 'Bob'), null)
+  assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'subagent', title: 'Fix', event: 'finished', result: 'done' }), 'Bob')?.title, 'Bob: Fix finished')
+  assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'finished' }), 'Bob'), null)
+  assert.ok(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed' }), 'Bob'))
+})
+
+test('groupNotes batches one chat and leaves two chats separate', () => {
+  const one = groupNotes([{ agentId: 'a', agentName: 'Ada', title: 'Ada needs approval', body: 'Run' }])
+  assert.equal(one[0]!.title, 'Ada needs approval')
+  const many = groupNotes([
+    { agentId: 'a', agentName: 'Ada', title: 't1', body: 'Run' },
+    { agentId: 'a', agentName: 'Ada', title: 't2', body: 'Failed' },
+    { agentId: 'b', agentName: 'Bea', title: 'Bea: Job finished', body: 'ok' },
+  ])
+  assert.equal(many.length, 2)
+  assert.equal(many[0]!.title, 'Ada: 2 updates')
+  assert.match(many[0]!.body, /Run/)
+  assert.equal(many[1]!.agentId, 'b')
 })
 
 test('daemonBackoffMs 2s -> 60s', () => {

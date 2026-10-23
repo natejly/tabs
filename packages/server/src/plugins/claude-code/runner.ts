@@ -9,6 +9,7 @@ import { resolveClaudeCli } from './cli.js'
 import { fakeQuery } from './fakeprovider.js'
 import { addWorktree, worktrees } from './git.js'
 import { mem } from './memory.js'
+import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { canUseToolFor } from './perms.js'
 import { addEvent, config, env as clock, repoOf, sessions, syncCard, type Rec } from './store.js'
 
@@ -287,10 +288,11 @@ function shut(l: Live): void {
 export const LOW_MEMORY_PCT = 20
 const OFF = 'Claude Code is off. Turn it on from the Apps page'
 /** Throws when the plugin is off; otherwise the free-memory percentage if a start must be confirmed first. */
-function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
+function admit(ctx: Ctx, confirm?: boolean, agentId?: string): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
   const level = mem.level()
-  if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
+  const floor = hasCodingSkill(agentId ? ctx.agents.get(agentId) : undefined) ? CODING_FREE_PCT : LOW_MEMORY_PCT
+  if (level < floor && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
 }
 
 function failNow(ctx: Ctx, s: Rec, msg: string): void {
@@ -352,7 +354,7 @@ const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').re
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
 export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean }): Promise<Rec | CodeNeedsConfirm> {
-  const ask = admit(ctx, o.confirm)
+  const ask = admit(ctx, o.confirm, o.agentId)
   if (ask) return ask
   const repo = repoOf(ctx, o.repoId)
   if (!repo) throw new HttpError(404, `No such repo "${o.repoId}"`)
@@ -432,7 +434,7 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
 export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean): Promise<CodeNeedsConfirm | undefined> {
   const s = need(ctx, id)
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running')
-  const ask = admit(ctx, confirm)
+  const ask = admit(ctx, confirm, s.agentId)
   if (ask) return ask
   spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt))
 }

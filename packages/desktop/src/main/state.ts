@@ -5,6 +5,8 @@ export const lifecycle = { isQuitting: false }
 
 export const state = {
   halted: false,
+  /** Settings › Notifications (`budget.ntfy`). On until the server says otherwise. */
+  notify: true,
   agents: new Map<string, { name: string; status: AgentStatus }>(),
   approvals: new Set<string>(), // pending approvalIds
 }

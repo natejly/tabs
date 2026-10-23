@@ -185,12 +185,12 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     assert.equal(calls[0]!.url, `https://ntfy.sh/${ph.topic}`)
     assert.deepEqual([h.Title, calls[0]!.init.body, h.Priority, h.Click], ['Boathouse', 'Check Boathouse', '4', 'boathouse://chat/a1?entry=e1'])
 
-    // proactive text: not while streaming or held, once when done; plain replies never ping; spend-limit errors do
+    // finished jobs ping once; routine chatter, streaming, and held text stay quiet; spend-limit errors ping
     pub(text('t1', { streaming: true }))
     pub(text('t1', { held: true }))
     pub(text('t2', { proactive: undefined }))
-    pub(text('t1', {}))
-    pub(text('t1', {}))
+    pub(text('t1', { proactive: { source: 'task', why: 'w' } }))
+    pub(text('t1', { proactive: { source: 'task', why: 'w' } }))
     pub({ ...approval('x'), entryId: 'er', body: { kind: 'error', message: 'Daily spend limit reached' } })
     await new Promise((r) => setTimeout(r, 20))
     assert.equal(calls.length, 3)
@@ -198,7 +198,7 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     assert.ok(!calls.some((c) => JSON.stringify(c).match(/Secret|private|bot/i)))
 
     // 20 an hour for everything but approvals
-    for (let i = 0; i < 25; i++) pub(text(`m${i}`, {}))
+    for (let i = 0; i < 25; i++) pub(text(`m${i}`, { proactive: { source: 'task', why: 'w' } }))
     pub(approval('e3'))
     await new Promise((r) => setTimeout(r, 20))
     assert.equal(calls.length, 3 + 18 + 1)
