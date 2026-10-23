@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
-import type { Surface } from '@grokbot/protocol'
+import type { CodePermissions, Surface } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { newRec } from './fakesdk.js'
-import { canUseToolFor, detailOf, surfaceFor } from './perms.js'
-import { events, sessions, type Rec } from './store.js'
+import { runWidgetAction } from '../core/widgets.js'
+import { autoAllowed, canUseToolFor, dangerous, detailOf, surfaceFor } from './perms.js'
+import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 
 type Push = { agentId: string; title?: string; message: string; urgent?: boolean; click?: string }
 interface X { ctx: Ctx; rec: Rec; agentId: string; pushes: Push[]; use(tool: string, input: Record<string, unknown>, o?: { suggestions?: unknown[]; signal?: AbortSignal }): Promise<PermissionResult>; approvals(): { body: Record<string, unknown> }[] }
@@ -84,12 +85,13 @@ t('allow-once resolves to allow with the input; the state returns to running', a
   assert.equal(x.ctx.agents.get(x.agentId)!.approvalModes?.host_shell, undefined)
 })
 
-t('Always flips the Bot mode and never returns updatedPermissions', async (x) => {
+t('Always resolves to allow and never flips the Bot mode or returns updatedPermissions', async (x) => {
   const suggestions = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'ls:*' }], behavior: 'allow', destination: 'session' }]
   const p = x.use('Bash', { command: 'ls' }, { suggestions })
   x.ctx.approvals.resolve(await pending(x), 'always')
   assert.deepEqual(await p, { behavior: 'allow', updatedInput: { command: 'ls' } })
-  assert.equal(x.ctx.settings.modeFor(x.ctx.agents.get(x.agentId)!, 'host_shell'), 'always-allow')
+  assert.notEqual(x.ctx.settings.modeFor(x.ctx.agents.get(x.agentId)!, 'host_shell'), 'always-allow')
+  assert.ok(!events(x.ctx, x.rec.id).some((e) => e.kind === 'note' && /always/.test(e.text)))
 })
 
 t('deny resolves to deny with the reason', async (x) => {
@@ -115,23 +117,117 @@ t('the owner replying in chat denies with the replied-in-chat message', async (x
   assert.equal(x.rec.state, 'running')
 })
 
-t('a Bot whose surface is always-allow gets no card, no inbox item and no ping', async (x) => {
+t("ask mode asks even when the Bot's host_shell mode is always-allow, and blocked surfaces still ask", async (x) => {
   x.ctx.agents.setMode(x.agentId, 'host_shell', 'always-allow')
-  const r = await x.use('Bash', { command: 'ls' })
-  assert.deepEqual(r, { behavior: 'allow', updatedInput: { command: 'ls' } })
-  assert.equal(x.approvals().length, 0)
-  assert.equal(x.ctx.inbox.list().length, 0)
-  assert.equal(x.pushes.length, 0)
-  assert.equal(x.rec.state, 'running')
-})
-
-t('a blocked surface denies without asking', async (x) => {
   x.ctx.agents.setMode(x.agentId, 'outbound', 'blocked')
-  const r = await x.use('WebFetch', { url: 'https://example.com' })
-  assert.equal(r.behavior, 'deny')
+  const p = x.use('Bash', { command: 'ls' })
+  const id = await pending(x)
+  assert.equal(x.approvals().length, 1)
+  assert.equal(x.pushes.length, 1)
+  x.ctx.approvals.resolve(id, 'allow-once')
+  assert.equal((await p).behavior, 'allow')
+  const p2 = x.use('WebFetch', { url: 'https://example.com' })
+  x.ctx.approvals.resolve(await waitFor(() => x.rec.waiting?.approvalId !== id).then(() => x.rec.waiting!.approvalId), 'deny')
+  assert.equal((await p2).behavior, 'deny')
+})
+
+t('reads inside the session folder run without a card in every mode', async (x) => {
+  const r = await x.use('Read', { file_path: '/tmp/a.ts' })
+  assert.deepEqual(r, { behavior: 'allow', updatedInput: { file_path: '/tmp/a.ts' } })
+  assert.equal(x.approvals().length, 0)
   assert.equal(x.pushes.length, 0)
 })
 
+t('skipPermissions allows everything, but a force push still asks (strict, flagged)', async (x) => {
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'ask', allowedTools: [], skipPermissions: true } })
+  assert.equal((await x.use('Bash', { command: 'rm -rf build' })).behavior, 'allow')
+  assert.equal(x.approvals().length, 0)
+  const p = x.use('Bash', { command: 'git push --force origin main' })
+  const id = await pending(x)
+  assert.equal(x.approvals()[0]!.body.title, 'Claude Code: Bash (force-push/hard reset)')
+  x.ctx.approvals.resolve(id, 'deny')
+  assert.equal((await p).behavior, 'deny')
+})
+
+t('auto mode runs edits inside the folder without asking; shell still asks', async (x) => {
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'auto', allowedTools: [], skipPermissions: false } })
+  assert.equal((await x.use('Edit', { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' })).behavior, 'allow')
+  assert.equal(x.approvals().length, 0)
+  const p = x.use('Bash', { command: 'ls' })
+  x.ctx.approvals.resolve(await pending(x), 'deny')
+  assert.equal((await p).behavior, 'deny')
+})
+
+t('widget approve and deny resolve the waiting approval; 409 when nothing waits', async (x) => {
+  await assert.rejects(runWidgetAction(x.ctx, 'nope', 'approve', {}), /./)
+  const p = x.use('Bash', { command: 'ls' })
+  await pending(x)
+  assert.ok(x.rec.cardId)
+  await assert.rejects(runWidgetAction(x.ctx, x.rec.cardId!, 'bogus', {}), /./)
+  await runWidgetAction(x.ctx, x.rec.cardId!, 'approve', {})
+  assert.equal((await p).behavior, 'allow')
+  const p2 = x.use('Bash', { command: 'ls' })
+  await waitFor(() => !!x.rec.waiting)
+  await runWidgetAction(x.ctx, x.rec.cardId!, 'deny', {})
+  assert.equal((await p2).behavior, 'deny')
+  await assert.rejects(runWidgetAction(x.ctx, x.rec.cardId!, 'approve', {}), /Nothing is waiting/)
+})
+
+test('dangerous: force pushes and hard resets, also across segments', () => {
+  const d = (command: string) => dangerous('Bash', { command })
+  for (const c of ['git push -f', 'git push --force origin main', 'git push origin main --force-with-lease', 'git push --force-with-lease=main', 'git push origin +main', 'git push -fu origin x', 'git -C x push -f', 'cd x && git push -f', 'git status; git push --force', 'git reset --hard HEAD~1', 'git reset HEAD~1 --hard', 'echo hi | git reset --hard', 'sudo git push -f', 'env X=1 git reset --hard', 'sh -c "git push --force"', "bash -c 'cd a; git push origin +main'", 'command git push -f', 'git push --force-if-includes']) assert.equal(d(c), true, c)
+  for (const c of ['git push', 'git push -u origin feat', 'git push origin feat', 'git reset --soft HEAD~1', 'git reset HEAD file', 'git log -f', 'git status && ls', 'echo "git push -f"', 'ls --hard']) assert.equal(d(c), false, c)
+  assert.equal(dangerous('Read', { command: 'git push -f' }), false)
+})
+
+const P = (mode: CodePermissions['mode'], allowedTools: string[] = []): CodePermissions => ({ mode, allowedTools, skipPermissions: false })
+test('autoAllowed: reads inside the folder run in every mode, outside ask', () => {
+  for (const m of ['ask', 'auto', 'allowed'] as const) {
+    assert.equal(autoAllowed(P(m), '/w', 'Read', { file_path: '/w/a.ts' }), true, m)
+    assert.equal(autoAllowed(P(m), '/w', 'Grep', { pattern: 'x' }), true, `${m} no path = cwd`)
+    assert.equal(autoAllowed(P(m), '/w', 'Glob', { path: 'src' }), true, m)
+    assert.equal(autoAllowed(P(m), '/w', 'Read', { file_path: '/etc/hosts' }), false, m)
+    assert.equal(autoAllowed(P(m), '/w', 'Read', { file_path: '../x' }), false, m)
+    assert.equal(autoAllowed(P(m), '/w', 'Read', { file_path: '/w2/a' }), false, `${m} sibling prefix`)
+    assert.equal(autoAllowed(P(m), '/w', 'LS', { path: '/w' }), true, m)
+  }
+})
+test('autoAllowed: ask mode allows no writes or shell', () => {
+  assert.equal(autoAllowed(P('ask'), '/w', 'Edit', { file_path: '/w/a.ts' }), false)
+  assert.equal(autoAllowed(P('ask'), '/w', 'Bash', { command: 'ls' }), false)
+})
+test('autoAllowed: auto mode allows file edits inside the folder only', () => {
+  for (const t of ['Edit', 'Write', 'MultiEdit']) assert.equal(autoAllowed(P('auto'), '/w', t, { file_path: '/w/src/a.ts' }), true, t)
+  assert.equal(autoAllowed(P('auto'), '/w', 'NotebookEdit', { notebook_path: '/w/n.ipynb' }), true)
+  assert.equal(autoAllowed(P('auto'), '/w', 'Edit', { file_path: '/etc/x' }), false)
+  assert.equal(autoAllowed(P('auto'), '/w', 'Edit', {}), false)
+  assert.equal(autoAllowed(P('auto'), '/w', 'Bash', { command: 'ls' }), false)
+  assert.equal(autoAllowed(P('auto', ['git']), '/w', 'WebFetch', { url: 'https://x.dev' }), false)
+})
+test('autoAllowed: allowed mode takes tool names and whole-word shell prefixes', () => {
+  const a = P('allowed', ['git', 'gh', 'pnpm test', 'WebFetch', 'Edit', 'mcp__x__y'])
+  assert.equal(autoAllowed(a, '/w', 'WebFetch', { url: 'https://x.dev' }), true)
+  assert.equal(autoAllowed(a, '/w', 'WebSearch', { query: 'x' }), false)
+  assert.equal(autoAllowed(a, '/w', 'mcp__x__y', {}), true)
+  assert.equal(autoAllowed(a, '/w', 'Edit', { file_path: '/w/a' }), true)
+  assert.equal(autoAllowed(a, '/w', 'Edit', { file_path: '/etc/a' }), false)
+  assert.equal(autoAllowed(a, '/w', 'Write', { file_path: '/w/a' }), false)
+  const b = (command: string) => autoAllowed(a, '/w', 'Bash', { command })
+  assert.equal(b('git status'), true)
+  assert.equal(b('git status && gh pr list'), true)
+  assert.equal(b('git status | head'), false)
+  assert.equal(b('gitx status'), false)
+  assert.equal(b('pnpm test -r'), true)
+  assert.equal(b('pnpm install'), false)
+  assert.equal(b('pnpm'), false)
+  assert.equal(b('git status; rm -rf x'), false)
+  assert.equal(b('git status\nrm x'), false)
+  assert.equal(b('git log $(rm x)'), false)
+  assert.equal(b('git log `rm x`'), false)
+  assert.equal(b('git log > out'), false)
+  assert.equal(b('git diff <(ls)'), false)
+  assert.equal(b(''), false)
+})
 t('an unattended session expires at the gate TTL and denies', async (x) => {
   x.ctx.approvals.ttlMs = 40
   const r = await x.use('Bash', { command: 'ls' })
