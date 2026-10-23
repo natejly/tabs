@@ -1,7 +1,7 @@
 import type { CodeSession } from '@boathouse/protocol'
-import { useMemo } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { useApp } from '../../context'
-import { emit, requestSide } from '../../lib/bus'
+import { currentPane, requestPane, subscribePane } from '../../lib/bus'
 import { codeApi } from '../../lib/code/api'
 import { codeRail, type CodeRailSession } from '../../lib/code/rail'
 import { stateLabel } from '../../lib/code/text'
@@ -11,20 +11,20 @@ import { usePoll, useVisible } from './hooks'
 
 // ponytail: only Claude Code has a session list. Pass more arrays into codeRail when another CLI does.
 
-/** Running and recent coding sessions under Code. A click opens that session in the side panel. */
+/** Running and recent coding sessions under Code. A click opens the Coding sessions tab on that session. */
 export function CodeRail({ wide }: { wide: boolean }) {
-  const { openBeside, panels, selectedId, view } = useApp()
+  const { select, selectedId, view } = useApp()
+  const pane = useSyncExternalStore(subscribePane, currentPane)
   const visible = useVisible()
   const { data } = usePoll(() => codeApi.sessions().catch(() => [] as CodeSession[]), visible ? 2000 : null)
   const rows = useMemo(() => codeRail((data ?? []).map((s) => ({ ...s, cli: 'Claude Code' }))), [data])
   if (!rows.length) return null
   const open = (s: CodeRailSession) => {
     const stay = view === 'chat' && selectedId === s.agentId
-    openBeside({ type: 'code', id: s.id, title: s.title }, s.agentId)
-    if (stay) emit('show-side')
-    else requestSide()
+    requestPane('Coding sessions', s.id, stay)
+    if (!stay) select(s.agentId)
   }
-  const on = (s: CodeRailSession) => view === 'chat' && selectedId === s.agentId && panels[s.agentId]?.active === `code:${s.id}`
+  const on = (s: CodeRailSession) => view === 'chat' && selectedId === s.agentId && pane?.tab === 'Coding sessions' && pane.focus === s.id
   const dot = (s: CodeRailSession) => (s.live || s.state === 'waiting' || s.state === 'queued')
     ? <span className={`rail-dot${s.state === 'waiting' ? '' : ' live'}`} aria-hidden="true" />
     : null

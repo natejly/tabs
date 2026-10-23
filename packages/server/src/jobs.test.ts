@@ -86,6 +86,26 @@ test('commitsSince lists commits after the job started', () => {
 
 const orphan = (): number => Number(execFileSync('sh', ['-c', 'sleep 120 >/dev/null 2>&1 & echo $!']).toString().trim())
 
+test('supervisor records the newest commit on a coding job', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-job-commit-'))
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    execFileSync('git', ['init'], { cwd: dir })
+    execFileSync('git', ['config', 'user.email', 't@example.com'], { cwd: dir })
+    execFileSync('git', ['config', 'user.name', 't'], { cwd: dir })
+    const agent = ctx.agents.ensureMain().id
+    const { task } = ctx.tasks.start(agent, 'cli', 'code', undefined, { cwd: dir, where: 'host', watchPid: false })
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'a')
+    execFileSync('git', ['add', 'a.txt'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'panel commit'], { cwd: dir })
+    await ctx.tasks.tick()
+    assert.match(ctx.tasks.get(task.id)?.commit ?? '', /panel commit/)
+  } finally {
+    cleanup()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('supervisor reattaches a live pid, closes a dead one, and wakes once on a stall', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const wakes: string[] = []

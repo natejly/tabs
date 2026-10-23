@@ -3,7 +3,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useM
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
-import { consumeSide, emit, on, peekSide } from '../lib/bus'
+import { consumePane, consumeSide, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { bubblesOn, bubbleRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
@@ -48,7 +48,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const [hasPrev, setHasPrev] = useState(false)
   const [paneOpen, setPaneOpen] = useState(false)
   const [sideOpen, setSideOpen] = useState(false)
-  const [paneReq, setPaneReq] = useState<{ tab: PaneTab; n: number } | null>(null)
+  const [paneReq, setPaneReq] = useState<{ tab: PaneTab; focus?: string; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState<Live[]>([])
   const entriesRef = useRef<Entry[]>([])
@@ -139,8 +139,16 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
   const prevTabs = useRef(0)
+  const applyPane = () => {
+    const p = consumePane()
+    if (!p) return false
+    setSideOpen(false); setPaneOpen(true)
+    setPaneReq((r) => ({ tab: p.tab as PaneTab, focus: p.focus, n: (r?.n ?? 0) + 1 }))
+    return true
+  }
   useEffect(() => {
     // A Code-rail click from another Bot or page sets this before this chat mounts.
+    if (active.current && applyPane()) { prevTabs.current = panel.tabs.length; return }
     if (peekSide() && active.current) { consumeSide(); setPaneOpen(false); setSideOpen(true); prevTabs.current = panel.tabs.length; return }
     if (peekSide()) return
     setSideOpen(false)
@@ -155,7 +163,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
     const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); setPaneOpen(false); setSideOpen(true) })
     const offSide = on('show-side', () => { if (!active.current) return; setPaneOpen(false); setSideOpen(true) })
-    return () => { offNew(); offStop(); offComputer(); offSide() }
+    const offPane = on('open-pane', () => { if (active.current) applyPane() })
+    return () => { offNew(); offStop(); offComputer(); offSide(); offPane() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 

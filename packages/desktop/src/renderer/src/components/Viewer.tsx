@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api'
+import { requestPane } from '../lib/bus'
 import { isBinaryFile } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { Skeleton } from '../ui'
 
-const CodePanel = lazy(() => import('./code/CodePanel').then((m) => ({ default: m.CodePanel })))
 const CodeSessionPage = lazy(() => import('./code/CodeSessionPage').then((m) => ({ default: m.CodeSessionPage })))
 const MeetingPage = lazy(() => import('./meetings/MeetingPage').then((m) => ({ default: m.MeetingPage })))
 const DocCanvasView = lazy(() => import('./viewers/DocCanvasView').then((m) => ({ default: m.DocCanvasView })))
@@ -21,11 +21,18 @@ const loading = <div className="viewer-body"><p className="hint pad">Loading vie
 export function Viewer(props: Props) {
   const { item } = props
   if (item.type === 'meeting') return <Suspense fallback={loading}><MeetingPage item={item} /></Suspense>
-  if (item.type === 'code') return <Suspense fallback={loading}>{item.id === 'home' ? <CodePanel /> : <CodeSessionPage id={item.id} />}</Suspense>
+  if (item.type === 'code' && item.id === 'home') return <CodeHome onClose={props.onClose} />
+  if (item.type === 'code') return <Suspense fallback={loading}><CodeSessionPage id={item.id} /></Suspense>
   if (item.type === 'attachment') return <Suspense fallback={loading}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
   if (item.type === 'ui') return <Suspense fallback={loading}><UiView {...props} /></Suspense>
   return <Suspense fallback={loading}><DocCanvasView {...props} /></Suspense>
+}
+
+/** Old `{ type: 'code', id: 'home' }` links open the Coding sessions tab. */
+function CodeHome({ onClose }: { onClose?: () => void }) {
+  useEffect(() => { requestPane('Coding sessions'); onClose?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return <p className="hint">Opening Coding sessions…</p>
 }
 
 /** A file tab may not know its kind yet (artifact cards carry no kind): ask the server once. */

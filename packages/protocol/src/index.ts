@@ -439,6 +439,8 @@ export interface Task {
   logAt?: number
   /** Set while a stall notice is outstanding. Cleared when the log grows. */
   stalledAt?: number
+  /** Newest commit the supervisor saw in `cwd` since the job started (`%h %s`). */
+  commit?: string
 }
 export type RoutineTrigger =
   | { kind: 'cron'; cron: string }
