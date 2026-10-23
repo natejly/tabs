@@ -12,7 +12,9 @@ import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
 import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
-import { RoutineList, TaskList } from './Lists'
+import { RoutineList, SubagentList, TaskList } from './Lists'
+import { CodingSessions } from './code/BotCoding'
+import { notePane } from '../lib/bus'
 import { BackgroundWorkers } from './Workers'
 import { ChromeImport } from './ChromeImport'
 import { PlanCard } from './entries/PlanCard'
@@ -25,7 +27,7 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export const ALL_TABS = ['Details', 'Library', 'Computer', 'Context'] as const
+export const ALL_TABS = ['Details', 'Subagents', 'Coding sessions', 'Library', 'Computer', 'Context'] as const
 export type Tab = (typeof ALL_TABS)[number]
 /** Context (what is in the prompt) is Tweaker mode only. Tool runs use the live side panel, not a tab. */
 export const tabsFor = (tweaker: boolean): readonly Tab[] => ALL_TABS.filter((t) => t !== 'Context' || tweaker)
@@ -36,14 +38,21 @@ const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
 
 const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
 
-export function RightPane({ agent, request, plan, onClose }: { agent: Agent; request?: { tab: Tab; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
+export function RightPane({ agent, request, plan, onClose }: { agent: Agent; request?: { tab: Tab; focus?: string; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
   const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
   const { advancedMode } = useApp()
   const TABS = tabsFor(advancedMode)
   const [tab, setTab] = useState<Tab>(() => loadTab(agent.id, TABS))
-  useEffect(() => setTab(loadTab(agent.id, TABS)), [agent.id, advancedMode]) // eslint-disable-line react-hooks/exhaustive-deps
-  const pick = useCallback((t: Tab) => { setTab(t); try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ } }, [agent.id])
-  useEffect(() => { if (request && TABS.includes(request.tab)) pick(request.tab) }, [request, pick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [focus, setFocus] = useState<string | undefined>()
+  useEffect(() => { setTab(loadTab(agent.id, TABS)); setFocus(undefined) }, [agent.id, advancedMode]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = useCallback((t: Tab) => {
+    setTab(t)
+    try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ }
+    if (t !== 'Coding sessions') { setFocus(undefined); notePane(t) }
+  }, [agent.id])
+  useEffect(() => {
+    if (request && TABS.includes(request.tab)) { pick(request.tab); setFocus(request.focus) }
+  }, [request, pick]) // eslint-disable-line react-hooks/exhaustive-deps
   const onKey = (e: React.KeyboardEvent) => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (!d && e.key !== 'Home' && e.key !== 'End') return
@@ -65,6 +74,8 @@ export function RightPane({ agent, request, plan, onClose }: { agent: Agent; req
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && <Details agent={agent} plan={plan} />}
+        {tab === 'Subagents' && <Subagents agent={agent} />}
+        {tab === 'Coding sessions' && <CodingSessions agentId={agent.id} focus={focus} />}
         {tab === 'Library' && <Library agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
         {tab === 'Context' && advancedMode && <ContextPanel agent={agent} onTab={pick} />}
@@ -148,10 +159,6 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
         </section>
       )}
       <section className="pane-section">
-        <h3 className="pane-title">Subagents</h3>
-        <TaskList tasks={work.filter((t) => t.kind === 'subagent')} empty="No subagents" />
-      </section>
-      <section className="pane-section">
         <h3 className="pane-title">Tasks</h3>
         <TaskList tasks={work.filter((t) => t.kind !== 'subagent')} />
       </section>
@@ -169,6 +176,16 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
         {list(`${agent.name}'s memory`, mine, setMine, 'No memories')}
       </section>
     </>
+  )
+}
+
+function Subagents({ agent }: { agent: Agent }) {
+  const { tasks, advancedMode } = useApp()
+  const now = useNow(1000)
+  return (
+    <section className="pane-section">
+      <SubagentList tasks={tasks.filter((t) => t.agentId === agent.id)} tweaker={advancedMode} now={now} />
+    </section>
   )
 }
 
