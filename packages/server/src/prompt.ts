@@ -64,23 +64,35 @@ export interface PersonaExtras {
 }
 
 /** System blocks: stable product prompt, then this Bot's persona (instructions, skills, not-connected index; rarely change, so the cache survives). */
+const prefixCache = new Map<string, SystemBlock[]>()
+const PREFIX_CAP = 8
+
 export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBlock[] {
-  const persona =
-    `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
-    (extras.taskLocation === 'host'
-      ? "\n\nPreferred task location: the owner's Mac. For commands and file work, try the host_* tools first; if no computer is connected, it is offline, the call is refused, or the task can't run there, use your own computer (box_*) instead."
-      : extras.taskLocation === 'box'
-        ? "\n\nPreferred task location: your own computer. For commands and file work, try the box_* tools first; if the box is unavailable or the task needs the owner's Mac, use the host_* tools instead."
-        : '') +
-    (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
-    (extras.guides?.length ? `\n\n${extras.guides.join('\n\n')}` : '')
+  const key = JSON.stringify([agent.name, agent.instructions, extras.taskLocation ?? null, extras.skills ?? null, extras.guides ?? null])
+  let head = prefixCache.get(key)
+  if (!head) {
+    const persona =
+      `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
+      (extras.taskLocation === 'host'
+        ? "\n\nPreferred task location: the owner's Mac. For commands and file work, try the host_* tools first; if no computer is connected, it is offline, the call is refused, or the task can't run there, use your own computer (box_*) instead."
+        : extras.taskLocation === 'box'
+          ? "\n\nPreferred task location: your own computer. For commands and file work, try the box_* tools first; if the box is unavailable or the task needs the owner's Mac, use the host_* tools instead."
+          : '') +
+      (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
+      (extras.guides?.length ? `\n\n${extras.guides.join('\n\n')}` : '')
+    head = [
+      { type: 'text', text: PRODUCT_PROMPT },
+      { type: 'text', text: persona, cache_control: { type: 'ephemeral' } },
+    ]
+    prefixCache.set(key, head)
+    if (prefixCache.size > PREFIX_CAP) prefixCache.delete(prefixCache.keys().next().value!)
+  }
   // Connection state changes when apps connect, so it sits after the cache breakpoint.
   const connection =
     (extras.notEnabled?.length ? `Not connected: ${extras.notEnabled.join(', ')}` : '') +
     (extras.needsConnect?.length ? `${extras.notEnabled?.length ? '\n\n' : ''}Enabled but not connected yet (its tools are missing; if the owner asks for it, tell them and give the link):\n${extras.needsConnect.map((n) => `- ${n}`).join('\n')}` : '')
   return [
-    { type: 'text', text: PRODUCT_PROMPT },
-    { type: 'text', text: persona, cache_control: { type: 'ephemeral' } },
+    ...head,
     ...(connection ? [{ type: 'text' as const, text: connection }] : []),
     ...(extras.context ?? []).map((text) => ({ type: 'text' as const, text })),
   ]

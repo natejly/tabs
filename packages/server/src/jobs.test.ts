@@ -7,7 +7,17 @@ import { test } from 'node:test'
 import type { SendPromptResponse } from '@boathouse/protocol'
 import { PRODUCT_PROMPT } from './prompt.js'
 import { FakeClaude, makeCtx } from './testutil.js'
-import { backgroundLaunch, boxProbeScript, commitsSince, jobContext, jobWake, parseBoxProbe, parsePid, pidAlive, progressGrounded, shellJobKind } from './jobs.js'
+import { backgroundLaunch, boxProbeScript, commitsSince, jobContext, jobWake, parseBoxProbe, parsePid, pidAlive, progressGrounded, readTail, shellJobKind } from './jobs.js'
+
+test('readTail reads the end of a file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-tail-'))
+  try {
+    const f = path.join(dir, 'log')
+    fs.writeFileSync(f, `${'a'.repeat(50_000)}END`)
+    assert.equal(readTail(f, 10), `${'a'.repeat(7)}END`)
+    assert.equal(readTail(path.join(dir, 'missing')), '')
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
 
 test('a progress claim needs an event, a log line, or a commit', () => {
   assert.equal(progressGrounded({}), false)

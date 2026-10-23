@@ -1,5 +1,5 @@
 import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
-import type { BetaMessage, Block, Msg, StreamHandlers, TurnRequest } from './claude.js'
+import type { BetaMessage, Block, Msg, StreamHandlers, SystemBlock, TurnRequest } from './claude.js'
 import { describeApiError, isImageError } from './claude.js'
 import { checkImage } from './image.js'
 import type { Ctx } from './ctx.js'
@@ -33,6 +33,7 @@ const FLUSH_MS = 100 // ~10 Hz streaming upserts
 // P1: inbound turn priority; a higher one preempts a running lower one.
 const PRIORITY: Record<Initiator, number> = { user: 4, task: 3, agent: 2, routine: 1, heartbeat: 0 }
 const BATCH_MS = 1500 // P2
+const START_MS = 40 // a lone owner message starts once this grace passes; a second message keeps the full window
 const BATCH_CAP_MS = 5000 // a burst is read together for at most this long after its first message
 // P4 wake limits
 const WAKE_GAP_MS = 30_000
@@ -130,6 +131,10 @@ const canon = (v: unknown): string =>
 export interface ConversationOpts {
   /** Manifest items for what plugin `notes` put into the message head. */
   noteItems?: ManifestItem[]
+  /** User text for the tool snapshot when that message is not stored yet. */
+  hint?: string
+  /** System blocks already built for this turn's snapshot. */
+  system?: SystemBlock[]
   t: Target
   signal: AbortSignal
   /** Subagent child: reduced toolset, no subagents. */
@@ -735,10 +740,13 @@ export class Loop {
           run.current = undefined
         }
       }
-      // P2: let a burst of owner messages land before the turn starts.
+      // P2: let a burst of owner messages land before the turn starts. One message does not wait out the window.
       while (run.queue[0]?.initiator === 'user' && !run.abort.signal.aborted && Date.now() - run.lastUserAt < this.batchMs && Date.now() - run.queue[0].at < BATCH_CAP_MS) {
         ctx.agents.setStatus(agentId, 'thinking')
-        await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - run.lastUserAt))))
+        const first = run.queue[0]
+        if (run.queue.length < 2 && Date.now() - first.at >= START_MS) break
+        const wait = run.queue.length < 2 ? START_MS - (Date.now() - first.at) : this.batchMs - (Date.now() - run.lastUserAt)
+        await new Promise((r) => setTimeout(r, Math.max(1, wait)))
       }
       for (let m = run.abort.signal.aborted ? undefined : this.next(agentId, run); m; m = run.abort.signal.aborted ? undefined : this.next(agentId, run)) {
         const agent = ctx.agents.get(agentId)
@@ -805,6 +813,8 @@ export class Loop {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
     let native: ConversationOpts['native']
+    let system: SystemBlock[] | undefined
+    let hint: string | undefined
     const noteItems: ManifestItem[] = []
     try {
       ctx.msgs.repair(t.mSessionId, (id) => this.recorded(id), m ? undefined : 'Interrupted by restart')
@@ -822,13 +832,21 @@ export class Loop {
         const plain = m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text
         const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
-        // Plugin `notes` (owner-started turns only). The tool snapshot does not exist yet, so `has` answers true.
+        // Plugin `notes` (owner-started turns only) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
+        const notesP = source === 'user' && m.text.trim()
+          ? Promise.all(ctx.plugins.activeFor(t.agent).map(async (p) => {
+            try { return await p.notes?.(ctx, t.agent, { text: m.text }, () => true) } catch (e) { console.error(`[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
+          }))
+          : Promise.resolve([])
+        hint = m.text
+        const view = agentForTurn(ctx, t.agent, t.tSessionId)
+        const [notes, att] = await Promise.all([
+          notesP,
+          this.attachmentContent(t, m.attachments),
+        ])
+        system = await buildSystem(ctx, view, this.snapshotFor(view, t.mSessionId, { hint, extra: o.extraTools }), o.thread)
         const noted: { text: string }[] = []
-        if (source === 'user' && m.text.trim()) {
-          for (const p of ctx.plugins.activeFor(t.agent)) {
-            try { const n = await p.notes?.(ctx, t.agent, { text: m.text }, () => true); if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])) } } catch (e) { console.error(`[plugin ${p.id}] notes failed: ${errMsg(e)}`) }
-          }
-        }
+        for (const n of notes) if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])) }
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.timezone()) },
           ...jobBlocks(ctx.tasks.list(t.agent.id)),
@@ -847,12 +865,11 @@ export class Loop {
         ]
         const tail: Content = [{ type: 'text', text: body }]
         // Attachments: `native` is what this turn's request carries (a PDF as a document block for models that read them); only `history` is stored and replayed.
-        const att = await this.attachmentContent(t, m.attachments)
         ctx.msgs.append(t.mSessionId, { role: 'user', content: [...head, ...(att?.history ?? []), ...tail] })
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return ''
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, ...o })
+      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, ...o, ...(system ? { system, hint } : {}) })
       if (m && source === 'user' && t.mSessionId === t.agent.currentSessionId) this.rememberThread(t, m.text, out)
       return out
     } catch (e) {
@@ -976,9 +993,9 @@ export class Loop {
     const quiet = o.quiet ?? false
     const source = o.source ?? 'user'
     // L1: one tool snapshot for the whole turn (rebuilt next turn if the Bot's plugins changed).
-    let snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools })
+    let snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools, ...(o.hint !== undefined ? { hint: o.hint } : {}) })
     if (o.child) this.snapshots.delete(t.mSessionId) // one-shot sessions need no memory of their snapshot
-    const system = await buildSystem(ctx, t.agent, snap, o.thread)
+    const system = o.system ?? await buildSystem(ctx, t.agent, snap, o.thread)
     const pro = !o.plain && !quiet && source !== 'user' && source !== 'agent' && source !== 'heartbeat' && !o.hold ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
       quiet, source, why: pro?.why ?? o.why, ...(o.chain ? { chain: o.chain } : {}),
@@ -988,7 +1005,11 @@ export class Loop {
     const answers = source === 'user' && !quiet && !o.child ? o.messageId : undefined
     turn.messageId = answers
     const manifest: ManifestItem[] = [] // metadata about what went in; never prompt text
-    if (!quiet && !o.child) { addItems(manifest, o.noteItems ?? []); addItems(manifest, await injectedItems(ctx, t.agent, snap, o.thread)); saveManifest(ctx, t.tSessionId, manifest) }
+    let injP: Promise<void> | undefined
+    if (!quiet && !o.child) {
+      addItems(manifest, o.noteItems ?? [])
+      injP = injectedItems(ctx, t.agent, snap, o.thread).then((items) => { addItems(manifest, items) })
+    }
     const guard = new Guard()
     const loopCfg = ctx.settings.get().loop
     const maxRounds = o.child ? loopCfg.subagentMaxRounds : loopCfg.maxRounds
@@ -1037,6 +1058,7 @@ export class Loop {
         if (signal.aborted) return finalText
         throw e
       }
+      if (injP) { await injP; injP = undefined; saveManifest(ctx, t.tSessionId, manifest) }
       if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent), tk) }
       const used = tokensOf(msg)
       if (used.input + used.output + used.cacheRead + used.cacheWrite > 0) {
