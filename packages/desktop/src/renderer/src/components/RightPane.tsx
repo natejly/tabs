@@ -14,6 +14,7 @@ import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
 import { RoutineList } from './Lists'
 import { ChromeImport } from './ChromeImport'
+import { BackgroundWorkers } from './Workers'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
@@ -136,6 +137,7 @@ function Details({ agent }: { agent: Agent }) {
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {advancedMode && <Activity agent={agent} />}
+      {advancedMode && <BackgroundWorkers agentId={agent.id} variant="pane" />}
       <section className="pane-section">
         <h3 className="pane-title">Routines</h3>
         <RoutineList routines={routines.filter((r) => r.agentId === agent.id)} tasks={tasks.filter((t) => t.agentId === agent.id)} />

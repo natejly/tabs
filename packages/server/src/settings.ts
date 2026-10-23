@@ -60,6 +60,7 @@ const patchSchema = z
         codeMode: z.boolean(),
         subagentMaxConcurrent: z.number().int().min(1).max(10),
         subagentMaxRounds: z.number().int().min(1).max(100),
+        jobStallMin: z.number().int().min(1).max(240),
         profile: z.string().max(20_000), // cap enforced in put() so an oversized pre-migration value can still round-trip
         /** Old name of `profile`, still accepted from old clients. */
         globalInstructions: z.string().max(20_000),

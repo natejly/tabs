@@ -21,7 +21,7 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
       {open && (
         <div className="task-body">
           <div className="hint">
-            {t.kind === 'shell' ? 'Shell' : 'Subagent'}{agent ? ` · ${agent}` : ''} · started {formatRelative(t.startedAt, now)}
+            {{ shell: 'Shell', subagent: 'Subagent', cli: 'Coding', build: 'Build' }[t.kind]}{agent ? ` · ${agent}` : ''} · started {formatRelative(t.startedAt, now)}{t.pid ? ` · pid ${t.pid}` : ''}
           </div>
           {t.result && <div className="task-result"><Markdown text={t.result} /></div>}
         </div>
