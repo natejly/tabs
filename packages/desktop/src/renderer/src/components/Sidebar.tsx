@@ -7,11 +7,12 @@ import { Icon, type IconName } from './icons'
 const NAV: { view: View; label: string; icon: IconName }[] = [
   { view: 'tasks', label: 'Tasks', icon: 'tasks' },
   { view: 'routines', label: 'Routines', icon: 'routines' },
+]
+const FOOT: { view: View; label: string; icon: IconName }[] = [
   { view: 'library', label: 'Library', icon: 'library' },
-  { view: 'activity', label: 'Activity', icon: 'activity' },
-  { view: 'usage', label: 'Usage', icon: 'usage' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
+const SETTINGS_VIEWS: View[] = ['settings', 'activity', 'usage']
 
 export function Sidebar() {
   const {
@@ -21,7 +22,29 @@ export function Sidebar() {
   const bots = agents.filter((a) => a.kind === 'bot')
   const rooms = agents.filter((a) => a.kind === 'room')
   const runningTasks = tasks.filter((t) => t.status === 'running').length
-  const badge: Partial<Record<View, number>> = { tasks: runningTasks, activity: waitingCount }
+  const badge: Partial<Record<View, number>> = { tasks: runningTasks, settings: waitingCount }
+
+  const nav = (items: typeof NAV) => (
+    <ul className="side-list side-nav">
+      {items.map((n) => {
+        const count = badge[n.view] ?? 0
+        const on = n.view === 'settings' ? SETTINGS_VIEWS.includes(view) : view === n.view
+        return (
+          <li key={n.view}>
+            <button
+              className={`side-item${on ? ' active' : ''}`}
+              aria-current={on ? 'page' : undefined}
+              onClick={() => setView(n.view)}
+            >
+              <Icon name={n.icon} />
+              <span className="side-name">{n.label}</span>
+              {count > 0 && <span className={`badge ${n.view === 'settings' ? 'warn' : 'info'}`} aria-label={`${count} ${n.view === 'settings' ? 'waiting' : 'running'}`}>{count}</span>}
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
 
   const item = (a: Agent) => {
     const active = view === 'chat' && selectedId === a.id
@@ -45,9 +68,6 @@ export function Sidebar() {
     <nav className="sidebar" aria-label="Main">
       <div className="side-top">
         <div className="brand">Boathouse</div>
-        <button className="btn sm primary" onClick={() => setEditor({ mode: 'bot' })}>
-          <Icon name="plus" size={13} /> New Bot
-        </button>
       </div>
       <button className="side-search" onClick={() => setSwitcherOpen(true)} aria-label="Search Bots and pages (Command K)">
         <Icon name="search" size={14} />
@@ -60,12 +80,7 @@ export function Sidebar() {
         {bots.length === 0
           ? <p className="side-empty">No Bots</p>
           : <ul className="side-list">{bots.map(item)}</ul>}
-        <div className="side-section">
-          <span>Group chats</span>
-          <button className="btn ghost icon sm" onClick={() => setEditor({ mode: 'room' })} aria-label="New group chat" title="New group chat">
-            <Icon name="plus" size={13} />
-          </button>
-        </div>
+        <div className="side-section">Group chats</div>
         {rooms.length > 0 && <ul className="side-list">{rooms.map(item)}</ul>}
       </div>
 
@@ -75,24 +90,16 @@ export function Sidebar() {
         </div>
       )}
 
-      <ul className="side-list side-nav">
-        {NAV.map((n) => {
-          const count = badge[n.view] ?? 0
-          return (
-            <li key={n.view}>
-              <button
-                className={`side-item${view === n.view ? ' active' : ''}`}
-                aria-current={view === n.view ? 'page' : undefined}
-                onClick={() => setView(n.view)}
-              >
-                <Icon name={n.icon} />
-                <span className="side-name">{n.label}</span>
-                {count > 0 && <span className={`badge ${n.view === 'activity' ? 'warn' : 'info'}`} aria-label={`${count} ${n.view === 'activity' ? 'waiting' : 'running'}`}>{count}</span>}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
+      {nav(NAV)}
+      <div className="side-create">
+        <button className="btn sm" onClick={() => setEditor({ mode: 'bot' })}>
+          <Icon name="plus" size={13} /> New Bot
+        </button>
+        <button className="btn sm" onClick={() => setEditor({ mode: 'room' })}>
+          <Icon name="plus" size={13} /> New Group
+        </button>
+      </div>
+      {nav(FOOT)}
     </nav>
   )
 }
