@@ -42,7 +42,7 @@ export function TaskList({ tasks, showAgent }: { tasks: Task[]; showAgent?: bool
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       <ul className="list compact">
         {[...tasks].sort((a, b) => b.startedAt - a.startedAt).map((t) => (
-          <li key={t.id} className="item-col">
+          <li key={t.id} id={`task-${t.id}`} className="item-col">
             <div className="row gap">
               <span className="grow truncate item-title" title={t.title}>{t.title}</span>
               <span className={`badge ${t.status}`}>{t.status}</span>
@@ -76,7 +76,7 @@ export function RoutineList({ routines, showAgent }: { routines: Routine[]; show
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       <ul className="list compact">
         {shown.map((r) => (
-          <li key={r.id} className="item-col">
+          <li key={r.id} id={`routine-${r.id}`} className="item-col">
             <div className="row gap">
               <span className="grow truncate item-title" title={r.name}>{r.name}</span>
               <span className={`badge ${r.paused ? '' : 'ok'}`}>{r.paused ? 'Paused' : 'Active'}</span>

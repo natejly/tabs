@@ -1,7 +1,7 @@
 import { DEFAULT_BUDGET, type AuditEvent, type Proactivity, type UsageResponse } from '@grokbot/protocol'
 import type {
   Agent, AgentInput, ApprovalResolution, BoxResponse, Canvas, CanvasVersion, ImageInput, InterruptResponse, LibraryDocument, Machine,
-  MemoryLine, Routine, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
+  MemoryLine, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Task, TranscriptResponse,
 } from '@grokbot/protocol'
 import type { DesktopApi } from '@grokbot/protocol'
 
@@ -84,6 +84,7 @@ export const api = {
   // audit / usage / safety
   audit: async (opts: { agentId?: string; limit?: number; before?: number | string } = {}) =>
     list<AuditEvent>(await req('GET', `/api/audit${q(opts)}`), 'events'),
+  loopLog: async (n = 400) => (await req<{ lines: string[] }>('GET', `/api/loop-log${q({ n })}`)).lines ?? [],
   usage: async (days = 7): Promise<UsageResponse> => {
     const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
     return {
@@ -101,6 +102,7 @@ export const api = {
     else await req('POST', '/api/resume')
   },
   // tasks / routines / memories
+  search: async (query: string) => (await req<{ hits: SearchHit[] }>('GET', `/api/search${q({ q: query })}`)).hits ?? [],
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
   cancelTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/cancel`),
   routines: async (agentId?: string) => list<Routine>(await req('GET', `/api/routines${q({ agentId })}`), 'routines'),
