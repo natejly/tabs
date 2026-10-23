@@ -51,7 +51,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'code', 'notify', 'voice', 'meetings', 'claude-code', 'cursor']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'briefings', 'capture', 'backup', 'botintro', 'coding', 'health', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'briefings', 'capture', 'backup', 'botintro', 'coding', 'health', 'proactive', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'enabled')

@@ -19,9 +19,17 @@ async function healthy(): Promise<boolean> {
   }
 }
 
-/** Resolves once the server answers /health; spawns it if it is down (rejects after 20 s). Remote mode never spawns: it retries with backoff until the app quits. */
+/** Resolves once the server answers /health; spawns it if it is down (rejects after 20 s). Remote mode never spawns: it retries with backoff until the app quits. E2E never spawns either: Playwright already started the server, and a second one would boot on the same data dir and mark live sessions idle. */
 export async function ensureServer(): Promise<void> {
   if (await healthy()) return
+  if (process.env.BOATHOUSE_E2E === '1') {
+    const deadline = Date.now() + 20_000
+    while (Date.now() < deadline) {
+      if (await healthy()) return
+      await sleep(400)
+    }
+    throw new Error('E2E server did not become healthy within 20 s')
+  }
   if (remoteServer()) {
     for (let attempt = 0; !lifecycle.isQuitting; ) {
       await sleep(sseBackoffMs(attempt++))

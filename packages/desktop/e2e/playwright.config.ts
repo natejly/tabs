@@ -4,6 +4,7 @@ import type { Env } from './fixtures'
 const sizes = { small: { width: 900, height: 600 }, large: { width: 1600, height: 1000 } }
 const projects = (['small', 'large'] as const).flatMap((size) => (['light', 'dark'] as const).map((theme) => ({
   name: `${size}-${theme}`,
+  testIgnore: '**/setup.spec.ts',
   use: { size: sizes[size], theme } satisfies Partial<Env>,
 })))
 
@@ -14,5 +15,5 @@ export default defineConfig<Env>({
   timeout: 60_000,
   expect: { timeout: 7_000 },
   reporter: [['list']],
-  projects,
+  projects: [...projects, { name: 'setup', testMatch: '**/setup.spec.ts', timeout: 120_000 }],
 })
