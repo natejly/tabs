@@ -206,6 +206,16 @@ export class Plugins {
     return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && !providerOnly(m) && !this.isOff(m.id) && (m.tools.length || m.serverTools?.length || m.suggestable === true)).map((m) => `${m.name} (${m.id})`)
   }
 
+  /** Connect notes (with deep links) for plugins this Bot has enabled whose tools are missing until the owner connects them. */
+  needsConnect(agent: Agent): string[] {
+    return this.idsFor(agent).flatMap((id) => {
+      const m = this.get(id)
+      if (!m || id === CORE_PLUGIN || this.isOff(id) || isHidden(m)) return []
+      const st = this.status(m)
+      return st.state === 'needs_connection' ? [this.connectNote(m, st.hint)] : []
+    })
+  }
+
   /**
    * P6: revocation. Drops spilled outputs tagged `source: <pluginId>`, lets that plugin clear its own stores, and calls
    * every plugin's `purgeSource` (what came from that source). Phase 2 calls this when a provider/server is
