@@ -5,12 +5,13 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
+import { candidates } from './candidates.js'
 import { git, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { create, interrupt, resume, steer, stop } from './runner.js'
 import { config, events, merges, pub, repoOf, saveConfig, sessions } from './store.js'
 
-const isRepo = (p: string): boolean => path.isAbsolute(p) && fs.existsSync(path.join(p, '.git'))
+export const isRepo = (p: string): boolean => path.isAbsolute(p) && fs.existsSync(path.join(p, '.git'))
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string().refine(isRepo, 'Not a git work tree'),
   base: z.string().min(1).max(200), mergeInto: z.string().refine(isRepo, 'Merge target is not a git work tree').optional(), qa: z.string().max(1000).optional(),
@@ -54,6 +55,24 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
       if (r.mergeInto && (await commonDir(r.path).catch(() => 'a')) !== (await commonDir(r.mergeInto).catch(() => 'b'))) throw new HttpError(400, `repos.${r.id}.mergeInto: the merge target must be a checkout of the same repo`)
     }
     saveConfig(ctx, p.data)
+    return c.json(config(ctx))
+  })
+
+  app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path))))
+  app.post('/api/claude-code/repos', async (c) => {
+    const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional() }))
+    if (!isRepo(b.path)) throw new HttpError(400, 'Pick the folder of a git repo (an absolute path with a .git inside).')
+    const top = fs.realpathSync((await git(b.path, ['rev-parse', '--show-toplevel']).catch((e) => { throw new HttpError(400, `Not a git work tree: ${errMsg(e)}`.slice(0, 300)) })).trim())
+    const cfg = config(ctx)
+    if (cfg.repos.some((r) => fs.existsSync(r.path) && fs.realpathSync(r.path) === top)) return c.json(cfg)
+    const name = path.basename(top)
+    const slug = name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56) || 'repo'
+    let id = slug
+    for (let n = 2; cfg.repos.some((r) => r.id === id); n++) id = `${slug}-${n}`
+    const origin = (await git(top, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).catch(() => '')).trim()
+    const cur = (await git(top, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim()
+    const base = origin || (cur && cur !== 'HEAD' ? cur : 'origin/main')
+    saveConfig(ctx, { ...cfg, repos: [...cfg.repos, { id, label: b.label ?? name, path: top, base }] })
     return c.json(config(ctx))
   })
 

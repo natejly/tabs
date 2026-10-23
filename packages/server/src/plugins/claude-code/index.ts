@@ -46,7 +46,7 @@ const plugin: PluginManifest = {
     },
   },
   status: (ctx) =>
-    !config(ctx).repos.length ? { state: 'needs_connection', hint: 'Add a repo in the Claude Code panel' }
+    !config(ctx).repos.length ? { state: 'needs_connection', hint: 'No repo added yet. Ask the owner to open Apps > Claude Code and click "Add repo" (or type /code) to pick a git repo folder.' }
     : config(ctx).auth === 'apiKey' && !resolveKey(ctx, 'anthropic') ? { state: 'needs_connection', hint: 'Add an Anthropic key, or switch Claude Code back to your Claude login' }
     : { state: 'ready' },
   migrate: async (ctx) => {
