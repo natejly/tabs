@@ -4,8 +4,7 @@ import { codeApi } from './api'
 /** Poll period for /summary: none while the window is hidden, fast while a code panel is open. */
 export const pollMs = (visible: boolean, panelOpen: boolean): number | null => (!visible ? null : panelOpen ? 1500 : 5000)
 
-/** `newRequest`: `/code <text>` asks the panel to open its New session dialog (`n` makes repeats distinct). */
-export interface CodeSnap { summary: CodeSummary | null; newRequest: { prompt: string; agentId?: string; n: number } | null }
+export interface CodeSnap { summary: CodeSummary | null }
 
 export interface StoreDeps {
   fetchSummary(): Promise<CodeSummary>
@@ -15,11 +14,10 @@ export interface StoreDeps {
 }
 
 export function createCodeStore(d: StoreDeps) {
-  let snap: CodeSnap = { summary: null, newRequest: null }
+  let snap: CodeSnap = { summary: null }
   let panelOpen = false
   let timer: unknown
   let subs = 0
-  let n = 0
   const listeners = new Set<() => void>()
   const set = (p: Partial<CodeSnap>) => { snap = { ...snap, ...p }; listeners.forEach((l) => l()) }
   const schedule = () => {
@@ -53,8 +51,6 @@ export function createCodeStore(d: StoreDeps) {
     /** The window was shown or hidden. */
     visibilityChanged() { if (subs > 0) { if (d.visible()) void tick(); else schedule() } },
     refresh: () => (subs > 0 ? tick() : Promise.resolve()),
-    requestNew(r: { prompt: string; agentId?: string }) { set({ newRequest: { ...r, n: ++n } }) },
-    clearNew() { if (snap.newRequest) set({ newRequest: null }) },
   }
 }
 
