@@ -16,7 +16,6 @@ const coding: PluginManifest = {
   defaultEnabled: false,
   hidden: true,
   suggestable: false,
-  guide: 'Code changes go through cursor_run: headless cursor-agent -p in a fresh git worktree. Do not use tmux or an interactive CLI.',
   migrate: grantCoding,
   booted: grantCoding,
   start: (ctx) => {
