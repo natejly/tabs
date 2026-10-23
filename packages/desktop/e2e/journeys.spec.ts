@@ -261,15 +261,17 @@ test('journey 5: settings, bubbles, tweaker budget, google permissions, backup',
   await page.locator('.rail').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'General' })).toBeVisible()
+  await expect(page.getByLabel('Model')).toBeVisible()
+  await expect(page.getByLabel('Autonomy')).toBeVisible()
   await shot('general')
+  // Limits (cost budget) only exists in Tweaker mode
+  await expect(page.getByRole('tab', { name: 'Limits' })).toHaveCount(0)
+  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
   const bubbles = page.getByLabel('Message bubbles')
   await bubbles.selectOption('off')
   await expect(bubbles).toHaveValue('off')
   await shot('bubbles-off')
   await bubbles.selectOption('auto')
-  // Limits (cost budget) only exists in Tweaker mode
-  await expect(page.getByRole('tab', { name: 'Limits' })).toHaveCount(0)
-  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
   await page.getByRole('tab', { name: 'Limits' }).click()
   await expect(page.getByRole('heading', { name: 'Limits' })).toBeVisible()
   await shot('limits')
@@ -305,11 +307,11 @@ test('journey 7: settings apps tab, plugins section, tweaker gates voice engines
   const tweaker = page.getByRole('switch', { name: 'Tweaker mode' })
   await page.getByRole('tab', { name: 'General' }).click()
   if (await tweaker.getAttribute('aria-checked') === 'true') await tweaker.click()
-  // Tweaker off: no Models tab, no voice engine controls, tour reachable; built-in plugins still listed
+  // Tweaker off: model, autonomy, notifications. The tour and voice engines are Tweaker-only.
   await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(0)
   await expect(page.getByLabel('Transcription')).toHaveCount(0)
   await expect(page.getByLabel('Talk mode engine')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Replay' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(0)
   await page.getByRole('tab', { name: 'Apps', exact: true }).click()
   const apps = page.getByRole('region', { name: 'Apps', exact: true })
   const plugins = page.getByRole('region', { name: 'Plugins', exact: true })
@@ -334,6 +336,7 @@ test('journey 7: settings apps tab, plugins section, tweaker gates voice engines
   await page.getByRole('tab', { name: 'Apps', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
   await page.getByRole('tab', { name: 'General' }).click()
+  await expect(page.getByRole('button', { name: 'Replay' })).toBeVisible()
   await tweaker.click()
 })
 

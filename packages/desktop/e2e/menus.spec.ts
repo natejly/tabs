@@ -125,6 +125,9 @@ test.describe('select-like controls', () => {
   })
 
   test('timezone combobox: whole list reachable, last option pickable', async ({ page }) => {
+    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true))
+    await page.reload()
+    await page.locator('.rail').waitFor()
     await go(page, 'Settings')
     const combo = page.locator('.settings-body input[role=combobox]').first()
     await combo.scrollIntoViewIfNeeded()
