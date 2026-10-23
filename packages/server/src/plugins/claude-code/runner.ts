@@ -5,13 +5,14 @@ import type { CodeConfig, CodeNeedsConfirm, Initiator } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
+import { fakeQuery } from './fakeprovider.js'
 import { addWorktree, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
 import { addEvent, config, env as clock, repoOf, sessions, syncCard, type Rec } from './store.js'
 
-/** Test seam: the SDK. */
-export const env = { query: sdkQuery }
+/** Test seam: the SDK (a stub under GROKBOT_FAKE_PROVIDER, like the model providers). */
+export const env = { query: (process.env.GROKBOT_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery }
 
 /** Async iterable that blocks until a message is pushed and ends on close: keeps the SDK process open for steering. */
 export class PushQueue<T> implements AsyncIterable<T> {

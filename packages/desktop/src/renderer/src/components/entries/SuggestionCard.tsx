@@ -41,7 +41,10 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
           <button className="btn sm" disabled={busy} onClick={() => act(() => api.dismissSuggestion(s.suggestionId))}>Dismiss</button>
         </div>
       )}
-      {s.status === 'accepted' && (s.payload.kind === 'skill' || s.payload.kind === 'integration') && (
+      {s.status === 'accepted' && s.payload.kind === 'integration' && s.note === 'needs connection' && (
+        <div><button className="btn sm primary" onClick={() => navigate(`connect:${(s.payload as { pluginId: string }).pluginId}`)}>Connect</button></div>
+      )}
+      {s.status === 'accepted' && (s.payload.kind === 'skill' || (s.payload.kind === 'integration' && s.note !== 'needs connection')) && (
         <div><button className="btn sm ghost" onClick={() => navigate('apps')}>Open in Apps</button></div>
       )}
     </div>

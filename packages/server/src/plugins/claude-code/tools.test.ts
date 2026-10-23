@@ -13,6 +13,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { done, Gate, init, installFake, newRec } from './fakesdk.js'
 import { mem } from './memory.js'
 import { idle } from './merge.js'
+import { runWidgetAction } from '../core/widgets.js'
 import { stop } from './runner.js'
 import { addEvent, DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
 
@@ -43,7 +44,7 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
     try {
       await fn({
         ctx, repo, agentId, other, fakes: fake.fakes,
-        call: (id, tool, input) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: 'user', t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const } } as never),
+        call: (id, tool, input) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: 'user', widget: (type: string, data: unknown, fallback: string) => ctx.tx.add(id, ctx.agents.get(id)!.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type, data, fallback, state: 'active' }).entryId, t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const } } as never),
         http: async (p, method = 'GET', body) => app.request(`/api/claude-code${p}`, { method, headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }),
       })
     } finally {
@@ -89,7 +90,7 @@ t('claude_code_start: none runs in the repo, an existing worktree path works, ba
   const b = await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: path.join(x.repo, '.claude', 'worktrees', 'side') })
   assert.equal(sessions(x.ctx).get(idOf(b))!.branch, 'side')
   await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: '/tmp' }), /not a worktree/)
-  await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'nope', prompt: 'p' }), /No such repo/)
+  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'nope', prompt: 'p' }), /Waiting for the owner/)
   await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', branch: '../evil' }), /Branch name/)
   await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: '  ' }), /prompt/)
 })
@@ -292,4 +293,123 @@ t('budget: claude_code_start returns the limit error and never starts the SDK wh
   assert.equal(x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal').length, 2)
   x.ctx.settings.put({ budget: { hardStop: false } })
   assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: 'none' }), /Started session/)
+})
+
+// ---- connect: add repo + candidates ----
+const mkRepo = (branch = 'main') => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-add-')))
+  g(d, 'init', '-q', '-b', branch)
+  return d
+}
+t('routes: POST /repos adds a repo, is idempotent, rejects a bad path, flips status to ready', () => [], async (x) => {
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, repos: [] })
+  const m = x.ctx.plugins.get('claude-code')!
+  assert.equal(x.ctx.plugins.status(m).state, 'ready') // an app: no repo needed to be ready
+  const dir = mkRepo('trunk')
+  g(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
+  try {
+    const r = await x.http('/repos', 'POST', { path: dir })
+    assert.equal(r.status, 200)
+    const cfg = (await r.json()) as typeof DEFAULT_CONFIG
+    assert.deepEqual(cfg.repos.map((p) => [p.id, p.label, p.path, p.base]), [[path.basename(dir).toLowerCase(), path.basename(dir), dir, 'trunk']])
+    assert.equal(x.ctx.plugins.status(m).state, 'ready')
+    assert.equal(((await (await x.http('/repos', 'POST', { path: dir })).json()) as typeof DEFAULT_CONFIG).repos.length, 1)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  assert.equal((await x.http('/repos', 'POST', { path: os.tmpdir() })).status, 400)
+  assert.equal((await x.http('/repos', 'POST', { path: 'relative' })).status, 400)
+})
+
+t('routes: GET /repos/candidates lists main checkouts from recent Claude sessions, minus configured ones', () => [], async (x) => {
+  const main = mkRepo()
+  g(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
+  const wt = path.join(main, '.claude', 'worktrees', 'w')
+  g(main, 'worktree', 'add', '-q', '-b', 'w', wt)
+  const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plain-')))
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-claude-'))
+  const proj = (name: string, cwd: string) => {
+    fs.mkdirSync(path.join(cfgDir, 'projects', name), { recursive: true })
+    fs.writeFileSync(path.join(cfgDir, 'projects', name, 's.jsonl'), `{"type":"summary"}\n${JSON.stringify({ cwd })}\n`)
+  }
+  proj('a', wt); proj('b', plain); proj('c', x.repo); proj('d', '/nonexistent/zzz')
+  fs.mkdirSync(path.join(cfgDir, 'projects', 'empty'), { recursive: true })
+  const prev = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = cfgDir
+  try {
+    const list = (await (await x.http('/repos/candidates')).json()) as { path: string; label: string; lastUsedAt: number }[]
+    assert.deepEqual(list.map((c) => c.path), [main]) // worktree -> main checkout; plain/missing dropped; configured x.repo excluded
+    assert.equal(list[0]!.label, path.basename(main))
+    assert.ok(list[0]!.lastUsedAt > 0)
+  } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prev
+    for (const d of [main, plain, cfgDir]) fs.rmSync(d, { recursive: true, force: true })
+  }
+})
+
+// ---- app status + choose-repo card ----
+t('status: ready with zero repos; apiKey without a key needs a key (connectVia key)', () => [], async (x) => {
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, repos: [] })
+  const m = x.ctx.plugins.get('claude-code')!
+  assert.equal(m.app, true)
+  assert.equal(x.ctx.plugins.status(m).state, 'ready')
+  const keys = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'].map((k) => [k, process.env[k]] as const)
+  for (const [k] of keys) delete process.env[k]
+  try {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+    try {
+      saveConfig(ctx, { ...DEFAULT_CONFIG, auth: 'apiKey' })
+      const st = ctx.plugins.status(ctx.plugins.get('claude-code')!)
+      assert.equal(st.state, 'needs_connection')
+      assert.match(st.hint ?? '', /Anthropic API key/)
+      assert.deepEqual(m.connectVia?.(ctx), { kind: 'key', provider: 'anthropic', label: 'Anthropic API key' })
+    } finally { cleanup() }
+  } finally { for (const [k, v] of keys) if (v !== undefined) process.env[k] = v }
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, auth: 'apiKey' })
+  assert.equal(x.ctx.plugins.status(m).state, 'ready') // x.ctx has a saved key
+})
+
+const cards = (x: X) => x.ctx.tx.page(x.agentId).filter((e) => e.body.kind === 'widget' && e.body.type === 'claude-code.pick_repo')
+
+for (const [name, repo] of [['no repo', undefined], ['an unknown repo', 'nope'], ['a path outside the list', '/tmp']] as const) {
+  t(`claude_code_start with ${name} posts a pick_repo card and starts nothing`, hold, async (x) => {
+    const out = await x.call(x.agentId, 'claude_code_start', { ...(repo ? { repo } : {}), prompt: 'Do it', title: 'T', worktree: 'none' })
+    assert.match(out, /Waiting for the owner to choose which repo folder/)
+    assert.equal(sessions(x.ctx).list().length, 0)
+    assert.equal(x.fakes.length, 0)
+    const [c] = cards(x)
+    assert.ok(c && c.body.kind === 'widget' && c.body.state === 'active')
+    const d = c!.body.kind === 'widget' ? (c!.body.data as { brief: { prompt: string; title: string; worktree: string }; choices: { path: string; configured: boolean }[] }) : undefined!
+    assert.deepEqual([d.brief.prompt, d.brief.title, d.brief.worktree], ['Do it', 'T', 'none'])
+    assert.ok(d.choices.some((ch) => ch.path === x.repo && ch.configured))
+    assert.equal(x.ctx.plugins.get('claude-code') && (await x.http('/config').then((r) => r.json()) as typeof DEFAULT_CONFIG).repos.length, 1)
+  })
+}
+
+t('claude_code_start matches a repo by label (any case) or path', hold, async (x) => {
+  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'rEPo', prompt: 'p', worktree: 'none' }), /Started session/)
+  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: x.repo, prompt: 'p', worktree: 'none' }), /Started session/)
+  assert.equal(cards(x).length, 0)
+})
+
+t('pick action: adds the repo, starts the stored brief, a second pick is refused; a non-repo adds nothing', hold, async (x) => {
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, repos: [] })
+  await x.call(x.agentId, 'claude_code_start', { prompt: 'Build it', title: 'Build', worktree: 'none' })
+  const id = cards(x)[0]!.entryId
+  const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plain-')))
+  const dir = mkRepo()
+  g(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
+  try {
+    await assert.rejects(runWidgetAction(x.ctx, id, 'pick', { path: plain }), /git repo|git work tree/)
+    await assert.rejects(runWidgetAction(x.ctx, id, 'pick', { path: 'relative' }), /git repo/)
+    assert.equal(((await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG).repos.length, 0)
+    assert.equal(sessions(x.ctx).list().length, 0)
+    const w = await runWidgetAction(x.ctx, id, 'pick', { path: dir })
+    assert.ok(w.body.state === 'done' && w.body.note === `Started in ${path.basename(dir)}`)
+    const ss = sessions(x.ctx).list()
+    assert.equal(ss.length, 1)
+    assert.deepEqual([ss[0]!.title, ss[0]!.prompt, ss[0]!.cwd, ss[0]!.agentId, ss[0]!.source], ['Build', 'Build it', dir, x.agentId, 'user'])
+    assert.equal((w.body.data as { result: { sessionId: string } }).result.sessionId, ss[0]!.id)
+    await assert.rejects(runWidgetAction(x.ctx, id, 'pick', { path: dir }), /Already done/)
+    assert.equal(sessions(x.ctx).list().length, 1)
+    assert.equal(((await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG).repos.length, 1)
+  } finally { for (const d of [plain, dir]) fs.rmSync(d, { recursive: true, force: true }) }
 })

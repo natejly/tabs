@@ -9,9 +9,8 @@ import { ErrorBanner } from '../../pages/common'
 import { Avatar, Segmented, Switch } from '../../ui'
 import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
-import { ConnectMcpDialog } from './ConnectMcpDialog'
+import { ConnectButton } from './ConnectButton'
 import { appViews, viewsWhenNotReady } from './views'
-import { signIn } from './signIn'
 import { NotifySetup } from './NotifySetup'
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
@@ -47,9 +46,8 @@ function MemoryMove() {
   )
 }
 
-export function AppDetail({ row, onBack, onChanged, extra }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode }) {
+export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; autoConnect?: boolean }) {
   const { agents, navigate, advancedMode } = useApp()
-  const [connecting, setConnecting] = useState(false)
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -91,13 +89,10 @@ export function AppDetail({ row, onBack, onChanged, extra }: { row: AppRow; onBa
           ))}
         </div>
         <div className="page-actions">
-          {row.kind === 'account' && !connected && (row.hint
-            ? <span className="hint">{row.hint}</span>
-            : <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => act(() => signIn(row.id))}>{lbl?.connect ?? (row.account ? 'Sign in again' : 'Connect')}</button>)}
+          {row.connect && row.state === 'needs_connection' && <>{row.hint && <span className="hint">{row.hint}</span>}<ConnectButton row={row} onChanged={onChanged} autoStart={autoConnect} /></>}
           {row.kind === 'account' && (connected || !!row.account) && (confirming
             ? <><button className="btn danger primary" disabled={busy} onClick={disconnect}>{lbl ? `Confirm ${lbl.disconnect.toLowerCase()}` : 'Confirm disconnect'}</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
             : <button className="btn danger" disabled={busy} onClick={disconnect}>{lbl?.disconnect ?? 'Disconnect'}</button>)}
-          {row.kind === 'mcp' && row.connectFirst && row.enabledGlobally && <button className="btn primary" disabled={busy} onClick={() => setConnecting(true)}>Connect</button>}
           {row.kind === 'mcp' && !managed && (confirming
             ? <><button className="btn danger primary" disabled={busy} onClick={disconnect}>Confirm remove</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
             : <button className="btn danger" disabled={busy} onClick={disconnect}>Remove</button>)}
@@ -157,7 +152,6 @@ export function AppDetail({ row, onBack, onChanged, extra }: { row: AppRow; onBa
           </ul>
         )}
       </section>
-      {connecting && <ConnectMcpDialog row={row} onClose={() => setConnecting(false)} onDone={() => { setConnecting(false); onChanged() }} />}
     </div>
   )
 }

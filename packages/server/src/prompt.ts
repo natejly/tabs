@@ -50,6 +50,8 @@ export interface PersonaExtras {
   skills?: { name: string; description: string }[]
   /** Names of plugins this Bot has not enabled (P3 one-line index). */
   notEnabled?: string[]
+  /** Connect notes for enabled plugins that still need connecting. */
+  needsConnect?: string[]
   /** Plugin `guide` texts (registration order), appended to the persona. */
   guides?: string[]
   /** Plugin `context` blocks (registration order), each its own system block after the persona. */
@@ -62,7 +64,8 @@ export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBl
     `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
     (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
     (extras.guides?.length ? `\n\n${extras.guides.join('\n\n')}` : '') +
-    (extras.notEnabled?.length ? `\n\nNot connected: ${extras.notEnabled.join(', ')}` : '')
+    (extras.notEnabled?.length ? `\n\nNot connected: ${extras.notEnabled.join(', ')}` : '') +
+    (extras.needsConnect?.length ? `\n\nEnabled but not connected yet (its tools are missing; if the owner asks for it, tell them and give the link):\n${extras.needsConnect.map((n) => `- ${n}`).join('\n')}` : '')
   return [
     { type: 'text', text: PRODUCT_PROMPT },
     { type: 'text', text: persona, cache_control: { type: 'ephemeral' } },

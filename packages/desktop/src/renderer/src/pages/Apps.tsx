@@ -7,9 +7,11 @@ import { AppDetail } from '../components/apps/AppDetail'
 import { AppIcon } from '../components/apps/AppIcon'
 import { InstallDialog } from '../components/plugins/InstallDialog'
 import { ReviewDialog } from '../components/plugins/ReviewDialog'
+import { ConnectButton } from '../components/apps/ConnectButton'
 import { SkillDetail } from '../components/apps/SkillDetail'
 import { Icon } from '../components/icons'
 import { useApp } from '../context'
+import { on } from '../lib/bus'
 import { pillOf } from '../lib/apps'
 import { groupPage } from '../lib/plugins'
 import { takeOpenApp } from '../lib/tour'
@@ -18,7 +20,7 @@ import { visibleSlots } from '../lib/capabilities'
 import { ErrorBanner } from './common'
 import { Catalog, Engines, PluginAdmin } from './SettingsPlugins'
 
-type Open = { type: 'app'; id: string } | { type: 'skill'; name: string } | null
+type Open = { type: 'app'; id: string; connect?: boolean } | { type: 'skill'; name: string } | null
 
 function Stack({ ids }: { ids: string[] }) {
   const { agents } = useApp()
@@ -32,13 +34,14 @@ function Stack({ ids }: { ids: string[] }) {
   )
 }
 
-function Card({ icon, title, desc, pill, tone, users, sub, onClick }: { sub?: string; icon: ReactNode; title: string; desc: string; pill: string; tone: string; users: string[]; onClick(): void }) {
-  return (
+function Card({ icon, title, desc, pill, tone, users, sub, onClick, footer }: { sub?: string; icon: ReactNode; title: string; desc: string; pill: string; tone: string; users: string[]; onClick(): void; footer?: ReactNode }) {
+  const card = (
     <button type="button" className="card interactive app-card" onClick={onClick}>
       <span className="row gap">{icon}<span className="grow stack app-card-text"><strong className="truncate">{title}</strong><span className="hint app-desc">{desc}</span></span></span>
       <span className="row gap"><span className={`badge ${tone}`}>{pill}</span>{sub && <span className="hint truncate">{sub}</span>}<span className="spacer" /><Stack ids={users} /></span>
     </button>
   )
+  return footer ? <div className="app-cell">{card}<div className="app-cell-foot">{footer}</div></div> : card // the Connect button is a sibling of the card button, never nested in it
 }
 
 function AddCard({ label, onClick }: { label: string; onClick(): void }) {
@@ -57,7 +60,7 @@ export function Apps() {
   const [slots, setSlots] = useState<CapabilitySlot[]>([])
   const [q, setQ] = useState('')
   const [err, setErr] = useState<unknown>(null)
-  const [open, setOpen] = useState<Open>(() => { const id = takeOpenApp(); return id ? { type: 'app', id } : null })
+  const [open, setOpen] = useState<Open>(() => { const t = takeOpenApp(); return t ? { type: 'app', ...t } : null })
   const [dialog, setDialog] = useState<'mcp' | 'skill' | 'install' | null>(null)
   const [review, setReview] = useState<StageResponse | null>(null)
 
@@ -71,17 +74,20 @@ export function Apps() {
   useEffect(loadSlots, [loadSlots])
   const onError = useCallback((e: unknown) => setErr(e), [])
 
+  useEffect(() => on('apps:open', () => { const t = takeOpenApp(); if (t) { setOpen({ type: 'app', ...t }); load() } }), [load])
+
   const back = () => { setOpen(null); load() }
   const row = open?.type === 'app' ? rows?.find((r) => r.id === open.id) : undefined
-  const isPlugin = !!row && (row.kind === 'builtin' && row.id !== 'claude-code' || row.id.startsWith('pkg:'))
+  const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:'))
   const reviewer = review && <ReviewDialog stage={review} onClose={() => setReview(null)} onDone={load} />
-  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} extra={isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined} />{reviewer}</>
+  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} extra={isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined} />{reviewer}</>
   if (open?.type === 'skill') return <SkillDetail name={open.name} onBack={back} onChanged={load} />
 
   const g = groupPage(rows ?? [], q, advancedMode)
   const appCard = (r: AppRow) => {
     const p = pillOf(r)
-    return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} />} title={r.name} desc={r.description} pill={p.label} tone={p.tone} users={r.usedBy} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })} />
+    return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} />} title={r.name} desc={r.description} pill={p.label} tone={p.tone} users={r.usedBy} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })}
+      footer={r.connect && r.state === 'needs_connection' ? <ConnectButton row={r} onChanged={load} onOpenApp={() => setOpen({ type: 'app', id: r.id })} /> : undefined} />
   }
   const bots = agents.filter((a) => a.kind === 'bot')
   const mine = skills?.filter((s) => !q || `${s.name} ${s.description}`.toLowerCase().includes(q.toLowerCase().trim())) ?? []
