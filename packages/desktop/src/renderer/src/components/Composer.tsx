@@ -12,6 +12,7 @@ import { Avatar, Banner, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
 import { useProviders } from './ModelSelect'
 import { Icon } from './icons'
+import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
 import { meetingsOn } from '../lib/meetings/prefs'
@@ -75,7 +76,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }), [agentId])
   useEffect(() => setReply(null), [agentId])
 
-  useEffect(() => { area.current?.focus() }, [agentId])
+  // Split-screen: only the focused tile grabs focus on mount and takes window-level file drops.
+  const tile = useTile()
+  const active = useRef(true)
+  active.current = !tile || tile.focused
+  useEffect(() => { if (active.current) area.current?.focus() }, [agentId])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t) }, [toast])
   useEffect(() => { setIdx(0); setClosed(false) }, [text])
 
@@ -176,10 +181,10 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const add = useRef(addFiles)
   add.current = addFiles
   useEffect(() => {
-    const has = (e: DragEvent) => !!dropFiles(e)
+    const has = (e: DragEvent) => active.current && !!dropFiles(e)
     const over = (e: DragEvent) => { if (has(e)) { e.preventDefault(); setDragging(true) } }
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
-    const drop = (e: DragEvent) => { const fs = dropFiles(e); setDragging(false); if (fs) { e.preventDefault(); void add.current(fs) } }
+    const drop = (e: DragEvent) => { const fs = active.current ? dropFiles(e) : null; setDragging(false); if (fs) { e.preventDefault(); void add.current(fs) } }
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop) }
   }, [])

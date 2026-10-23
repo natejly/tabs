@@ -22,6 +22,7 @@ import { ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { Icon } from './icons'
 import type { PaneTab } from '../lib/commands'
+import { useTile } from '../lib/tileContext'
 import { RightPane } from './RightPane'
 import { SidePanel } from './SidePanel'
 
@@ -47,6 +48,9 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
   const agentId = (crew ?? agent)!.id
+  const tile = useTile()
+  const active = useRef(true) // split-screen: window shortcuts and bus events act only in the focused tile
+  active.current = !tile || tile.focused
   const panel = panels[agentId] ?? panelInit
   const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])
 
@@ -69,7 +73,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     if (crew) return
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { e.preventDefault(); setPaneOpen((v) => !v) }
+      if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { if (!active.current) return; e.preventDefault(); setPaneOpen((v) => !v) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -126,9 +130,9 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
   useEffect(() => {
-    const offNew = on('new-conversation', startFresh)
-    const offStop = on('stop-run', () => { (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
-    const offComputer = on('open-computer', () => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab: 'Computer', n: (r?.n ?? 0) + 1 })) })
+    const offNew = on('new-conversation', () => { if (active.current) startFresh() })
+    const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
+    const offComputer = on('open-computer', () => { if (!active.current) return; setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab: 'Computer', n: (r?.n ?? 0) + 1 })) })
     return () => { offNew(); offStop(); offComputer() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
@@ -204,6 +208,12 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         <BotLabel agent={agent!} heading meta={<span className="status"><span className={`dot ${agent!.status}`} aria-hidden="true" /> {agentStatusLabel(agent!.status)}</span>} />
       </div>
       <span className="spacer" />
+      {tile && (
+        <>
+          <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
+          <Tip label="Close tile"><button className="btn ghost icon" aria-label={`Close ${name}`} onClick={tile.close}><Icon name="x" /></button></Tip>
+        </>
+      )}
       <Tip label={`${paneOpen ? 'Hide' : 'Show'} details (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}I)`}>
         <button className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide details' : 'Show details'}
           aria-pressed={paneOpen} onClick={() => setPaneOpen((v) => !v)}>
@@ -214,7 +224,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   )
   const body = (
     <>
-      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
+      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
         <ChatEntries.Provider value={shared}>
         <div className="transcript-col">
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
