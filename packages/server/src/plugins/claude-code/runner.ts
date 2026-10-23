@@ -269,7 +269,7 @@ function shut(l: Live): void {
 // ---- admission ----
 /** Below this free-memory percentage a start needs the owner's explicit confirmation. */
 export const LOW_MEMORY_PCT = 20
-const OFF = 'Claude Code is off in Settings > Plugins'
+const OFF = 'Claude Code is off. Turn it on from the Apps page'
 /** Throws when the plugin is off; otherwise the free-memory percentage if a start must be confirmed first. */
 function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)

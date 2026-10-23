@@ -77,7 +77,7 @@ export function Apps() {
   const bots = agents.filter((a) => a.kind === 'bot')
   return (
     <div className="page">
-      <div className="page-head"><div><h1 className="page-title">Apps</h1><p className="hint">Everything your Bots can use: apps, MCP servers, skills and plugins.</p></div></div>
+      <div className="page-head"><div><h1 className="page-title">Apps</h1><p className="hint">Everything your Bots can use: apps, MCP servers, skills and built-in plugins.</p></div></div>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups">
