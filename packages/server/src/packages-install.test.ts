@@ -105,7 +105,7 @@ test('global switch: on makes it usable, off removes guide and skills from the p
   // per-Bot enable is refused while off in Settings
   let r = await t.call('PUT', `/api/apps/${ID}/agents/${t.main.id}`, { enabled: true })
   assert.equal(r.status, 400)
-  assert.match(((await r.json()) as { error: string }).error, /off in Settings/)
+  assert.match(((await r.json()) as { error: string }).error, /off for the whole app/)
   assert.equal((await t.call('PUT', `/api/plugins/${encodeURIComponent(ID)}/enabled`, { enabled: true })).status, 200)
   assert.equal((await t.call('PUT', `/api/apps/${ID}/agents/${t.main.id}`, { enabled: true })).status, 200)
   // fan-out: the package, its MCP plugin and its skill

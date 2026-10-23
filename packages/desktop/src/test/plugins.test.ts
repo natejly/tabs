@@ -17,6 +17,11 @@ test('groupPlugins: built in (no accounts or MCP) and packages; search by name, 
   assert.deepEqual([kindLabel(rows[0]!), kindLabel(rows[3]!), kindLabel(rows[4]!)], ['Built in', 'Package', 'MCP'])
 })
 
+test('groupPlugins: a disabled built-in plugin (Code mode) stays listed so it can be turned on', () => {
+  const g = groupPlugins([row({ id: 'code', name: 'Code mode', enabledGlobally: false })])
+  assert.deepEqual(g.builtin.map((r) => r.id), ['code'])
+})
+
 test('groupSettingsApps: accounts vs MCP servers, packages excluded, search', () => {
   const rows = [row({ id: 'core' }), row({ id: 'google', kind: 'account', name: 'Google' }), row({ id: 'code', name: 'Code', app: true }), row({ id: 'pkg:acme', name: 'Acme' }), row({ id: 'mcp:acme-papers', kind: 'mcp', name: 'Papers' })]
   const g = groupSettingsApps(rows)

@@ -293,7 +293,7 @@ test('journey 5: settings, bubbles, tweaker budget, google permissions, backup',
   await shot('backup')
 })
 
-test('journey 6: settings apps tab, plugins section, tweaker gates voice engines', async ({ page }, info) => {
+test('journey 7: settings apps tab, plugins section, tweaker gates voice engines', async ({ page }, info) => {
   const shot = shooter(page, 'settings-apps', info)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const tweaker = page.getByRole('switch', { name: 'Tweaker mode' })
@@ -329,4 +329,100 @@ test('journey 6: settings apps tab, plugins section, tweaker gates voice engines
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
   await page.getByRole('tab', { name: 'General' }).click()
   await tweaker.click()
+})
+
+test('journey 6: right pane tasks fold, Coding tab watches a Bot-started session', async ({ page, env }, info) => {
+  const shot = shooter(page, 'bot-details', info)
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+    return r.json() as Promise<any>
+  }
+  const a = await call('POST', '/api/agents', { name: 'Detail Bot' })
+  // Two finished subagent tasks, written straight into the tasks collection (a real subagent would only echo under the fake model).
+  const long = `# Report heading\n\n${'unbrokenwordwithnospaces'.repeat(40)}\n\n\`\`\`ts\n${Array.from({ length: 40 }, (_, i) => `const veryLongIdentifierNumber${i} = computeSomething(${'argument'.repeat(12)})`).join('\n')}\n\`\`\`\n\n## Second heading\n\nDone.`
+  const now = Date.now()
+  const rows = [
+    { id: 'task-long', agentId: a.id, kind: 'subagent', title: 'Long report', status: 'done', worker: 'task-long', result: long, startedAt: now - 2000, endedAt: now - 1000 },
+    { id: 'task-short', agentId: a.id, kind: 'subagent', title: 'Short note', status: 'done', worker: 'task-short', result: 'All fine.', startedAt: now - 5000, endedAt: now - 4000 },
+  ]
+  for (const t of rows) execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO tasks(id, agent_id, data) VALUES('${t.id}', '${a.id}', '${JSON.stringify(t).replace(/'/g, "''")}')`])
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await openBot(page, 'Detail Bot')
+  const pane = page.locator('.pane-body')
+  await expect(pane).toBeVisible()
+  await expect(page.locator('#pane-tab-Coding')).toHaveCount(0) // no sessions yet
+  await shot('no-coding-tab')
+
+  const rowsL = page.locator('.task-list > li')
+  await expect(rowsL).toHaveCount(2)
+  const head = rowsL.nth(0).locator('button.task-head')
+  await expect(head).toContainText('Long report')
+  await expect(head).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.task-result')).toHaveCount(0)
+  await shot('tasks-folded')
+  await head.click()
+  await expect(head).toHaveAttribute('aria-expanded', 'true')
+  const result = rowsL.nth(0).locator('.task-result')
+  await expect(result).toBeVisible()
+  await expect(result.locator('h1, h2').first()).toBeVisible()
+  await expect(result.locator('pre').first()).toBeVisible()
+  await shot('task-expanded')
+  const noHScroll = (sel: string) => page.locator(sel).first().evaluate((el) => el.scrollWidth <= el.clientWidth)
+  expect(await noHScroll('.pane-body'), 'pane-body does not scroll sideways').toBe(true)
+  expect(await noHScroll('.task-list'), 'task list does not scroll sideways').toBe(true)
+  const b0 = await boxOf(rowsL.nth(0)), b1 = await boxOf(rowsL.nth(1))
+  expect(b1.y, 'next task row sits below the expanded one').toBeGreaterThanOrEqual(b0.y + b0.height - 1)
+  for (const h of ['Routines', 'Memory']) {
+    const heading = page.getByRole('heading', { name: h, exact: true })
+    await heading.scrollIntoViewIfNeeded()
+    await expect(heading).toBeVisible()
+  }
+  await shot('routines-memory-reachable')
+  await head.click()
+  await expect(head).toHaveAttribute('aria-expanded', 'false')
+
+  // A real repo for Claude Code, then the Bot starts a session the way it does in chat.
+  const repo = join(env.root, 'throwaway-repo')
+  mkdirSync(repo, { recursive: true })
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo })
+  git('init', '-q'); writeFileSync(join(repo, 'a.txt'), 'hi\n'); git('add', '.'); git('commit', '-q', '-m', 'init')
+  await call('POST', '/api/claude-code/repos', { path: repo })
+  const restore = script(env.fakeScript, {
+    code: { match: 'start a coding session', tool: 'claude_code_start', input: { repo, prompt: 'Add a greeting file', title: 'Add greeting' } },
+  })
+  try {
+    await send(page, 'please start a coding session')
+    const tab = page.locator('#pane-tab-Coding')
+    await expect(tab).toBeVisible({ timeout: 30_000 })
+    await shot('coding-tab-appeared')
+    await tab.click()
+    const session = page.locator('[data-testid="coding-session"]')
+    await expect(session).toHaveCount(1)
+    await expect(session).toContainText('Add greeting')
+    await expect(session).toContainText('throwaway-repo')
+    await expect(session).toContainText(/\$\d/)
+    await expect(session.locator('.badge')).toBeVisible()
+    const term = session.locator('[data-testid="coding-terminal"]')
+    await expect(term.locator('.term-scroll')).toContainText('Fake session: nothing ran.', { timeout: 20_000 })
+    await shot('coding-terminal')
+    const body = page.locator('.pane-body')
+    await expect(body.getByRole('button', { name: /new session|start session|launch/i })).toHaveCount(0)
+    await expect(body.getByText(/new session|start session|launch/i)).toHaveCount(0)
+    const steer = page.getByLabel('Steer this session')
+    await steer.fill('also add a farewell')
+    await steer.press('Enter')
+    await expect(steer).toHaveValue('')
+    await expect(page.locator('.banner.error, [role="alert"]')).toHaveCount(0)
+    await session.getByRole('button', { name: 'Open diff' }).click()
+    await expect(session.getByRole('button', { name: 'Hide diff' })).toBeVisible()
+    await shot('coding-diff')
+    await session.getByRole('button', { name: 'Hide diff' }).click()
+    await expect(session.getByRole('button', { name: 'Open diff' })).toBeVisible()
+    await session.getByRole('button', { name: 'Stop', exact: true }).click()
+    await expect(session.getByRole('button', { name: 'Resume' })).toBeVisible({ timeout: 10_000 })
+    await expect(session.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+    await shot('coding-stopped')
+  } finally { restore() }
 })

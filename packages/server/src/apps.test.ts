@@ -41,6 +41,18 @@ test('GET /api/apps: one row per plugin with kind, usedBy, tools and default pol
   cleanup()
 })
 
+test('a built-in plugin that is off by default stays listed and can be turned on (no Tweaker mode needed)', async () => {
+  const { ctx, app, cleanup } = mk([], acct([], { id: 'cm', name: 'Cm', connection: undefined }))
+  try {
+    const by = async () => ((await (await call(app, 'GET', '/api/plugins/manage')).json()) as AppRow[]).find((r) => r.id === 'cm')
+    assert.equal((await by())?.enabledGlobally, true)
+    assert.equal((await call(app, 'PUT', '/api/plugins/cm/enabled', { enabled: false })).status, 200)
+    assert.equal((await by())?.enabledGlobally, false) // still listed
+    assert.equal((await call(app, 'PUT', '/api/plugins/cm/enabled', { enabled: true })).status, 200)
+    assert.equal((await by())?.enabledGlobally, true)
+  } finally { cleanup() }
+})
+
 test('state, error and account come from the manifest hooks', async () => {
   const { app, cleanup } = mk([], acct([], { status: () => ({ state: 'needs_review' }), account: () => ({ label: 'me@x.com' }) }))
   const r = ((await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]).find((x) => x.id === 'acme')!
