@@ -11,6 +11,7 @@ import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { Icon, type IconName } from './icons'
+import { CodeRail } from './code/CodeRail'
 import { Splitter, usePane } from './Splitter'
 
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
@@ -384,6 +385,7 @@ export function Sidebar() {
               {sec.ids.map(row)}
             </section>
           ))}
+          <CodeRail wide />
         </div>
       ) : (
       <div className="rail-scroll" onKeyDown={arrows}>
@@ -406,6 +408,7 @@ export function Sidebar() {
             </span>
           </Tile>
         )}
+        <CodeRail wide={false} />
       </div>
       )}
       <div className="rail-nav">
