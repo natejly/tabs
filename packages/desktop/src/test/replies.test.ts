@@ -2,7 +2,7 @@ import type { Entry } from '@grokbot/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { on, reportChatError } from '../renderer/src/lib/bus'
-import { answerText, quoteOf, stoppable } from '../renderer/src/lib/replies'
+import { answerText, quoteOf, showsQuote, stoppable } from '../renderer/src/lib/replies'
 
 const a = (entryId: string, streaming: boolean, replyTo?: string) => ({ entryId, body: { kind: 'assistant_text', text: 'hi\n  there '.repeat(30), streaming, replyTo } }) as unknown as Entry
 const u = (entryId: string) => ({ entryId, body: { kind: 'user_message', text: 'hello', initiator: 'user' } }) as unknown as Entry
@@ -37,4 +37,32 @@ test('stoppable: only 2+ live turns with different replyTo', () => {
 test('answerText: drops the card-answer prefix, leaves other text alone', () => {
   assert.equal(answerText('[Answered "Which tools?"] Gmail, Other: x'), 'Gmail, Other: x')
   assert.equal(answerText('plain [Answered "x"] y'), 'plain [Answered "x"] y')
+})
+
+test('showsQuote: only out of order replies or quotes of a Bot message', () => {
+  const es = [u('1'), a('a1', false, '1'), u('2'), a('a2', false, '2'), a('a3', false, '1'), a('a4', false, 'a1')]
+  assert.equal(showsQuote(es, 'a1', '1'), false) // in order
+  assert.equal(showsQuote(es, 'a2', '2'), false)
+  assert.equal(showsQuote(es, 'a3', '1'), true) // answering the earlier owner message
+  assert.equal(showsQuote(es, 'a4', 'a1'), true) // quoting a Bot message
+  assert.equal(showsQuote(es, 'a1', 'gone'), false) // target not loaded
+  assert.equal(showsQuote(es, 'a1', undefined), false)
+})
+
+test('showsQuote: interleaved replies to two messages', () => {
+  const es = [u('1'), u('2'), a('x', false, '1'), a('y', false, '2')]
+  assert.equal(showsQuote(es, 'x', '1'), true)
+  assert.equal(showsQuote(es, 'y', '2'), false)
+})
+
+test('showsQuote: steered, queued and parallel turns', () => {
+  const steered = [u('1'), u('2'), a('x', false, '1'), a('y', false, '1')]
+  assert.equal(showsQuote(steered, 'x', '1'), false)
+  assert.equal(showsQuote(steered, 'y', '1'), false)
+  const queued = [u('1'), u('2'), a('x', false, '1'), a('y', false, '2')]
+  assert.equal(showsQuote(queued, 'x', '1'), true)
+  assert.equal(showsQuote(queued, 'y', '2'), false)
+  const parallel = [u('1'), u('2'), a('y', false, '2'), a('x', false, '1')]
+  assert.equal(showsQuote(parallel, 'x', '1'), true)
+  assert.equal(showsQuote(parallel, 'y', '2'), false)
 })

@@ -70,5 +70,5 @@ test('reactions, quote and reply bar render inside a bubble', () => {
   assert.match(html, /reaction-pill mine/)
   assert.match(html, /reaction-pill bot/)
   assert.match(html, /class="reaction-bar" role="toolbar"/)
-  assert.match(html, /class="reply-btn"[^>]*>Reply</)
+  assert.match(html, /class="reply-btn" aria-label="Reply"/)
 })

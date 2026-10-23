@@ -16,7 +16,7 @@ import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
 import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
-import { ChatEntries } from './entries/reactions'
+import { ChatEntries, SelectionQuote } from './entries/reactions'
 import { stoppable } from '../lib/replies'
 import { ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
@@ -238,6 +238,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           {agent && <Presence agent={agent} />}
           {thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
+        <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
       </div>
 
