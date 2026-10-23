@@ -23,6 +23,7 @@ const server = serve({ fetch: createApp(ctx, token).fetch, port: cfg.port, hostn
 server.on('upgrade', upgradeListener(ctx))
 
 const shutdown = () => {
+  ctx.tasks.stop()
   ctx.plugins.stop()
   ctx.scheduler.stop()
   server.close()

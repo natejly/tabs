@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react'
 import type { Side } from '../../lib/bubbles'
 
-/** Wraps a message in a bubble row (CSS in styles.css, `.bub`). Focusable so tap/focus reveals the time like hover does. */
-export function BubbleWrap({ side, tail, at, children }: { side: NonNullable<Side>; tail: boolean; at: number; children: ReactNode }) {
-  const d = new Date(at)
+/** Wraps a message in a bubble row (CSS in styles.css, `.bub`). */
+export function BubbleWrap({ side, tail, className = '', children }: { side: NonNullable<Side>; tail: boolean; className?: string; children: ReactNode }) {
   return (
-    <div className={`bub bub-${side}${tail ? ' bub-tail' : ''}`} tabIndex={0}>
+    <div className={`bub bub-${side}${tail ? ' bub-tail' : ''}${className ? ` ${className}` : ''}`}>
       {children}
-      {tail && <time className="bub-time" dateTime={d.toISOString()}>{d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>}
     </div>
   )
 }

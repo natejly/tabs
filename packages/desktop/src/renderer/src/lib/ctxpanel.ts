@@ -19,7 +19,7 @@ export function cachedShare(sources: ContextSource[] | undefined): { cached: num
 
 export type Target =
   | { t: 'beside'; item: PanelItem }
-  | { t: 'tab'; tab: 'Details' | 'Knowledge' }
+  | { t: 'tab'; tab: 'Details' | 'Library' }
   | { t: 'go'; to: string }
 
 /** Where clicking a manifest item goes; null = nothing to open (a search, a stored output). */

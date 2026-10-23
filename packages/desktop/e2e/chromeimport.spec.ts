@@ -63,8 +63,7 @@ const shot = async (page: Page, info: TestInfo, name: string) => {
 }
 async function openComputer(page: Page, botId: string) {
   await page.locator(`.rail-bot[data-id="${botId}"]`).click()
-  await page.getByRole('button', { name: 'Chat menu' }).click()
-  await page.getByRole('menuitem', { name: 'Details' }).click()
+  await page.getByRole('button', { name: 'Show side panel' }).click()
   await page.getByRole('tab', { name: 'Computer' }).click()
   await expect(page.getByRole('button', { name: 'Import from Chrome…' })).toBeEnabled({ timeout: 20_000 })
 }

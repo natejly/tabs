@@ -48,4 +48,5 @@ test('style: the product prompt carries the assistant guidelines', () => {
   assert.match(PRODUCT_PROMPT, /\[name\]\(url\)/)
   assert.match(PRODUCT_PROMPT, /a\ single\ emoji\ is\ fine/)
   assert.match(PRODUCT_PROMPT, /saying\ you're\ on\ it/)
+  assert.match(PRODUCT_PROMPT, /Do not claim a job is progressing/)
 })
