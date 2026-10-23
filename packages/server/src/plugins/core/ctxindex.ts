@@ -47,7 +47,7 @@ export const withoutSummaries = <T>(fn: () => T): T => dry.run(true, fn)
 /** A summary is model text derived from content: no secret values (the vault scrubs every saved one) and no vault placeholders. */
 const clean = (ctx: Ctx, t: string): string => (ctx.vault?.scrubAll?.(t) ?? t).replace(/\{\{\s*vault:/gi, '{vault:')
 
-const stripped = (t: string): string => t.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
+const stripped = (t: string): string => t.replace(/^---[\s\S]*?---\s*/, '').replace(/```[\s\S]*?```/g, ' ').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
 /** Deterministic stand-in until a model summary exists (or without a provider): the item's first line. Untrusted items get none. */
 function fallbackOf(it: IndexItem): Summary {
   const first = it.untrusted ? '' : oneLine(it.fallback ?? stripped(it.text).split('\n').map((l) => l.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) ?? '', 100)
@@ -123,14 +123,14 @@ const byKindId = (a: IndexItem, b: IndexItem): number => (a.kind !== b.kind ? (a
 export function indexBlock(ctx: Ctx, agent: Agent, capTokens = INDEX_TOKENS): string | undefined {
   const items = collect(ctx, agent)
   if (!items.length) return undefined
-  const header = `Context index (${items.length} items). ${INDEX_RULE}\nOne line each: [id] kind · title — summary · ~tokens · updated · "open when". Open with file_read, canvas_read, document_read, conversation_read, skill or output_read; find with ctx_search {kind?, q}.`
+  const header = `Context index (${items.length} items). ${INDEX_RULE}\nOne line each: [id] kind · title - summary · ~tokens · updated · "open when". Open with file_read, canvas_read, document_read, conversation_read, skill or output_read; find with ctx_search {kind?, q}.`
   forgetSummaries(ctx, agent.id, new Set(items.map((it) => keyOf(agent, it)))) // deleted items take their summaries with them
   let room = capTokens * 4 - header.length
   const lines = new Map<IndexItem, string>()
   for (const it of [...items].sort((a, b) => b.updatedAt - a.updatedAt || byKindId(a, b))) {
     queue(ctx, agent, it)
     const sum = cached(ctx, agent, it)?.sum ?? fallbackOf(it)
-    const l = `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} — ${sum.s} · ~${approx(it.tokens ?? est(it.text.length))} tok · updated ${day(it.updatedAt)} · "open when: ${sum.o}"`
+    const l = `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} - ${sum.s} · ~${approx(it.tokens ?? est(it.text.length))} tok · updated ${day(it.updatedAt)} · "open when: ${sum.o}"`
     if (room - l.length - 1 < 0) continue
     room -= l.length + 1
     lines.set(it, l)
@@ -185,7 +185,7 @@ export const ctxTools: ToolDef[] = [
       const hits = rank([...docs.keys()], q, 8).map((d) => docs.get(d)!)
       if (!hits.length) return 'No matches. Try other words, or conversation_search for chat history.'
       for (const it of hits) if (it.untrusted) (c.turn.tainted = true, it.untrusted.source && c.turn.sources.add(it.untrusted.source))
-      return hits.map((it) => `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} · ~${it.tokens ?? est(it.text.length)} tok · updated ${day(it.updatedAt)}${snippet(it.text, words) ? ` — ${snippet(it.text, words)}` : ''}`).join('\n')
+      return hits.map((it) => `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} · ~${it.tokens ?? est(it.text.length)} tok · updated ${day(it.updatedAt)}${snippet(it.text, words) ? ` - ${snippet(it.text, words)}` : ''}`).join('\n')
     },
   },
   {

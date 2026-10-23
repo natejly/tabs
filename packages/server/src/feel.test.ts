@@ -73,6 +73,17 @@ test('routine intent: watches and daily asks create; unsure ones offer; question
   assert.equal(routineIntent('remind me sometime')?.action, 'offer')
 })
 
+test('resume summary drops filler, replaces an open ask, and dedupes', () => {
+  const n = rollMemo(undefined, 'fix the sink', 'Let me check the other file.', [], 1)
+  assert.match(n.summary, /Open: fix the sink/)
+  assert.doesNotMatch(n.summary, /Let me check/)
+  const r = rollMemo(n, 'fix the sink', 'Ordered a washer.', [], 2)
+  assert.match(r.summary, /Ordered a washer/)
+  assert.doesNotMatch(r.summary, /Open: fix the sink/)
+  const dup = rollMemo(r, 'fix the sink', 'Ordered a washer.', [], 3)
+  assert.equal(dup.summary.split('\n').filter(Boolean).length, 1)
+})
+
 test('resume block after a long gap or a restart, not while the chat is warm', () => {
   const m = rollMemo(undefined, 'fix the sink', 'Ordered a washer.', [{ id: 's1', content: 'buy a washer', status: 'pending' }], 1_000)
   assert.equal(resumeBlock(m, 1_000 + 1000, false), undefined)
