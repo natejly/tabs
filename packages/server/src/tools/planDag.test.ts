@@ -4,18 +4,21 @@ import { applyPlan, formatPlan } from './planDag.js'
 
 const item = (id: string, status: string, dependsOn?: string[]) => ({ id, content: id, status, ...(dependsOn ? { dependsOn } : {}) })
 
-test('items without ids or dependsOn stay valid and ready ones start in list order, three at a time', () => {
-  const r = applyPlan([
+test('a list without dependsOn runs in order, and explicit independent items start three at a time', () => {
+  const chain = applyPlan([
     { content: 'one', status: 'in_progress' },
     { content: 'two', status: 'pending' },
     { content: 'three', status: 'pending' },
-    { content: 'four', status: 'pending' },
   ])
-  assert.deepEqual(r.todos.map((t) => t.id), ['1', '2', '3', '4'])
-  assert.deepEqual(r.todos.map((t) => t.status), ['in_progress', 'in_progress', 'in_progress', 'pending'])
-  assert.deepEqual(r.started, ['2', '3'])
-  assert.deepEqual(r.ready, ['4'])
-  assert.equal(r.todos[3]!.state, 'ready')
+  assert.deepEqual(chain.todos.map((t) => t.id), ['s1', 's2', 's3'])
+  assert.deepEqual(chain.todos[1]!.dependsOn, ['s1'])
+  assert.equal(chain.todos[1]!.state, 'blocked')
+  assert.equal(chain.todos[1]!.reason, 'waiting on s1')
+  assert.deepEqual(chain.started, [])
+  const dag = applyPlan(['c', 'a', 'b', 'd', 'e'].map((id) => ({ id, content: id, status: 'pending', dependsOn: [] as string[] })))
+  assert.deepEqual(dag.started, ['c', 'a', 'b'])
+  assert.deepEqual(dag.ready, ['d', 'e'])
+  assert.equal(dag.todos[3]!.state, 'ready')
 })
 
 test('completion starts dependents in list order, not id order', () => {
@@ -51,10 +54,8 @@ test('in_progress is rejected until every dependency is completed', () => {
 })
 
 test('more than three in_progress items are rejected', () => {
-  assert.throws(
-    () => applyPlan([item('a', 'in_progress'), item('b', 'in_progress'), item('c', 'in_progress'), item('d', 'in_progress')]),
-    /at most 3 items can be in_progress/,
-  )
+  const items = ['a', 'b', 'c', 'd'].map((id) => ({ id, content: id, status: 'in_progress', dependsOn: [] as string[] }))
+  assert.throws(() => applyPlan(items), /at most 3 items can be in_progress/)
 })
 
 test('cycles and unknown ids are rejected', () => {

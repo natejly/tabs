@@ -1327,10 +1327,12 @@ export type PlanState = 'blocked' | 'ready' | 'in_progress' | 'completed' | 'fai
 export interface PlanItem {
   content: string
   status: PlanStatus
-  /** Stable id. Omitted on older cards; the server defaults it to the 1-based position. */
+  /** Stable id. The server assigns s1, s2, ... when the model omits it. */
   id?: string
-  /** Ids that must be completed before this item can start. */
+  /** Ids that must be completed first. When no item sets this, the list is a chain. */
   dependsOn?: string[]
+  /** What a finished step produced. */
+  result?: string
   /** Why a failed or blocked item is not running. */
   reason?: string
   /** Upstream id that caused a cascade failure. */

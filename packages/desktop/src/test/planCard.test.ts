@@ -25,6 +25,19 @@ test('plan rows show dependency names and blocked status', () => {
   assert.equal(h.includes('plan-id'), false)
 })
 
+test('a pending item with an unfinished dependency is blocked even without a stored state', () => {
+  const h = renderToStaticMarkup(createElement(PlanCard, {
+    tweaker: false,
+    todos: [
+      { id: 'a', content: 'Root', status: 'in_progress' },
+      { id: 'b', content: 'Child', status: 'pending', dependsOn: ['a'] },
+    ],
+  }))
+  assert.match(h, /Blocked/)
+  assert.match(h, /after Root/)
+  assert.equal(h.includes('plan-graph'), false)
+})
+
 test('tweaker mode adds the dependency graph', () => {
   const h = html(true)
   assert.match(h, /plan-graph/)
