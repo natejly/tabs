@@ -19,10 +19,20 @@ import { createTray } from './tray'
 import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 
+/** `--user-data-dir` from argv. Chromium applies it before JS; `setName` then rewrites userData onto the owner's Boathouse folder. */
+function argvUserData(): string | undefined {
+  for (const a of process.argv) if (a.startsWith('--user-data-dir=')) return a.slice('--user-data-dir='.length)
+  const i = process.argv.indexOf('--user-data-dir')
+  const v = i >= 0 ? process.argv[i + 1] : undefined
+  return v && !v.startsWith('-') ? v : undefined
+}
+
 /** Dev userData followed the package name. Keep that folder when it already has files and Boathouse's does not. */
 function pinUserData(): void {
+  // e2e: keep the dir Chromium already selected (a throwaway --user-data-dir) so we never share the owner's lock.
+  const keep = argvUserData() || (process.env.BOATHOUSE_E2E === '1' ? app.getPath('userData') : '')
   app.setName('Boathouse')
-  if (process.argv.some((a) => a.startsWith('--user-data-dir'))) return
+  if (keep) { app.setPath('userData', keep); return }
   const base = app.getPath('appData')
   const next = join(base, 'Boathouse')
   const occupied = (p: string) => { try { return existsSync(p) && readdirSync(p).some((n) => n !== '.DS_Store') } catch { return false } }
@@ -33,6 +43,9 @@ function pinUserData(): void {
   }
 }
 pinUserData()
+
+/** Throwaway Electron (Playwright). Must not take the owner's instance lock or boathouse:// handler. */
+const e2e = process.env.BOATHOUSE_E2E === '1'
 
 // Smoke and e2e set this so the window never becomes the key window.
 if (process.env.BOATHOUSE_NO_FOCUS && process.platform === 'darwin') app.setActivationPolicy('accessory')
@@ -124,10 +137,10 @@ async function handlePairLink(p: { url: string; code: string }) {
   if (r.ok && response === 0) (app.relaunch(), quit())
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (!e2e && !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', showMain)
+  if (!e2e) app.on('second-instance', showMain)
   app.on('open-url', (e, url) => {
     e.preventDefault()
     const p = parsePairLink(url)
@@ -137,7 +150,7 @@ if (!app.requestSingleInstanceLock()) {
     else if (inbox) navigate(`inbox${url.slice(inbox.length)}`)
     else showMain()
   })
-  for (const scheme of ['boathouse', 'grokbot-clone']) app.setAsDefaultProtocolClient(scheme)
+  if (!e2e) for (const scheme of ['boathouse', 'grokbot-clone']) app.setAsDefaultProtocolClient(scheme)
 
   void app.whenReady().then(() => {
     lockDownSession()

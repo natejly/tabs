@@ -65,6 +65,12 @@ test('routine intent: watches and daily asks create; unsure ones offer; question
   assert.equal(routineIntent('maybe let me know when the build is green')?.action, 'offer')
   assert.equal(routineIntent('every weekday morning, check the inbox')?.cron, '0 8 * * 1-5')
   assert.equal(routineIntent('What time is it?'), null)
+  const now = Date.parse('2026-10-23T14:00:00Z')
+  const rem = routineIntent('remind me to call the bank at 3pm', now, 'UTC')
+  assert.equal(rem?.action, 'create')
+  assert.equal(rem?.onceAt, now + 60 * 60_000)
+  assert.match(rem?.reminder ?? '', /call the bank/)
+  assert.equal(routineIntent('remind me sometime')?.action, 'offer')
 })
 
 test('resume block after a long gap or a restart, not while the chat is warm', () => {
