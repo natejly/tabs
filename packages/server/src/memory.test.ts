@@ -120,11 +120,12 @@ test('turns: wake is its own system block after the persona; sub-agents get no m
     parent.system = parent.system.filter((b) => !/^(Not connected|Enabled but not connected)/.test((b as { text: string }).text)) // connection list has its own block
     const pn = parent.tools.map((t) => (t as { name: string }).name)
     assert.ok(pn.includes('memory_note') && pn.includes('memory_recall'))
-    assert.equal(parent.system.length, 3)
+    assert.equal(parent.system.length, 4) // persona, unloaded namespaces, then memory
     assert.match((parent.system[1] as { text: string }).text, /^Your name is/)
     assert.ok((parent.system[1] as { cache_control?: unknown }).cache_control)
-    assert.match((parent.system[2] as { text: string }).text, /^Your memory, oldest first[\s\S]*vegetarian/)
-    assert.equal((parent.system[2] as { cache_control?: unknown }).cache_control, undefined)
+    assert.match((parent.system[2] as { text: string }).text, /^Tool namespaces/)
+    assert.match((parent.system[3] as { text: string }).text, /^Your memory, oldest first[\s\S]*vegetarian/)
+    assert.equal((parent.system[3] as { cache_control?: unknown }).cache_control, undefined)
     const child = claude.calls.find((c) => !c.tools.some((t) => /^memory_/.test((t as { name: string }).name)))! // the task runs in the background, so its request order against the parent's follow-up is timing
     assert.ok(!child.tools.some((t) => /^memory_/.test((t as { name: string }).name)))
     assert.doesNotMatch(JSON.stringify(child.system), /vegetarian|Your memory, oldest first/)

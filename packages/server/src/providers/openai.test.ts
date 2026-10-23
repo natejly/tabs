@@ -52,6 +52,7 @@ test('request: drop list applied, items translated, strict off, web_search nativ
   const s = JSON.stringify(r)
   for (const bad of ['thinking', 'server_tool_use', 'tool_search', 'defer_loading', 'cache_control', 'compaction', 'web_fetch', '"signature"']) assert.ok(!s.includes(bad), bad)
   assert.equal(r.store, false)
+  assert.equal(r.prompt_cache_key, 'boathouse')
 })
 
 test('request: non-reasoning model has no reasoning; tool_choice none', () => {

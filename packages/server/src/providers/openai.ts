@@ -36,6 +36,8 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
   ]
   return {
     model, instructions: sysText(req.system), input, store: false,
+    // Same key every turn of a Bot so a byte-stable prefix can hit the prompt cache.
+    prompt_cache_key: req.agentId || 'boathouse',
     ...(tools.length ? { tools } : {}),
     ...(req.toolChoice === 'none' && tools.length ? { tool_choice: 'none' } : {}),
     ...(REASONING.test(model) ? { reasoning: { effort: req.effort } } : {}),

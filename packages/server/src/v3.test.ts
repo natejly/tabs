@@ -48,13 +48,13 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'notify', 'voice', 'meetings', 'claude-code']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'code', 'notify', 'voice', 'meetings', 'claude-code']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
     assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'code', 'google', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'briefings', 'capture', 'backup', 'botintro', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
-    assert.equal(state('code'), 'available')
+    assert.equal(state('code'), 'enabled')
     assert.equal(state('google'), 'needs_connection')
     assert.equal(state('voice'), 'needs_connection')
     assert.ok(cat.find((p) => p.id === 'core')!.tools.includes('todo_write'))
@@ -144,7 +144,8 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     await run(ctx, main.id, 'm1', 'go')
     assert.deepEqual(claude.calls[0].tools, claude.calls[1].tools)
     assert.deepEqual(claude.calls[1].tools, claude.calls[2].tools)
-    assert.ok(names(claude.calls[0]).includes('write_document'))
+    assert.ok(!names(claude.calls[0]).includes('write_document')) // docs tools load with their namespace
+    assert.ok(names(claude.calls[0]).includes('load_namespace'))
     await run(ctx, main.id, 'm2', 'again')
     const n = names(claude.calls[3])
     assert.ok(!n.includes('write_document') && !n.includes('host_shell') && !n.includes('web_search'))
@@ -175,23 +176,22 @@ test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch s
   await withCtx([[text('a')], [text('b')], [text('c')], [text('d')]], async ({ ctx, claude, main }) => {
     await run(ctx, main.id, 'm1', 'x')
     const tools = claude.calls[0].tools as (ToolParam & { defer_loading?: boolean; name?: string; type?: string })[]
-    assert.ok(tools.length > 15)
-    assert.equal(tools[0].type, 'tool_search_tool_bm25_20251119')
-    const hot = new Set(ctx.plugins.list().flatMap((p) => p.hot))
-    for (const t of tools.slice(1)) assert.equal(!!t.defer_loading, !hot.has(t.name as string), `${t.name}`)
-    assert.ok(tools.find((t) => t.name === 'host_shell')!.defer_loading)
-    assert.ok(!tools.find((t) => t.name === 'box_shell')!.defer_loading)
-    assert.ok(!tools.find((t) => t.name === 'web_fetch')!.defer_loading) // server tools are never deferred
+    const names0 = tools.map((t) => t.name)
+    assert.ok(names0.includes('load_namespace') && names0.includes('tool_search'))
+    assert.ok(!names0.includes('host_shell')) // cold plugin tools are not sent until their namespace loads
+    assert.ok(names0.includes('box_shell') && names0.includes('todo_write'))
+    assert.ok(!tools.some((t) => t.defer_loading || t.type === 'tool_search_tool_bm25_20251119'))
+    assert.ok(tools.some((t) => t.name === 'web_fetch')) // server tools stay eager
 
     ctx.agents.update(main.id, { plugins: ['core'] }) // 15 tools or fewer (core plus the always-on plugins)
     await run(ctx, main.id, 'm2', 'y')
     assert.ok(!claude.calls[1].tools.some((t) => 'defer_loading' in t || (t as { type?: string }).type === 'tool_search_tool_bm25_20251119'))
 
+    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS] })
     ctx.settings.put({ loop: { toolSearch: 'native' } })
     await run(ctx, main.id, 'm3', 'z')
     assert.ok(claude.calls[2].tools.some((t) => (t as { defer_loading?: boolean }).defer_loading))
 
-    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS] })
     ctx.settings.put({ loop: { toolSearch: 'off' } })
     await run(ctx, main.id, 'm4', 'w')
     assert.ok(!claude.calls[3].tools.some((t) => 'defer_loading' in t))
@@ -550,7 +550,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
     const sugg = ctx.suggestions.list(main.id, 'open')
     assert.equal(sugg.length, 3)
     const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
-    assert.throws(() => ctx.suggestions.create({ agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'x' }, turn, { kind: 'integration', pluginId: 'code' }, 'r'), /already have 2 open/)
+    assert.throws(() => ctx.suggestions.create({ agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'x' }, turn, { kind: 'integration', pluginId: 'vault' }, 'r'), /already have 2 open/)
 
     const app = createApp(ctx, 'tok'.repeat(20))
     const h = { Authorization: `Bearer ${'tok'.repeat(20)}`, 'Content-Type': 'application/json' }
@@ -623,7 +623,7 @@ test('S: dismiss is silent; a skill proposal installs and enables on accept; rou
 })
 
 test('S3: suggestions from a routine turn outside active hours are held', async () => {
-  await withCtx([[toolUse('s1', 'suggest', { kind: 'integration', pluginId: 'code', reason: 'r' })], [text('NO_REPLY')]], async ({ ctx, main }) => {
+  await withCtx([[toolUse('s1', 'suggest', { kind: 'integration', pluginId: 'google', reason: 'r' })], [text('NO_REPLY')]], async ({ ctx, main }) => {
     ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: false, everyMinutes: 120 }, activeHours: { start: '00:00', end: '00:01' }, digestTime: null } })
     ctx.settings.put({ timezone: 'UTC' })
     // 'code' is available (no tools yet); allowed as a suggestion target only when suggestable: here it has no tools, but explicit ids still validate

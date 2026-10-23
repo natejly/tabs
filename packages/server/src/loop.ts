@@ -17,7 +17,7 @@ import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
 import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
-import { LOCAL_SEARCH_NAME } from './toolsearch.js'
+import { LOAD_NAMESPACE, LOCAL_SEARCH_NAME, markLoaded } from './toolsearch.js'
 import { describeEdits } from './approvals.js'
 import { auditView, closeCall, recheckFor, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
@@ -302,6 +302,8 @@ export class Loop {
     for (let r = this.runs.get(agent.id); r?.abort.signal.aborted; r = this.runs.get(agent.id)) await r.done
 
     if (!this.allowWake(agent.id, initiator)) return { dispatched: true, mode: 'queued' }
+    // Show working before the batch window and the model call. Don't cover an approval that's already waiting.
+    if (initiator === 'user' && !req.hidden && agent.status !== 'waiting') ctx.agents.setStatus(agent.id, 'thinking')
     let attachments: AttachmentRef[] | undefined
     if (req.attachments?.length) {
       const owner = ctx.plugins.list().find((p) => p.claimAttachments)
@@ -1075,7 +1077,7 @@ export class Loop {
         ctx.msgs.append(t.mSessionId, { role: 'assistant', content: [{ type: 'text', text: '(done)' }] as never })
         return ''
       }
-      if (snap.local && uses.some((u) => u.name === LOCAL_SEARCH_NAME)) snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools }) // matches join the tool list from the next call
+      if (snap.local && uses.some((u) => u.name === LOCAL_SEARCH_NAME || u.name === LOAD_NAMESPACE)) snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools }) // matches join the tool list from the next call
 
       // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
       if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 1)) && !signal.aborted)
@@ -1106,7 +1108,15 @@ export class Loop {
     const { ctx } = this
     const { t, signal } = o
     const source = o.source ?? 'user'
-    const def = snap.defs.find((d) => d.name === u.name)
+    let def = snap.defs.find((d) => d.name === u.name)
+    // Schema was omitted from the prompt. A call by name still runs, and the schema joins the next turn.
+    if (snap.unloaded.has(u.name)) {
+      markLoaded(ctx, t.mSessionId, [u.name])
+      if (!def) {
+        const plugin = snap.owner.get(u.name)
+        def = plugin ? ctx.plugins.get(plugin)?.tools.find((d) => d.name === u.name) : undefined
+      }
+    }
     let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
     const outbound = snap.outbound.has(u.name) || (!!def?.outboundWhenTainted && softTaint)
     const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
@@ -1121,6 +1131,7 @@ export class Loop {
     let thumb: Thumb | undefined
     let editNote: string | undefined
     let edited: string[] = []
+    const toolStarted = Date.now()
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
       if (editNote) { output = `${editNote}\n${output}`; if (forModel) forModel = `${editNote}\n${forModel}` } // tell the model what the owner changed
@@ -1129,15 +1140,16 @@ export class Loop {
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
       closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source, thumb })
-      ctx.trace.event({ type: 'tool', name: u.name, status: s, agentId: t.agent.id, child: !!o.child })
+      ctx.trace.event({ type: 'tool', name: u.name, status: s, agentId: t.agent.id, child: !!o.child, durationMs: Date.now() - toolStarted })
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
       const text = forModel ?? (output || '(empty)')
       // Images go to the model only on a direct call: a bridged call (code mode) hands its result to a program, which gets the text.
       return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError && !bridged ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
     }
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
-    if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
-    if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
+    if (!def) return finish('error', snap.unloaded.has(u.name)
+      ? `${u.name} is not loaded yet. Call load_namespace {namespace} for its plugin, or tool_search {query}, then call it again.`
+      : `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     try {
       authorizedBy = 'standing'
