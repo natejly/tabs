@@ -679,7 +679,7 @@ export type WidgetState = 'active' | 'done' | 'failed'
 export interface WidgetActionRequest { action: string; input?: Record<string, unknown> }
 export interface WidgetActionResponse { entry: Entry }
 
-export const REACTION_EMOJI = ['👍', '❤️', '😂', '✅', '👀', '🎉', '😮', '🙏', '👎'] as const
+export const REACTION_EMOJI = ['👍', '❤️', '😂', '✅', '👀', '🎉', '😮', '🙏', '👎', '❓'] as const
 export type ReactionEmoji = (typeof REACTION_EMOJI)[number]
 /** One per (emoji, by) on an entry. */
 export interface Reaction { emoji: ReactionEmoji; by: 'owner' | 'bot'; at: number }

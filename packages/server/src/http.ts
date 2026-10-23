@@ -14,7 +14,7 @@ import type { Ctx } from './ctx.js'
 import { contextOverride } from './settings.js'
 import { hookRoutes } from './hooks.js'
 import { SlotError, slotRoutes } from './slots.js'
-import { errMsg, HttpError } from './util.js'
+import { errMsg, HttpError, uid } from './util.js'
 
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
 const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
@@ -217,9 +217,16 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const had = (e.body.reactions ?? []).some((r) => r.emoji === emoji && r.by === 'owner')
     const rest = (e.body.reactions ?? []).filter((r) => !(r.emoji === emoji && r.by === 'owner'))
     const updated = ctx.tx.update(e.entryId, { reactions: on ? [...rest, { emoji, by: 'owner' as const, at: Date.now() }] : rest })
-    // Not a turn: the Bot sees it at the start of its next one.
+    // Warm emoji: the Bot sees a notice at the start of its next turn. Others: a hidden turn it may answer with no text.
     const bot = e.authorAgentId ?? e.agentId
-    if (on && !had && e.body.kind === 'assistant_text' && ctx.agents.get(bot)?.kind === 'bot') ctx.suggestions.addNotice(bot, `Owner reacted ${emoji} to your message "${e.body.text.slice(0, 80)}"`)
+    if (on && !had && e.body.kind === 'assistant_text' && ctx.agents.get(bot)?.kind === 'bot') {
+      if (e.body.plain || ['❤️', '😂', '🎉', '🙏'].includes(emoji)) ctx.suggestions.addNotice(bot, `Owner reacted ${emoji} to your message "${e.body.text.slice(0, 80)}"`)
+      else if (!ctx.settings.get().halted)
+        void ctx.loop.sendPrompt({
+          agentId: bot, messageId: uid(), hidden: true, initiator: 'user', why: `Owner reacted ${emoji}`,
+          text: `<reaction emoji="${emoji}" message_id="${e.entryId}">${e.body.text.slice(0, 300).replaceAll('<', '‹')}</reaction>\nThe owner reacted to your message above. 👍/✅ on a question, plan or proposal means yes/approved: go ahead and do it now without asking again. 👎/❓ means something was off: briefly ask what to change, or retry with a fixed answer if the problem is obvious. 👀/😮 or a reaction on a message that asked nothing: usually no reply is needed. If no reply is needed, end the turn with no text at all.`,
+        }).catch((err) => console.error('reaction turn failed', errMsg(err)))
+    }
     return c.json({ entry: updated })
   })
   app.post('/api/interrupt', async (c) => {
