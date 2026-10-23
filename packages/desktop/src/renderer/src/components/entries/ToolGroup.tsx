@@ -1,6 +1,7 @@
 import type { Entry } from '@grokbot/protocol'
 import { useState } from 'react'
 import { Icon } from '../icons'
+import { EntryView } from './EntryView'
 import { ToolCard } from './ToolCard'
 
 /** Consecutive tool calls: one entry = a single row; several = a collapsed "Ran 4 commands" group. */
@@ -21,6 +22,26 @@ export function ToolGroup({ entries, summary }: { entries: Entry[]; summary: str
         {failed > 0 && <span className="badge bad">{failed} failed</span>}
       </button>
       {open && <div className="tool-group-body">{tools.map((t) => <ToolCard key={t.id} tool={t.body} />)}</div>}
+    </div>
+  )
+}
+
+/** Tweaker-only: the child transcript, collapsed under the turn that spawned it. */
+export function SubagentFold({ title, entries }: { title: string; entries: Entry[] }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="tool-group subagent-fold">
+      <button type="button" className="tool-group-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
+        <span>Subagent · {title}</span>
+      </button>
+      {open && (
+        <div className="tool-group-body">
+          {entries.length === 0
+            ? <span className="hint">No output yet</span>
+            : entries.map((e) => <EntryView key={e.entryId} entry={e} showAuthor={false} />)}
+        </div>
+      )}
     </div>
   )
 }

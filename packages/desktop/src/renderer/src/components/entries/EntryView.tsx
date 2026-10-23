@@ -86,16 +86,21 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           </div>
         </div>
       )
-    case 'assistant_text':
+    case 'assistant_text': {
       if (!b.text && b.streaming) return null
+      // A subagent handoff is the parent speaking, not a proactive "Subagent / Held" card.
+      const handoff = b.proactive?.source === 'task' && b.proactive.why.startsWith('Subagent')
+      const held = handoff ? false : b.held
+      const proactive = handoff ? undefined : b.proactive
       return (
-        <div className={`assistant${b.held ? ' held' : ''}`}>
+        <div className={`assistant${held ? ' held' : ''}`}>
           {byline}
-          {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
-          {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
+          {proactive && <ProactiveBadge source={proactive.source} why={proactive.why} held={held} />}
+          {!proactive && held && <ProactiveBadge source="" why="" held />}
           <Markdown text={b.text} streaming={b.streaming} />
         </div>
       )
+    }
     case 'thinking':
       return <Thinking summary={b.summary} streaming={b.streaming} />
     case 'tool_call':

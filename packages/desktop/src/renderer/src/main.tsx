@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { RowerGallery } from './components/RowerGallery'
 import './styles.css'
+import './motion.css'
 
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 
