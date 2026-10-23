@@ -46,7 +46,7 @@ test('status: an unknown id is "not installed"; get throws SlotError and never r
 
 test('a consumer with a not-ready default provider is needs_connection with the slot hint and offers no tools', () => {
   const { ctx, cleanup } = mk([plug('cons', { consumes: ['search'] }), plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] })], { search: 'a' })
-  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('cons')!), { state: 'needs_connection', hint: 'Web search: L-a — no key' })
+  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('cons')!), { state: 'needs_connection', hint: 'Web search (L-a) is not ready: no key. Choose or fix a provider in Settings > Plugins.' })
   const main = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', 'cons'] })
   assert.ok(!buildSnapshot(ctx, main).defs.some((d) => d.name === 'cons_tool'))
   cleanup()
@@ -167,7 +167,7 @@ const slotRow = async (app: ReturnType<typeof createApp>, slot: SlotId, c?: stri
 test('an agent-slot provider is available while a daemon of its platform is paired (online or not); its consumer goes needs_connection, never throws', () => {
   const { ctx, cleanup } = mk([]) // the real `mac` plugin consumes local-exec and provides zsh (darwin)
   const cons = ctx.plugins.get('mac')!
-  assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "Owner's computer: Not available on this platform: no computer of that kind is paired. Open the Boathouse desktop app on it" })
+  assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "Owner's computer is not ready: Not available on this platform: no computer of that kind is paired. Open the Boathouse desktop app on it. Choose or fix a provider in Settings > Plugins." })
   assert.deepEqual(ids(ctx, ['mac']), ['core'])
   hello(ctx, 'm1', 'linux')
   assert.equal(ctx.plugins.status(cons).state, 'needs_connection')

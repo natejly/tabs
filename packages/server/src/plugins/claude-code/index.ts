@@ -6,9 +6,10 @@ import { enqueue, push, recoverMerges } from './merge.js'
 import { codeRoutes } from './routes.js'
 import { recoverSessions, resume, steer, stop, tick } from './runner.js'
 import { config, merges, sessions } from './store.js'
+import { pickRepoWidget } from './pickrepo.js'
 import { codeTools } from './tools.js'
 
-const GUIDE = 'Sessions run on the owner\'s Mac in a repo they chose. Start one for a task with a clear brief; check status before steering; queue a merge only when the session says it is done and tests pass. Never claim a merge or push happened unless claude_code_status says so.'
+const GUIDE = 'Claude Code is an app: sessions run on the owner\'s Mac in a repo they chose. If no repo is named (or it is not configured) claude_code_start shows the owner a Choose repo card, so never ask for a path. Start sessions with a clear brief; check status before steering; queue a merge only when the session says it is done and tests pass. Never claim a merge or push happened unless claude_code_status says so.'
 
 /** Throws on bad data. */
 const parseCard = (v: unknown): CodeCardData => {
@@ -26,6 +27,7 @@ const plugin: PluginManifest = {
   name: 'Claude Code',
   icon: 'code',
   version: '1.0.0',
+  app: true,
   description: 'Run Claude Code sessions in your repos, with approvals and merge',
   tools: codeTools,
   hot: ['claude_code_status'],
@@ -35,6 +37,7 @@ const plugin: PluginManifest = {
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
   widgets: {
+    'claude-code.pick_repo': pickRepoWidget,
     'claude-code.session': {
       parse: parseCard,
       actions: {
@@ -46,9 +49,9 @@ const plugin: PluginManifest = {
     },
   },
   status: (ctx) =>
-    !config(ctx).repos.length ? { state: 'needs_connection', hint: 'No repo added yet. Ask the owner to open Apps > Claude Code and click "Add repo" (or type /code) to pick a git repo folder.' }
-    : config(ctx).auth === 'apiKey' && !resolveKey(ctx, 'anthropic') ? { state: 'needs_connection', hint: 'Add an Anthropic key, or switch Claude Code back to your Claude login' }
+    config(ctx).auth === 'apiKey' && !resolveKey(ctx, 'anthropic') ? { state: 'needs_connection', hint: 'Claude Code is set to use an Anthropic API key and none is saved. Add one, or switch Claude Code back to your Claude login.' }
     : { state: 'ready' },
+  connectVia: () => ({ kind: 'key', provider: 'anthropic', label: 'Anthropic API key' }),
   migrate: async (ctx) => {
     recoverSessions(ctx)
     await recoverMerges(ctx)
