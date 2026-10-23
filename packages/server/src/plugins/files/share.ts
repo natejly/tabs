@@ -37,7 +37,7 @@ export function sharePage(ctx: Ctx, agentId: string, title: string, text: string
 
 export const shareTool: ToolDef = {
   name: 'share_page',
-  description: 'Turn a report or plan into a standalone HTML page in this Bot\'s files. Returns the file path (the owner can open it in Files and copy the path). Offer this when your answer is a report or a plan.',
+  description: 'Turn a report or plan into a standalone HTML file. Returns the path so the owner can open it in Files.',
   properties: { title: S('Page title'), text: S('The report or plan in markdown') },
   required: ['title', 'text'],
   summary: (i) => `Share page "${i.title}"`,
