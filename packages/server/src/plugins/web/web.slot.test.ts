@@ -59,7 +59,7 @@ test('web: choosing brave without a key makes the web plugin needs_connection wi
   const s = setup(undefined, { search: 'brave' })
   const st = s.ctx.plugins.status(s.ctx.plugins.get('web')!)
   assert.equal(st.state, 'needs_connection')
-  assert.match((st as { hint: string }).hint, /Brave Search needs BRAVE_API_KEY on the server/)
+  assert.match((st as { hint: string }).hint, /Add BRAVE_API_KEY to the server's \.env to use Brave Search/)
   assert.deepEqual(names(s.ctx, s.agent, 'anthropic'), { defs: [], server: [] })
   s.done()
 })

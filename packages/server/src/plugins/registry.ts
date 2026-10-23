@@ -1,5 +1,5 @@
 import { CORE_PLUGIN } from '@grokbot/protocol'
-import type { Agent, AppKind, PluginInfo, PluginState, Skill, ToolPolicy } from '@grokbot/protocol'
+import type { Agent, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@grokbot/protocol'
 import { serverToolName, type PluginManifest, type PluginStatus } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, SCHEMA } from '../db.js'
@@ -45,6 +45,7 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
   ...(m.skills ? { skills: m.skills } : {}),
   ...(m.connection ? { connection: m.connection } : {}),
   kind: kindOf(m),
+  ...(m.app ? { app: true } : {}),
   ...(m.hidden || m.suggestable === false ? { hidden: true } : {}),
   defaultEnabled: m.defaultEnabled,
   ...(m.requires ? { requires: m.requires } : {}),
@@ -108,7 +109,7 @@ export class Plugins {
 
   /** Readiness of the plugin itself, independent of any Bot. */
   status(m: PluginManifest): PluginStatus {
-    if (this.isOff(m.id)) return { state: 'needs_connection', hint: 'Off in Settings' }
+    if (this.isOff(m.id)) return { state: 'needs_connection', hint: 'Turned off in Settings > Plugins.' }
     let st: PluginStatus
     try {
       st = m.status?.(this.ctx) ?? { state: 'ready' }
@@ -121,11 +122,25 @@ export class Plugins {
       if (SLOTS[slot].side === 'client') continue
       const s = this.ctx.slots.status(slot)
       if (s.state === 'ready') continue
-      const msg = s.state === 'error' ? s.error : s.state === 'needs_connection' ? (s.hint ?? 'needs setup') : 'needs review'
-      const prov = s.provider ? `${this.ctx.slots.providers(slot).find((x) => x.p.id === s.provider)?.p.label ?? s.provider} — ` : ''
-      return { state: 'needs_connection', hint: `${SLOTS[slot].label}: ${prov}${msg}` }
+      const msg = (s.state === 'error' ? s.error : s.state === 'needs_connection' ? (s.hint ?? 'needs setup') : 'needs review').replace(/[.\s]+$/, '')
+      const prov = s.provider ? ` (${this.ctx.slots.providers(slot).find((x) => x.p.id === s.provider)?.p.label ?? s.provider})` : ''
+      return { state: 'needs_connection', hint: `${SLOTS[slot].label}${prov} is not ready: ${msg}. Choose or fix a provider in Settings > Plugins.` }
     }
     return st
+  }
+
+  /** How the owner connects `m`: its own descriptor, else by connection type; a consumer whose engine is missing opens Settings > Plugins. */
+  connectVia(m: PluginManifest): ConnectVia {
+    const own = m.connectVia?.(this.ctx)
+    if (own) return own
+    if (m.connection) return { kind: m.connection.provider === 'mcp' ? 'mcp' : 'oauth' }
+    const ownReady = (() => { try { return (m.status?.(this.ctx) ?? { state: 'ready' }).state === 'ready' } catch { return false } })()
+    return ownReady && !this.isOff(m.id) && m.consumes?.length ? { kind: 'open', target: 'settings:plugins' } : { kind: 'open', target: 'app' }
+  }
+
+  /** Agent-facing text for a plugin that needs connecting, with the deep link the owner can click. */
+  connectNote(m: PluginManifest, hint?: string): string {
+    return `${m.name} needs connecting${hint ? `: ${hint.replace(/[.\s]+$/, '')}` : ''}. The owner can connect it here: boathouse://connect/${m.id}`
   }
 
   defaultIds(): string[] {
@@ -189,6 +204,16 @@ export class Plugins {
   notEnabled(agent: Agent): string[] {
     const on = new Set(this.idsFor(agent))
     return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && !providerOnly(m) && !this.isOff(m.id) && (m.tools.length || m.serverTools?.length || m.suggestable === true)).map((m) => `${m.name} (${m.id})`)
+  }
+
+  /** Connect notes (with deep links) for plugins this Bot has enabled whose tools are missing until the owner connects them. */
+  needsConnect(agent: Agent): string[] {
+    return this.idsFor(agent).flatMap((id) => {
+      const m = this.get(id)
+      if (!m || id === CORE_PLUGIN || this.isOff(id) || isHidden(m)) return []
+      const st = this.status(m)
+      return st.state === 'needs_connection' ? [this.connectNote(m, st.hint)] : []
+    })
   }
 
   /**

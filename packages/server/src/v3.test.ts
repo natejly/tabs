@@ -562,6 +562,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
     assert.ok(ctx.agents.get(main.id)!.plugins!.includes('google'))
     assert.ok(ctx.suggestions.pendingNotices(main.id).some((n) => /needs connection|not connected/.test(n)))
     assert.equal((ctx.tx.get(intSug.entryId)!.body as { note?: string }).note, 'needs connection')
+    assert.ok(ctx.suggestions.pendingNotices(main.id).some((n) => n.includes('boathouse://connect/google')))
 
     // notices ride along with the Bot's next turn, then are cleared
     await run(ctx, main.id, 'm2', 'thanks')
