@@ -1,7 +1,7 @@
 // pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (unsigned unless CSC_* set).
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 
@@ -25,7 +25,7 @@ const bsqlVersion = JSON.parse(readFileSync(resolve(bsqlDir, 'package.json'), 'u
 mkdirSync(`${stage}/server`, { recursive: true })
 writeFileSync(`${stage}/server/package.json`, '{"private":true,"type":"module"}')
 // The SDK require.resolve()s its native claude binary from the bundle's location, so stage it beside better-sqlite3 (same version as the SDK).
-const sdkDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('@anthropic-ai/claude-agent-sdk/package.json'), '..')
+const sdkDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('@anthropic-ai/claude-agent-sdk'), '..') // bare id: the SDK's exports hide ./package.json; sdk.mjs sits at the package root
 const sdkVersion = JSON.parse(readFileSync(resolve(sdkDir, 'package.json'), 'utf8')).version
 run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
 run('npx', ['--yes', 'prebuild-install', '-r', 'electron', '-t', electronVersion, '--arch', 'arm64', '--platform', 'darwin'], { cwd: `${stage}/server/node_modules/better-sqlite3` })
@@ -45,8 +45,9 @@ const env = { ...process.env }
 if (!env.CSC_LINK && !env.CSC_NAME) env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
 run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })
 
-// Post-build checks on the produced app: fuses as intended and (when signing) every Mach-O under Resources signed.
+// Post-build checks on the produced app: the SDK's native claude binary shipped (extraResources, outside app.asar), fuses as intended and (when signing) every Mach-O under Resources signed.
 const app = resolve(root, 'packages/desktop/release/mac-arm64/Boathouse.app')
+accessSync(`${app}/Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude`, constants.X_OK) // throws ENOENT/EACCES if the bundled claude binary is missing or not executable
 const fuses = execFileSync('pnpm', ['exec', 'electron-fuses', 'read', '--app', app], { cwd: resolve(root, 'packages/desktop'), encoding: 'utf8' })
 for (const want of ['RunAsNode is Disabled', 'EnableNodeOptionsEnvironmentVariable is Disabled', 'EnableNodeCliInspectArguments is Disabled', 'EnableEmbeddedAsarIntegrityValidation is Enabled', 'OnlyLoadAppFromAsar is Enabled'])
   if (!fuses.includes(want)) throw new Error(`fuse check failed: expected "${want}"\n${fuses}`)
