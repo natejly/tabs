@@ -4,6 +4,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
+import { clearCheckin } from './feel.js'
 import { commitsSince, jobWake, killPid, logBytes, parseBoxProbe, pidAlive, readExit, readTail, boxProbeScript } from './jobs.js'
 import { uid } from './util.js'
 
@@ -190,6 +191,7 @@ export class Tasks {
     task.result = (result ?? text).slice(0, 20_000)
     this.coll.put(task)
     this.ctrls.delete(task.id)
+    clearCheckin(this.ctx, task.id)
     this.ctx.hub.publish('task', task)
     this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
     if (notify && status !== 'cancelled') this.send(task, text)
