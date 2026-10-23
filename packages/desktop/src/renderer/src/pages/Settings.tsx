@@ -3,12 +3,15 @@ import {
   type Effort, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@grokbot/protocol'
 import { useEffect, useState, type ComponentType } from 'react'
-import { errText } from '../api'
+import { api, errText } from '../api'
 import { Icon } from '../components/icons'
-import { useApp } from '../context'
+import { useApp, type View } from '../context'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
+import { useTweaker, setTweaker } from '../lib/tweaker'
 import { Banner, EmptyState, Field, Switch, useNow } from '../ui'
+import { Activity } from './Activity'
+import { Usage } from './Usage'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -19,6 +22,12 @@ const MODE_LABEL: Record<Mode, string> = {
 const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', always: 'Always allow', never: 'Never' }
 
 type Save = (patch: Partial<SettingsT>) => Promise<void>
+type SettingsTab = 'settings' | 'activity' | 'usage'
+const TABS: { id: SettingsTab; label: string }[] = [
+  { id: 'settings', label: 'General' },
+  { id: 'activity', label: 'Activity' },
+  { id: 'usage', label: 'Usage' },
+]
 
 /** Advanced groups, in display order. To add a group (e.g. "Agent loop"), write a section component and append it here. */
 const ADVANCED: { id: string; title: string; Section: ComponentType<{ save: Save }> }[] = [
@@ -31,8 +40,9 @@ const ADVANCED: { id: string; title: string; Section: ComponentType<{ save: Save
 ]
 
 export function Settings() {
-  const { settings, patchSettings } = useApp()
+  const { view, setView, settings, patchSettings } = useApp()
   const [err, setErr] = useState<string | null>(null)
+  const tab: SettingsTab = view === 'activity' || view === 'usage' ? view : 'settings'
 
   /** Optimistic save (context applies it immediately); on failure show the error and roll back. */
   const save: Save = async (patch) => {
@@ -47,39 +57,59 @@ export function Settings() {
   return (
     <div className="page">
       <div className="page-head"><div><h1 className="page-title">Settings</h1></div></div>
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <section className="section">
-        <Field label="Model">
-          {(id) => (
-            <>
-              <CommitInput id={id} list="models" value={settings.model} onCommit={(v) => save({ model: v })} />
-              <datalist id="models"><option value={DEFAULT_MODEL} /><option value="claude-opus-5-5" /><option value={REVIEWER_MODEL} /></datalist>
-            </>
-          )}
-        </Field>
-        <Field label="Theme">
-          {(id) => (
-            <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
-            </select>
-          )}
-        </Field>
-        <ShowAvatars />
-        <LocalExecution />
-        <KillSwitch />
-      </section>
-      <details className="advanced">
-        <summary><span className="chev"><Icon name="chevron" size={12} /></span> Advanced</summary>
-        <div className="advanced-body">
-          {ADVANCED.map(({ id, title, Section }) => (
-            <section key={id} className="subsection" aria-label={title}>
-              <h3 className="subhead">{title}</h3>
-              <Section save={save} />
-            </section>
-          ))}
-        </div>
-      </details>
+      <div className="tabs" role="tablist" aria-label="Settings">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" className="tab" aria-selected={tab === t.id} onClick={() => setView(t.id as View)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === 'activity' ? <Activity /> : tab === 'usage' ? <Usage /> : (
+        <>
+          {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+          <section className="section">
+            <Field label="Model">
+              {(id) => (
+                <>
+                  <CommitInput id={id} list="models" value={settings.model} onCommit={(v) => save({ model: v })} />
+                  <datalist id="models"><option value={DEFAULT_MODEL} /><option value="claude-opus-5-5" /><option value={REVIEWER_MODEL} /></datalist>
+                </>
+              )}
+            </Field>
+            <Field label="Theme">
+              {(id) => (
+                <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                </select>
+              )}
+            </Field>
+            <Field label="Preferred task location">
+              {(id) => (
+                <select id={id} title="Where the agent tries first; it falls back to the other automatically." value={settings.taskLocation} onChange={(e) => save({ taskLocation: e.target.value as SettingsT['taskLocation'] })}>
+                  <option value="host">Local Mac</option>
+                  <option value="box">Agent box</option>
+                </select>
+              )}
+            </Field>
+            <ShowAvatars />
+            <Tweaker />
+            <LocalExecution />
+            <KillSwitch />
+          </section>
+          <details className="advanced">
+            <summary><span className="chev"><Icon name="chevron" size={12} /></span> Advanced</summary>
+            <div className="advanced-body">
+              {ADVANCED.map(({ id, title, Section }) => (
+                <section key={id} className="subsection" aria-label={title}>
+                  <h3 className="subhead">{title}</h3>
+                  <Section save={save} />
+                </section>
+              ))}
+            </div>
+          </details>
+        </>
+      )}
     </div>
   )
 }
@@ -109,6 +139,36 @@ function TimezoneSection({ save }: { save: Save }) {
       <CommitInput id="tz" aria-label="Timezone" list="zones" value={settings.timezone} onCommit={(v) => save({ timezone: v })} />
       <datalist id="zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
     </>
+  )
+}
+
+function Tweaker() {
+  const on = useTweaker()
+  return (
+    <div className="field">
+      <div className="row gap-3">
+        <span className="grow item-title">Tweaker</span>
+        <Switch checked={on} label="Tweaker" onChange={setTweaker} />
+      </div>
+      {on && <LoopLog />}
+    </div>
+  )
+}
+
+function LoopLog() {
+  const [lines, setLines] = useState<string[]>([])
+  const [err, setErr] = useState<string | null>(null)
+  const load = () => { api.loopLog().then(setLines).catch((e) => setErr(errText(e))) }
+  useEffect(() => { load() }, [])
+  return (
+    <div className="stack gap">
+      <div className="row gap">
+        <span className="grow hint">Loop log</span>
+        <button type="button" className="btn sm ghost" onClick={load}>Refresh</button>
+      </div>
+      {err && <div className="error-text" role="alert">{err}</div>}
+      <pre className="loop-log">{lines.join('\n') || 'Empty'}</pre>
+    </div>
   )
 }
 

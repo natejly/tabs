@@ -40,8 +40,9 @@ export class Agents {
 
   ensureMain(): Agent {
     const main = this.list().find((a) => a.isMain)
-    if (main?.name === 'Grok') return this.update(main.id, { name: 'Stroke' }) // rebrand migration; owner-chosen names untouched
-    return main ?? this.create({ name: 'Stroke', emoji: '🤖' }, true)
+    // ponytail: boot renames the main bot; drop this if owners should keep a custom name
+    if (!main) return this.create({ name: 'aboathouse', emoji: '🤖' }, true)
+    return main.name === 'aboathouse' ? main : this.update(main.id, { name: 'aboathouse' })
   }
 
   create(input: AgentInput, isMain = false): Agent {

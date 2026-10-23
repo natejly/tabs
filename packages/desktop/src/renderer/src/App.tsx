@@ -4,16 +4,14 @@ import { HaltedBanner } from './components/HaltedBanner'
 import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
-import { Activity } from './pages/Activity'
 import { Library } from './pages/Library'
 import { Routines } from './pages/Routines'
 import { Settings } from './pages/Settings'
 import { Tasks } from './pages/Tasks'
-import { Usage } from './pages/Usage'
 import { Avatar, EmptyState } from './ui'
 
 function Shell() {
-  const { view, selected, editor, setEditor } = useApp()
+  const { view, selected, editor } = useApp()
   return (
     <div className="app">
       <Sidebar />
@@ -25,15 +23,12 @@ function Shell() {
             <EmptyState
               icon={<Avatar agent={{ id: 'first-bot', name: 'Bot' }} size="xl" />}
               title="No Bots"
-              action={<button className="btn primary" onClick={() => setEditor({ mode: 'bot' })}>Create a Bot</button>}
             />
           ))}
         {view === 'tasks' && <Tasks />}
         {view === 'routines' && <Routines />}
         {view === 'library' && <Library />}
-        {view === 'activity' && <Activity />}
-        {view === 'usage' && <Usage />}
-        {view === 'settings' && <Settings />}
+        {(view === 'settings' || view === 'activity' || view === 'usage') && <Settings />}
       </main>
       {editor && <BotEditor key={editor.agent?.id ?? editor.mode} />}
       <Switcher />

@@ -8,6 +8,7 @@ import { useEvents } from './useEvents'
 
 export type View = 'chat' | 'tasks' | 'routines' | 'library' | 'activity' | 'usage' | 'settings'
 const VIEWS: View[] = ['chat', 'tasks', 'routines', 'library', 'activity', 'usage', 'settings']
+const shownAgent = (a: Agent): Agent => (a.isMain && a.name !== 'aboathouse' ? { ...a, name: 'aboathouse' } : a)
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
 export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
 export type BotEditorState = null | { mode: 'bot' | 'room'; agent?: Agent }
@@ -93,7 +94,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(async () => {
     const [a, t, r, m, s] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings()])
-    setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
+    setAgents(a.map(shownAgent)); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     setSelectedId((cur) => cur && a.some((x) => x.id === cur) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
   }, [])
 
@@ -185,7 +186,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (notable && e.createdAt >= startedAt.current && !(v === 'chat' && sel === e.agentId)) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
-      } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
+      } else if (m.channel === 'agent') setAgents((l) => upsertById(l, shownAgent(m.data), (x) => x.id))
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
@@ -216,7 +217,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
     openInLibrary: (item) => { setLibraryItem(item); setView('library') },
     editor, setEditor,
-    refreshAgents: async () => setAgents(await api.agents()),
+    refreshAgents: async () => setAgents((await api.agents()).map(shownAgent)),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
   }), [agents, tasks, routines, machines, settings, selectedId, view, libraryItem, panels, panelDispatch, editor, unread, botEvents, showAvatars, setShowAvatars, switcherOpen, select, navigate, stopAll, resume, markRead])
