@@ -37,6 +37,14 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
   assert.equal(decisionWidget('google.draft'), true)
   assert.equal(decisionWidget('google.email'), false)
   assert.equal(decisionWidget('shop.purchase'), true)
+  assert.equal(decisionWidget('claude-code.pick_repo'), true)
+  assert.equal(decisionWidget('claude-code.session'), false)
+  const session = e({ kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', data: {}, fallback: 'Coding', state: 'active' })
+  assert.equal(visibleEntry(session, false), false)
+  assert.equal(visibleEntry(session, true), false)
+  const partial = e({ kind: 'assistant_text', text: 'Hel', streaming: true })
+  assert.equal(visibleEntry(partial, false), false)
+  assert.equal(visibleEntry(partial, true), true)
 })
 
 test('errors are plain in simple mode, raw in Tweaker mode', () => {

@@ -1,6 +1,6 @@
 /** App-wide event bus. Events: 'new-conversation' (⌘N), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay): the welcome tour listens. */
 export const bus = new EventTarget()
-export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'open-computer' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew'
+export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'open-computer' | 'show-side' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew'
 /** 'reply-to' carries { agentId, entryId, quote } (the composer shows a "Replying to" chip). */
 /** 'quote-text' carries { agentId, text } (the composer inserts it as a Markdown quote). */
 /** 'chat-error' carries { agentId, message } (Chat shows it in its error banner). */
@@ -8,6 +8,12 @@ export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'op
 /** 'apps:open': an app was queued with openAppNext while the Apps page is already showing; it takes it. */
 /** 'navigate' carries a navigate() target (for components that render outside the app context, e.g. Markdown links). */
 /** 'new-crew': the More menu asked to name a crew; the sidebar opens the name popover. */
+/** 'show-side': open the chat's side panel. Chat is mounted, so the event is enough. */
+let sidePending = false
+/** Chat is not mounted yet (another page, or a different Bot is about to take the view). It consumes this on mount. */
+export const requestSide = (): void => { sidePending = true }
+export const peekSide = (): boolean => sidePending
+export const consumeSide = (): void => { sidePending = false }
 /** 'talk:toggle' carries the agentId as its detail (the /talk provider listens). */
 export const emit = (name: BusEvent, detail?: unknown): void => { bus.dispatchEvent(new CustomEvent(name, { detail })) }
 /** Subscribe; returns an unsubscribe function (use in useEffect cleanup). */

@@ -3,7 +3,8 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
-import { emit, on } from '../lib/bus'
+import { consumeSide, emit, on, peekSide } from '../lib/bus'
+import { freshArrive, noteArrive } from '../lib/arrive'
 import { bubblesOn, bubbleRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
@@ -82,6 +83,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  const [loadGen, setLoadGen] = useState(0)
   const [confirming, setConfirming] = useState(false)
   useEffect(() => { if (!confirming) return; const t = setTimeout(() => setConfirming(false), 4000); return () => clearTimeout(t) }, [confirming])
   useEffect(() => setConfirming(false), [agentId])
@@ -101,6 +103,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         if (cancelled) return
         add(r.entries)
         setHasMore(r.entries.length >= PAGE)
+        setLoadGen((n) => n + 1)
         setLoaded(true)
         probe(r.entries[0]?.seq)
       })
@@ -134,7 +137,13 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
   const prevTabs = useRef(0)
-  useEffect(() => { setSideOpen(false); prevTabs.current = panel.tabs.length }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // A Code-rail click from another Bot or page sets this before this chat mounts.
+    if (peekSide() && active.current) { consumeSide(); setPaneOpen(false); setSideOpen(true); prevTabs.current = panel.tabs.length; return }
+    if (peekSide()) return
+    setSideOpen(false)
+    prevTabs.current = panel.tabs.length
+  }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (panel.tabs.length > prevTabs.current) { setSideOpen(true); setPaneOpen(false) }
     prevTabs.current = panel.tabs.length
@@ -143,7 +152,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     const offNew = on('new-conversation', () => { if (active.current) startFresh() })
     const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
     const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); setPaneOpen(false); setSideOpen(true) })
-    return () => { offNew(); offStop(); offComputer() }
+    const offSide = on('show-side', () => { if (!active.current) return; setPaneOpen(false); setSideOpen(true) })
+    return () => { offNew(); offStop(); offComputer(); offSide() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
@@ -183,7 +193,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     else if (atBottom.current) el.scrollTop = el.scrollHeight
   }, [entries, agent?.status, floor?.thinking.length])
 
-  const items = useMemo(() => groupEntries(entries.filter((e) => visibleEntry(e, advancedMode)), advancedMode), [entries, advancedMode])
+  const feed = useMemo(() => entries.filter((e) => visibleEntry(e, advancedMode)), [entries, advancedMode])
+  const items = useMemo(() => groupEntries(feed, advancedMode), [feed, advancedMode])
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
       const b = entries[i]!.body
@@ -191,6 +202,12 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     }
     return undefined as PlanItem[] | undefined
   }, [entries])
+  const arrive = useRef(freshArrive())
+  const arriveGen = useRef(0)
+  const resetArrive = loaded && arriveGen.current !== loadGen
+  if (resetArrive) arriveGen.current = loadGen
+  const arrived = noteArrive(arrive.current, feed, { loaded, animate: !advancedMode, reset: resetArrive })
+  if (arrived !== arrive.current) arrive.current = arrived
 
   const bubbles = bubblesOn(settings?.messageBubbles, advancedMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
@@ -215,7 +232,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   useEffect(() => { if (agent && agent.status !== 'idle') setPending(false) }, [agent])
   if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : agent!.status !== 'idle'
-  const presence = agent && pending && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent
+  const drafting = !advancedMode && entries.some((e) => e.sessionId === sessionId && e.body.kind === 'assistant_text' && e.body.streaming)
+  const presence = agent && (pending || drafting) && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
@@ -266,18 +284,20 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
               : <div key={`t-${it.entries[0].entryId}`} className="tool-line hint" role="status">{it.summary}</div>
             if (it.type === 'subagent') return <div key={`s-${it.taskId}`}><SubagentFold title={it.title} entries={it.entries} /></div>
+            const r = runs[i]
+            const wrapped = !!(bubbles && r.side)
+            const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
             const view = (
-              <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`} className={it.entry.body.kind === 'widget' ? 'entry-widget' : undefined}>
+              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : ''].filter(Boolean).join(' ') || undefined}>
                 <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} />
               </div>
             )
-            const r = runs[i]
-            return bubbles && r.side ? <BubbleWrap key={it.entry.entryId} side={r.side} tail={r.tail}>{view}</BubbleWrap> : view
+            return wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
           })}
           {advancedMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && <Presence agent={presence} />}
-          {crew && (advancedMode ? !!thinking : busy || pending) && <div className="crew-thinking" role="status">{advancedMode && <span className="dot thinking" aria-hidden="true" />} {advancedMode ? thinking : 'working…'}</div>}
+          {crew && (advancedMode ? !!thinking : busy || pending || drafting) && <div className="crew-thinking" role="status">{advancedMode && <span className="dot thinking" aria-hidden="true" />} {advancedMode ? thinking : 'working…'}</div>}
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
