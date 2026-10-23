@@ -84,7 +84,7 @@ function flakyPlugin(run: ToolDef['run']): { plugin: Parameters<Ctx['plugins']['
   }
 }
 
-test('plan: a failed step is retried once, then downstream steps are cancelled', async () => {
+test('plan: a failed step is retried once, then downstream steps are failed', async () => {
   let n = 0
   const { plugin } = flakyPlugin(async () => {
     n++
@@ -124,9 +124,9 @@ test('plan: a failed step is retried once, then downstream steps are cancelled',
     await made.ctx.loop.idle(main.id)
     assert.equal(m, 2)
     const plan = planOf(made.ctx, main.id)
-    assert.ok(plan && plan.kind === 'plan' && plan.todos[1].status === 'cancelled')
+    assert.ok(plan && plan.kind === 'plan' && plan.todos[1].status === 'failed')
     const call = bodies(made.ctx, main.id).find((b) => b.kind === 'tool_call' && b.name === 'flaky_step')
-    assert.ok(call && call.kind === 'tool_call' && /Downstream steps cancelled: then this/.test(call.output ?? ''))
+    assert.ok(call && call.kind === 'tool_call' && /Downstream steps failed: then this/.test(call.output ?? ''))
   } finally { made.cleanup() }
 })
 

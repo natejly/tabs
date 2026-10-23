@@ -1,6 +1,7 @@
 import type { PlanItem } from '@boathouse/protocol'
 
 const LABEL: Record<string, string> = {
+  waiting: 'Waiting',
   blocked: 'Blocked',
   ready: 'Ready',
   in_progress: 'In progress',
@@ -10,12 +11,15 @@ const LABEL: Record<string, string> = {
   pending: 'Pending',
 }
 
-/** Older cards and checkpoint rewrites omit `state`. Pending with an unfinished dependency is blocked. */
+/** Older cards omit `state`. Pending with an unfinished dependency is Waiting. A stored `blocked` whose reason is "waiting on …" is Waiting too. */
 function shown(t: PlanItem, todos: PlanItem[]): string {
+  if (t.state === 'blocked' && /^waiting on\b/.test(t.reason ?? '')) return 'waiting'
   if (t.state) return t.state
   if (t.status !== 'pending') return t.status
-  const done = new Set(todos.filter((x) => x.status === 'completed' && x.id).map((x) => x.id!))
-  return (t.dependsOn ?? []).some((d) => !done.has(d)) ? 'blocked' : t.dependsOn ? 'ready' : 'pending'
+  const by = new Map(todos.map((x, i) => [x.id ?? String(i + 1), x]))
+  const unmet = (t.dependsOn ?? []).filter((d) => by.get(d)?.status !== 'completed')
+  if (!unmet.length) return t.dependsOn ? 'ready' : 'pending'
+  return unmet.some((d) => by.get(d)?.status === 'failed' || by.get(d)?.status === 'cancelled') ? 'failed' : 'waiting'
 }
 
 /** Owner-facing plan. Dependency names and blocked status always; ids and edges only in Tweaker mode. */
@@ -25,7 +29,7 @@ export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boole
     const id = t.id ?? String(i + 1)
     return [
       ...(t.dependsOn ?? []).map((d) => `${d} → ${id}`),
-      ...(tweaker && t.blockedBy ? [`${id} blocked by ${t.blockedBy}`] : []),
+      ...(tweaker && t.blockedBy ? [`${id} failed because ${t.blockedBy}`] : []),
     ]
   })
   return (
@@ -42,7 +46,7 @@ export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boole
             {tweaker && <span className="plan-id hint">{id}</span>}
             <span className="plan-content">{t.content}</span>
             {deps.length > 0 && <span className="plan-deps hint">after {names.join(', ')}</span>}
-            {(t.reason || t.result) && (state === 'blocked' || state === 'failed' || state === 'cancelled') && <span className="plan-reason hint">{t.reason || t.result}</span>}
+            {(t.reason || t.result) && (state === 'waiting' || state === 'blocked' || state === 'failed' || state === 'cancelled') && <span className="plan-reason hint">{t.reason || t.result}</span>}
           </div>
         )
       })}

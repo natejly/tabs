@@ -48,12 +48,13 @@ export async function worktrees(repoPath: string): Promise<{ path: string; branc
   return out
 }
 
-/** New branch `name` off `base` in `<repo>/.claude/worktrees/<name>`. Fetches the base's remote first when base is `<remote>/<ref>`; a failed fetch (offline) uses the local ref. */
-export async function addWorktree(repoPath: string, name: string, base: string): Promise<{ path: string; branch: string }> {
+/** New branch `name` off `base` in `<repo>/<root>/worktrees/<name>` (`root` defaults to `.claude`). Fetches the base's remote first when base is `<remote>/<ref>`; a failed fetch (offline) uses the local ref. */
+export async function addWorktree(repoPath: string, name: string, base: string, root = '.claude'): Promise<{ path: string; branch: string }> {
   if (!WORKTREE_NAME.test(name) || name === '.' || name === '..') throw new Error('Branch name must be 1-64 letters, digits, dot, dash or underscore')
+  if (root !== '.claude' && root !== '.cursor') throw new Error('worktree root must be .claude or .cursor')
   const remote = base.includes('/') ? base.split('/')[0]! : undefined
   if (remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
-  const dir = path.join(repoPath, '.claude', 'worktrees', name)
+  const dir = path.join(repoPath, root, 'worktrees', name)
   await git(repoPath, ['worktree', 'add', '-b', name, dir, base])
   return { path: dir, branch: name }
 }

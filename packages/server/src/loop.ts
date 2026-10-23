@@ -6,6 +6,7 @@ import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
 import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat.js'
 import { wrapRoutinePayload } from './payload.js'
+import { jobBlocks } from './jobs.js'
 import { contextLine } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
@@ -818,6 +819,7 @@ export class Loop {
         }
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.timezone()) },
+          ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
           ...this.replyNote(m.replyTo),
           ...(m.parallel ? [{ type: 'text' as const, text: m.parallel }] : []),
@@ -1009,6 +1011,10 @@ export class Loop {
         streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: isPriced(model), ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
       }
       streams.finish(msg.content)
+      if (o.child) {
+        const m = /^sub:([^:]+)/.exec(t.mSessionId)
+        if (m) ctx.tasks.touchHandle(`sub:${m[1]}`)
+      }
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
       // Tell the owner we're on it before the tool cards appear (chat only, not in the model history).
@@ -1252,7 +1258,7 @@ export class Loop {
           out = scrub(await this.locked(lock, call))
         } catch (e2) {
           const blocked = this.failStep(t, turn, errMsg(e2))
-          throw new Error(`${errMsg(e2)}\nRetried once. Downstream steps cancelled: ${blocked || 'none'}. Do not run them.`)
+          throw new Error(`${errMsg(e2)}\nRetried once. Downstream steps failed: ${blocked || 'none'}. Do not run them.`)
         }
       }
       this.taint(snap, turn, u.name)
@@ -1300,7 +1306,7 @@ export class Loop {
     const todos = failDownstream(cp.todos, cur.id, reason)
     saveCheckpoint(this.ctx.db, t.agent.id, { ...cp, todos })
     if (turn.planEntryId) this.ctx.tx.update(turn.planEntryId, { todos: toPlanItems(todos) })
-    return todos.filter((s) => s.status === 'cancelled' && s.id !== cur.id).map((s) => s.content).join('; ')
+    return todos.filter((s) => s.status === 'failed' && s.id !== cur.id).map((s) => s.content).join('; ')
   }
 
   /** Web search/fetch run on Anthropic's side; surface them as tool_call cards (tool search is internal and stays out of the chat). */

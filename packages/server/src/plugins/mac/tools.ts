@@ -3,6 +3,7 @@ import { blockDelegatedCli, hasCodingSkill } from '../coding/gate.js'
 import { isDestructive } from '../../destructive.js'
 import { Capture, cap } from '../../util.js'
 import { PLACEHOLDER } from '../vault/resolve.js'
+import { parsePid } from '../../jobs.js'
 import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
 /** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
@@ -101,7 +102,7 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_session_start',
-    description: "Start a persistent interactive terminal session (tmux) on the OWNER's computer, e.g. to drive an interactive program like Claude Code. Needs their approval. Then use host_session_send and host_session_read; stop it with host_session_stop when done.",
+    description: "Start a persistent interactive terminal session (tmux) on the OWNER's computer for a program with no dedicated tool. Needs their approval. Not for cursor-agent; use cursor_run. Then host_session_send and host_session_read; stop with host_session_stop.",
     properties: { name: S('Session name: letters, digits, _ or -, up to 64'), command: S('Program to run in the session'), cwd: S('Working directory on the owner computer') },
     required: ['name', 'command'],
     surface: 'host_shell',
@@ -111,7 +112,17 @@ export const hostTools: ToolDef[] = [
     async run(i, c) {
       const command = str(i.command, 'command')
       blockDelegatedCli(command, hasCodingSkill(c.t.agent))
-      await tmux(c, startCmd(i.name, command, typeof i.cwd === 'string' && i.cwd ? i.cwd : undefined), i)
+      const cwd = typeof i.cwd === 'string' && i.cwd ? i.cwd : undefined
+      const target = sessionTarget(i.name)
+      const log = `/tmp/bh-tmux-${target}.log`
+      const out = await tmux(c, startCmd(i.name, command, cwd, log), i)
+      const pid = parsePid(out)
+      const home = typeof i.deviceId === 'string' && c.ctx.bridge.machines.get(i.deviceId)?.home === true
+      c.ctx.tasks.start(c.t.tAgentId, 'cli', `Terminal ${target}: ${command.slice(0, 80)}`, undefined, {
+        handle: `tmux:${target}`, sessionId: c.t.tSessionId, pid, logPath: home ? log : undefined, cwd, where: 'host',
+        // ponytail: only the home machine's pid is polled. A remote Mac's pid is a different machine, so kill(0) here would be the wrong process.
+        watchPid: !!(home && pid),
+      })
       return `Started session ${i.name}. Use host_session_read to see its screen.`
     },
   },
@@ -158,7 +169,9 @@ export const hostTools: ToolDef[] = [
     summary: (i) => `Stop terminal session ${i.name}`,
     detail: raw,
     async run(i, c) {
+      const target = sessionTarget(i.name)
       await tmux(c, stopCmd(i.name), i)
+      c.ctx.tasks.finishHandle(`tmux:${target}`, 'cancelled', 'stopped', false)
       return `Stopped session ${i.name}`
     },
   },
@@ -172,8 +185,14 @@ export function sessionTarget(name: unknown): string {
   if (typeof name !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(name)) throw new Error('"name" must be 1-64 characters of letters, digits, _ or -')
   return `bh-${name}`
 }
-export const startCmd = (name: unknown, command: string, cwd?: string): string =>
-  `${TMUX_CHECK}tmux new-session -d -s ${q(sessionTarget(name))} -x 200 -y 50${cwd ? ` -c ${q(cwd)}` : ''} ${q(command)}`
+export const startCmd = (name: unknown, command: string, cwd?: string, log?: string): string => {
+  const n = sessionTarget(name)
+  const base = `${TMUX_CHECK}tmux new-session -d -s ${q(n)} -x 200 -y 50${cwd ? ` -c ${q(cwd)}` : ''} ${q(command)}`
+  if (!log) return base
+  const t = q(`=${n}`)
+  // pipe-pane writes the log; the pane pid is how we watch the process. Not a screen scrape.
+  return `${base} && tmux pipe-pane -t ${t} -o ${q(`cat >> ${log}`)} && tmux display-message -p -t ${t} '#{pane_pid}'`
+}
 export function sendCmd(name: unknown, input: string, key: string | undefined, enter: boolean): string {
   const n = sessionTarget(name)
   const t = q(`=${n}`), p = q(`=${n}:`)
