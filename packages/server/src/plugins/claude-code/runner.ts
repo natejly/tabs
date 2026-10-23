@@ -12,7 +12,7 @@ import { canUseToolFor } from './perms.js'
 import { addEvent, config, env as clock, repoOf, sessions, syncCard, type Rec } from './store.js'
 
 /** Test seam: the SDK (a stub under GROKBOT_FAKE_PROVIDER, like the model providers). */
-export const env = { query: (process.env.GROKBOT_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery }
+export const env = { query: (process.env.GROKBOT_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what) }
 
 /** Async iterable that blocks until a message is pushed and ends on close: keeps the SDK process open for steering. */
 export class PushQueue<T> implements AsyncIterable<T> {
@@ -201,6 +201,14 @@ function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
   if (Object.keys(mu).length) s.tokens = tot
 }
 
+/** Tell the owning Bot (hidden turn) that a session turn ended or failed, so it reports in chat. Never throws. */
+export function report(ctx: Ctx, s: Rec, what: string): void {
+  try {
+    const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${(s.lastText ?? '(none)').slice(0, 600)}. Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
+    void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true })).catch(() => {})
+  } catch { /* no loop (tests) */ }
+}
+
 function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
   const s = l.rec
   const mu = r.modelUsage ?? {}
@@ -215,6 +223,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? `Budget of $${config(ctx).maxBudgetUsd} reached` : r.subtype
   else if (r.is_error) err = r.result
   if (l.interrupted && r.subtype === 'error_during_execution') err = undefined // the result of our own interrupt
+  const byOwner = l.interrupted
   l.interrupted = false
   if (err) (s.error = err, note(ctx, s, `Turn ended: ${err}`))
   else delete s.error
@@ -223,6 +232,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   delete l.base
   l.idleAt = clock.now()
   setState(ctx, s, 'idle')
+  if (!byOwner) env.report(ctx, s, err ? `failed: ${err}` : 'finished its turn')
 }
 
 async function pump(ctx: Ctx, l: Live): Promise<void> {
@@ -258,6 +268,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
     note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
   }
   setState(ctx, s, state)
+  if (state === 'failed') env.report(ctx, s, `failed: ${error ?? 'unknown error'}`)
   try { tick(ctx) } catch { /* ctx closed */ }
 }
 function shut(l: Live): void {

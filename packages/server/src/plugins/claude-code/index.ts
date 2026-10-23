@@ -4,12 +4,18 @@ import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { enqueue, push, recoverMerges } from './merge.js'
 import { codeRoutes } from './routes.js'
-import { recoverSessions, resume, steer, stop, tick } from './runner.js'
+import { liveRec, recoverSessions, resume, steer, stop, tick } from './runner.js'
 import { config, merges, sessions } from './store.js'
 import { pickRepoWidget } from './pickrepo.js'
 import { codeTools } from './tools.js'
 
-const GUIDE = 'Claude Code is an app: sessions run on the owner\'s Mac in a repo they chose. If no repo is named (or it is not configured) claude_code_start shows the owner a Choose repo card, so never ask for a path. Start sessions with a clear brief; check status before steering; queue a merge only when the session says it is done and tests pass. Never claim a merge or push happened unless claude_code_status says so.'
+const GUIDE = [
+  'Claude Code is an app. You run its sessions yourself with the claude_code_* tools (start, steer, resume, logs, status, stop); the owner does not start them by hand.',
+  'If no repo is named or configured, claude_code_start posts a Choose repo card, so never ask for a path. Write a clear, self-contained brief.',
+  'Sessions run in the background; report progress and results in chat when a turn ends or the owner asks.',
+  'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',
+  'Do QA, open PRs or merge only when the owner asks. Never claim a merge or push happened unless claude_code_status says so.',
+].join(' ')
 
 /** Throws on bad data. */
 const parseCard = (v: unknown): CodeCardData => {
@@ -20,6 +26,13 @@ const parseCard = (v: unknown): CodeCardData => {
 }
 
 const sid = (w: { body: { data: unknown } }): string => (w.body.data as CodeCardData).sessionId
+/** Answer the session's pending permission card from its own card. */
+const answer = (resolution: 'allow-once' | 'deny', note: string): WidgetAction['run'] => async (ctx, w) => {
+  const rec = liveRec(ctx, sid(w)) ?? sessions(ctx).get(sid(w))
+  if (!rec?.waiting) throw new HttpError(409, 'Nothing is waiting for approval')
+  ctx.approvals.resolve(rec.waiting.approvalId, resolution)
+  return { note }
+}
 const act = (f: (...a: Parameters<NonNullable<WidgetAction['run']>>) => Promise<unknown>, note: string): WidgetAction['run'] => async (...a) => (await f(...a), { note })
 
 const plugin: PluginManifest = {
@@ -28,7 +41,7 @@ const plugin: PluginManifest = {
   icon: 'code',
   version: '1.0.0',
   app: true,
-  description: 'Run Claude Code sessions in your repos, with approvals and merge',
+  description: 'Claude Code sessions your Bot runs in your repos, with approvals',
   tools: codeTools,
   hot: ['claude_code_status'],
   outbound: [],
@@ -43,8 +56,10 @@ const plugin: PluginManifest = {
       actions: {
         stop: { run: act((ctx, w) => stop(ctx, sid(w)), 'Stopped') },
         steer: { input: { text: { type: 'string', max: 4000 } }, run: act((ctx, w, i) => steer(ctx, sid(w), String(i.text ?? '')), 'Sent') },
+        approve: { run: answer('allow-once', 'Approved') },
+        deny: { run: answer('deny', 'Denied') },
         merge: { confirm: true, run: act(async (ctx, w) => void enqueue(ctx, sid(w), 'merge'), 'Queued for QA and merge; you will get a push prompt when it is ready') },
-        resume: { run: async (ctx, w) => { const r = await resume(ctx, sid(w)); if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Resume it from the Claude Code panel to confirm.`); return { note: 'Resumed' } } },
+        resume: { run: async (ctx, w) => { const r = await resume(ctx, sid(w)); if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Resume it again once memory is free.`); return { note: 'Resumed' } } },
       },
     },
   },

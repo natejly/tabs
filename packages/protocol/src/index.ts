@@ -679,7 +679,7 @@ export type WidgetState = 'active' | 'done' | 'failed'
 export interface WidgetActionRequest { action: string; input?: Record<string, unknown> }
 export interface WidgetActionResponse { entry: Entry }
 
-export const REACTION_EMOJI = ['👍', '❤️', '😂', '✅', '👀', '🎉', '😮', '🙏', '👎'] as const
+export const REACTION_EMOJI = ['👍', '❤️', '😂', '✅', '👀', '🎉', '😮', '🙏', '👎', '❓'] as const
 export type ReactionEmoji = (typeof REACTION_EMOJI)[number]
 /** One per (emoji, by) on an entry. */
 export interface Reaction { emoji: ReactionEmoji; by: 'owner' | 'bot'; at: number }
@@ -1442,6 +1442,15 @@ export interface MeetingCardData { meetingId: string; title: string; state: 'liv
 
 // ---- claude code (plugins/claude-code) ----
 export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string }
+export interface CodePermissions {
+  /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
+  mode: 'ask' | 'auto' | 'allowed'
+  /** For 'allowed': SDK tool names (Edit, WebFetch, mcp__x__y) or shell command prefixes (git, gh, pnpm test). */
+  allowedTools: string[]
+  /** Owner-only switch, off by default: run everything without asking. Force-push and hard reset still ask. */
+  skipPermissions: boolean
+}
+export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false }
 export interface CodeConfig {
   repos: CodeRepo[]
   maxBudgetUsd: number
@@ -1450,6 +1459,7 @@ export interface CodeConfig {
   auth: 'apiKey' | 'cli'
   model?: string
   defaultAgentId?: string
+  permissions?: CodePermissions
 }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
