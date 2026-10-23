@@ -5,6 +5,7 @@ import { ModelSelect, useProviders } from '../components/ModelSelect'
 import { useApp } from '../context'
 import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
 import { Sec, type Save } from './common'
+import { VoiceAdvanced } from './SettingsVoice'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
@@ -58,6 +59,7 @@ export function ModelsPage({ save }: { save: Save }) {
           </select>
         )}
       </Field>
+      <VoiceAdvanced />
       <details>
         <summary className="item-title">Per-Bot model ({bots.length})</summary>
         {bots.length === 0 ? <EmptyState title="No Bots" /> : (

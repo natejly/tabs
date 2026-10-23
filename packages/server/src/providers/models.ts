@@ -1,4 +1,4 @@
-import { PROVIDER_IDS, type ModelInfo, type ProviderId } from '@grokbot/protocol'
+import { DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type ModelInfo, type ProviderId } from '@grokbot/protocol'
 
 /** '<provider>:<id>'; a bare id is anthropic's. */
 export function splitModel(m: string): { provider: ProviderId; id: string } {
@@ -45,6 +45,13 @@ export const OPENAI_MODELS: OpenAiModel[] = [
 export const OPENAI_DEFAULT = 'openai:gpt-6.1-sol'
 /** The cheap model for background work (activity line, summaries, role refinement, fast spoken turns). */
 export const OPENAI_CHEAP = 'openai:gpt-6-luna'
+/** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
+const TIERS: Record<ProviderId, { medium: string; low: string }> = {
+  anthropic: { medium: DEFAULT_MODEL, low: REVIEWER_MODEL },
+  openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
+  fireworks: { medium: 'fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct', low: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' },
+}
+export const tierModel = (provider: ProviderId, tier: 'medium' | 'low'): string => TIERS[provider][tier]
 const openAiModel = (id: string) => OPENAI_MODELS.find((m) => m.id === id)
 const money = (n: number) => `$${n}`
 const priceHint = (m: OpenAiModel) => `${money(m.in)} / ${money(m.out)} per 1M`

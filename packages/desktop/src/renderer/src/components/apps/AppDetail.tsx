@@ -1,5 +1,5 @@
 import type { AppRow, ToolPolicy } from '@grokbot/protocol'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText, type McpServerInfo } from '../../api'
 import { useApp } from '../../context'
 import { pillOf } from '../../lib/apps'
@@ -46,7 +46,7 @@ function MemoryMove() {
   )
 }
 
-export function AppDetail({ row, onBack, onChanged, autoConnect }: { row: AppRow; onBack(): void; onChanged(): void; autoConnect?: boolean }) {
+export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; autoConnect?: boolean }) {
   const { agents, navigate, advancedMode } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -84,7 +84,7 @@ export function AppDetail({ row, onBack, onChanged, autoConnect }: { row: AppRow
           <p className="hint">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
-              {advancedMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:plugins')}>Change in Settings › Plugins</button>}
+              {advancedMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:apps')}>Change in Settings › Apps</button>}
               {row.id === 'memory' && <MemoryMove />}</div>
           ))}
         </div>
@@ -100,11 +100,11 @@ export function AppDetail({ row, onBack, onChanged, autoConnect }: { row: AppRow
         </div>
       </div>
       {managed && (
-        <p className="hint">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package in Settings.` : 'Installed as a plugin package.'}{' '}
-          <button type="button" className="btn ghost sm" onClick={() => navigate('settings:plugins')}>Manage in Settings &gt; Plugins</button></p>
+        <p className="hint">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package under Settings > Apps > Plugins.` : 'Installed as a plugin package.'}</p>
       )}
-      {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. {row.app || row.kind !== 'builtin' ? 'Turn it on here' : 'Turn it on in Settings > Plugins'} before a Bot can use it.{' '}
+      {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. Turn it on here before a Bot can use it.{' '}
         {(row.app || row.kind !== 'builtin') && <button type="button" className="btn sm" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))}>Turn on</button>}</p>}
+      {extra}
       {confirming && <p className="hint" role="status">{what}</p>}
       {row.state === 'needs_connection' && row.account && <p className="hint">Google sign-in expired. Sign in again to keep using it.</p>}
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />

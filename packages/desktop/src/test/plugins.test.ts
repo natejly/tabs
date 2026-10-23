@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppRow, PackageDiff, PackagePreview } from '@grokbot/protocol'
-import { formatSize, groupPlugins, groupSettingsApps, kindLabel, originLabel, reviewWarnings, summarizeDiff } from '../renderer/src/lib/plugins'
+import { formatSize, groupPage, groupPlugins, groupSettingsApps, kindLabel, originLabel, reviewWarnings, summarizeDiff } from '../renderer/src/lib/plugins'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
 const diff = (o: Partial<PackageDiff> = {}): PackageDiff => ({ added: [], removed: [], changed: [], guideChanged: false, skills: { added: [], removed: [] }, mcp: { added: [], removed: [], changed: [] }, ...o })
@@ -28,6 +28,16 @@ test('groupSettingsApps: accounts vs MCP servers, packages excluded, search', ()
   assert.deepEqual([g.accounts, g.mcp].map((l) => l.map((r) => r.id)), [['google', 'code'], ['mcp:acme-papers']])
   assert.deepEqual(groupSettingsApps(rows, 'PAPERS').mcp.map((r) => r.id), ['mcp:acme-papers'])
   assert.equal(groupSettingsApps(rows, 'PAPERS').accounts.length, 0)
+})
+
+test('groupPage: Claude Code is an app; off packages hide unless Tweaker mode; built-in plugins always show', () => {
+  const rows = [row({ id: 'meetings' }), row({ id: 'claude-code', app: true }), row({ id: 'google', kind: 'account' }), row({ id: 'mcp:a', kind: 'mcp' }),
+    row({ id: 'pkg:on' }), row({ id: 'pkg:off', enabledGlobally: false })]
+  const ids = (l: AppRow[]) => l.map((r) => r.id)
+  const off = groupPage(rows)
+  assert.deepEqual([ids(off.apps), ids(off.plugins)], [['claude-code', 'google', 'mcp:a'], ['meetings', 'pkg:on']])
+  assert.deepEqual(ids(groupPage(rows, '', true).plugins), ['meetings', 'pkg:on', 'pkg:off'])
+  assert.deepEqual(ids(groupPage(rows, 'meet').plugins), ['meetings'])
 })
 
 test('summarizeDiff: callouts first (version, MCP URLs, skills, guide), then a file count', () => {
