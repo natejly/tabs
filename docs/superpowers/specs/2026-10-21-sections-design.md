@@ -1,6 +1,6 @@
 # Sections
 
-Status: design, 2026-10-21. Owner-approved scope: **B, a section is a folder with shared context.** It builds on the icon rail (`components/Sidebar.tsx`), Bot files (`files` plugin, from the swarm), plugin hooks, and the Grok Bot chat context menu (Pin, Move to, Mark as unread, Copy ID, Hide from sidebar).
+Status: design, 2026-10-21. Owner-approved scope: **B, a section is a folder with shared context.** It builds on the icon rail (`components/Sidebar.tsx`), Bot files (`files` plugin, from the swarm), plugin hooks, and the Boathouse chat context menu (Pin, Move to, Mark as unread, Copy ID, Hide from sidebar).
 
 ## Why
 
@@ -93,7 +93,7 @@ A modal opened from the section menu, with:
 - A Bot in several sections, nested sections, and memory per section.
 - Sharing sections with other people.
 - Section-level Apps or tool policies.
-- "Replace with different Bot", from the Grok menu. It doesn't fit, since a Bot owns its chats here.
+- "Replace with different Bot", from the Boathouse menu. It doesn't fit, since a Bot owns its chats here.
 
 ## Constraints
 

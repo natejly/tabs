@@ -1,4 +1,4 @@
-import type { PlanItem, PlanStatus } from '@grokbot/protocol'
+import type { PlanItem, PlanStatus } from '@boathouse/protocol'
 import { S, type ToolDef } from './types.js'
 
 const STATUSES: PlanStatus[] = ['pending', 'in_progress', 'completed', 'cancelled']

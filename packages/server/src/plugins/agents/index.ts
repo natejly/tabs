@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Crew } from '@grokbot/protocol'
+import type { Crew } from '@boathouse/protocol'
 import { taskTools } from '../../tools/task.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'

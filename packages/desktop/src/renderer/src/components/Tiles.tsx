@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import { ScopedBot, useApp } from '../context'
 import { TileCtx } from '../lib/tileContext'
 import { MIN_RATIO, leafRects, leaves, neighbor, remove, setRatio, stacked, type Path, type TileNode, type Zone } from '../lib/tiles'

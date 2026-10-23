@@ -1,4 +1,4 @@
-import type { AgentStatus } from '@grokbot/protocol'
+import type { AgentStatus } from '@boathouse/protocol'
 import { useEffect, useId, useRef, useState } from 'react'
 import { bladeFor, COLORS, CALLS, inkFor, patternInk } from '../lib/bean'
 import { BladePattern } from './BladePattern'

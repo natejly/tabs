@@ -1,4 +1,4 @@
-import type { ImsgMsg, ImsgPerson, ImsgThread } from '@grokbot/protocol'
+import type { ImsgMsg, ImsgPerson, ImsgThread } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { getHost, ImsgFail } from './host.js'

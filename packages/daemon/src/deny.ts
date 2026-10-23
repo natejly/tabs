@@ -10,7 +10,7 @@ export interface DenyCtx { home?: string; dataRoot?: string }
 
 /** Home-relative locations; `prefix` entries also match siblings that start with the name (e.g. .credentials.json). */
 const HOME_REL: { rel: string; prefix?: boolean }[] = [
-  { rel: '.grokbot' }, { rel: '.ssh' }, { rel: '.gnupg' }, { rel: '.aws' }, { rel: '.config/gcloud' },
+  { rel: '.grokbot' }, { rel: '.grokbot-clone' }, { rel: '.ssh' }, { rel: '.gnupg' }, { rel: '.aws' }, { rel: '.config/gcloud' },
   { rel: 'Library/Keychains' },
   { rel: 'Library/Application Support/Google/Chrome' },
   { rel: 'Library/Application Support/BraveSoftware' },
@@ -26,7 +26,7 @@ function roots(ctx: DenyCtx) {
   const home = ctx.home ?? homedir()
   const data = ctx.dataRoot ?? dataRoot()
   const list = HOME_REL.map((e) => ({ rel: e.rel, prefix: !!e.prefix, abs: join(home, e.rel), tilde: true }))
-  // data root under home also gets the ~/ and $HOME/ spellings (default ~/.grokbot-clone)
+  // data root under home also gets the ~/ and $HOME/ spellings (default ~/.boathouse)
   list.push({ rel: data.startsWith(home + sep) ? data.slice(home.length + 1) : '', prefix: false, abs: data, tilde: data.startsWith(home + sep) })
   return { home, list }
 }
@@ -52,7 +52,7 @@ const CMD: RegExp[] = [
   /\bdd\b.*\bof=\/dev\//,
   /\brm\s+(-\S+\s+)*-\w*[rR]\w*\s+(-\S+\s+)*(\/|~|\$HOME|\$\{HOME\})\/?\*?(\s|$|[;&|])/,
   /\blaunchctl\s+(load|bootstrap|unload|bootout)/,
-  /\bdefaults\s+write\b.*grokbot/i,
+  /\bdefaults\s+write\b.*(grokbot|boathouse)/i,
   /\bosascript\b.*(System Events|keystroke)/,
   /\bosascript\b.*\bMessages\b/i, // texting goes through the Messages tools (approval + hold), not a shell script
   /(^|[\s;&|(`])sudo\s/,

@@ -1,12 +1,12 @@
-import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
-} from '@grokbot/protocol'
-import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
+} from '@boathouse/protocol'
+import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
 import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
 import type { ImsgPermissions } from './lib/imessage'
-import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@grokbot/protocol'
+import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
 import { MOCK_SETUP } from './lib/meetings/mock'
 import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 

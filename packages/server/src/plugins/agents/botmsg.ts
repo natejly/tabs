@@ -1,4 +1,4 @@
-import type { BotExchange, Crew } from '@grokbot/protocol'
+import type { BotExchange, Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'

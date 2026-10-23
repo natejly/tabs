@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import type { Effort, Initiator, Settings } from '@grokbot/protocol'
+import type { Effort, Initiator, Settings } from '@boathouse/protocol'
 import { ProviderError } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
 

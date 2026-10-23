@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_BUDGET } from '@grokbot/protocol'
+import { DEFAULT_BUDGET } from '@boathouse/protocol'
 import { budgetRows } from '../renderer/src/lib/format'
 
 const today = (o: Partial<Parameters<typeof budgetRows>[0]> = {}) => ({ total: 0, perBot: {}, perProvider: {}, perFeature: {}, ...o })

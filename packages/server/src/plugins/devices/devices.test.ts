@@ -6,7 +6,7 @@ import { serve } from '@hono/node-server'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { net } from '../notify/push.js'
 import { Pairing } from './pairing.js'
 

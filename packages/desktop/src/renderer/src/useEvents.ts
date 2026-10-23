@@ -1,4 +1,4 @@
-import { SSE_CHANNELS } from '@grokbot/protocol'
+import { SSE_CHANNELS } from '@boathouse/protocol'
 import { useEffect, useRef } from 'react'
 import { getConnection } from './api'
 import { backoffMs, buildEventsUrl, decodeFrame, type SseMessage } from './lib/sse'

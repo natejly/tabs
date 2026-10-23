@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile, BotFileVersion } from '@grokbot/protocol'
+import type { BotFile, BotFileVersion } from '@boathouse/protocol'
 import { recover, type Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'

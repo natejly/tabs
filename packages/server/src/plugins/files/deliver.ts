@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import type { BotFile } from '@grokbot/protocol'
+import type { BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { putBlob } from '../../uploads/blobs.js'
 import { byExt, cleanName, textKindOf } from '../../uploads/detect.js'

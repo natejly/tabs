@@ -1,4 +1,4 @@
-import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@grokbot/protocol'
+import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useActivePanelItem, useApp } from '../context'

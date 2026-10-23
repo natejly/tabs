@@ -1,4 +1,4 @@
-import type { AppRow } from '@grokbot/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText, req } from '../../api'
 import { formatRelative } from '../../lib/format'
@@ -45,7 +45,7 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
   if (!snaps?.length) return null
   const restore = async (s: BackupSnapshot) => {
     setBusy(true); setMsg(null)
-    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Boathouse, then start it with GROKBOT_DATA_ROOT pointed at that folder.` }); setPick(null) }
+    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Boathouse, then start it with BOATHOUSE_DATA_ROOT pointed at that folder.` }); setPick(null) }
     catch (e) { setMsg({ ok: false, text: errText(e) }) } finally { setBusy(false); setPp('') }
   }
   return (

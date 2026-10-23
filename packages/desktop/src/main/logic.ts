@@ -1,5 +1,5 @@
 // Pure helpers (no electron imports) so they can be unit-tested.
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 
 export function statusLabel(s: { halted: boolean; pending: number }): string {
   if (s.halted) return 'Stopped'

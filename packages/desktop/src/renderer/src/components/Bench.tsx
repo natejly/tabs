@@ -1,4 +1,4 @@
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { archiveSummary, plural, unusedDays } from '../lib/crew'

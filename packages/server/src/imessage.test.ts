@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { afterEach, test } from 'node:test'
-import type { Entry, ImsgOp, ImsgStatus, UcHelloRequest } from '@grokbot/protocol'
+import type { Entry, ImsgOp, ImsgStatus, UcHelloRequest } from '@boathouse/protocol'
 import { appRows } from './apps.js'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'

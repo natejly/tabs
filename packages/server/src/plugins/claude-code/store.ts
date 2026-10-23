@@ -1,5 +1,5 @@
-import { DEFAULT_CODE_PERMISSIONS } from '@grokbot/protocol'
-import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@grokbot/protocol'
+import { DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
+import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 
 /** The stored record: a CodeSession plus private bookkeeping that never leaves the server. */

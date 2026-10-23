@@ -1,4 +1,4 @@
-import { SSE_CHANNELS, type SseChannel, type SseChannelMap } from '@grokbot/protocol'
+import { SSE_CHANNELS, type SseChannel, type SseChannelMap } from '@boathouse/protocol'
 
 export type SseMessage = { [C in SseChannel]: { channel: C; data: SseChannelMap[C] } }[SseChannel]
 

@@ -25,6 +25,6 @@ Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in onl
 
 ## Working on this repo
 
-- The owner's dev app runs from the `build` worktree on `localhost:4000` with data in `~/.grokbot-clone`. Never use that port or data dir for tests. Give every throwaway server or Electron run its own `PORT`, `GROKBOT_DATA_ROOT` and `--user-data-dir`.
+- The owner's dev app runs from the `build` worktree on `localhost:4000` with data in `~/.boathouse`, or `~/.grokbot-clone` when that folder already has data. Never use that port or those data dirs for tests. Give every throwaway server or Electron run its own `PORT`, `BOATHOUSE_DATA_ROOT` and `--user-data-dir`.
 - Kill only processes you started (by PID). Never use pattern kills like `pkill -f`.
 - Keep `pnpm typecheck && pnpm test` green. Run `pnpm e2e` (Playwright) for UI changes.

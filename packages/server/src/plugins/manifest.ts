@@ -1,4 +1,4 @@
-import type { ManifestItem } from '@grokbot/protocol'
+import type { ManifestItem } from '@boathouse/protocol'
 
 /** Turn-manifest item helpers. A manifest holds ids and short labels, never content. */
 export const MANIFEST_MAX = 60

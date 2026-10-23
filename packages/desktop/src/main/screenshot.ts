@@ -5,41 +5,41 @@ import type { BrowserWindow } from 'electron'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-/** Dev verification hook: GROKBOT_SCREENSHOT=<dir> captures each main view as <dir>/<view>.png. */
+/** Dev verification hook: BOATHOUSE_SCREENSHOT=<dir> captures each main view as <dir>/<view>.png. */
 export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, dir: string, quick?: { toggle(): void; window(): BrowserWindow | null }): Promise<void> {
   mkdirSync(dir, { recursive: true })
   const wc = win.webContents
   const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'approvals') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'approvals') {
     await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Tweaker mode
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'gaccounts') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'gaccounts') {
     await gaccountsStep(wc, dir, setTheme) // fast path: Apps > Google (accounts + per-Bot) and a Google card with an account chip, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'composer') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'composer') {
     await composerStep(wc, dir, setTheme) // fast path: the email composer (new draft, reply with quote, approval, held send), both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') await sleep(1500) // mock gallery: needs no server, so do not wait for one
-  else if (!['mark', 'botid'].includes(process.env.GROKBOT_SCREENSHOT_ONLY ?? '')) await ready // the mark and botid galleries need no server
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'calendar') await sleep(1500) // mock gallery: needs no server, so do not wait for one
+  else if (!['mark', 'botid'].includes(process.env.BOATHOUSE_SCREENSHOT_ONLY ?? '')) await ready // the mark and botid galleries need no server
   await sleep(2500)
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'liveview') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'liveview') {
     await liveViewStep(wc, dir) // needs a server whose main Bot's screen is awake (see the live view guide)
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'crew') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'crew') {
     await crewStep(wc, dir, setTheme) // fast path: crews, @mentions, Bot-to-Bot cards, concierge, Bench (needs packages/server/scripts/crew-demo.ts)
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'activity') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'activity') {
     // Simple chat (shimmering activity line) and Tweaker chat (thinking preview, per-turn + running usage), both themes.
     for (const theme of ['light', 'dark']) {
       wc.send('desktop:navigate', 'settings:general')
@@ -72,72 +72,72 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'context') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'context') {
     await contextStep(wc, dir, setTheme) // fast path: Tweaker > Context with the Context index switch off and on, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'routines') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'routines') {
     await routinesStep(wc, dir, setTheme) // fast path: reminder + work-routine messages in simple chat, then the Tweaker-mode meta row
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'deliver') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'deliver') {
     await deliverStep(wc, dir, setTheme) // fast path: the Delivered and new-files cards in chat, and the Library with mixed items, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'files') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'files') {
     await filesStep(wc, dir, setTheme) // fast path: the Bot's files as a folder tree (actions, Trash) and the Library's content search, both themes; seeds files through the API
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'calendar') {
     await calendarStep(wc, dir) // fast path: the #calendar mock gallery (day grid, week grid, create approval with a conflict), both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'mark') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'mark') {
     await markStep(wc, dir) // fast path: #marks gallery, frame strip per theme
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'botid') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'botid') {
     await botidStep(wc, dir) // fast path: #botid gallery (rail of 10 Bots, chat header, mention picker, duplicate dialog), both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'imessage') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'imessage') {
     await imessageStep(wc, dir) // fast path: iMessage widgets + Messages detail from #mock fixtures
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'ctxpanel') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'ctxpanel') {
     await ctxPanelStep(wc, dir, setTheme) // fast path: the Tweaker Context tab, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'steer') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'steer') {
     await steerStep(wc, dir, setTheme) // fast path: steering (pending card + hint + tooltip, skipped badge, Steering chip), both themes; needs a Bot that proposes host_shell and then keeps thinking (see the stub in the steer PR notes)
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'inbox') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'inbox') {
     await inboxStep(wc, dir) // fast path: the #mock Agent inbox, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'meetings') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'meetings') {
     await meetingsStep(wc, dir) // fast path: the #mock meetings dialog and live page, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'voice') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'voice') {
     await voiceStep(wc, dir, quick) // fast path: mic idle/recording, in-call pill, Settings > Voice, quick entry
     console.log('screenshots done')
     return
@@ -577,7 +577,7 @@ async function steerStep(wc: BrowserWindow['webContents'], dir: string, setTheme
   const type = (text: string) => js(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus() })()`)
   const enter = async () => { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }) }
   const tip = (on: boolean) => js(`(() => { const b = document.querySelector('.composer-wrap button.send'); b?.dispatchEvent(new MouseEvent('${on ? 'mouseover' : 'mouseout'}', { bubbles: true })) })()`)
-  const themes = (process.env.GROKBOT_STEER_THEMES ?? 'light,dark').split(',')
+  const themes = (process.env.BOATHOUSE_STEER_THEMES ?? 'light,dark').split(',')
   for (const theme of themes) {
     wc.send('desktop:navigate', 'settings:general')
     await sleep(900)
@@ -782,7 +782,7 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
     console.log(file)
   }
   const token = (JSON.parse(readFileSync(dataFile('server.json'), 'utf8')) as { token: string }).token
-  const base = process.env.GROKBOT_SCREENSHOT_SERVER ?? `http://localhost:${process.env.PORT ?? 4000}`
+  const base = process.env.BOATHOUSE_SCREENSHOT_SERVER ?? `http://localhost:${process.env.PORT ?? 4000}`
   const call = async (method: string, path: string, body?: unknown) => (await fetch(base + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })).json() as Promise<any>
   const agents = (await call('GET', '/api/agents')) as Array<{ id: string; kind: string; isMain?: boolean }>
   const bot = (agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot'))!

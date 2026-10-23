@@ -1,4 +1,4 @@
-import type { CodeMergeJob } from '@grokbot/protocol'
+import type { CodeMergeJob } from '@boathouse/protocol'
 import { useState } from 'react'
 import { errText } from '../../api'
 import { codeApi } from '../../lib/code/api'

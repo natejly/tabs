@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { RequestFrame, UcHelloRequest } from '@grokbot/protocol'
+import type { RequestFrame, UcHelloRequest } from '@boathouse/protocol'
 import { Bridge, OFFLINE_MESSAGE } from './bridge.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 

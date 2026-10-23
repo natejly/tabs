@@ -1,6 +1,6 @@
 import type { Options, Query, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 
-/** The SDK stand-in when GROKBOT_FAKE_PROVIDER=1 (e2e runs): says hello, then stays open until stopped. Never spawns Claude. */
+/** The SDK stand-in when BOATHOUSE_FAKE_PROVIDER=1 (e2e runs): says hello, then stays open until stopped. Never spawns Claude. */
 export function fakeQuery({ options }: { prompt: unknown; options?: Options }): Query {
   const base = { uuid: '00000000-0000-0000-0000-000000000000', session_id: 'fake-sdk' }
   const msgs = [

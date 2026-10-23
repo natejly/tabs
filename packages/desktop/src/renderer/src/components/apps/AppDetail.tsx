@@ -1,4 +1,4 @@
-import type { AppRow, ToolPolicy } from '@grokbot/protocol'
+import type { AppRow, ToolPolicy } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText, type McpServerInfo } from '../../api'
 import { useApp } from '../../context'

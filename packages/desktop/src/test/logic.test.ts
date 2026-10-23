@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent, AuditEvent, Entry, EntryBody, UsageRow } from '@grokbot/protocol'
+import type { Agent, AuditEvent, Entry, EntryBody, UsageRow } from '@boathouse/protocol'
 import { maxUpdatedSeq, mergeEntries } from '../renderer/src/lib/entries'
 import { backoffMs, buildEventsUrl, decodeFrame } from '../renderer/src/lib/sse'
 import { validateNewRule, validateRules } from '../renderer/src/lib/rules'

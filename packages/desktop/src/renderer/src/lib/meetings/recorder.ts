@@ -1,5 +1,5 @@
 // The meeting recorder: one singleton store (useSyncExternalStore-compatible) that runs a meeting end to end.
-import type { Meeting, MeetingHint, MeetingSegment, MeetingSpeaker } from '@grokbot/protocol'
+import type { Meeting, MeetingHint, MeetingSegment, MeetingSpeaker } from '@boathouse/protocol'
 import { api, errText } from '../../api'
 import type { PanelItem } from '../panel'
 import { audioInputs, clientPlatform, micStream, resolveProvider, systemSources, type Pick, type Source } from './captureSlot'

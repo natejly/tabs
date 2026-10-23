@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { useState } from 'react'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'

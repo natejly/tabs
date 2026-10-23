@@ -1,4 +1,4 @@
-import type { Agent, ManifestItem } from '@grokbot/protocol'
+import type { Agent, ManifestItem } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { crewsOf } from '../crew/store.js'
 import { embedServer } from './llama.js'

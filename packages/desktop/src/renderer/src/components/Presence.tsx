@@ -1,4 +1,4 @@
-import type { AgentStatus } from '@grokbot/protocol'
+import type { AgentStatus } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../context'
 import { BeanRower } from './BeanRower'

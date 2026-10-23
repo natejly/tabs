@@ -1,10 +1,10 @@
 /**
  * Question-check eval: regex alone vs regex + local veto vs the full 'local' mode vs regex + OpenAI veto, on ~80 hand-written, transcript-like lines.
- * Opt in (needs a llama-server that runs EmbeddingGemma 2, see rag.ts for GROKBOT_LLAMA_SERVER):
+ * Opt in (needs a llama-server that runs EmbeddingGemma 2, see rag.ts for BOATHOUSE_LLAMA_SERVER):
  *   BOATHOUSE_EVAL_QCHECK=1 npx tsx --test src/eval/qcheck.eval.test.ts
  * The OpenAI row runs only when a key resolves (OPENAI_API_KEY in the env, or in the repo parent .env). The set is small and hand-written: thresholds tuned on it are a guess.
  */
-import { looksLikeQuestion } from '@grokbot/protocol'
+import { looksLikeQuestion } from '@boathouse/protocol'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { hasOpenAIKey, predicate } from '../decisions.js'

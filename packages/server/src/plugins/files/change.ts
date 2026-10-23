@@ -1,4 +1,4 @@
-import type { Presentation } from '@grokbot/protocol'
+import type { Presentation } from '@boathouse/protocol'
 import { linePatch } from '../packages/diff.js'
 
 const MAX_LINES = 12

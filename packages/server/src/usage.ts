@@ -1,5 +1,5 @@
-import { BUDGET_ALERT_PCTS, featureOf, resolveTimezone } from '@grokbot/protocol'
-import type { BudgetFeature, ProviderId, Settings, UsageResponse, UsageRow } from '@grokbot/protocol'
+import { BUDGET_ALERT_PCTS, featureOf, resolveTimezone } from '@boathouse/protocol'
+import type { BudgetFeature, ProviderId, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { BetaMessage } from './claude.js'
 import { kvGet, kvSet, type DB } from './db.js'
 

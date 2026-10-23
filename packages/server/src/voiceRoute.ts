@@ -1,4 +1,4 @@
-import { REVIEWER_MODEL, type VoiceModelMode } from '@grokbot/protocol'
+import { REVIEWER_MODEL, type VoiceModelMode } from '@boathouse/protocol'
 import { OPENAI_CHEAP, providerOf } from './providers/models.js'
 
 /** The small model of each provider. Never another provider's: that would reset the Bot's session. */

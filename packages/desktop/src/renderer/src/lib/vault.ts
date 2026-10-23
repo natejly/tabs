@@ -1,4 +1,4 @@
-import type { EntryBody } from '@grokbot/protocol'
+import type { EntryBody } from '@boathouse/protocol'
 
 export const REVEAL_MS = 10_000
 export const KIND_LABELS = { password: 'Password', api_key: 'API key', card: 'Card', other: 'Other' } as const

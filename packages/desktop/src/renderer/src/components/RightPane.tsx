@@ -1,4 +1,4 @@
-import type { Agent, BoxResponse, BoxState, Canvas, MemoryLine } from '@grokbot/protocol'
+import type { Agent, BoxResponse, BoxState, Canvas, MemoryLine } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

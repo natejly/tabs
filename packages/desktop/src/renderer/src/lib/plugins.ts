@@ -1,4 +1,4 @@
-import type { AppRow, PackageDiff, PackageOrigin, PackagePreview, StageResponse } from '@grokbot/protocol'
+import type { AppRow, PackageDiff, PackageOrigin, PackagePreview, StageResponse } from '@boathouse/protocol'
 
 export const kindLabel = (r: AppRow): 'Built in' | 'Package' | 'MCP' => (r.package || r.id.startsWith('pkg:') ? 'Package' : r.kind === 'mcp' ? 'MCP' : 'Built in')
 

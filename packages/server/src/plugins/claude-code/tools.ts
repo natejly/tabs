@@ -1,4 +1,4 @@
-import type { CodeEvent } from '@grokbot/protocol'
+import type { CodeEvent } from '@boathouse/protocol'
 import { z } from 'zod'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { enqueue } from './merge.js'

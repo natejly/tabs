@@ -260,7 +260,7 @@ test('/talk command', () => {
 })
 
 import { createReplyAdapter } from '../renderer/src/lib/talk/replies'
-import type { Entry, EntryBody } from '@grokbot/protocol'
+import type { Entry, EntryBody } from '@boathouse/protocol'
 
 const ent = (entryId: string, body: EntryBody, o: Partial<Entry> = {}): Entry =>
   ({ seq: 1, updatedSeq: 1, entryId, agentId: 'a', sessionId: 's', body, createdAt: 1000, ...o })

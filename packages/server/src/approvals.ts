@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
-import { SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@grokbot/protocol'
-import type { Presentation, ApprovalResolution, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@grokbot/protocol'
+import { SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
+import type { Presentation, ApprovalResolution, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { redactSecrets, redactValue } from './redact.js'

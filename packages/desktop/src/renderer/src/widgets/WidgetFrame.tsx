@@ -1,4 +1,4 @@
-import type { WidgetState } from '@grokbot/protocol'
+import type { WidgetState } from '@boathouse/protocol'
 import { useMemo, useRef, useState, type FC } from 'react'
 import { Icon } from '../components/icons'
 import { createActor, type WidgetProps } from './kit'

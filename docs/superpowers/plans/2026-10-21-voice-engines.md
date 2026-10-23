@@ -18,8 +18,8 @@ the contracts below are fixed so slices can proceed in parallel. Workers do NOT 
   `lib/screen.ts` (`wsUrl`, `bearerProtocol`), `pages/SettingsVoice.tsx`, `main/voice.ts` (`validateVoicePatch`), `api.ts` (`voiceInfo`, `transcribe`, `speakBlob`, `setCapability`).
 - Protocol: `packages/protocol/src/index.ts` `VoiceSettings`, `DEFAULT_VOICE_SETTINGS`.
 - Renderer CSP `connect-src` is the Boathouse server only (`ws://127.0.0.1:4000` allowed). The renderer can NOT reach api.openai.com: Realtime is relayed by the server.
-- Tests: node:test via tsx. Server: `pnpm --filter @grokbot/server exec tsx --test <file>`; desktop: `pnpm --filter @grokbot/desktop exec tsx --tsconfig tsconfig.web.json --test <file>`.
-  Typecheck: `pnpm --filter @grokbot/<pkg> typecheck`. Run ONE test file at a time.
+- Tests: node:test via tsx. Server: `pnpm --filter @boathouse/server exec tsx --test <file>`; desktop: `pnpm --filter @boathouse/desktop exec tsx --tsconfig tsconfig.web.json --test <file>`.
+  Typecheck: `pnpm --filter @boathouse/<pkg> typecheck`. Run ONE test file at a time.
 - Ponytail rules apply: shortest working diff, reuse what is there, no speculative abstractions, one small test per non-trivial piece.
 
 ## Contract 1: `GET /api/voice` (slice A owns; slice C consumes). Put the types in protocol (slice C adds them; A mirrors the shape).
@@ -90,7 +90,7 @@ Files: NEW `packages/server/src/plugins/voice/whisper.ts`, NEW `whisper.test.ts`
    - New routes from Contract 1. Audit `voice.local_install`, `voice.local_model`.
 3. `builtin.ts`: `transcriber: 'local'`.
 4. Tests (`whisper.test.ts`, fakes only, never spawns brew or downloads): args built for wav vs webm (ffmpeg step), stdout parsing, 503 when no binary, status hints, download progress + rename with a fake fetch stream, `PUT /model` rejects unknown ids, fallback to OpenAI when local is not set up and the owner never chose, `GET /api/voice` shape. Fix `voice.test.ts` expectations that the new default breaks (keep the test intent: with an OpenAI key and no whisper, dictation is available via the fallback).
-5. Run: `whisper.test.ts`, then `src/voice.test.ts`, then `src/meetings.test.ts`, then `pnpm --filter @grokbot/server typecheck`.
+5. Run: `whisper.test.ts`, then `src/voice.test.ts`, then `src/meetings.test.ts`, then `pnpm --filter @boathouse/server typecheck`.
 
 ## Slice B (server): OpenAI Realtime relay + fast models for every provider
 
@@ -99,7 +99,7 @@ Files: NEW `packages/server/src/plugins/voice/realtime.ts`, NEW `realtime.test.t
 1. `realtime.ts` implements Contract 2. Copy the auth/origin/refuse pattern from `displayUpgrades`. Upstream client: `import WebSocket from 'ws'`, injectable `deps.connect?(url, headers) => WebSocket-like` for tests. Buffer client messages until `relay.ready`. Close both sides on either close; ping/idle like display.ts (idle 10 min). Audit `voice.realtime` `{ ms, speaks }` on close. Never log or forward the key; `relay.error` text comes from `upstreamError`-style plain sentences.
 2. `voiceRoute.ts`: `FAST` gains `fireworks: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct'`. `routeVoiceModel` gains optional `known?: string[]` (the provider's listed model ids from the keys cache): when given and non-empty and it lacks the fast model, return `same` (never route to a model the account cannot run). `keys.ts` exports `cachedModels(p)` reading the existing `cache` map (ids only, undefined when not cached). `loop.ts:250` passes `known: cachedModels(providerOf(botModel))`.
 3. Tests: `realtime.test.ts` with a fake upstream (an EventEmitter with `send/close/readyState`) and the relay function factored so the test does not need a real socket: locked session.update sent first; client `speak` → verbatim `response.create` with `conversation: 'none'`; client `session.update`/`response.create` never reach upstream; `input_audio_buffer.append`/`response.cancel` forwarded; upstream events forwarded verbatim; `relay.ready` after `session.updated`; no key → 1008. `voiceRoute.test.ts`: fireworks routes fast; `known` without the fast model stays put.
-4. Run: `realtime.test.ts`, `src/voiceRoute.test.ts`, `src/voice.test.ts`, `src/loop.test.ts`, then `pnpm --filter @grokbot/server typecheck`.
+4. Run: `realtime.test.ts`, `src/voiceRoute.test.ts`, `src/voice.test.ts`, `src/loop.test.ts`, then `pnpm --filter @boathouse/server typecheck`.
 
 ## Slice C (protocol + desktop): Realtime call, Settings › Voice
 
@@ -121,4 +121,4 @@ Files: EDIT `packages/protocol/src/index.ts` (`talkMode`, `LocalWhisperStatus`, 
    - "Talk mode engine" select: Standard / OpenAI Realtime; Realtime option disabled without a key (hint: "Needs an OpenAI key"). Hint under Realtime: "Audio streams to OpenAI both ways. Lower latency. Tool calls still ask on screen."
    - Everything is a select (owner rule: known option sets are selects).
 5. Tests: `test/voice.test.ts` add `talkMode` accepts standard/realtime only; NEW `test/realtime.test.ts`: event translation (speech_started, transcription completed → onFinal, both audio delta names decode to Float32, response.done → onSpeakDone, error → onError), `appendAudio` encodes pcm16 base64 correctly for a known sample, `cancel` sends response.cancel and resolves the pending speak.
-6. Run: `test/voice.test.ts`, `test/realtime.test.ts`, `test/talk.test.ts`, `test/talkfast.test.ts`, then `pnpm --filter @grokbot/protocol typecheck` and `pnpm --filter @grokbot/desktop typecheck`.
+6. Run: `test/voice.test.ts`, `test/realtime.test.ts`, `test/talk.test.ts`, `test/talkfast.test.ts`, then `pnpm --filter @boathouse/protocol typecheck` and `pnpm --filter @boathouse/desktop typecheck`.

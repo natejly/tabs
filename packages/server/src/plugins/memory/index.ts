@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { MemoryScope } from '@grokbot/protocol'
+import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { SlotError, type MemoryStore } from '../../slots.js'
 import { kvGet, kvSet } from '../../db.js'

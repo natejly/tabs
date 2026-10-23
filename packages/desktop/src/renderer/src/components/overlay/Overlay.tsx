@@ -1,4 +1,4 @@
-import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingPrefs, type MeetingSegment } from '@grokbot/protocol'
+import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingPrefs, type MeetingSegment } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { firstLine, newOthers, newQuestions, parseSse, questionText, rateLimiter, shareNote } from '../../lib/overlay/feed'

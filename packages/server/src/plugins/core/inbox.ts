@@ -1,4 +1,4 @@
-import type { Entry, InboxAction, InboxPublish } from '@grokbot/protocol'
+import type { Entry, InboxAction, InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetEntry } from '../types.js'

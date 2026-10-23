@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent, Crew, CrewsState } from '@grokbot/protocol'
+import type { Agent, Crew, CrewsState } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { Coll } from '../../db.js'

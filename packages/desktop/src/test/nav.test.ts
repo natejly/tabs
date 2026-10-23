@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SURFACES, type Mode } from '@grokbot/protocol'
+import { SURFACES, type Mode } from '@boathouse/protocol'
 import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, resolvePage, settingsPage, viewTarget } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {

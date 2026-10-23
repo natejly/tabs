@@ -1,4 +1,4 @@
-import { SURFACES, type Mode, type Surface } from '@grokbot/protocol'
+import { SURFACES, type Mode, type Surface } from '@boathouse/protocol'
 
 export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]

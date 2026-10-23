@@ -1,4 +1,4 @@
-import type { ModelInfo } from '@grokbot/protocol'
+import type { ModelInfo } from '@boathouse/protocol'
 import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
 import type { Tokens } from '../usage.js'
 import { describeModel, OPENAI_MODELS, splitModel } from './models.js'

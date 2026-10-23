@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { systemTimezone } from '@grokbot/protocol'
+import { systemTimezone } from '@boathouse/protocol'
 import { kvSet } from './db.js'
 import { SettingsStore } from './settings.js'
 import { FakeClaude, makeCtx } from './testutil.js'

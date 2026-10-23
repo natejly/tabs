@@ -1,4 +1,4 @@
-import type { StageResponse } from '@grokbot/protocol'
+import type { StageResponse } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { formatSize, patchLineClass, reviewWarnings, summarizeDiff } from '../../lib/plugins'

@@ -13,7 +13,7 @@ rememberEnvSecrets()
 const cfg = loadConfig()
 // Keys come from Settings (encrypted) or the server's .env, looked up per call.
 let ctx!: Ctx
-ctx = createCtx({ cfg, claude: process.env.GROKBOT_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p) => resolveKey(ctx, p)?.key) })
+ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p) => resolveKey(ctx, p)?.key) })
 if (!resolveKey(ctx, 'anthropic')) console.warn(`[server] No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY in .env, or add a key in Settings. Checked .env files:\n  ${envPaths().join('\n  ')}`)
 await recover(ctx)
 const token = ensureToken(cfg.dataRoot)

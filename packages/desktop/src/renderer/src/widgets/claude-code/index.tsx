@@ -1,4 +1,4 @@
-import type { CodeCardData } from '@grokbot/protocol'
+import type { CodeCardData } from '@boathouse/protocol'
 import { useState, type FC } from 'react'
 import { useApp } from '../../context'
 import { codeApi } from '../../lib/code/api'

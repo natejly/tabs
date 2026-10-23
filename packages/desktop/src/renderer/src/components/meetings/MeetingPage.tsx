@@ -1,4 +1,4 @@
-import type { Meeting, MeetingSegment, MeetingSpeaker, RetrievalHit } from '@grokbot/protocol'
+import type { Meeting, MeetingSegment, MeetingSpeaker, RetrievalHit } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

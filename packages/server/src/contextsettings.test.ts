@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CONTEXT_LIMITS, CONTEXT_PRESETS, DEFAULT_CONTEXT, DEFAULT_SETTINGS } from '@grokbot/protocol'
+import { CONTEXT_LIMITS, CONTEXT_PRESETS, DEFAULT_CONTEXT, DEFAULT_SETTINGS } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { kvSet } from './db.js'
 import { mem } from './plugins/optmem/optmem.js'

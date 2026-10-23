@@ -1,4 +1,4 @@
-import type { AppRow } from '@grokbot/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, type GoogleAccount, type GoogleBotPrefs, type GoogleCalendar, type GoogleClientInfo, type GoogleLevel } from '../../api'
 import { useApp } from '../../context'

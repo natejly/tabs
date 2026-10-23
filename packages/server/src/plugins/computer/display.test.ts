@@ -68,8 +68,8 @@ test('ws auth: missing or wrong token 401, query-string token 400, bad Origin 40
     assert.deepEqual(await s.settle(s.open(s.url(s.agent.id, `?token=${s.token}`), [`bearer.${s.token}`])), { ok: false, code: 400 })
     assert.deepEqual(await s.settle(s.open(s.url(), [`bearer.${s.token}`], { Origin: 'https://evil.example' })), { ok: false, code: 403 })
     assert.deepEqual(await s.settle(s.open(s.url('nope'), [`bearer.${s.token}`])), { ok: false, code: 404 })
-    assert.deepEqual(await s.settle(s.open(s.url('grokbot-box-x/../../etc', ''), [`bearer.${s.token}`])), { ok: false, code: 0 }) // no route: socket destroyed
-    assert.deepEqual(await s.settle(s.open(s.url('grokbot-box-x', ''), [`bearer.${s.token}`])), { ok: false, code: 404 }) // a container name is not an agent
+    assert.deepEqual(await s.settle(s.open(s.url('boathouse-box-x/../../etc', ''), [`bearer.${s.token}`])), { ok: false, code: 0 }) // no route: socket destroyed
+    assert.deepEqual(await s.settle(s.open(s.url('boathouse-box-x', ''), [`bearer.${s.token}`])), { ok: false, code: 404 }) // a container name is not an agent
     assert.equal(s.streams.length, 0)
     const dev = s.open(s.url(), ['bearer.dev-tok'])
     assert.equal((await s.settle(dev)).ok, true) // a paired-device token is accepted

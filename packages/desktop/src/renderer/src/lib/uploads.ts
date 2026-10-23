@@ -1,4 +1,4 @@
-import type { BotFile, UploadKind } from '@grokbot/protocol'
+import type { BotFile, UploadKind } from '@boathouse/protocol'
 
 // One table for what can be attached or uploaded. There are no count or size limits: files go to the server as-is.
 const MB = 1_048_576

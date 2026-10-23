@@ -1,4 +1,4 @@
-import type { Presentation } from '@grokbot/protocol'
+import type { Presentation } from '@boathouse/protocol'
 import type { IconName } from '../components/icons'
 
 /** Server icon names -> the renderer's Icon set. Unknown names get the generic tool icon. */

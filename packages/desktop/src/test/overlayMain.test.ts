@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_OVERLAY_SETTINGS } from '@grokbot/protocol'
+import { DEFAULT_OVERLAY_SETTINGS } from '@boathouse/protocol'
 import { keepBottomRight, overlayBounds, overlayWithDefaults, protectionFor, validateOverlayPatch } from '../main/overlayLogic'
 
 const wa = { x: 0, y: 25, width: 1440, height: 875 }

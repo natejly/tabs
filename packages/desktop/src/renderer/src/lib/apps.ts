@@ -1,4 +1,4 @@
-import type { AppRow, EntryBody, SuggestionPayload } from '@grokbot/protocol'
+import type { AppRow, EntryBody, SuggestionPayload } from '@boathouse/protocol'
 
 export const groupApps = (rows: AppRow[]) => ({
   accounts: rows.filter((r) => r.kind === 'account' || (r.app && r.kind !== 'mcp')),

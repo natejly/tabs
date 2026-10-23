@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { CodeConfig, CodeNeedsConfirm, Initiator } from '@grokbot/protocol'
+import type { CodeConfig, CodeNeedsConfirm, Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
@@ -12,8 +12,8 @@ import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
 import { addEvent, config, env as clock, repoOf, sessions, syncCard, type Rec } from './store.js'
 
-/** Test seam: the SDK (a stub under GROKBOT_FAKE_PROVIDER, like the model providers). */
-export const env = { query: (process.env.GROKBOT_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.GROKBOT_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)) }
+/** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
+export const env = { query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)) }
 
 export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
 /** The SDK\'s "native binary not found" error becomes an actionable repair message. */

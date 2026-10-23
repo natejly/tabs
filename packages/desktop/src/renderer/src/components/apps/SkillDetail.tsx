@@ -1,4 +1,4 @@
-import type { SkillDetail as SkillDetailT } from '@grokbot/protocol'
+import type { SkillDetail as SkillDetailT } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'

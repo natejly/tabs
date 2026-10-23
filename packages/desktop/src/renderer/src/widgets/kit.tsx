@@ -1,5 +1,5 @@
-import type { WidgetState } from '@grokbot/protocol'
-import { isWidgetUrl } from '@grokbot/protocol'
+import type { WidgetState } from '@boathouse/protocol'
+import { isWidgetUrl } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../components/icons'
 

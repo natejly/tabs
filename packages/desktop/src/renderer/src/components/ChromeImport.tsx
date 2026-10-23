@@ -1,4 +1,4 @@
-import type { Agent, ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile } from '@grokbot/protocol'
+import type { Agent, ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'

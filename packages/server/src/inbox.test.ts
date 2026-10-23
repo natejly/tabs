@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, InboxItem, SseChannelMap } from '@grokbot/protocol'
+import type { Entry, InboxItem, SseChannelMap } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { holdSend, outbox } from './plugins/google/outbox.js'
 import { net, resetPushLimits } from './plugins/notify/push.js'
@@ -264,7 +264,7 @@ test('routine_report publishes a result item and the push carries a click link',
     await s.ctx.triggers.fireRoutine(r.id)
     const [item] = s.ctx.inbox.list()
     assert.deepEqual([item!.kind, item!.title, item!.summary, item!.actionable, item!.pluginId], ['result', 'W', 'Package arrived', false, 'routines'])
-    assert.equal((calls[0]!.headers as Record<string, string>).Click, `grokbot-clone://inbox/${item!.id}`)
+    assert.equal((calls[0]!.headers as Record<string, string>).Click, `boathouse://inbox/${item!.id}`)
   } finally { net.fetch = real; s.cleanup() }
 })
 

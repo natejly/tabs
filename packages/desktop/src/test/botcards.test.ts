@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotExchange, Entry, EntryBody } from '@grokbot/protocol'
+import type { BotExchange, Entry, EntryBody } from '@boathouse/protocol'
 import { CARD_TEXT_MAX, exchangeStatus, filterExchanges, findExchange, involvesCrew, mergeExchanges, plain, resolveTarget, toolTarget } from '../renderer/src/lib/exchanges'
 import { groupEntries } from '../renderer/src/lib/groupEntries'
 import { visibleEntry } from '../renderer/src/lib/visibility'

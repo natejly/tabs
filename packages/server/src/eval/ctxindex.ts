@@ -2,11 +2,11 @@
  * Eval harness for the context index: plants facts in files, canvases and old chats, asks about them with the index off ("inline") and on
  * ("index"), and compares accuracy, false "I don't have that", tokens, prompt-cache reuse and extra tool calls.
  *
- *   pnpm --filter @grokbot/server eval:ctxindex                      scripted fake model (deterministic; what CI runs)
- *   BOATHOUSE_EVAL_ANTHROPIC_KEY=sk-ant-... pnpm --filter @grokbot/server eval:ctxindex     also runs a real model (costs money)
+ *   pnpm --filter @boathouse/server eval:ctxindex                      scripted fake model (deterministic; what CI runs)
+ *   BOATHOUSE_EVAL_ANTHROPIC_KEY=sk-ant-... pnpm --filter @boathouse/server eval:ctxindex     also runs a real model (costs money)
  *   BOATHOUSE_EVAL_MODEL=<id> picks the real model (default: the app's default model)
  */
-import type { Agent, EntryBody } from '@grokbot/protocol'
+import type { Agent, EntryBody } from '@boathouse/protocol'
 import type { BetaMessage, Block, ClaudeClient, Msg, ReviewRequest, StreamHandlers, TurnRequest } from '../claude.js'
 import { writeVersion as writeCanvas } from '../plugins/canvas/tools.js'
 import { summariesIdle } from '../plugins/core/ctxindex.js'

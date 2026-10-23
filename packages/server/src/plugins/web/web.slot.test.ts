@@ -5,7 +5,7 @@ import { searchContract } from '../../slots.contract.js'
 import type { SearchProvider } from '../../slots.js'
 import { buildSnapshot } from '../../snapshot.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import type { ProviderId } from '@grokbot/protocol'
+import type { ProviderId } from '@boathouse/protocol'
 
 const withKey = (key: string | undefined) => { if (key === undefined) delete process.env.BRAVE_API_KEY; else process.env.BRAVE_API_KEY = key }
 const setup = (key: string | undefined, slotDefaults?: { search: string }) => {

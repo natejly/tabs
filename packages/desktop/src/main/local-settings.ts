@@ -1,4 +1,4 @@
-import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings } from '@grokbot/protocol'
+import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings } from '@boathouse/protocol'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'

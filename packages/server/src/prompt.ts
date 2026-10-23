@@ -1,4 +1,4 @@
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import type { SystemBlock } from './claude.js'
 
 export const NO_DASHES = 'Never use em dashes (—) in replies. Use commas, periods, parentheses or colons instead. Same for en dashes (–) used as dashes; en dashes are fine only in numeric ranges.'

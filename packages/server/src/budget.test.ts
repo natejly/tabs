@@ -152,7 +152,7 @@ test('check order total, bot, provider, feature; only total/bot pause routines',
 })
 
 test('featureOf source map', async () => {
-  const { featureOf } = await import('@grokbot/protocol')
+  const { featureOf } = await import('@boathouse/protocol')
   const want: Record<string, string> = { user: 'chat', routine: 'routines', task: 'tasks', heartbeat: 'heartbeat', agent: 'agents', 'crew-router': 'agents', 'claude-code': 'claude-code', whatever: 'background' }
   for (const [s, f] of Object.entries(want)) assert.equal(featureOf(s), f, s)
 })

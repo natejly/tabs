@@ -1,4 +1,4 @@
-import type { ImsgThread, TriggerDef } from '@grokbot/protocol'
+import type { ImsgThread, TriggerDef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { getHost } from './host.js'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import type { Msg } from './claude.js'
 import { pruneImages, SCREENSHOT_STUB } from './transcript.js'
 import { surfaceOf } from './toolpipeline.js'

@@ -1,4 +1,4 @@
-import type { UploadKind } from '@grokbot/protocol'
+import type { UploadKind } from '@boathouse/protocol'
 import { Worker } from 'node:worker_threads'
 import { EXTRACT_TIMEOUT_MS, FULL_TEXT_CHARS, ON_DEMAND_TIMEOUT_MS } from './limits.js'
 import { ExtractError, type Extracted, type Grid } from './parse.js'

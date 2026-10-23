@@ -1,4 +1,4 @@
-import type { CodeSession, CodeSessionState } from '@grokbot/protocol'
+import type { CodeSession, CodeSessionState } from '@boathouse/protocol'
 
 type S = Pick<CodeSession, 'state'>
 const STATE: Record<CodeSessionState, string> = { queued: 'Queued', running: 'Running', waiting: 'Waiting for you', idle: 'Idle', stopped: 'Stopped', failed: 'Failed' }

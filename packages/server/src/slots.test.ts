@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SLOT_IDS } from '@grokbot/protocol'
-import type { CapabilitySlot } from '@grokbot/protocol'
+import { SLOT_IDS } from '@boathouse/protocol'
+import type { CapabilitySlot } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import type { PluginManifest, PluginStatus } from './plugins/types.js'
 import { SlotError, type Provision } from './slots.js'
 import { buildSnapshot } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
-import type { SlotId } from '@grokbot/protocol'
+import type { SlotId } from '@boathouse/protocol'
 
 const tool = (name: string) => ({ name, description: 'd', properties: {}, required: [], summary: () => 's', run: async () => 'ok' })
 const plug = (id: string, o: Partial<PluginManifest> = {}): PluginManifest => ({ id, name: id, icon: 'x', version: '1', description: id, hot: [], outbound: [], defaultEnabled: false, tools: [tool(`${id}_tool`)], ...o })

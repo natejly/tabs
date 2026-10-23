@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb } from '@grokbot/protocol'
+import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb } from '@boathouse/protocol'
 import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
 

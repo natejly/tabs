@@ -1,4 +1,4 @@
-import type { CodeSession } from '@grokbot/protocol'
+import type { CodeSession } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { getSessions } from '../renderer/src/lib/dock'

@@ -3,19 +3,19 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { ToolInputEvent } from '@grokbot/protocol'
+import type { ToolInputEvent } from '@boathouse/protocol'
 import { writeFakeScript } from '../../../../scripts/genui-bench/golden.js'
 import { uis } from '../plugins/genui/tools.js'
 import { makeCtx, waitFor } from '../testutil.js'
 import { createFakeClaude } from './fake.js'
 
-test('GROKBOT_FAKE_SCRIPT: a matching prompt makes the fake model call ui_render, then say Done.', async () => {
+test('BOATHOUSE_FAKE_SCRIPT: a matching prompt makes the fake model call ui_render, then say Done.', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-script-'))
   const file = path.join(dir, 'script.json')
   writeFakeScript(file)
   const script = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, { match: string; input: { title: string; spec: string } }>
   const want = script['budget-calculator']!
-  process.env.GROKBOT_FAKE_SCRIPT = file
+  process.env.BOATHOUSE_FAKE_SCRIPT = file
   const { ctx, cleanup } = makeCtx(createFakeClaude())
   try {
     const main = ctx.agents.ensureMain()
@@ -45,7 +45,7 @@ test('GROKBOT_FAKE_SCRIPT: a matching prompt makes the fake model call ui_render
     assert.equal(uis(ctx).list().length, before)
     assert.ok(JSON.stringify(ctx.db.prepare("SELECT * FROM entries").all()).includes('something unrelated '))
   } finally {
-    delete process.env.GROKBOT_FAKE_SCRIPT
+    delete process.env.BOATHOUSE_FAKE_SCRIPT
     cleanup()
     fs.rmSync(dir, { recursive: true, force: true })
   }

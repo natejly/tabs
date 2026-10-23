@@ -1,4 +1,4 @@
-import type { BotFile, LibraryItem } from '@grokbot/protocol'
+import type { BotFile, LibraryItem } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'

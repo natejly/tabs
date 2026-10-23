@@ -1,4 +1,4 @@
-import type { AgentInput } from '@grokbot/protocol'
+import type { AgentInput } from '@boathouse/protocol'
 import { COLORS } from '../../lib/bean'
 
 export const NAME_MAX = 40

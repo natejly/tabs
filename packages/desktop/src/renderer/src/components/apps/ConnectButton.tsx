@@ -1,4 +1,4 @@
-import type { AppRow, ProviderId } from '@grokbot/protocol'
+import type { AppRow, ProviderId } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
