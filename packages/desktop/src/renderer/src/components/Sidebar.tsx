@@ -356,7 +356,7 @@ export function Sidebar() {
     <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: rail.size }}>
       <Splitter pane={rail} edge="right" label="Resize sidebar" />
       <div className="rail-drag" />
-      <Tile label="Agent inbox" tip={inboxUnread > 0 ? `Agent inbox · ${inboxUnread} unread` : 'Agent inbox'} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}>
+      <Tile label="Inbox" tip={inboxUnread > 0 ? `Inbox · ${inboxUnread} unread` : 'Inbox'} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}>
         <Icon name="bell" size={20} />
         {inboxUnread > 0 && <span className="badge rail-badge accent" aria-label={`${inboxUnread} unread`}>{inboxUnread > 99 ? '99+' : inboxUnread}</span>}
       </Tile>

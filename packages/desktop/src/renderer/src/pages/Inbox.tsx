@@ -75,7 +75,7 @@ export function Inbox() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1 className="page-title">Agent inbox</h1>
+        <h1 className="page-title">Inbox</h1>
         <div className="page-actions">
           <button className="btn" disabled={inboxUnread === 0} onClick={() => api.inboxReadAll().catch(setErr)}>Mark all read</button>
         </div>
