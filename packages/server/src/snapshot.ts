@@ -3,7 +3,7 @@ import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { serverToolName, type ContextGroup } from './plugins/types.js'
 import { systemBlocks } from './prompt.js'
-import { loadedTools, searchDef } from './toolsearch.js'
+import { intentNames, loadedTools, loadToolsDef, searchDef } from './toolsearch.js'
 import { errMsg } from './util.js'
 import { TERMINAL_TOOLS } from './tools/terminal.js'
 import type { ToolDef } from './tools/types.js'
@@ -52,6 +52,8 @@ export interface SnapshotOpts {
   extra?: ToolDef[]
   /** Everything eager: nothing deferred or hidden behind search (for tools that call other tools on the model's behalf). */
   all?: boolean
+  /** Latest user text: a named namespace is appended after the cache breakpoint for this request. */
+  hint?: string
 }
 
 /** Constraint keywords strict mode rejects; a tool using any stays non-strict. */
@@ -112,18 +114,33 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   // Stable order: plugin id, then tool name.
   entries.sort((a, b) => (a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
-  // native = Anthropic's server-side search; local = our own `tool_search` for the other providers (each ignores the other's mode).
+  // native = Anthropic deferred search. auto + many on Anthropic = scoped (hot tools + load_tools). local = tool_search on other providers.
   const mode = ctx.settings.contextFor(agent).toolSearch
   const anth = !o.provider || o.provider === 'anthropic'
   const many = !o.all && mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD
-  const search = anth && !o.all && (mode === 'native' || many || (mode === 'local' && entries.length > TOOL_SEARCH_THRESHOLD))
+  const search = anth && !o.all && (mode === 'native' || (mode === 'local' && entries.length > TOOL_SEARCH_THRESHOLD))
   const local = !anth && !o.all && (mode === 'local' || many)
-  const loaded = local && o.session ? loadedTools(ctx, o.session) : []
-  const isDeferred = (e: Entry) => !o.all && !e.hot && !!e.def && (anth ? search || (mode !== 'off' && !!e.def.inputSchema) : local && !loaded.includes(e.name)) // raw-schema (third-party) tools are always deferred on Anthropic
+  const scoped = anth && many
+  const persisted = (local || scoped) && o.session ? loadedTools(ctx, o.session) : []
+  const docs = entries.filter((e) => e.def).map((e) => ({ name: e.name, plugin: e.plugin, pluginName: ctx.plugins.get(e.plugin)?.name ?? e.plugin }))
+  const hinted = scoped && o.hint ? intentNames(docs, o.hint).filter((n) => !persisted.includes(n)).sort() : []
+  // A tool with `when` that passed is on because the owner opted in. It follows the breakpoint so the prefix stays put.
+  const opted = entries.filter((e) => e.def?.when && !e.hot).map((e) => e.name).sort()
+  const suffix = [...persisted, ...hinted, ...opted.filter((n) => !persisted.includes(n) && !hinted.includes(n))].filter((n) => entries.some((e) => e.name === n && !e.hot))
+  const isDeferred = (e: Entry) => !o.all && !e.hot && !!e.def && (scoped ? !suffix.includes(e.name) : anth ? search || (mode !== 'off' && !!e.def.inputSchema) : local && !persisted.includes(e.name))
   const lazy = entries.filter(isDeferred)
-  // Cache-friendly order: always-on tools first, then loaded tools in load order.
-  const eager = [...entries.filter((e) => !isDeferred(e) && !(local && loaded.includes(e.name))), ...loaded.flatMap((n) => entries.filter((e) => e.name === n))]
+  const stable = entries.filter((e) => !isDeferred(e) && !suffix.includes(e.name))
+  const extraEntries = suffix.flatMap((n) => entries.filter((e) => e.name === n))
+  const eager = [...stable, ...extraEntries]
   const searchTool = local && lazy.length ? searchDef(lazy.map((e) => ({ name: e.name, description: e.def!.description }))) : undefined
+  const cold = new Map<string, { id: string; name: string; tools: string[] }>()
+  for (const e of entries) {
+    if (!e.def || e.hot) continue
+    const g = cold.get(e.plugin) ?? { id: e.plugin, name: ctx.plugins.get(e.plugin)?.name ?? e.plugin, tools: [] }
+    g.tools.push(e.name)
+    cold.set(e.plugin, g)
+  }
+  const loadTool = scoped && cold.size ? loadToolsDef([...cold.values()]) : undefined
 
   // Strict only on the first MAX_STRICT_TOOLS eager client tools (snapshot order); deferred tools never.
   const closed = new Map(entries.filter((e) => e.def).map((e) => [e, e.def!.inputSchema ? { schema: e.def!.inputSchema, bad: true } : closeObjects({ type: 'object', properties: e.def!.properties, required: e.def!.required })]))
@@ -138,22 +155,31 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
       ...(anth && isDeferred(e) ? { defer_loading: true } : {}),
     } as ToolParam)
 
-  const params: ToolParam[] = [
+  const head: ToolParam[] = [
     ...(searchTool ? [{ name: searchTool.name, description: searchTool.description, input_schema: closeObjects({ type: 'object', properties: searchTool.properties, required: searchTool.required }).schema } as ToolParam] : []),
-    ...(anth && lazy.length ? [{ type: 'tool_search_tool_bm25_20251119', name: TOOL_SEARCH_NAME } as ToolParam] : []),
-    ...eager.map(toParam),
-    ...(anth ? lazy.map(toParam) : []),
+    ...(loadTool ? [{ name: loadTool.name, description: loadTool.description, input_schema: closeObjects({ type: 'object', properties: loadTool.properties, required: loadTool.required }).schema } as ToolParam] : []),
+    ...(anth && !scoped && lazy.length ? [{ type: 'tool_search_tool_bm25_20251119', name: TOOL_SEARCH_NAME } as ToolParam] : []),
+    ...stable.map(toParam),
   ]
-  // L1: cache breakpoint on the last always-loaded tool (deferred definitions are not part of the cached prefix).
-  const last = params.length - lazy.length - 1 // anthropic only (below)
-  if (anth && last >= 0) params[last] = { ...params[last], cache_control: { type: 'ephemeral' } } as ToolParam
+  // Breakpoint stays on the last always-on tool. Loaded and intent tools follow it, so they do not move the cached prefix.
+  if (anth && head.length) head[head.length - 1] = { ...head[head.length - 1], cache_control: { type: 'ephemeral' } } as ToolParam
+  const params: ToolParam[] = [...head, ...extraEntries.map(toParam), ...(anth && !scoped ? lazy.map(toParam) : [])]
 
   return {
-    defs: [...(searchTool ? [searchTool] : []), ...[...eager, ...(local ? [] : lazy)].flatMap((e) => (e.def ? [e.def] : []))],
+    defs: [...(searchTool ? [searchTool] : []), ...(loadTool ? [loadTool] : []), ...[...eager, ...(local ? [] : lazy)].flatMap((e) => (e.def ? [e.def] : []))],
     params,
-    owner: new Map([...entries.map((e) => [e.name, e.plugin] as [string, string]), ...(searchTool ? [[searchTool.name, 'core'] as [string, string]] : [])]),
+    owner: new Map([...entries.map((e) => [e.name, e.plugin] as [string, string]), ...(searchTool ? [[searchTool.name, 'core'] as [string, string]] : []), ...(loadTool ? [[loadTool.name, 'core'] as [string, string]] : [])]),
     outbound, untrusted, deferred: lazy.length, local, unloaded: new Set(local ? lazy.map((e) => e.name) : []),
   }
+}
+
+/** Bytes up to the first cache breakpoint in system and in tools. Volatile blocks after it are not included. */
+export function cachePrefix(system: { cache_control?: unknown }[], tools: { cache_control?: unknown }[]): string {
+  const sys: typeof system = []
+  for (const b of system) { sys.push(b); if (b.cache_control) break }
+  const tls: typeof tools = []
+  for (const t of tools) { tls.push(t); if (t.cache_control) break }
+  return JSON.stringify({ system: sys, tools: tls })
 }
 
 /** A plugin's context block with who wrote it (the context panel names it; the prompt does not change). */

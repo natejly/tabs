@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Block, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { addMac, FakeClaude, makeCtx, text, toolUse } from './testutil.js'
-import { loadedTools, rank } from './toolsearch.js'
+import { intentNames, loadedTools, rank } from './toolsearch.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; id: string }) => Promise<void>): Promise<void> {
@@ -75,12 +75,24 @@ test('local search: a per-Bot override wins; unloaded tools are refused with a h
   })
 })
 
-test('anthropic keeps native tool search', async () => {
+test('intentNames: a namespace word selects that plugin tools', () => {
+  const docs = [
+    { name: 'host_shell', plugin: 'mac', pluginName: 'Your computer' },
+    { name: 'host_read_file', plugin: 'mac', pluginName: 'Your computer' },
+    { name: 'box_shell', plugin: 'computer', pluginName: "Bot's computer" },
+  ]
+  assert.deepEqual(intentNames(docs, 'run this on my mac').sort(), ['host_read_file', 'host_shell'])
+  assert.deepEqual(intentNames(docs, 'hello'), [])
+  assert.deepEqual(intentNames(docs, 'machine'), [])
+})
+
+test('anthropic auto sends hot tools plus load_tools, not every schema', async () => {
   await withCtx([[text('a')]], async ({ ctx, claude, id }) => {
     await run(ctx, id, 'm1', 'x')
     const n = claude.calls[0]!.tools as { type?: string; name: string }[]
-    assert.equal(n[0]!.type, 'tool_search_tool_bm25_20251119')
-    assert.ok(!n.some((t) => t.name === 'tool_search'))
+    assert.ok(n.some((t) => t.name === 'load_tools'))
+    assert.ok(n.some((t) => t.name === 'box_shell'))
+    assert.ok(!n.some((t) => t.name === 'host_shell' || t.name === 'tool_search' || t.type === 'tool_search_tool_bm25_20251119'))
   })
 })
 

@@ -1,6 +1,6 @@
 import type { CodeSandbox } from './sandbox.js'
 
-export const LIMITS = { timeoutMs: 60_000, hardMs: 600_000, maxCalls: 50, maxOutput: 100_000 }
+export const LIMITS = { timeoutMs: 60_000, hardMs: 600_000, maxCalls: 50, maxOutput: 100_000, maxParallel: 8 }
 export type Limits = typeof LIMITS
 
 /** Pinned Deno: version and the sha256 of each release zip (from the official .sha256sum files). */
@@ -118,6 +118,10 @@ const RUN_ID = /^[a-z0-9]{1,32}$/
 /** Runs `code` in Deno (no permissions) in the Bot's box and serves its `tools.*` calls. Returns console output + returned value; throws on failure. */
 export async function runCode(o: RunOpts): Promise<string> {
   const limits: Limits = { ...LIMITS, ...o.limits }
+  let slots = limits.maxParallel
+  const waiters: (() => void)[] = []
+  const acquire = () => (slots > 0 ? (slots--, Promise.resolve()) : new Promise<void>((r) => waiters.push(r)))
+  const release = () => { const w = waiters.shift(); if (w) w(); else slots++ }
   if (!RUN_ID.test(o.runId)) throw new Error('Bad run id') // it ends up in a shell pattern (pkill) and a file name
   const { sandbox: sb, agentId } = o
   await ensureDeno(sb, agentId)
@@ -169,8 +173,15 @@ export async function runCode(o: RunOpts): Promise<string> {
     if (++calls > limits.maxCalls) { callLimitHit = true; return reply({ id, ok: false, e: `Call limit reached (${limits.maxCalls} tool calls per run)` }) }
     if (pending++ === 0) pause() // time waiting on tools (approvals included) is not the code's time
     const input = m.input && typeof m.input === 'object' && !Array.isArray(m.input) ? (m.input as Record<string, unknown>) : {}
-    o.bridge.call(name, input).then((v) => reply({ id, ok: true, v }), (e: unknown) => reply({ id, ok: false, e: e instanceof Error ? e.message : String(e) }))
-      .finally(() => { pending--; resume() })
+    void (async () => {
+      await acquire()
+      if (killed) { release(); pending--; resume(); return }
+      try {
+        reply({ id, ok: true, v: await o.bridge.call(name, input) })
+      } catch (e) {
+        reply({ id, ok: false, e: e instanceof Error ? e.message : String(e) })
+      } finally { release(); pending--; resume() }
+    })()
   }
   const onAbort = () => { aborted = true; kill() }
   o.signal?.addEventListener('abort', onAbort, { once: true })

@@ -17,6 +17,41 @@ export function markLoaded(ctx: Ctx, session: string, names: string[]): void {
   if (add.length) kvSet(ctx.db, key(session), JSON.stringify([...have, ...add]))
 }
 
+export const LOAD_TOOLS_NAME = 'load_tools'
+
+/** A plugin's cold tools, named in `load_tools`. */
+export interface Namespace { id: string; name: string; tools: string[] }
+
+/** Tool names of plugins the text names (id, name, or tool name) as a whole word of 3+ letters. */
+export function intentNames(docs: { name: string; plugin: string; pluginName: string }[], text: string): string[] {
+  const words = new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3))
+  const hit = new Set<string>()
+  for (const d of docs) {
+    const keys = [d.plugin, d.pluginName, d.name]
+    if (keys.some((k) => k.toLowerCase().split(/[^a-z0-9]+/).some((p) => p.length >= 3 && words.has(p)))) hit.add(d.plugin)
+  }
+  return docs.filter((d) => hit.has(d.plugin)).map((d) => d.name)
+}
+
+/** One small tool whose description lists every cold namespace, so it does not change as namespaces load. */
+export function loadToolsDef(namespaces: Namespace[]): ToolDef {
+  const list = [...namespaces].sort((a, b) => (a.id < b.id ? -1 : 1))
+  return {
+    name: LOAD_TOOLS_NAME,
+    description: `Load one tool namespace for the rest of this chat. Namespaces: ${list.map((n) => `${n.id} (${n.name})`).join(', ')}.`,
+    properties: { namespace: S('Namespace id from the list above') },
+    required: ['namespace'],
+    summary: (i) => `Load tools: ${String(i.namespace ?? '')}`,
+    async run(i, c) {
+      const id = str(i.namespace, 'namespace')
+      const ns = list.find((n) => n.id === id)
+      if (!ns) return `No namespace "${id}". Choose one of: ${list.map((n) => n.id).join(', ')}.`
+      markLoaded(c.ctx, c.t.mSessionId, ns.tools)
+      return `Loaded ${ns.tools.join(', ')}. Call them now.`
+    },
+  }
+}
+
 export interface Doc { name: string; description: string }
 const words = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
 
