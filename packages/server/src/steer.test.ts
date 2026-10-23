@@ -63,7 +63,8 @@ test('steer: owner message declines a pending card and the SAME turn continues w
     const tool = bs.find((b) => b.kind === 'tool_call')!
     assert.ok(tool.kind === 'tool_call' && tool.status === 'cancelled' && tool.output === NOTE('do B instead'))
     // transcript order: owner message, tool card, approval, steer message, reply
-    assert.deepEqual(bs.map((b) => b.kind), ['user_message', 'assistant_text', 'tool_call', 'approval', 'user_message', 'assistant_text'])
+    assert.deepEqual(bs.map((b) => b.kind), ['user_message', 'assistant_text', 'tool_call', 'approval', 'user_message', 'assistant_text', 'assistant_text'])
+    assert.equal(bs[5].kind === 'assistant_text' && bs[5].text, 'Got it. Folding that in.')
     const steered = bs[4]
     assert.ok(steered.kind === 'user_message' && steered.text === 'do B instead' && !steered.steering) // chip gone once picked up
   } finally {

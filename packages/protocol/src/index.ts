@@ -94,7 +94,27 @@ export interface Settings {
   crew: CrewSettings
   /** Simple chat's live "what it's doing" line (Tweaker › Models). */
   activity: ActivitySettings
+  /** Tweaker › Approvals: the Bot approves its own tool calls except the danger list. */
+  assistant: AssistantSettings
 }
+/** Actions that still need the owner, even when the Bot decides other approvals. Editable in Tweaker mode. */
+export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
+export type DangerId = (typeof DANGER_IDS)[number]
+export const DANGER_LABELS: Record<DangerId, string> = {
+  'delete-outside': 'Irreversible deletes outside the workspace',
+  'force-push': 'Force pushes',
+  send: 'Sending email or messages to others',
+  payment: 'Purchases or payments',
+  secrets: 'Credential exfiltration',
+  system: 'System-level changes',
+}
+export interface AssistantSettings {
+  /** True: auto-approve tool calls that are not on the danger list. */
+  decide: boolean
+  /** Enabled danger ids. A call that matches still needs the owner. */
+  danger: DangerId[]
+}
+export const DEFAULT_ASSISTANT: AssistantSettings = { decide: true, danger: [...DANGER_IDS] }
 export interface ActivitySettings {
   enabled: boolean
   /** '' = automatic: the cheap model of the Bot's provider. */
@@ -236,6 +256,7 @@ export const DEFAULT_SETTINGS: Settings = {
   context: DEFAULT_CONTEXT,
   crew: DEFAULT_CREW_SETTINGS,
   activity: { enabled: true, model: '' },
+  assistant: DEFAULT_ASSISTANT,
 }
 
 // ---- 1.1 Agents ----
@@ -717,7 +738,7 @@ export interface ReactionRequest { emoji: ReactionEmoji; on: boolean }
 /** Discriminated on `kind`. */
 export type EntryBody =
   | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string; /** Thumbs on this reply. A down vote with a note is stored as a bot-scoped Correction memory. */ feedback?: { vote: 'up' | 'down'; note?: string } }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'

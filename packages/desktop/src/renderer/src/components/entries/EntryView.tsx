@@ -4,7 +4,7 @@ import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { answerText, showsQuote } from '../../lib/replies'
 import { useApp } from '../../context'
-import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
+import { ChatEntries, FeedbackBar, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
@@ -214,6 +214,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
           <ReactionPills entry={entry} reactions={b.reactions} />
           <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={!b.streaming && b.text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
+          {!b.streaming && <FeedbackBar entry={entry} />}
         </div>
       )
     case 'thinking':
