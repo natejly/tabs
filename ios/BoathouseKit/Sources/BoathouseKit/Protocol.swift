@@ -109,7 +109,7 @@ public struct TurnStats: Codable, Equatable, Hashable, Sendable {
     public var toolCalls: Int?
 }
 
-public struct PlanItem: Codable, Equatable, Hashable, Sendable { public var content: String; public var status: String }
+public struct PlanItem: Codable, Equatable, Hashable, Sendable { public var content: String; public var status: String; public var id: String?; public var dependsOn: [String]?; public var result: String?; public var reason: String?; public var blockedBy: String?; public var state: String? }
 public struct DigestItem: Codable, Equatable, Hashable, Sendable {
     public var entryId: String; public var source: String?; public var why: String?; public var preview: String
 }

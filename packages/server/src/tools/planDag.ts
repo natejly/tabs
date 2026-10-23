@@ -1,4 +1,5 @@
 import type { PlanItem, PlanState, PlanStatus } from '@grokbot/protocol'
+import { stepsFrom } from '../checkpoint.js'
 
 /** How many independent ready todos run at once. */
 export const PLAN_PARALLEL_CAP = 3
@@ -14,6 +15,7 @@ export interface PlanTodo {
   state: PlanState
   reason?: string
   blockedBy?: string
+  result?: string
 }
 
 export interface PlanResult {
@@ -30,6 +32,7 @@ interface Draft {
   status: PlanStatus
   dependsOn: string[]
   reason?: string
+  result?: string
 }
 
 function fail(msg: string): never {
@@ -39,26 +42,30 @@ function fail(msg: string): never {
 function parse(raw: unknown): Draft[] {
   if (!Array.isArray(raw)) fail(`"todos" must be a list of at most ${MAX_PLAN_ITEMS} items. Send the full list again.`)
   if (raw.length > MAX_PLAN_ITEMS) fail(`"todos" must be a list of at most ${MAX_PLAN_ITEMS} items. Send the full list again.`)
-  const drafts: Draft[] = raw.map((x, n) => {
+  const items: PlanItem[] = raw.map((x, n) => {
     const o = (x ?? {}) as Record<string, unknown>
     const content = typeof o.content === 'string' ? o.content.trim().slice(0, 300) : ''
     if (!content || !STATUSES.includes(o.status as PlanStatus)) fail(`item ${n + 1} needs a "content" and a status of ${STATUSES.join(', ')}. Fix it and send the full list again.`)
-    const id = typeof o.id === 'string' ? o.id.trim().slice(0, 64) : String(n + 1)
-    if (!id) fail(`item ${n + 1} has an empty id. Fix it and send the full list again.`)
+    const id = typeof o.id === 'string' && o.id.trim() ? o.id.trim().slice(0, 40) : undefined
     if (o.dependsOn !== undefined && (!Array.isArray(o.dependsOn) || o.dependsOn.some((d) => typeof d !== 'string'))) {
-      fail(`"${id}" dependsOn must be a list of ids. Fix it and send the full list again.`)
+      fail(`item ${n + 1} dependsOn must be a list of ids. Fix it and send the full list again.`)
     }
-    const dependsOn: string[] = []
-    const seen = new Set<string>()
-    for (const d of (o.dependsOn as string[] | undefined) ?? []) {
-      const dep = d.trim()
-      if (!dep || seen.has(dep)) continue
-      seen.add(dep)
-      dependsOn.push(dep)
-    }
+    const dependsOn = Array.isArray(o.dependsOn)
+      ? [...new Set(o.dependsOn.map((d) => d.trim()).filter(Boolean))]
+      : undefined
     const reason = typeof o.reason === 'string' ? o.reason.trim().slice(0, 300) : ''
-    return { id, content, status: o.status as PlanStatus, dependsOn, ...(reason ? { reason } : {}) }
+    const result = typeof o.result === 'string' ? o.result.trim().slice(0, 500) : ''
+    return {
+      content, status: o.status as PlanStatus,
+      ...(id ? { id } : {}),
+      ...(dependsOn ? { dependsOn } : {}),
+      ...(reason ? { reason } : {}),
+      ...(result ? { result } : {}),
+    }
   })
+  // A list with no dependsOn is a chain. An explicit dependsOn, even [], is a DAG.
+  const steps = stepsFrom(items)
+  const drafts: Draft[] = steps.map((s, i) => ({ ...s, ...(items[i]?.reason ? { reason: items[i]!.reason } : {}) }))
   const ids = new Set<string>()
   for (const d of drafts) {
     if (ids.has(d.id)) fail(`id "${d.id}" is used more than once. Fix it and send the full list again.`)
@@ -197,7 +204,7 @@ export function applyPlan(raw: unknown, prev?: PlanItem[]): PlanResult {
       else state = 'ready'
     }
     const bb = blockedBy.get(d.id)
-    return { id: d.id, content: d.content, status: st, dependsOn: d.dependsOn, state, ...(why ? { reason: why } : {}), ...(bb ? { blockedBy: bb } : {}) }
+    return { id: d.id, content: d.content, status: st, dependsOn: d.dependsOn, state, ...(why ? { reason: why } : {}), ...(bb ? { blockedBy: bb } : {}), ...(d.result ? { result: d.result } : {}) }
   })
   return { todos, ready: todos.filter((t) => t.state === 'ready').map((t) => t.id), started }
 }

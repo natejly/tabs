@@ -10,6 +10,14 @@ const LABEL: Record<string, string> = {
   pending: 'Pending',
 }
 
+/** Older cards and checkpoint rewrites omit `state`. Pending with an unfinished dependency is blocked. */
+function shown(t: PlanItem, todos: PlanItem[]): string {
+  if (t.state) return t.state
+  if (t.status !== 'pending') return t.status
+  const done = new Set(todos.filter((x) => x.status === 'completed' && x.id).map((x) => x.id!))
+  return (t.dependsOn ?? []).some((d) => !done.has(d)) ? 'blocked' : t.dependsOn ? 'ready' : 'pending'
+}
+
 /** Owner-facing plan. Dependency names and blocked status always; ids and edges only in Tweaker mode. */
 export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boolean }) {
   const byId = new Map(todos.map((t, i) => [t.id ?? String(i + 1), t]))
@@ -25,7 +33,7 @@ export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boole
       {todos.map((t, i) => {
         const id = t.id ?? String(i + 1)
         const deps = t.dependsOn ?? []
-        const state = t.state ?? t.status
+        const state = shown(t, todos)
         const blocked = state === 'blocked' || state === 'failed'
         const names = deps.map((d) => byId.get(d)?.content ?? d)
         return (
@@ -34,7 +42,7 @@ export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boole
             {tweaker && <span className="plan-id hint">{id}</span>}
             <span className="plan-content">{t.content}</span>
             {deps.length > 0 && <span className="plan-deps hint">after {names.join(', ')}</span>}
-            {t.reason && (state === 'blocked' || state === 'failed') && <span className="plan-reason hint">{t.reason}</span>}
+            {(t.reason || t.result) && (state === 'blocked' || state === 'failed' || state === 'cancelled') && <span className="plan-reason hint">{t.reason || t.result}</span>}
           </div>
         )
       })}
