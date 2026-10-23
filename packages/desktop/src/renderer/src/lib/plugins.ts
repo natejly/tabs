@@ -4,7 +4,7 @@ export const kindLabel = (r: AppRow): 'Built in' | 'Package' | 'MCP' => (r.packa
 
 const match = (r: AppRow, q: string) => !q || `${r.name} ${r.description} ${r.id}`.toLowerCase().includes(q.toLowerCase().trim())
 
-/** Settings > Plugins groups: Boathouse features (built in) and installed packages. Accounts and MCP servers live under Settings > Apps. */
+/** Plugin groups: Boathouse features (built in) and installed packages. Accounts and MCP servers live under Settings > Apps. */
 export function groupPlugins(rows: AppRow[], query = ''): { builtin: AppRow[]; packages: AppRow[] } {
   const out = { builtin: [] as AppRow[], packages: [] as AppRow[] }
   for (const r of rows) {
@@ -20,6 +20,12 @@ export function groupPlugins(rows: AppRow[], query = ''): { builtin: AppRow[]; p
 export function groupSettingsApps(rows: AppRow[], query = ''): { accounts: AppRow[]; mcp: AppRow[] } {
   const hit = rows.filter((r) => !r.id.startsWith('pkg:') && !r.package && match(r, query))
   return { accounts: hit.filter((r) => r.kind === 'account' || (r.app && r.kind !== 'mcp')), mcp: hit.filter((r) => r.kind === 'mcp') }
+}
+
+/** Settings > Apps page: apps (accounts, Claude Code, MCP servers) and plugins (built in + packages). Without Tweaker mode, packages that are off stay hidden; built-in plugins always show. */
+export function groupPage(rows: AppRow[], query = '', tweaker = false): { apps: AppRow[]; plugins: AppRow[] } {
+  const a = groupSettingsApps(rows, query), p = groupPlugins(rows, query)
+  return { apps: [...a.accounts, ...a.mcp], plugins: [...p.builtin, ...p.packages.filter((r) => tweaker || r.enabledGlobally)] }
 }
 
 export const originLabel = (o: PackageOrigin): string =>

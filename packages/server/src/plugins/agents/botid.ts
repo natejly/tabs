@@ -60,7 +60,7 @@ function refine(ctx: Ctx, a: Agent): void {
   const job = (async () => {
     try {
       const user = clean(ctx, `Name: ${a.name}\nApps: ${plugNames(ctx, a).join(', ') || 'none'}\nInstructions:\n${a.instructions.slice(0, 4000)}`)
-      const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: ROLE_SYSTEM, user, schema: ROLE_SCHEMA, agentId: a.id, source: SOURCE })) as { role?: unknown }
+      const r = (await ctx.claude.review({ model: ctx.settings.lowModel(a), system: ROLE_SYSTEM, user, schema: ROLE_SCHEMA, agentId: a.id, source: SOURCE })) as { role?: unknown }
       const role = typeof r?.role === 'string' ? clampRole(plain(ctx, r.role)) : ''
       if (!role) throw new Error('no role in reply')
       const cur = ctx.agents.get(a.id)
@@ -109,7 +109,7 @@ export function botidRoutes(app: Hono, ctx: Ctx): void {
     let overlap = top && top.score >= STRICT_OVERLAP ? top : undefined
     try {
       const user = clean(ctx, `Description:\n${description}\n\nTaken names: ${taken.join(', ') || 'none'}\n\nCandidate Bots:\n${cands.map((x) => `- id ${x.id} | ${x.bot.name} | ${x.bot.role ?? ''}`).join('\n') || 'none'}`)
-      const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: SUGGEST_SYSTEM, user, schema: SUGGEST_SCHEMA, agentId: ctx.agents.ensureMain().id, source: SOURCE })) as { name?: unknown; role?: unknown; overlapAgentId?: unknown }
+      const r = (await ctx.claude.review({ model: ctx.settings.lowModel(), system: SUGGEST_SYSTEM, user, schema: SUGGEST_SCHEMA, agentId: ctx.agents.ensureMain().id, source: SOURCE })) as { name?: unknown; role?: unknown; overlapAgentId?: unknown }
       const n = typeof r?.name === 'string' ? plain(ctx, r.name).replace(/\s+/g, ' ').trim().slice(0, 20) : '', ro = typeof r?.role === 'string' ? clampRole(plain(ctx, r.role)) : ''
       if (n && !taken.some((t) => t.toLowerCase() === n.toLowerCase())) name = n
       if (ro) role = ro

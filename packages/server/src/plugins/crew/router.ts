@@ -33,7 +33,7 @@ export async function pickSpeakers(ctx: Ctx, crew: Crew, o: { candidates: Candid
     ...o.history.map((l) => `[${l.who}]: ${l.text.slice(0, 600)}`),
   ].join('\n')
   try {
-    const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: SYSTEM, user, schema: SCHEMA, source: 'crew-router' })) as { picks?: { id?: unknown; confidence?: unknown }[] }
+    const r = (await ctx.claude.review({ model: ctx.settings.lowModel(), system: SYSTEM, user, schema: SCHEMA, source: 'crew-router' })) as { picks?: { id?: unknown; confidence?: unknown }[] }
     const ok = new Set(o.candidates.map((c) => c.id))
     return (Array.isArray(r?.picks) ? r.picks : [])
       .filter((p): p is { id: string; confidence: number } => typeof p?.id === 'string' && typeof p.confidence === 'number' && ok.has(p.id) && p.confidence >= ROUTER_MIN)

@@ -42,7 +42,7 @@ export function Onboarding() {
   useEffect(() => { api.onboarding().then((s) => { if (s.show) void start() }).catch(() => {}) }, [start])
   useEffect(() => on('open-onboarding', () => { void start() }), [start])
 
-  // Step 4: pick up a connection finished in the Apps page.
+  // Step 4: pick up a connection finished in Settings > Apps.
   useEffect(() => {
     if (mode !== 'open' || step !== 4) return
     const t = setInterval(() => { api.apps().then(setRows).catch(() => {}) }, 2000)

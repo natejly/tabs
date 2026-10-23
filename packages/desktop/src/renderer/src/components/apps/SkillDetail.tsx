@@ -48,7 +48,7 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
             : <button className="btn danger" disabled={busy} onClick={remove}>Remove</button>}
         </div>
       </div>
-      {s?.source.startsWith('pkg:') && <p className="hint">From the package {s.source.slice(4)}. Remove the package in Settings &gt; Plugins.</p>}
+      {s?.source.startsWith('pkg:') && <p className="hint">From the package {s.source.slice(4)}. Remove the package in Settings &gt; Apps.</p>}
       {confirming && <p className="hint" role="status">Removes the skill and turns it off for every Bot.</p>}
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!s ? <SkeletonList rows={3} /> : (

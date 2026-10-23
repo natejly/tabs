@@ -248,7 +248,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const target = viewTarget(raw)
     if (target.startsWith('inbox/') && target.length > 6) return void openInboxItem(target.slice(6))
     if (target.startsWith('chat:')) return select(target.slice(5))
-    if (target.startsWith('connect:') && target.length > 8) { openAppNext(target.slice(8), true); emit('apps:open'); return setView('apps') } // open the app's page and start its connect flow
+    if (target.startsWith('connect:') && target.length > 8) { openAppNext(target.slice(8), true); emit('apps:open'); setPage('apps'); return setView('settings') } // open the app's page and start its connect flow
     if (target === 'chat') {
       const a = agentsRef.current
       const main = a.find((x) => x.isMain) ?? a[0]

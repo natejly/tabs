@@ -15,8 +15,8 @@ import { Splitter, usePane } from './Splitter'
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
 const RAIL_MIN = 72
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
-const NAV: { view: View; label: string; icon: IconName }[] = [
-  { view: 'apps', label: 'Apps', icon: 'apps' },
+const NAV: { view: View; label: string; icon: IconName; apps?: boolean }[] = [
+  { view: 'settings', label: 'Apps', icon: 'apps', apps: true }, // Settings > Apps tab
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
@@ -97,7 +97,7 @@ function folderCells(memberIds: string[]): { ids: string[]; more: number } {
 }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, tasks, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen } = useApp()
+  const { agents, crews: st, setCrews, tasks, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, page, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -400,17 +400,19 @@ export function Sidebar() {
       )}
       <div className="rail-nav">
         {NAV.map((n) => {
-          const count = badge[n.view] ?? 0
+          const count = n.apps ? 0 : badge[n.view] ?? 0
           const dots = <>
             {count > 0 && <span className="badge rail-badge info" aria-label={`${count} running`}>{count}</span>}
-            {n.view === 'settings' && waitingCount > 0 && <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
+            {n.view === 'settings' && !n.apps && waitingCount > 0 && <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
           </>
+          const on = view === n.view && (page === 'apps') === !!n.apps
+          const open = () => n.apps ? navigate('settings:apps') : setView(n.view)
           const entry = wide
-            ? <button key={n.view} className={`rail-row rail-row-nav${view === n.view ? ' active' : ''}`} aria-current={view === n.view ? 'page' : undefined} onClick={() => setView(n.view)}><Icon name={n.icon} size={20} />{n.label}{dots}</button>
-            : <Tile key={n.view} label={n.label} active={view === n.view} onClick={() => setView(n.view)}><Icon name={n.icon} size={20} />{dots}</Tile>
-          if (n.view !== 'apps') return entry
+            ? <button key={n.label} className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-current={on ? 'page' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}{dots}</button>
+            : <Tile key={n.label} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} />{dots}</Tile>
+          if (!n.apps) return entry
           const newCrew = () => setNaming({ anchor: 'new-crew', memberIds: [] })
-          return <Fragment key={n.view}>{entry}{wide
+          return <Fragment key={n.label}>{entry}{wide
             ? <button className="rail-row rail-row-nav" data-id="new-crew" onClick={newCrew}><Icon name="folder" size={20} />New crew</button>
             : <Tile id="new-crew" label="New crew" onClick={newCrew}><Icon name="folder" size={20} /></Tile>}</Fragment>
         })}

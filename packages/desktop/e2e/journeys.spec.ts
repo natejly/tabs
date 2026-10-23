@@ -276,7 +276,7 @@ test('journey 5: settings, bubbles, tweaker budget, google permissions, backup',
   await page.getByRole('switch', { name: 'Tweaker mode' }).click().catch(() => {})
   // Google account permissions
   await page.locator('.rail').getByRole('button', { name: 'Apps', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Apps', level: 2 })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Apps', exact: true })).toBeVisible()
   await shot('apps')
   await page.getByRole('button', { name: /Google/ }).first().click()
   await expect(page.locator('strong', { hasText: 'sam@example.com' })).toBeVisible()
@@ -286,11 +286,49 @@ test('journey 5: settings, bubbles, tweaker budget, google permissions, backup',
   await expect(page.getByLabel('Drive, Docs & Sheets access')).toHaveValue('read')
   await page.getByLabel('Gmail access').scrollIntoViewIfNeeded()
   await shot('google-permissions')
-  // Backup lives in the Apps view
+  // Backup is a plugin card on the same page
   await page.locator('.back', { hasText: 'Apps' }).click()
   await page.getByRole('button', { name: /Backup/ }).first().click()
   await expect(page.getByRole('heading', { name: /Backup/ }).first()).toBeVisible()
   await shot('backup')
+})
+
+test('journey 7: settings apps tab, plugins section, tweaker gates voice engines', async ({ page }, info) => {
+  const shot = shooter(page, 'settings-apps', info)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const tweaker = page.getByRole('switch', { name: 'Tweaker mode' })
+  await page.getByRole('tab', { name: 'General' }).click()
+  if (await tweaker.getAttribute('aria-checked') === 'true') await tweaker.click()
+  // Tweaker off: no Models tab, no voice engine controls, tour reachable; built-in plugins still listed
+  await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(0)
+  await expect(page.getByLabel('Transcription')).toHaveCount(0)
+  await expect(page.getByLabel('Talk mode engine')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Replay' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Apps', exact: true }).click()
+  const apps = page.getByRole('region', { name: 'Apps', exact: true })
+  const plugins = page.getByRole('region', { name: 'Plugins', exact: true })
+  await expect(apps).toBeVisible()
+  await expect(plugins).toBeVisible()
+  await expect(plugins.getByRole('button', { name: /Meetings/ })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Get more plugins' })).toHaveCount(0)
+  await shot('apps-tab')
+  // a card opens its own settings, and Back returns to the grid
+  await plugins.getByRole('button', { name: /Meetings/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Meetings on for the whole app' })).toBeVisible()
+  await shot('plugin-settings')
+  await page.locator('.back', { hasText: 'Apps' }).click()
+  await expect(plugins).toBeVisible()
+  // Tweaker on: Models page with the voice engine controls, and the catalog
+  await tweaker.click().catch(async () => { await page.getByRole('tab', { name: 'General' }).click(); await tweaker.click() })
+  await page.getByRole('tab', { name: 'Models' }).click()
+  await expect(page.getByLabel('Transcription')).toBeVisible()
+  await expect(page.getByLabel('Talk mode engine')).toBeVisible()
+  await shot('models-voice')
+  await page.getByRole('tab', { name: 'Apps', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
+  await page.getByRole('tab', { name: 'General' }).click()
+  await tweaker.click()
 })
 
 test('journey 6: right pane tasks fold, Coding tab watches a Bot-started session', async ({ page, env }, info) => {

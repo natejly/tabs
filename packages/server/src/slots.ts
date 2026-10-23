@@ -220,7 +220,8 @@ const why = (st: PluginStatus): string => (st.state === 'error' ? st.error : st.
 /** `ctx.slots`. Knows nothing about any particular slot beyond the interface names. */
 export class Slots {
   private made = new WeakMap<object, SlotImpl[SlotId]>()
-  constructor(private ctx: Ctx, readonly defaults: Record<SlotId, string>) {}
+  /** `dynamic`: a default that depends on what is connected (used only while nothing is chosen). */
+  constructor(private ctx: Ctx, readonly defaults: Record<SlotId, string>, private dynamic: Partial<Record<SlotId, (ctx: Ctx) => string>> = {}) {}
 
   providers(slot: SlotId): { pluginId: string; p: Provision }[] {
     return this.ctx.plugins.list().flatMap((m) => (m.provides ?? []).filter((p) => p.slot === slot).map((p) => ({ pluginId: m.id, p })))
@@ -240,7 +241,7 @@ export class Slots {
 
   /** Bot override, else Settings.capabilities, else the slot default. Never consults readiness. */
   chosen(slot: SlotId, agent?: Agent): string {
-    return agent?.capabilities?.[slot] ?? this.ctx.settings.get().capabilities[slot] ?? this.defaults[slot]
+    return agent?.capabilities?.[slot] ?? this.ctx.settings.get().capabilities[slot] ?? this.dynamic[slot]?.(this.ctx) ?? this.defaults[slot]
   }
 
   /** `chosen`, with `auto` resolved to the single most specific available provider. */
