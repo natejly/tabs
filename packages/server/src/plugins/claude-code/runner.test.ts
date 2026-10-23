@@ -4,7 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { assertSafe, buildEnv, create, interrupt, PushQueue, recoverSessions, report, resume, startSession, steer, stepOf, stop, tick } from './runner.js'
+import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, report, resume, startSession, steer, stepOf, stop, tick } from './runner.js'
 import { config, env as clock, events, sessions, type Rec } from './store.js'
 
 interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
@@ -236,6 +236,20 @@ t('the generator ending on its own is a failure; the stderr tail keeps 4 KB', [[
   const id = await x.start()
   await waitFor(() => x.get(id).state === 'failed')
   assert.match(x.get(id).error!, /ended unexpectedly/)
+})
+
+t('a resolved CLI path is passed to the SDK; none leaves the bundled binary', [[init()], [init()]], async (x) => {
+  await x.start()
+  assert.equal('pathToClaudeCodeExecutable' in x.fakes[0]!.options, false)
+  runnerEnv.resolveCli = () => '/opt/bin/claude'
+  await x.start()
+  assert.equal((x.fakes[1]!.options as Record<string, unknown>).pathToClaudeCodeExecutable, '/opt/bin/claude')
+})
+
+t('a missing native binary becomes a repair message', [[init(), { throw: new Error('Native CLI binary for darwin-arm64 not found. Reinstall @anthropic-ai/claude-agent-sdk') }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).state === 'failed')
+  assert.match(x.get(id).error!, /Claude Code CLI not found\. Install it with/)
 })
 
 t('a missing cwd fails before spawning', [[]], async (x) => {

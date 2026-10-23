@@ -8,6 +8,7 @@ import { resolve } from 'node:path'
 const bin = resolve(import.meta.dirname, '../../.stage/bin')
 const binaries = [
   'Contents/Resources/server/node_modules/better-sqlite3/build/Release/better_sqlite3.node',
+  'Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude',
   ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.')).map((f) => `Contents/Resources/bin/${f}`) : []),
 ]
 
