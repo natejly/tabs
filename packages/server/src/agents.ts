@@ -48,8 +48,8 @@ export class Agents {
   ensureMain(): Agent {
     const main = this.list().find((a) => a.isMain)
     // Rebrand the stock names only. A name the owner chose stays.
-    if (!main) return this.create({ name: 'aboathouse', emoji: '🤖' }, true)
-    return main.name === 'Grok' || main.name === 'Stroke' || main.name === 'Boathouse' ? this.update(main.id, { name: 'aboathouse' }) : main
+    if (!main) return this.create({ name: 'Boathouse', emoji: '🤖' }, true)
+    return main.name === 'Grok' || main.name === 'Stroke' || main.name === 'aboathouse' ? this.update(main.id, { name: 'Boathouse' }) : main
   }
 
   create(input: AgentInput, isMain = false): Agent {
