@@ -1,6 +1,7 @@
 import type { ImageInput } from '@grokbot/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
+import { on } from '../lib/bus'
 import { Banner } from '../ui'
 import { Icon } from './icons'
 
@@ -32,9 +33,11 @@ export function Composer({ agentId, agentName, busy, halted }: {
   const [dragging, setDragging] = useState(false)
   const area = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const sendBtn = useRef<HTMLButtonElement>(null)
   const last = useRef<{ text: string; images: ImageInput[] } | null>(null)
 
   useEffect(() => { area.current?.focus() }, [agentId])
+  useEffect(() => on('prefill', (t) => { setText(t ?? ''); area.current?.focus() }), [])
   useLayoutEffect(() => {
     const el = area.current
     if (!el || NATIVE_AUTOSIZE) return
@@ -69,6 +72,8 @@ export function Composer({ agentId, agentName, busy, halted }: {
   const send = () => {
     const t = text.trim()
     if ((!t && images.length === 0) || sending || halted) return
+    const svg = sendBtn.current?.querySelector('svg')
+    if (svg) { svg.classList.remove('launch'); void svg.getBoundingClientRect(); svg.classList.add('launch') }
     const payload = { text: t, images }
     setText('')
     setImages([])
@@ -139,7 +144,7 @@ export function Composer({ agentId, agentName, busy, halted }: {
               <Icon name="stop" size={14} />
             </button>
           ) : (
-            <button type="submit" className="btn primary icon send" disabled={sending || halted || !hasContent}
+            <button ref={sendBtn} type="submit" className="btn primary icon send" disabled={sending || halted || !hasContent}
               aria-label={busy ? 'Queue message' : 'Send'} title={busy ? 'Queue message (Enter)' : 'Send (Enter)'}>
               <Icon name="send" />
             </button>

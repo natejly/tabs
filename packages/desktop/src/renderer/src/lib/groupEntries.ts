@@ -3,6 +3,7 @@ import type { Agent, AgentStatus, Entry, EntryBody } from '@grokbot/protocol'
 export type RenderItem =
   | { type: 'entry'; entry: Entry }
   | { type: 'tools'; entries: Entry[]; summary: string }
+  | { type: 'subagent'; taskId: string; title: string; entries: Entry[] }
 
 type ToolBody = Extract<EntryBody, { kind: 'tool_call' }>
 const isTool = (e: Entry): e is Entry & { body: ToolBody } => e.body.kind === 'tool_call'
@@ -32,6 +33,10 @@ export function toolLabel(name: string, input: unknown): string {
     case 'box_read_file': case 'host_read_file': return `Read ${str(input, 'path')}`.trim()
     case 'box_list_directory': case 'host_list_directory': return `Listed ${str(input, 'path') || 'a directory'}`
     case 'box_write_file': case 'host_write_file': return `Wrote ${str(input, 'path')}`.trim()
+    case 'host_session_start': return `Started terminal session ${str(input, 'name')}`
+    case 'host_session_send': return `Typed into terminal session ${str(input, 'name')}`
+    case 'host_session_read': return `Read terminal session ${str(input, 'name')}`
+    case 'host_session_stop': return `Stopped terminal session ${str(input, 'name')}`
     case 'web_search': return `Searched the web for ${trunc(str(input, 'query'))}`.trim()
     case 'web_fetch': return `Fetched ${trunc(str(input, 'url'), 80)}`.trim()
     case 'memory_note': return 'Saved a memory'
@@ -40,7 +45,7 @@ export function toolLabel(name: string, input: unknown): string {
     case 'memory_zoom': return 'Opened a memory'
     case 'memory_forget': return 'Dropped a memory summary'
     case 'conversation_search': return 'Searched past conversations'
-    case 'spawn_subagent': return 'Started a subagent'
+    case 'task': case 'spawn_subagent': return 'Started a subagent'
     case 'write_document': return 'Wrote a document'
     case 'canvas_create': return 'Made a canvas'
     case 'canvas_edit': return 'Edited a canvas'
@@ -77,19 +82,57 @@ export function summarizeTools(tools: Entry[]): string {
   return `Used ${n} tools`
 }
 
-/** Collapses consecutive tool_call entries into one group; everything else passes through. */
-export function groupEntries(entries: Entry[]): RenderItem[] {
+const subKey = (e: Entry): string =>
+  e.sessionId.startsWith('sub:') ? e.sessionId.slice(4)
+  : e.body.kind === 'task_event' && e.body.taskKind === 'subagent' ? e.body.taskId
+  : ''
+
+const spawnTitle = (e: Entry): string => {
+  if (e.body.kind !== 'tool_call') return 'Subagent'
+  const i = (e.body.input ?? {}) as Record<string, unknown>
+  const s = typeof i.description === 'string' ? i.description : typeof i.title === 'string' ? i.title : ''
+  return s || 'Subagent'
+}
+
+/** Collapses consecutive tool calls. Subagent transcripts stay out of the owner chat unless `tweaker`, then fold under the spawn. */
+export function groupEntries(entries: Entry[], tweaker = false): RenderItem[] {
+  const buckets = new Map<string, Entry[]>()
+  const main: Entry[] = []
+  for (const e of entries) {
+    if (e.body.kind === 'user_message' && e.body.initiator === 'task' && e.body.text.startsWith('[Background subagent')) continue
+    const key = subKey(e)
+    if (key) {
+      if (tweaker) (buckets.get(key) ?? buckets.set(key, []).get(key)!).push(e)
+      continue
+    }
+    main.push(e)
+  }
   const out: RenderItem[] = []
   let run: Entry[] = []
   const flush = () => {
-    if (run.length) out.push({ type: 'tools', entries: run, summary: summarizeTools(run) })
+    if (!run.length) return
+    out.push({ type: 'tools', entries: run, summary: summarizeTools(run) })
+    if (tweaker) {
+      for (const e of run) {
+        const id = e.body.kind === 'tool_call' ? e.body.taskId : undefined
+        if (!id) continue
+        out.push({ type: 'subagent', taskId: id, title: spawnTitle(e), entries: buckets.get(id) ?? [] })
+        buckets.delete(id)
+      }
+    }
     run = []
   }
-  for (const entry of entries) {
+  for (const entry of main) {
     if (isTool(entry)) run.push(entry)
     else { flush(); out.push({ type: 'entry', entry }) }
   }
   flush()
+  if (tweaker) {
+    for (const [taskId, ents] of buckets) {
+      const ev = ents.find((e) => e.body.kind === 'task_event')
+      out.push({ type: 'subagent', taskId, title: ev?.body.kind === 'task_event' ? ev.body.title : 'Subagent', entries: ents })
+    }
+  }
   return out
 }
 

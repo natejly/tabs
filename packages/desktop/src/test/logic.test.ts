@@ -131,6 +131,24 @@ test('groupEntries groups only consecutive tool calls', () => {
   assert.equal(single.summary, 'Searched the web for cats')
 })
 
+test('subagent transcript is hidden unless tweaker, then folded under the spawn', () => {
+  const spawn = ent(2, { kind: 'tool_call', toolUseId: 'k', name: 'task', taskId: 'abc', input: { description: 'onsite dates' }, status: 'done', startedAt: 2 })
+  const child: Entry = { ...ent(3, { kind: 'assistant_text', text: 'March 3', streaming: false }), sessionId: 'sub:abc' }
+  const ev = ent(4, { kind: 'task_event', taskId: 'abc', taskKind: 'subagent', title: 'onsite dates', event: 'finished', result: 'March 3' })
+  const reply = text(5)
+  const hidden = groupEntries([text(1), spawn, child, ev, reply])
+  assert.deepEqual(hidden.map((i) => i.type), ['entry', 'tools', 'entry'])
+  const shown = groupEntries([text(1), spawn, child, ev, reply], true)
+  assert.deepEqual(shown.map((i) => i.type), ['entry', 'tools', 'subagent', 'entry'])
+  const fold = shown[2]
+  assert.equal(fold.type, 'subagent')
+  if (fold.type === 'subagent') {
+    assert.equal(fold.title, 'onsite dates')
+    assert.equal(fold.entries.length, 2)
+  }
+  assert.equal(shown.at(-1)?.type, 'entry')
+})
+
 test('summarizeTools', () => {
   const sh = (n: number) => Array.from({ length: n }, (_, i) => tool(i, i % 2 ? 'host_shell' : 'box_shell', { command: 'x' }))
   assert.equal(summarizeTools(sh(4)), 'Ran 4 commands')

@@ -3,20 +3,22 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
-import { on } from '../lib/bus'
+import { emit, on } from '../lib/bus'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
+import { useTweaker } from '../lib/tweaker'
 import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, EmptyState, SkeletonList } from '../ui'
+import { Avatar, Banner, SkeletonList } from '../ui'
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
-import { ToolGroup } from './entries/ToolGroup'
+import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { Icon } from './icons'
 import { RightPane } from './RightPane'
 import { SidePanel } from './SidePanel'
 
 const PAGE = 100
+const STARTERS = ['Summarize a web page', 'Plan my week', 'Write a script for me', 'Check something on my Mac']
 
 export function Chat() {
   const { selected: agent, setEditor, halted, panels, panelDispatch } = useApp()
@@ -99,7 +101,8 @@ export function Chat() {
     if (el && atBottom.current) el.scrollTop = el.scrollHeight
   }, [entries, agent?.status])
 
-  const items = useMemo(() => groupEntries(entries), [entries])
+  const tweaker = useTweaker()
+  const items = useMemo(() => groupEntries(entries, tweaker), [entries, tweaker])
 
   if (!agent) return null
   const busy = agent.status !== 'idle'
@@ -135,11 +138,21 @@ export function Chat() {
             {!loaded && <SkeletonList rows={4} />}
             {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
             {loaded && !error && entries.length === 0 && (
-              <EmptyState icon={<Avatar agent={agent} size="xl" />} title={`Say hello to ${agent.name}`} />
+              <div className="empty-state">
+                <div className="empty-title">What can {agent.name} help with?</div>
+                <div className="empty-desc">Pick a starter or type your own message.</div>
+                <div className="chip-row starters">
+                  {STARTERS.map((s) => <button key={s} type="button" className="chip" onClick={() => emit('prefill', s)}>{s}</button>)}
+                </div>
+              </div>
             )}
-            {items.map((it) => it.type === 'tools'
-              ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
-              : <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`}><EntryView entry={it.entry} showAuthor={isRoom} /></div>)}
+            {items.map((it) => {
+              const at = it.type === 'entry' ? it.entry.createdAt : it.entries.at(-1)?.createdAt ?? 0
+              const enter = at >= mountedAt.current - 1500 ? 'enter' : undefined
+              if (it.type === 'tools') return <div key={`t-${it.entries[0].entryId}`} className={enter}><ToolGroup entries={it.entries} summary={it.summary} /></div>
+              if (it.type === 'subagent') return <div key={`s-${it.taskId}`} className={enter}><SubagentFold title={it.title} entries={it.entries} /></div>
+              return <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`} className={enter}><EntryView entry={it.entry} showAuthor={isRoom} /></div>
+            })}
             <Presence agent={agent} />
           </div>
         </div>

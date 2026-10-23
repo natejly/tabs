@@ -18,6 +18,10 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'host_read_file': return { label: 'Read (your computer)', preview: str(i.path), mono: true }
     case 'host_write_file': return { label: 'Write (your computer)', preview: str(i.path), mono: true }
     case 'host_list_directory': return { label: 'List (your computer)', preview: str(i.path), mono: true }
+    case 'host_session_start': return { label: 'Terminal session (your computer)', preview: `${str(i.name)}: ${str(i.command)}`, mono: true }
+    case 'host_session_send': return { label: 'Terminal session (your computer)', preview: `${str(i.name)} <- ${str(i.input) || str(i.key)}`, mono: true }
+    case 'host_session_read': return { label: 'Terminal session (your computer)', preview: str(i.name), mono: true }
+    case 'host_session_stop': return { label: 'Terminal session (your computer)', preview: `stop ${str(i.name)}`, mono: true }
     case 'web_search': return { label: 'Web search', preview: str(i.query), mono: false }
     case 'web_fetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
     case 'memory_note': return { label: 'Save memory', preview: str(i.text), mono: false }
@@ -30,6 +34,7 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'routine_delete': return { label: 'Delete routine', preview: str(i.id), mono: true }
     case 'routine_list': return { label: 'List routines', preview: '', mono: false }
     case 'spawn_subagent': return { label: 'Subagent', preview: str(i.title), mono: false }
+    case 'task': return { label: 'Subagent', preview: str(i.description), mono: false }
     case 'write_document': return { label: 'Write document', preview: str(i.title), mono: false }
     default: return { label: t.name, preview: '', mono: false }
   }
@@ -68,7 +73,8 @@ export function ToolCard({ tool }: { tool: Tool }) {
   const [open, setOpen] = useState(false)
   const { label, preview, mono } = describeTool(tool)
   const running = tool.status === 'running'
-  const out = tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
+  const sub = tool.name === 'task' || tool.name === 'spawn_subagent'
+  const out = sub ? undefined : tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
   return (
     <div className={`tool-row status-${tool.status}${open ? ' open' : ''}`}>
       <button type="button" className="tool-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
