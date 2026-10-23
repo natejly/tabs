@@ -98,6 +98,12 @@ export const useActivePanelItem = (agentId: string): PanelItem | null => {
   const s = useApp().panels[agentId]
   return s?.tabs.find((t) => tabKey(t) === s.active) ?? null
 }
+/** Renders children as if `agent` were the selected Bot (a split-screen tile's chat). */
+export function ScopedBot({ agent, children }: { agent: Agent; children: ReactNode }) {
+  const v = useApp()
+  const value = useMemo(() => ({ ...v, selected: agent, selectedId: agent.id, selectedCrew: undefined }), [v, agent])
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
 export const useApp = (): AppState => {
   const v = useContext(Ctx)
   if (!v) throw new Error('useApp outside provider')
