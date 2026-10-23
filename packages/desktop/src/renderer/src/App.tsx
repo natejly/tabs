@@ -11,9 +11,7 @@ import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
 import { Inbox } from './pages/Inbox'
 import { Library } from './pages/Library'
-import { Routines } from './pages/Routines'
 import { Settings } from './pages/Settings'
-import { Tasks } from './pages/Tasks'
 import { TalkProvider } from './components/TalkProvider'
 import { Avatar, EmptyState, MarkOnWater } from './ui'
 
@@ -38,8 +36,6 @@ function Shell() {
             />
           ))}
         {view === 'inbox' && <Inbox />}
-        {view === 'tasks' && <Tasks />}
-        {view === 'routines' && <Routines />}
         {view === 'library' && <Library />}
         {view === 'settings' && <Settings />}
       </main>

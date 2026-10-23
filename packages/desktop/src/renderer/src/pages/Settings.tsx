@@ -2,8 +2,8 @@ import {
   AUTO_REVIEW_LIMITS, MODES, SURFACES, SURFACE_TITLES,
   type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@grokbot/protocol'
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { errText } from '../api'
+import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { api, errText } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { formatRelative, formatUsd } from '../lib/format'
@@ -13,13 +13,14 @@ import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import { Activity } from './Activity'
-import { Sec, type Save } from './common'
+import { ErrorBanner, Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { VoiceSection } from './SettingsVoice'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
 import { DevicesPage } from './SettingsDevices'
+import { Routines } from './Routines'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -35,11 +36,13 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'devices', label: 'Devices', icon: 'computer' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
+  { id: 'routines', label: 'Routines', icon: 'routines' },
   { id: 'models', label: 'Models', icon: 'sparkle' },
   { id: 'context', label: 'Context', icon: 'brain' },
   { id: 'approvals', label: 'Approvals & review', icon: 'check' },
   { id: 'limits', label: 'Limits', icon: 'ban' },
   { id: 'system', label: 'System', icon: 'globe' },
+  { id: 'loop', label: 'Loop log', icon: 'activity' },
 ]
 
 const NAV_MAX = () => 320
@@ -139,6 +142,8 @@ export function Settings() {
           
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
+          {cur === 'routines' && <Routines />}
+          {cur === 'loop' && <LoopLog />}
           {cur === 'models' && <ModelsPage save={save} />}
           {cur === 'context' && <ContextPage save={save} />}
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><AutoReview save={save} /></Sec>}
@@ -183,6 +188,20 @@ function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: stri
       </div>
       {err && <div className="error-text" role="alert">{err}</div>}
     </div>
+  )
+}
+
+function LoopLog() {
+  const [lines, setLines] = useState<string[] | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  const load = useCallback(() => { setErr(null); api.loopLog().then(setLines).catch((e) => { setErr(e); setLines([]) }) }, [])
+  useEffect(() => { load() }, [load])
+  return (
+    <Sec title="Loop log">
+      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+      <div><button className="btn sm" onClick={load}>Refresh</button></div>
+      <pre className="pane-instructions">{lines?.length ? lines.join('\n') : lines ? 'Empty' : ''}</pre>
+    </Sec>
   )
 }
 

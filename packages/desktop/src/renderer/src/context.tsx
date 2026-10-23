@@ -67,7 +67,7 @@ interface AppState {
   markRead(id: string): void
   switcherOpen: boolean
   setSwitcherOpen(open: boolean): void
-  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'apps' | 'settings' | 'settings:<page>' | 'usage' | 'activity' (the last three open Settings at that page) */
+  /** 'chat' | 'chat:<agentId>' | 'library' | 'inbox' | 'settings' | 'settings:<page>' | 'usage' | 'activity' | 'routines' | 'tasks' (usage, activity, routines and tasks open Settings) */
   navigate(view: string): void
   selectedId: string | null
   /** The selected Bot; null while a crew is open. */

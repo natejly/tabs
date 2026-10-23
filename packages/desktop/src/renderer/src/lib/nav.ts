@@ -1,13 +1,13 @@
-export const VIEWS = ['chat', 'inbox', 'tasks', 'routines', 'library', 'settings'] as const
+export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-export const SETTINGS_PAGES = ['general', 'apps', 'devices', 'usage', 'activity', 'models', 'context', 'approvals', 'limits', 'system'] as const
+export const SETTINGS_PAGES = ['general', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'approvals', 'limits', 'system', 'loop'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Tweaker mode is on. */
-export const ADVANCED_PAGES: readonly SettingsPage[] = ['models', 'context', 'approvals', 'limits', 'system']
+export const ADVANCED_PAGES: readonly SettingsPage[] = ['models', 'context', 'approvals', 'limits', 'system', 'loop']
 
-/** Retired page ids still resolve (deep links, persisted choice). 'plugins' merged into 'apps'; the old 'apps' view is viewTarget. */
-const ALIASES: Record<string, SettingsPage> = { plugins: 'apps', providers: 'models', crew: 'limits', server: 'system', computers: 'system' }
+/** Retired page ids still resolve (deep links, persisted choice). 'plugins' merged into 'apps'; tasks into routines. */
+const ALIASES: Record<string, SettingsPage> = { plugins: 'apps', providers: 'models', crew: 'limits', server: 'system', computers: 'system', tasks: 'routines' }
 /** Page for a (possibly retired) id, or null. */
 export const resolvePage = (p: string): SettingsPage | null => (isPage(p) ? p : ALIASES[p] ?? null)
 
@@ -19,5 +19,8 @@ export const settingsPage = (target: string): SettingsPage | null => {
   return resolvePage(p)
 }
 
-/** The old 'apps' view is now Settings > Apps. */
-export const viewTarget = (target: string): string => (target === 'apps' ? 'settings:apps' : target)
+/** Retired top-level views now open a Settings page. */
+export const viewTarget = (target: string): string =>
+  target === 'apps' ? 'settings:apps'
+  : target === 'tasks' || target === 'routines' ? 'settings:routines'
+  : target

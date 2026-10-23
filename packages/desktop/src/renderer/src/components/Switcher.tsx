@@ -12,8 +12,7 @@ import { Icon, type IconName } from './icons'
 
 const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | string }[] = [
   { id: 'settings', label: 'Settings', icon: 'settings', run: 'settings' },
-  { id: 'tasks', label: 'Tasks', icon: 'tasks', run: 'tasks' },
-  { id: 'routines', label: 'Routines', icon: 'routines', run: 'routines' },
+  { id: 'routines', label: 'Routines', icon: 'routines', run: 'settings:routines' },
   { id: 'activity', label: 'Activity', icon: 'activity', run: 'activity' },
   { id: 'usage', label: 'Usage', icon: 'usage', run: 'usage' },
   { id: 'new-crew', label: 'New crew', icon: 'folder', run: 'new-crew' },
@@ -42,7 +41,7 @@ function reveal(id: string) {
 
 /** ⌘K palette: crews and Bots, or a typed search across chats, files, tasks and routines. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, setView, openBeside, selected, advancedMode } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, openBeside, selected, advancedMode } = useApp()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
@@ -98,8 +97,7 @@ export function Switcher() {
       openBeside(item, h.agentId)
       return
     }
-    if (h.kind === 'task') { setView('tasks'); reveal(`task-${h.id}`); return }
-    if (h.kind === 'routine') { setView('routines'); reveal(`routine-${h.id}`) }
+    if (h.kind === 'task' || h.kind === 'routine') { navigate('settings:routines'); reveal(`${h.kind}-${h.id}`); return }
   }
   const choose = (i: number) => {
     if (i < shown.length) return openHit(shown[i]!)
