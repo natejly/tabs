@@ -28,13 +28,13 @@ test('only the last bubble of a run gets the tail; folds do not break a run', ()
   assert.deepEqual(runs.map((r) => r.tail), [true, false, false, true, false, true, true])
 })
 
-test('bubble markup wraps its child; tail carries the time', () => {
+test('bubble markup wraps its child; tail marks the end of a run', () => {
   const md = createElement('div', { className: 'assistant' }, createElement('strong', null, 'world'))
-  const on = renderToStaticMarkup(createElement(BubbleWrap, { side: 'agent', tail: true, at: 0, children: md }))
+  const on = renderToStaticMarkup(createElement(BubbleWrap, { side: 'agent', tail: true, children: md }))
   assert.match(on, /class="bub bub-agent bub-tail"/)
   assert.match(on, /<strong>world<\/strong>/)
-  assert.match(on, /<time class="bub-time"/)
-  const mid = renderToStaticMarkup(createElement(BubbleWrap, { side: 'agent', tail: false, at: 0, children: md }))
+  assert.doesNotMatch(on, /<time|tabindex/)
+  const mid = renderToStaticMarkup(createElement(BubbleWrap, { side: 'agent', tail: false, children: md }))
   assert.doesNotMatch(mid, /bub-tail|<time/)
   // Off: Chat renders the bare markup with no wrapper, so the legacy output is exactly the child.
   assert.doesNotMatch(renderToStaticMarkup(md), /bub/)
@@ -64,7 +64,7 @@ test('reactions, quote and reply bar render inside a bubble', () => {
     createElement(ReactionPills, { entry: e, reactions }),
     createElement(ReactionBar, { entry: e, reactions, quote: 'answer' }))
   const html = renderToStaticMarkup(createElement(ChatEntries.Provider, { value: { entries: [target], stopIds: new Set<string>() } },
-    createElement(BubbleWrap, { side: 'agent', tail: true, at: 0, children: inner })))
+    createElement(BubbleWrap, { side: 'agent', tail: true, children: inner })))
   assert.match(html, /class="bub bub-agent bub-tail"/)
   assert.match(html, /class="quote-line truncate"[^>]*>earlier question</)
   assert.match(html, /reaction-pill mine/)

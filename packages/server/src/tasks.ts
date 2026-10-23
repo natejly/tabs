@@ -1,22 +1,51 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import type { ChildProcess } from 'node:child_process'
 import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { clearCheckin } from './feel.js'
+import { commitsSince, jobWake, killPid, logBytes, parseBoxProbe, pidAlive, readExit, readTail, boxProbeScript } from './jobs.js'
 import { uid } from './util.js'
 
-/** Async work (background shell commands, subagents). Results come back as a task_event plus a queued turn. */
+export interface JobBind {
+  sessionId?: string
+  pid?: number
+  handle?: string
+  logPath?: string
+  cwd?: string
+  /** host: this machine. box: pid is inside the Bot's computer. */
+  where?: 'host' | 'box'
+  boxAgentId?: string
+  /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
+  watchPid?: boolean
+}
+
+/** Async work the agent started. Exit comes from the child process or a pid check, never a name search. */
 export class Tasks {
   private coll: Coll<Task>
   private ctrls = new Map<string, AbortController>()
+  private tails = new Map<string, string>()
+  private timer: NodeJS.Timeout
   constructor(private ctx: Ctx) {
     this.coll = new Coll<Task>(ctx.db, 'tasks')
+    this.timer = setInterval(() => { void this.tick().catch(() => {}) }, 15_000)
+    this.timer.unref()
   }
 
-  list = (agentId?: string): Task[] => this.coll.list(agentId)
+  stop(): void { clearInterval(this.timer) }
 
-  start(agentId: string, kind: TaskKind, title: string, worker?: string): { task: Task; signal: AbortSignal } {
-    const task: Task = { id: uid(), agentId, kind, title, status: 'running', startedAt: Date.now() }
-    if (kind === 'subagent') task.worker = worker ?? task.id
+  list = (agentId?: string): Task[] => this.coll.list(agentId)
+  get = (id: string): Task | undefined => this.coll.get(id)
+
+  start(agentId: string, kind: TaskKind, title: string, worker?: string, bind?: JobBind): { task: Task; signal: AbortSignal } {
+    const task: Task = { id: uid(), agentId, kind, title, status: 'running', startedAt: Date.now(), ...bind }
+    if (kind === 'subagent') {
+      task.worker = worker ?? task.id
+      task.handle ??= `sub:${task.worker}`
+    }
+    if (task.where !== 'box' && !task.logPath) task.logPath = path.join(this.ctx.cfg.dataRoot, 'jobs', `${task.id}.log`)
+    this.seedLog(task)
     this.coll.put(task)
     const ctrl = new AbortController()
     this.ctrls.set(task.id, ctrl)
@@ -25,44 +54,178 @@ export class Tasks {
     return { task, signal: ctrl.signal }
   }
 
+  attach(id: string, bind: JobBind): void {
+    const task = this.coll.get(id)
+    if (!task || task.status !== 'running') return
+    Object.assign(task, bind)
+    this.seedLog(task)
+    this.coll.put(task)
+    this.ctx.hub.publish('task', task)
+  }
+
+  /** The process we spawned exited. That event is the exit, including across the in-memory run. */
+  watch(id: string, child: ChildProcess): void {
+    if (child.pid) this.attach(id, { pid: child.pid, where: 'host', watchPid: false })
+    child.once('exit', (code) => {
+      const task = this.coll.get(id)
+      if (!task || task.status !== 'running') return
+      this.close(task, code === 0 ? 'done' : 'failed', code)
+    })
+  }
+
+  touchHandle(handle: string, line = 'working'): void {
+    const task = this.coll.list().find((t) => t.handle === handle && t.status === 'running')
+    if (!task || task.where === 'box' || !task.logPath) return
+    try {
+      const bit = line.slice(0, 200)
+      fs.appendFileSync(task.logPath, `${bit}\n`)
+      task.logBytes = logBytes(task.logPath)
+      task.logAt = Date.now()
+      task.result = bit
+      delete task.stalledAt
+      this.coll.put(task)
+      this.ctx.hub.publish('task', task)
+    } catch { /* log dir gone */ }
+  }
+
+  finishHandle(handle: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true): void {
+    const task = this.coll.list().find((t) => t.handle === handle && t.status === 'running')
+    if (task) this.finish(task.id, status, result, notify)
+  }
+
   /** `notify` false: the caller already has the result (foreground task); no follow-up turn. */
   finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true): void {
     const task = this.coll.get(id)
     if (!task || task.status !== 'running') return
-    task.status = status
-    task.endedAt = Date.now()
-    if (result !== undefined) task.result = result
-    this.coll.put(task)
-    this.ctrls.delete(id)
-    clearCheckin(this.ctx, id)
-    this.ctx.hub.publish('task', task)
-    this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
-    if (status !== 'cancelled' && notify) {
-      // A subagent handoff is hidden: the Bot's reply is what the owner sees, and it ends the turn. A shell task stays a proactive notice.
-      const sub = task.kind === 'subagent'
-      const verb = status === 'done' ? 'finished' : 'failed'
-      const text = sub
-        ? `[Background subagent task "${task.title}" ${verb} (worker ${task.worker})]\n${result ?? ''}\n\nReply to the owner with this. Your message ends the turn. To follow up on this work: task {worker: "${task.worker}"}`
-        : `[Background ${task.kind} task "${task.title}" ${verb}]\n${result ?? ''}`
-      const why = `${sub ? 'Subagent' : 'Background command'} "${task.title}" ${status === 'done' ? 'finished' : 'failed'}`
-      void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(sub ? { hidden: true, plain: true } : {}) }).catch(() => {})
-    }
+    this.close(task, status, task.exitCode ?? null, result, notify)
+  }
+
+  tail(id: string): string {
+    const task = this.coll.get(id)
+    if (!task) return ''
+    if (task.where === 'box') return this.tails.get(id) ?? ''
+    return readTail(task.logPath)
   }
 
   cancel(id: string): boolean {
     const task = this.coll.get(id)
     if (!task || task.status !== 'running') return false
     this.ctrls.get(id)?.abort()
-    this.finish(id, 'cancelled', 'Cancelled')
+    if (task.watchPid && task.pid && task.where === 'host') killPid(task.pid)
+    if (task.watchPid && task.pid && task.where === 'box' && task.boxAgentId) void this.boxKill(task).catch(() => {})
+    this.finish(id, 'cancelled', 'Cancelled', false)
     return true
   }
 
-  /** Tasks cannot outlive the process. */
+  /**
+   * A live pid is still the job: keep it and let tick watch it.
+   * A dead pid is closed from its exit file. In-process work has no pid to reattach.
+   */
   recover(): void {
-    for (const t of this.coll.list()) if (t.status === 'running') this.finish(t.id, 'cancelled', 'server restarted')
+    for (const t of this.coll.list()) {
+      if (t.status !== 'running') continue
+      if (t.watchPid && t.pid && t.where === 'box') continue
+      if (t.watchPid && t.pid && pidAlive(t.pid)) continue
+      if (t.watchPid && t.pid) this.close(t, 'failed', readExit(t.logPath), 'process was gone after restart')
+      else this.finish(t.id, 'failed', 'server restarted')
+    }
   }
 
-  private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled'): void {
+  async tick(now = Date.now()): Promise<void> {
+    const stallMs = (this.ctx.settings.get().loop.jobStallMin || 10) * 60_000
+    for (const t of this.coll.list()) {
+      if (t.status !== 'running') continue
+      try {
+        if (t.watchPid && t.pid && t.where === 'box') {
+          const probe = await this.probeBox(t)
+          if (!probe) continue
+          this.tails.set(t.id, probe.tail)
+          if (!probe.alive) { this.close(t, probe.exitCode === 0 ? 'done' : 'failed', probe.exitCode, probe.tail); continue }
+          this.noteGrowth(t, probe.bytes, now, stallMs)
+          continue
+        }
+        if (t.watchPid && t.pid && !pidAlive(t.pid)) {
+          const code = readExit(t.logPath)
+          this.close(t, code === 0 ? 'done' : 'failed', code)
+          continue
+        }
+        if (t.logPath && t.where !== 'box') this.noteGrowth(t, logBytes(t.logPath), now, stallMs)
+      } catch { /* one bad job does not stop the sweep */ }
+    }
+  }
+
+  private seedLog(task: Task): void {
+    if (!task.logPath || task.where === 'box') return
+    fs.mkdirSync(path.dirname(task.logPath), { recursive: true })
+    if (!fs.existsSync(task.logPath)) fs.writeFileSync(task.logPath, '')
+    task.logBytes = logBytes(task.logPath)
+    task.logAt ??= Date.now()
+  }
+
+  private noteGrowth(t: Task, bytes: number, now: number, stallMs: number): void {
+    if (t.logAt === undefined) { t.logBytes = bytes; t.logAt = now; this.coll.put(t); return }
+    if (bytes > (t.logBytes ?? 0)) {
+      t.logBytes = bytes
+      t.logAt = now
+      delete t.stalledAt
+      this.coll.put(t)
+      this.ctx.hub.publish('task', t)
+      return
+    }
+    if (!t.stalledAt && now - t.logAt >= stallMs) {
+      t.stalledAt = now
+      this.coll.put(t)
+      this.ctx.hub.publish('task', t)
+      this.wake(t, 'stalled')
+    }
+  }
+
+  private close(task: Task, status: Exclude<TaskStatus, 'running'>, exitCode: number | null, result?: string, notify = true): void {
+    if (task.status !== 'running') return
+    task.status = status
+    task.endedAt = Date.now()
+    task.exitCode = exitCode
+    const logTail = task.where === 'box' ? (this.tails.get(task.id) ?? result ?? '') : readTail(task.logPath)
+    const commits = task.cwd ? commitsSince(task.cwd, task.startedAt) : []
+    const text = jobWake({ kind: task.kind, title: task.title, status, worker: task.worker, exitCode, logTail, commits, result })
+    task.result = (result ?? text).slice(0, 20_000)
+    this.coll.put(task)
+    this.ctrls.delete(task.id)
+    clearCheckin(this.ctx, task.id)
+    this.ctx.hub.publish('task', task)
+    this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
+    if (notify && status !== 'cancelled') this.send(task, text)
+  }
+
+  private wake(task: Task, status: 'stalled'): void {
+    const logTail = task.where === 'box' ? (this.tails.get(task.id) ?? '') : readTail(task.logPath)
+    const commits = task.cwd ? commitsSince(task.cwd, task.startedAt) : []
+    const text = jobWake({ kind: task.kind, title: task.title, status, worker: task.worker, exitCode: task.exitCode, logTail, commits })
+    this.event(task, 'stalled')
+    this.send(task, text)
+  }
+
+  private send(task: Task, text: string): void {
+    const sub = task.kind === 'subagent'
+    const why = `${sub ? 'Subagent' : 'Background job'} "${task.title}" ${task.status === 'running' ? 'stalled' : task.status === 'done' ? 'finished' : 'failed'}`
+    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(sub ? { hidden: true, plain: true } : {}) }).catch(() => {})
+  }
+
+  private async probeBox(t: Task): Promise<ReturnType<typeof parseBoxProbe>> {
+    if (!t.boxAgentId || !t.pid || !t.logPath) return null
+    const agent = this.ctx.agents.get(t.boxAgentId)
+    if (!agent) return null
+    const r = await this.ctx.slots.get('sandbox', { agent }).exec(agent.id, boxProbeScript(t.pid, t.logPath), { timeoutSec: 15 })
+    return parseBoxProbe(r.output)
+  }
+
+  private async boxKill(t: Task): Promise<void> {
+    const agent = t.boxAgentId ? this.ctx.agents.get(t.boxAgentId) : undefined
+    if (!agent || !t.pid) return
+    await this.ctx.slots.get('sandbox', { agent }).exec(agent.id, `kill -TERM ${t.pid} 2>/dev/null || true`, { timeoutSec: 10 })
+  }
+
+  private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'): void {
     const a = this.ctx.agents.get(task.agentId)
     if (!a) return
     this.ctx.tx.add(a.id, a.currentSessionId, {

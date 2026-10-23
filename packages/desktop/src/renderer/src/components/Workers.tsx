@@ -1,0 +1,92 @@
+import type { Task } from '@boathouse/protocol'
+import { useEffect, useState } from 'react'
+import { api } from '../api'
+import { useApp } from '../context'
+import { useNow } from '../ui'
+
+const KIND: Record<Task['kind'], string> = { shell: 'Shell', subagent: 'Subagent', cli: 'Coding', build: 'Build' }
+
+export function elapsed(started: number, now: number): string {
+  const s = Math.max(0, Math.floor((now - started) / 1000))
+  const m = Math.floor(s / 60)
+  const h = Math.floor(m / 60)
+  if (h) return `${h}h ${m % 60}m`
+  if (m) return `${m}m ${s % 60}s`
+  return `${s}s`
+}
+
+export function WorkerList({ tasks, now, tweaker, variant, tails, logId, onStop, onLog }: {
+  tasks: Task[]
+  now: number
+  tweaker: boolean
+  variant: 'pane' | 'chat'
+  tails: Record<string, string>
+  logId?: string | null
+  onStop: (id: string) => void
+  onLog: (id: string) => void
+}) {
+  if (!tweaker) return null
+  const rows = tasks.filter((t) => t.status === 'running')
+  if (variant === 'chat' && rows.length === 0) return null
+  const body = rows.length === 0 ? <p className="hint">No background workers</p> : (
+    <ul className="list compact workers">
+      {rows.map((t) => {
+        const status = t.stalledAt ? 'stalled' : t.status
+        const open = logId === t.id
+        return (
+          <li key={t.id} className="stack gap-1">
+            <span className="truncate">{t.title}</span>
+            <span className="hint tnum">{KIND[t.kind]} · {status} · {elapsed(t.startedAt, now)} · pid {t.pid ?? '—'}</span>
+            {open && <pre className="worker-log">{tails[t.id] ?? '(empty)'}</pre>}
+            <span className="row gap">
+              <button type="button" className="btn sm" onClick={() => onLog(t.id)}>{open ? 'Hide log' : 'View log'}</button>
+              <button type="button" className="btn sm" onClick={() => onStop(t.id)}>Stop</button>
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+  if (variant === 'chat') {
+    return (
+      <details className="workers-fold">
+        <summary>Background workers ({rows.length})</summary>
+        {body}
+      </details>
+    )
+  }
+  return (
+    <section className="pane-section">
+      <h3 className="pane-title">Background workers</h3>
+      {body}
+    </section>
+  )
+}
+
+/** Tweaker mode only. Normal mode renders nothing (the chat line stays "working…"). */
+export function BackgroundWorkers({ agentId, variant }: { agentId: string; variant: 'pane' | 'chat' }) {
+  const { tasks, advancedMode } = useApp()
+  const now = useNow(1000, advancedMode)
+  const [logId, setLogId] = useState<string | null>(null)
+  const [tails, setTails] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (!advancedMode || !logId) return
+    let stop = false
+    const pull = () => { api.taskLog(logId).then((r) => { if (!stop) setTails((s) => ({ ...s, [logId]: r.tail })) }).catch(() => {}) }
+    pull()
+    const t = setInterval(pull, 2000)
+    return () => { stop = true; clearInterval(t) }
+  }, [advancedMode, logId])
+  return (
+    <WorkerList
+      tasks={tasks.filter((t) => t.agentId === agentId)}
+      now={now}
+      tweaker={advancedMode}
+      variant={variant}
+      tails={tails}
+      logId={logId}
+      onStop={(id) => { api.cancelTask(id).catch(() => {}) }}
+      onLog={(id) => setLogId((cur) => (cur === id ? null : id))}
+    />
+  )
+}

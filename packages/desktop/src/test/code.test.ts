@@ -9,7 +9,7 @@ import { COMMANDS } from '../renderer/src/lib/commands'
 
 test('/code decisions', () => {
   const idle = { hasLive: false }
-  const ask = { kind: 'hint', text: 'Ask this Bot to code. A running session stays in the chat.' }
+  const ask = { kind: 'hint', text: 'Ask this Bot to code. Sessions are listed under Code.' }
   assert.deepEqual(codeCommand('', idle), ask)
   assert.deepEqual(codeCommand('   ', { hasLive: true }), ask)
   assert.deepEqual(codeCommand('  add a hello route ', idle), ask)

@@ -7,16 +7,17 @@ import { PlanCard } from '../renderer/src/components/entries/PlanCard'
 
 const todos: PlanItem[] = [
   { id: 'a', content: 'Root', status: 'in_progress', state: 'in_progress' },
-  { id: 'b', content: 'Child', status: 'pending', state: 'blocked', dependsOn: ['a'], reason: 'waiting on a' },
+  { id: 'b', content: 'Child', status: 'pending', state: 'waiting', dependsOn: ['a'], reason: 'waiting on a' },
   { id: 'c', content: 'Later', status: 'failed', state: 'failed', dependsOn: ['b'], reason: 'blocked by b (failed)', blockedBy: 'b' },
 ]
 
 const html = (tweaker: boolean) => renderToStaticMarkup(createElement(PlanCard, { todos, tweaker }))
 
-test('plan rows show dependency names and blocked status', () => {
+test('plan rows show dependency names and waiting status', () => {
   const h = html(false)
   assert.match(h, /Child/)
-  assert.match(h, /Blocked/)
+  assert.match(h, /Waiting/)
+  assert.doesNotMatch(h, /Blocked/)
   assert.match(h, /after Root/)
   assert.match(h, /waiting on a/)
   assert.match(h, /Failed/)
@@ -25,7 +26,7 @@ test('plan rows show dependency names and blocked status', () => {
   assert.equal(h.includes('plan-id'), false)
 })
 
-test('a pending item with an unfinished dependency is blocked even without a stored state', () => {
+test('a pending item with an unfinished dependency is waiting even without a stored state', () => {
   const h = renderToStaticMarkup(createElement(PlanCard, {
     tweaker: false,
     todos: [
@@ -33,7 +34,8 @@ test('a pending item with an unfinished dependency is blocked even without a sto
       { id: 'b', content: 'Child', status: 'pending', dependsOn: ['a'] },
     ],
   }))
-  assert.match(h, /Blocked/)
+  assert.match(h, /Waiting/)
+  assert.doesNotMatch(h, /Blocked/)
   assert.match(h, /after Root/)
   assert.equal(h.includes('plan-graph'), false)
 })
@@ -44,5 +46,14 @@ test('tweaker mode adds the dependency graph', () => {
   assert.match(h, /a → b/)
   assert.match(h, /b → c/)
   assert.match(h, /plan-id/)
-  assert.match(h, /c blocked by b/)
+  assert.match(h, /c failed because b/)
+})
+
+test('Blocked is only the label for a real blocker', () => {
+  const h = renderToStaticMarkup(createElement(PlanCard, {
+    tweaker: false,
+    todos: [{ id: 'a', content: 'Needs a decision', status: 'pending', state: 'blocked', reason: 'owner has to pick' }],
+  }))
+  assert.match(h, /Blocked/)
+  assert.match(h, /owner has to pick/)
 })
