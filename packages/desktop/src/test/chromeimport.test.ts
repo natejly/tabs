@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { ChromeGrant, ChromeOrigin } from '@grokbot/protocol'
+import { confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/lib/chromeimport'
+
+const NOW = 1_800_000_000_000
+const O: ChromeOrigin[] = [
+  { site: 'github.com', cookies: 14, lastUsed: NOW - 2 * 86_400_000, hosts: ['github.com', 'api.github.com'] },
+  { site: 'notion.so', cookies: 1, lastUsed: 0, hosts: ['notion.so'] },
+  { site: 'mail.example.org', cookies: 3, lastUsed: NOW - 60_000 * 10, hosts: ['mail.example.org'] },
+]
+const G = (over: Partial<ChromeGrant> = {}): ChromeGrant => ({ id: 'g', agentId: 'a', site: 'github.com', importedAt: NOW - 3 * 60_000, cookieCount: 14, status: 'active', machine: 'Mac', ...over })
+
+test('site rows read "site · N cookies · used when", singular for one, no "used" when unknown', () => {
+  assert.match(siteLabel(O[0]!, NOW), /^github\.com · 14 cookies · used /)
+  assert.equal(siteLabel(O[1]!, NOW), 'notion.so · 1 cookie')
+})
+
+test('the picker offers only sites not chosen yet, and each label maps back to its site', () => {
+  const all = offered(O, [], NOW)
+  assert.equal(all.labels.length, 3)
+  assert.equal(all.siteOf.get(siteLabel(O[0]!, NOW)), 'github.com')
+  const rest = offered(O, ['github.com'], NOW)
+  assert.deepEqual([...rest.siteOf.values()], ['notion.so', 'mail.example.org'])
+})
+
+test('the preview is exactly the chosen sites with counts and hosts; a site Chrome no longer lists is dropped; granted sites are marked', () => {
+  const rows = previewOf(O, ['notion.so', 'github.com', 'gone.com'], ['github.com'])
+  assert.deepEqual(rows.map((r) => [r.site, r.cookies, r.imported]), [['notion.so', 1, false], ['github.com', 14, true]])
+  assert.deepEqual(rows[1]!.hosts, ['github.com', 'api.github.com'])
+  assert.equal(totalCookies(rows), 15)
+})
+
+test('import button copy: count, singular, and the wait for macOS', () => {
+  assert.equal(importLabel(3, false), 'Import 3 sites')
+  assert.equal(importLabel(1, false), 'Import 1 site')
+  assert.equal(importLabel(3, true), 'Waiting for macOS permission…')
+})
+
+test('grants: active shows age and count; revoking and missing say what will happen', () => {
+  assert.equal(grantLine(G(), NOW), 'imported 3m ago · 14 cookies')
+  assert.equal(grantLine(G({ status: 'revoking' }), NOW), "Will be removed when the Bot's computer starts")
+  assert.match(grantLine(G({ status: 'missing' }), NOW), /Not in the Bot's browser any more/)
+})
+
+test('result lines name what was copied and what could not be read', () => {
+  assert.deepEqual(resultLines({ imported: { 'github.com': 3 }, skipped: { 'github.com': 2, 'x.com': 0 }, asking: true }), ['github.com: 3 cookies copied', 'github.com: 2 could not be read and was left out'])
+})
+
+test('fixed copy keeps its points: acts as you, can do anything, choose carefully, Keychain prompt explained, revoke removes, cookies only', () => {
+  assert.match(WARNING, /treat the Bot as you/)
+  assert.match(WARNING, /read mail, post, buy and change settings/)
+  assert.match(WARNING, /Only choose sites you would let it use/)
+  assert.match(KEYCHAIN, /Chrome Safe Storage/)
+  assert.match(KEYCHAIN, /Allow/)
+  assert.match(ONLY_COOKIES, /no passwords/)
+  assert.match(ONLY_COOKIES, /Revoke removes/)
+  assert.equal(confirmRevoke('github.com'), "Remove github.com logins from the Bot's computer?")
+  assert.match(confirmForget(2), /all 2 imported logins/)
+  assert.equal(profileLabel({ dir: 'Profile 1', name: 'Work' }), 'Work (Profile 1)')
+  assert.equal(profileLabel({ dir: 'Default', name: 'Default' }), 'Default')
+})

@@ -1,6 +1,7 @@
 import type { AgentStatus } from '@grokbot/protocol'
 import { useId, type CSSProperties, type ReactNode } from 'react'
-import { CALLS, COLORS, deriveBlade, type Blade } from '../lib/bean'
+import { bladeFor, CALLS, COLORS, patternInk, type Blade } from '../lib/bean'
+import { BladePattern } from './BladePattern'
 import { PebbleShape } from './Pebble'
 
 const HAND = '#FBE6D3'
@@ -37,14 +38,15 @@ function Fx({ st }: { st: AgentStatus }): ReactNode {
 }
 
 /** One oar: handle through the oarlock to a blade lying on the water. */
-function Oar({ side, b }: { side: 'L' | 'R'; b: Blade }) {
+function Oar({ side, b, clip }: { side: 'L' | 'R'; b: Blade; clip: string }) {
   const L = side === 'L', hx = L ? 46 : 74, bx = L ? 6 : 114, ang = L ? 7.4 : -7.4
   return (
     <g className={`oar${side}`}>
       <line x1={hx} y1="61" x2={L ? 3 : 117} y2="67.6" stroke="#B98A55" strokeWidth="1.6" strokeLinecap="round" />
       <g className="blade"><g transform={`rotate(${ang} ${bx} 67.2)`}>
-        <ellipse cx={bx} cy="67.2" rx="7" ry="3" fill={COLORS[b.base]} stroke="var(--edge)" strokeWidth=".6" />
-        <ellipse cx={L ? bx - 4.6 : bx + 4.6} cy="67.2" rx="2" ry="2.4" fill={COLORS[b.accent]} />
+        <ellipse cx={bx} cy="67.2" rx="7" ry="3" fill={COLORS[b.base]} />
+        {b.pattern !== 'solid' && <g clipPath={`url(#${clip})`}><BladePattern pattern={b.pattern} ink={patternInk(COLORS[b.base])} x={bx - 7} y={64.2} w={14} h={6} /></g>}
+        <ellipse cx={bx} cy="67.2" rx="7" ry="3" fill="none" stroke="var(--edge)" strokeWidth=".6" />
       </g></g>
       <circle cx={hx} cy="61" r="3.3" fill={HAND} stroke="var(--edge)" strokeWidth=".7" />
     </g>
@@ -55,7 +57,7 @@ const WAVES = [69, 75, 81, 87, 93, 99, 105]
 
 /** Pebble rower scene (in-chat presence): the full 120x100 stage with effects, or a bare boat when `fx` is false. Frozen unless `live`. */
 export function BeanRower({ agent, status, size, fx = true, live }: {
-  agent: { id?: string; name?: string }
+  agent: { id?: string; name?: string; color?: string; blade?: string }
   status: AgentStatus
   size: number
   /** scene: draw sky, water and overlay effects (false = bare boat + rower, transparent) */
@@ -65,11 +67,11 @@ export function BeanRower({ agent, status, size, fx = true, live }: {
 }) {
   const uid = useId()
   const k = `k${uid}`, h = `h${uid}`
-  const b = deriveBlade(agent.id ?? agent.name ?? 'bot')
+  const b = bladeFor(agent)
   const still = !live
   const bean = (
     <g className="body">
-      <g transform="translate(41 26) scale(.38)"><PebbleShape agent={agent} status={status} edge="var(--edge)" edgeWidth={2.4} /></g>
+      <g transform="translate(41 26) scale(.38)"><PebbleShape agent={agent} status={status} edgeWidth={2.4} /></g>
     </g>
   )
   const label = `${agent.name ?? 'Bot'}, ${CALLS[status]}`
@@ -78,6 +80,7 @@ export function BeanRower({ agent, status, size, fx = true, live }: {
     <svg className={`rower st-${status}${still ? ' still' : ''}`} viewBox={fx ? '0 0 120 100' : '0 22 120 54'} role="img" aria-label={label}>
       <defs>
         <clipPath id={k}><rect x="0" y="66" width="120" height="40" /></clipPath>
+        {([['L', 6], ['R', 114]] as const).map(([sd, cx]) => <clipPath key={sd} id={`${k}${sd}`}><ellipse cx={cx} cy="67.2" rx="7" ry="3" /></clipPath>)}
         <clipPath id={h}><ellipse cx="60" cy="70" rx="26" ry="5.5" /></clipPath>
       </defs>
       {fx && <>
@@ -91,7 +94,7 @@ export function BeanRower({ agent, status, size, fx = true, live }: {
         <ellipse cx="60" cy="70" rx="26" ry="5.5" fill="#F4F4EF" /><g clipPath={`url(#${h})`}><rect x="30" y="69.4" width="60" height="1.9" fill={COLORS[b.base]} /></g>
         <ellipse className="edge" cx="60" cy="70" rx="26" ry="5.5" strokeWidth=".8" />
         {bean}
-        <Oar side="L" b={b} /><Oar side="R" b={b} />
+        <Oar side="L" b={b} clip={`${k}L`} /><Oar side="R" b={b} clip={`${k}R`} />
       </g>
       {fx && <g className="fx"><Fx st={status} /></g>}
     </svg>

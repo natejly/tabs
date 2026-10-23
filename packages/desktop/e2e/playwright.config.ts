@@ -1,0 +1,18 @@
+import { defineConfig } from '@playwright/test'
+import type { Env } from './fixtures'
+
+const sizes = { small: { width: 900, height: 600 }, large: { width: 1600, height: 1000 } }
+const projects = (['small', 'large'] as const).flatMap((size) => (['light', 'dark'] as const).map((theme) => ({
+  name: `${size}-${theme}`,
+  use: { size: sizes[size], theme } satisfies Partial<Env>,
+})))
+
+export default defineConfig<Env>({
+  testDir: '.',
+  testMatch: '*.spec.ts',
+  workers: 1, // one Electron + one throwaway server at a time (the gate caps total load)
+  timeout: 60_000,
+  expect: { timeout: 7_000 },
+  reporter: [['list']],
+  projects,
+})

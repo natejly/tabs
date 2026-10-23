@@ -1,0 +1,47 @@
+import type { InboxItem } from '@grokbot/protocol'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { applyInbox, filterInbox, inboxCrews, parseHref, splitSections, unreadCount } from '../renderer/src/lib/inbox'
+
+const item = (id: string, o: Partial<InboxItem> = {}): InboxItem => ({
+  id, pluginId: 'p', agentId: 'a1', kind: 'result', title: id, summary: '', createdAt: 1, actionable: false, href: `chat/a1?entry=${id}`, read: false, archived: false, ...o,
+})
+
+test('applyInbox upserts in place, removes, and keeps newest first', () => {
+  let l = applyInbox([], { type: 'upsert', item: item('x', { createdAt: 1 }) })
+  l = applyInbox(l, { type: 'upsert', item: item('y', { createdAt: 5 }) })
+  assert.deepEqual(l.map((i) => i.id), ['y', 'x'])
+  l = applyInbox(l, { type: 'upsert', item: item('x', { createdAt: 1, read: true }) })
+  assert.equal(l.length, 2)
+  assert.equal(l.find((i) => i.id === 'x')!.read, true)
+  assert.deepEqual(applyInbox(l, { type: 'remove', id: 'y' }).map((i) => i.id), ['x'])
+  assert.equal(applyInbox(l, { type: 'remove', id: 'nope' }).length, 2)
+})
+
+test('unreadCount ignores read and archived', () => {
+  assert.equal(unreadCount([item('a'), item('b', { read: true }), item('c', { archived: true }), item('d')]), 2)
+})
+
+test('splitSections groups by kind and drops empty sections', () => {
+  const s = splitSections([item('a', { kind: 'approval' }), item('b', { kind: 'held' }), item('c', { kind: 'question' }), item('d', { kind: 'info' }), item('e', { kind: 'file' })])
+  assert.deepEqual(s.map((x) => [x.title, x.items.length]), [['Needs you', 3], ['Results', 1], ['Files', 1]])
+  assert.deepEqual(splitSections([item('r')]).map((x) => x.title), ['Results'])
+})
+
+test('filterInbox by Bot, crew and archived', () => {
+  const l = [item('a', { crewId: 'c1' }), item('b', { agentId: 'a2' }), item('c', { archived: true })]
+  assert.deepEqual(filterInbox(l, {}).map((i) => i.id), ['a', 'b'])
+  assert.deepEqual(filterInbox(l, { agentId: 'a2' }).map((i) => i.id), ['b'])
+  assert.deepEqual(filterInbox(l, { crewId: 'c1' }).map((i) => i.id), ['a'])
+  assert.deepEqual(filterInbox(l, { archived: true }).map((i) => i.id), ['a', 'b', 'c'])
+})
+
+test('inboxCrews lists distinct crews sorted', () => {
+  assert.deepEqual(inboxCrews([item('a', { crewId: 'z' }), item('b'), item('c', { crewId: 'm' }), item('d', { crewId: 'z' })]), ['m', 'z'])
+})
+
+test('parseHref', () => {
+  assert.deepEqual(parseHref('chat/a1?entry=e9'), { agentId: 'a1', entryId: 'e9' })
+  assert.deepEqual(parseHref('chat/a1'), { agentId: 'a1' })
+  assert.equal(parseHref('settings'), null)
+})

@@ -3,22 +3,32 @@ import path from 'node:path'
 
 /** Rotating JSONL of loop steps. One file, then `.1`…`.3`. ponytail: size cap, not time-based rotation. */
 export class Trace {
-  private file: string
+  private file = ''
+  private dir: string
   constructor(dir: string, private maxBytes = 1_000_000) {
-    if (!dir || dir === ':memory:') {
-      this.file = ''
-      return
+    this.dir = !dir || dir === ':memory:' ? '' : dir
+  }
+
+  /** Create logs/ on the first write so an unused data root stays untouched. */
+  private open(): boolean {
+    if (this.file) return true
+    if (!this.dir) return false
+    try {
+      const logs = path.join(this.dir, 'logs')
+      fs.mkdirSync(logs, { recursive: true, mode: 0o700 })
+      this.file = path.join(logs, 'loop.jsonl')
+      fs.closeSync(fs.openSync(this.file, 'a', 0o600))
+      fs.chmodSync(this.file, 0o600)
+      return true
+    } catch (e) {
+      console.warn('[trace] open failed:', e)
+      return false
     }
-    const logs = path.join(dir, 'logs')
-    fs.mkdirSync(logs, { recursive: true, mode: 0o700 })
-    this.file = path.join(logs, 'loop.jsonl')
-    fs.closeSync(fs.openSync(this.file, 'a', 0o600))
-    fs.chmodSync(this.file, 0o600)
   }
 
   /** Never throws. */
   event(data: Record<string, unknown>): void {
-    if (!this.file) return
+    if (!this.open()) return
     try {
       const line = `${JSON.stringify({ ts: Date.now(), ...data })}\n`
       const size = fs.statSync(this.file).size

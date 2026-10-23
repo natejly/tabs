@@ -1,7 +1,21 @@
-import { Children, isValidElement, useState, type ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
+import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react'
+import { api, errText } from '../api'
+import ReactMarkdown, { defaultUrlTransform, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { containsMath, mermaidClosed, prepMath } from '../lib/md'
+import { emit } from '../lib/bus'
+import { parseConnectLink } from '../lib/connect'
+import { parseMeetingLink } from '../lib/meetings/text'
+import { tokenizeMentions } from '../lib/mentions'
 import { Icon } from './icons'
+import { MermaidBlock } from './MermaidBlock'
+
+// KaTeX and its plugins load the first time a reply has math in it.
+type Plug = NonNullable<Options['remarkPlugins']>[number]
+let mathLoad: Promise<{ remark: Plug; rehype: Plug }> | undefined
+// trust:false (no \href, \url...); unknown commands render as source instead of throwing
+const loadMath = () => (mathLoad ??= Promise.all([import('remark-math'), import('rehype-katex'), import('katex/dist/katex.min.css')])
+  .then(([m, k]) => ({ remark: m.default, rehype: [k.default, { trust: false, strict: 'ignore', throwOnError: false }] as Plug })))
 
 const textOf = (n: ReactNode): string =>
   typeof n === 'string' || typeof n === 'number' ? String(n)
@@ -9,7 +23,35 @@ const textOf = (n: ReactNode): string =>
   : isValidElement(n) ? textOf((n.props as { children?: ReactNode }).children)
   : ''
 
-function CodeBlock({ lang, code }: { lang: string; code: string }) {
+/** Text children with `@Name` mentions turned into chips; code and links are never passed through here. */
+function chipify(children: ReactNode, names: string[]): ReactNode {
+  return Children.map(children, (c) => typeof c === 'string' && c.includes('@')
+    ? tokenizeMentions(c, names).map((s, i) => ('mention' in s ? <span key={i} className="mention">@{s.mention}</span> : s.text))
+    : c)
+}
+const MENTION_TAGS = ['p', 'li', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'em', 'strong'] as const
+const mentionComponents = (names: string[]): NonNullable<Options['components']> =>
+  Object.fromEntries(MENTION_TAGS.map((Tag) => [Tag, ({ node: _n, children, ...rest }: { node?: unknown; children?: ReactNode }) => <Tag {...rest}>{chipify(children, names)}</Tag>]))
+
+/** "Save to Library": makes a Bot file from a reply, a code block or a table. */
+export function SaveButton({ agentId, get, format, lang, label = 'Save to Library' }: { agentId: string; get(): string; format: 'md' | 'code' | 'csv'; lang?: string; label?: string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'saved' | string>('idle')
+  const save = async () => {
+    setState('busy')
+    try { await api.saveToLibrary({ agentId, text: get(), format, lang }); setState('saved') } catch (e) { setState(errText(e)) }
+  }
+  const failed = !['idle', 'busy', 'saved'].includes(state)
+  return (
+    <button type="button" className="btn ghost sm" disabled={state === 'busy' || state === 'saved'} title={failed ? state : undefined} onClick={() => void save()}>
+      <Icon name={state === 'saved' ? 'check' : 'file'} size={13} /> {state === 'saved' ? 'Saved' : failed ? 'Could not save' : label}
+    </button>
+  )
+}
+
+const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+export const tableCsv = (t: HTMLTableElement): string => [...t.rows].map((r) => [...r.cells].map((c) => csvCell(c.textContent ?? '')).join(',')).join('\n')
+
+function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?: string }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     try {
@@ -22,6 +64,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     <div className="codeblock">
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
+        {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label="Save" />}
         <button type="button" className="btn ghost sm" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'}>
           <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}
         </button>
@@ -32,34 +75,61 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 }
 
 /** Links open in the system browser through the preload bridge. */
-export function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+/** `mentions`: Bot/crew names whose `@Name` shows as a chip (plain text only). */
+export function Markdown({ text, streaming, saveTo, mentions }: { text: string; streaming?: boolean; saveTo?: string; mentions?: string[] }) {
+  const wantsMath = containsMath(text)
+  const [math, setMath] = useState<{ remark: Plug; rehype: Plug } | null>(null)
+  useEffect(() => { if (wantsMath && !math) void loadMath().then(setMath).catch(() => {}) }, [wantsMath, math])
+  const withMath = wantsMath && !!math
+  const src = withMath ? prepMath(text) : text
   return (
     <div className={streaming ? 'md streaming' : 'md'}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={withMath ? [remarkGfm, math.remark] : [remarkGfm]}
+        rehypePlugins={withMath ? [math.rehype] : []}
+        urlTransform={(u) => (parseMeetingLink(u) || parseConnectLink(u) ? u : defaultUrlTransform(u))} // the default drops `meeting:` and `boathouse:` links
         components={{
+          ...(mentions && text.includes('@') ? mentionComponents(mentions) : {}),
           a: ({ href, children }) => (
             <a
               href={href}
               onClick={(e) => {
                 e.preventDefault()
+                const ml = parseMeetingLink(href)
+                if (ml) return emit('meeting:open', ml)
+                const cl = href && parseConnectLink(href)
+                if (cl) return emit('navigate', `connect:${cl}`)
                 if (href) void window.desktop.openExternal(href).catch(() => {})
               }}
             >
               {children}
             </a>
           ),
-          pre: ({ children }) => {
+          pre: ({ node, children }) => {
             const code = Children.toArray(children)[0]
             const cls = isValidElement(code) ? ((code.props as { className?: string }).className ?? '') : ''
             const lang = /language-([\w+-]+)/.exec(cls)?.[1] ?? ''
-            return <CodeBlock lang={lang} code={textOf(children).replace(/\n$/, '')} />
+            const body = textOf(children).replace(/\n$/, '')
+            const block = <CodeBlock lang={lang} code={body} saveTo={streaming ? undefined : saveTo} />
+            if (lang !== 'mermaid') return block
+            const end = node?.position?.end.offset ?? src.length
+            return <MermaidBlock code={body} pending={!!streaming && !mermaidClosed(src, end)} source={block} />
           },
-          table: ({ children }) => <div className="md-table"><table>{children}</table></div>,
+          table: ({ children }) => <MdTable saveTo={streaming ? undefined : saveTo}>{children}</MdTable>,
         }}
       >
-        {text}
+        {src}
       </ReactMarkdown>
+    </div>
+  )
+}
+
+function MdTable({ children, saveTo }: { children: ReactNode; saveTo?: string }) {
+  const ref = useRef<HTMLTableElement>(null)
+  return (
+    <div className="md-table">
+      <table ref={ref}>{children}</table>
+      {saveTo && <div className="md-table-actions"><SaveButton agentId={saveTo} get={() => (ref.current ? tableCsv(ref.current) : '')} format="csv" label="Save table" /></div>}
     </div>
   )
 }

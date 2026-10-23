@@ -1,21 +1,24 @@
-import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { MODES, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
-import type { BoxResponse, CredentialResponse, Entry, Machine, Mode, Surface } from '@grokbot/protocol'
-import { boxName } from './box.js'
+import { BADGE_CHOICES, BLADE_PATTERNS, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
+import type { CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@grokbot/protocol'
+import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
+import { contextReport } from './context.js'
+import { makeAuthenticate, ownerOnly, type Principal } from './auth.js'
 import type { Ctx } from './ctx.js'
 import { searchAll } from './search.js'
-import { errMsg, HttpError } from './util.js'
+import { contextOverride } from './settings.js'
+import { hookRoutes } from './hooks.js'
+import { SlotError, slotRoutes } from './slots.js'
+import { errMsg, HttpError, uid } from './util.js'
 
-const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
+export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
 const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
-const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
@@ -24,14 +27,25 @@ const agentPatch = z.object({
   emoji: z.string().max(16),
   color: z.string().max(32),
   instructions: z.string().max(20_000),
-  model: z.string().max(100),
-  kind: z.enum(['bot', 'room']),
-  memberAgentIds: z.array(z.string()).max(50),
+  model: z.string().max(200),
+  agentBox: z.string().max(200).nullable(),
   approvalModes: modes,
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),
+  homeCrewId: z.string().min(1).max(64).nullable(),
+  hidden: z.boolean(),
+  markedUnread: z.boolean(),
+  archived: z.boolean(),
+  pauseBotMessages: z.boolean(),
+  context: contextOverride,
+  // `capabilities` is deliberately not patchable here: PUT /api/capabilities/:slot checks the provider exists, is ready and runs for this client.
+  blade: z.enum(BLADE_PATTERNS),
+  role: z.string().max(ROLE_MAX),
+  roleBy: z.enum(['auto', 'owner']),
+  roleFrom: z.string().max(2000),
+  badge: z.enum(BADGE_CHOICES),
   proactivity: z.object({
-    heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
+    heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440), decisionsGate: z.boolean().optional() }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
     digestTime: hhmm.nullable(),
   }),
@@ -44,24 +58,35 @@ const sendPrompt = z.object({
   messageId: z.string().min(1),
   text: z.string(),
   images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
-})
+  viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional() }).optional(),
+  attachments: z.array(z.string().min(1)).max(10).optional(),
+  mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
+  queue: z.boolean().optional(),
+  replyTo: z.string().min(1).optional(),
+  voice: z.object({ model: z.enum(['auto', 'same', 'fast']), heard: z.string().max(2000).optional() }).optional(),
+}).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
+
+/** `principal` rides on the Hono context; createApp stays a plain `Hono` so plugins' sub-apps compose. */
+const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal } }>
 
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
-  const want = digest(token)
-  const authed = (given: string | undefined) => !!given && crypto.timingSafeEqual(digest(given), want)
+  const authenticate = makeAuthenticate(ctx, token)
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status)
+    if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: err.message }, 503)
     if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }, 400)
     if (err instanceof SyntaxError) return c.json({ error: 'Invalid JSON body' }, 400)
     console.error('[http]', err)
     return c.json({ error: 'Internal error' }, 500)
   })
 
-  app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
+  app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
   app.get('/health', (c) => c.json({ ok: true }))
+  hookRoutes(app, ctx) // unauthenticated besides /health and plugin `publicRoutes`; gated by its own secret and a Settings switch
+  for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // each authenticates itself (pairing code)
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
 
   // H6: failures are audited with path only, never the presented token.
@@ -69,12 +94,17 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: new URL(c.req.url).pathname })
     return c.json({ error: 'unauthorized' }, 401)
   }
+  const bearer = (c: Context) => c.req.header('authorization')?.replace(/^Bearer /, '')
   app.use('/api/*', async (c, next) => {
-    if (!authed(c.req.header('authorization')?.replace(/^Bearer /, ''))) return deny(c)
+    const p = authenticate(bearer(c))
+    if (!p) return deny(c)
+    pc(c).set('principal', p)
     await next()
   })
   app.use('/events', async (c, next) => {
-    if (!authed(c.req.header('authorization')?.replace(/^Bearer /, '') ?? c.req.query('token'))) return deny(c)
+    const p = authenticate(bearer(c) ?? c.req.query('token')) // EventSource can't set headers, so device tokens are allowed here too
+    if (!p) return deny(c)
+    pc(c).set('principal', p)
     await next()
   })
 
@@ -82,17 +112,22 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/events', (c) => {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
+    const wantsActivity = c.req.query('activity') === '1' // simple chat only; Tweaker mode shows the real thinking instead
+    const presented = bearer(c) ?? c.req.query('token')
     return streamSSE(c, async (stream) => {
+      if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = (event: string, data: unknown) => void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
       // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
       const off = ctx.hub.subscribe((ch, p) => {
-        if (ch === 'entry' && agentId && (p as Entry).agentId !== agentId) return
+        if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
+        if (ch === 'activity' && !wantsActivity) return
         send(ch, p)
       })
       stream.onAbort(off)
       for (const e of ctx.tx.since(since, agentId)) send('entry', e)
       while (!stream.aborted) {
         await stream.sleep(SSE_HEARTBEAT_MS)
+        if (stream.aborted || !authenticate(presented)) break // revoked: the stream ends within one heartbeat
         if (!stream.aborted) await stream.write(': heartbeat\n\n').catch(() => {})
       }
     })
@@ -100,7 +135,13 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   // ---- agents ----
   app.get('/api/agents', (c) => c.json(ctx.agents.list()))
-  app.post('/api/agents', async (c) => c.json(ctx.agents.create(agentPatch.partial().parse(await c.req.json())), 201))
+  app.get('/api/agents/previews', (c) => c.json(ctx.tx.lastTexts()))
+  app.post('/api/agents', async (c) => {
+    const input = agentPatch.partial().parse(await c.req.json())
+    const a = ctx.agents.create(input)
+    for (const p of ctx.plugins.list()) void Promise.resolve().then(() => p.onAgentCreate?.(ctx, a, input)).catch((e) => console.error(`[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
+    return c.json(a, 201)
+  })
   app.patch('/api/agents/:id', async (c) => c.json(ctx.agents.update(c.req.param('id'), agentPatch.partial().parse(await c.req.json()))))
   app.delete('/api/agents/:id', async (c) => {
     const id = c.req.param('id')
@@ -110,29 +151,28 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.loop.interrupt(id)
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
     for (const p of ctx.plugins.list()) {
-      try { p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
+      try { await p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
     }
     ctx.agents.remove(id)
-    if (a.kind === 'bot') void ctx.box.reset(id).catch(() => {})
     return c.json({ ok: true })
   })
   app.post('/api/agents/:id/fresh', (c) => c.json(ctx.agents.fresh(c.req.param('id'))))
   app.get('/api/agents/:id/transcript', (c) => {
     const id = c.req.param('id')
-    if (!ctx.agents.get(id)) throw new HttpError(404, 'No such agent')
+    if (!ctx.agents.get(id) && !ctx.plugins.threadDriver(id)) throw new HttpError(404, 'No such agent')
     const before = c.req.query('before')
-    return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100) })
+    return c.json({ entries: ctx.tx.page(id, before ? Number(before) : undefined, Number(c.req.query('limit')) || 100, c.req.query('sessionId') || undefined) })
   })
-  app.get('/api/agents/:id/box', async (c) => {
-    const id = c.req.param('id')
-    const state = ctx.agents.get(id)?.kind === 'bot' ? await ctx.box.state(id) : 'absent'
-    return c.json({ state, containerName: boxName(id) } satisfies BoxResponse)
+  app.get('/api/agents/:id/context', async (c) => {
+    const a = ctx.agents.get(c.req.param('id'))
+    if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+    return c.json(await contextReport(ctx, a))
   })
-  app.post('/api/agents/:id/box/reset', async (c) => {
-    const id = c.req.param('id')
-    if (ctx.agents.get(id)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-    await ctx.box.reset(id)
-    return c.json({ state: await ctx.box.state(id), containerName: boxName(id) } satisfies BoxResponse)
+  // Tweaker › Context live preview: the prompt's weight under unsaved settings.
+  app.post('/api/agents/:id/context/preview', async (c) => {
+    const a = ctx.agents.get(c.req.param('id'))
+    if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+    return c.json(await contextReport(ctx, a, contextOverride.parse(await c.req.json())))
   })
 
   // ---- runs ----
@@ -169,17 +209,37 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
   app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)) }))
+  app.get('/api/search', (c) => c.json({ hits: searchAll(ctx, c.req.query('q') ?? '') }))
   app.get('/api/audit', (c) =>
     c.json(ctx.audit.list({ agentId: c.req.query('agentId') || undefined, limit: Number(c.req.query('limit')) || 200, before: c.req.query('before') || undefined })),
   )
+  app.post('/api/entries/:entryId/reactions', async (c) => {
+    const { emoji, on } = z.object({ emoji: z.enum(REACTION_EMOJI), on: z.boolean() }).parse(await c.req.json())
+    const e = ctx.tx.get(c.req.param('entryId'))
+    if (!e || (e.body.kind !== 'user_message' && e.body.kind !== 'assistant_text')) throw new HttpError(404, 'No such message')
+    const had = (e.body.reactions ?? []).some((r) => r.emoji === emoji && r.by === 'owner')
+    const rest = (e.body.reactions ?? []).filter((r) => !(r.emoji === emoji && r.by === 'owner'))
+    const updated = ctx.tx.update(e.entryId, { reactions: on ? [...rest, { emoji, by: 'owner' as const, at: Date.now() }] : rest })
+    // Warm emoji: the Bot sees a notice at the start of its next turn. Others: a hidden turn it may answer with no text.
+    const bot = e.authorAgentId ?? e.agentId
+    if (on && !had && e.body.kind === 'assistant_text' && ctx.agents.get(bot)?.kind === 'bot') {
+      if (e.body.plain || ['❤️', '😂', '🎉', '🙏'].includes(emoji)) ctx.suggestions.addNotice(bot, `Owner reacted ${emoji} to your message "${e.body.text.slice(0, 80)}"`)
+      else if (!ctx.settings.get().halted)
+        void ctx.loop.sendPrompt({
+          agentId: bot, messageId: uid(), hidden: true, initiator: 'user', why: `Owner reacted ${emoji}`,
+          text: `<reaction emoji="${emoji}" message_id="${e.entryId}">${e.body.text.slice(0, 300).replaceAll('<', '‹')}</reaction>\nThe owner reacted to your message above. 👍/✅ on a question, plan or proposal means yes/approved: go ahead and do it now without asking again. 👎/❓ means something was off: briefly ask what to change, or retry with a fixed answer if the problem is obvious. 👀/😮 or a reaction on a message that asked nothing: usually no reply is needed. If no reply is needed, end the turn with no text at all.`,
+        }).catch((err) => console.error('reaction turn failed', errMsg(err)))
+    }
+    return c.json({ entry: updated })
+  })
   app.post('/api/interrupt', async (c) => {
-    const { agentId } = z.object({ agentId: z.string() }).parse(await c.req.json())
-    return c.json({ hadActiveRun: ctx.loop.interrupt(agentId) })
+    const { agentId, messageId } = z.object({ agentId: z.string(), messageId: z.string().optional() }).parse(await c.req.json())
+    return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId) })
   })
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
-    const { resolution } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']) }).parse(await c.req.json())
-    if (!ctx.approvals.resolve(c.req.param('id'), resolution)) throw new HttpError(404, 'No pending approval with that id')
+    const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
+    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits))) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
   })
 
@@ -187,15 +247,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
 
-  app.get('/api/search', (c) => c.json({ hits: searchAll(ctx, c.req.query('q') ?? '') }))
-
-  app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined)))
-  app.patch('/api/routines/:id', async (c) => {
-    const { paused } = z.object({ paused: z.boolean() }).parse(await c.req.json())
-    return c.json(ctx.scheduler.update(c.req.param('id'), { paused }))
-  })
-  app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
-  app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
 
   // ---- plugins (P3) / skills (K) / suggestions (S) ----
   app.get('/api/plugins', (c) => {
@@ -205,7 +256,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json(ctx.plugins.catalog(agent))
   })
 
-  app.get('/api/skills', (c) => c.json(ctx.skills.list()))
+  appRoutes(app, ctx)
+  slotRoutes(app, ctx)
+
+  app.get('/api/skills', (c) => (ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)), c.json(ctx.skills.list()))) // re-checks pins so a changed folder shows as such
   app.post('/api/skills/install', async (c) => {
     const b = installBody.parse(await c.req.json())
     if (!path.isAbsolute(b.path)) throw new HttpError(400, 'Install failed because the path must be absolute.')
@@ -224,7 +278,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const b = importBody.parse(await c.req.json().catch(() => ({})))
     return c.json(await importClaude(b.names, b.replace))
   })
-  app.get('/api/skills/:name', (c) => c.json(ctx.skills.detail(c.req.param('name'))))
+  app.get('/api/skills/:name', (c) => (ctx.skills.verified(c.req.param('name')), c.json(ctx.skills.detail(c.req.param('name')))))
   app.post('/api/skills/:name/accept-changes', (c) => {
     const s = ctx.skills.acceptChanges(c.req.param('name'))
     ctx.audit.log('skill_repinned', undefined, { name: s.name, hash: s.hash })
@@ -232,9 +286,24 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.delete('/api/skills/:name', (c) => {
     const name = c.req.param('name')
+    const src = ctx.skills.get(name)?.source
+    if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in Settings > Plugins instead.`)
     ctx.skills.remove(name)
     for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
     return c.json({ ok: true })
+  })
+
+  // ---- inbox: everything waiting on the owner ----
+  app.get('/api/inbox', (c) =>
+    c.json({ items: ctx.inbox.list({ agentId: c.req.query('agentId') || undefined, crewId: c.req.query('crewId') || undefined, includeArchived: c.req.query('includeArchived') === '1' }), unread: ctx.inbox.unread() } satisfies InboxList),
+  )
+  app.post('/api/inbox/read-all', (c) => (ctx.inbox.markAllRead(), c.json({ ok: true })))
+  app.post('/api/inbox/:id/read', async (c) => c.json(ctx.inbox.markRead(c.req.param('id'), z.object({ read: z.boolean() }).parse(await c.req.json()).read)))
+  app.post('/api/inbox/:id/archive', async (c) => c.json(ctx.inbox.archive(c.req.param('id'), z.object({ archived: z.boolean() }).parse(await c.req.json()).archived)))
+  app.delete('/api/inbox/:id', (c) => (ctx.inbox.del(c.req.param('id')), c.json({ ok: true })))
+  app.post('/api/inbox/:id/action', async (c) => {
+    const ran = await ctx.inbox.act(c.req.param('id'), z.object({ action: z.string().min(1).max(100) }).parse(await c.req.json()).action)
+    return c.json({ ok: true, already: !ran })
   })
 
   app.get('/api/suggestions', (c) => {
@@ -248,19 +317,24 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/settings', (c) => c.json(ctx.settings.get()))
   app.put('/api/settings', async (c) => {
     const before = ctx.settings.get() as unknown as Record<string, unknown>
-    const next = ctx.settings.put(await c.req.json())
+    // Clients PUT the whole Settings back; engines change only through /api/capabilities (validated against readiness and platform).
+    const raw = (await c.req.json()) as unknown
+    const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw)
     const changes: Record<string, { from: unknown; to: unknown }> = {}
     for (const [k, to] of Object.entries(next)) if (JSON.stringify(before[k]) !== JSON.stringify(to)) changes[k] = { from: before[k], to }
     if (Object.keys(changes).length) ctx.audit.log('settings_change', undefined, { changes })
     return c.json(next)
   })
   app.get('/api/machines', (c) => c.json(ctx.bridge.listMachines() satisfies Machine[]))
+  /** A paired computer mints only its own daemon credential; the owner may mint any. */
   app.post('/api/uc/credential', async (c) => {
     const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
+    const who = pc(c).get('principal')
+    if (who.kind !== 'owner' && b.machineId !== who.deviceId) return c.json({ error: 'A device can only mint its own credential' }, 403)
     return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)
   })
 
-  // Plugin routes: mounted last, and every path they claim gets the owner-auth check (even outside /api).
+  // Plugin routes: mounted last, and every path they claim gets the auth check (even outside /api).
   const seen = new Map<string, string>()
   const sub = new Hono()
   for (const p of ctx.plugins.list()) {
@@ -276,7 +350,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
   }
   for (const path of new Set(sub.routes.map((r) => r.path))) {
     app.use(path, async (c, next) => {
-      if (!authed(c.req.header('authorization')?.replace(/^Bearer /, ''))) return deny(c)
+      const p = authenticate(bearer(c))
+      if (!p) return deny(c)
+      pc(c).set('principal', p)
       await next()
     })
   }

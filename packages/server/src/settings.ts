@@ -1,33 +1,67 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, DEFAULT_SETTINGS, MODES, SURFACES } from '@grokbot/protocol'
-import type { Agent, Mode, Settings, Surface } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
+import type { Agent, BudgetFeature, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode } from '@grokbot/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
+import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { HttpError } from './util.js'
 
+const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
+/** Every Tweaker › Context field, bounded; also validates a Bot's overrides. */
+export const contextFields = z.object({
+  ownWakeLines: lim('ownWakeLines'), sharedWakeLines: lim('sharedWakeLines'), filesInlineTokens: lim('filesInlineTokens'),
+  clearTrigger: lim('clearTrigger'), clearKeep: lim('clearKeep'), clearAtLeast: lim('clearAtLeast'), heartbeatExchanges: lim('heartbeatExchanges'),
+  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(), contextIndex: z.boolean(), retrieveExcerpts: z.boolean(),
+})
+export const contextOverride = contextFields.partial().strict()
+const usdCap = z.number().min(0).max(100_000)
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
+const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
 const patchSchema = z
   .object({
-    model: z.string().min(1),
+    model: z.string().min(1).max(200),
+    agentBox: z.string().max(200).nullable(),
+    reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
-    timezone: z.string().min(1),
-    theme: z.enum(['dark', 'light']),
+    timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
+    theme: z.enum(['dark', 'light', 'system']),
+    messageBubbles: z.enum(['auto', 'on', 'off']),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
     taskLocation: z.enum(['host', 'box']),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
-    budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
+    disabledPlugins: z.array(z.string().max(200)).max(500),
+    pluginCatalog: z.string().max(300),
+    allowWebhooks: z.boolean(),
+    toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
+    capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
+    budget: z
+      .object({
+        dailyUsdPerBot: usdCap,
+        dailyUsdTotal: usdCap,
+        perProvider: z.record(z.enum(PROVIDER_IDS as [ProviderId, ...ProviderId[]]), usdCap),
+        perFeature: z.record(z.enum(BUDGET_FEATURES as unknown as [BudgetFeature, ...BudgetFeature[]]), usdCap),
+        hardStop: z.boolean(),
+        ntfy: z.boolean(),
+      })
+      .partial()
+      .strict(),
+    activity: z.object({ enabled: z.boolean(), model: z.string().max(200) }).partial().strict(),
+    context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
+    crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
       .object({
         thinkingDisplay: z.enum(['summarized', 'omitted']),
         maxRounds: z.number().int().min(1).max(200),
-        toolSearch: z.enum(['auto', 'on', 'off']),
-        spillChars: z.number().int().min(100).max(1_000_000),
+        toolSearch: z.preprocess((v) => (v === 'on' ? 'native' : v), contextFields.shape.toolSearch), // old clients PUT 'on'
+        spillChars: contextFields.shape.spillChars,
         contextEditing: z.boolean(),
         compaction: z.boolean(),
         codeMode: z.boolean(),
         subagentMaxConcurrent: z.number().int().min(1).max(10),
         subagentMaxRounds: z.number().int().min(1).max(100),
+        profile: z.string().max(20_000), // cap enforced in put() so an oversized pre-migration value can still round-trip
+        /** Old name of `profile`, still accepted from old clients. */
         globalInstructions: z.string().max(20_000),
       })
       .partial()
@@ -37,27 +71,64 @@ const patchSchema = z
   .strict()
 
 export class SettingsStore {
-  constructor(private db: DB) {}
+  constructor(private db: DB) {
+    // 'UTC' was the stuck legacy default (computed once, then persisted by whole-object PUTs), never a choice: reset it once so the system zone is followed.
+    if (!kvGet(db, 'settings_tz_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.timezone === 'UTC') kvSet(db, 'settings', JSON.stringify({ ...s, timezone: '' }))
+      }
+      kvSet(db, 'settings_tz_migrated', '1')
+    }
+  }
+
+  /** The effective IANA zone: the owner's choice, else the system's. */
+  timezone(): string { return resolveTimezone(this.get().timezone) }
 
   get(): Settings {
     const raw = kvGet(this.db, 'settings')
     const s = raw ? (JSON.parse(raw) as Partial<Settings>) : {}
+    const { globalInstructions: old, ...l } = (s.loop ?? {}) as Partial<Settings['loop']> & { globalInstructions?: string }
     return {
       ...DEFAULT_SETTINGS,
       ...s,
+      model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
+      reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
       approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
-      loop: { ...DEFAULT_SETTINGS.loop, ...s.loop },
+      // Pre-profile installs stored the text as loop.globalInstructions; it is read as the profile (never rewritten away).
+      loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '', toolSearch: ((l.toolSearch as string) === 'on' ? 'native' : l.toolSearch) ?? DEFAULT_SETTINGS.loop.toolSearch }, // 'on' was renamed 'native'
+      context: { ...DEFAULT_SETTINGS.context, ...s.context },
+      crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
+      activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
     }
+  }
+
+  /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to gpt-6.1-sol; old cheap picks (reviewer, activity line) to gpt-6-luna. */
+  migrateOpenAiModels(): void {
+    const raw = kvGet(this.db, 'settings')
+    if (!raw) return
+    const s = JSON.parse(raw) as Partial<Settings>
+    const next = { ...s }
+    if (s.model) next.model = migrateOpenAi(normModel(s.model))
+    if (s.reviewerModel) next.reviewerModel = migrateOpenAi(normModel(s.reviewerModel), true)
+    if (s.activity?.model) next.activity = { ...s.activity, model: migrateOpenAi(normModel(s.activity.model), true) }
+    if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
 
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
   put(patch: unknown): Settings {
-    const r = patchSchema.safeParse(patch)
+    // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
+    const { halted: _halted, ...rest } = (patch ?? {}) as Record<string, unknown>
+    const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
-    const p = r.data
+    const { globalInstructions: old, ...loop } = r.data.loop ?? {}
+    const np = loop.profile ?? old
+    if (np !== undefined && np.length > PROFILE_MAX && np !== cur.loop.profile) throw new HttpError(400, `loop.profile: at most ${PROFILE_MAX} characters`)
+    const p = { ...r.data, loop: { ...loop, ...(old !== undefined && loop.profile === undefined ? { profile: old } : {}) } }
     const next: Settings = {
       ...cur,
       ...p,
@@ -65,9 +136,43 @@ export class SettingsStore {
       approvalModes: { ...cur.approvalModes, ...p.approvalModes },
       budget: { ...cur.budget, ...p.budget },
       loop: { ...cur.loop, ...p.loop },
+      context: { ...cur.context, ...p.context },
+      crew: { ...cur.crew, ...p.crew },
+      activity: { ...cur.activity, ...p.activity },
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
-    return next
+    return this.get()
+  }
+
+  /** The Bot's override, else the global model ('' = use default). */
+  modelFor(agent: Agent): string {
+    return this.turnModels.get(agent.id) ?? (agent.model ? normModel(agent.model) : this.globalModel())
+  }
+
+  /** Set by createCtx: does this provider have a key? Lets an untouched default follow the provider the owner actually connected. */
+  keyed?: (p: ProviderId) => boolean
+  /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
+  private globalModel(): string {
+    const m = this.get().model
+    return m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
+  }
+
+  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider. */
+  lowModel(agent?: Agent): string {
+    const r = this.get().reviewerModel
+    return r !== REVIEWER_MODEL ? r : tierModel(providerOf(agent ? this.modelFor(agent) : this.globalModel()), 'low')
+  }
+
+  /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */
+  private turnModels = new Map<string, string>()
+  setTurnModel(agentId: string, model: string | null): void { if (model) this.turnModels.set(agentId, model); else this.turnModels.delete(agentId) }
+  /** Clears a turn model; true if one was set (the turn is on the fast model and is being handed to the Bot's own). */
+  dropTurnModel(agentId: string): boolean { return this.turnModels.delete(agentId) }
+
+  /** What a turn uses: the global settings with the Bot's overrides on top. */
+  contextFor(agent?: Agent): ResolvedContext {
+    const { context, loop } = this.get()
+    return { ...context, toolSearch: loop.toolSearch, spillChars: loop.spillChars, compaction: loop.compaction, ...agent?.context }
   }
 
   /** H7 kill switch flag; deliberately not settable through put(). */

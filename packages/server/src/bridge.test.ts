@@ -83,7 +83,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
     assert.equal((await fetch(base + '/uc/poll', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'x-machine-id': 'm-test' } })).status, 401)
     assert.equal((await fetch(base + '/health')).status, 200)
 
-    // No machine yet -> the tool reports it
+    // No machine yet -> `mac` is unavailable: its tools are not offered, so the call is refused
     const main = ctx.agents.ensureMain()
     ctx.settings.put({ approvalModes: { host_shell: 'always-allow' } })
     const noMachine = new FakeClaude([[toolUse('h0', 'host_shell', { command: 'x' })], [text('ok')]])
@@ -92,7 +92,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
     await ctx.loop.idle(main.id)
     const failed = ctx.tx.page(main.id).find((e) => e.body.kind === 'tool_call')!.body
     assert.equal(failed.kind === 'tool_call' && failed.status, 'error')
-    assert.equal(failed.kind === 'tool_call' && failed.output, 'No computer is connected. Open the desktop app. Use your own computer (box_* tools) instead if the task can run there.')
+    assert.match(failed.kind === 'tool_call' ? (failed.output ?? '') : '', /Unknown tool "host_shell"/)
 
     // With a daemon connected
     ctx.claude = claude
@@ -105,6 +105,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
     const frame = daemon.executed[0]
     assert.equal(frame.type === 'exec' && frame.command, 'echo hello')
     assert.equal(frame.type === 'exec' && frame.authorizedBy, 'standing')
+    assert.equal(frame.type === 'exec' && frame.shell, 'zsh')
     assert.ok(daemon.events.includes('notify'))
 
     const tool = ctx.tx.page(main.id).filter((e) => e.body.kind === 'tool_call').at(-1)!.body
@@ -119,4 +120,40 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
     ;(server as unknown as Server).closeAllConnections()
     cleanup()
   }
+})
+
+const hello = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string, label: string, home = false) =>
+  ctx.bridge.hello(id, { label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, home)
+const age = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string, ms: number) => ctx.bridge.machines.put({ ...ctx.bridge.machines.get(id)!, lastSeen: Date.now() - ms })
+
+test('bridge: connectedMachine prefers the named machine, then home, then the most recent', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  hello(ctx, 'home', 'Home Mac', true)
+  hello(ctx, 'work', 'Work PC')
+  age(ctx, 'home', 5000) // work is newer
+  assert.equal(ctx.bridge.connectedMachine()!.machineId, 'home')
+  assert.equal(ctx.bridge.connectedMachine('work')!.machineId, 'work')
+  assert.equal(ctx.bridge.connectedMachine('gone')!.machineId, 'home')
+  age(ctx, 'home', 60_000) // home offline -> most recent connected
+  assert.equal(ctx.bridge.connectedMachine()!.machineId, 'work')
+  // request pinned to an offline machine rejects instead of picking another
+  await assert.rejects(ctx.bridge.request({ type: 'read', requestId: 'r', path: '/x', authorizedBy: 'approval' }, { timeoutMs: 100, machineId: 'home' }), /offline or not responding/)
+  cleanup()
+})
+
+test('bridge: resolveBox - per-Bot beats global, offline box falls back, nothing connected is undefined', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const agent = ctx.agents.ensureMain()
+  assert.equal(ctx.bridge.resolveBox(agent, { agentBox: null }), undefined)
+  hello(ctx, 'home', 'Home Mac', true)
+  hello(ctx, 'a', 'Box A')
+  hello(ctx, 'b', 'Box B')
+  assert.deepEqual([ctx.bridge.resolveBox(agent, { agentBox: null })!.machine.machineId, ctx.bridge.resolveBox(agent, { agentBox: null })!.fallbackFrom], ['home', undefined])
+  assert.equal(ctx.bridge.resolveBox(agent, { agentBox: 'a' })!.machine.machineId, 'a')
+  assert.equal(ctx.bridge.resolveBox({ ...agent, agentBox: 'b' }, { agentBox: 'a' })!.machine.machineId, 'b')
+  age(ctx, 'a', 60_000)
+  const r = ctx.bridge.resolveBox(agent, { agentBox: 'a' })!
+  assert.deepEqual([r.machine.machineId, r.fallbackFrom?.label], ['home', 'Box A'])
+  assert.deepEqual(ctx.bridge.resolveBox(agent, { agentBox: 'unknown' })!.fallbackFrom, { machineId: 'unknown', label: 'an unpaired computer' })
+  cleanup()
 })

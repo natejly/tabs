@@ -4,6 +4,7 @@ import { SURFACES, SURFACE_TITLES } from '@grokbot/protocol'
 import type { Entry, Initiator } from '@grokbot/protocol'
 import { autoReview, decide } from './approvals.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
+import { HttpError } from './util.js'
 import type { Target } from './tools/types.js'
 
 test('decide() matrix', () => {
@@ -27,9 +28,9 @@ function setup(reviewer: ConstructorParameters<typeof FakeClaude>[1]) {
   const m = makeCtx(fake)
   const agent = m.ctx.agents.ensureMain()
   const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-  const gate = (surface: 'box_shell' | 'host_shell' = 'box_shell', signal = new AbortController().signal, source?: Initiator) => {
+  const gate = (surface: 'box_shell' | 'host_shell' = 'box_shell', signal = new AbortController().signal, source?: Initiator, force?: boolean) => {
     const toolEntry = m.ctx.tx.add(agent.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
-    return m.ctx.approvals.gate({ t, surface, toolName: 'box_shell', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal, source })
+    return m.ctx.approvals.gate({ t, surface, toolName: 'box_shell', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal, source, force })
   }
   const approvalEntries = () => m.ctx.tx.page(agent.id).filter((e): e is Entry => e.body.kind === 'approval')
   return { ...m, fake, agent, gate, approvalEntries }
@@ -185,6 +186,116 @@ test('H4: unattended approval expires; owner turns do not; make-rule creates an 
     assert.equal(res.ok, false)
     assert.equal(s.ctx.settings.get().autoReview.allowInstructions.length, 1)
     assert.throws(() => s.ctx.approvals.makeRule(id + 'x'), /No such approval/)
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('Always allow on a forced (policy/taint) card approves once and leaves the surface mode alone', async () => {
+  const s = setup(() => ({ verdict: 'allow', reason: 'fine' }))
+  try {
+    const p = s.gate('host_shell', undefined, undefined, true)
+    await waitFor(() => s.approvalEntries().length > 0)
+    const b = s.approvalEntries()[0].body
+    s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'always')
+    assert.equal((await p).ok, true)
+    assert.notEqual(s.ctx.agents.get(s.agent.id)!.approvalModes?.host_shell, 'always-allow')
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('owner edits: validated by the plugin, become the input that runs, and the model is told', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: '' }))
+  try {
+    const toolEntry = s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'x', input: {}, status: 'running', startedAt: 0 })
+    const t = { agent: s.agent, tAgentId: s.agent.id, tSessionId: s.agent.currentSessionId, mSessionId: s.agent.currentSessionId }
+    const input = { title: 'Lunch', start: '2026-10-21T12:00' }
+    const ask = () => s.ctx.approvals.gate({
+      t, surface: 'box_shell', toolName: 'x', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input, summary: 's', detail: 'd', signal: new AbortController().signal,
+      review: async () => ({ type: 'test.review', data: { hello: 1 }, edit: (e) => { if (typeof e.title !== 'string') throw new HttpError(400, 'bad title'); return { ...input, title: e.title } } }),
+    })
+    const pending = async () => {
+      await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+      const b = s.approvalEntries().at(-1)!.body
+      return b.kind === 'approval' ? b : (() => { throw new Error('x') })()
+    }
+    // an invalid edit throws and leaves the card waiting
+    let p = ask()
+    let b = await pending()
+    assert.deepEqual(b.review, { type: 'test.review', data: { hello: 1 } })
+    assert.throws(() => s.ctx.approvals.resolve(b.approvalId, 'allow-once', undefined, { title: 5 }), /bad title/)
+    assert.throws(() => s.ctx.approvals.resolve(b.approvalId, 'always', undefined, { title: 'x' }), /standing allow/)
+    assert.equal(s.ctx.approvals.resolve(b.approvalId, 'allow-once', undefined, { title: 'Dinner' }), true)
+    const r = await p
+    assert.ok(r.ok && r.input?.title === 'Dinner' && r.input.start === input.start)
+    assert.match(r.ok ? r.note ?? '' : '', /title "Lunch" -> "Dinner"/)
+    const done = s.approvalEntries().at(-1)!.body
+    assert.deepEqual(done.kind === 'approval' && done.edited, ['title'])
+    // unedited approval and deny ignore edits
+    p = ask(); b = await pending()
+    assert.equal(s.ctx.approvals.resolve(b.approvalId, 'deny', undefined, { title: 'Nope' }), true)
+    assert.equal((await p).ok, false)
+    p = ask()
+    await waitFor(() => s.approvalEntries().filter((e) => e.body.kind === 'approval' && e.body.status === 'pending').length === 1)
+    b = await pending()
+    s.ctx.approvals.resolve(b.approvalId, 'allow-once')
+    assert.deepEqual(await p, { ok: true, authorizedBy: 'approval' })
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('a Touch ID approval cannot be edited, even with a valid proof; a non-HttpError from edit() is a 400 and the card keeps waiting', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: '' }))
+  try {
+    const toolEntry = s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'x', input: {}, status: 'running', startedAt: 0 })
+    const t = { agent: s.agent, tAgentId: s.agent.id, tSessionId: s.agent.currentSessionId, mSessionId: s.agent.currentSessionId }
+    const input = { a: 1 }
+    const ask = (touch: boolean) => s.ctx.approvals.gate({
+      t, surface: 'box_shell', toolName: 'x', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input, summary: 's', detail: 'd', signal: new AbortController().signal,
+      ...(touch ? { strength: 'touchid' as const, verify: () => true } : {}),
+      review: async () => ({ type: 't', data: {}, edit: () => { throw new Error('boom') } }),
+    })
+    const idOf = async () => {
+      await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+      const b = s.approvalEntries().filter((e) => e.body.kind === 'approval' && e.body.status === 'pending').at(-1)!.body
+      return b.kind === 'approval' ? b.approvalId : ''
+    }
+    let p = ask(true)
+    let id = await idOf()
+    assert.throws(() => s.ctx.approvals.resolve(id, 'allow-once', 'proof', { a: 2 }), (e: unknown) => e instanceof HttpError && e.status === 400 && /cannot be edited/.test(e.message))
+    assert.equal(s.ctx.approvals.resolve(id, 'allow-once', 'proof'), true) // approving exactly what was shown still works
+    assert.deepEqual(await p, { ok: true, authorizedBy: 'approval' })
+    p = ask(false)
+    id = await idOf()
+    assert.throws(() => s.ctx.approvals.resolve(id, 'allow-once', undefined, { a: 2 }), (e: unknown) => e instanceof HttpError && e.status === 400 && /boom/.test(e.message))
+    s.ctx.approvals.resolve(id, 'deny')
+    assert.equal((await p).ok, false)
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('edited inputs honour auditRedact: the audit keeps the length of a redacted field, never its text', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: '' }))
+  try {
+    const toolEntry = s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'x', input: {}, status: 'running', startedAt: 0 })
+    const t = { agent: s.agent, tAgentId: s.agent.id, tSessionId: s.agent.currentSessionId, mSessionId: s.agent.currentSessionId }
+    const input = { to: 'a@b.co', body: 'original secret body' }
+    const p = s.ctx.approvals.gate({
+      t, surface: 'box_shell', toolName: 'x', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input, auditInput: { to: 'a@b.co', bodyChars: 20 }, auditRedact: ['body'],
+      summary: 's', detail: 'd', signal: new AbortController().signal,
+      review: async () => ({ type: 't', data: {}, edit: (e) => ({ ...input, body: String(e.body) }) }),
+    })
+    await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+    const b = s.approvalEntries()[0]!.body
+    s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'allow-once', undefined, { body: 'edited secret body!' })
+    const r = await p
+    assert.ok(r.ok && r.input?.body === 'edited secret body!')
+    const rows = (s.ctx.db as unknown as { prepare(q: string): { all(): { data: string }[] } }).prepare('SELECT data FROM audit').all().map((x) => x.data).join('\n')
+    assert.ok(!rows.includes('secret body'))
+    assert.match(rows, /"bodyChars":19/)
   } finally {
     s.cleanup()
   }

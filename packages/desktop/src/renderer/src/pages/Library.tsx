@@ -1,107 +1,113 @@
-import type { Canvas, LibraryDocument } from '@grokbot/protocol'
+import type { LibraryItem, LibraryPage } from '@grokbot/protocol'
+import { isWidgetUrl } from '@grokbot/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/icons'
-import { Viewer } from '../components/Viewer'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
-import { libraryRows, type LibraryRow } from '../lib/library'
-import { tabKey } from '../lib/panel'
-import { Avatar, EmptyState, SkeletonList, useNow } from '../ui'
+import { AUTHOR_OPTIONS, deletable, KIND_LABEL, KIND_OPTIONS, panelItemOf } from '../lib/library'
+import { fmtSize } from '../lib/uploads'
+import { Avatar, EmptyState, MarkOnWater, SkeletonList, useNow } from '../ui'
 import { ErrorBanner } from './common'
 
-const KINDS = [['all', 'All'], ['canvas', 'Canvases'], ['doc', 'Docs']] as const
+const key = (i: LibraryItem) => `${i.pluginId}:${i.id}`
+const PAGE = 100
 
+/** Everything the plugins say the Bot made or the owner kept, in one list. Filters run on the server. */
 export function Library() {
-  const { libraryItem, openInLibrary, openBeside, agents, subscribeCanvas } = useApp()
-  const [docs, setDocs] = useState<LibraryDocument[] | null>(null)
-  const [canvases, setCanvases] = useState<Omit<Canvas, 'html'>[] | null>(null)
-  const [kind, setKind] = useState<'all' | 'canvas' | 'doc'>('all')
+  const { openBeside, agents, subscribeCanvas } = useApp()
+  const [page, setPage] = useState<LibraryPage | null>(null)
+  const [kind, setKind] = useState('')
+  const [author, setAuthor] = useState('')
   const [agentId, setAgentId] = useState('')
   const [q, setQ] = useState('')
-  const [confirming, setConfirming] = useState(false)
+  const [term, setTerm] = useState('')
+  const [limit, setLimit] = useState(PAGE)
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [autoSave, setAutoSave] = useState<boolean | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const now = useNow(60_000)
 
+  useEffect(() => { const t = setTimeout(() => setTerm(q), 250); return () => clearTimeout(t) }, [q])
+  useEffect(() => { setLimit(PAGE) }, [kind, author, agentId, term])
   const load = useCallback(() => {
     setErr(null)
-    api.documents().then(setDocs).catch((e) => { setErr(e); setDocs((d) => d ?? []) })
-    api.canvases().then(setCanvases).catch((e) => { setErr(e); setCanvases((c) => c ?? []) })
-  }, [])
+    api.library({ kind: kind || undefined, author: author || undefined, agentId: agentId || undefined, q: term || undefined, limit }).then(setPage).catch((e) => { setErr(e); setPage((p) => p ?? { items: [], total: 0 }) })
+  }, [kind, author, agentId, term, limit])
   useEffect(load, [load])
-  useEffect(() => subscribeCanvas((m) => { if (m.type === 'deleted' && m.id === libraryItem?.id) openInLibrary(null); load() }), [subscribeCanvas, load, libraryItem?.id, openInLibrary])
-  useEffect(() => { setConfirming(false); clearTimeout(timer.current) }, [libraryItem?.type, libraryItem?.id])
+  useEffect(() => subscribeCanvas(load), [subscribeCanvas, load])
+  useEffect(() => { api.libraryAutoSave().then((s) => setAutoSave(s.autoSave)).catch(() => setAutoSave(null)) }, [])
   useEffect(() => () => clearTimeout(timer.current), [])
 
-  const rows = useMemo(
-    () => libraryRows(docs ?? [], canvases ?? [], { kind, agentId: kind === 'doc' ? undefined : agentId || undefined, q }),
-    [docs, canvases, kind, agentId, q],
-  )
-  const bots = useMemo(() => agents.filter((a) => canvases?.some((c) => c.agentId === a.id)), [agents, canvases])
-  const all = useMemo(() => libraryRows(docs ?? [], canvases ?? [], { kind: 'all' }), [docs, canvases])
-  const sel = libraryItem && all.find((r) => tabKey(r) === tabKey(libraryItem))
-  const item = libraryItem && { ...libraryItem, version: sel?.version ?? libraryItem.version }
-  const canvasAgent = sel?.agentId ?? canvases?.find((c) => c.id === libraryItem?.id)?.agentId
+  const bots = useMemo(() => agents.filter((a) => a.kind === 'bot'), [agents])
+  const toggleAuto = (on: boolean) => { setAutoSave(on); api.setLibraryAutoSave(on).catch((e) => { setAutoSave(!on); setErr(e) }) }
 
-  const remove = async () => {
-    if (!libraryItem) return
-    if (!confirming) {
-      setConfirming(true)
-      timer.current = setTimeout(() => setConfirming(false), 4000)
+  // Two-step delete per row: first click arms (4s), second deletes.
+  const remove = async (i: LibraryItem) => {
+    const k = key(i)
+    if (confirming !== k) {
+      setConfirming(k)
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => setConfirming(null), 4000)
       return
     }
     clearTimeout(timer.current)
-    setConfirming(false)
+    setConfirming(null)
     try {
-      await (libraryItem.type === 'canvas' ? api.deleteCanvas(libraryItem.id) : api.deleteDocument(libraryItem.id))
-      openInLibrary(null)
+      await (i.open!.type === 'canvas' ? api.deleteCanvas(i.id) : i.open!.type === 'file' ? api.deleteFile(i.id) : api.deleteDocument(i.id))
       load()
-    } catch (e) {
-      setErr(e)
-    }
+    } catch (e) { setErr(e) }
+  }
+  const open = (i: LibraryItem) => {
+    const p = panelItemOf(i)
+    if (p) openBeside(p, i.agentId)
+    else if (i.external && isWidgetUrl(i.external.url)) void window.desktop.openWidgetUrl(i.external.url).catch((e) => setErr(e))
   }
 
-  const row = (r: LibraryRow) => {
-    const a = agents.find((x) => x.id === r.agentId)
+  const row = (i: LibraryItem) => {
+    const a = agents.find((x) => x.id === i.agentId)
     return (
-      <li key={tabKey(r)} className={`interactive ${libraryItem && tabKey(libraryItem) === tabKey(r) ? 'selected' : ''}`}>
-        <button className="doc-item" onClick={() => openInLibrary({ type: r.type, id: r.id, title: r.title, version: r.version })}>
-          <span className="row gap"><Icon name={r.type === 'canvas' ? 'panel' : 'file'} size={13} />
-            <span className="truncate item-title grow">{r.title}</span>{a && <Avatar agent={a} size="sm" />}</span>
-          <span className="hint">{r.type === 'canvas' ? 'Canvas' : 'Doc'} · {formatRelative(r.updatedAt, now)}</span>
+      <li key={key(i)} className="interactive row">
+        <button className="doc-item" onClick={() => open(i)} title={i.external ? `Opens in your browser${i.external.account ? ` (${i.external.account})` : ''}` : undefined}>
+          <span className="row gap"><Icon name={i.kind === 'canvas' ? 'panel' : i.kind === 'google' ? 'globe' : 'file'} size={13} />
+            <span className="truncate item-title grow">{i.title}</span>{a && <Avatar agent={a} size="sm" />}</span>
+          <span className="hint">
+            {KIND_LABEL[i.kind]}{i.size ? ` · ${fmtSize(i.size)}` : ''} · {i.author === 'bot' ? 'Made by the Bot' : 'Yours'} · {formatRelative(i.updatedAt, now)}
+            {i.delivered && <span className="badge ok">Delivered</span>}{i.autoSaved && <span className="badge">Auto-saved</span>}{i.external && <span className="badge info">Google</span>}
+          </span>
+          {i.match && <span className="hint lib-match">{i.match}</span>}
         </button>
+        {deletable(i) && <button className="btn sm danger" onClick={() => void remove(i)}>{confirming === key(i) ? 'Confirm' : 'Delete'}</button>}
       </li>
     )
   }
 
   return (
-    <div className="page split">
-      <div className="split-list">
+    <div className="page">
+      <div className="stack gap">
         <div className="page-head"><div><h1 className="page-title">Library</h1></div></div>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         <div className="row gap">
-          <div className="seg" role="group" aria-label="Kind">
-            {KINDS.map(([k, label]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{label}</button>)}
-          </div>
-          <select className="select" aria-label="Bot" value={agentId} disabled={kind === 'doc'} onChange={(e) => setAgentId(e.target.value)}>
+          <select className="select" aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)}>{KIND_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <select className="select" aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)}>{AUTHOR_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <select className="select" aria-label="Bot" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
             <option value="">All Bots</option>
             {bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </div>
-        <input className="input" type="search" placeholder="Search titles" aria-label="Search titles" value={q} onChange={(e) => setQ(e.target.value)} />
-        {docs === null || canvases === null ? <SkeletonList rows={4} /> : rows.length === 0 ? (
-          !err && <EmptyState title="Nothing here" />
-        ) : <ul className="list doc-list">{rows.map(row)}</ul>}
-      </div>
-      <article className="split-view lib-view" aria-label="Viewer">
-        {!item ? <EmptyState title="Select an item" /> : (
-          <Viewer key={tabKey(item)} item={item} actions={<>
-            {item.type === 'canvas' && canvasAgent && <button className="btn sm ghost" onClick={() => openBeside(item, canvasAgent)}>Open beside chat</button>}
-            <button className="btn sm danger" onClick={remove}>{confirming ? 'Confirm delete' : 'Delete'}</button>
-          </>} />
+        <input className="input" type="search" placeholder="Search titles and contents" aria-label="Search titles and contents" value={q} onChange={(e) => setQ(e.target.value)} />
+        {page === null ? <SkeletonList rows={4} /> : page.items.length === 0 ? (
+          !err && <EmptyState icon={<MarkOnWater size={44} />} title="Nothing here" />
+        ) : <ul className="list doc-list">{page.items.map(row)}</ul>}
+        {page && page.total > page.items.length && <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
+        {autoSave !== null && (
+          <label className="check">
+            <input type="checkbox" checked={autoSave} onChange={(e) => toggleAuto(e.target.checked)} />
+            Auto-save long replies (documents over 1,500 words and whole code files) to the Library
+          </label>
         )}
-      </article>
+      </div>
     </div>
   )
 }

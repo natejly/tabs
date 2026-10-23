@@ -1,0 +1,74 @@
+import { discardStaged, openSink, type Staged } from './blobs.js'
+import { HttpError } from '../util.js'
+
+export interface Upload { fields: Record<string, string>; file?: { name: string; staged: Staged } }
+const FIELD_MAX = 64 * 1024
+
+/**
+ * Streaming multipart/form-data: the one `file` part goes straight to a temp file in the blob dir (hashed on the fly), so memory
+ * stays at one chunk whatever the size and there is no body limit. Other parts are small text fields. The temp file is removed on
+ * any error (malformed body, aborted request, full disk). Hand-rolled because the body must never be buffered whole.
+ */
+export async function readUpload(body: AsyncIterable<Uint8Array> | null | undefined, contentType: string | undefined, root: string): Promise<Upload> {
+  const m = /^multipart\/form-data;.*boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType ?? '')
+  if (!m || !body) throw new HttpError(400, 'No file in the upload')
+  const delim = Buffer.from(`--${m[1] ?? m[2]}`)
+  const mark = Buffer.from(`\r\n--${m[1] ?? m[2]}`)
+  const out: Upload = { fields: {} }
+  type Part = { name: string; filename?: string; sink?: Awaited<ReturnType<typeof openSink>>; field?: Buffer[]; fieldLen: number; skip: boolean }
+  let state: 'start' | 'headers' | 'body' | 'done' = 'start'
+  let part: Part | undefined
+  let buf: Buffer = Buffer.alloc(0)
+  const write = async (c: Buffer) => {
+    if (!part || !c.length) return
+    if (part.sink) await part.sink.write(c)
+    else if (part.field && (part.fieldLen += c.length) <= FIELD_MAX) part.field.push(c)
+  }
+  const end = async () => {
+    const p = part!
+    part = undefined
+    if (p.sink) { const staged = await p.sink.finish().catch(async (e) => { await p.sink!.abort(); throw e }); out.file = { name: p.filename!, staged } } // a failed close must not leave the temp behind
+    else if (p.field) out.fields[p.name] = Buffer.concat(p.field).toString('utf8')
+  }
+  try {
+    for await (const chunk of body) {
+      const c = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.length) // no copy
+      buf = buf.length ? Buffer.concat([buf, c]) : c
+      for (;;) {
+        if (state === 'start') {
+          const i = buf.indexOf(delim)
+          if (i < 0) { buf = buf.subarray(Math.max(0, buf.length - delim.length)); break }
+          if (buf.length < i + delim.length + 2) { buf = buf.subarray(i); break }
+          const tail = buf.toString('latin1', i + delim.length, i + delim.length + 2)
+          buf = buf.subarray(i + delim.length + 2)
+          if (tail === '--') { state = 'done'; break }
+          state = 'headers'
+        } else if (state === 'headers') {
+          const i = buf.indexOf('\r\n\r\n')
+          if (i < 0) { if (buf.length > 16 * 1024) throw new HttpError(400, 'Malformed upload'); break }
+          const h = buf.toString('utf8', 0, i)
+          buf = buf.subarray(i + 4)
+          const name = /name="([^"]*)"/i.exec(h)?.[1] ?? ''
+          const fn = /filename="([^"]*)"/i.exec(h)?.[1]
+          // Only the first `file` part is kept; any other file part is read past and dropped.
+          const keep = fn !== undefined && name === 'file' && !out.file
+          part = { name, fieldLen: 0, skip: fn !== undefined && !keep, ...(keep ? { filename: fn, sink: await openSink(root) } : fn === undefined ? { field: [] } : {}) }
+          state = 'body'
+        } else if (state === 'body') {
+          const i = buf.indexOf(mark)
+          if (i >= 0) { await write(buf.subarray(0, i)); await end(); buf = buf.subarray(i + 2); state = 'start'; continue }
+          const keep = Math.min(buf.length, mark.length - 1)
+          await write(buf.subarray(0, buf.length - keep))
+          buf = buf.subarray(buf.length - keep)
+          break
+        } else { buf = Buffer.alloc(0); break }
+      }
+    }
+    if (state !== 'done') throw new HttpError(400, 'The upload was cut off')
+    return out
+  } catch (e) {
+    await part?.sink?.abort()
+    if (out.file) discardStaged(out.file.staged)
+    throw e
+  }
+}

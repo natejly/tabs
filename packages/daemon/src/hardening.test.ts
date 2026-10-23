@@ -19,7 +19,7 @@ test('deniedPath: protected locations denied, ordinary files allowed', () => {
   for (const p of [
     join(data, 'settings.json'), data, h('.grokbot', 'x'), h('.ssh/id_ed25519'), h('.aws/credentials'),
     h('Library/Keychains/x'), h('Library/Application Support/Google/Chrome/Default/Cookies'),
-    h('Library/Messages/chat.db'), h('.claude/.credentials.json'), h('proj/.env'), h('proj/.env.local'),
+    h('Library/Messages/chat.db'), h('Library/Messages/Attachments/x.jpg'), h('Library/Application Support/AddressBook/AddressBook-v22.abcddb'), h('.claude/.credentials.json'), h('proj/.env'), h('proj/.env.local'),
   ]) assert.ok(deniedPath(p, ctx), p)
   for (const p of [h('proj/.env.example'), h('Documents/notes.txt')]) assert.ok(!deniedPath(p, ctx), p)
 })
@@ -30,6 +30,8 @@ test('deniedCommand positives', () => {
     'security dump-keychain', 'rm -rf ~', 'rm -rf /', 'rm -rf $HOME', 'sudo ls', 'diskutil eraseDisk JHFS+ x disk2',
     'dd if=/dev/zero of=/dev/disk2', 'launchctl bootout gui/501/x', 'defaults write com.x.grokbot y',
     `osascript -e 'tell application "System Events" to keystroke "a"'`, 'cat .env',
+    'sqlite3 ~/Library/Messages/chat.db "select text from message"', 'cat $HOME/Library/Messages/chat.db', `cat ${h('Library/Messages/chat.db')}`, `ls "${h('Library/Application Support/AddressBook')}"`,
+    `osascript -e 'tell application "Messages" to send "hi" to buddy "+1415"'`, `osascript -e 'tell app "messages" to quit'`,
     'cat ~/.grokbot-clone/settings.json', `cat ${data}/settings.json`, 'ls ~/.grokbot-clone',
   ]) assert.ok(deniedCommand(c, ctx), c)
 })
@@ -149,4 +151,14 @@ test('audit log is 0600 and holds no command text, upload content or credential'
     for (const s of ['UNIQUECMDTEXT', 'UNIQUEUPLOADBODY', body, 'SECRETVALUE'])
       assert.ok(!log.includes(s), s)
   } finally { delete process.env.GROKBOT_UC_CREDENTIAL }
+})
+
+test('exec with a shell the daemon lacks is refused; shell zsh runs as before', async () => {
+  settings.halted = false
+  const { frames, ex } = setup()
+  await ex.handle({ ...exec('ps', 'echo hi'), shell: 'powershell' } as RequestFrame)
+  assert.deepEqual(frames.map((f) => f.type === 'refused' && f.reason), ['This computer has no powershell'])
+  const z = setup()
+  await z.ex.handle({ ...exec('z', 'echo zsh-ok'), shell: 'zsh' } as RequestFrame)
+  assert.match(out(z.frames), /zsh-ok/)
 })

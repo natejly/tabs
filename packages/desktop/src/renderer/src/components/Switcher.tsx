@@ -1,17 +1,24 @@
-import type { SearchHit } from '@grokbot/protocol'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { Agent, Crew, SearchHit } from '@grokbot/protocol'
 import { api } from '../api'
 import { useApp } from '../context'
+import type { PanelItem } from '../lib/panel'
+import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import { Avatar } from '../ui'
+import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
 
 const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | string }[] = [
   { id: 'settings', label: 'Settings', icon: 'settings', run: 'settings' },
+  { id: 'tasks', label: 'Tasks', icon: 'tasks', run: 'tasks' },
+  { id: 'routines', label: 'Routines', icon: 'routines', run: 'routines' },
   { id: 'activity', label: 'Activity', icon: 'activity', run: 'activity' },
   { id: 'usage', label: 'Usage', icon: 'usage', run: 'usage' },
   { id: 'new-bot', label: 'New Bot', icon: 'plus', run: 'new-bot' },
 ]
+
+type Row = { crew: Crew; bot?: undefined } | { bot: Agent; crew?: undefined }
 
 const GROUPS: { kind: SearchHit['kind']; label: string }[] = [
   { kind: 'chat', label: 'Chats' },
@@ -20,59 +27,37 @@ const GROUPS: { kind: SearchHit['kind']; label: string }[] = [
   { kind: 'routine', label: 'Routines' },
 ]
 
-type Row =
-  | { t: 'label'; id: string; label: string }
-  | { t: 'agent'; agent: ReturnType<typeof useApp>['agents'][number] }
-  | { t: 'hit'; hit: SearchHit }
-  | { t: 'cmd'; cmd: (typeof COMMANDS)[number] }
-
 /** Scroll to a task, routine, or message once its view has mounted. */
 function reveal(id: string) {
   let n = 0
   const tick = () => {
     const el = document.getElementById(id)
-    if (el) {
-      el.scrollIntoView({ block: 'center' })
-      el.classList.add('flash')
-      return
-    }
+    if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); return }
     if (++n < 12) setTimeout(tick, 50)
   }
   setTimeout(tick, 40)
 }
 
-/** ⌘K palette: Bots and pages, or a typed search across chats, files, tasks and routines. */
+/** ⌘K palette: crews and Bots, or a typed search across chats, files, tasks and routines. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, select, navigate, setEditor, setView, openInLibrary } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, setView, openBeside, selected } = useApp()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
-  const q = query.trim()
 
-  const ranked = useMemo(() => rankAgents(query, agents), [query, agents])
-  const cmds = useMemo(() => COMMANDS.filter((c) => !q || fuzzyMatch(query, c.label) >= 0), [query, q])
+  // Crews first, then Bots. Archived Bots only show once the query matches them.
+  const ranked = useMemo<Row[]>(() => {
+    const q = query.trim()
+    const cs = crews.crews.map((c) => ({ c, s: fuzzyMatch(query, c.name) })).filter((x) => x.s >= 0).sort((x, y) => (q ? y.s - x.s : 0))
+    return [...cs.map((x): Row => ({ crew: x.c })), ...rankAgents(query, q ? agents : agents.filter((a) => !a.archived)).map((a): Row => ({ bot: a }))]
+  }, [query, agents, crews.crews])
+  const q = query.trim()
+  const cmds = useMemo(() => [...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...COMMANDS].filter((c) => !q || fuzzyMatch(query, c.label) >= 0), [query, q, selected])
   const shown = hits.q === q ? hits.hits : []
   const loading = !!q && hits.q !== q
-
-  const rows: Row[] = useMemo(() => {
-    if (!q) return [...ranked.map((agent) => ({ t: 'agent' as const, agent })), ...cmds.map((cmd) => ({ t: 'cmd' as const, cmd }))]
-    const out: Row[] = []
-    for (const g of GROUPS) {
-      const hs = shown.filter((h) => h.kind === g.kind)
-      if (!hs.length) continue
-      out.push({ t: 'label', id: g.kind, label: g.label })
-      for (const hit of hs) out.push({ t: 'hit', hit })
-    }
-    if (cmds.length) {
-      out.push({ t: 'label', id: 'pages', label: 'Pages' })
-      for (const cmd of cmds) out.push({ t: 'cmd', cmd })
-    }
-    return out
-  }, [q, ranked, cmds, shown])
-  const selectable = rows.filter((r) => r.t !== 'label')
-  const total = selectable.length
+  const total = shown.length + ranked.length + cmds.length
 
   useEffect(() => {
     if (!switcherOpen) return
@@ -104,20 +89,23 @@ export function Switcher() {
       return
     }
     if (h.kind === 'file' && h.fileType) {
-      openInLibrary({ type: h.fileType, id: h.id, title: h.title, version: h.version })
+      const item: PanelItem = { type: h.fileType === 'canvas' ? 'canvas' : 'doc', id: h.id, title: h.title, version: h.version }
+      openBeside(item, h.agentId)
       return
     }
     if (h.kind === 'task') { setView('tasks'); reveal(`task-${h.id}`); return }
     if (h.kind === 'routine') { setView('routines'); reveal(`routine-${h.id}`) }
   }
   const choose = (i: number) => {
-    const row = selectable[i]
-    if (!row) return
-    if (row.t === 'agent') { close(); select(row.agent.id); return }
-    if (row.t === 'hit') return openHit(row.hit)
+    if (i < shown.length) return openHit(shown[i]!)
     close()
-    if (row.cmd.run === 'new-bot') setEditor({ mode: 'bot' })
-    else navigate(row.cmd.run)
+    const j = i - shown.length
+    if (j < ranked.length) return select((ranked[j]!.crew ?? ranked[j]!.bot!).id)
+    const c = cmds[j - ranked.length]
+    if (!c) return
+    if (c.run === 'new-bot') setEditor({})
+    else if (c.run === 'edit' && selected) setEditor({ agent: selected })
+    else navigate(c.run)
   }
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); close() }
@@ -127,60 +115,66 @@ export function Switcher() {
     else if (e.key === 'Tab') e.preventDefault()
   }
   const optId = (i: number) => `${listId}-${i}`
-  const agentById = new Map(agents.map((a) => [a.id, a]))
 
-  let n = 0
   return (
     <div className="modal-backdrop palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onKey}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label="Switch Bot or go to" onKeyDown={onKey}>
         <div className="palette-input">
           <Icon name="search" />
           <input
             ref={input} value={query} onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search chats, files, tasks…" role="combobox" aria-expanded="true" aria-controls={listId}
+            placeholder={q ? 'Search chats, files, tasks…' : 'Switch Bot or jump to…'} role="combobox" aria-expanded="true" aria-controls={listId}
             aria-activedescendant={total ? optId(idx) : undefined} aria-autocomplete="list" autoComplete="off" spellCheck={false}
           />
         </div>
         <ul id={listId} className="palette-list" role="listbox" aria-label="Results">
-          {rows.map((r) => {
-            if (r.t === 'label') return <li key={r.id} className="palette-label" role="presentation">{r.label}</li>
-            const i = n++
-            const sel = i === idx
-            const props = {
-              id: optId(i), role: 'option' as const, 'aria-selected': sel, className: sel ? 'sel' : '',
-              onMouseMove: () => setIdx(i), onClick: () => choose(i),
-            }
-            if (r.t === 'agent') {
-              const a = r.agent
-              return (
-                <li key={a.id} {...props}>
-                  <Avatar agent={a} size="sm" />
-                  <span className="truncate">{a.name}</span>
-                  {a.kind === 'room' && <span className="badge">Group</span>}
-                  <span className="spacer" />
-                  <span className="hint row gap-1"><span className={`dot ${a.status}`} />{agentStatusLabel(a.status)}</span>
-                </li>
-              )
-            }
-            if (r.t === 'hit') {
-              const h = r.hit
-              const agent = h.agentId ? agentById.get(h.agentId) : undefined
-              const icon: IconName = h.kind === 'chat' ? 'newchat' : h.fileType === 'canvas' ? 'panel' : h.kind === 'file' ? 'file' : h.kind === 'task' ? 'tasks' : 'routines'
-              return (
-                <li key={`${h.kind}-${h.id}`} {...props} className={`palette-hit ${sel ? 'sel' : ''}`}>
-                  {h.kind === 'chat' && agent ? <Avatar agent={agent} size="sm" /> : <span className="palette-icon"><Icon name={icon} /></span>}
-                  <span className="palette-hit-text">
-                    <span className="truncate">{h.title}</span>
-                    {h.detail && <span className="palette-detail truncate">{h.detail}</span>}
-                  </span>
-                  {h.kind === 'chat' && !h.entryId && agent && <span className="hint row gap-1"><span className={`dot ${agent.status}`} />{agentStatusLabel(agent.status)}</span>}
-                </li>
-              )
-            }
+          {q && GROUPS.map((g) => {
+            const hs = shown.filter((h) => h.kind === g.kind)
+            if (!hs.length) return null
             return (
-              <li key={r.cmd.id} {...props}>
-                <span className="palette-icon"><Icon name={r.cmd.icon} /></span>
-                <span className="truncate">{r.cmd.label}</span>
+              <Fragment key={g.kind}>
+                <li className="palette-label" role="presentation">{g.label}</li>
+                {hs.map((h) => {
+                  const i = shown.findIndex((x) => x.kind === h.kind && x.id === h.id && x.entryId === h.entryId)
+                  const sel = i === idx
+                  return (
+                    <li key={`${h.kind}-${h.id}-${h.entryId ?? ''}`} id={optId(i)} role="option" aria-selected={sel} className={`palette-hit ${sel ? 'sel' : ''}`}
+                      onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
+                      <span className="palette-hit-text">
+                        <span className="truncate">{h.title}</span>
+                        {h.detail && <span className="palette-detail truncate">{h.detail}</span>}
+                      </span>
+                    </li>
+                  )
+                })}
+              </Fragment>
+            )
+          })}
+          {ranked.map((r, i) => {
+            i += shown.length
+            const a = r.bot
+            const c = r.crew
+            return (
+              <li key={(c ?? a)!.id} id={optId(i)} role="option" aria-selected={i === idx} className={`${i === idx ? 'sel' : ''}${a?.role ? ' has-role' : ''}`}
+                onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
+                {c ? <span className="palette-icon" style={{ color: `var(--sec-${c.color})` }}><Icon name="folder" /></span> : <Avatar agent={a!} size="sm" />}
+                {c ? <span className="truncate">{c.name}</span> : <BotLabel agent={a!} />}
+                {c && <span className="badge">Crew</span>}
+                {a?.archived && <span className="badge">Archived</span>}
+                {a?.hidden && <span className="badge">Hidden</span>}
+                <span className="spacer" />
+                {c ? <span className="hint">{plural(c.memberIds.length, 'Bot')}</span>
+                  : <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span>}
+              </li>
+            )
+          })}
+          {cmds.map((c, j) => {
+            const i = shown.length + ranked.length + j
+            return (
+              <li key={c.id} id={optId(i)} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
+                onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
+                <span className="palette-icon"><Icon name={c.icon} /></span>
+                <span className="truncate">{c.label}</span>
               </li>
             )
           })}

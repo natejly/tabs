@@ -4,7 +4,8 @@ import type { Agent, Entry } from '@grokbot/protocol'
 import type { BetaMessage, Block, ClaudeClient, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
-import { mem } from './plugins/memory/optmem.js'
+import { mem } from './plugins/optmem/optmem.js'
+import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { inActiveHours, localMinutes } from './heartbeat.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
@@ -40,6 +41,7 @@ const withCtx = async (script: Script, fn: (c: { ctx: Ctx; claude: FakeClaude; m
   const claude = new FakeClaude(script)
   const box = new FakeBox()
   const { ctx, cleanup } = makeCtx(claude, box)
+  ctx.settings.put({ timezone: 'UTC' }) // these tests pin wall-clock times
   try {
     await fn({ ctx, claude, main: ctx.agents.ensureMain(), box })
   } finally {
@@ -100,7 +102,7 @@ test('P1: a user message behind a running user turn stays queued; queue orders b
     await send(ctx, main.id, 'a', 'first')
     await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
     assert.equal((await send(ctx, main.id, 'b', 'routine one', 'routine')).mode, 'queued')
-    assert.equal((await send(ctx, main.id, 'c', 'owner again')).mode, 'queued') // not preempting: current turn is the owner's
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'c', text: 'owner again', queue: true })).mode, 'queued') // not preempting: current turn is the owner's (Alt+Enter queues)
     release()
     await ctx.loop.idle(main.id)
     assert.deepEqual(claude.calls.map((c) => c.source), ['user', 'user', 'routine']) // owner message jumped ahead of the routine
@@ -193,6 +195,7 @@ test('P3: a heartbeat is skipped (not queued) while the Bot is busy, and the sch
   const claude = new FakeClaude([[text('NO_REPLY')], [text('x')]])
   hangFirst(claude)
   const { ctx, cleanup } = makeCtx(claude)
+  ctx.settings.put({ timezone: 'UTC' }) // these tests pin wall-clock times
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'u', 'work')
@@ -406,14 +409,14 @@ test('H2: more than 25 calls to the same tool in one run stops it; the streak re
   })
 })
 
-test('H2: subagents are capped at 3 running per Bot and 15 rounds', async () => {
+test('H2: subagents are capped at 4 running per Bot and 15 rounds', async () => {
   await withCtx([[toolUse('s', 'spawn_subagent', { title: 'fourth', instructions: 'do it' })], [text('ok')]], async ({ ctx, main }) => {
-    for (let i = 0; i < 3; i++) ctx.tasks.start(main.id, 'subagent', `job ${i}`)
+    for (let i = 0; i < 4; i++) ctx.tasks.start(main.id, 'subagent', `job ${i}`)
     await send(ctx, main.id, 'm', 'spawn')
     await ctx.loop.idle(main.id)
     const t = toolCalls(ctx, main.id)[0]
     assert.equal(t.status, 'error')
-    assert.match(t.output ?? '', /At most 3 subagents/)
+    assert.match(t.output ?? '', /At most 4 workers/)
   })
 
   const rounds: Script = Array.from({ length: 17 }, (_, i) => [toolUse(`c${i}`, 'memory_recall', { regex: `n${i}` })])
@@ -431,6 +434,8 @@ test('H2: subagents are capped at 3 running per Bot and 15 rounds', async () => 
 test('H3: three consecutive denials stop an owner run', async () => {
   const deny = (i: number) => [toolUse(`d${i}`, 'box_shell', { command: `echo ${i}` })]
   await withCtx([deny(1), deny(2), deny(3), [text('never')]], async ({ ctx, claude, main, box }) => {
+    // opt out of the inline budget so every box_shell round reaches the approval gate
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents') })
     ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
@@ -449,6 +454,8 @@ test('H3: ten total denials stop an owner run even when other calls succeed in b
   }
   script.push([text('never')])
   await withCtx(script, async ({ ctx, claude, main }) => {
+    // opt out of the inline budget so every box_shell round reaches the approval gate
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents') })
     ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
@@ -485,8 +492,6 @@ test('P8: prewarm uses the real prefix, is debounced, and skips busy or room Bot
     assert.deepEqual(warm[0].tools, claude.calls[0].tools)
     assert.equal(warm[0].model, claude.calls[0].model)
     assert.equal(warm[0].agentId, main.id)
-    const room = ctx.agents.create({ kind: 'room', memberAgentIds: [main.id] })
-    assert.deepEqual(await ctx.loop.prewarm(room.id), { warmed: false })
   } finally {
     cleanup()
   }
@@ -502,7 +507,6 @@ test('agents: proactivity defaults, validation and interval floor; interruptAll 
     const a = ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: true, everyMinutes: 5 }, activeHours: null, digestTime: null } })
     assert.equal(a.proactivity!.heartbeat.everyMinutes, 30)
     assert.throws(() => ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: true, everyMinutes: 60 }, activeHours: { start: '9am', end: '21:00' }, digestTime: null } }), /HH:MM/)
-    assert.equal(ctx.agents.create({ kind: 'room' }).proactivity, undefined)
 
     await send(ctx, main.id, 'u', 'go')
     await waitFor(() => claude.calls.length === 1)
@@ -511,5 +515,45 @@ test('agents: proactivity defaults, validation and interval floor; interruptAll 
     assert.equal(ctx.loop.hasActiveRun(main.id), false)
   } finally {
     cleanup()
+  }
+})
+
+/** Run `fn` with OPENAI_API_KEY set and globalThis.fetch answering Decisions calls with `answer` (or an HTTP 500). */
+async function withDecisions(answer: object | 500, fn: (reqs: string[]) => Promise<void>) {
+  const [k, f] = [process.env.OPENAI_API_KEY, globalThis.fetch]
+  const reqs: string[] = []
+  process.env.OPENAI_API_KEY = 'sk-test-gate'
+  globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+    reqs.push(String(init?.body))
+    return answer === 500 ? new Response('{"error":{"message":"boom"}}', { status: 500 }) : new Response(JSON.stringify(answer))
+  }) as typeof fetch
+  try { await fn(reqs) } finally { globalThis.fetch = f; if (k === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = k }
+}
+const gate = { heartbeat: { enabled: true, everyMinutes: 60, decisionsGate: true } }
+
+test('heartbeat decisionsGate: a low probability skips the full turn and audits gated', async () => {
+  await withDecisions({ answers: [{ type: 'predicate', name: 'q', probability: 0.05 }] }, async (reqs) => {
+    await withCtx([[text('NO_REPLY')]], async ({ ctx, claude, main }) => {
+      setPro(ctx, main.id, gate)
+      assert.equal(await ctx.loop.heartbeat(main.id), true)
+      await ctx.loop.idle(main.id)
+      assert.equal(claude.calls.length, 0)
+      assert.equal(reqs.length, 1)
+      assert.deepEqual(auditRows(ctx, 'heartbeat').map((r) => [r.result, r.p]), [['gated', 0.05]])
+      assert.ok(ctx.agents.get(main.id)!.lastHeartbeatAt)
+    })
+  })
+})
+
+test('heartbeat decisionsGate: fails open on an HTTP error or refusal, and runs on a high probability', async () => {
+  for (const answer of [500, { answers: [{ type: 'refusal', name: 'q' }] }, { answers: [{ type: 'predicate', name: 'q', probability: 0.9 }] }] as const) {
+    await withDecisions(answer, async () => {
+      await withCtx([[text('NO_REPLY')]], async ({ ctx, claude, main }) => {
+        setPro(ctx, main.id, gate)
+        await ctx.loop.heartbeat(main.id)
+        await ctx.loop.idle(main.id)
+        assert.equal(claude.calls.length, 1)
+      })
+    })
   }
 })

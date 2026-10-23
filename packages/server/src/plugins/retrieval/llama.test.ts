@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { LlamaEmbedder, LlamaServer, TOO_OLD, llamaCandidates, llamaInfo, llamaPath, noLlamaHint, setLlamaPath, embedServer } from './llama.js'
+import retrieval from './index.js'
+import { makeCtx, FakeClaude } from '../../testutil.js'
+
+test('missing llama-server explains how to install it', async () => {
+  setLlamaPath(null)
+  await assert.rejects(new LlamaServer(() => []).ensure(), /brew install llama\.cpp/)
+  setLlamaPath(undefined)
+})
+
+test('embeddings client batches by 16, prefixes queries, returns unit 256-d vectors', async () => {
+  const seen: string[][] = []
+  const srv = http.createServer((req, res) => {
+    let b = ''
+    req.on('data', (d) => (b += d))
+    req.on('end', () => {
+      const input = JSON.parse(b).input as string[]
+      seen.push(input)
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ data: input.map((_, i) => ({ index: i, embedding: Array.from({ length: 768 }, (_, k) => k + i + 1) })) }))
+    })
+  })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  const port = (srv.address() as { port: number }).port
+  const e = new LlamaEmbedder({ ensure: async () => ({ port }) })
+  const out = await e.embed(Array.from({ length: 40 }, (_, i) => `t${i}`), 'query')
+  srv.close()
+  assert.deepEqual(seen.map((s) => s.length), [16, 16, 8])
+  assert.equal(seen[0]![0], 'task: search result | query: t0')
+  assert.equal(out.length, 40)
+  assert.equal(out[0]!.length, 256)
+  assert.ok(Math.abs(Math.hypot(...out[7]!) - 1) < 1e-5)
+  const docs = http.createServer((_, r) => r.end())
+  docs.close()
+})
+
+test('real engine ranks a similar pair above an unrelated one', { skip: process.env.BOATHOUSE_EVAL_LOCAL !== '1' || !llamaPath() }, async () => {
+  try {
+    const [a, b, c] = await new LlamaEmbedder().embed(['The cat sat on the sofa.', 'A kitten is resting on the couch.', 'Quarterly tax filing deadlines for LLCs.'], 'document')
+    const cos = (x: Float32Array, y: Float32Array) => x.reduce((s, v, i) => s + v * y[i]!, 0)
+    console.log('cos similar', cos(a!, b!), 'unrelated', cos(a!, c!))
+    assert.ok(cos(a!, b!) > cos(a!, c!))
+  } finally { embedServer.stop() }
+})
+
+test('a binary that rejects the model architecture maps to the too-old message', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-llama-'))
+  const bin = path.join(dir, 'llama-server')
+  fs.writeFileSync(bin, "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\necho \"E llama_model_load: error loading model: unknown model architecture: 'gemma-embedding2'\" >&2\nexit 1\n", { mode: 0o755 })
+  setLlamaPath(bin)
+  try {
+    await assert.rejects(new LlamaServer(() => ['--embeddings']).ensure(), (e: Error) => e.message === TOO_OLD)
+  } finally { setLlamaPath(undefined); fs.rmSync(dir, { recursive: true }) }
+})
+
+test('stop() during startup ends the ready-poll and leaves the server off', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-llama-'))
+  const bin = path.join(dir, 'llama-server')
+  fs.writeFileSync(bin, '#!/bin/sh\n[ "$1" = --version ] && exit 0\nexec sleep 30\n', { mode: 0o755 })
+  setLlamaPath(bin)
+  try {
+    const s = new LlamaServer(() => ['--embeddings'])
+    const p = s.ensure()
+    await new Promise((r) => setTimeout(r, 300))
+    s.stop()
+    await assert.rejects(p, /stopped/)
+    assert.equal(s.state(), 'off')
+  } finally { setLlamaPath(undefined); fs.rmSync(dir, { recursive: true }) }
+})
+
+test('lookup order: env, Homebrew, PATH, bundled', () => {
+  const env = process.env.GROKBOT_LLAMA_SERVER, res = (process as { resourcesPath?: string }).resourcesPath
+  process.env.GROKBOT_LLAMA_SERVER = '/x/llama-server'
+  ;(process as { resourcesPath?: string }).resourcesPath = '/app/res'
+  try {
+    assert.deepEqual(llamaCandidates(), ['/x/llama-server', '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server', '/app/res/bin/llama-server'])
+  } finally {
+    if (env === undefined) delete process.env.GROKBOT_LLAMA_SERVER; else process.env.GROKBOT_LLAMA_SERVER = env
+    ;(process as { resourcesPath?: string }).resourcesPath = res
+  }
+})
+
+test('first working candidate wins and its build number is captured; a miss is re-probed after the TTL, a hit is kept', () => {
+  setLlamaPath(undefined)
+  try {
+    let calls = 0, brewed = false
+    const probe = (c: string) => { calls++; return brewed && c === '/opt/homebrew/bin/llama-server' ? 'version: 6789 (abc123)\nbuilt with clang' : null }
+    assert.equal(llamaInfo({ now: 1_000, probe }), null)
+    const n = calls
+    assert.equal(llamaInfo({ now: 5_000, probe }), null)
+    assert.equal(calls, n) // inside the TTL: not probed again
+    brewed = true // `brew install llama.cpp` finished
+    assert.deepEqual(llamaInfo({ now: 100_000, probe }), { path: '/opt/homebrew/bin/llama-server', version: '6789' })
+    const m = calls
+    llamaInfo({ now: 200_000, probe })
+    assert.equal(calls, m) // hit cached
+  } finally { setLlamaPath(undefined) }
+})
+
+test('Settings status for a missing llama-server gives the brew command, or Homebrew first when brew is absent', () => {
+  assert.match(noLlamaHint(true), /`brew install llama\.cpp`/)
+  assert.doesNotMatch(noLlamaHint(true), /brew\.sh/)
+  assert.match(noLlamaHint(false), /https:\/\/brew\.sh.*brew install llama\.cpp/)
+  const m = makeCtx(new FakeClaude([]))
+  setLlamaPath(null)
+  try {
+    const st = retrieval.provides!.find((p) => p.id === 'local')!.status!(m.ctx)
+    assert.deepEqual(st, { state: 'needs_connection', hint: noLlamaHint() })
+  } finally { setLlamaPath(undefined); m.cleanup() }
+})

@@ -1,16 +1,27 @@
-import { hostTools } from '../../tools/host.js'
 import type { PluginManifest } from '../types.js'
+import { zshExec } from './exec.js'
+import { hostTools } from './tools.js'
 
 const mac: PluginManifest = {
   id: 'mac',
-  name: 'Your Mac',
+  childExcluded: true,
+  name: 'Your computer',
   icon: 'laptop',
   version: '1.0.0',
-  description: "Run commands and read or write files on the owner's Mac, with approval",
+  description: "Run commands and read or write files on the owner's computer, with approval",
   tools: hostTools,
   hot: [],
   outbound: [],
   defaultEnabled: true,
   requires: 'mac',
+  consumes: ['local-exec'],
+  provides: [{ slot: 'local-exec', id: 'zsh', label: 'zsh on macOS', platforms: ['darwin'], impl: zshExec }],
+  context: (ctx, agent, has) => {
+    if (!has('host_shell')) return undefined
+    try {
+      const { shell } = ctx.slots.get('local-exec', { agent })
+      return `The owner's computer runs ${shell.label}; host_shell runs ${shell.id} -lc. Paths look like ${shell.pathHint}.`
+    } catch { return undefined }
+  },
 }
 export default mac

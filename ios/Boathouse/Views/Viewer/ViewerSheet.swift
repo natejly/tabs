@@ -1,0 +1,118 @@
+import BoathouseKit
+import QuickLook
+import SwiftUI
+import WebKit
+
+struct ViewerItem: Identifiable {
+    enum Kind { case attachment(String), file(String), document(String), canvas(String) }
+    let id = UUID()
+    var kind: Kind
+    var title: String
+}
+
+struct ViewerSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    let item: ViewerItem
+    enum Content { case loading, failed(String), preview(URL), text(String), markdown(String), html(String, live: Bool) }
+    @State private var content: Content = .loading
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch content {
+                case .loading: ProgressView()
+                case .failed(let m): Text(m).foregroundStyle(Theme.text3).padding()
+                case .preview(let u): QuickLookView(url: u).ignoresSafeArea(edges: .bottom)
+                case .text(let t): ScrollView { Text(t).font(.system(.footnote, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).padding().textSelection(.enabled) }
+                case .markdown(let t): ScrollView { MarkdownText(text: t).padding() }
+                case .html(let h, let live):
+                    VStack(spacing: 0) {
+                        OfflineWebView(html: h)
+                        if live { Text("Open on your Mac for the live version").font(.caption).foregroundStyle(Theme.text3).padding(8) }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.bg)
+            .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        guard let api = state.api else { return }
+        do {
+            switch item.kind {
+            case .attachment(let id): try await show(api, try await api.attachment(id))
+            case .file(let id): try await show(api, try await api.file(id))
+            case .document(let id):
+                let d = try await api.document(id)
+                content = d.format == "html" ? .html(d.content, live: false) : .markdown(d.content)
+            case .canvas(let id):
+                content = .html(try await api.canvas(id).html, live: true)
+            }
+        } catch { content = .failed(error.localizedDescription) }
+    }
+
+    /// Binary files go blob -> temp file -> QuickLook; text files render monospace.
+    private func show(_ api: BoathouseAPI, _ f: StoredFile) async throws {
+        if let blob = f.blobId {
+            let data = try await api.blob(blob, name: f.name)
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent(f.name.replacingOccurrences(of: "/", with: "_"))
+            try data.write(to: url)
+            content = .preview(url)
+        } else {
+            content = .text(f.text ?? "")
+        }
+    }
+}
+
+struct QuickLookView: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let c = QLPreviewController()
+        c.dataSource = context.coordinator
+        return c
+    }
+    func updateUIViewController(_ vc: QLPreviewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(url) }
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let url: URL
+        init(_ u: URL) { url = u }
+        func numberOfPreviewItems(in c: QLPreviewController) -> Int { 1 }
+        func previewController(_ c: QLPreviewController, previewItemAt i: Int) -> QLPreviewItem { url as NSURL }
+    }
+}
+
+/// HTML from the server with JavaScript off, no base URL and every network request blocked.
+struct OfflineWebView: UIViewRepresentable {
+    let html: String
+    private static let block = #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}}]"#
+
+    func makeUIView(context: Context) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.defaultWebpagePreferences.allowsContentJavaScript = false
+        let w = WKWebView(frame: .zero, configuration: cfg)
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.navigationDelegate = context.coordinator
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "boathouse-block-all", encodedContentRuleList: Self.block) { list, _ in
+            DispatchQueue.main.async {
+                if let list { w.configuration.userContentController.add(list) }
+                w.loadHTMLString(html, baseURL: nil)
+            }
+        }
+        return w
+    }
+    func updateUIView(_ w: WKWebView, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            decisionHandler(a.navigationType == .other ? .allow : .cancel) // no link taps
+        }
+    }
+}

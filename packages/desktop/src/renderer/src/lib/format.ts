@@ -1,4 +1,5 @@
-import type { Agent, Proactivity, UsageRow } from '@grokbot/protocol'
+import { BUDGET_FEATURES, PROVIDER_IDS } from '@grokbot/protocol'
+import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@grokbot/protocol'
 
 /** m:ss for a remaining duration; "expired" at <= 0. */
 export function formatCountdown(msRemaining: number): string {
@@ -58,6 +59,24 @@ export function budgetBar(spent: number, cap: number): BudgetBar {
   }
 }
 
+export const PROVIDER_LABELS: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks' }
+export const FEATURE_LABELS: Record<BudgetFeature, string> = {
+  chat: 'Chat', routines: 'Routines', tasks: 'Background tasks', heartbeat: 'Heartbeat', agents: 'Bot-to-Bot', 'claude-code': 'Claude Code', background: 'Reviewer & misc',
+}
+/** Budget-view rows: every provider and feature with a limit or spend today. */
+export function budgetRows(today: UsageResponse['today'], budget: Budget): { kind: 'provider' | 'feature'; id: string; name: string; spent: number; cap: number }[] {
+  const out: ReturnType<typeof budgetRows> = []
+  for (const id of PROVIDER_IDS) {
+    const spent = today.perProvider?.[id] ?? 0, cap = budget.perProvider?.[id] ?? 0
+    if (cap > 0 || spent > 0) out.push({ kind: 'provider', id, name: PROVIDER_LABELS[id], spent, cap })
+  }
+  for (const id of BUDGET_FEATURES) {
+    const spent = today.perFeature?.[id] ?? 0, cap = budget.perFeature?.[id] ?? 0
+    if (cap > 0 || spent > 0) out.push({ kind: 'feature', id, name: FEATURE_LABELS[id], spent, cap })
+  }
+  return out
+}
+
 /** 842 -> "842", 12345 -> "12.3k", 1_200_000 -> "1.2M". */
 export function formatTokens(n: number): string {
   if (!Number.isFinite(n) || n < 0) return '0'
@@ -66,20 +85,25 @@ export function formatTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
 }
 
-export interface UsageTotals { usd: number; inputTokens: number; outputTokens: number; cacheTokens: number }
+/** `priced`/`unpriced` count rows by whether the server knew the model's price. */
+export interface UsageTotals { usd: number; inputTokens: number; outputTokens: number; cacheTokens: number; priced: number; unpriced: number }
 export interface UsageSummary {
   totalUsd: number
   byDay: (UsageTotals & { day: string })[]
   byBot: (UsageTotals & { agentId: string; name: string })[]
   bySource: (UsageTotals & { source: string })[]
 }
-const zero = (): UsageTotals => ({ usd: 0, inputTokens: 0, outputTokens: 0, cacheTokens: 0 })
+const zero = (): UsageTotals => ({ usd: 0, inputTokens: 0, outputTokens: 0, cacheTokens: 0, priced: 0, unpriced: 0 })
 const add = (t: UsageTotals, r: UsageRow) => {
   t.usd += r.usd ?? 0
   t.inputTokens += r.inputTokens ?? 0
   t.outputTokens += r.outputTokens ?? 0
   t.cacheTokens += (r.cacheReadTokens ?? 0) + (r.cacheWriteTokens ?? 0)
+  if (r.priced === false) t.unpriced++
+  else t.priced++
 }
+/** Cost text: "—" when nothing in the group has a known price. */
+export const spendLabel = (t: Pick<UsageTotals, 'usd' | 'priced' | 'unpriced'>): string => (t.unpriced > 0 && t.priced === 0 ? '—' : formatUsd(t.usd))
 /** Aggregates rows per day (ascending), per bot (spend desc) and per source (spend desc). */
 export function summarizeUsage(rows: UsageRow[], agents: Pick<Agent, 'id' | 'name'>[] = []): UsageSummary {
   const days = new Map<string, UsageTotals>()

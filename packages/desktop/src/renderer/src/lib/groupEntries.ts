@@ -1,8 +1,11 @@
 import type { Agent, AgentStatus, Entry, EntryBody } from '@grokbot/protocol'
+import { botToolKind } from './exchanges'
 
+/** An ask_bot card entry carrying the tool calls that ran inside it (their `via` is its toolUseId). */
+export type WithNested = Entry & { nested?: Entry[] }
 export type RenderItem =
-  | { type: 'entry'; entry: Entry }
-  | { type: 'tools'; entries: Entry[]; summary: string }
+  | { type: 'entry'; entry: WithNested }
+  | { type: 'tools'; entries: Entry[]; summary: string; note?: string }
   | { type: 'subagent'; taskId: string; title: string; entries: Entry[] }
 
 type ToolBody = Extract<EntryBody, { kind: 'tool_call' }>
@@ -45,16 +48,21 @@ export function toolLabel(name: string, input: unknown): string {
     case 'memory_zoom': return 'Opened a memory'
     case 'memory_forget': return 'Dropped a memory summary'
     case 'conversation_search': return 'Searched past conversations'
-    case 'task': case 'spawn_subagent': return 'Started a subagent'
+    case 'spawn_subagent': return 'Started a subagent'
     case 'write_document': return 'Wrote a document'
     case 'canvas_create': return 'Made a canvas'
     case 'canvas_edit': return 'Edited a canvas'
     case 'canvas_read': return 'Read a canvas'
     case 'canvas_list': return 'Listed canvases'
+    case 'file_create': return 'Made a file'
+    case 'file_edit': return 'Edited a file'
+    case 'file_read': return 'Read a file'
+    case 'file_list': return 'Listed files'
     case 'routine_create': return 'Created a routine'
     case 'routine_update': return 'Updated a routine'
     case 'routine_delete': return 'Deleted a routine'
     case 'routine_list': return 'Listed routines'
+    case 'routine_report': return 'Reported to you'
     default: return name
   }
 }
@@ -82,24 +90,24 @@ export function summarizeTools(tools: Entry[]): string {
   return `Used ${n} tools`
 }
 
+/** Bot-to-Bot cards (message_bot / ask_bot) render on their own, never inside a "Ran 3 commands" group. */
+const isBotCard = (e: Entry): boolean => e.body.kind === 'tool_call' && botToolKind(e.body.name, e.body.input) !== null
+
 const subKey = (e: Entry): string =>
   e.sessionId.startsWith('sub:') ? e.sessionId.slice(4)
   : e.body.kind === 'task_event' && e.body.taskKind === 'subagent' ? e.body.taskId
   : ''
 
-const spawnTitle = (e: Entry): string => {
-  if (e.body.kind !== 'tool_call') return 'Subagent'
-  const i = (e.body.input ?? {}) as Record<string, unknown>
-  const s = typeof i.description === 'string' ? i.description : typeof i.title === 'string' ? i.title : ''
-  return s || 'Subagent'
-}
-
-/** Collapses consecutive tool calls. Subagent transcripts stay out of the owner chat unless `tweaker`, then fold under the spawn. */
+/**
+ * Folds a tool_call run into one group. assistant_text/thinking between tool calls fold in too;
+ * trailing ones (the final answer, even streaming) stay normal entries after the group.
+ * Calls made inside an ask_bot nest under its card.
+ * A subagent transcript (`sub:<taskId>`) stays out of the owner chat unless `tweaker`, then folds under the spawn.
+ */
 export function groupEntries(entries: Entry[], tweaker = false): RenderItem[] {
   const buckets = new Map<string, Entry[]>()
   const main: Entry[] = []
   for (const e of entries) {
-    if (e.body.kind === 'user_message' && e.body.initiator === 'task' && e.body.text.startsWith('[Background subagent')) continue
     const key = subKey(e)
     if (key) {
       if (tweaker) (buckets.get(key) ?? buckets.set(key, []).get(key)!).push(e)
@@ -107,32 +115,45 @@ export function groupEntries(entries: Entry[], tweaker = false): RenderItem[] {
     }
     main.push(e)
   }
+  const asks = new Set(main.flatMap((e) => (e.body.kind === 'tool_call' && botToolKind(e.body.name, e.body.input) === 'ask' ? [e.body.toolUseId] : [])))
+  const nested = new Map<string, Entry[]>()
+  for (const e of entries) if (e.body.kind === 'tool_call' && e.body.via && asks.has(e.body.via)) nested.set(e.body.via, [...(nested.get(e.body.via) ?? []), e])
   const out: RenderItem[] = []
   let run: Entry[] = []
+  let held: Entry[] = []
   const flush = () => {
-    if (!run.length) return
-    out.push({ type: 'tools', entries: run, summary: summarizeTools(run) })
-    if (tweaker) {
-      for (const e of run) {
-        const id = e.body.kind === 'tool_call' ? e.body.taskId : undefined
-        if (!id) continue
-        out.push({ type: 'subagent', taskId: id, title: spawnTitle(e), entries: buckets.get(id) ?? [] })
-        buckets.delete(id)
+    if (run.length) {
+      const last = run.filter((e) => e.body.kind === 'assistant_text').pop()
+      const note = last && last.body.kind === 'assistant_text' && last.body.text ? trunc(last.body.text, 80) : undefined
+      out.push({ type: 'tools', entries: run, summary: summarizeTools(run), ...(note ? { note } : {}) })
+      if (tweaker) {
+        for (const e of run) {
+          const id = e.body.kind === 'tool_call' ? e.body.taskId : undefined
+          const ents = id ? buckets.get(id) : undefined
+          if (!id || !ents) continue
+          const ev = ents.find((x) => x.body.kind === 'task_event')
+          const title = ev?.body.kind === 'task_event' ? ev.body.title : 'Subagent'
+          out.push({ type: 'subagent', taskId: id, title, entries: ents })
+          buckets.delete(id)
+        }
       }
     }
+    for (const entry of held) out.push({ type: 'entry', entry })
     run = []
+    held = []
   }
   for (const entry of main) {
-    if (isTool(entry)) run.push(entry)
+    const b = entry.body
+    if (b.kind === 'tool_call' && b.via && asks.has(b.via)) continue
+    if (isBotCard(entry)) {
+      flush()
+      const id = (entry.body as ToolBody).toolUseId
+      out.push({ type: 'entry', entry: asks.has(id) ? Object.assign({}, entry, { nested: nested.get(id) ?? [] }) : entry })
+    } else if (isTool(entry)) { run.push(...held, entry); held = [] }
+    else if (run.length && (entry.body.kind === 'assistant_text' || entry.body.kind === 'thinking')) held.push(entry)
     else { flush(); out.push({ type: 'entry', entry }) }
   }
   flush()
-  if (tweaker) {
-    for (const [taskId, ents] of buckets) {
-      const ev = ents.find((e) => e.body.kind === 'task_event')
-      out.push({ type: 'subagent', taskId, title: ev?.body.kind === 'task_event' ? ev.body.title : 'Subagent', entries: ents })
-    }
-  }
   return out
 }
 
@@ -165,13 +186,22 @@ export function fuzzyMatch(query: string, text: string): number {
   return score - t.length * 0.05
 }
 
-/** ⌘K ordering: empty query keeps original order with Bots before group chats; otherwise by fuzzy score. */
-export function rankAgents<T extends Pick<Agent, 'name' | 'kind'>>(query: string, agents: T[]): T[] {
-  const kindRank = (a: T) => (a.kind === 'room' ? 1 : 0)
-  const indexed = agents.map((a, i) => ({ a, i, s: fuzzyMatch(query, a.name) }))
+/** Every word of the query starts some word of the role ("mail cal" finds "Mail & calendar"). */
+export function roleMatch(query: string, role: string | undefined): boolean {
+  const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const words = (role ?? '').toLowerCase().match(/[a-z0-9]+/g) ?? []
+  return q.length > 0 && q.every((t) => words.some((w) => w.startsWith(t)))
+}
+
+/** ⌘K ordering: empty query keeps original order; otherwise name matches by fuzzy score, then role-word matches. */
+export function rankAgents<T extends Pick<Agent, 'name'> & { role?: string }>(query: string, agents: T[]): T[] {
+  const indexed = agents.map((a, i) => {
+    const s = fuzzyMatch(query, a.name)
+    return { a, i, s: s >= 0 ? s + 1000 : roleMatch(query, a.role) ? 0 : -1 } // name hits always outrank role-word hits
+  })
   return indexed
     .filter((x) => x.s >= 0)
-    .sort((x, y) => (query.trim() ? y.s - x.s : 0) || kindRank(x.a) - kindRank(y.a) || x.i - y.i)
+    .sort((x, y) => (query.trim() ? y.s - x.s : 0) || x.i - y.i)
     .map((x) => x.a)
 }
 

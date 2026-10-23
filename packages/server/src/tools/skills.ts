@@ -8,7 +8,7 @@ function usable(name: string, c: Parameters<ToolDef['run']>[1]) {
   const enabled = c.t.agent.skills ?? []
   if (!enabled.includes(name)) throw new Error(`skill failed because "${name}" is not one of your enabled skills (${enabled.join(', ') || 'none'}).`)
   const s = c.ctx.skills.verified(name)
-  if (!s) throw new Error(`skill failed because "${name}" changed since the owner installed it, so it is disabled until they review it. Don't retry; tell the owner.`)
+  if (!s || !c.ctx.plugins.skillOk(s)) throw new Error(`skill failed because "${name}" changed since the owner installed it, so it is disabled until they review it. Don't retry; tell the owner.`)
   return s
 }
 

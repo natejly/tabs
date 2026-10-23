@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 export const uid = (): string => randomUUID()
 export const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 export class HttpError extends Error {
-  constructor(public status: 400 | 401 | 404 | 409 | 500, message: string) {
+  constructor(public status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 429 | 500 | 507, message: string) {
     super(message)
   }
 }

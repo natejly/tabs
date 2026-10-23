@@ -1,0 +1,30 @@
+# Boathouse
+
+## Architecture rule: anything that isn't the core chat is a plugin
+
+Core is only the chat loop and its plumbing:
+
+- the agent loop: turns, model calls, the tool execution pipeline, steering
+- the transcript
+- the approval gate and audit primitives
+- the plugin and slot registry and its generic hooks
+- auth, the HTTP and SSE shell, settings and storage primitives
+- model provider clients
+- generic desktop shells: chat view, side panel, rail, Settings shell, widget and artifact registries
+
+Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in only through manifest hooks (routes, collections, context, tools, migrate, onAgentDelete, events, slots `provides`/`consumes`, and the rest in `plugins/types.ts`). That includes integrations, voice, routines, memory, files, crews, inbox and UI pages.
+
+- Never add feature-specific code or names to core files such as `http.ts`, `db.ts`, `prompt.ts`, `loop.ts` or `snapshot.ts`.
+- If a feature needs something core doesn't offer, add a **generic** hook that any plugin could use, then implement the feature behind it.
+- The desktop renderer reaches feature UI through registries (nav items, rail tiles, settings pages, composer actions, widget renderers), not hard-coded imports.
+
+## UI rules
+
+- When the valid values are a known set (models, providers, Bots, crews, timezones, devices), use a select or searchable dropdown, never free text.
+- The power-user switch is called "Tweaker mode" in all copy. The internal key `advancedMode` stays.
+
+## Working on this repo
+
+- The owner's dev app runs from the `build` worktree on `localhost:4000` with data in `~/.grokbot-clone`. Never use that port or data dir for tests. Give every throwaway server or Electron run its own `PORT`, `GROKBOT_DATA_ROOT` and `--user-data-dir`.
+- Kill only processes you started (by PID). Never use pattern kills like `pkill -f`.
+- Keep `pnpm typecheck && pnpm test` green. Run `pnpm e2e` (Playwright) for UI changes.
