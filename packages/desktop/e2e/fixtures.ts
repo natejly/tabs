@@ -72,7 +72,10 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       const { throwaway } = await seed(url, token, theme)
       app = await electron.launch({
         args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
-        env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1' },
+        env: {
+          ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1',
+          BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake',
+        },
       })
       await app.firstWindow()
       await app.evaluate(({ BrowserWindow, app: electronApp }, [w, h, quiet]) => {
