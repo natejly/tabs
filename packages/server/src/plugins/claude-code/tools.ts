@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { enqueue } from './merge.js'
 import { matchRepo, pickChoices } from './repos.js'
-import { create, steer, stop } from './runner.js'
+import { create, resume, steer, stop } from './runner.js'
 import { events, sessions, type Rec } from './store.js'
 
 /** Scoped to the calling Bot, like meetings. */
@@ -29,7 +29,7 @@ const row = (s: Rec): string => `${s.id} · ${s.title} · ${s.state} · ${usd(s.
 export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_start',
-    description: "Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. The owner sees a card in this chat and approves the session's risky steps. If repo is missing or not configured, the owner gets a 'Choose repo' card to pick the folder and the session starts when they do; you cannot add repos yourself.",
+    description: "Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. Sessions run in the background; the card in this chat shows progress and you get a message when a turn ends. The owner approves the session's risky steps on the card. If repo is missing or not configured, the owner gets a 'Choose repo' card to pick the folder and the session starts when they do; you cannot add repos yourself.",
     properties: {
       repo: S('Repo id or label (optional; omit to let the owner choose the folder)'),
       prompt: S('The brief for the session'),
@@ -38,6 +38,7 @@ export const codeTools: ToolDef[] = [
       branch: S("Branch/worktree name for 'new' (default: from the title)"),
       model: S('Model id (default: the configured one)'),
       resume: S('Resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
+      confirm: S("'yes' only after the owner agreed to start despite low free memory"),
     },
     required: ['prompt'],
     write: true,
@@ -56,8 +57,8 @@ export const codeTools: ToolDef[] = [
         if (!posted) return 'Not started: no repo is configured for this request and no card could be shown. Ask the owner to open the Claude Code app and add a repo folder.'
         return "Waiting for the owner to choose which repo folder to use: a 'Choose repo' card is in the chat. The session starts as soon as they pick one. Do not retry or ask again."
       }
-      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief })
-      if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. The owner has to start the session from the Claude Code panel, where a confirm dialog appears. Tell them; do not retry.`
+      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, confirm: i.confirm === 'yes' })
+      if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Ask the owner whether to start anyway; only if they agree, call claude_code_start again with confirm: 'yes'.`
       return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. Check progress with claude_code_status.`
     },
   },
@@ -96,6 +97,32 @@ export const codeTools: ToolDef[] = [
     },
   },
   {
+    name: 'claude_code_resume',
+    description: 'Resume a stopped or idle Claude Code session (optionally with a new prompt).',
+    properties: { id: S('Session id'), prompt: S('What to do next (default: continue)'), confirm: S("'yes' only after the owner agreed to resume despite low free memory") },
+    required: ['id'],
+    write: true,
+    summary: (i) => `Resume coding session ${String(i.id)}`,
+    async run(i, c) {
+      const s = own(c, i.id)
+      const r = await resume(c.ctx, s.id, opt(i.prompt), i.confirm === 'yes')
+      if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Ask the owner whether to resume anyway; only if they agree, call claude_code_resume again with confirm: 'yes'.`
+      return `Resumed "${s.title}". Check progress with claude_code_status.`
+    },
+  },
+  {
+    name: 'claude_code_logs',
+    description: "The last events of a Claude Code session (text, tools, results, notes), oldest first.",
+    properties: { id: S('Session id'), limit: { type: 'number', description: 'How many events (default 50, max 200)' } },
+    required: ['id'],
+    summary: (i) => `Read logs of coding session ${String(i.id)}`,
+    async run(i, c) {
+      const s = own(c, i.id)
+      const n = Math.min(Math.max(Math.floor(Number(i.limit)) || 50, 1), 200)
+      return [row(s), ...events(c.ctx, s.id, 0, 5000).slice(-n).map(oneLine)].join('\n')
+    },
+  },
+  {
     name: 'claude_code_stop',
     description: 'Stop a Claude Code session (its worktree and commits stay; the owner can resume it).',
     properties: { id: S('Session id') },
@@ -109,7 +136,7 @@ export const codeTools: ToolDef[] = [
   },
   {
     name: 'claude_code_merge',
-    description: "Queue QA (mode 'qa') or QA and merge into the repo's target checkout (default). Only when the session says it is done and has committed. Pushing stays the owner's click.",
+    description: "Queue QA (mode 'qa') or QA and merge into the repo's target checkout (default). Only when the owner explicitly asks for QA or a merge; never on your own after a session finishes. Pushing stays the owner's click.",
     properties: { id: S('Session id'), mode: { type: 'string', enum: ['qa', 'merge'], description: "'qa' runs the checks only; 'merge' (default) runs them and merges" } },
     required: ['id'],
     write: true,
