@@ -10,7 +10,7 @@ import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOptio
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
 import { Avatar, Banner, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
-import { useProviders } from './ModelSelect'
+import { ModelField, useProviders } from './ModelSelect'
 import { Icon } from './icons'
 import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
@@ -43,7 +43,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, advancedMode, setEditor, openBeside, settings } = useApp()
+  const { agents, crews, advancedMode, setEditor, openBeside, settings, refreshAgents } = useApp()
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
   const warm = () => { if (!isCrew) api.prewarm(agentId) }
@@ -309,31 +309,37 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           </div>
         )}
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
+        <textarea
+          ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
+          placeholder={halted ? 'Stopped' : isCrew ? `Message the crew… type @ to tag a Bot` : `Message ${agentName}…`}
+          onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onFocus={warm}
+          onPaste={(e) => {
+            const files = [...e.clipboardData.files]
+            if (files.length) { e.preventDefault(); void addFiles(files) }
+          }}
+          onKeyDown={(e) => {
+            if (popup) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
+              if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
+              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
+            }
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(advancedMode && e.altKey) }
+          }}
+        />
         <div className="composer-row">
           <Tip label="Attach files" side="top"><button type="button" className="btn ghost icon" aria-label="Attach files" disabled={halted} onClick={() => fileInput.current?.click()}>
             <Icon name="plus" />
           </button></Tip>
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          <textarea
-            ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
-            placeholder={halted ? 'Stopped' : isCrew ? `Message the crew… type @ to tag a Bot` : `Message ${agentName}…`}
-            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-            onFocus={warm}
-            onPaste={(e) => {
-              const files = [...e.clipboardData.files]
-              if (files.length) { e.preventDefault(); void addFiles(files) }
-            }}
-            onKeyDown={(e) => {
-              if (popup) {
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
-                if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
-                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
-              }
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(advancedMode && e.altKey) }
-            }}
-          />
+          <span className="spacer" />
+          {!isCrew && (
+            <span className="composer-model">
+              <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />
+            </span>
+          )}
           {showStop ? (
             <Tip label="Stop (⌘.)" side="top"><button type="button" className="btn danger primary icon send" onClick={stop} aria-label="Stop">
               <Icon name="stop" size={14} />

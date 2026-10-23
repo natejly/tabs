@@ -4,6 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
 import { EmptyState, Skeleton, Tip, useNow } from '../ui'
+import { Icon } from './icons'
 import { libraryRows } from '../lib/library'
 import { formatRelative, formatTokens, formatUsd } from '../lib/format'
 import { formatMs, recentTurns } from '../lib/visibility'
@@ -32,7 +33,7 @@ const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
 
 const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
 
-export function RightPane({ agent, request }: { agent: Agent; request?: { tab: Tab; n: number } | null }) {
+export function RightPane({ agent, request, onClose }: { agent: Agent; request?: { tab: Tab; n: number } | null; onClose?: () => void }) {
   const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
   const { advancedMode } = useApp()
   const TABS = tabsFor(advancedMode)
@@ -56,6 +57,8 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
         {TABS.map((t) => (
           <button key={t} id={`pane-tab-${t}`} role="tab" aria-selected={t === tab} aria-controls="pane-body" tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>{t}</button>
         ))}
+        <span className="spacer" />
+        {onClose && <Tip label="Hide details"><button type="button" className="btn ghost icon sm" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && <Details agent={agent} />}
