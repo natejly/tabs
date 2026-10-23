@@ -24,7 +24,10 @@ const bsqlDir = resolve(createRequire(resolve(root, 'packages/server/package.jso
 const bsqlVersion = JSON.parse(readFileSync(resolve(bsqlDir, 'package.json'), 'utf8')).version
 mkdirSync(`${stage}/server`, { recursive: true })
 writeFileSync(`${stage}/server/package.json`, '{"private":true,"type":"module"}')
-run('npm', ['install', `better-sqlite3@${bsqlVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
+// The SDK require.resolve()s its native claude binary from the bundle's location, so stage it beside better-sqlite3 (same version as the SDK).
+const sdkDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('@anthropic-ai/claude-agent-sdk/package.json'), '..')
+const sdkVersion = JSON.parse(readFileSync(resolve(sdkDir, 'package.json'), 'utf8')).version
+run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
 run('npx', ['--yes', 'prebuild-install', '-r', 'electron', '-t', electronVersion, '--arch', 'arm64', '--platform', 'darwin'], { cwd: `${stage}/server/node_modules/better-sqlite3` })
 rmSync(`${stage}/server/node_modules/better-sqlite3/deps`, { recursive: true, force: true }) // sqlite sources: not needed at runtime
 rmSync(`${stage}/server/node_modules/better-sqlite3/src`, { recursive: true, force: true })

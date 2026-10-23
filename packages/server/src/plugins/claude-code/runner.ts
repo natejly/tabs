@@ -5,6 +5,7 @@ import type { CodeConfig, CodeNeedsConfirm, Initiator } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
+import { resolveClaudeCli } from './cli.js'
 import { fakeQuery } from './fakeprovider.js'
 import { addWorktree, worktrees } from './git.js'
 import { mem } from './memory.js'
@@ -12,7 +13,11 @@ import { canUseToolFor } from './perms.js'
 import { addEvent, config, env as clock, repoOf, sessions, syncCard, type Rec } from './store.js'
 
 /** Test seam: the SDK (a stub under GROKBOT_FAKE_PROVIDER, like the model providers). */
-export const env = { query: (process.env.GROKBOT_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what) }
+export const env = { query: (process.env.GROKBOT_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.GROKBOT_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)) }
+
+export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
+/** The SDK\'s "native binary not found" error becomes an actionable repair message. */
+export const cliError = (e: unknown): string => (/Native CLI binary .* not found/s.test(errMsg(e)) ? CLI_MISSING : errMsg(e))
 
 /** Async iterable that blocks until a message is pushed and ends on close: keeps the SDK process open for steering. */
 export class PushQueue<T> implements AsyncIterable<T> {
@@ -242,7 +247,7 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
     }
     finish(ctx, l, 'failed', 'The Claude Code process ended unexpectedly')
   } catch (e) {
-    const err = `${errMsg(e)}${l.rec.stderrTail ? `\n${l.rec.stderrTail.trim()}` : ''}`
+    const err = `${cliError(e)}${l.rec.stderrTail ? `\n${l.rec.stderrTail.trim()}` : ''}`
     finish(ctx, l, 'failed', ctx.vault?.scrubAll?.(err) ?? err)
   }
 }
@@ -311,6 +316,8 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
   if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
   let sdkEnv: Record<string, string | undefined>
   try { sdkEnv = buildEnv(ctx, c.auth) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  let cli: string | undefined
+  try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const abort = new AbortController()
   const input = new PushQueue<SDKUserMessage>()
   input.push(userMsg(first))
@@ -320,11 +327,11 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
     cwd: s.cwd, ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
     permissionMode: 'default', canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
     abortController: abort, stderr: (d: string) => void (s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096)),
-    settingSources: ['user', 'project', 'local'], env: sdkEnv,
+    settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
   }
   assertSafe(options)
   let q: Query
-  try { q = env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { q = env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
   const l: Live = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
   livesOf(ctx).set(s.id, l)
   s.live = true
