@@ -1,4 +1,4 @@
-import type { PlanItem } from '@grokbot/protocol'
+import type { PlanItem } from '@boathouse/protocol'
 
 const LABEL: Record<string, string> = {
   blocked: 'Blocked',
