@@ -3,7 +3,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, getConnection } from '../api'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
+import { subagentRows } from '../lib/subagents'
 import { maskUrl, statusLine, triggerChip, triggerLabels, webhookUrl } from '../lib/routines'
+import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
 import { ContextMenu, EmptyState, useNow, type MenuItem } from '../ui'
@@ -31,6 +33,40 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
         <div className="row"><button className="btn sm" onClick={() => api.cancelTask(t.id).catch(onError)}>Cancel</button></div>
       )}
     </li>
+  )
+}
+
+/** Status, the task, and elapsed time. Recent activity opens only in Tweaker mode. */
+export function SubagentList({ tasks, tweaker, now }: { tasks: Task[]; tweaker: boolean; now: number }) {
+  const rows = subagentRows(tasks)
+  const [open, setOpen] = useState<string | null>(null)
+  if (rows.length === 0) return <EmptyState title="No subagents" />
+  return (
+    <ul className="list compact task-list">
+      {rows.map((t) => {
+        const shown = tweaker && open === t.id
+        const end = t.status === 'running' ? now : (t.endedAt ?? now)
+        return (
+          <li key={t.id} className="item-col task-row">
+            {tweaker ? (
+              <button type="button" className="task-head row gap" aria-expanded={shown} onClick={() => setOpen(shown ? null : t.id)}>
+                <span className="task-caret" aria-hidden>{shown ? '▾' : '▸'}</span>
+                <span className="grow truncate item-title" title={t.title}>{t.title}</span>
+                <span className={`badge ${t.status}`}>{t.status}</span>
+                <span className="hint tnum">{elapsed(t.startedAt, end)}</span>
+              </button>
+            ) : (
+              <div className="task-head row gap">
+                <span className="grow truncate item-title" title={t.title}>{t.title}</span>
+                <span className={`badge ${t.status}`}>{t.status}</span>
+                <span className="hint tnum">{elapsed(t.startedAt, end)}</span>
+              </div>
+            )}
+            {shown && (t.result ? <div className="task-result"><Markdown text={t.result} /></div> : <p className="hint">No activity yet</p>)}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 

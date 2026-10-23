@@ -9,14 +9,14 @@ import { COMMANDS } from '../renderer/src/lib/commands'
 
 test('/code decisions', () => {
   const idle = { hasLive: false }
-  const ask = { kind: 'hint', text: 'Ask this Bot to code. Sessions are listed under Code.' }
-  assert.deepEqual(codeCommand('', idle), ask)
-  assert.deepEqual(codeCommand('   ', { hasLive: true }), ask)
-  assert.deepEqual(codeCommand('  add a hello route ', idle), ask)
+  const pane = { kind: 'pane' }
+  assert.deepEqual(codeCommand('', idle), pane)
+  assert.deepEqual(codeCommand('   ', { hasLive: true }), pane)
+  assert.deepEqual(codeCommand('  add a hello route ', idle), pane)
   assert.equal(codeCommand('stop', { hasLive: true }), 'stop')
   assert.equal(codeCommand('STOP', { hasLive: true }), 'stop')
   assert.deepEqual(codeCommand('stop', idle), { kind: 'hint', text: 'No coding session is running' })
-  assert.deepEqual(codeCommand('stop the server crash', idle), ask)
+  assert.deepEqual(codeCommand('stop the server crash', idle), pane)
 })
 
 test('/code is a listed owner command wired to env.code', () => {
