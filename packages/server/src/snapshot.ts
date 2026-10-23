@@ -59,6 +59,27 @@ export interface SnapshotOpts {
 /** Constraint keywords strict mode rejects; a tool using any stays non-strict. */
 const STRICT_UNSUPPORTED = new Set(['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'maxItems', 'uniqueItems', 'oneOf', 'allOf', 'not'])
 
+const DESC_MAX = 200
+function clipDesc(s: string): string {
+  if (s.length <= DESC_MAX) return s
+  const cut = s.slice(0, DESC_MAX)
+  const dot = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '))
+  return (dot >= 80 ? cut.slice(0, dot + 1) : cut).trimEnd()
+}
+/** Shorten long property descriptions. Strict tools keep additionalProperties; others drop it (only strict mode requires it). */
+export function clipSchema(node: unknown, keepClosed: boolean): unknown {
+  if (Array.isArray(node)) return node.map((n) => clipSchema(n, keepClosed))
+  if (!node || typeof node !== 'object') return node
+  const o: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+    if (k === 'additionalProperties' && !keepClosed) continue
+    if (k === 'description' && typeof v === 'string') o[k] = clipDesc(v)
+    else if (k === 'enum' || k === 'const' || k === 'default' || k === 'required') o[k] = v
+    else o[k] = clipSchema(v, keepClosed)
+  }
+  return o
+}
+
 /** Deep copy with `additionalProperties:false` on every object node (strict mode needs it at any depth); `bad` = uses a keyword strict can't take. */
 export function closeObjects(node: unknown, st = { bad: false }): { schema: unknown; bad: boolean } {
   const go = (n: unknown): unknown => {
@@ -156,13 +177,13 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
       name: e.def!.name,
       description: e.def!.description,
       ...(strictSet.has(e) ? { strict: true } : {}),
-      input_schema: closed.get(e)!.schema,
+      input_schema: clipSchema(closed.get(e)!.schema, strictSet.has(e)),
       ...(anth && isDeferred(e) ? { defer_loading: true } : {}),
     } as ToolParam)
 
   const head: ToolParam[] = [
-    ...(searchTool ? [{ name: searchTool.name, description: searchTool.description, input_schema: closeObjects({ type: 'object', properties: searchTool.properties, required: searchTool.required }).schema } as ToolParam] : []),
-    ...(loadTool ? [{ name: loadTool.name, description: loadTool.description, input_schema: closeObjects({ type: 'object', properties: loadTool.properties, required: loadTool.required }).schema } as ToolParam] : []),
+    ...(searchTool ? [{ name: searchTool.name, description: searchTool.description, input_schema: clipSchema(closeObjects({ type: 'object', properties: searchTool.properties, required: searchTool.required }).schema, false) } as ToolParam] : []),
+    ...(loadTool ? [{ name: loadTool.name, description: loadTool.description, input_schema: clipSchema(closeObjects({ type: 'object', properties: loadTool.properties, required: loadTool.required }).schema, false) } as ToolParam] : []),
     ...(anth && !scoped && lazy.length ? [{ type: 'tool_search_tool_bm25_20251119', name: TOOL_SEARCH_NAME } as ToolParam] : []),
     ...stable.map(toParam),
   ]

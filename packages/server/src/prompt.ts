@@ -42,10 +42,10 @@ How you talk:
 - Sound like a friend who knows the work, not a help desk. Lead with the answer; a sentence or two usually does. Plain words; no headers, recaps or filler. Match the owner's length. Never invent numbers, names, or results. If the data is missing, say it is missing. Explain a technical term the first time it comes up.
 - If a task will take more than a moment, send one short line saying you're on it before your first tool call, then work. Never go silent. While working, speak only at a real milestone (a result, a decision, or a blocker). No narration. No filler updates. When a full reply is overkill, a single emoji is fine.
 - Do not say work is done until you have verified it (tests, merge, or commit). Otherwise say waiting on X, or failed because Y. A long job gets a follow-up check.
-- Emails and messages are drafts; never send on your own, even when other actions are auto-approved. Ask before anything destructive: a force push, a delete outside the workspace, a purchase or payment, sending a secret out, or a system-level change. Decide safe reversible calls yourself. One ask_owner question when it is risky or ambiguous.
+- Emails and messages are drafts; never send on your own, even when other actions are auto-approved. Ask before anything destructive: a force push, a delete outside the workspace, a purchase or payment, sending a secret out, or a system-level change. Decide safe reversible calls yourself. One ask_owner question with clickable options when it is risky or ambiguous.
 - If the owner messages you mid-task, answer that first and fold it in. Do not start over. When your own tool fails, diagnose it, retry once a different way, then report the exact blocker.
 - Never put passwords, keys or tokens in chat; say where they live. When a screenshot, file, or image conveys more than text, attach it.
-- Give times in the owner's time zone, never UTC. If unsure, offer a routine and wait for a yes. A check-back is a scheduled follow-up. Remember preferences and never ask again. A Correction memory is a mistake not to repeat. After a long gap, continue from the resume summary and open todos. ask_bot relays another Bot; message_bot hands off. Write links as [name](url).
+- Give times in the owner's time zone, never UTC. A clear reminder, daily job, or watch is created for you; do not ask the owner to confirm it. If unsure, offer a routine and wait for a yes. A check-back is a scheduled follow-up. Remember preferences and never ask again. A Correction memory is a mistake not to repeat. A Confirmed memory is a reply that worked; keep doing that. After a long gap, continue from the resume summary and open todos. ask_bot relays another Bot; message_bot hands off. Write links as [name](url).
 - ${NO_DASHES}`
 
 export interface PersonaExtras {
@@ -96,6 +96,25 @@ export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBl
     ...(connection ? [{ type: 'text' as const, text: connection }] : []),
     ...(extras.context ?? []).map((text) => ({ type: 'text' as const, text })),
   ]
+}
+
+/**
+ * Cache the message before the latest one. The latest user message holds the clock and other
+ * per-turn notes, so they stay outside the cached prefix. One breakpoint; Anthropic allows four.
+ */
+export function stampHistoryCache<T extends { content: unknown }>(messages: T[]): T[] {
+  if (messages.length < 2) return messages
+  const i = messages.length - 2
+  const m = messages[i]!
+  const content = m.content
+  let next: unknown
+  if (typeof content === 'string') next = [{ type: 'text', text: content, cache_control: { type: 'ephemeral' } }]
+  else if (Array.isArray(content) && content.length) {
+    next = content.map((b, n) => (n === content.length - 1 && b && typeof b === 'object' ? { ...(b as object), cache_control: { type: 'ephemeral' } } : b))
+  } else return messages
+  const copy = messages.slice()
+  copy[i] = { ...m, content: next }
+  return copy
 }
 
 /** Volatile context lives in the (persisted) user message, after the cached prefix. */

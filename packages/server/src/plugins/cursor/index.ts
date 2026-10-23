@@ -6,7 +6,7 @@ import { mem } from '../claude-code/memory.js'
 import { CODING_FREE_PCT, CODING_PAUSE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { beginRun, cursorModel, pauseLive, type Job, type Sink } from './run.js'
 
-const GUIDE = 'Coding in a git repo uses cursor_run: non-interactive, new worktree, no tmux and no pasted prompts. A follow-up while a run is going is queued and starts with --resume. Report only git status and the run output. Never say it is loading or finished before that result.'
+const GUIDE = 'cursor_run codes in a git repo (headless, new worktree). Follow the cursor_run rules in your instructions. A follow-up passes resume and is queued; do not paste into a terminal.'
 
 function sinkFor(ctx: Ctx, agentId: string, taskId: string, title: string, signal: AbortSignal): Sink {
   return {
@@ -45,7 +45,7 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn'>): Promise<strin
 
 const tools: ToolDef[] = [{
   name: 'cursor_run',
-  description: 'Run cursor-agent non-interactively (-p --force --output-format stream-json) in a new git worktree. Default model grok-4.7-high. You are told when it finishes, with git status files and the run output. Report only that. A follow-up passes resume (the session id) and starts a new --resume process. Do not use host_session or paste into a terminal.',
+  description: 'Start cursor-agent headless in a new git worktree. Follow the cursor_run rules in your instructions. Pass resume (session id) to continue. Report only the files and output this call returns.',
   parentOnly: true,
   surface: 'host_shell',
   properties: {

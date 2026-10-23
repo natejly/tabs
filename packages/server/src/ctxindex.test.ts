@@ -68,10 +68,10 @@ test('summaries: fallback until one exists, cached by content hash, regenerated 
   const m = mk(true, (r) => { calls++; return { summary: `S${calls}: ${/Title: (.*)/.exec(r.user)![1]}`, openWhen: 'asked about it' } })
   const f = addFile(m.ctx, m.id, 'plan.md', '# Roadmap\nShip the thing in March.')
   const first = (await m.sys()).at(-1)!
-  assert.match(first, /plan\.md — Roadmap · /) // deterministic fallback: title + first line
+  assert.match(first, /plan\.md - Roadmap · /) // deterministic fallback: title + first line
   await summariesIdle(m.ctx)
   assert.equal(calls, 1)
-  assert.match((await m.sys()).at(-1)!, /plan\.md — S1: plan\.md · .*"open when: asked about it"/)
+  assert.match((await m.sys()).at(-1)!, /plan\.md - S1: plan\.md · .*"open when: asked about it"/)
   await m.sys(); await m.sys(); await summariesIdle(m.ctx)
   assert.equal(calls, 1, 'unchanged content: no new call')
   writeFile(m.ctx, { ...files(m.ctx).get(f.id)!, text: '# Roadmap\nShip the thing in April.' }, 'owner')
@@ -92,7 +92,7 @@ test('no provider: summary failures fall back and do not hammer the model', asyn
   addFile(m.ctx, m.id, 'x.md', 'Hello there')
   await m.sys(); await summariesIdle(m.ctx); await m.sys(); await m.sys(); await summariesIdle(m.ctx)
   assert.equal(m.claude.reviews.length, 1)
-  assert.match((await m.sys()).at(-1)!, /x\.md — Hello there/)
+  assert.match((await m.sys()).at(-1)!, /x\.md - Hello there/)
   m.cleanup()
 })
 

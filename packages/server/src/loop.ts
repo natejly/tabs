@@ -7,7 +7,7 @@ import { kvGet, kvSet } from './db.js'
 import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat.js'
 import { wrapRoutinePayload } from './payload.js'
 import { jobBlocks } from './jobs.js'
-import { contextLine } from './prompt.js'
+import { contextLine, stampHistoryCache } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { cachedModels } from './providers/keys.js'
@@ -1035,8 +1035,11 @@ export class Loop {
       try {
         const call = () => {
           const history = pruneImages(withNative(ctx.msgs.load(t.mSessionId), o.native))
+          const model = o.model ?? ctx.settings.modelFor(t.agent)
+          let messages = lastRound ? withFinalNote(history) : history
+          if (providerOf(model) === 'anthropic') messages = stampHistoryCache(messages)
           const request: TurnRequest = {
-              model: o.model ?? ctx.settings.modelFor(t.agent), system, messages: lastRound ? withFinalNote(history) : history, tools: snap.params,
+              model, system, messages, tools: snap.params,
               effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
               thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: cx.compaction, clear: { trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast },
               ...(lastRound ? { toolChoice: 'none' as const } : {}),
