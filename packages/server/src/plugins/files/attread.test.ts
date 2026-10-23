@@ -11,6 +11,7 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { commitBlob, stageBuffer, type Staged } from '../../uploads/blobs.js'
 import { partialNote, UNPARSED, MB } from '../../uploads/limits.js'
 import { pdf, xlsx } from '../../uploads/fixtures/make-fixtures.js'
+import { buildSnapshot, buildSystem, cachePrefix } from '../../snapshot.js'
 import { attachments, claim, content, expire, type Attachment } from './attach.js'
 import { hasAttachments } from './attread.js'
 
@@ -33,10 +34,18 @@ const blobs = (ctx: Ctx) => { try { return fs.readdirSync(path.join(ctx.cfg.data
 test('attachment_read: offered only once the conversation has sent attachments; the closing note names the tool and ids', () => withCtx(async ({ ctx, a, app }) => {
   const agent = ctx.agents.get(a)!
   assert.equal(hasAttachments(ctx, agent), false)
+  const prior = buildSnapshot(ctx, agent, { session: agent.currentSessionId })
+  const before = cachePrefix(await buildSystem(ctx, agent, prior), prior.params)
   const ref = await upload(app, a, 'notes.txt', Buffer.from('x'.repeat(70_000)))
   assert.equal(hasAttachments(ctx, agent), false, 'uploaded but not sent yet')
   claim(ctx, a, [ref.id], agent.currentSessionId)
   assert.equal(hasAttachments(ctx, agent), true)
+  // Regression: ISSUE-001 — a sent attachment must not move the cached tool prefix
+  // Found by /qa on 2026-10-23
+  const sent = buildSnapshot(ctx, agent, { session: agent.currentSessionId })
+  const sentPrefix = cachePrefix(await buildSystem(ctx, agent, sent), sent.params)
+  assert.ok(sent.params.some((t) => (t as { name?: string }).name === 'attachment_read'))
+  assert.equal(sentPrefix, before)
   const r = await content(ctx, [ref], { documents: true })
   const note = (r.native.at(-1) as { text: string }).text
   assert.match(note, /attachment_read/)

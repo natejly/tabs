@@ -58,8 +58,8 @@ Every tool call from code goes through the same approvals, audit and secret hand
 tools.list() returns [{name, description}] and tools.search(query) returns the best matches with their signatures, including tools not shown below.`
 
 function describe(ctx: Ctx, agent: Agent): string {
-  // Hot tools only: a session's loaded tools must not change this description, or the cached tool prefix moves.
-  const all = callable(ctx, agent)
+  // Conditional tools that are not hot appear and disappear. Leave them out of this description, including the "N more" count, or the cached prefix moves.
+  const all = callable(ctx, agent).filter((a) => a.hot || !a.def.when)
   const shown = all.filter((a) => all.length <= TOOL_SEARCH_THRESHOLD || a.hot)
   let used = 0
   const lines: string[] = []

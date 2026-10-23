@@ -136,7 +136,7 @@ const botintro: PluginManifest = {
   version: '1.0.0',
   description: 'A new Bot introduces itself and asks how you want it to work',
   tools: [proposeProfile],
-  hot: ['propose_bot_profile'],
+  hot: [], // propose_bot_profile has `when`: it follows the cache breakpoint
   outbound: [],
   defaultEnabled: false,
   hidden: true,
