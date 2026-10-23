@@ -4,7 +4,7 @@ import { formatTokens, formatUsd } from './format'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
-  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report',
+  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report', 'plan',
 ])
 
 /** Read and search tools: one collapsed line in the chat, never a card. */
@@ -25,7 +25,7 @@ export function visibleEntry(e: Entry, tweaker: boolean): boolean {
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || tweaker // Bot-to-Bot cards are part of the chat in every mode
   if (b.kind === 'tool_call' && isReadTool(b.name)) return !b.via || tweaker // one collapsed line, even in normal mode
   if (tweaker) return true
-  if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, plan, routine/task events
+  if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, routine/task events
   return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise
 }
 
