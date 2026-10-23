@@ -40,12 +40,12 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     consumes: ['transcriber'],
     provides: [
       localProvision(deps),
-      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-4o-transcribe with whisper-1 as the fallback; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Dictation needs an OpenAI key' }) },
+      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-4o-transcribe with whisper-1 as the fallback; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add an OpenAI API key in Settings > Models.' }) },
     ],
     status: (ctx) => {
       try { transcriberFor(ctx, deps); return { state: 'ready' } } catch {
         const s = ctx.slots.status('transcriber')
-        return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : 'Dictation needs whisper.cpp or an OpenAI key' }
+        return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : 'Install whisper.cpp or add an OpenAI API key in Settings > General > Voice.' }
       }
     },
     upgrades: (ctx) => realtimeUpgrades(ctx, deps),

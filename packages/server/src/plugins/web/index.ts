@@ -34,7 +34,7 @@ const web: PluginManifest = {
     { slot: 'search', id: 'model', label: "Model's own search, Brave fallback", description: 'Anthropic and OpenAI search with their built-in tools; other models use Brave Search when BRAVE_API_KEY is set', impl: ownSearch },
     {
       slot: 'search', id: 'brave', label: 'Brave Search', description: 'Local web search on every model (needs BRAVE_API_KEY on the server)', impl: braveOnly,
-      status: () => (process.env.BRAVE_API_KEY ? { state: 'ready' } : { state: 'needs_connection', hint: 'Brave Search needs BRAVE_API_KEY on the server' }),
+      status: () => (process.env.BRAVE_API_KEY ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add BRAVE_API_KEY to the server\'s .env to use Brave Search.' }),
     },
   ],
   forProvider: (p, ctx, agent) => {

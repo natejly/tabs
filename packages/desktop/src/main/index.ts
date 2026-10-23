@@ -109,7 +109,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', showMain)
-  app.on('open-url', (e, url) => { e.preventDefault(); const p = parsePairLink(url); if (p) void handlePairLink(p); else if (url.startsWith('grokbot-clone://inbox')) navigate(`inbox${url.slice('grokbot-clone://inbox'.length)}`); else showMain() }) // grokbot-clone:// focuses; grokbot-clone://inbox/<id> opens the Agent inbox
+  app.on('open-url', (e, url) => { e.preventDefault(); const p = parsePairLink(url); if (p) void handlePairLink(p); else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`); else if (url.startsWith('grokbot-clone://inbox')) navigate(`inbox${url.slice('grokbot-clone://inbox'.length)}`); else showMain() }) // grokbot-clone:// focuses; grokbot-clone://inbox/<id> opens the Agent inbox
   app.setAsDefaultProtocolClient('grokbot-clone')
   app.setAsDefaultProtocolClient('boathouse')
 

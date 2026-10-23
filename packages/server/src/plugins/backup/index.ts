@@ -226,7 +226,7 @@ const manifest: PluginManifest = {
   tools: [], hot: [], outbound: [], defaultEnabled: false,
   // No `suggestable: false`: that would hide it from Settings > Apps. With no tools the Bot is never offered it anyway.
   collections: ['backup_config'],
-  status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on backups' }),
+  status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on backups on this app\'s page.' }),
   routes,
   start: (ctx) => {
     const t = setInterval(() => void tick(ctx), 60_000)

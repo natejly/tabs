@@ -2,7 +2,7 @@ import { postJson } from '../../providers/wire.js'
 import { DIMS, truncateNormalize, type Embedder } from './embedder.js'
 
 const URL_ = 'https://api.openai.com/v1/embeddings'
-export const NO_KEY = 'No OpenAI API key: add one in Settings → Providers'
+export const NO_KEY = 'Add an OpenAI API key in Settings > Models.'
 
 export class OpenAIEmbedder implements Embedder {
   id = 'openai:text-embedding-3-small@256'
