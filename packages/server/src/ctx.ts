@@ -114,7 +114,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   return ctx
 }
 
-/** Boot-time recovery: nothing survives a restart mid-run. */
+/** Boot-time recovery. In-process work does not survive; a job with a live pid is reattached. */
 export async function recover(ctx: Ctx): Promise<void> {
   ctx.approvals.recover()
   ctx.tasks.recover()

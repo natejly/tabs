@@ -12,13 +12,14 @@ test('a list with no dependsOn is a chain; the first unfinished ready step is ne
   assert.deepEqual(steps.map((s) => s.dependsOn), [[], ['s1'], ['s2']])
   assert.equal(nextStep(steps)?.id, 's2')
   const failed = failDownstream(steps, 's2', 'nope')
-  assert.equal(failed[1].status, 'cancelled')
-  assert.equal(failed[2].status, 'cancelled')
+  assert.equal(failed[1].status, 'failed')
+  assert.equal(failed[2].status, 'failed')
+  assert.match(failed[2].result ?? '', /Failed: an earlier step failed/)
   assert.equal(failed[0].status, 'completed')
   assert.equal(nextStep(failed), undefined)
 })
 
-test('explicit dependsOn is a DAG: a failed step cancels only what waits on it', () => {
+test('explicit dependsOn is a DAG: a failed step fails only what waits on it', () => {
   const steps = stepsFrom([
     { id: 'a', content: 'root', status: 'in_progress', dependsOn: [] },
     { id: 'b', content: 'other', status: 'pending', dependsOn: [] },
@@ -27,7 +28,7 @@ test('explicit dependsOn is a DAG: a failed step cancels only what waits on it',
   assert.equal(nextStep(steps)?.id, 'a')
   const failed = failDownstream(steps, 'a', 'boom')
   assert.equal(failed.find((s) => s.id === 'b')!.status, 'pending')
-  assert.equal(failed.find((s) => s.id === 'c')!.status, 'cancelled')
+  assert.equal(failed.find((s) => s.id === 'c')!.status, 'failed')
   assert.equal(stuck(stepsFrom([
     { id: 'a', content: 'a', status: 'pending', dependsOn: ['b'] },
     { id: 'b', content: 'b', status: 'pending', dependsOn: ['a'] },

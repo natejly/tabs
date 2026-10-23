@@ -185,6 +185,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     s.step = `${l.base ?? m.tool_name} · ${Math.round(m.elapsed_time_seconds)}s`
     save(ctx, s)
   } else if (m.type === 'result') result(ctx, l, m)
+  try { ctx.tasks.touchHandle(`claude-code:${s.id}`, l.base ?? s.step ?? 'working') } catch { /* not registered */ }
 }
 
 /** Record per-model usage deltas and token totals from a result's cumulative modelUsage. */
@@ -274,6 +275,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
     note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
   }
   setState(ctx, s, state)
+  try { ctx.tasks.finishHandle(`claude-code:${s.id}`, state === 'failed' ? 'failed' : state === 'stopped' ? 'cancelled' : 'done', error, false) } catch { /* not registered */ }
   if (state === 'failed') env.report(ctx, s, `failed: ${error ?? 'unknown error'}`)
   try { tick(ctx) } catch { /* ctx closed */ }
 }
@@ -341,6 +343,12 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
   s.step = 'Starting'
   for (const k of ['waiting', 'error', 'endedAt'] as const) delete s[k]
   setState(ctx, s, 'running')
+  try {
+    ctx.tasks.start(s.agentId, 'cli', s.title, undefined, {
+      handle: `claude-code:${s.id}`, sessionId: ctx.agents.get(s.agentId)?.currentSessionId, cwd: s.cwd,
+      logPath: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.log`), watchPid: false,
+    })
+  } catch (e) { console.error('[claude-code] job register failed:', errMsg(e)) }
   void pump(ctx, l)
 }
 

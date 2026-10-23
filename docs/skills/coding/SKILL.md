@@ -15,4 +15,4 @@ Use when the user asks for any code change, bug fix, review, build, or QA in a r
 8. Done = commit on origin integration branch + checks passed. Then (if the user asked) rebuild/install and attach a screenshot. Final message: what changed, checks, commit hash, anything left.
 9. Merge conflicts: resolve carefully preserving both sides' intent; if a merge would drop recent work, stop and redo rather than accept one side.
 
-In Boathouse, call `coding_run` for steps 2–8. It starts the headless process in a worktree, registers the supervisor, and posts a final report from `git status` and `git log`. Do not drive cursor-agent or claude through the shell or tmux.
+In Boathouse, call `cursor_run` for steps 2–8. It starts headless `cursor-agent -p` in a git worktree, registers the job (pid, log, worktree, chat), and posts a final report from git status and the run output. A follow-up uses `resume`. Do not drive cursor-agent or claude through the shell or tmux. Claude Code sessions use `claude_code_start`, which waits for 30% free memory when this skill is on.

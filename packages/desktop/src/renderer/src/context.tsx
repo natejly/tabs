@@ -274,11 +274,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
-  // Global shortcuts: ⌘K switcher, ⌘N new conversation, ⌘, settings, ⌘. stop current run (ctrl on non-mac).
+  // Global shortcuts: ⌘K switcher, ⌘N new conversation, ⌘, settings, ⌘. stop current run, ⌘⇧T Tweaker mode (ctrl on non-mac).
+  const advRef = useRef(advancedMode)
+  advRef.current = advancedMode
+  const setAdvRef = useRef(setAdvancedMode)
+  setAdvRef.current = setAdvancedMode
   useEffect(() => {
     if (!ready) return
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
+      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); void setAdvRef.current(!advRef.current).catch(() => {}); return }
       if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
       if (e.key === 'k') { e.preventDefault(); setSwitcherOpen((o) => !o) }
       else if (e.key === 'n') {
