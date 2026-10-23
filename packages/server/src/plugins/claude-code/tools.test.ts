@@ -293,3 +293,54 @@ t('budget: claude_code_start returns the limit error and never starts the SDK wh
   x.ctx.settings.put({ budget: { hardStop: false } })
   assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: 'none' }), /Started session/)
 })
+
+// ---- connect: add repo + candidates ----
+const mkRepo = (branch = 'main') => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-add-')))
+  g(d, 'init', '-q', '-b', branch)
+  return d
+}
+t('routes: POST /repos adds a repo, is idempotent, rejects a bad path, flips status to ready', () => [], async (x) => {
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, repos: [] })
+  const m = x.ctx.plugins.get('claude-code')!
+  const st = x.ctx.plugins.status(m)
+  assert.equal(st.state, 'needs_connection')
+  assert.match(st.hint ?? '', /Add repo/)
+  const dir = mkRepo('trunk')
+  try {
+    const r = await x.http('/repos', 'POST', { path: dir })
+    assert.equal(r.status, 200)
+    const cfg = (await r.json()) as typeof DEFAULT_CONFIG
+    assert.deepEqual(cfg.repos.map((p) => [p.id, p.label, p.path, p.base]), [[path.basename(dir).toLowerCase(), path.basename(dir), dir, 'trunk']])
+    assert.equal(x.ctx.plugins.status(m).state, 'ready')
+    assert.equal(((await (await x.http('/repos', 'POST', { path: dir })).json()) as typeof DEFAULT_CONFIG).repos.length, 1)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  assert.equal((await x.http('/repos', 'POST', { path: os.tmpdir() })).status, 400)
+  assert.equal((await x.http('/repos', 'POST', { path: 'relative' })).status, 400)
+})
+
+t('routes: GET /repos/candidates lists main checkouts from recent Claude sessions, minus configured ones', () => [], async (x) => {
+  const main = mkRepo()
+  g(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
+  const wt = path.join(main, '.claude', 'worktrees', 'w')
+  g(main, 'worktree', 'add', '-q', '-b', 'w', wt)
+  const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plain-')))
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-claude-'))
+  const proj = (name: string, cwd: string) => {
+    fs.mkdirSync(path.join(cfgDir, 'projects', name), { recursive: true })
+    fs.writeFileSync(path.join(cfgDir, 'projects', name, 's.jsonl'), `{"type":"summary"}\n${JSON.stringify({ cwd })}\n`)
+  }
+  proj('a', wt); proj('b', plain); proj('c', x.repo); proj('d', '/nonexistent/zzz')
+  fs.mkdirSync(path.join(cfgDir, 'projects', 'empty'), { recursive: true })
+  const prev = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = cfgDir
+  try {
+    const list = (await (await x.http('/repos/candidates')).json()) as { path: string; label: string; lastUsedAt: number }[]
+    assert.deepEqual(list.map((c) => c.path), [main]) // worktree -> main checkout; plain/missing dropped; configured x.repo excluded
+    assert.equal(list[0]!.label, path.basename(main))
+    assert.ok(list[0]!.lastUsedAt > 0)
+  } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prev
+    for (const d of [main, plain, cfgDir]) fs.rmSync(d, { recursive: true, force: true })
+  }
+})
