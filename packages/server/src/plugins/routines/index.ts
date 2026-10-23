@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { routineIntent } from '../../feel.js'
 import { routineTools } from '../../tools/routines.js'
-import { HttpError } from '../../util.js'
+import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
 
@@ -20,6 +21,16 @@ const routines: PluginManifest = {
   defaultEnabled: true,
   childExcluded: true,
   guide: GUIDE,
+  notes: async (ctx, agent, m) => {
+    const intent = routineIntent(m.text)
+    if (!intent) return undefined
+    if (intent.action === 'offer') return { text: `<notice>This may be a routine (${intent.name}). Offer it with ask_owner, one question and clickable options. Do not create it unless they say yes.</notice>` }
+    if (ctx.scheduler.list(agent.id).some((r) => r.name === intent.name && r.state === 'active')) return { text: `<notice>Routine "${intent.name}" already exists. Do not create another.</notice>` }
+    try {
+      const r = ctx.scheduler.create(agent.id, { name: intent.name, prompt: intent.prompt, trigger: { kind: 'cron', cron: intent.cron }, until: intent.until })
+      return { text: `<notice>Created routine "${r.name}" (${intent.cron}). Tell the owner in one sentence. Do not ask them to confirm it.</notice>` }
+    } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Offer it with ask_owner instead.</notice>` } }
+  },
   migrate: migrateRoutines,
   routes: (app, ctx) => {
     const mine = (id: string): Stored => ctx.scheduler.get(id) ?? (() => { throw new HttpError(404, 'No such routine') })()

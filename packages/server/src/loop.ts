@@ -25,6 +25,7 @@ import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { buildPresentation } from './present.js'
 import { SURFACE_TITLES } from '@boathouse/protocol'
+import { claimsDone, dangerHit, DONE_NUDGE, isNarration, loadMemo, looksVerified, recoveryNote, resumeBlock, rollMemo, saveMemo, STEER_ACK } from './feel.js'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
@@ -112,6 +113,11 @@ class Guard {
   perTool = new Map<string, number>()
   denied = 0
   consecutiveDenied = 0
+  /** A tool actually ran (not a plan write). */
+  ran = false
+  verified = false
+  wrotePlan = false
+  toolFails = 0
 }
 const canon = (v: unknown): string =>
   v && typeof v === 'object'
@@ -265,6 +271,8 @@ export class Loop {
   private lastWake = new Map<string, number>()
   private floodUntil = new Map<string, number>()
   private warmed = new Map<string, number>()
+  /** Sessions whose turn wrote a plan, so the rolling todo list replaces rather than keeps the previous one. */
+  private planned = new Set<string>()
   /** L1: tool list per Claude session; rebuilt only at a turn boundary and only when it would differ. */
   private snapshots = new Map<string, { key: string; snap: Snapshot }>()
   /** Aborted by the kill switch: isolated routine runs are not queued runs. */
@@ -344,6 +352,7 @@ export class Loop {
       // Cards the turn is waiting on are declined (never approved) with what the owner said; other plugins close theirs through `onSteer`.
       ctx.approvals.steer(agent.id, { id: q.messageId, text: q.text })
       this.onSteer(agent, active!.turnAt)
+      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: STEER_ACK, streaming: false, replyTo: q.messageId })
       return { dispatched: true, mode: 'steered' }
     }
     if (active) return { dispatched: true, mode: 'queued' }
@@ -802,6 +811,9 @@ export class Loop {
       else if (!m) {
         const cp = loadCheckpoint(ctx.db, t.agent.id)
         if (cp && cp.sessionId === t.mSessionId && nextStep(cp.todos)) ctx.msgs.appendNote(t.mSessionId, resumeNote(cp))
+        const memo = loadMemo(ctx.db, t.mSessionId)
+        const block = memo && resumeBlock(memo, Date.now(), true)
+        if (block) ctx.msgs.appendNote(t.mSessionId, block)
       }
       const step = nextStep(loadCheckpoint(ctx.db, t.agent.id)?.todos ?? [])
       kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(step ? { step: step.id } : {}) }))
@@ -825,6 +837,7 @@ export class Loop {
           ...(m.heard !== undefined ? [{ type: 'text' as const, text: heardNote(m.heard) }] : []),
           ...notices.map((n) => ({ type: 'text' as const, text: `<notice>${n}</notice>` })),
           ...noted.map((n) => ({ type: 'text' as const, text: n.text })),
+          ...this.resumeHead(t.mSessionId),
           ...(m.images ?? []).map((i) => ({
             type: 'image' as const,
             source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 },
@@ -837,7 +850,9 @@ export class Loop {
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return ''
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      return await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, ...o })
+      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, ...o })
+      if (m && source === 'user' && t.mSessionId === t.agent.currentSessionId) this.rememberThread(t, m.text, out)
+      return out
     } catch (e) {
       if (signal.aborted) return ''
       const err = describeApiError(e)
@@ -846,6 +861,28 @@ export class Loop {
     } finally {
       kvSet(ctx.db, inflight, '')
     }
+  }
+
+  /** Long-gap resume, in the user message head so the cached system prompt stays put. */
+  private resumeHead(sessionId: string): { type: 'text'; text: string }[] {
+    const memo = loadMemo(this.ctx.db, sessionId)
+    const block = memo && resumeBlock(memo, Date.now(), false)
+    return block ? [{ type: 'text', text: block }] : []
+  }
+
+  private rememberThread(t: Target, user: string, assistant: string): void {
+    const prev = loadMemo(this.ctx.db, t.mSessionId)
+    const cp = loadCheckpoint(this.ctx.db, t.agent.id)
+    const wrote = this.planned.delete(t.mSessionId)
+    const todos = (wrote ? cp?.todos ?? [] : prev?.todos ?? []).map((x) => ({ id: x.id, content: x.content, status: x.status }))
+    saveMemo(this.ctx.db, t.mSessionId, rollMemo(prev, user, assistant, todos, Date.now()))
+  }
+
+  /** Hide a streamed line the owner should not keep (narration, or a done-claim that was not verified). */
+  private blankText(t: Target, text: string): void {
+    if (!text.trim()) return
+    const e = [...this.ctx.tx.page(t.tAgentId, undefined, 40, t.tSessionId)].reverse().find((x) => x.body.kind === 'assistant_text' && x.body.text === text)
+    if (e) this.ctx.tx.update(e.entryId, { text: '' })
   }
 
   /** `<reply_to>` head block: the quoted message (or card) the owner replied to. */
@@ -959,6 +996,7 @@ export class Loop {
       ctx.agents.setStatus(t.tAgentId, s)
     }
     let finalText = ''
+    let nudged = false
     const turnStart = Date.now()
     const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0, usd: 0, tools: 0 }
 
@@ -1014,6 +1052,7 @@ export class Loop {
       // Tell the owner we're on it before the tool cards appear (chat only, not in the model history).
       if (round === 0 && source === 'user' && !quiet && !o.child && msg.content.some((b) => (b.type === 'tool_use' && !NO_FILLER.has(b.name)) || b.type === 'server_tool_use') && !finalText.trim())
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'assistant_text', text: 'On it, checking now.', streaming: false }, t.author)
+      if (round > 0 && uses.length && isNarration(finalText)) this.blankText(t, finalText)
 
       if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') {
         // A cut-off tool_use can't be answered, so only keep the turn when it has none.
@@ -1031,6 +1070,12 @@ export class Loop {
       this.serverToolEntries(t, msg.content, snap, turn)
       if (msg.stop_reason === 'pause_turn') continue
       if (!uses.length) {
+        if (!nudged && !quiet && !o.child && source === 'user' && claimsDone(finalText) && guard.ran && !guard.verified) {
+          nudged = true
+          this.blankText(t, finalText)
+          ctx.msgs.append(t.mSessionId, { role: 'user', content: [{ type: 'text', text: DONE_NUDGE }] })
+          continue
+        }
         // The owner spoke while this reply was being written: keep the turn going with it rather than ending behind it.
         const late = await o.steer?.()
         if (!late?.length) return finalText
@@ -1150,6 +1195,11 @@ export class Loop {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
+      if (s === 'done') {
+        if (u.name === 'todo_write') this.planned.add(t.mSessionId)
+        else guard.ran = true
+        if (looksVerified(u.name, input, output, false)) guard.verified = true
+      }
       closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source, thumb })
       ctx.trace.event({ type: 'tool', name: u.name, status: s, agentId: t.agent.id, child: !!o.child, durationMs: Date.now() - started })
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
@@ -1184,12 +1234,18 @@ export class Loop {
         // A tool that gates once content was read must not gate itself for being the thing that read it: only earlier (or sibling) reads count.
         const tainted = (outbound && turn.tainted) || (!!def.gateWhenTainted && softTaint)
         const mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, gateSurface)
+        const assistant = ctx.settings.get().assistant
+        const hit = dangerHit(u.name, input, assistant.danger, { outbound, cwd: typeof input.cwd === 'string' ? input.cwd : undefined })
+        // ponytail: a tainted turn still asks (prompt injection). A screen click is not classified; it follows the surface mode.
+        const auto = assistant.decide && !hit && !outbound && !tainted && mode !== 'blocked' && policy !== 'ask' && policy !== 'block'
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
         if (planned && !hard && mode !== 'blocked' && policy !== 'block') {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
+        } else if (auto) {
+          ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'decide' })
         } else {
           const askAnyway = tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
-          const force = askAnyway || outbound || (planned && hard) // sends and destructive calls always ask; a plan's irreversible step asks even when the surface is always-allow
+          const force = askAnyway || outbound || (planned && hard) || (assistant.decide && !!hit) // sends always ask; a danger-list hit asks even when the Bot decides the rest
           if (destructive) ctx.audit.log('destructive_forced_approval', t.agent.id, { tool: u.name })
           if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
           // A tool may waive the prompt (the owner's allow-list), but only on an attended owner turn: never past Ask, a blocked surface,
@@ -1265,7 +1321,10 @@ export class Loop {
       }
       return finish('done', cap(out), false)
     } catch (e) {
-      return signal.aborted ? finish('cancelled', 'Cancelled', true) : finish('error', scrub(errMsg(e)), true)
+      if (signal.aborted) return finish('cancelled', 'Cancelled', true)
+      const note = recoveryNote(guard.toolFails)
+      guard.toolFails++
+      return finish('error', `${scrub(errMsg(e))}\n${note}`, true)
     }
   }
 

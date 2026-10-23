@@ -41,6 +41,32 @@ export function ReactionPills({ entry, reactions }: { entry: Entry; reactions?: 
   )
 }
 
+/** Thumbs on an assistant reply. Down plus a note is saved as a correction for this Bot. */
+export function FeedbackBar({ entry }: { entry: Entry }) {
+  const body = entry.body.kind === 'assistant_text' ? entry.body : undefined
+  const [note, setNote] = useState(body?.feedback?.note ?? '')
+  const [ask, setAsk] = useState(false)
+  const [pending, setPending] = useState(false)
+  if (!body || body.streaming) return null
+  const vote = body.feedback?.vote
+  const send = (v: 'up' | 'down', n = '') => {
+    setPending(true)
+    api.feedback(entry.entryId, v, n).catch((e) => reportChatError(entry.agentId, e)).finally(() => setPending(false))
+  }
+  return (
+    <div className="feedback-bar row gap" role="group" aria-label="Reply feedback">
+      <button type="button" className="btn sm ghost" aria-pressed={vote === 'up'} disabled={pending} aria-label="Thumbs up" onClick={() => { setAsk(false); send('up') }}>👍</button>
+      <button type="button" className="btn sm ghost" aria-pressed={vote === 'down'} disabled={pending} aria-label="Thumbs down" onClick={() => { setAsk(true); send('down') }}>👎</button>
+      {ask && (
+        <form className="row gap" onSubmit={(e) => { e.preventDefault(); if (!note.trim()) return; send('down', note.trim()); setAsk(false) }}>
+          <input aria-label="What was wrong" value={note} maxLength={240} placeholder="What should it do instead?" onChange={(e) => setNote(e.target.value)} />
+          <button type="submit" className="btn sm" disabled={pending || !note.trim()}>Save</button>
+        </form>
+      )}
+    </div>
+  )
+}
+
 /** Hover toolbar beside a bubble: react (emoji popover), Reply, and a More menu (Copy, Quote). */
 export function ReactionBar({ entry, reactions, quote }: { entry: Entry; reactions?: Reaction[]; quote: string }) {
   const [pending, setPending] = useState(false)
