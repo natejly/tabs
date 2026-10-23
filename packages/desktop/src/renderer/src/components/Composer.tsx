@@ -1,6 +1,7 @@
 import type { ImageInput } from '@grokbot/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
+import { on } from '../lib/bus'
 import { Banner } from '../ui'
 import { Icon } from './icons'
 
@@ -35,6 +36,7 @@ export function Composer({ agentId, agentName, busy, halted }: {
   const last = useRef<{ text: string; images: ImageInput[] } | null>(null)
 
   useEffect(() => { area.current?.focus() }, [agentId])
+  useEffect(() => on('prefill', (t) => { setText(t ?? ''); area.current?.focus() }), [])
   useLayoutEffect(() => {
     const el = area.current
     if (!el || NATIVE_AUTOSIZE) return

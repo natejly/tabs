@@ -532,6 +532,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 .chip { height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); color: var(--text-2); font-size: var(--fs-1); transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
 .chip:hover { background: var(--surface-hover); color: var(--text); }
+.starters { justify-content: center; margin-top: var(--s-3); }
+.starters .chip { height: 30px; text-transform: none; border-color: var(--border-strong); }
 
 /* composer */
 .composer-wrap { flex: none; width: 100%; max-width: calc(var(--col-w) + 40px); margin-inline: auto; padding: 0 var(--s-5) var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }

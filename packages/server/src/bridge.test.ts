@@ -92,7 +92,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
     await ctx.loop.idle(main.id)
     const failed = ctx.tx.page(main.id).find((e) => e.body.kind === 'tool_call')!.body
     assert.equal(failed.kind === 'tool_call' && failed.status, 'error')
-    assert.equal(failed.kind === 'tool_call' && failed.output, 'No computer is connected. Open the desktop app.')
+    assert.equal(failed.kind === 'tool_call' && failed.output, 'No computer is connected. Open the desktop app. Use your own computer (box_* tools) instead if the task can run there.')
 
     // With a daemon connected
     ctx.claude = claude

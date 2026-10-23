@@ -37,6 +37,7 @@ interface Entry { plugin: string; name: string; hot: boolean; def?: ToolDef; par
 
 export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Snapshot {
   const entries: Entry[] = []
+  const hostFirst = ctx.settings.get().taskLocation === 'host' // preferred-location tools stay loaded, not deferred
   const outbound = new Set<string>()
   const untrusted = new Set<string>()
   for (const m of ctx.plugins.activeFor(agent)) {
@@ -44,7 +45,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     const take = (name: string) => !o.only || o.only.includes(name)
     for (const def of m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name)) continue
-      entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name), def })
+      entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name) || (hostFirst && def.name.startsWith('host_')), def })
     }
     for (const param of m.serverTools ?? []) {
       const name = serverToolName(param)
@@ -105,6 +106,7 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
       if (!owners.has(m.id)) return []
       try { return m.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? [] } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`); return [] }
     }),
+    taskLocation: ctx.settings.get().taskLocation,
     globalInstructions: ctx.settings.get().loop.globalInstructions,
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),

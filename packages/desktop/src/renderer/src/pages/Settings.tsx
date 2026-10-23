@@ -65,6 +65,14 @@ export function Settings() {
             </select>
           )}
         </Field>
+        <Field label="Preferred task location">
+          {(id) => (
+            <select id={id} title="Where the agent tries first; it falls back to the other automatically." value={settings.taskLocation} onChange={(e) => save({ taskLocation: e.target.value as SettingsT['taskLocation'] })}>
+              <option value="host">Local Mac</option>
+              <option value="box">Agent box</option>
+            </select>
+          )}
+        </Field>
         <ShowAvatars />
         <LocalExecution />
         <KillSwitch />

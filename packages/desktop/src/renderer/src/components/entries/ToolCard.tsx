@@ -18,6 +18,10 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'host_read_file': return { label: 'Read (your computer)', preview: str(i.path), mono: true }
     case 'host_write_file': return { label: 'Write (your computer)', preview: str(i.path), mono: true }
     case 'host_list_directory': return { label: 'List (your computer)', preview: str(i.path), mono: true }
+    case 'host_session_start': return { label: 'Terminal session (your computer)', preview: `${str(i.name)}: ${str(i.command)}`, mono: true }
+    case 'host_session_send': return { label: 'Terminal session (your computer)', preview: `${str(i.name)} <- ${str(i.input) || str(i.key)}`, mono: true }
+    case 'host_session_read': return { label: 'Terminal session (your computer)', preview: str(i.name), mono: true }
+    case 'host_session_stop': return { label: 'Terminal session (your computer)', preview: `stop ${str(i.name)}`, mono: true }
     case 'web_search': return { label: 'Web search', preview: str(i.query), mono: false }
     case 'web_fetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
     case 'memory_note': return { label: 'Save memory', preview: str(i.text), mono: false }

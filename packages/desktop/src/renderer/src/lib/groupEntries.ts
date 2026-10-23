@@ -32,6 +32,10 @@ export function toolLabel(name: string, input: unknown): string {
     case 'box_read_file': case 'host_read_file': return `Read ${str(input, 'path')}`.trim()
     case 'box_list_directory': case 'host_list_directory': return `Listed ${str(input, 'path') || 'a directory'}`
     case 'box_write_file': case 'host_write_file': return `Wrote ${str(input, 'path')}`.trim()
+    case 'host_session_start': return `Started terminal session ${str(input, 'name')}`
+    case 'host_session_send': return `Typed into terminal session ${str(input, 'name')}`
+    case 'host_session_read': return `Read terminal session ${str(input, 'name')}`
+    case 'host_session_stop': return `Stopped terminal session ${str(input, 'name')}`
     case 'web_search': return `Searched the web for ${trunc(str(input, 'query'))}`.trim()
     case 'web_fetch': return `Fetched ${trunc(str(input, 'url'), 80)}`.trim()
     case 'memory_note': return 'Saved a memory'

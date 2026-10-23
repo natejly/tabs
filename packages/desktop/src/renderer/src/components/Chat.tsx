@@ -3,11 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
-import { on } from '../lib/bus'
+import { emit, on } from '../lib/bus'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { panelInit, type PanelAction } from '../lib/panel'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, EmptyState, SkeletonList } from '../ui'
+import { Avatar, Banner, SkeletonList } from '../ui'
 import { Composer } from './Composer'
 import { EntryView } from './entries/EntryView'
 import { ToolGroup } from './entries/ToolGroup'
@@ -17,6 +17,7 @@ import { RightPane } from './RightPane'
 import { SidePanel } from './SidePanel'
 
 const PAGE = 100
+const STARTERS = ['Summarize a web page', 'Plan my week', 'Write a script for me', 'Check something on my Mac']
 
 export function Chat() {
   const { selected: agent, setEditor, halted, panels, panelDispatch } = useApp()
@@ -135,7 +136,13 @@ export function Chat() {
             {!loaded && <SkeletonList rows={4} />}
             {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
             {loaded && !error && entries.length === 0 && (
-              <EmptyState icon={<Avatar agent={agent} size="xl" />} title={`Say hello to ${agent.name}`} />
+              <div className="empty-state">
+                <div className="empty-title">What can {agent.name} help with?</div>
+                <div className="empty-desc">Pick a starter or type your own message.</div>
+                <div className="chip-row starters">
+                  {STARTERS.map((s) => <button key={s} type="button" className="chip" onClick={() => emit('prefill', s)}>{s}</button>)}
+                </div>
+              </div>
             )}
             {items.map((it) => it.type === 'tools'
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} /></div>
