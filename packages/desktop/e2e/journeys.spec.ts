@@ -405,7 +405,7 @@ test('journey 6: right pane tasks fold, Coding tab watches a Bot-started session
   })
   try {
     await send(page, 'please start a coding session')
-    await expect(page.getByText('Add greeting')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('group', { name: /Coding "Add greeting"/ })).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('#pane-tab-Coding')).toHaveCount(0)
     await shot('coding-card')
     await page.getByRole('button', { name: 'Steer', exact: true }).click()
