@@ -55,6 +55,9 @@ export function ReposSettings() {
         <Field label="Sign in with">
           {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">{draft.auth === 'cli' ? 'Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.' : 'Sessions bill the Anthropic API key saved in Settings.'}</span></>}
         </Field>
+        <Field label="Claude CLI path">
+          {(id) => <><input id={id} type="text" value={draft.cliPath ?? ''} placeholder="Auto-detect" onChange={(e) => { setOk(false); setDraft({ ...draft, cliPath: e.target.value.trim() || undefined }) }} /><span className="hint">Found automatically on your PATH, in ~/.local/bin, or in Homebrew. Set this only if detection fails.</span></>}
+        </Field>
         <Field label="Default Bot for sessions started here">
           {(id) => <select id={id} value={draft.defaultAgentId ?? ''} onChange={(e) => setDraft({ ...draft, defaultAgentId: e.target.value || undefined })}><option value="">Main</option>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
         </Field>
