@@ -7,11 +7,23 @@ const SIMPLE = new Set<EntryBody['kind']>([
   'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report',
 ])
 
+/** Read and search tools: one collapsed line in the chat, never a card. */
+const READ_TOOL = /^(web_search|web_fetch|memory_recall|memory_zoom|conversation_search|canvas_read|canvas_list|file_read|file_list|routine_list|host_session_read)$|_(read_file|list_directory)$|^(Read|Grep|Glob|WebFetch)$/
+export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
+
+/** Cards the owner approves, edits, or sends. Everything else is a line. */
+const DECISION_WIDGET = new Set([
+  'core.choice', 'core.confirm', 'google.draft', 'google.event',
+  'computer.newfiles', 'botintro.offer', 'claude-code.session', 'claude-code.pick_repo', 'meetings.card',
+])
+export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || /purchase|checkout/i.test(type)
+
 /** The one visibility rule for the transcript: Tweaker mode off = simple chat, on = everything. */
 export function visibleEntry(e: Entry, tweaker: boolean): boolean {
   const b = e.body
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || tweaker // Bot-to-Bot cards are part of the chat in every mode
+  if (b.kind === 'tool_call' && isReadTool(b.name)) return !b.via || tweaker // one collapsed line, even in normal mode
   if (tweaker) return true
   if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, plan, routine/task events
   return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise

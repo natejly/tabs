@@ -8,7 +8,7 @@ import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
-import { costLabel, errorView, formatMs, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
+import { costLabel, decisionWidget, errorView, formatMs, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown, SaveButton } from '../Markdown'
@@ -274,6 +274,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
     case 'outbox':
       return <OutboxCard o={b} />
     case 'widget':
+      if (!decisionWidget(b.type)) return <div className="tool-line hint" role="status">{b.fallback || b.type}</div>
       return <WidgetCard entry={{ ...entry, body: b }} />
   }
 }
