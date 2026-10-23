@@ -216,7 +216,7 @@ test('off by default: status asks to turn on, runs refuse, and the scheduler doe
     const apps = await (await createApp(s.ctx, 'tok').request('/api/apps', { headers: auth })).json() as { id: string; state: string; hint?: string }[]
     const row = apps.find((a) => a.id === 'backup')!
     assert.equal(row.state, 'needs_connection')
-    assert.equal(row.hint, 'Turn on backups')
+    assert.equal(row.hint, "Turn on backups on this app's page.")
     assert.equal((await s.call('POST', '/run', {})).status, 400)
     await tick(s.ctx)
     assert.equal(fs.existsSync(path.join(s.home, 'Library', 'Application Support', 'Boathouse Backups')), false)

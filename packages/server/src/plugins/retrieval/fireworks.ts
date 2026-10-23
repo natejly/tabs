@@ -2,7 +2,7 @@ import { postJson } from '../../providers/wire.js'
 import { DIMS, truncateNormalize, type Embedder } from './embedder.js'
 
 const URL_ = 'https://api.fireworks.ai/inference/v1/embeddings'
-export const NO_KEY = 'No Fireworks API key: add one in Settings → Providers'
+export const NO_KEY = 'Add a Fireworks API key in Settings > Models.'
 const INSTRUCT = (q: string) => `Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ${q}`
 
 export class FireworksEmbedder implements Embedder {

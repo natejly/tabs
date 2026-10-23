@@ -76,7 +76,7 @@ export function Onboarding() {
     setBusy(true); setErr(null)
     try { await api.sendPrompt(target, text); finish(); select(target) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
-  const connect = (id: string) => { openAppNext(id); setMode('away'); navigate('apps') }
+  const connect = (id: string, go = false) => { openAppNext(id, go); setMode('away'); navigate('apps') }
 
   if (mode === 'closed' || !main) return null
   if (mode === 'away') return <button className="btn primary ob-pill" onClick={() => { setMode('open'); setStep(4); navigate('chat') }}>Continue welcome tour</button>
@@ -134,7 +134,7 @@ export function Onboarding() {
               <div key={r.id} className="card row gap ob-card">
                 <AppIcon icon={r.icon} name={r.name} />
                 <span className="grow stack"><strong>{r.name}</strong><span className="hint">{CARD_COPY[r.id] ?? r.description}</span></span>
-                <button className="btn" onClick={() => connect(r.id)}>{r.state === 'needs_connection' ? 'Connect' : 'Needs attention'}</button>
+                <button className="btn" onClick={() => connect(r.id, r.state === 'needs_connection')}>{r.state === 'needs_connection' ? 'Connect' : 'Needs attention'}</button>
               </div>
             ))}
             {imessageComingSoon(rows) && (

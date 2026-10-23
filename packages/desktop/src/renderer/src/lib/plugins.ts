@@ -11,25 +11,21 @@ export function groupPlugins(rows: AppRow[], query = ''): { builtin: AppRow[]; p
     if (!match(r, query)) continue
     const k = kindLabel(r)
     if (k === 'Package') out.packages.push(r)
-    else if (r.kind === 'builtin') out.builtin.push(r)
+    else if (r.kind === 'builtin' && !r.app) out.builtin.push(r)
   }
   return out
 }
 
-/** Settings > Apps groups: connected accounts and MCP servers. */
+/** Settings > Apps groups: apps and MCP servers. */
 export function groupSettingsApps(rows: AppRow[], query = ''): { accounts: AppRow[]; mcp: AppRow[] } {
   const hit = rows.filter((r) => !r.id.startsWith('pkg:') && !r.package && match(r, query))
-  return { accounts: hit.filter((r) => r.kind === 'account'), mcp: hit.filter((r) => r.kind === 'mcp') }
+  return { accounts: hit.filter((r) => r.kind === 'account' || (r.app && r.kind !== 'mcp')), mcp: hit.filter((r) => r.kind === 'mcp') }
 }
 
 /** Settings > Apps page: apps (accounts, Claude Code, MCP servers) and plugins (built in + packages). Without Tweaker mode, packages that are off stay hidden; built-in plugins always show. */
 export function groupPage(rows: AppRow[], query = '', tweaker = false): { apps: AppRow[]; plugins: AppRow[] } {
   const a = groupSettingsApps(rows, query), p = groupPlugins(rows, query)
-  const cc = p.builtin.filter((r) => r.id === 'claude-code')
-  return {
-    apps: [...a.accounts, ...cc, ...a.mcp],
-    plugins: [...p.builtin.filter((r) => !cc.includes(r)), ...p.packages.filter((r) => tweaker || r.enabledGlobally)],
-  }
+  return { apps: [...a.accounts, ...a.mcp], plugins: [...p.builtin, ...p.packages.filter((r) => tweaker || r.enabledGlobally)] }
 }
 
 export const originLabel = (o: PackageOrigin): string =>

@@ -5,12 +5,13 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
+import { candidates } from './candidates.js'
 import { git, worktrees } from './git.js'
 import { mem } from './memory.js'
+import { addRepo, isRepo } from './repos.js'
 import { create, interrupt, resume, steer, stop } from './runner.js'
 import { config, events, merges, pub, repoOf, saveConfig, sessions } from './store.js'
 
-const isRepo = (p: string): boolean => path.isAbsolute(p) && fs.existsSync(path.join(p, '.git'))
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string().refine(isRepo, 'Not a git work tree'),
   base: z.string().min(1).max(200), mergeInto: z.string().refine(isRepo, 'Merge target is not a git work tree').optional(), qa: z.string().max(1000).optional(),
@@ -55,6 +56,13 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     }
     saveConfig(ctx, p.data)
     return c.json(config(ctx))
+  })
+
+  app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path))))
+  app.post('/api/claude-code/repos', async (c) => {
+    const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional() }))
+    const { cfg, repo } = await addRepo(ctx, b.path, b.label)
+    return c.json({ ...cfg, repoId: repo.id })
   })
 
   app.get('/api/claude-code/repos/:id/worktrees', async (c) => {

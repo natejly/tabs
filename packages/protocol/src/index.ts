@@ -1193,6 +1193,12 @@ export interface AudioCapture {
 
 export type PluginState = 'enabled' | 'available' | 'needs_connection' | 'error' | 'needs_review'
 export type AppKind = 'builtin' | 'account' | 'mcp'
+/** How the owner connects an app that needs it (AppRow.connect). */
+export type ConnectVia =
+  | { kind: 'oauth' } // sign in through the browser (signIn(row.id))
+  | { kind: 'mcp' } // ConnectMcpDialog (URL / bearer)
+  | { kind: 'key'; provider: string; label: string } // inline API key field, saved through the existing provider-key API
+  | { kind: 'open'; target: string; label?: string } // a navigate() target (e.g. 'settings:plugins'), or 'app' = this app's own page
 export interface SkillRef { name: string }
 /** The serializable part of a plugin manifest (tools are names here). */
 export interface PluginManifestDto {
@@ -1213,6 +1219,8 @@ export interface PluginManifestDto {
   kind?: AppKind
   /** Not an app card (a host for routes and storage, or not Bot-facing). */
   hidden?: boolean
+  /** An external service the owner connects, listed under Apps although it is built in (Claude Code). */
+  app?: boolean
   defaultEnabled: boolean
   /** Slots this plugin implements / uses (no implementations here). */
   provides?: { slot: SlotId; id: string; label: string }[]
@@ -1242,6 +1250,10 @@ export interface AppRow {
   error?: string
   /** Setup the owner must do first (shown instead of Connect). */
   hint?: string
+  /** Built in but presented as an app (Claude Code). */
+  app?: boolean
+  /** Present while state is needs_connection and the app is on: how to connect it. */
+  connect?: ConnectVia
   account?: { label: string }
   /** Agent ids that have this plugin enabled. */
   usedBy: string[]

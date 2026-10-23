@@ -11,7 +11,7 @@ test('composer: "+" attaches files, no mic or read-aloud control, fits the windo
   await expect(plus).toHaveCount(1)
   await expect(composer.getByRole('button', { name: /dictat|microphone|mic\b/i })).toHaveCount(0)
   await expect(page.locator('.composer-wrap').getByRole('button', { name: /read|speak|aloud/i })).toHaveCount(0)
-  await expect(page.getByLabel('Message')).toBeFocused() // the Bot switch has settled its own autofocus; nothing takes focus back from the button
+  await expect(page.getByLabel('Message', { exact: true })).toBeFocused() // the Bot switch has settled its own autofocus; nothing takes focus back from the button
   await plus.focus()
   await expect(plus).toBeFocused()
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), plus.press('Enter')])

@@ -12,7 +12,7 @@ export class ImsgFail extends Error {
 }
 const MESSAGES: Record<ImsgError, string> = {
   not_macos: 'Messages only works on a Mac',
-  no_full_disk_access: 'Messages needs Full Disk Access',
+  no_full_disk_access: 'Give Boathouse Full Disk Access in System Settings to use Messages.',
   no_automation: 'Boathouse is not allowed to control Messages (System Settings > Privacy & Security > Automation)',
   no_contacts_access: 'Contacts access is off, so names show as numbers',
   not_found: 'No such conversation or contact',
@@ -20,7 +20,7 @@ const MESSAGES: Record<ImsgError, string> = {
   bad_args: 'The request was not valid',
 }
 
-export const NEED_MAC = 'Open Boathouse on your Mac'
+export const NEED_MAC = 'Open Boathouse on your Mac to use Messages.'
 const PICKUP_MS = 30_000 // the bridge drops a request the daemon never picked up
 const READ_MS = 10_000
 const SEND_MS = 20_000

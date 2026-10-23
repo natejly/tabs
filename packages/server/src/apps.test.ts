@@ -220,3 +220,34 @@ test('engines: provider-only plugins stay hidden; consumers show engines and the
   assert.equal((await call(app, 'PUT', '/api/apps/memory/tools/memory_zoom', { policy: 'block' })).status, 404) // no active provider
   cleanup()
 })
+
+test('rows carry `app` and a `connect` descriptor only while needs_connection and on', async () => {
+  const nc = { status: () => ({ state: 'needs_connection', hint: 'Do it.' }) } as Partial<PluginManifest>
+  const mkc = (id: string, o: Partial<PluginManifest>) => acct([], { id, name: id, ...o })
+  const { ctx, app, cleanup } = mk([], mkc('a1', nc), mkc('a2', { ...nc, connection: { provider: 'mcp' } }), mkc('a3', { ...nc, connection: undefined, app: true }),
+    mkc('a4', { ...nc, connectVia: () => ({ kind: 'key', provider: 'openai', label: 'OpenAI' }) }), mkc('a5', {}), mkc('a6', { ...nc, connection: undefined, consumes: ['search'] }))
+  const rows = async () => (await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]
+  const by = async (id: string) => (await rows()).find((r) => r.id === id)!
+  assert.deepEqual((await by('a1')).connect, { kind: 'oauth' })
+  assert.deepEqual((await by('a2')).connect, { kind: 'mcp' })
+  assert.deepEqual((await by('a3')).connect, { kind: 'open', target: 'app' })
+  assert.equal((await by('a3')).app, true)
+  assert.equal((await by('a1')).app, undefined)
+  assert.deepEqual((await by('a4')).connect, { kind: 'key', provider: 'openai', label: 'OpenAI' })
+  assert.equal((await by('a5')).connect, undefined)
+  ctx.settings.put({ disabledPlugins: ['a1'] })
+  assert.equal((await by('a1')).connect, undefined)
+  assert.match(ctx.plugins.connectNote(ctx.plugins.get('a1')!, 'Do it.'), /^a1 needs connecting: Do it\. The owner can connect it here: boathouse:\/\/connect\/a1$/)
+  cleanup()
+})
+
+test('needsConnect: enabled needs_connection plugins get a connect note; ready and off ones do not', () => {
+  const nc = { status: () => ({ state: 'needs_connection', hint: 'Do it.' }) } as Partial<PluginManifest>
+  const { ctx, cleanup } = mk([], acct([], { id: 'n1', name: 'n1', ...nc }), acct([], { id: 'n2', name: 'n2', ...nc }), acct([], { id: 'r1', name: 'r1' }))
+  const bot = { ...ctx.agents.ensureMain(), plugins: ['n1', 'n2', 'r1'] }
+  ctx.settings.put({ disabledPlugins: ['n2'] })
+  const notes = ctx.plugins.needsConnect(bot)
+  assert.equal(notes.length, 1)
+  assert.match(notes[0]!, /boathouse:\/\/connect\/n1/)
+  cleanup()
+})

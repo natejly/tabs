@@ -1,18 +1,18 @@
 import type { AppRow, EntryBody, SuggestionPayload } from '@grokbot/protocol'
 
 export const groupApps = (rows: AppRow[]) => ({
-  accounts: rows.filter((r) => r.kind === 'account'),
+  accounts: rows.filter((r) => r.kind === 'account' || (r.app && r.kind !== 'mcp')),
   mcp: rows.filter((r) => r.kind === 'mcp'),
-  builtin: rows.filter((r) => r.kind === 'builtin'),
+  builtin: rows.filter((r) => r.kind === 'builtin' && !r.app),
 })
 
 export type Tone = 'ok' | 'warn' | 'bad' | ''
 export function pillOf(r: AppRow): { label: string; tone: Tone } {
-  if (!r.enabledGlobally) return { label: 'Off in Settings', tone: '' }
+  if (!r.enabledGlobally) return { label: 'Off', tone: '' }
   if (r.state === 'error') return { label: 'Error', tone: 'bad' }
-  if (r.state === 'needs_connection') return { label: r.kind === 'builtin' ? 'Needs setup' : 'Needs sign-in', tone: 'warn' }
   if (r.state === 'needs_review') return { label: 'Review changes', tone: 'warn' }
-  return r.usedBy.length || r.alwaysOn ? { label: 'Connected', tone: 'ok' } : { label: 'Off', tone: '' }
+  if (r.state === 'needs_connection') return { label: 'Connect', tone: 'warn' }
+  return r.usedBy.length || r.alwaysOn ? { label: 'Ready', tone: 'ok' } : { label: 'Off', tone: '' }
 }
 
 /** https is required except for localhost; null = fine. */

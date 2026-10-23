@@ -8,29 +8,29 @@ const diff = (o: Partial<PackageDiff> = {}): PackageDiff => ({ added: [], remove
 const preview = (o: Partial<PackagePreview> = {}): PackagePreview => ({ id: 'a', name: 'A', version: '1.0.0', description: '', icon: 'plug', sha256: 'f'.repeat(64), skills: [], mcp: [], files: [], ...o })
 
 test('groupPlugins: built in (no accounts or MCP) and packages; search by name, description or id', () => {
-  const rows = [row({ id: 'core', name: 'Core' }), row({ id: 'google', kind: 'account', name: 'Google' }), row({ id: 'pkg:acme', name: 'Acme', description: 'Paper tools' }), row({ id: 'mcp:acme-papers', kind: 'mcp', name: 'Papers' })]
+  const rows = [row({ id: 'core', name: 'Core' }), row({ id: 'google', kind: 'account', name: 'Google' }), row({ id: 'code', name: 'Code', app: true }), row({ id: 'pkg:acme', name: 'Acme', description: 'Paper tools' }), row({ id: 'mcp:acme-papers', kind: 'mcp', name: 'Papers' })]
   const g = groupPlugins(rows)
   assert.deepEqual([g.builtin, g.packages].map((l) => l.map((r) => r.id)), [['core'], ['pkg:acme']])
   assert.deepEqual(groupPlugins(rows, 'paper').packages.map((r) => r.id), ['pkg:acme'])
   assert.equal(groupPlugins(rows, 'PAPERS').builtin.length, 0)
   assert.equal(groupPlugins(rows, 'nothing').builtin.length, 0)
-  assert.deepEqual([kindLabel(rows[0]!), kindLabel(rows[2]!), kindLabel(rows[3]!)], ['Built in', 'Package', 'MCP'])
+  assert.deepEqual([kindLabel(rows[0]!), kindLabel(rows[3]!), kindLabel(rows[4]!)], ['Built in', 'Package', 'MCP'])
 })
 
 test('groupSettingsApps: accounts vs MCP servers, packages excluded, search', () => {
-  const rows = [row({ id: 'core' }), row({ id: 'google', kind: 'account', name: 'Google' }), row({ id: 'pkg:acme', name: 'Acme' }), row({ id: 'mcp:acme-papers', kind: 'mcp', name: 'Papers' })]
+  const rows = [row({ id: 'core' }), row({ id: 'google', kind: 'account', name: 'Google' }), row({ id: 'code', name: 'Code', app: true }), row({ id: 'pkg:acme', name: 'Acme' }), row({ id: 'mcp:acme-papers', kind: 'mcp', name: 'Papers' })]
   const g = groupSettingsApps(rows)
-  assert.deepEqual([g.accounts, g.mcp].map((l) => l.map((r) => r.id)), [['google'], ['mcp:acme-papers']])
+  assert.deepEqual([g.accounts, g.mcp].map((l) => l.map((r) => r.id)), [['google', 'code'], ['mcp:acme-papers']])
   assert.deepEqual(groupSettingsApps(rows, 'PAPERS').mcp.map((r) => r.id), ['mcp:acme-papers'])
   assert.equal(groupSettingsApps(rows, 'PAPERS').accounts.length, 0)
 })
 
 test('groupPage: Claude Code is an app; off packages hide unless Tweaker mode; built-in plugins always show', () => {
-  const rows = [row({ id: 'meetings' }), row({ id: 'claude-code' }), row({ id: 'google', kind: 'account' }), row({ id: 'mcp:a', kind: 'mcp' }),
+  const rows = [row({ id: 'meetings' }), row({ id: 'claude-code', app: true }), row({ id: 'google', kind: 'account' }), row({ id: 'mcp:a', kind: 'mcp' }),
     row({ id: 'pkg:on' }), row({ id: 'pkg:off', enabledGlobally: false })]
   const ids = (l: AppRow[]) => l.map((r) => r.id)
   const off = groupPage(rows)
-  assert.deepEqual([ids(off.apps), ids(off.plugins)], [['google', 'claude-code', 'mcp:a'], ['meetings', 'pkg:on']])
+  assert.deepEqual([ids(off.apps), ids(off.plugins)], [['claude-code', 'google', 'mcp:a'], ['meetings', 'pkg:on']])
   assert.deepEqual(ids(groupPage(rows, '', true).plugins), ['meetings', 'pkg:on', 'pkg:off'])
   assert.deepEqual(ids(groupPage(rows, 'meet').plugins), ['meetings'])
 })
