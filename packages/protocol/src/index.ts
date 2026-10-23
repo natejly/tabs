@@ -1321,8 +1321,23 @@ export type PickedPackage = { kind: 'folder'; name: string; files: Record<string
 export type ConnectStep = { step?: string; [k: string]: unknown }
 
 // ---- v3: plan (L5) ----
-export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled'
-export interface PlanItem { content: string; status: PlanStatus }
+export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled' | 'failed'
+/** Derived view. `blocked` and `ready` are pending items; the rest match `status`. */
+export type PlanState = 'blocked' | 'ready' | 'in_progress' | 'completed' | 'failed' | 'cancelled'
+export interface PlanItem {
+  content: string
+  status: PlanStatus
+  /** Stable id. Omitted on older cards; the server defaults it to the 1-based position. */
+  id?: string
+  /** Ids that must be completed before this item can start. */
+  dependsOn?: string[]
+  /** Why a failed or blocked item is not running. */
+  reason?: string
+  /** Upstream id that caused a cascade failure. */
+  blockedBy?: string
+  /** Server-computed. Absent on older cards. */
+  state?: PlanState
+}
 
 // ---- v3: skills (K) ----
 export type SkillStatus = 'ok' | 'changed'
