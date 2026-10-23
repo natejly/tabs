@@ -11,7 +11,7 @@ import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
 import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
-import { RoutineList, TaskList } from './Lists'
+import { RoutineList } from './Lists'
 import { ChromeImport } from './ChromeImport'
 import { BotCoding, useBotSessions } from './code/BotCoding'
 import { ScreenCard } from './ScreenCard'
@@ -23,7 +23,7 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export const ALL_TABS = ['Details', 'Knowledge', 'Library', 'Computer', 'Coding', 'Context'] as const
+export const ALL_TABS = ['Details', 'Knowledge', 'Computer', 'Coding', 'Context'] as const
 export type Tab = (typeof ALL_TABS)[number]
 /** Context (what is in the prompt) is Tweaker mode only; Coding shows only once the Bot has Claude Code sessions. */
 export const tabsFor = (tweaker: boolean, coding = false): readonly Tab[] => ALL_TABS.filter((t) => (t !== 'Context' || tweaker) && (t !== 'Coding' || coding))
@@ -63,7 +63,6 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && <Details agent={agent} />}
         {tab === 'Knowledge' && <Knowledge agent={agent} />}
-        {tab === 'Library' && <BotLibrary agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
         {tab === 'Coding' && !!sessions?.length && <BotCoding sessions={sessions} reload={reloadSessions} />}
         {tab === 'Context' && advancedMode && <ContextPanel agent={agent} onTab={pick} />}
@@ -139,12 +138,8 @@ function Details({ agent }: { agent: Agent }) {
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {advancedMode && <Activity agent={agent} />}
       <section className="pane-section">
-        <h3 className="pane-title">Tasks</h3>
-        <TaskList tasks={tasks.filter((t) => t.agentId === agent.id)} />
-      </section>
-      <section className="pane-section">
         <h3 className="pane-title">Routines</h3>
-        <RoutineList routines={routines.filter((r) => r.agentId === agent.id)} />
+        <RoutineList routines={routines.filter((r) => r.agentId === agent.id)} tasks={tasks.filter((t) => t.agentId === agent.id)} />
         <AddRoutine agentId={agent.id} />
       </section>
       <section className="pane-section">
@@ -173,6 +168,7 @@ function Knowledge({ agent }: { agent: Agent }) {
       <section className="pane-section">
         <h3 className="pane-title">Files</h3>
         <BotFiles agent={agent} />
+        <BotLibrary agent={agent} />
       </section>
     </>
   )
@@ -185,24 +181,24 @@ function BotLibrary({ agent }: { agent: Agent }) {
   const now = useNow(60_000)
   const load = useCallback(() => { setErr(null); api.canvases(agent.id).then(setCanvases).catch((e) => { setErr(e); setCanvases([]) }) }, [agent.id])
   useEffect(() => { setCanvases(null); load() }, [load])
-  // ponytail: documents aren't Bot-scoped in the protocol, so only canvases are listed; the global Library has docs.
+  // ponytail: documents aren't Bot-scoped in the protocol, so only canvases are listed here; the Files page has docs.
   const rows = useMemo(() => libraryRows([], canvases ?? [], { kind: 'all', agentId: agent.id }), [canvases, agent.id])
+  if (canvases === null) return <Skeleton lines={2} />
+  if (!err && rows.length === 0) return null
   return (
-    <section className="pane-section">
+    <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      {canvases === null ? <Skeleton lines={3} /> : rows.length === 0 ? <EmptyState title="Nothing here yet" /> : (
-        <ul className="list compact">
-          {rows.map((r) => (
-            <li key={`${r.type}:${r.id}`} className="item-col">
-              <button className="pane-row" onClick={() => openBeside(r, agent.id)}>
-                <span className="grow truncate item-title" title={r.title}>{r.title}</span>
-                <span className="hint">{formatRelative(r.updatedAt, now)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+      <ul className="list compact">
+        {rows.map((r) => (
+          <li key={`${r.type}:${r.id}`} className="item-col">
+            <button className="pane-row" onClick={() => openBeside(r, agent.id)}>
+              <span className="grow truncate item-title" title={r.title}>{r.title}</span>
+              <span className="hint">{formatRelative(r.updatedAt, now)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
 

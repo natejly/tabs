@@ -86,7 +86,7 @@ export function Library() {
   return (
     <div className="page">
       <div className="stack gap">
-        <div className="page-head"><div><h1 className="page-title">Library</h1></div></div>
+        <div className="page-head"><div><h1 className="page-title">Files</h1></div></div>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         <div className="row gap">
           <select className="select" aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)}>{KIND_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
@@ -104,7 +104,7 @@ export function Library() {
         {autoSave !== null && (
           <label className="check">
             <input type="checkbox" checked={autoSave} onChange={(e) => toggleAuto(e.target.checked)} />
-            Auto-save long replies (documents over 1,500 words and whole code files) to the Library
+            Auto-save long replies (documents over 1,500 words and whole code files) to Files
           </label>
         )}
       </div>

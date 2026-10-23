@@ -33,8 +33,8 @@ const MENTION_TAGS = ['p', 'li', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
 const mentionComponents = (names: string[]): NonNullable<Options['components']> =>
   Object.fromEntries(MENTION_TAGS.map((Tag) => [Tag, ({ node: _n, children, ...rest }: { node?: unknown; children?: ReactNode }) => <Tag {...rest}>{chipify(children, names)}</Tag>]))
 
-/** "Save to Library": makes a Bot file from a reply, a code block or a table. */
-export function SaveButton({ agentId, get, format, lang, label = 'Save to Library' }: { agentId: string; get(): string; format: 'md' | 'code' | 'csv'; lang?: string; label?: string }) {
+/** "Save to Files": makes a Bot file from a reply, a code block or a table. */
+export function SaveButton({ agentId, get, format, lang, label = 'Save to Files' }: { agentId: string; get(): string; format: 'md' | 'code' | 'csv'; lang?: string; label?: string }) {
   const [state, setState] = useState<'idle' | 'busy' | 'saved' | string>('idle')
   const save = async () => {
     setState('busy')
