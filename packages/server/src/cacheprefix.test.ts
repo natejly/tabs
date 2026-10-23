@@ -1,9 +1,21 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Agent } from '@boathouse/protocol'
 import type { PluginManifest } from './plugins/types.js'
+import { systemBlocks } from './prompt.js'
 import { mem } from './plugins/optmem/optmem.js'
 import { cachePrefix } from './snapshot.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
+
+test('stable persona blocks are reused when only the tail changes', () => {
+  const agent = { name: 'Boathouse', instructions: 'be brief' } as Agent
+  const skills = [{ name: 's', description: 'd' }]
+  const a = systemBlocks(agent, { skills })
+  const b = systemBlocks(agent, { skills, context: ['clock moved'] })
+  assert.equal(a[0], b[0])
+  assert.equal(a[1], b[1])
+  assert.equal(b.length, a.length + 1)
+})
 
 test('cache prefix is byte-stable across turns when memory and the clock change', async () => {
   const claude = new FakeClaude([[text('one')], [text('two')]])
