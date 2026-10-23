@@ -36,16 +36,16 @@ export function CodePanel() {
         {TABS.map((t) => <button key={t.id} type="button" role="tab" className="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>)}
       </div>
       <div className="code-body">
-        {tab === 'sessions' && <Sessions onNew={() => setDialog({})} onRepos={() => setTab('repos')} />}
+        {tab === 'sessions' && <Sessions onNew={() => setDialog({})} />}
         {tab === 'merges' && <MergeQueue />}
         {tab === 'repos' && <ReposSettings />}
       </div>
-      {dialog && <NewSessionDialog init={dialog} onClose={() => setDialog(null)} onRepos={() => { setDialog(null); setTab('repos') }} />}
+      {dialog && <NewSessionDialog init={dialog} onClose={() => setDialog(null)} />}
     </div>
   )
 }
 
-function Sessions({ onNew, onRepos }: { onNew(): void; onRepos(): void }) {
+function Sessions({ onNew }: { onNew(): void }) {
   const { openBeside } = useApp()
   const { data, err, reload } = usePoll(codeApi.sessions, 1500)
   const { config } = useCodeConfig()
@@ -70,9 +70,6 @@ function Sessions({ onNew, onRepos }: { onNew(): void; onRepos(): void }) {
   )
   return (
     <div className="stack gap-3">
-      {config && config.repos.length === 0 && (
-        <div className="banner info" role="status"><div className="banner-text">Add a repo first.</div><div className="banner-actions"><button type="button" className="btn sm" onClick={onRepos}>Repos</button></div></div>
-      )}
       {stopErr && <p className="error-text" role="alert">{stopErr}</p>}
       {data.length === 0 && <p className="hint">No sessions yet. <button type="button" className="btn sm" onClick={onNew}>New session</button></p>}
       {groups.filter((g) => g.rows.length).map((g) => (

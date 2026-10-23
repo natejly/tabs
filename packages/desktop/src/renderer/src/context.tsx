@@ -1,7 +1,8 @@
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@grokbot/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
-import { emit } from './lib/bus'
+import { emit, on } from './lib/bus'
+import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
@@ -241,6 +242,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const target = viewTarget(raw)
     if (target.startsWith('inbox/') && target.length > 6) return void openInboxItem(target.slice(6))
     if (target.startsWith('chat:')) return select(target.slice(5))
+    if (target.startsWith('connect:') && target.length > 8) { openAppNext(target.slice(8), true); emit('apps:open'); return setView('apps') } // open the app's page and start its connect flow
     if (target === 'chat') {
       const a = agentsRef.current
       const main = a.find((x) => x.isMain) ?? a[0]
@@ -253,6 +255,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
 
   const stopAll = useCallback(async () => {
     setSettings((s) => ({ ...s, halted: true }))

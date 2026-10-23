@@ -21,5 +21,5 @@ test('openai request shape, batching of 64, key header, no query prefix, index o
   assert.ok(Math.abs(Math.hypot(...out[0]!) - 1) < 1e-5)
   await e.embed(['hi'], 'query')
   assert.equal(calls[2]!.body.input[0], 'hi')
-  await assert.rejects(new OpenAIEmbedder(() => undefined, f).embed(['x'], 'query'), /No OpenAI API key.*Settings → Providers/)
+  await assert.rejects(new OpenAIEmbedder(() => undefined, f).embed(['x'], 'query'), /OpenAI API key.*Settings > Models/)
 })

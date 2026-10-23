@@ -6,12 +6,15 @@ const B = '/api/claude-code'
 const arr = <T>(x: unknown, key: string): T[] => (Array.isArray(x) ? (x as T[]) : ((x as Record<string, T[]> | null)?.[key] ?? []))
 
 export interface CodeStartBody { repoId: string; worktree: 'new' | 'none' | string; branch?: string; prompt: string; title?: string; agentId?: string; model?: string; resume?: string; confirm?: boolean }
+export interface CodeCandidate { path: string; label: string; lastUsedAt: number }
 export interface CodeWorktree { path: string; branch: string; head: string }
 
 export const codeApi = {
   summary: () => req<CodeSummary>('GET', `${B}/summary`),
   config: () => req<CodeConfig>('GET', `${B}/config`),
   putConfig: (c: CodeConfig) => req<CodeConfig>('PUT', `${B}/config`, c),
+  candidates: () => req<CodeCandidate[]>('GET', `${B}/repos/candidates`),
+  addRepo: (path: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path }),
   worktrees: async (repoId: string) => arr<CodeWorktree>(await req('GET', `${B}/repos/${encodeURIComponent(repoId)}/worktrees`), 'worktrees'),
   sessions: async () => arr<CodeSession>(await req('GET', `${B}/sessions`), 'sessions'),
   session: (id: string) => req<CodeSession>('GET', `${B}/sessions/${id}`),

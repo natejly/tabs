@@ -6,15 +6,16 @@ import { groupApps, mcpUrlError, outboxLabel, pillOf, runOAuth, suggestionText }
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: ['a'], tools: [], version: '1', enabledGlobally: true, ...o })
 
 test('groupApps splits by kind and keeps order', () => {
-  const g = groupApps([row({ id: 'a', kind: 'mcp' }), row({ id: 'b', kind: 'account' }), row({ id: 'c' }), row({ id: 'd', kind: 'mcp' })])
-  assert.deepEqual([g.accounts, g.mcp, g.builtin].map((l) => l.map((r) => r.id)), [['b'], ['a', 'd'], ['c']])
+  const g = groupApps([row({ id: 'a', kind: 'mcp' }), row({ id: 'b', kind: 'account' }), row({ id: 'c' }), row({ id: 'd', kind: 'mcp' }), row({ id: 'e', app: true })])
+  assert.deepEqual([g.accounts, g.mcp, g.builtin].map((l) => l.map((r) => r.id)), [['b', 'e'], ['a', 'd'], ['c']])
 })
 
-test('pillOf: Connected, Needs sign-in, Error, Review changes, Off', () => {
-  assert.equal(pillOf(row({})).label, 'Connected')
+test('pillOf: Ready, Connect, Error, Review changes, Off', () => {
+  assert.equal(pillOf(row({})).label, 'Ready')
   assert.equal(pillOf(row({ usedBy: [] })).label, 'Off')
-  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'account' })).label, 'Needs sign-in')
-  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'builtin' })).label, 'Needs setup')
+  assert.equal(pillOf(row({ enabledGlobally: false })).label, 'Off')
+  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'account' })).label, 'Connect')
+  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'builtin' })).label, 'Connect')
   assert.equal(pillOf(row({ state: 'error' })).tone, 'bad')
   assert.equal(pillOf(row({ state: 'needs_review', kind: 'mcp' })).label, 'Review changes')
 })
