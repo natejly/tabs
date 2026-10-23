@@ -2,7 +2,7 @@ import { codeApi } from './api'
 
 export type CodeAction = 'stop' | { kind: 'hint'; text: string }
 
-const ASK: CodeAction = { kind: 'hint', text: 'Ask this Bot to code. A running session stays in the chat.' }
+const ASK: CodeAction = { kind: 'hint', text: 'Ask this Bot to code. Sessions are listed under Code.' }
 
 /** `/code [stop]`: stop a live session, or tell the owner to ask the Bot. There is no coding dashboard. */
 export function codeCommand(args: string, s: { hasLive: boolean }): CodeAction {

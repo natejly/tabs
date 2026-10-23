@@ -14,7 +14,7 @@ export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
 /** Cards the owner approves, edits, or sends. Everything else is a line. */
 const DECISION_WIDGET = new Set([
   'core.choice', 'core.confirm', 'google.draft', 'google.event',
-  'computer.newfiles', 'botintro.offer', 'botintro.summary', 'claude-code.session', 'claude-code.pick_repo', 'meetings.card',
+  'computer.newfiles', 'botintro.offer', 'botintro.summary', 'claude-code.pick_repo', 'meetings.card',
 ])
 export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || /purchase|checkout/i.test(type)
 
@@ -24,6 +24,8 @@ export function visibleEntry(e: Entry, tweaker: boolean): boolean {
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || tweaker // Bot-to-Bot cards are part of the chat in every mode
   if (b.kind === 'tool_call' && isReadTool(b.name)) return !b.via || tweaker // one collapsed line, even in normal mode
+  if (b.kind === 'widget' && b.type === 'claude-code.session') return false // the Code rail lists it; the side panel opens it
+  if (!tweaker && b.kind === 'assistant_text' && b.streaming) return false // simple mode shows the bubble once it is finished
   if (tweaker) return true
   if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, routine/task events
   return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise
