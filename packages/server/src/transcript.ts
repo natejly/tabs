@@ -92,6 +92,19 @@ export class Transcript {
       .map((x) => x.e)
   }
 
+  /** Palette search: every query word must appear. ponytail: newest 4000 text rows, FTS5 if this gets slow. */
+  searchText(query: string, limit = 8): Entry[] {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length) return []
+    const textOf = (e: Entry) => (e.body.kind === 'user_message' || e.body.kind === 'assistant_text' ? e.body.text.toLowerCase() : '')
+    return this.db
+      .prepare("SELECT data FROM entries WHERE kind IN ('user_message','assistant_text') ORDER BY updated_seq DESC LIMIT 4000")
+      .all()
+      .map(row)
+      .filter((e) => !(e.body.kind === 'assistant_text' && e.body.streaming) && words.every((w) => textOf(e).includes(w)))
+      .slice(0, limit)
+  }
+
   removeAgent(agentId: string): void {
     this.db.prepare('DELETE FROM entries WHERE agent_id=?').run(agentId)
   }

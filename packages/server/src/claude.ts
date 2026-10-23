@@ -18,6 +18,8 @@ export interface TurnRequest {
   /** For usage + budget accounting (H1). Omitted = unattributed. */
   agentId?: string
   source?: Initiator | 'prewarm'
+  /** Subagent model call (loop log only). */
+  child?: boolean
   /** L6: `none` on the last allowed round so the model must answer in text. */
   toolChoice?: 'none'
   /** L8: thinking display (default summarized). */
@@ -215,6 +217,7 @@ export interface Guards {
   /** A call was refused for budget: pause that Bot's routines/heartbeat. */
   onBudgetRefusal(scope: 'total' | 'bot', agentId: string | undefined, message: string): void
   audit(kind: string, agentId: string | undefined, data: Record<string, unknown>): void
+  trace?(row: Record<string, unknown>): void
 }
 
 /** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
@@ -228,25 +231,40 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     g.onBudgetRefusal(over.scope, agentId, over.message)
     throw new Error(over.message)
   }
-  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage) =>
-    g.usage.record({ agentId, source, model, tokens: tokensOf(m) })
+  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false) => {
+    const tokens = tokensOf(m)
+    const costUsd = g.usage.record({ agentId, source, model, tokens })
+    g.trace?.({
+      type: 'model', model, agentId, source, latencyMs, costUsd, child,
+      input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
+    })
+  }
   return {
     async stream(req, h) {
       const source = req.source ?? 'user'
       before(req.agentId, source)
+      const t0 = Date.now()
       const m = await inner.stream(req, h)
-      record(req.agentId, source, req.model, m)
+      record(req.agentId, source, req.model, m, Date.now() - t0, req.child === true)
       return m
     },
     async review(req) {
       before(req.agentId, 'reviewer')
-      return inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source: 'reviewer', model: req.model, tokens }) })
+      const t0 = Date.now()
+      let costUsd = 0
+      const out = await inner.review({
+        ...req,
+        onUsage: (tokens) => { costUsd = g.usage.record({ agentId: req.agentId, source: 'reviewer', model: req.model, tokens }) },
+      })
+      g.trace?.({ type: 'model', model: req.model, agentId: req.agentId, source: 'reviewer', latencyMs: Date.now() - t0, costUsd, child: false })
+      return out
     },
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
         before(req.agentId, 'prewarm')
+        const t0 = Date.now()
         const m = await inner.prewarm!(req)
-        record(req.agentId, 'prewarm', req.model, m)
+        record(req.agentId, 'prewarm', req.model, m, Date.now() - t0)
         return m
       },
     }),

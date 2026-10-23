@@ -117,7 +117,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     const name = boxName(agentId)
     const s = await state(agentId)
     if (s === 'running') return
-    if (s === 'unavailable') throw new Error('Docker is not available (is Docker running?). The box cannot start.')
+    if (s === 'unavailable') throw new Error('Docker is not available (is Docker running?). The box cannot start. Use the host_* tools on the owner\'s Mac instead if the task can run there.')
     const r =
       s === 'stopped'
         ? await run(['start', name])

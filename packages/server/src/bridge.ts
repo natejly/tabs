@@ -12,7 +12,7 @@ const ONLINE_WINDOW_MS = 30_000 // H8: online = watch stream open or polled with
 const PICKUP_MS = 30_000 // H8: a request the daemon has not picked up by then fails
 const CRED_TTL_MS = 12 * 3600_000 // H11
 const REDELIVER_MS = 30_000
-export const OFFLINE_MESSAGE = 'Your computer is offline or not responding'
+export const OFFLINE_MESSAGE = 'Your computer is offline or not responding. Use your own computer (box_* tools) instead if the task can run there.'
 
 export interface BridgeOpts {
   /** H7: refuse requests while the kill switch is on. */
@@ -134,7 +134,7 @@ export class Bridge {
     if (this.opts.halted?.()) return Promise.reject(new Error('Boathouse is stopped. Resume in Settings.'))
     const machine = this.connectedMachine()
     if (!machine)
-      return Promise.reject(new Error(this.machines.list().length ? OFFLINE_MESSAGE : 'No computer is connected. Open the desktop app.'))
+      return Promise.reject(new Error(this.machines.list().length ? OFFLINE_MESSAGE : 'No computer is connected. Open the desktop app. Use your own computer (box_* tools) instead if the task can run there.'))
     const rid = 'requestId' in frame ? frame.requestId : uid()
     const audit = (kind: string, extra: Record<string, unknown> = {}) =>
       this.opts.audit?.(kind, undefined, { machineId: machine.machineId, requestId: rid, type: frame.type, ...extra })

@@ -43,6 +43,8 @@ export interface Settings {
   effort: Effort
   timezone: string
   theme: 'dark' | 'light'
+  /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
+  taskLocation: 'host' | 'box'
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   budget: Budget
@@ -83,6 +85,7 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: 'UTC',
   theme: 'dark',
+  taskLocation: 'box',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   budget: DEFAULT_BUDGET,
@@ -224,6 +227,7 @@ export interface Machine {
 export const TOOL_NAMES = [
   'box_shell', 'box_read_file', 'box_write_file', 'box_list_directory',
   'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
+  'host_session_start', 'host_session_send', 'host_session_read', 'host_session_stop',
   'web_search', 'web_fetch',
   'memory_note', 'memory_nap', 'memory_recall', 'memory_zoom', 'memory_forget', 'conversation_search',
   'routine_create', 'routine_update', 'routine_delete', 'routine_list',
@@ -239,6 +243,10 @@ export const TOOL_SURFACES: Partial<Record<ToolName, Surface>> = {
   host_read_file: 'host_read',
   host_list_directory: 'host_read',
   host_write_file: 'host_write',
+  host_session_start: 'host_shell',
+  host_session_send: 'host_shell',
+  host_session_read: 'host_read',
+  host_session_stop: 'host_shell',
   routine_create: 'automation_write',
   routine_update: 'automation_write',
   routine_delete: 'automation_write',
@@ -269,6 +277,8 @@ export type EntryBody =
       outputTail?: string
       startedAt: number
       endedAt?: number
+      /** Set on task/spawn_subagent: the child transcript lives in session `sub:<taskId>`. */
+      taskId?: string
     }
   | {
       kind: 'approval'
@@ -514,3 +524,17 @@ export interface Suggestion {
   result?: Record<string, unknown>
 }
 export const MAX_OPEN_SUGGESTIONS = 2
+
+/** `GET /api/search?q=` hit. `fileType` set for library docs and canvases. */
+export type SearchKind = 'chat' | 'file' | 'task' | 'routine'
+export interface SearchHit {
+  kind: SearchKind
+  id: string
+  title: string
+  detail?: string
+  agentId?: string
+  /** Set when the hit is a message, so the client can scroll to it. */
+  entryId?: string
+  fileType?: 'doc' | 'canvas'
+  version?: number
+}

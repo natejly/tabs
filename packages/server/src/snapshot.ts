@@ -6,8 +6,20 @@ import { systemBlocks } from './prompt.js'
 import { errMsg } from './util.js'
 import type { ToolDef } from './tools/types.js'
 
-/** Plugins that subagent children never get: no recursion, no owner's Mac, no schedules. */
-const CHILD_EXCLUDED = new Set(['agents', 'mac', 'routines'])
+/** Recursion is never granted to a child, even if the orchestrator names `task`. */
+const CHILD_NEVER = new Set(['agents'])
+/** Default child pool (when the orchestrator omits `tools`): no owner's Mac, no schedules. */
+const CHILD_DEFAULT_EXCLUDED = new Set(['mac', 'routines'])
+/** Shell/terminal tools. A subagent gets these only when the orchestrator grants `terminal` or names them. */
+export const TERMINAL_TOOLS = [
+  'box_shell',
+  'host_shell',
+  'host_session_start',
+  'host_session_send',
+  'host_session_read',
+  'host_session_stop',
+] as const
+const TERMINAL = new Set<string>(TERMINAL_TOOLS)
 export const TOOL_SEARCH_THRESHOLD = 15
 export const TOOL_SEARCH_NAME = 'tool_search_tool_bm25'
 /** API limit on `strict` tools per request. */
@@ -29,22 +41,35 @@ export interface Snapshot {
 
 export interface SnapshotOpts {
   child?: boolean
-  /** Restrict to these tool names (heartbeat). */
+  /** Restrict to these tool names (heartbeat, subagent allowlist). */
   only?: string[]
+}
+
+/** Tool names a subagent of `agent` may use. `granted` undefined = default (no terminal); `[]` = none. `terminal` expands to shell tools. */
+export function childToolNames(ctx: Ctx, agent: Agent, granted?: string[]): string[] {
+  if (granted === undefined) return [...buildSnapshot(ctx, agent, { child: true }).owner.keys()]
+  const only = granted.flatMap((t) => (t === 'terminal' ? [...TERMINAL_TOOLS] : [t]))
+  return [...buildSnapshot(ctx, agent, { child: true, only }).owner.keys()]
 }
 
 interface Entry { plugin: string; name: string; hot: boolean; def?: ToolDef; param?: ToolParam }
 
 export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Snapshot {
   const entries: Entry[] = []
+  const hostFirst = ctx.settings.get().taskLocation === 'host' // preferred-location tools stay loaded, not deferred
   const outbound = new Set<string>()
   const untrusted = new Set<string>()
   for (const m of ctx.plugins.activeFor(agent)) {
-    if (o.child && CHILD_EXCLUDED.has(m.id)) continue
-    const take = (name: string) => !o.only || o.only.includes(name)
+    if (o.child && CHILD_NEVER.has(m.id)) continue
+    if (o.child && !o.only && CHILD_DEFAULT_EXCLUDED.has(m.id)) continue
+    const take = (name: string) => {
+      if (o.only) return o.only.includes(name)
+      if (o.child && TERMINAL.has(name)) return false
+      return true
+    }
     for (const def of m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name)) continue
-      entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name), def })
+      entries.push({ plugin: m.id, name: def.name, hot: m.hot.includes(def.name) || (hostFirst && def.name.startsWith('host_')), def })
     }
     for (const param of m.serverTools ?? []) {
       const name = serverToolName(param)
@@ -105,6 +130,7 @@ export function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot) {
       if (!owners.has(m.id)) return []
       try { return m.context?.(ctx, agent, (t) => snap.owner.has(t)) ?? [] } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`); return [] }
     }),
+    taskLocation: ctx.settings.get().taskLocation,
     globalInstructions: ctx.settings.get().loop.globalInstructions,
     skills,
     notEnabled: ctx.plugins.notEnabled(agent),

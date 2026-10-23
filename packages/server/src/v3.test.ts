@@ -10,7 +10,7 @@ import { CLEAR_TOOL_USES, withoutToolSearch } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import type { PluginManifest } from './plugins/types.js'
-import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
@@ -556,7 +556,101 @@ test('L9: task with `agent` runs as that Bot with its plugins; foreground return
     assert.equal(ctx.tasks.list(main.id)[0].status, 'done')
     // foreground: no follow-up turn was queued for the result
     assert.equal(claude.calls.length, 3)
+    const parent = ctx.tx.page(main.id, undefined, 500).filter((e) => e.sessionId === main.currentSessionId)
+    const lastParent = parent.at(-1)
+    assert.equal(lastParent?.body.kind, 'assistant_text')
+    assert.equal(lastParent?.body.kind === 'assistant_text' ? lastParent.body.text : '', 'Delegated, done.')
+    assert.ok(!parent.some((e) => e.body.kind === 'task_event' || (e.body.kind === 'assistant_text' && e.body.text === 'The doc is written.')))
+    assert.ok(ctx.tx.page(main.id, undefined, 500).some((e) => e.sessionId.startsWith('sub:') && e.body.kind === 'assistant_text' && e.body.text === 'The doc is written.'))
   })
+})
+
+test('L9: default subagent has no terminal tools and is told the allowlist', async () => {
+  const script: Script = [
+    [toolUse('k1', 'task', { description: 'look', prompt: 'Read the files' })],
+    [text('looked')],
+    [text('ok')],
+  ]
+  await withCtx(script, async ({ ctx, claude, main }) => {
+    await run(ctx, main.id, 'm1', 'delegate')
+    const child = claude.calls[1]
+    const cn = names(child)
+    assert.ok(cn.includes('box_read_file') && cn.includes('web_search') && cn.includes('todo_write'))
+    assert.ok(!cn.includes('box_shell') && !cn.includes('host_shell') && !cn.includes('host_session_start'))
+    assert.ok(!cn.includes('task') && !cn.includes('spawn_subagent'))
+    const job = JSON.stringify(child.messages)
+    assert.match(job, /Tools you may use:/)
+    assert.match(job, /box_read_file/)
+    assert.doesNotMatch(job, /box_shell/)
+    assert.match(job, /cannot run terminal or shell commands/)
+  })
+})
+
+test('L9: task tools allowlist is the complete child toolset; terminal is opt-in', async () => {
+  const script: Script = [
+    [toolUse('k1', 'task', { description: 'search', prompt: 'Find it', tools: ['web_search', 'todo_write'] })],
+    [text('found')],
+    [text('ok')],
+  ]
+  await withCtx(script, async ({ ctx, claude, main }) => {
+    await run(ctx, main.id, 'm1', 'delegate')
+    const cn = names(claude.calls[1]).filter((n) => n !== 'tool_search_tool_bm25')
+    assert.deepEqual(cn, ['todo_write', 'web_search'])
+    assert.ok(!cn.includes('box_read_file') && !cn.includes('box_shell') && !cn.includes('host_shell') && !cn.includes('write_document'))
+    assert.match(JSON.stringify(claude.calls[1].messages), /Tools you may use: todo_write, web_search/)
+  })
+})
+
+test('L9: tools:[] is no tools; listing task cannot grant recursion', async () => {
+  const script: Script = [
+    [toolUse('k1', 'task', { description: 'none', prompt: 'think', tools: [] })],
+    [text('thought')],
+    [text('ok1')],
+    [toolUse('k2', 'task', { description: 'recurse', prompt: 'spawn', tools: ['task', 'spawn_subagent', 'memory_note'] })],
+    [text('nope')],
+    [text('ok2')],
+  ]
+  await withCtx(script, async ({ ctx, claude, main }) => {
+    await run(ctx, main.id, 'm1', 'none')
+    assert.deepEqual(names(claude.calls[1]).filter((n) => !n.startsWith('tool_search')), [])
+    await run(ctx, main.id, 'm2', 'recurse')
+    const cn = names(claude.calls[4])
+    assert.ok(!cn.includes('task') && !cn.includes('spawn_subagent') && !cn.includes('memory_note'))
+  })
+})
+
+test('L9: terminal grant uses the same box_shell path; without it shell is rejected', async () => {
+  const box = new FakeBox()
+  const claude = new FakeClaude([
+    [toolUse('k1', 'task', { description: 'run', prompt: 'echo', tools: ['terminal'] })],
+    [toolUse('s1', 'box_shell', { command: 'echo hi' })],
+    [text('ran')],
+    [text('ok')],
+    [toolUse('k2', 'task', { description: 'sneak', prompt: 'echo' })],
+    [toolUse('s2', 'box_shell', { command: 'echo nope' })],
+    [text('blocked')],
+    [text('ok2')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+    await run(ctx, main.id, 'm1', 'go')
+    const granted = names(claude.calls[1])
+    assert.ok(granted.includes('box_shell') && granted.includes('host_shell') && granted.includes('host_session_start'))
+    assert.ok(!granted.includes('web_search') && !granted.includes('task'))
+    assert.deepEqual(box.commands, ['echo hi'])
+    assert.match(JSON.stringify(claude.calls[1].messages), /Tools you may use:[\s\S]*box_shell/)
+    assert.doesNotMatch(JSON.stringify(claude.calls[1].messages), /cannot run terminal or shell commands/)
+
+    await run(ctx, main.id, 'm2', 'sneak')
+    assert.ok(!names(claude.calls[5]).includes('box_shell'))
+    assert.equal(box.commands.length, 1)
+    const sneak = claude.calls[6].messages.at(-1)
+    assert.match(JSON.stringify(sneak), /Unknown tool \\"box_shell\\"|not enabled/)
+  } finally {
+    cleanup()
+  }
 })
 
 test('L9: task background returns immediately and notifies on completion; unknown agent is an actionable error', async () => {
@@ -567,12 +661,32 @@ test('L9: task background returns immediately and notifies on completion; unknow
     [text('got the result')],
   ]
   await withCtx(script, async ({ ctx, claude, main }) => {
+    ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: false, everyMinutes: 120 }, activeHours: { start: '00:00', end: '00:01' }, digestTime: null } })
+    ctx.settings.put({ timezone: 'UTC' })
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
     await waitFor(() => ctx.tasks.list(main.id).some((t) => t.status === 'done'))
     await ctx.loop.idle(main.id)
     assert.match(toolOut(ctx, main.id, 'k1')!.output ?? '', /Started subagent task/)
     assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /no Bot with id "nope"/)
     assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Background subagent task \\"bg\\" finished/)
+    const all = ctx.tx.page(main.id, undefined, 500)
+    const parent = all.filter((e) => e.sessionId === main.currentSessionId)
+    const last = parent.at(-1)
+    assert.equal(last?.body.kind, 'assistant_text')
+    if (last?.body.kind === 'assistant_text') {
+      assert.equal(last.body.text, 'got the result')
+      assert.equal(last.body.proactive, undefined)
+      assert.equal(last.body.held, undefined)
+    }
+    assert.ok(!parent.some((e) => e.body.kind === 'task_event' || (e.body.kind === 'user_message' && e.body.initiator === 'task')))
+    assert.ok(all.some((e) => e.sessionId.startsWith('sub:') && e.body.kind === 'assistant_text' && e.body.text === 'child result'))
+    const log = fs.readFileSync(path.join(ctx.cfg.dataRoot, 'logs', 'loop.jsonl'), 'utf8')
+    assert.match(log, /"type":"step"/)
+    assert.match(log, /"type":"model"/)
+    assert.match(log, /"type":"tool"/)
+    assert.match(log, /"phase":"spawn"/)
+    assert.match(log, /"phase":"finish"/)
+    assert.match(log, new RegExp(`"parentAgentId":"${main.id}"`))
   })
 })
 
