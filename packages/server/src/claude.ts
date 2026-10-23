@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { Effort, Initiator, Settings } from '@grokbot/protocol'
 import { ProviderError } from './providers/wire.js'
-import { tokensOf, type Tokens, type Usage } from './usage.js'
+import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage
 export type Msg = Anthropic.Beta.Messages.BetaMessageParam
@@ -261,12 +261,12 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     }
     throw new Error(over.message)
   }
-  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false) => {
-    const tokens = tokensOf(m)
+  const record = (agentId: string | undefined, source: string, model: string, tokens: Tokens, latencyMs: number, ttftMs: number | undefined, child = false) => {
     g.usage.record({ agentId, source, model, tokens })
     g.trace?.({
-      type: 'model', model, agentId, source, latencyMs, child,
+      type: 'model', model, agentId, source, latencyMs, ttftMs, child,
       input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
+      cacheHit: tokens.cacheRead > 0, costUsd: estimateUsd(model, tokens),
     })
   }
   return {
@@ -274,16 +274,32 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       const source = req.source ?? 'user'
       before(req.agentId, source, req.model)
       const t0 = Date.now()
-      const m = await inner.stream(req, h)
-      record(req.agentId, source, req.model, m, Date.now() - t0, req.child === true)
+      let ttftMs: number | undefined
+      const mark = () => { if (ttftMs === undefined) ttftMs = Date.now() - t0 }
+      const m = await inner.stream(req, {
+        start: (k) => { mark(); h.start(k) },
+        delta(k, t) {
+          if (t) mark()
+          h.delta(k, t)
+        },
+        toolInput: h.toolInput ? (id, name, d) => { if (d) mark(); h.toolInput!(id, name, d) } : undefined,
+      })
+      // A tool block that arrives whole has no streamed token; the reply itself is the first byte.
+      record(req.agentId, source, req.model, tokensOf(m), Date.now() - t0, ttftMs ?? Date.now() - t0, req.child === true)
       return m
     },
     async review(req) {
       const source = req.source ?? 'reviewer'
       before(req.agentId, source, req.model)
       const t0 = Date.now()
-      const out = await inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source, model: req.model, tokens }) })
-      g.trace?.({ type: 'model', model: req.model, agentId: req.agentId, source, latencyMs: Date.now() - t0, child: false })
+      let tokens: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
+      const out = await inner.review({ ...req, onUsage: (t) => { tokens = t; g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: t }) } })
+      const latencyMs = Date.now() - t0
+      g.trace?.({
+        type: 'model', model: req.model, agentId: req.agentId, source, latencyMs, ttftMs: latencyMs, child: false,
+        input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
+        cacheHit: tokens.cacheRead > 0, costUsd: estimateUsd(req.model, tokens),
+      })
       return out
     },
     ...(inner.prewarm && {
@@ -291,7 +307,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
         before(req.agentId, 'prewarm', req.model)
         const t0 = Date.now()
         const m = await inner.prewarm!(req)
-        record(req.agentId, 'prewarm', req.model, m, Date.now() - t0)
+        record(req.agentId, 'prewarm', req.model, tokensOf(m), Date.now() - t0, undefined)
         return m
       },
     }),

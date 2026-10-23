@@ -63,20 +63,34 @@ test('local search: modes. off sends everything, local forces search, native doe
   })
 })
 
-test('local search: a per-Bot override wins; unloaded tools are refused with a hint; blocked tools are never found', async () => {
-  await withCtx([[toolUse('u1', 'host_list_directory', { path: '/' })], [toolUse('s1', 'tool_search', { query: 'shell command' })], [text('ok')]], async ({ ctx, claude, id }) => {
+test('local search: a per-Bot override wins; a call by name runs and loads; blocked tools are never found', async () => {
+  await withCtx([[toolUse('u1', 'routine_list', {})], [toolUse('s1', 'tool_search', { query: 'shell command' })], [text('ok')]], async ({ ctx, claude, id }) => {
     ctx.settings.put({ model: 'openai:gpt-5', loop: { toolSearch: 'off' }, toolPolicy: { host_shell: 'block' } })
     ctx.agents.update(id, { context: { toolSearch: 'auto' } })
     await run(ctx, id, 'm1', 'x')
-    assert.ok(names(claude.calls[0]!).includes('tool_search'))
-    const out = (tid: string) => { const b = ctx.tx.toolCall(tid)?.body; return b?.kind === 'tool_call' ? b : undefined }
-    assert.match(out('u1')!.output ?? '', /not loaded yet.*tool_search/)
+    const n0 = names(claude.calls[0]!)
+    assert.ok(n0.includes('tool_search'))
+    assert.ok(!n0.includes('routine_list'))
+    const body = ctx.tx.toolCall('u1')?.body
+    assert.match(body?.kind === 'tool_call' ? body.output ?? '' : '', /No routines/)
+    assert.ok(loadedTools(ctx, ctx.agents.get(id)!.currentSessionId).includes('routine_list'))
     assert.ok(!names(claude.calls[2]!).includes('host_shell')) // blocked: filtered before it can be found
   })
 })
 
-test('anthropic keeps native tool search', async () => {
+test('anthropic auto sends core tools plus namespace loaders, not every cold schema', async () => {
   await withCtx([[text('a')]], async ({ ctx, claude, id }) => {
+    await run(ctx, id, 'm1', 'x')
+    const n = claude.calls[0]!.tools as { type?: string; name: string }[]
+    assert.ok(n.some((t) => t.name === 'load_namespace') && n.some((t) => t.name === 'tool_search'))
+    assert.ok(!n.some((t) => t.type === 'tool_search_tool_bm25_20251119'))
+    assert.ok(!n.some((t) => t.name === 'host_shell'))
+  })
+})
+
+test('anthropic native keeps server tool search', async () => {
+  await withCtx([[text('a')]], async ({ ctx, claude, id }) => {
+    ctx.settings.put({ loop: { toolSearch: 'native' } })
     await run(ctx, id, 'm1', 'x')
     const n = claude.calls[0]!.tools as { type?: string; name: string }[]
     assert.equal(n[0]!.type, 'tool_search_tool_bm25_20251119')

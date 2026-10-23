@@ -198,11 +198,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const submit = async (payload: Payload, queue = false) => {
     setSending(true)
     setError(null)
+    emit('bot-busy', { agentId })
     last.current = { ...payload, queue }
     try {
       await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue, undefined, payload.replyTo)
       last.current = null
     } catch (e) {
+      emit('bot-idle', { agentId })
       setError(errText(e))
       // Put the message back so nothing is lost.
       setText((cur) => cur || payload.text)

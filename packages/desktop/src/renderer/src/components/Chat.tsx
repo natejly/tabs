@@ -52,9 +52,20 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
   const agentId = (crew ?? agent)!.id
+  const [pending, setPending] = useState(false)
+  const sawBusy = useRef(false)
   const tile = useTile()
   const active = useRef(true) // split-screen: window shortcuts and bus events act only in the focused tile
   active.current = !tile || tile.focused
+  useEffect(() => { setPending(false); sawBusy.current = false }, [agentId])
+  useEffect(() => on('bot-busy', (d) => { if (active.current && (d as { agentId?: string })?.agentId === agentId) setPending(true) }), [agentId])
+  useEffect(() => on('bot-idle', (d) => { if ((d as { agentId?: string })?.agentId === agentId) setPending(false) }), [agentId])
+  useEffect(() => {
+    const s = agent?.status
+    if (!s) return
+    if (s !== 'idle') { sawBusy.current = true; setPending(false) }
+    else if (sawBusy.current) { sawBusy.current = false; setPending(false) }
+  }, [agent?.status])
   const panel = panels[agentId] ?? panelInit
   const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])
 
@@ -261,8 +272,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             return bubbles && r.side ? <BubbleWrap key={it.entry.entryId} side={r.side} tail={r.tail} at={it.entry.createdAt}>{view}</BubbleWrap> : view
           })}
           {advancedMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
-          {agent && <Presence agent={agent} />}
-          {crew && (advancedMode ? !!thinking : busy) && <div className="crew-thinking" role="status">{advancedMode && <span className="dot thinking" aria-hidden="true" />} {advancedMode ? thinking : 'working…'}</div>}
+          {agent && <Presence agent={agent} pending={crew ? false : pending} />}
+          {crew && (advancedMode ? !!thinking : busy || pending) && <div className="crew-thinking" role="status">{advancedMode && <span className="dot thinking" aria-hidden="true" />} {advancedMode ? thinking : 'working…'}</div>}
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>

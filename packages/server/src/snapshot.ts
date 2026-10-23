@@ -3,7 +3,7 @@ import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { serverToolName, type ContextGroup } from './plugins/types.js'
 import { systemBlocks } from './prompt.js'
-import { loadedTools, searchDef } from './toolsearch.js'
+import { LOAD_NAMESPACE, loadedTools, namespaceDef, searchDef, type NsGroup } from './toolsearch.js'
 import { errMsg } from './util.js'
 import { TERMINAL_TOOLS } from './tools/terminal.js'
 import type { ToolDef } from './tools/types.js'
@@ -34,10 +34,12 @@ export interface Snapshot {
   /** Tools whose results are untrusted: P5 taint sources. */
   untrusted: Set<string>
   deferred: number
-  /** Local tool search is on: `tool_search` is offered and the list grows as tools are loaded. */
+  /** Local tool search is on: `tool_search` / `load_namespace` are offered and the list grows as tools are loaded. */
   local: boolean
-  /** Names not loaded yet (local search only): calling one is told to search first. */
+  /** Names whose schemas were left out (namespace mode). A call by name still runs and loads the schema for later turns. */
   unloaded: Set<string>
+  /** Unloaded plugin namespaces, sorted by id. Empty when every tool is already in the request. */
+  namespaces: { id: string; name: string }[]
 }
 
 export interface SnapshotOpts {
@@ -112,22 +114,43 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   // Stable order: plugin id, then tool name.
   entries.sort((a, b) => (a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
-  // native = Anthropic's server-side search; local = our own `tool_search` for the other providers (each ignores the other's mode).
+  // native = Anthropic's server-side search (schemas still sent, deferred). namespace = core + hot tools only; other plugins load on demand.
   const mode = ctx.settings.contextFor(agent).toolSearch
   const anth = !o.provider || o.provider === 'anthropic'
-  const many = !o.all && mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD
-  const search = anth && !o.all && (mode === 'native' || many || (mode === 'local' && entries.length > TOOL_SEARCH_THRESHOLD))
-  const local = !anth && !o.all && (mode === 'local' || many)
-  const loaded = local && o.session ? loadedTools(ctx, o.session) : []
-  const isDeferred = (e: Entry) => !o.all && !e.hot && !!e.def && (anth ? search || (mode !== 'off' && !!e.def.inputSchema) : local && !loaded.includes(e.name)) // raw-schema (third-party) tools are always deferred on Anthropic
+  const many = !o.all && entries.length > TOOL_SEARCH_THRESHOLD
+  const nativeSearch = anth && !o.all && (mode === 'native' || (mode === 'local' && many))
+  const namespaceMode = !o.all && !nativeSearch && ((mode === 'local' && !anth) || (mode === 'auto' && many))
+  const loaded = namespaceMode && o.session ? loadedTools(ctx, o.session) : []
+  // Core-plugin tools and hot tools are the cached prefix. Raw-schema tools stay deferred on Anthropic outside namespace mode.
+  const always = (e: Entry) => e.hot || e.plugin === 'core' || !e.def
+  const isDeferred = (e: Entry) => {
+    if (o.all || always(e)) return false
+    if (namespaceMode) return !loaded.includes(e.name)
+    if (nativeSearch) return true
+    return !!(anth && mode !== 'off' && e.def?.inputSchema)
+  }
   const lazy = entries.filter(isDeferred)
-  // Cache-friendly order: always-on tools first, then loaded tools in load order.
-  const eager = [...entries.filter((e) => !isDeferred(e) && !(local && loaded.includes(e.name))), ...loaded.flatMap((n) => entries.filter((e) => e.name === n))]
-  const searchTool = local && lazy.length ? searchDef(lazy.map((e) => ({ name: e.name, description: e.def!.description }))) : undefined
+  // Cache-friendly order: always-on tools first (stable), then tools loaded this session.
+  const core = entries.filter((e) => !isDeferred(e) && !(namespaceMode && loaded.includes(e.name)))
+  const loadedEntries = loaded.flatMap((n) => entries.filter((e) => e.name === n && !isDeferred(e)))
+  const groups: NsGroup[] = []
+  if (namespaceMode) {
+    const by = new Map<string, NsGroup>()
+    for (const e of lazy) {
+      let g = by.get(e.plugin)
+      if (!g) { g = { id: e.plugin, name: ctx.plugins.get(e.plugin)?.name ?? e.plugin, tools: [] }; by.set(e.plugin, g); groups.push(g) }
+      if (e.def) g.tools.push({ name: e.name, description: e.def.description })
+    }
+    groups.sort((a, b) => (a.id < b.id ? -1 : 1))
+  }
+  // Stay in the prefix once any tool is loaded, so the cached prefix does not shrink. A heartbeat allowlist (`only`) with nothing left to load omits them.
+  const keepSearch = namespaceMode && (lazy.length > 0 || loaded.length > 0 || !o.only)
+  const searchTool = keepSearch ? searchDef(lazy.flatMap((e) => (e.def ? [{ name: e.name, description: e.def.description }] : []))) : undefined
+  const nsTool = namespaceMode && (groups.length > 0 || loaded.length > 0) ? namespaceDef(groups) : undefined
 
   // Strict only on the first MAX_STRICT_TOOLS eager client tools (snapshot order); deferred tools never.
   const closed = new Map(entries.filter((e) => e.def).map((e) => [e, e.def!.inputSchema ? { schema: e.def!.inputSchema, bad: true } : closeObjects({ type: 'object', properties: e.def!.properties, required: e.def!.required })]))
-  const strictSet = new Set((anth ? eager.filter((e) => e.def && !closed.get(e)!.bad).slice(0, MAX_STRICT_TOOLS) : []))
+  const strictSet = new Set((anth ? [...core, ...loadedEntries].filter((e) => e.def && !closed.get(e)!.bad).slice(0, MAX_STRICT_TOOLS) : []))
   const toParam = (e: Entry): ToolParam =>
     e.param ??
     ({
@@ -138,21 +161,34 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
       ...(anth && isDeferred(e) ? { defer_loading: true } : {}),
     } as ToolParam)
 
+  const fn = (d: { name: string; description: string; properties: Record<string, object>; required: string[] }): ToolParam =>
+    ({ name: d.name, description: d.description, input_schema: closeObjects({ type: 'object', properties: d.properties, required: d.required }).schema } as ToolParam)
+  const serverSearch = anth && !namespaceMode && lazy.length
   const params: ToolParam[] = [
-    ...(searchTool ? [{ name: searchTool.name, description: searchTool.description, input_schema: closeObjects({ type: 'object', properties: searchTool.properties, required: searchTool.required }).schema } as ToolParam] : []),
-    ...(anth && lazy.length ? [{ type: 'tool_search_tool_bm25_20251119', name: TOOL_SEARCH_NAME } as ToolParam] : []),
-    ...eager.map(toParam),
-    ...(anth ? lazy.map(toParam) : []),
+    ...(serverSearch ? [{ type: 'tool_search_tool_bm25_20251119', name: TOOL_SEARCH_NAME } as ToolParam] : []),
+    ...core.map(toParam),
+    ...(searchTool ? [fn(searchTool)] : []),
+    ...(nsTool ? [fn(nsTool)] : []),
+    ...loadedEntries.map(toParam),
+    ...(anth && !namespaceMode ? lazy.map(toParam) : []),
   ]
-  // L1: cache breakpoint on the last always-loaded tool (deferred definitions are not part of the cached prefix).
-  const last = params.length - lazy.length - 1 // anthropic only (below)
+  // Cache breakpoint on the last always-sent tool. Loaded namespaces are appended after it, so the prefix stays byte-identical.
+  const stable = (serverSearch ? 1 : 0) + core.length + (searchTool ? 1 : 0) + (nsTool ? 1 : 0)
+  const last = stable - 1
   if (anth && last >= 0) params[last] = { ...params[last], cache_control: { type: 'ephemeral' } } as ToolParam
 
   return {
-    defs: [...(searchTool ? [searchTool] : []), ...[...eager, ...(local ? [] : lazy)].flatMap((e) => (e.def ? [e.def] : []))],
+    // Cold tools stay callable (approvals, allowlist) even when their schemas are left out of `params`.
+    defs: [...(searchTool ? [searchTool] : []), ...(nsTool ? [nsTool] : []), ...[...core, ...loadedEntries, ...lazy].flatMap((e) => (e.def ? [e.def] : []))],
     params,
-    owner: new Map([...entries.map((e) => [e.name, e.plugin] as [string, string]), ...(searchTool ? [[searchTool.name, 'core'] as [string, string]] : [])]),
-    outbound, untrusted, deferred: lazy.length, local, unloaded: new Set(local ? lazy.map((e) => e.name) : []),
+    owner: new Map([
+      ...entries.map((e) => [e.name, e.plugin] as [string, string]),
+      ...(searchTool ? [[searchTool.name, 'core'] as [string, string]] : []),
+      ...(nsTool ? [[LOAD_NAMESPACE, 'core'] as [string, string]] : []),
+    ]),
+    outbound, untrusted, deferred: lazy.length, local: namespaceMode,
+    unloaded: new Set(namespaceMode ? lazy.map((e) => e.name) : []),
+    namespaces: groups.map(({ id, name }) => ({ id, name })),
   }
 }
 
@@ -189,5 +225,8 @@ export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread
     taskLocation: ctx.settings.get().taskLocation,
     notEnabled: ctx.plugins.notEnabled(agent),
     needsConnect: ctx.plugins.needsConnect(agent),
+    namespaces: snap.namespaces.length
+      ? `Tool namespaces not loaded yet (call load_namespace {namespace}; a loaded namespace stays for this conversation):\n${snap.namespaces.map((n) => `- ${n.id}: ${n.name}`).join('\n')}`
+      : undefined,
   })
 }

@@ -9,7 +9,8 @@ import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { useSandbox } from '../computer/sandbox.js'
 import vault from '../vault/index.js'
 import { upsert } from '../vault/store.js'
-import { callable, stubOf, tsType } from './index.js'
+import codePlugin, { callable, stubOf, tsType } from './index.js'
+import { buildSnapshot } from '../../snapshot.js'
 import { DENO, DENO_FLAGS, Lines, runCode, WRAPPER, type Bridge, type Limits } from './run.js'
 import type { CodeSandbox, SandboxProc } from './sandbox.js'
 
@@ -100,6 +101,28 @@ test('runCode: a thrown error keeps the logs and fails; a program that dies sile
 })
 
 // ---------- limits ----------
+
+test('limits: parallel calls stay within maxInflight and all reach the bridge', async () => {
+  let cur = 0, max = 0, n = 0
+  const b = new ScriptBox(async (p) => {
+    for (let i = 1; i <= 5; i++) p.emit({ t: 'call', id: i, name: 't', input: { i } })
+    await waitFor(() => p.replies.length === 5)
+    p.emit({ t: 'done' }); p.exit(0)
+  })
+  await run(b, {
+    limits: { maxInflight: 2 },
+    bridge: bridge(async () => {
+      n++
+      cur++
+      max = Math.max(max, cur)
+      await new Promise((r) => setTimeout(r, 20))
+      cur--
+      return 'ok'
+    }),
+  })
+  assert.equal(n, 5)
+  assert.equal(max, 2)
+})
 
 test('limits: the 51st call is refused without reaching the bridge', async () => {
   let n = 0
@@ -380,7 +403,7 @@ test('describe: stubs for hot tools are in the execute description; the rest are
   try {
     await s.run1()
     const tool = (s.fake.calls[0]!.tools as { name: string; description: string }[]).find((t) => t.name === 'execute')!
-    assert.match(tool.description, /3 or more dependent tool calls/)
+    assert.match(tool.description, /3 or more dependent calls/)
     assert.match(tool.description, /declare const tools/)
     assert.match(tool.description, /box_shell\(\{command: string/)
     assert.doesNotMatch(tool.description, /\bexecute\(/)
@@ -489,5 +512,24 @@ test('loop: a bridged screenshot hands the program text, never the image bytes',
     assert.match(reply, /Screenshot attached/)
     assert.ok(!reply.includes('QkFTRTY0SU1H') && !reply.includes('base64'))
     assert.ok(!JSON.stringify(s.ctx.msgs.load(s.main.currentSessionId)).includes('QkFTRTY0SU1H'), 'no image rides into the history for a bridged call')
+  } finally { s.cleanup() }
+})
+
+test('code mode is on for new Bots and granted once to existing ones; loop.codeMode hides execute', async () => {
+  assert.equal(codePlugin.defaultEnabled, true)
+  const s = setup([[text('hi')]], () => {})
+  try {
+    assert.ok(s.main.plugins!.includes('code'))
+    const old = s.ctx.agents.create({ name: 'Old', instructions: 'x', plugins: ['core'] })
+    assert.ok(!old.plugins!.includes('code'))
+    await codePlugin.migrate!(s.ctx)
+    assert.ok(s.ctx.agents.get(old.id)!.plugins!.includes('code'))
+    s.ctx.agents.update(old.id, { plugins: ['core'] })
+    await codePlugin.migrate!(s.ctx)
+    assert.deepEqual(s.ctx.agents.get(old.id)!.plugins, ['core'])
+    const snap = () => buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!, { provider: 'anthropic', session: s.main.currentSessionId })
+    assert.ok(snap().defs.some((d) => d.name === 'execute'))
+    s.ctx.settings.put({ loop: { codeMode: false } })
+    assert.ok(!snap().defs.some((d) => d.name === 'execute'))
   } finally { s.cleanup() }
 })
