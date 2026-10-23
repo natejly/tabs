@@ -1,4 +1,4 @@
-import type { Agent, ApprovalResolution, EntryBody } from '@grokbot/protocol'
+import type { Agent, ApprovalResolution, EntryBody } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type FC } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'

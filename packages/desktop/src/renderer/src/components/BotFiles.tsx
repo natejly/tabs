@@ -1,4 +1,4 @@
-import type { Agent, BotFile, Crew, TrashItem } from '@grokbot/protocol'
+import type { Agent, BotFile, Crew, TrashItem } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'

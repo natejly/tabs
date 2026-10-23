@@ -174,7 +174,7 @@ test('voice patch validation', () => {
 })
 
 test('local settings: defaults, 0600, invalid patch rejected, rejected shortcut persists nothing', async () => {
-  process.env.GROKBOT_DATA_ROOT = mkdtempSync(join(tmpdir(), 'voice-ls-'))
+  process.env.BOATHOUSE_DATA_ROOT = mkdtempSync(join(tmpdir(), 'voice-ls-'))
   const ls = await import('../main/local-settings')
   assert.equal(ls.getVoice().shortcut, 'Alt+Space')
   const bad = ls.setVoice({ vadSilenceMs: 10 })
@@ -182,7 +182,7 @@ test('local settings: defaults, 0600, invalid patch rejected, rejected shortcut 
   assert.equal(ls.getVoice().vadSilenceMs, 700)
   const r = ls.setVoice({ talk: true, sayVoice: 'Alex' })
   assert.ok(r.ok && r.settings.talk && r.settings.sayVoice === 'Alex')
-  assert.equal(statSync(join(process.env.GROKBOT_DATA_ROOT, 'settings.json')).mode & 0o777, 0o600)
+  assert.equal(statSync(join(process.env.BOATHOUSE_DATA_ROOT, 'settings.json')).mode & 0o777, 0o600)
   const conflict = ls.setVoice({ shortcut: 'Alt+Q', talk: false }, () => ({ ok: false, error: 'in use' }))
   assert.deepEqual(conflict, { ok: false, error: 'That shortcut is in use' })
   assert.equal(ls.getVoice().talk, true)

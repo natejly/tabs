@@ -1,5 +1,5 @@
-import type { ModelInfo, ProviderId, ProviderInfo } from '@grokbot/protocol'
-import { PROVIDER_IDS } from '@grokbot/protocol'
+import type { ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
+import { PROVIDER_IDS } from '@boathouse/protocol'
 import { apiKey } from '../config.js'
 import type { Ctx } from '../ctx.js'
 import { rememberSecret } from '../redact.js'
@@ -68,7 +68,7 @@ export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): P
   const ck = cacheKey(ctx, p)
   let c = cache.get(ck)
   if (!c || c.key !== k.key || Date.now() - c.at > (c.error ? ERR_MS : OK_MS)) {
-    try { c = { at: Date.now(), key: k.key, models: process.env.GROKBOT_FAKE_PROVIDER === '1' ? fakeModels(p) : await LIST[p](k.key, f) } } catch (e) { c = { at: Date.now(), key: k.key, error: keyProblem(p, e) } }
+    try { c = { at: Date.now(), key: k.key, models: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeModels(p) : await LIST[p](k.key, f) } } catch (e) { c = { at: Date.now(), key: k.key, error: keyProblem(p, e) } }
     cache.set(ck, c)
   }
   return { ...base, connected: !c.error, source: k.source, last4: k.last4, ...(c.error ? { error: c.error } : {}), models: c.models ?? [] }

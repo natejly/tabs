@@ -1,5 +1,5 @@
 // Pure helpers for the assist overlay: question detection, SSE parsing, rate limit, compact line.
-import { looksLikeQuestion, type MeetingAssistEvent, type MeetingSegment } from '@grokbot/protocol'
+import { looksLikeQuestion, type MeetingAssistEvent, type MeetingSegment } from '@boathouse/protocol'
 
 /** New `them` questions in transcript order; the caller adds their ids to `seen`. */
 export const newQuestions = (segments: MeetingSegment[], seen: Set<string>): MeetingSegment[] =>

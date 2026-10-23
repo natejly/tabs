@@ -1,4 +1,4 @@
-import type { Agent, ProviderId } from '@grokbot/protocol'
+import type { Agent, ProviderId } from '@boathouse/protocol'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { serverToolName, type ContextGroup } from './plugins/types.js'

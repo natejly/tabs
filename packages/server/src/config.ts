@@ -1,3 +1,4 @@
+import { resolveDataRoot } from '@boathouse/protocol/dataroot'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -14,16 +15,16 @@ export interface Config {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, dataRoot?: string): Config {
-  const root = dataRoot ?? env.GROKBOT_DATA_ROOT ?? path.join(os.homedir(), '.grokbot-clone')
+  const root = dataRoot ?? resolveDataRoot(env)
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
   fs.chmodSync(root, 0o700)
-  return { dataRoot: root, port: Number(env.PORT ?? 4000), boxImage: env.GROKBOT_BOX_IMAGE ?? 'node:20-bookworm', claudeSkillsDir: env.GROKBOT_CLAUDE_SKILLS ?? path.join(os.homedir(), '.claude', 'skills'), maxBoxes: /^\d+$/.test(env.GROKBOT_MAX_BOXES ?? '') && Number(env.GROKBOT_MAX_BOXES) >= 1 ? Number(env.GROKBOT_MAX_BOXES) : undefined }
+  return { dataRoot: root, port: Number(env.PORT ?? 4000), boxImage: env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm', claudeSkillsDir: env.BOATHOUSE_CLAUDE_SKILLS ?? path.join(os.homedir(), '.claude', 'skills'), maxBoxes: /^\d+$/.test(env.BOATHOUSE_MAX_BOXES ?? '') && Number(env.BOATHOUSE_MAX_BOXES) >= 1 ? Number(env.BOATHOUSE_MAX_BOXES) : undefined }
 }
 
 /** .env files checked in order: cwd, repo root, repo's parent folder, then the data root (so a packaged install can be configured there). */
 export const envPaths = (): string[] => {
   const here = import.meta.dirname // packages/server/src
-  return [path.resolve('.env'), path.resolve(here, '../../../.env'), path.resolve(here, '../../../../.env'), path.join(process.env.GROKBOT_DATA_ROOT ?? path.join(os.homedir(), '.grokbot-clone'), '.env')]
+  return [path.resolve('.env'), path.resolve(here, '../../../.env'), path.resolve(here, '../../../../.env'), path.join(resolveDataRoot(), '.env')]
 }
 
 /** Load .env files in order. Never overrides vars already set. */

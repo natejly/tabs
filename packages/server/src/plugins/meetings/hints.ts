@@ -1,4 +1,4 @@
-import { looksLikeQuestion, type MeetingHint, type MeetingSegment } from '@grokbot/protocol'
+import { looksLikeQuestion, type MeetingHint, type MeetingSegment } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
 import { getRetrieval } from '../../retrieval.js'

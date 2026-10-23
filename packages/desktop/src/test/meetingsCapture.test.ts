@@ -1,4 +1,4 @@
-import type { MeetingSetup } from '@grokbot/protocol'
+import type { MeetingSetup } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { providerRows, resolveProvider, systemSources } from '../renderer/src/lib/meetings/captureSlot'

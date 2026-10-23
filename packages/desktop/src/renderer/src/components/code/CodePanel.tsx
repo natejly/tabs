@@ -1,4 +1,4 @@
-import type { CodeSession } from '@grokbot/protocol'
+import type { CodeSession } from '@boathouse/protocol'
 import { useState } from 'react'
 import { errText } from '../../api'
 import { useApp } from '../../context'

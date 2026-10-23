@@ -1,4 +1,4 @@
-import type { AppRow, CapabilitySlot, CatalogEntry, PackageInfo, PackagePreview, StageResponse } from '@grokbot/protocol'
+import type { AppRow, CapabilitySlot, CatalogEntry, PackageInfo, PackagePreview, StageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { AppIcon } from '../components/apps/AppIcon'

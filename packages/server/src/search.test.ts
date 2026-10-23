@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Canvas, LibraryDocument, SearchHit } from '@grokbot/protocol'
+import type { Canvas, LibraryDocument, SearchHit } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { searchAll } from './search.js'
 import { FakeClaude, makeCtx } from './testutil.js'

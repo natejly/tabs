@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { EntryBody } from '@grokbot/protocol'
+import type { EntryBody } from '@boathouse/protocol'
 import { approvalOf, askBadge, parseSites, showFor } from '../renderer/src/lib/vault'
 
 type Ap = Extract<EntryBody, { kind: 'approval' }>

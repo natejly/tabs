@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Crew, CrewLayout, CrewsState } from '@grokbot/protocol'
+import type { Crew, CrewLayout, CrewsState } from '@boathouse/protocol'
 import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin } from '../renderer/src/lib/rail'
 
 const ag = (id: string, homeCrewId?: string, extra: object = {}) => ({ id, isMain: false, homeCrewId, ...extra })

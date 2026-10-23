@@ -1,5 +1,5 @@
 // Real-app check of the approval cards: run packages/server/scripts/approvals-demo.ts first, then
-//   PORT=<its port> GROKBOT_DATA_ROOT=<its root> OUT=<dir> node scripts/approvals-live.mjs
+//   PORT=<its port> BOATHOUSE_DATA_ROOT=<its root> OUT=<dir> node scripts/approvals-live.mjs
 // Sends the prompt, then shoots the cards in the chat and in Activity (light/dark, plain and Tweaker mode, collapsed and expanded).
 import { _electron as electron } from '@playwright/test'
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = process.env.GROKBOT_DATA_ROOT, port = process.env.PORT, out = process.env.OUT
-if (!root || !port || !out) throw new Error('set PORT, GROKBOT_DATA_ROOT and OUT')
+const root = process.env.BOATHOUSE_DATA_ROOT, port = process.env.PORT, out = process.env.OUT
+if (!root || !port || !out) throw new Error('set PORT, BOATHOUSE_DATA_ROOT and OUT')
 mkdirSync(out, { recursive: true })
 const url = `http://localhost:${port}`
 const token = JSON.parse(readFileSync(join(root, 'server.json'), 'utf8')).token
@@ -19,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 await call('POST', '/api/onboarding/complete')
 const app = await electron.launch({
   args: [join(dirname(fileURLToPath(import.meta.url)), '..'), `--user-data-dir=${mkdtempSync(join(tmpdir(), 'approvals-live-'))}`],
-  env: { ...process.env, PORT: port, GROKBOT_DATA_ROOT: root, GROKBOT_NO_DAEMON: '1' },
+  env: { ...process.env, PORT: port, BOATHOUSE_DATA_ROOT: root, BOATHOUSE_NO_DAEMON: '1' },
 })
 try {
   const page = await app.firstWindow()

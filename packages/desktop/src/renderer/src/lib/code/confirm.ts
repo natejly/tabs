@@ -1,4 +1,4 @@
-import type { CodeNeedsConfirm } from '@grokbot/protocol'
+import type { CodeNeedsConfirm } from '@boathouse/protocol'
 
 export const needsConfirm = (r: unknown): r is CodeNeedsConfirm => !!r && typeof r === 'object' && (r as CodeNeedsConfirm).needsConfirmation === true
 

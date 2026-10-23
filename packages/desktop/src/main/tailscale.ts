@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import type { TailscaleStatus } from '@grokbot/protocol'
+import type { TailscaleStatus } from '@boathouse/protocol'
 
 const CLIS = ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']
 const port = () => String(process.env.PORT ?? 4000)

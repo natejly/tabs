@@ -1,4 +1,4 @@
-import type { MeetingAssistEvent, MeetingAssistKind } from '@grokbot/protocol'
+import type { MeetingAssistEvent, MeetingAssistKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { NO_DASHES } from '../../prompt.js'
 import { getRetrieval } from '../../retrieval.js'

@@ -1,4 +1,4 @@
-import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@grokbot/protocol'
+import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@boathouse/protocol'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import { Combobox, Switch } from '../../ui'
 import { Image, Link, useOpen } from './safe'

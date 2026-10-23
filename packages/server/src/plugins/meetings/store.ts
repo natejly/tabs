@@ -1,4 +1,4 @@
-import type { Meeting, MeetingCardData, MeetingSegment, MeetingSpeaker } from '@grokbot/protocol'
+import type { Meeting, MeetingCardData, MeetingSegment, MeetingSpeaker } from '@boathouse/protocol'
 import { EventEmitter } from 'node:events'
 import type { Ctx } from '../../ctx.js'
 

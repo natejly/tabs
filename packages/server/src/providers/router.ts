@@ -1,4 +1,4 @@
-import type { ProviderId } from '@grokbot/protocol'
+import type { ProviderId } from '@boathouse/protocol'
 import { createClaude, type BetaMessage, type ClaudeClient } from '../claude.js'
 import { createFireworks } from './fireworks.js'
 import { splitModel } from './models.js'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
-import type { Agent, Entry } from '@grokbot/protocol'
+import type { Agent, Entry } from '@boathouse/protocol'
 import { FakeBox, makeCtx, waitFor } from '../../testutil.js'
 import { BOT_MSG, exchanges } from '../agents/exchange.js'
 import type { PluginManifest } from '../types.js'

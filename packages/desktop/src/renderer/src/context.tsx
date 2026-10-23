@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@grokbot/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit, on } from './lib/bus'

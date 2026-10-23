@@ -40,7 +40,7 @@ export const webPreferences = () => ({
   contextIsolation: true,
   nodeIntegration: false,
   sandbox: true,
-  backgroundThrottling: !process.env.GROKBOT_SCREENSHOT,
+  backgroundThrottling: !process.env.BOATHOUSE_SCREENSHOT,
 })
 
 /** Shared by the main and quick-entry windows: mic trust, popup and navigation locks, renderer load. */

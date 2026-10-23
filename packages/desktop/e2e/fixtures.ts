@@ -59,7 +59,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     writeFakeScript(fakeScript) // the scripted model answers the genui golden prompts with ui_render; any other prompt gets the usual echo
     const server: ChildProcess = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
       cwd: serverDir, stdio: 'ignore',
-      env: { ...process.env, PORT: String(port), GROKBOT_DATA_ROOT: join(root, 'data'), GROKBOT_FAKE_PROVIDER: '1', GROKBOT_FAKE_SCRIPT: fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' },
+      env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' },
     })
     let app: ElectronApplication | undefined
     try {
@@ -72,7 +72,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       const { throwaway } = await seed(url, token, theme)
       app = await electron.launch({
         args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
-        env: { ...process.env, PORT: String(port), GROKBOT_DATA_ROOT: join(root, 'data'), GROKBOT_NO_DAEMON: '1' },
+        env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1' },
       })
       await app.firstWindow()
       await app.evaluate(({ BrowserWindow }, [w, h]) => {

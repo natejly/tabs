@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { DisplayResponse } from '@grokbot/protocol'
+import type { DisplayResponse } from '@boathouse/protocol'
 import { bearerProtocol, controlBar, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, retryDelay, screenView, stepControl, viewOnly, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
 
 const run = (events: ControlEvent[]) => {

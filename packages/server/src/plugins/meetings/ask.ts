@@ -1,4 +1,4 @@
-import type { MeetingSegment } from '@grokbot/protocol'
+import type { MeetingSegment } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { keywords } from '../../retrieval.js'
 import { HttpError } from '../../util.js'

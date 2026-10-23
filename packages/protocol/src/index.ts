@@ -1095,7 +1095,7 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
 export interface LocalExecSupervisorState { pid: number; at: number }
-export interface CredentialIpcMessage { type: 'grokbot-local-exec-credential'; credential: string; machineId: string }
+export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential'; credential: string; machineId: string }
 
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }

@@ -1,4 +1,4 @@
-import type { Crew } from '@grokbot/protocol'
+import type { Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 

@@ -1,4 +1,4 @@
-import type { DisplayResponse } from '@grokbot/protocol'
+import type { DisplayResponse } from '@boathouse/protocol'
 
 /** The Screen card's logic, kept free of React and noVNC so it can be tested. */
 

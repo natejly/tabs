@@ -1,4 +1,4 @@
-import type { InboxPublish } from '@grokbot/protocol'
+import type { InboxPublish } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'

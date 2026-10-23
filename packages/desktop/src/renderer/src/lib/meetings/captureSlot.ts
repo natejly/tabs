@@ -1,6 +1,6 @@
 // The renderer's one adapter for the `audio-capture` slot. Today it reads GET /api/meetings/setup; when the server serves
 // /api/capabilities, only the setup -> (providers, resolved) mapping here changes.
-import type { CaptureProviderId, MeetingSetup, SckFrame } from '@grokbot/protocol'
+import type { CaptureProviderId, MeetingSetup, SckFrame } from '@boathouse/protocol'
 
 export type Pick = 'auto' | CaptureProviderId
 /** What this device can do that the server cannot know. */

@@ -1,4 +1,4 @@
-import type { ImageInput } from '@grokbot/protocol'
+import type { ImageInput } from '@boathouse/protocol'
 import { HttpError } from './util.js'
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024

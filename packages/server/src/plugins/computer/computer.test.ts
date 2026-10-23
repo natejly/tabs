@@ -4,8 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { BotFile, Entry } from '@grokbot/protocol'
-import type { BoxResponse } from '@grokbot/protocol'
+import type { BotFile, Entry } from '@boathouse/protocol'
+import type { BoxResponse } from '@boathouse/protocol'
 import { boxName, boxPath, COPY_CALL_MAX, createDockerBox, type DockerBinFn, type DockerFn } from './docker.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
@@ -56,7 +56,7 @@ test('copyOut: copies a plain file as raw bytes; refuses symlinks, directories, 
   const raw = Buffer.from([0, 255, 128, 10, 13])
   const ok = dockerFor('file 5\n', tarOf(raw))
   assert.deepEqual(await ok.box.copyOut!('a', 'x.bin'), raw)
-  assert.deepEqual(ok.calls.at(-1)!.slice(0, 3), ['exec', 'grokbot-box-a', 'sh'])
+  assert.deepEqual(ok.calls.at(-1)!.slice(0, 3), ['exec', 'boathouse-box-a', 'sh'])
   assert.equal(ok.calls.at(-1)!.at(-1), '/home/box/x.bin')
   assert.match(ok.calls.at(-1)!.join(' '), /tar -C \/ -cf -/)
   // a file swapped for a symlink between the probe and the copy arrives as a link entry

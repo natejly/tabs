@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { ImsgError, ImsgMsg, ImsgOp, ImsgPerson, ImsgStatus, ImsgThread } from '@grokbot/protocol'
+import type { ImsgError, ImsgMsg, ImsgOp, ImsgPerson, ImsgStatus, ImsgThread } from '@boathouse/protocol'
 import { decodeAttributedBody } from './attributed-body.js'
 
 export type Runner = (bin: string, args: string[], o: { timeoutMs: number }) => Promise<{ code: number; stdout: string; stderr: string }>

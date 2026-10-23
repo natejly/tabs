@@ -1,4 +1,4 @@
-import type { EntryBody } from '@grokbot/protocol'
+import type { EntryBody } from '@boathouse/protocol'
 
 type Digest = Extract<EntryBody, { kind: 'digest' }>
 

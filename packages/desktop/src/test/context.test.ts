@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CONTEXT_LIMITS, CONTEXT_PRESETS, type ResolvedContext } from '@grokbot/protocol'
+import { CONTEXT_LIMITS, CONTEXT_PRESETS, type ResolvedContext } from '@boathouse/protocol'
 import { choicesFor, FIELDS, overrideOf, presetOf } from '../renderer/src/lib/context'
 
 test('every choice sits inside the server limits, and every preset value is a choice', () => {

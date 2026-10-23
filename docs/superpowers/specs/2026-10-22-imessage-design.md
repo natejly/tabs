@@ -1,6 +1,6 @@
 # iMessage (read and send on the owner's Mac)
 
-Status: design, 2026-10-22, revised after the builder check. Base branch: `swarm-integration` (it has apps, outbox, tool policy, the Google plugin and `bridge.ts`); the `build` worktree has none of those. It builds on the plugin hooks, the Apps page and the Google outbox send hold (`2026-10-21-apps-google-mcp-design.md`), and the local-exec daemon (`packages/daemon`). Reference: "Use Messages: lets the Bot read and send texts on this Mac", with Send Without Asking and Allowed recipients.
+Status: design, 2026-10-22, revised after the builder check. Base branch: `swarm-integration` (it has apps, outbox, tool policy, the Google plugin and `bridge.ts`); the `build` worktree has none of those. It builds on the plugin hooks, the Apps page and the Google outbox send hold (`2026-10-21-apps-google-mcp-design.md`), and the local-exec daemon (`packages/daemon`). Reference: Boathouse's "Use Messages: lets the Bot read and send texts on this Mac", with Send Without Asking and Allowed recipients.
 
 Size: medium, about 2.5-3.5 engineer-days, roughly 1500-2000 lines plus tests. Largest and riskiest part is the daemon `imsg.ts` (sqlite3 runner, `attributedBody` decoder, osascript, permission probe, fixture-schema tests). The server plugin is mostly copy-adapt from `plugins/google/outbox.ts`. Depends on the widgets framework and the apps/outbox work being on the base branch.
 
@@ -233,7 +233,7 @@ The SQL text, the `attributedBody` decoder internals, the exact bubble styling w
 
 ## Decisions from the builder check
 
-1. **Which process gets permissions.** The desktop (Electron) app, as the responsible parent of the daemon. Desktop passes its name in `BOATHOUSE_HOST_APP`; `status` returns `hostApp`; the card prints it. No signed helper. User-facing product name stays "Boathouse" (package names say grokbot, which is not shown to the owner).
+1. **Which process gets permissions.** The desktop (Electron) app, as the responsible parent of the daemon. Desktop passes its name in `BOATHOUSE_HOST_APP`; `status` returns `hostApp`; the card prints it. No signed helper. User-facing product name stays "Boathouse" (package names say boathouse, which is not shown to the owner).
 2. **Allow-listed send vs the daemon gate.** Two new `LocalAction`s: `read-messages` (default allow) and `send-message` (default ask). Every send frame carries `authorizedBy: 'approval'` (an approval, or the owner's allow-list plus a visible, cancellable hold). The daemon gate is not weakened.
 3. **Per-recipient skip.** Optional `ToolDef.prepare` and `ToolDef.skipApproval` hooks in `loop.ts`; `approvals.gate` is unchanged. Not a distinct surface.
 4. **Widgets.** The widgets spec's entry kind is authoritative; the tool-result `widget` field and canvas fallback are dropped. The draft widget is dropped in favour of the approval and outbox cards. The widgets framework must be on the base branch first.

@@ -1,4 +1,4 @@
-import type { BotFile, UploadKind } from '@grokbot/protocol'
+import type { BotFile, UploadKind } from '@boathouse/protocol'
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError, errText } from '../../api'
 import type { PanelItem } from '../../lib/panel'

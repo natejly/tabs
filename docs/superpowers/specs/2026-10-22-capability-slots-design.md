@@ -56,7 +56,7 @@ The same seam carries the platform roadmap. Today the app is Mac-first: the daem
 ### Core: `packages/server/src/slots.ts`
 
 ```ts
-import type { Agent, BoxState, MemoryLine, ProviderId } from '@grokbot/protocol'
+import type { Agent, BoxState, MemoryLine, ProviderId } from '@boathouse/protocol'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import type { PluginStatus } from './plugins/types.js'
@@ -422,7 +422,7 @@ All `node:test` with fakes; no Docker, network or model.
 - **Default providers pass their factory.** `docker.test.ts` runs `sandboxContract` against `createDockerBox` with a fake `DockerFn` that keeps an in-memory file map for `cat`, `cat >` and `ls` (about 20 lines on today's `fakeDocker`), plus the existing hardening and idle tests moved as-is. `optmem.test.ts` runs `memoryContract` and `memoryToolContract` on a temp SQLite db plus the existing OptMem tests. `web.test.ts` runs `searchContract` on `model` (fake fetch, each model provider) and `brave`. `mac.test.ts` runs `localExecContract` on `zsh` with a fake bridge. `secrets.test.ts` runs `credentialStoreContract` on `file`.
 - **Memory split.** `memory_note`/`memory_recall` route to the active provider; with a fake memory provider plugin chosen, nap/zoom/forget are absent from the snapshot, wake comes from the fake, `/api/memories?scope=` lists its lines; export then import on the fake round-trips `scope`, `text`, `createdAt` and `source`; a Bot overridden to a missing provider gets the `SlotError` text as the tool result and OptMem is not touched; the owner-layer block in `wake` is the same text for two Bots and each Bot's own block differs.
 - **Web.** Anthropic turn: params identical to golden; OpenAI: built-in `web_search` plus local `web_fetch`; Fireworks: local `web_fetch`, plus `web_search` only with `BRAVE_API_KEY`; `brave` chosen: local `web_search` on an Anthropic model too; `brave` chosen without a key: `web` is `needs_connection` with the hint and no web tools are offered.
-- **Sandbox.** `box_*` tools call the slot; `createCtx` has no `box`; deleting a Bot calls the Docker provider's `reset` through `onAgentDelete`; the box routes answer from the `computer` plugin with `provider: 'docker'` and `label: grokbot-box-<id>`; agent delete and `/box/reset` still work when the sandbox provider is a fake.
+- **Sandbox.** `box_*` tools call the slot; `createCtx` has no `box`; deleting a Bot calls the Docker provider's `reset` through `onAgentDelete`; the box routes answer from the `computer` plugin with `provider: 'docker'` and `label: boathouse-box-<id>`; agent delete and `/box/reset` still work when the sandbox provider is a fake.
 - **Catalog.** Provider-only plugins are absent from `/api/apps`; a consumer row has `engines` and lists the active provider's extra tools; `PUT /api/apps/memory/tools/memory_nap` sets policy for the OptMem extra; `notEnabled` never names a provider plugin.
 - **Cleanliness.** Core files (`http`, `db`, `prompt`, `snapshot`, `ctx`, `plugins/registry`, `slots`) carry no `canvas|OptMem|mem_|wake|docker|Docker|box` beyond the generic `Sandbox` interface in `slots.ts` (the regex excludes `slots.ts` for `Sandbox`/`BoxState` names only).
 - **Desktop (pure logic).** `lib/capabilities.ts`: provider state → pill and disabled mapping; "Use default (X)" label; the memory confirm text is shown only when the slot is `memory` and the provider changes.

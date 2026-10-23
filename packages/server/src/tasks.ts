@@ -1,4 +1,4 @@
-import type { Task, TaskKind, TaskStatus } from '@grokbot/protocol'
+import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { uid } from './util.js'

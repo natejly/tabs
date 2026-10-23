@@ -1,5 +1,5 @@
 // Global SSE client for the main process: keeps `state` fresh and reports fresh entries.
-import type { Agent, Entry } from '@grokbot/protocol'
+import type { Agent, Entry } from '@boathouse/protocol'
 import { parseSse, sseBackoffMs } from './logic'
 import { getHalted } from './local-settings'
 import { serverToken, serverUrl } from './server'

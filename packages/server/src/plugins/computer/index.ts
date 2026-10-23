@@ -1,4 +1,4 @@
-import type { BoxResponse } from '@grokbot/protocol'
+import type { BoxResponse } from '@boathouse/protocol'
 import { accessSync, constants } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import type { Ctx } from '../../ctx.js'

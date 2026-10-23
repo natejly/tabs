@@ -1,5 +1,5 @@
 import { BrowserWindow, desktopCapturer, globalShortcut, screen, shell, systemPreferences } from 'electron'
-import type { OverlaySettings, OverlayShortcutKey } from '@grokbot/protocol'
+import type { OverlaySettings, OverlayShortcutKey } from '@boathouse/protocol'
 import { join } from 'node:path'
 import { getOverlay } from './local-settings'
 import { keepBottomRight, OVERLAY_KEYS, overlayBounds, protectionFor } from './overlayLogic'

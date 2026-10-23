@@ -1,5 +1,5 @@
-import type { Agent, CtxPanelResponse, ContextResponse, ExactRequest, ToolSearchMode } from '@grokbot/protocol'
-import { TOOL_SEARCH_MODES } from '@grokbot/protocol'
+import type { Agent, CtxPanelResponse, ContextResponse, ExactRequest, ToolSearchMode } from '@boathouse/protocol'
+import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

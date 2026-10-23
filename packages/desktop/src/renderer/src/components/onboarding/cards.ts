@@ -1,4 +1,4 @@
-import type { AppRow } from '@grokbot/protocol'
+import type { AppRow } from '@boathouse/protocol'
 
 /** Apps the tour may offer; a plugin with no catalog row has no card. */
 export const CARD_IDS = ['google', 'imessage', 'push']

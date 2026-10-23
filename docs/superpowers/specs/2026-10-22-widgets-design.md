@@ -6,7 +6,7 @@ Size: large, about 2500-3500 LOC across ~35 files (protocol kind + server framew
 
 ## Why
 
-Today every tool result is text or a bare tool card. When the Bot shows an email, an event or a task list, the owner reads prose and types "archive it". Interactive cards fix this (`respondToWidget`): the owner sees the thing and taps. Widgets must be generic (any plugin), not a Google special case, and must never become a way around approvals.
+Today every tool result is text or a bare tool card. When the Bot shows an email, an event or a task list, the owner reads prose and types "archive it". Boathouse posts interactive cards instead (`respondToWidget`): the owner sees the thing and taps. Widgets must be generic (any plugin), not a Google special case, and must never become a way around approvals.
 
 Success looks like this:
 

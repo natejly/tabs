@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AuthorizedBy, MemoryScope } from '@grokbot/protocol'
+import type { AuthorizedBy, MemoryScope } from '@boathouse/protocol'
 import type { Browser, CredentialStore, LocalExec, MemoryStore, Notifier, RagDoc, Retrieval, SearchProvider, SecureApproval, Sandbox, Transcriber } from './slots.js'
 
 type Made<T> = () => T | Promise<T>

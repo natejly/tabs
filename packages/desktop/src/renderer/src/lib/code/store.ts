@@ -1,4 +1,4 @@
-import type { CodeSummary } from '@grokbot/protocol'
+import type { CodeSummary } from '@boathouse/protocol'
 import { codeApi } from './api'
 
 /** Poll period for /summary: none while the window is hidden, fast while a code panel is open. */

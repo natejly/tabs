@@ -1,4 +1,4 @@
-import type { Agent, CtxPanelResponse } from '@grokbot/protocol'
+import type { Agent, CtxPanelResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { loadManifest } from '../../turnhooks.js'
 import { HttpError } from '../../util.js'

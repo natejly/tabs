@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
-import type { Agent, BudgetFeature, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@boathouse/protocol'
+import type { Agent, BudgetFeature, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { HttpError } from './util.js'

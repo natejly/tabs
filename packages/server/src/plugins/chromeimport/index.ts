@@ -1,4 +1,4 @@
-import { isPublicSuffix, type ChromeGrant, type ChromeImportResult } from '@grokbot/protocol'
+import { isPublicSuffix, type ChromeGrant, type ChromeImportResult } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'

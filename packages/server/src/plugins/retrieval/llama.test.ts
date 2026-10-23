@@ -75,13 +75,13 @@ test('stop() during startup ends the ready-poll and leaves the server off', asyn
 })
 
 test('lookup order: env, Homebrew, PATH, bundled', () => {
-  const env = process.env.GROKBOT_LLAMA_SERVER, res = (process as { resourcesPath?: string }).resourcesPath
-  process.env.GROKBOT_LLAMA_SERVER = '/x/llama-server'
+  const env = process.env.BOATHOUSE_LLAMA_SERVER, res = (process as { resourcesPath?: string }).resourcesPath
+  process.env.BOATHOUSE_LLAMA_SERVER = '/x/llama-server'
   ;(process as { resourcesPath?: string }).resourcesPath = '/app/res'
   try {
     assert.deepEqual(llamaCandidates(), ['/x/llama-server', '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server', '/app/res/bin/llama-server'])
   } finally {
-    if (env === undefined) delete process.env.GROKBOT_LLAMA_SERVER; else process.env.GROKBOT_LLAMA_SERVER = env
+    if (env === undefined) delete process.env.BOATHOUSE_LLAMA_SERVER; else process.env.BOATHOUSE_LLAMA_SERVER = env
     ;(process as { resourcesPath?: string }).resourcesPath = res
   }
 })

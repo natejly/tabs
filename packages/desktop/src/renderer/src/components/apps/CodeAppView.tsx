@@ -1,4 +1,4 @@
-import type { AppRow } from '@grokbot/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import { useApp } from '../../context'
 import { useCode } from '../code/hooks'
 

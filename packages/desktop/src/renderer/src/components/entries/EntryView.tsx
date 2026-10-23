@@ -1,4 +1,4 @@
-import type { Entry, ManifestItem, TurnStats } from '@grokbot/protocol'
+import type { Entry, ManifestItem, TurnStats } from '@boathouse/protocol'
 import { useContext, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'

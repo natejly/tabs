@@ -1,4 +1,4 @@
-import type { AppRow } from '@grokbot/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { Banner, Field, Modal } from '../../ui'

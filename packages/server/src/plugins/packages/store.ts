@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { PackageDiff, PackageOrigin, StageResponse } from '@grokbot/protocol'
+import type { PackageDiff, PackageOrigin, StageResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { hashFiles } from '../../skills.js'
 import { HttpError } from '../../util.js'

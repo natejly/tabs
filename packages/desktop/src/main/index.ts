@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, protocol } from 'electron'
@@ -17,6 +18,20 @@ import { lifecycle } from './state'
 import { createTray } from './tray'
 import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
+
+/** Dev userData followed the package name. Keep that folder when it already has files and Boathouse's does not. */
+function pinUserData(): void {
+  app.setName('Boathouse')
+  const base = app.getPath('appData')
+  const next = join(base, 'Boathouse')
+  const occupied = (p: string) => { try { return existsSync(p) && readdirSync(p).some((n) => n !== '.DS_Store') } catch { return false } }
+  if (occupied(next)) return
+  for (const n of ['@grokbot/desktop', 'grokbot']) {
+    const prev = join(base, n)
+    if (occupied(prev)) { app.setPath('userData', prev); return }
+  }
+}
+pinUserData()
 
 let mainWindow: BrowserWindow | null = null
 let recordingGuard: { onClose: () => Promise<boolean> } | null = null
@@ -109,9 +124,16 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', showMain)
-  app.on('open-url', (e, url) => { e.preventDefault(); const p = parsePairLink(url); if (p) void handlePairLink(p); else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`); else if (url.startsWith('grokbot-clone://inbox')) navigate(`inbox${url.slice('grokbot-clone://inbox'.length)}`); else showMain() }) // grokbot-clone:// focuses; grokbot-clone://inbox/<id> opens the Agent inbox
-  app.setAsDefaultProtocolClient('grokbot-clone')
-  app.setAsDefaultProtocolClient('boathouse')
+  app.on('open-url', (e, url) => {
+    e.preventDefault()
+    const p = parsePairLink(url)
+    const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s))
+    if (p) void handlePairLink(p)
+    else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
+    else if (inbox) navigate(`inbox${url.slice(inbox.length)}`)
+    else showMain()
+  })
+  for (const scheme of ['boathouse', 'grokbot-clone']) app.setAsDefaultProtocolClient(scheme)
 
   void app.whenReady().then(() => {
     lockDownSession()
@@ -129,9 +151,9 @@ if (!app.requestSingleInstanceLock()) {
     if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
     const o = overlay.start()
     if (!o.ok) console.error('[desktop] overlay shortcuts:', o.errors.join('; '))
-    const shots = process.env.GROKBOT_SCREENSHOT
+    const shots = process.env.BOATHOUSE_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
-    if (!shots && !(process.env.GROKBOT_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
+    if (!shots && !(process.env.BOATHOUSE_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
     void ready
       .then(() => {
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate))
@@ -141,7 +163,7 @@ if (!app.requestSingleInstanceLock()) {
     if (shots) {
       void runScreenshots(win, ready, shots, quick)
         .catch((e) => console.error('[desktop] screenshot:', e))
-        .finally(() => { if (process.env.GROKBOT_SCREENSHOT_QUIT === '1') quit() })
+        .finally(() => { if (process.env.BOATHOUSE_SCREENSHOT_QUIT === '1') quit() })
     }
     app.on('activate', showMain)
     startUpdater()

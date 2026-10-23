@@ -8,9 +8,9 @@ const lastUserText = (ms: Msg[]): string => {
 }
 
 type ScriptEntry = { match: string; tool: string; input: Record<string, unknown> }
-/** GROKBOT_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
+/** BOATHOUSE_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
 function loadScript(): [string, ScriptEntry][] {
-  const f = process.env.GROKBOT_FAKE_SCRIPT
+  const f = process.env.BOATHOUSE_FAKE_SCRIPT
   if (!f) return []
   const j = JSON.parse(fs.readFileSync(f, 'utf8')) as Record<string, ScriptEntry> | ScriptEntry[]
   return Object.entries(j)
@@ -26,7 +26,7 @@ const msg = (req: { model: string }, content: unknown[], stop_reason: string, ou
     usage: { input_tokens: 10, output_tokens: out, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   }) as unknown as BetaMessage
 
-/** Offline stand-in for the model (GROKBOT_FAKE_PROVIDER=1, used by the e2e harness): echoes the last user text in a few streamed chunks. */
+/** Offline stand-in for the model (BOATHOUSE_FAKE_PROVIDER=1, used by the e2e harness): echoes the last user text in a few streamed chunks. */
 export function createFakeClaude(): ClaudeClient {
   return {
     async stream(req, h) {
@@ -64,7 +64,7 @@ export function createFakeClaude(): ClaudeClient {
   }
 }
 
-/** Long, deterministic model lists for the e2e harness (overflow coverage); only used when GROKBOT_FAKE_PROVIDER=1. */
+/** Long, deterministic model lists for the e2e harness (overflow coverage); only used when BOATHOUSE_FAKE_PROVIDER=1. */
 export function fakeModels(p: string): { id: string; label: string; hint?: string }[] {
   const real = p === 'anthropic' ? [{ id: 'anthropic:claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'anthropic:claude-haiku-5-5', label: 'Claude Haiku 5.5' }] : []
   return [...real, ...Array.from({ length: 30 }, (_, i) => ({ id: `${p}:fake-model-${String(i + 1).padStart(2, '0')}`, label: `${p} fake model ${i + 1}, with a rather long descriptive name`, hint: i % 3 ? 'long context' : undefined }))]

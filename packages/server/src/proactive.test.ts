@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent, Entry } from '@grokbot/protocol'
+import type { Agent, Entry } from '@boathouse/protocol'
 import type { BetaMessage, Block, ClaudeClient, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'

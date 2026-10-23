@@ -1,4 +1,4 @@
-import type { Initiator } from '@grokbot/protocol'
+import type { Initiator } from '@boathouse/protocol'
 
 export const MAX_SPOKEN = 1200
 

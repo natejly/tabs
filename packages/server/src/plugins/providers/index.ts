@@ -1,4 +1,4 @@
-import { PROVIDER_IDS, type ProviderId } from '@grokbot/protocol'
+import { PROVIDER_IDS, type ProviderId } from '@boathouse/protocol'
 import { z } from 'zod'
 import { allProviders, connect, forgetModels, providerInfo, removeKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'

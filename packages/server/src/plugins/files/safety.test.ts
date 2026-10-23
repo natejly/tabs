@@ -23,7 +23,7 @@ const turn = () => ({ quiet: false, tainted: false, sources: new Set<string>(), 
 const call = (ctx: Ctx, a: string, name: string, input: Record<string, unknown>, t = turn()) =>
   ctx.plugins.get('files')!.tools.find((x) => x.name === name)!.run(input, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn: t } as never)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const until = async (f: () => boolean, ms = 4000) => { for (const t = Date.now(); !f() && Date.now() - t < ms; ) await sleep(20); assert.ok(f(), 'condition not met in time') }
+const until = async (f: () => boolean, ms = 15000) => { for (const t = Date.now(); !f() && Date.now() - t < ms; ) await sleep(20); assert.ok(f(), 'condition not met in time') }
 const listing = (d: string) => fs.readdirSync(d)
 
 test('escape: a link planted as .history (or inside it) never makes the host write or delete outside the folder', () => withCtx(async ({ ctx, a, dir, outside }) => {

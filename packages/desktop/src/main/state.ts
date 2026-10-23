@@ -1,5 +1,5 @@
 // Main-process view of the world, fed by the global SSE client. No electron imports.
-import type { AgentStatus } from '@grokbot/protocol'
+import type { AgentStatus } from '@boathouse/protocol'
 
 export const lifecycle = { isQuitting: false }
 

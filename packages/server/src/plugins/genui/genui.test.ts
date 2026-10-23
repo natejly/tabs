@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { uiComponentsDoc } from '@grokbot/protocol'
+import { uiComponentsDoc } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { rank } from '../../toolsearch.js'

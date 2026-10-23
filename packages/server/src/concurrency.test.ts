@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, EntryBody } from '@grokbot/protocol'
+import type { Entry, EntryBody } from '@boathouse/protocol'
 import type { Block, Msg, TurnRequest } from './claude.js'
 import type { StreamHandlers } from './claude.js'
 import type { TriageInput, TriageVerdict } from './loop.js'

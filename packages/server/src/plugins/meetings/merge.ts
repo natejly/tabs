@@ -1,4 +1,4 @@
-import type { MeetingSegment } from '@grokbot/protocol'
+import type { MeetingSegment } from '@boathouse/protocol'
 
 const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').split(/\s+/).filter(Boolean)
 

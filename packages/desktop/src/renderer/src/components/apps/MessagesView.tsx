@@ -1,4 +1,4 @@
-import type { AppRow, ImsgPerson, ImsgRecipient } from '@grokbot/protocol'
+import type { AppRow, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { fixIt, permissionRows, personOptions, type ImsgPermissions, type PermRow } from '../../lib/imessage'

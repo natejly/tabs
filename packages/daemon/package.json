@@ -1,5 +1,5 @@
 {
-  "name": "@grokbot/daemon",
+  "name": "@boathouse/daemon",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,6 @@
     "test": "tsx --test src/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": { "@grokbot/protocol": "workspace:*" },
+  "dependencies": { "@boathouse/protocol": "workspace:*" },
   "devDependencies": { "@types/node": "^20", "tsx": "^4", "typescript": "^5.6.0" }
 }

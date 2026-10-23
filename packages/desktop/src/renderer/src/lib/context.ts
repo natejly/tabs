@@ -1,4 +1,4 @@
-import { CONTEXT_PRESETS, type ContextOverride, type ContextPresetId, type ResolvedContext, type ToolSearchMode } from '@grokbot/protocol'
+import { CONTEXT_PRESETS, type ContextOverride, type ContextPresetId, type ResolvedContext, type ToolSearchMode } from '@boathouse/protocol'
 
 export type NumKey = Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex' | 'retrieveExcerpts'>
 const tok = (n: number) => (n === 0 ? 'None' : n >= 1000 ? `${n / 1000}k tokens` : `${n} tokens`)

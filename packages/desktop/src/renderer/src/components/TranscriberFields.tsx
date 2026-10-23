@@ -1,4 +1,4 @@
-import type { VoiceInfo } from '@grokbot/protocol'
+import type { VoiceInfo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText, installWhisper, setWhisperModel, voiceLocal } from '../api'
 import { Field } from '../ui'

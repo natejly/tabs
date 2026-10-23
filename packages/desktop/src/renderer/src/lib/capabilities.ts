@@ -1,4 +1,4 @@
-import { SLOT_IDS, type CapabilitySlot, type Platform, type SlotId } from '@grokbot/protocol'
+import { SLOT_IDS, type CapabilitySlot, type Platform, type SlotId } from '@boathouse/protocol'
 
 type Provider = CapabilitySlot['providers'][number]
 type Pill = { label: 'Ready' | 'Needs setup' | 'Error' | 'Not installed' | 'Not on this platform'; tone: 'ok' | 'warn' | 'bad' | '' }

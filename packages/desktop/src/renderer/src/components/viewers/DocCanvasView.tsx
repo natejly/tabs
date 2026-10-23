@@ -1,4 +1,4 @@
-import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@grokbot/protocol'
+import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { canvasUrl } from '../../lib/canvasUrl'

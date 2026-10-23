@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import type { CodeDiffFile } from '@grokbot/protocol'
+import type { CodeDiffFile } from '@boathouse/protocol'
 import { errMsg } from '../../util.js'
 
 export class GitRefused extends Error {}

@@ -1,4 +1,4 @@
-import type { CodePermissions } from '@grokbot/protocol'
+import type { CodePermissions } from '@boathouse/protocol'
 
 export const MODES: { value: CodePermissions['mode']; label: string; hint: string }[] = [
   { value: 'ask', label: 'Ask', hint: 'Ask before anything but reading' },

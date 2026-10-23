@@ -45,7 +45,7 @@ Nate runs several Claude Code sessions a day from terminals. Boathouse already h
 - Core files stay generic. No `claude-code` strings in `http.ts`, `loop.ts`, `approvals.ts`, `snapshot.ts`, `prompt.ts`. Everything goes through manifest hooks already in `plugins/types.ts`. The one shared change is the protocol: new types and the `'code'` panel item type for the renderer.
 - Surfaces are the existing nine (`Surface` in protocol). No plugin-defined surface.
 - Tests: `node:test` via `tsx`, no network, no real SDK process. The SDK is a module-level seam (`env.query`) so tests script it.
-- Never port 4000 or `~/.grokbot-clone` in tests.
+- Never port 4000 or `~/.boathouse` in tests.
 - Git in tests runs against temp repos created by the test (git is on the Mac; tests `skip` if `git --version` fails).
 
 ## Design
@@ -124,7 +124,7 @@ const g = await ctx.approvals.gate({
 
 Known ceiling: `approvals.steer()` skips every pending card of a Bot when the owner replies in that Bot's chat, so chatting with the owning Bot while a session waits denies the tool. Starting sessions from a dedicated Bot avoids it; documented in the panel's help line.
 
-**Notifications.** `onAsk` calls `ntfyNotifier.push(ctx, agentId, { title: 'Claude Code needs approval', message: <summary, 100 chars>, urgent: true, click: 'grokbot-clone://inbox/approval:<approvalId>' })` through the notify plugin's exported sender, same as routines. The gate already publishes the inbox item. The merge worker pushes "QA passed, ready to push" and "QA failed" the same way (not urgent). The notify plugin's rate limit (20/h per Bot, approvals exempt there but not here) is accepted.
+**Notifications.** `onAsk` calls `ntfyNotifier.push(ctx, agentId, { title: 'Claude Code needs approval', message: <summary, 100 chars>, urgent: true, click: 'boathouse://inbox/approval:<approvalId>' })` through the notify plugin's exported sender, same as routines. The gate already publishes the inbox item. The merge worker pushes "QA passed, ready to push" and "QA failed" the same way (not urgent). The notify plugin's rate limit (20/h per Bot, approvals exempt there but not here) is accepted.
 
 **Low-memory check** (`memory.ts`). `memoryLevel(): number` is the percent of memory the OS considers available: on macOS `sysctl -n kern.memorystatus_level` (the number macOS's own memory-pressure logic uses; 32 on this Mac right now), elsewhere `os.freemem() / os.totalmem() * 100`. Cached for 10 s. `ponytail: one probe, one threshold; a pressure-event subscription if the 15 s tick is too slow`. Below 20% the start dialog reads "Only 12% of this Mac's memory is free. Start anyway?".
 
@@ -142,7 +142,7 @@ Helpers: `worktrees(repo)` (`git worktree list --porcelain` → `{ path, branch,
 One worker, a module-level promise chain, so jobs run strictly one at a time in creation order. A job's steps:
 
 1. `isClean(cwd)` must be true, else `failed`: "Uncommitted changes on <branch>; steer the session to commit first".
-2. QA: `repo.qa`, else detected from `package.json` scripts (`pnpm typecheck && pnpm test` when both exist, one of them when one exists), else `failed`: "No QA command for this repo". Runs with `sh -c`, 20 min timeout, `cwd`, output tail 20 KB kept, `PORT`/`GROKBOT_DATA_ROOT` not set by the worker (the repo's own tests pick theirs). Non-zero exit → `failed`. `mode: 'qa'` ends here with `passed`.
+2. QA: `repo.qa`, else detected from `package.json` scripts (`pnpm typecheck && pnpm test` when both exist, one of them when one exists), else `failed`: "No QA command for this repo". Runs with `sh -c`, 20 min timeout, `cwd`, output tail 20 KB kept, `PORT`/`BOATHOUSE_DATA_ROOT` not set by the worker (the repo's own tests pick theirs). Non-zero exit → `failed`. `mode: 'qa'` ends here with `passed`.
 3. Merge: `repo.mergeInto` required (else `failed`: "Set a merge target for this repo"). The target must be clean and on a branch (`rev-parse --abbrev-ref HEAD` not `HEAD`). `git -C <target> merge --no-ff --no-edit <branch>`. Conflict → `git merge --abort`, state `conflict` with the conflicting paths from `git diff --name-only --diff-filter=U` captured before the abort. Success → `merged`, `mergedInto` = the target's branch; an inbox item (`kind: 'result'`, actionable, action `push`) and an ntfy ping.
 4. Push: only `POST /merges/:id/push` or the inbox action. `git -C <target> push` with no other arguments. `pushed` on success, else `error` with the tail of stderr and the state stays `merged`.
 
@@ -193,7 +193,7 @@ The phone renders `widget` entries as their `fallback` text, approval cards nati
 
 ## Tests
 
-Server (`node:test`, `assert/strict`, files under `plugins/claude-code/*.test.ts`, each runnable alone with `pnpm --filter @grokbot/server exec tsx --test <file>`):
+Server (`node:test`, `assert/strict`, files under `plugins/claude-code/*.test.ts`, each runnable alone with `pnpm --filter @boathouse/server exec tsx --test <file>`):
 
 - **Fake SDK seam.** `env.query` replaced by a fake that records the options it got, exposes the pushed input messages, and yields a scripted `SDKMessage[]` (init, assistant with tool_use, user with tool_result, result) with awaitable pauses. `env.memoryLevel` and `env.now` are seams too.
 - Runner: start posts a card and an init event; `sdkSessionId` and state follow the script; `files` collects edit paths; `costUsd`, `turns` and `ctx.usage` rows follow `result`; steer pushes a user message; stop aborts and marks `stopped`; resume passes `resume: <sdkSessionId>` and the same cwd; generator error → `failed` with the stderr tail; options never contain `bypassPermissions` or `allowDangerouslySkipPermissions` (and the runner throws if asked to); `auth: 'cli'` strips the key variables from `env`, `auth: 'apiKey'` sets it.
@@ -206,7 +206,7 @@ Server (`node:test`, `assert/strict`, files under `plugins/claude-code/*.test.ts
 
 Desktop (pure logic, no component harness): `codeCommand` cases; `events.ts` mapping (a `tool_use` + `tool_result` pair becomes one `tool_call` entry with `done`, an unanswered `tool_use` is `running`, text becomes `assistant_text`); the summary store's poll interval switching.
 
-Manual checklist (dev run with its own `PORT` and `GROKBOT_DATA_ROOT`):
+Manual checklist (dev run with its own `PORT` and `BOATHOUSE_DATA_ROOT`):
 
 1. Apps shows Claude Code with the hint; Open → Repos; add this repo with base `origin/build` and merge target the `build` worktree.
 2. `/code add a hello route` → New session prefilled; Start → the Coding card appears in chat, the pill shows "1 coding", the session page streams tool folds.

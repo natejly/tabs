@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type ModelInfo, type ProviderId } from '@grokbot/protocol'
+import { DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type ModelInfo, type ProviderId } from '@boathouse/protocol'
 
 /** '<provider>:<id>'; a bare id is anthropic's. */
 export function splitModel(m: string): { provider: ProviderId; id: string } {

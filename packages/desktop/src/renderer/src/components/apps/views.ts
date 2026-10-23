@@ -1,4 +1,4 @@
-import type { AppRow } from '@grokbot/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import type { ComponentType } from 'react'
 import { BackupView } from './BackupView'
 import { CodeAppView } from './CodeAppView'

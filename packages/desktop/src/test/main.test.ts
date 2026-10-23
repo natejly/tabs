@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { scrubEnv } from '../main/env'
 import { daemonBackoffMs, notificationFor, parseSse, redactToken, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
-  const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', GROKBOT_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
+  const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', BOATHOUSE_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
   assert.deepEqual(out, { PATH: '/bin', HOME: '/h' })
 })
 

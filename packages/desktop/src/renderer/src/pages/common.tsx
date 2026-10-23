@@ -1,5 +1,5 @@
 import { ApiError, errText } from '../api'
-import type { Settings } from '@grokbot/protocol'
+import type { Settings } from '@boathouse/protocol'
 import type { ReactNode } from 'react'
 import { Banner } from '../ui'
 

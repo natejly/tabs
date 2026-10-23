@@ -1,4 +1,4 @@
-import type { PickedPackage, StageResponse } from '@grokbot/protocol'
+import type { PickedPackage, StageResponse } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { Banner, Field, Modal } from '../../ui'

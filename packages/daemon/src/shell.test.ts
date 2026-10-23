@@ -8,8 +8,8 @@ function run(command: string, timeoutSec = 10) {
   return { ...s, chunks }
 }
 
-test('streams stdout/stderr, exit code, GROKBOT_AGENT env', async () => {
-  const r = run('echo out; echo err >&2; echo $GROKBOT_AGENT; exit 3')
+test('streams stdout/stderr, exit code, BOATHOUSE_AGENT env', async () => {
+  const r = run('echo out; echo err >&2; echo $BOATHOUSE_AGENT; exit 3')
   const res = await r.done
   assert.equal(res.exitCode, 3)
   const text = (s: string) => r.chunks.filter(([k]) => k === s).map(([, c]) => c).join('')

@@ -1,4 +1,4 @@
-import { fallbackText, parseBui, uiComponentsDoc, UI_GUIDE, type BuiParse } from '@grokbot/protocol'
+import { fallbackText, parseBui, uiComponentsDoc, UI_GUIDE, type BuiParse } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'

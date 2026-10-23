@@ -1,5 +1,5 @@
 // Bot identity (look + role) and the "new Bot from a description" helpers. All feature logic lives here; core only stores the fields.
-import { BLADE_PATTERNS, clampRole, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@grokbot/protocol'
+import { BLADE_PATTERNS, clampRole, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

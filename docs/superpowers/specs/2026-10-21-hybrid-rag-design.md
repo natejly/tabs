@@ -97,7 +97,7 @@ Decision: FTS5 for keyword, **brute force over a BLOB column for vectors** (the 
 - **Automatic context with citations.** A new generic manifest hook `notes?(ctx, agent, m: { text }, turn)` lets any plugin add a block to the owner's message head next to `<viewing>` and `<notice>` (it must stay out of the system prompt so the cached prefix is untouched). The retrieval plugin returns `<excerpts>` with up to 5 chunks (≤ 1,500 tokens, cosine ≥ 0.45 or an exact BM25 hit) as `[n] path:line (file id)` + text, and manifest items `{how:'injected', kind:'file', plugin:'retrieval'}`. The guide tells the Bot to cite `[n]`. The chat renders a "Sources" row of chips under the reply from `turn.manifest` (retrieval items only), each opening the file beside the chat. A Tweaker › Context toggle `retrieveExcerpts` (default on) turns it off per Bot.
 - **Meetings live Q&A.** While a meeting records, its segments are chunked every 30 s, so `meeting_search` and the `<excerpts>` block answer "what did they say about pricing?" from the live transcript and from the owner's files in the same turn.
 - **Remote embedder.** `fireworks` provider through the existing key store (`resolveKey(ctx, 'fireworks')`); status `needs_connection` without a key. Checked live from this Mac: `fireworks/qwen3-embedding-8b` with `dimensions: 256, normalize: true` returns 256-d vectors; 2.4 s cold, 113 ms warm for two strings. Switching providers invalidates every vector (different spaces): the store records `embedder` per document and re-queues everything whose embedder differs.
-- **Eval.** `packages/server/src/eval/rag.ts` plants a corpus (markdown, code, a CSV table, a transcript, memory lines) with 40 questions, half with keyword overlap and half paraphrased with no shared content word, and reports recall@1 / recall@5 and median latency for `keyword`, `hybrid` and `hybrid+rerank`. CI runs it with a deterministic fake embedder (a word-vector model with a small synonym table, enough to prove the plumbing); `BOATHOUSE_EVAL_LOCAL=1` runs the real engine and prints the table. `pnpm --filter @grokbot/server eval:rag`.
+- **Eval.** `packages/server/src/eval/rag.ts` plants a corpus (markdown, code, a CSV table, a transcript, memory lines) with 40 questions, half with keyword overlap and half paraphrased with no shared content word, and reports recall@1 / recall@5 and median latency for `keyword`, `hybrid` and `hybrid+rerank`. CI runs it with a deterministic fake embedder (a word-vector model with a small synonym table, enough to prove the plumbing); `BOATHOUSE_EVAL_LOCAL=1` runs the real engine and prints the table. `pnpm --filter @boathouse/server eval:rag`.
 
 ### Recommendation
 
@@ -179,7 +179,7 @@ Image or audio embeddings (EmbeddingGemma 2 can, the app has no use yet), embedd
 
 - Packaging: `scripts/package.mjs` does not yet stage `llama-server` and its `libggml*.dylib` siblings into `Resources/bin`; a packaged app falls back to `brew install llama.cpp` (and the status hint says so). The brew bottle on this Mac (0.5.0, build 11146) is too old for EmbeddingGemma 2; release b11799 or newer is needed.
 - Ollama is not an engine. transformers.js WebGPU works in Node and would be the no-binary fallback, not built.
-- The reranker is wired (`LlamaReranker`, `GROKBOT_LLAMA_RERANKER`) but no eval row or setting exposes it yet.
+- The reranker is wired (`LlamaReranker`, `BOATHOUSE_LLAMA_RERANKER`) but no eval row or setting exposes it yet.
 - No `semantic-only` eval row and no chunk-locator metric; the eval scores document recall only.
 - Only the local engine's cosine cutoff is calibrated; the Fireworks value is a guess.
 
@@ -220,7 +220,7 @@ What this decided: llama-server is the only runtime here that serves EmbeddingGe
 
 ## Appendix B: retrieval eval
 
-`pnpm --filter @grokbot/server eval:rag` over a 30-document corpus (12 notes, 4 code files, 2 sheets, 2 transcripts, 2 PDF-style texts, 8 memory lines; 71 chunks), 40 questions as bot-a: 20 share a content word with the answer passage, 20 share none (checked programmatically), plus 2 whose answer belongs to bot-b (isolation). Local rows ran EmbeddingGemma 2 270M Q8_0 on llama.cpp b11799 on this M2 Pro; k = 10 retrieved, scored at 5.
+`pnpm --filter @boathouse/server eval:rag` over a 30-document corpus (12 notes, 4 code files, 2 sheets, 2 transcripts, 2 PDF-style texts, 8 memory lines; 71 chunks), 40 questions as bot-a: 20 share a content word with the answer passage, 20 share none (checked programmatically), plus 2 whose answer belongs to bot-b (isolation). Local rows ran EmbeddingGemma 2 270M Q8_0 on llama.cpp b11799 on this M2 Pro; k = 10 retrieved, scored at 5.
 
 Final (weighted-score fusion, stopwords dropped from the keyword query, `minSim` 0.60):
 

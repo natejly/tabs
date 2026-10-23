@@ -4,7 +4,7 @@ Encrypted, versioned snapshots of the home Mac's Boathouse data, with restore an
 
 ## Scope
 
-- **What is backed up**: the whole data root (`GROKBOT_DATA_ROOT`, default `~/.grokbot-clone`): chats, memory, vault and settings live in `server.db` (copied with SQLite's online `db.backup()`, never by copying the live file); Bot files, blobs, outputs, skills, `settings.json`; and `secrets.key`, which vault values need to open after a restore. It skips `server.db-wal/-shm`, `logs/`, `backups/`, and any target folder that sits inside the data root.
+- **What is backed up**: the whole data root (`BOATHOUSE_DATA_ROOT`, default `~/.boathouse`): chats, memory, vault and settings live in `server.db` (copied with SQLite's online `db.backup()`, never by copying the live file); Bot files, blobs, outputs, skills, `settings.json`; and `secrets.key`, which vault values need to open after a restore. It skips `server.db-wal/-shm`, `logs/`, `backups/`, and any target folder that sits inside the data root.
 - **Targets** (any mix; each one is a folder):
   - `local`: always on when backups are on. Defaults to `~/Library/Application Support/Boathouse Backups`.
   - `external`: a mounted volume picked from `/Volumes/*` (a select, never free text). If the drive is not mounted, the run skips it and records why.
@@ -31,7 +31,7 @@ Encrypted, versioned snapshots of the home Mac's Boathouse data, with restore an
 
 - **Schedule**: every `intervalHours` (default 24; select 6/12/24/168) while the server runs, plus "Back up now". Only one run at a time. Each target gets its own result (`ok` / `skipped: not mounted` / `error`). A failing target never blocks the others.
 - **Verify**: decrypt the newest (or a chosen) snapshot and every object it references, and check each GCM tag and sha256. "Verify" also runs after each backup, limited to new objects.
-- **Restore**: into a new, empty folder only, never over the live data root. Default: `~/Boathouse Restore <date>`. The Settings view then explains how to switch to it: quit, then point `GROKBOT_DATA_ROOT` at it or swap folders. Restoring into a non-empty folder is refused, and path traversal in manifest paths is refused.
+- **Restore**: into a new, empty folder only, never over the live data root. Default: `~/Boathouse Restore <date>`. The Settings view then explains how to switch to it: quit, then point `BOATHOUSE_DATA_ROOT` at it or swap folders. Restoring into a non-empty folder is refused, and path traversal in manifest paths is refused.
 - **Settings** (collection `backup_config`, key `main`): `{ enabled:false, mode, intervalHours, keep, targets:{ local:{path}, external?:{volume}, cloud?:{path} } }`. Routes (owner auth, under `/api/apps/backup`): `GET` (config + detected volumes and cloud folders + last runs), `PUT`, `POST /run`, `POST /verify`, `GET /snapshots?target=` (every repo under the target, so a new Mac can restore an old one; `/verify` and `/restore` take `repo`), `POST /restore {target, snapshot, dest}`. The passphrase only arrives in a request body; it is never stored or logged, and it is registered with `rememberSecret` so redaction catches it.
 - **Audit**: `backup_run`, `backup_verify`, `backup_restore` are logged through `ctx.audit.log`, with counts only and no paths of user files.
 

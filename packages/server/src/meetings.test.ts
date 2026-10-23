@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_MEETING_PREFS, type BotFile, type Meeting, type MeetingSegment, type MeetingSetup } from '@grokbot/protocol'
+import { DEFAULT_MEETING_PREFS, type BotFile, type Meeting, type MeetingSegment, type MeetingSetup } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { linkTimes, mergeSegments } from './plugins/meetings/merge.js'

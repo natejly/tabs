@@ -52,7 +52,7 @@ Check it from the phone: open that URL in Safari over Tailscale and add `/health
 
 1. On the Mac, ask the server for a pairing code. Put your serve URL in place of the placeholder:
    ```sh
-   TOKEN=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.grokbot-clone/server.json')))['token'])")
+   TOKEN=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.boathouse/server.json')))['token'])")
    curl -s -X POST http://127.0.0.1:4000/api/devices/pair/start \
      -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
      -d '{"url":"https://<mac-name>.<tailnet>.ts.net"}'

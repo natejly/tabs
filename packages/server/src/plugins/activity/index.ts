@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import type { PluginManifest } from '../types.js'
 import { cleanLine, Narrator, pickModel, SCHEMA, SYSTEM } from './narrator.js'
 

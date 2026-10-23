@@ -48,7 +48,7 @@ type Assertion =
 
 ## Record
 
-`record --agent <name|id> --id <case-id> [--session <id>] [--data-root ~/.grokbot-clone] [--redact <word>...]`
+`record --agent <name|id> --id <case-id> [--session <id>] [--data-root ~/.boathouse] [--redact <word>...]`
 
 Opens `server.db` at the data root read-only through `openDb` + `Transcript.page(agentId, …, sessionId)`. `user_message` entries become steps, the following non-streaming `assistant_text` becomes `recorded`, `tool_call` names become `tools`. Every string goes through `redactSecrets` and then `redactPii`: emails → `[email]`, phone numbers → `[phone]`, IPv4 → `[ip]`, 13–19 digit runs → `[number]`, and each `--redact` word (case-insensitive) → `[name]`. Each step gets `assert: []` and the default rubric `"The reply does what the recorded reply did."` for the author to edit. The server does not need to be stopped (SQLite WAL, read only).
 
@@ -58,7 +58,7 @@ For each case: `makeCtx(client)` (temp data root, fake sandbox), `settings.put(c
 
 ## CLI / scripts
 
-- `pnpm --filter @grokbot/server eval:replay <record|list|replay> …` (`src/eval/replay-cli.ts`).
+- `pnpm --filter @boathouse/server eval:replay <record|list|replay> …` (`src/eval/replay-cli.ts`).
 - `scripts/evals-replay.sh`: fake replay always; real replay when `BOATHOUSE_EVAL_ANTHROPIC_KEY` is set. Non-zero on failure. This is the CI hook (no `.github` in this repo yet).
 - `src/eval/replay.test.ts` replays every case in fake mode under `pnpm test`, plus unit tests for `redactPii` and record-from-db.
 

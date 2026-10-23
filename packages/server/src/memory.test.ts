@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { MemoryLine, MemoryScope } from '@grokbot/protocol'
+import type { MemoryLine, MemoryScope } from '@boathouse/protocol'
 import type { Block, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'

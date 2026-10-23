@@ -1,4 +1,4 @@
-import type { BotExchange, BotFrom, Crew } from '@grokbot/protocol'
+import type { BotExchange, BotFrom, Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { ToolCtx } from '../../tools/types.js'

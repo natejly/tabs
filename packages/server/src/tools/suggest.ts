@@ -1,4 +1,4 @@
-import type { SuggestionPayload } from '@grokbot/protocol'
+import type { SuggestionPayload } from '@boathouse/protocol'
 import { S, str, type ToolDef } from './types.js'
 
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)

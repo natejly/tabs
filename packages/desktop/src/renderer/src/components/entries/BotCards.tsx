@@ -1,4 +1,4 @@
-import type { Agent, BotExchange, Entry, EntryBody } from '@grokbot/protocol'
+import type { Agent, BotExchange, Entry, EntryBody } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

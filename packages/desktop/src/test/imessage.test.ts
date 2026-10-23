@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { ImsgStatus } from '@grokbot/protocol'
+import type { ImsgStatus } from '@boathouse/protocol'
 import { fixIt, permissionRows, personOptions } from '../renderer/src/lib/imessage'
 
 const st = (o: Partial<ImsgStatus> = {}): ImsgStatus => ({ fullDiskAccess: true, automation: true, contacts: true, hostApp: 'Terminal', ...o })

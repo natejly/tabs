@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { Notification, type BrowserWindow } from 'electron'
 import { notificationFor } from './logic'
 import { agentName } from './state'

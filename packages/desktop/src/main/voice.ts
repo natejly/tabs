@@ -1,5 +1,5 @@
 // Pure voice helpers (no electron imports) so they can be unit-tested with fakes.
-import { DEFAULT_VOICE_SETTINGS, VOICE_MODEL_MODES, type VoiceSettings } from '@grokbot/protocol'
+import { DEFAULT_VOICE_SETTINGS, VOICE_MODEL_MODES, type VoiceSettings } from '@boathouse/protocol'
 import { permissionAllowed, type PermDetails } from './permissions'
 
 // ---- settings ----

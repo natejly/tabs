@@ -1,4 +1,4 @@
-import type { EntryBody } from '@grokbot/protocol'
+import type { EntryBody } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

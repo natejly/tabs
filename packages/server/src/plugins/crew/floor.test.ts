@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
-import type { Agent, Crew, Entry } from '@grokbot/protocol'
+import type { Agent, Crew, Entry } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { makeCtx, waitFor } from '../../testutil.js'
 import { floorIdle } from './driver.js'

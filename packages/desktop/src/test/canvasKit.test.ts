@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as kit from '../canvas-kit/kit'
-import { compileCanvas } from '@grokbot/server/canvas-compile'
+import { compileCanvas } from '@boathouse/server/canvas-compile'
 
 // What the runtime does with a compiled module (minus the DOM): same require map, same wrapper.
 const run = (tsx: string) => {

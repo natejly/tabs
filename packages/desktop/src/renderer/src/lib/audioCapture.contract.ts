@@ -1,4 +1,4 @@
-import type { AudioCapture } from '@grokbot/protocol'
+import type { AudioCapture } from '@boathouse/protocol'
 
 /** Pure and runner-agnostic (the renderer has no node types): pass node:test's `test` from the caller. */
 export function audioCaptureContract(name: string, make: () => AudioCapture | Promise<AudioCapture>, test: (name: string, fn: () => Promise<void>) => void): void {

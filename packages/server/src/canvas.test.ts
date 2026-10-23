@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Canvas, CanvasVersion } from '@grokbot/protocol'
+import type { Canvas, CanvasVersion } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { compileCanvas } from './plugins/canvas/compile.js'
 import { applyOps, CANVAS_GUIDE, MAX_HTML, restoreVersion, writeVersion } from './plugins/canvas/tools.js'

@@ -145,7 +145,7 @@ test('notify tool: sends, and reports a missing setup', async () => {
   } finally { t.cleanup() }
 })
 
-test('post: Click carries only app links (boathouse://, grokbot-clone://)', async () => {
+test('post: Click carries only app links (boathouse:// and the previous scheme)', async () => {
   for (const [click, want] of [['boathouse://chat/a?entry=e', 'boathouse://chat/a?entry=e'], ['grokbot-clone://x', 'grokbot-clone://x'], ['https://evil.example', undefined]] as const) {
     calls = []
     await post('https://ntfy.sh', 'topic', { message: 'x', click })

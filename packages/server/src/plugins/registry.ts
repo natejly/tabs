@@ -1,5 +1,5 @@
-import { CORE_PLUGIN } from '@grokbot/protocol'
-import type { Agent, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@grokbot/protocol'
+import { CORE_PLUGIN } from '@boathouse/protocol'
+import type { Agent, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@boathouse/protocol'
 import { serverToolName, type PluginManifest, type PluginStatus } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, SCHEMA } from '../db.js'

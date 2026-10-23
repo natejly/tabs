@@ -1,5 +1,5 @@
-import type { LibraryItem, LibraryPage } from '@grokbot/protocol'
-import { isWidgetUrl } from '@grokbot/protocol'
+import type { LibraryItem, LibraryPage } from '@boathouse/protocol'
+import { isWidgetUrl } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/icons'

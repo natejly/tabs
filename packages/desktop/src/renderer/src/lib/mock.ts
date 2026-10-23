@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, DEFAULT_VOICE_SETTINGS, featureOf, type InboxItem, type InboxList, type SseChannelMap, type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageResponse, UsageRow, VoiceSettings } from '@grokbot/protocol'
+import { DEFAULT_BUDGET, DEFAULT_VOICE_SETTINGS, featureOf, type InboxItem, type InboxList, type SseChannelMap, type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageResponse, UsageRow, VoiceSettings } from '@boathouse/protocol'
 import type { ImsgPermissions } from './imessage'
 
 /** Dev-only sample data, active when the URL hash is `#mock` (for screenshotting populated layouts). */
@@ -97,8 +97,8 @@ export async function mockUpload(file: File, onProgress?: (f: number) => void): 
 }
 
 // ---- Bot identity fixtures (#botid): ten Bots with varied looks, roles and badges; Mailer and Scout share a color ----
-import type { Agent, AgentStatus, BadgeId, BladePattern } from '@grokbot/protocol'
-import { BLADE_COLORS as C } from '@grokbot/protocol'
+import type { Agent, AgentStatus, BadgeId, BladePattern } from '@boathouse/protocol'
+import { BLADE_COLORS as C } from '@boathouse/protocol'
 const bot = (id: string, name: string, role: string, color: string, blade: BladePattern, extra: Partial<Agent> = {}, status: AgentStatus = 'idle'): Agent => ({
   id, name, role, roleBy: 'auto', color, blade, emoji: '', instructions: '', model: '', kind: 'bot', isMain: false, status, currentSessionId: id, createdAt: 0, ...extra,
 })

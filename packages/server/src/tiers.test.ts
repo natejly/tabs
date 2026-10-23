@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_MODEL, DEFAULT_VOICE_SETTINGS, REVIEWER_MODEL } from '@grokbot/protocol'
+import { DEFAULT_MODEL, DEFAULT_VOICE_SETTINGS, REVIEWER_MODEL } from '@boathouse/protocol'
 import { storeKey } from './providers/keys.js'
 import { tierModel } from './providers/models.js'
 import { FakeClaude, makeCtx } from './testutil.js'

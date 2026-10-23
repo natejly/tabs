@@ -1,4 +1,4 @@
-import { DEFAULT_CODE_PERMISSIONS } from '@grokbot/protocol'
+import { DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'

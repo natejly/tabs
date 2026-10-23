@@ -6,7 +6,7 @@ Related: `2026-10-21-ios-app-design.md` (the phone is a device of the same kind;
 
 ## What exists on `build`
 
-- The server is one process over one SQLite file in `~/.grokbot-clone`: chats, memory, settings, vault, audit. The desktop either spawns it (Local mode) or points at another machine's server (Remote mode, `SettingsAdvanced.tsx › ServerSection`) by pasting the owner token from that machine's `server.json`.
+- The server is one process over one SQLite file in `~/.boathouse`: chats, memory, settings, vault, audit. The desktop either spawns it (Local mode) or points at another machine's server (Remote mode, `SettingsAdvanced.tsx › ServerSection`) by pasting the owner token from that machine's `server.json`.
 - Every desktop runs a daemon that dials the server with a short-lived machine credential (`bridge.ts`, `/uc/*`, minted with the owner token at `POST /api/uc/credential`). The server keeps a `machines` table and routes every host request to `connectedMachine()`: the most recently seen daemon, whichever computer that is.
 - Docker sandboxes, live view and the `computer` tool run on the server host only.
 - Four separate owner-token checks in `http.ts`; `/events` takes `?token=` for the browser `EventSource`.

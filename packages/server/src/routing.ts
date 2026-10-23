@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL } from '@grokbot/protocol'
+import { DEFAULT_MODEL } from '@boathouse/protocol'
 import { FAST } from './voiceRoute.js'
 import { OPENAI_DEFAULT, providerOf } from './providers/models.js'
 
