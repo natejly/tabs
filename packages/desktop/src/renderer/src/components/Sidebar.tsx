@@ -33,7 +33,7 @@ function Tile({ label, tip = label, active, className = '', id, list, onClick, o
         className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined}
         data-id={id} data-list={list} data-drop={drag?.mark}
         onClick={onClick} onContextMenu={onContextMenu}
-        draggable={!!drag} onDragStart={drag && ((e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id ?? ''); drag.start() })}
+        draggable={!!drag} onDragStart={drag && ((e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id ?? ''); e.dataTransfer.setData('application/x-boathouse-bot', id ?? ''); drag.start() })}
         onDragEnd={drag?.end} onDragOver={drag && ((e) => drag.over(e, e.currentTarget))} onDrop={drag && ((e) => drag.drop(e, e.currentTarget))}
       >
         {children}

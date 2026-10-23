@@ -91,14 +91,14 @@ export function SelectionQuote({ agentId }: { agentId: string }) {
       const text = s?.toString().trim()
       const node = s?.anchorNode
       const host = (node instanceof Element ? node : node?.parentElement)?.closest('.transcript')
-      if (!s || !text || s.rangeCount === 0 || !host || !host.contains(s.focusNode)) return hide()
+      if (!s || !text || s.rangeCount === 0 || !host || !host.contains(s.focusNode) || host.getAttribute('data-agent') !== agentId) return hide()
       const r = s.getRangeAt(0).getBoundingClientRect()
       setSel({ x: r.left + r.width / 2, y: r.top, text })
     }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') hide() }
     document.addEventListener('selectionchange', change); document.addEventListener('keydown', key); window.addEventListener('scroll', hide, true)
     return () => { document.removeEventListener('selectionchange', change); document.removeEventListener('keydown', key); window.removeEventListener('scroll', hide, true) }
-  }, [])
+  }, [agentId])
   if (!sel) return null
   return <button type="button" className="btn sm selection-quote" style={{ left: sel.x, top: sel.y }} onMouseDown={(e) => e.preventDefault()} onClick={() => { emit('quote-text', { agentId, text: sel.text }); window.getSelection()?.removeAllRanges(); setSel(null) }}>Add to chat</button>
 }

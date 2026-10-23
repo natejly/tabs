@@ -1610,3 +1610,19 @@ button.reaction-pill { cursor: pointer; }
 .bubbles .assistant.msg > .reaction-bar .bar-pop { right: auto; left: 0; }
 .settings-page .page { padding: 0; overflow: visible; }
 .settings-page .page > * { max-width: none; }
+
+/* split-screen tiles */
+.chat-area { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
+.tiles { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.tile, .tile-split { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.tile { position: relative; }
+.tile.focused::after { content: ''; position: absolute; inset: 0; border: 2px solid var(--accent); pointer-events: none; z-index: 5; }
+.tile-split.col { flex-direction: column; }
+.tile-a { position: relative; flex: 0 0 auto; display: flex; min-width: 0; min-height: 0; }
+.tile-b { flex: 1 1 0; display: flex; min-width: 0; min-height: 0; }
+.tile-split.row > .tile-b { border-left: 1px solid var(--border); }
+.tile-split.col > .tile-b { border-top: 1px solid var(--border); }
+.tile-tabs { flex: none; display: flex; gap: var(--s-1); padding: var(--s-1) var(--s-2); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.tile-tab { flex: none; border: 0; background: none; color: var(--text-dim, inherit); padding: var(--s-1) var(--s-3); border-radius: var(--radius-sm, 6px); cursor: pointer; font: inherit; }
+.tile-tab.on { background: var(--accent-soft); color: var(--accent); }
+.tile-drop-preview { position: absolute; z-index: 20; pointer-events: none; background: var(--accent-soft); border: 2px dashed var(--accent); border-radius: var(--radius-lg, 10px); transition: all var(--dur-1) var(--ease); }
