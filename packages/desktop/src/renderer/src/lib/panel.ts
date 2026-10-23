@@ -15,6 +15,14 @@ export const MAX_TABS = 5
 export const panelInit: PanelState = { tabs: [], active: null, suppressed: false }
 export const tabKey = (i: Pick<PanelItem, 'type' | 'id'>) => `${i.type}:${i.id}`
 
+/** Right side panel: hidden until `open`. One of a Claude Code session, a file preview, or live activity. */
+export function sideView(open: boolean, tabs: PanelItem[], active: string | null): 'code' | 'file' | 'live' | null {
+  if (!open) return null
+  const tab = tabs.find((t) => tabKey(t) === active) ?? tabs.at(-1)
+  if (!tab) return 'live'
+  return tab.type === 'code' ? 'code' : 'file'
+}
+
 function focus(s: PanelState, item: PanelItem): PanelState {
   const k = tabKey(item)
   if (s.tabs.some((t) => tabKey(t) === k)) {

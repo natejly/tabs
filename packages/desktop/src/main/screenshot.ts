@@ -153,7 +153,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     for (const view of ['chat', 'library', 'settings']) {
       wc.send('desktop:navigate', view)
       await sleep(1500)
-      if (view === 'chat') { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1200) }
+      if (view === 'chat') { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Chat menu"]')?.click(); return new Promise((r) => setTimeout(() => { [...document.querySelectorAll('[role=menuitem]')].find((el) => (el.textContent || '').includes('Details'))?.click(); r(0) }, 80)) })()`); await sleep(1200) }
       wc.invalidate()
       await sleep(400)
       const file = join(dir, `${view}-${theme}.png`)
@@ -171,7 +171,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     const click = (label: string) => wc.executeJavaScript(`[...document.querySelectorAll('button,[role=tab]')].find((b) => b.textContent?.trim() === ${JSON.stringify(label)})?.click()`)
     wc.send('desktop:navigate', 'chat')
     await sleep(1000)
-    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab],.tabs')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab],.tabs')`))) { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Chat menu"]')?.click(); return new Promise((r) => setTimeout(() => { [...document.querySelectorAll('[role=menuitem]')].find((el) => (el.textContent || '').includes('Details'))?.click(); r(0) }, 80)) })()`); await sleep(1000) }
     for (const tab of ['Knowledge', 'Computer']) { await click(tab); await sleep(700); await shot(`chat-${tab.toLowerCase()}`) }
     await wc.executeJavaScript(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '/'); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus() })()`)
     await shot('chat-slash')
@@ -207,7 +207,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     for (const view of ['chat', 'apps', ...['general', 'apps', 'plugins', 'models', 'context', 'providers', 'server', 'approvals', 'limits', 'computers'].map((p) => `settings:${p}`)]) {
       wc.send('desktop:navigate', view)
       await sleep(1500)
-      if (view === 'chat') { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1200) }
+      if (view === 'chat') { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Chat menu"]')?.click(); return new Promise((r) => setTimeout(() => { [...document.querySelectorAll('[role=menuitem]')].find((el) => (el.textContent || '').includes('Details'))?.click(); r(0) }, 80)) })()`); await sleep(1200) }
       wc.invalidate()
       await sleep(400)
       const file = join(dir, `tweaker-${view.replace(':', '-')}-${theme}.png`)
@@ -244,7 +244,7 @@ async function liveViewStep(wc: BrowserWindow['webContents'], dir: string): Prom
     wc.send('desktop:navigate', 'chat')
     await sleep(1000)
     await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
-    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Chat menu"]')?.click(); return new Promise((r) => setTimeout(() => { [...document.querySelectorAll('[role=menuitem]')].find((el) => (el.textContent || '').includes('Details'))?.click(); r(0) }, 80)) })()`); await sleep(1000) }
     await click('Computer')
     await shot(`liveview-${theme}`, 6000)
     await wc.executeJavaScript(`document.querySelector('.screen-card input[role=switch]')?.click()`)
@@ -547,7 +547,7 @@ async function ctxPanelStep(wc: BrowserWindow['webContents'], dir: string, setTh
     await sleep(500)
     wc.send('desktop:navigate', 'chat')
     await sleep(1500)
-    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Chat menu"]')?.click(); return new Promise((r) => setTimeout(() => { [...document.querySelectorAll('[role=menuitem]')].find((el) => (el.textContent || '').includes('Details'))?.click(); r(0) }, 80)) })()`); await sleep(1000) }
     await wc.executeJavaScript(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent?.trim() === 'Context')?.click()`)
     await sleep(1500)
     await shot(`ctxpanel-top-${theme}.png`)
@@ -811,7 +811,7 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
     await sleep(500)
     wc.send('desktop:navigate', 'chat')
     await sleep(1200)
-    if (!(await js(`!!document.querySelector('[role=tab],.tabs')`))) { await js(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    if (!(await js(`!!document.querySelector('[role=tab],.tabs')`))) { await js(`(() => { document.querySelector('button[aria-label="Chat menu"]')?.click(); return new Promise((r) => setTimeout(() => { [...document.querySelectorAll('[role=menuitem]')].find((el) => (el.textContent || '').includes('Details'))?.click(); r(0) }, 80)) })()`); await sleep(1000) }
     await clickText('Knowledge')
     await sleep(900)
     await js(`document.querySelector('.ftree')?.scrollIntoView({ block: 'center' })`)

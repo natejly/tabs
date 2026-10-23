@@ -360,7 +360,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
         </div>
       ) : (
         <button key={it.label} role="menuitem" className="ctx-item" onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
-          {it.icon && <Icon name={it.icon} size={16} />}{it.label}
+          {it.icon && <Icon name={it.icon} size={16} />}{it.label}{it.checked && <><span className="spacer" /><Icon name="check" size={13} /></>}
         </button>
       ))}
     </div>, document.body)

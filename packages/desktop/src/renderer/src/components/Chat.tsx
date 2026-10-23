@@ -8,13 +8,12 @@ import { bubblesOn, bubbleRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
-import { panelInit, type PanelAction } from '../lib/panel'
+import { panelInit, sideView, type PanelAction } from '../lib/panel'
+import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
-import { BotLabel } from './BotId'
-import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
+import { Avatar, Banner, ContextMenu, EmptyState, MarkOnWater, SkeletonList, Tip, type MenuItem } from '../ui'
 import { Composer } from './Composer'
 
-const STARTERS = ['Summarize a web page', 'Plan my week', 'Write a script for me', 'Check something on my Mac']
 import { EntryView } from './entries/EntryView'
 import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
@@ -36,7 +35,7 @@ const PAGE = 100
  * which supplies its own header.
  */
 export function Chat({ embedded = false }: { embedded?: boolean }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, advancedMode, settings, focusEntry, setFocusEntry } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, advancedMode, setAdvancedMode, settings, focusEntry, setFocusEntry } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
@@ -45,7 +44,9 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const [ctxTick, setCtxTick] = useState(0)
   const [hasPrev, setHasPrev] = useState(false)
   const [paneOpen, setPaneOpen] = useState(false)
-  const [watch, setWatch] = useState(false)
+  const [sideOpen, setSideOpen] = useState(false)
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
   const [paneReq, setPaneReq] = useState<{ tab: PaneTab; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState<Live[]>([])
@@ -77,7 +78,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     if (crew) return
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { if (!active.current) return; e.preventDefault(); setPaneOpen((v) => !v) }
+      if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { if (!active.current) return; e.preventDefault(); setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -133,10 +134,17 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
 
   useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t) }, [toast])
+  const prevTabs = useRef(0)
+  useEffect(() => { setSideOpen(false); prevTabs.current = panel.tabs.length }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (panel.tabs.length > prevTabs.current) { setSideOpen(true); setPaneOpen(false) }
+    prevTabs.current = panel.tabs.length
+  }, [panel.tabs.length])
   useEffect(() => {
     const offNew = on('new-conversation', () => { if (active.current) startFresh() })
     const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
-    const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); setPaneOpen(false); setWatch(true) })
+    const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); setPaneOpen(false); setSideOpen(true) })
     return () => { offNew(); offStop(); offComputer() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
@@ -207,14 +215,27 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const name = (crew ?? agent)!.name
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
+  const saveLibrary = () => {
+    const lines = entries.flatMap((e) => {
+      const b = e.body
+      if (b.kind === 'user_message' && b.initiator === 'user') return [`You: ${b.text}`]
+      if (b.kind === 'assistant_text' && b.text) return [`${name}: ${b.text}`]
+      return []
+    })
+    if (!lines.length) { setToast('Nothing to save yet'); return }
+    api.saveToLibrary({ agentId, text: lines.join('\n\n'), format: 'md', name: `${name} chat` }).then(() => setToast('Saved to library')).catch((e) => setError(errText(e)))
+  }
+  const menu: MenuItem[] = [
+    { label: 'Save to library', icon: 'library', onSelect: saveLibrary },
+    { label: 'Tweaker', icon: 'sparkle', checked: advancedMode, onSelect: () => { void setAdvancedMode(!advancedMode).catch((e) => setError(errText(e))) } },
+    { label: 'Details', icon: 'info', onSelect: () => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) } },
+  ]
 
   const header = agent && (
     <header className="chat-head">
-      <Avatar agent={agent!} size="md" />
       <div className="chat-title">
-        <BotLabel agent={agent!} heading meta={advancedMode
-          ? <span className="status"><span className={`dot ${agent!.status}`} aria-hidden="true" /> {agentStatusLabel(agent!.status)}</span>
-          : agent!.status === 'waiting' ? <span className="status">Needs your OK</span> : undefined} />
+        <h1 className="truncate">{agent.name}</h1>
+        <span className={`dot ${agent.status}`} role="img" aria-label={agentStatusLabel(agent.status)} />
       </div>
       <span className="spacer" />
       {tile && (
@@ -223,9 +244,14 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           <Tip label="Close tile"><button className="btn ghost icon" aria-label={`Close ${name}`} onClick={tile.close}><Icon name="x" /></button></Tip>
         </>
       )}
-      <Tip label={`${paneOpen ? 'Hide' : 'Show'} details (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}I)`}>
-        <button className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide details' : 'Show details'}
-          aria-pressed={paneOpen} onClick={() => setPaneOpen((v) => !v)}>
+      <Tip label="Chat menu">
+        <button type="button" className="btn ghost icon" aria-label="Chat menu" aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuAt({ x: r.right, y: r.bottom + 6 }) }}>
+          <Icon name="moreH" />
+        </button>
+      </Tip>
+      <Tip label={`${sideOpen ? 'Hide' : 'Show'} side panel`}>
+        <button type="button" className={`btn ghost icon${sideOpen ? ' on' : ''}`} aria-label={sideOpen ? 'Hide side panel' : 'Show side panel'}
+          aria-pressed={sideOpen} onClick={() => { setPaneOpen(false); setSideOpen((v) => !v) }}>
           <Icon name="panel" />
         </button>
       </Tip>
@@ -243,9 +269,9 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           {loaded && !error && entries.length === 0 && (
             <>
               <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <Icon name="folder" size={22} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
-              {!crew && (
+              {agent && !crew && (
                 <div className="chip-row starters">
-                  {STARTERS.map((s) => <button key={s} type="button" className="chip" onClick={() => emit('prefill', s)}>{s}</button>)}
+                  {startersFor(agent).map((s) => <button key={s} type="button" className="chip" onClick={() => emit('prefill', s)}>{s}</button>)}
                 </div>
               )}
             </>
@@ -290,16 +316,19 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
     </>
   )
-  const toolRunning = entries.some((e) => e.body.kind === 'tool_call' && e.body.status === 'running') || live.some((l) => !l.done)
-  const showLive = panel.tabs.length === 0 && (watch || toolRunning)
+  const shownSide = sideView(sideOpen, panel.tabs, panel.active)
   if (embedded) return body
   return (
     <div className="chat-layout">
       <section className="chat" aria-label={`Chat with ${name}`}>
         {header}
+        {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
         {body}
       </section>
-      {panel.tabs.length > 0 ? <SidePanel state={panel} dispatch={dispatch} /> : showLive ? <LiveToolPanel entries={entries} live={live} onClose={() => setWatch(false)} /> : paneOpen && agent && <RightPane agent={agent} request={paneReq} />}
+      {menuAt && <ContextMenu x={menuAt.x} y={menuAt.y} items={menu} onClose={() => setMenuAt(null)} />}
+      {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => setSideOpen(false)} />}
+      {(shownSide === 'file' || shownSide === 'code') && <SidePanel state={panel} dispatch={dispatch} />}
+      {!shownSide && paneOpen && agent && <RightPane agent={agent} request={paneReq} onClose={() => setPaneOpen(false)} />}
     </div>
   )
 }
@@ -315,7 +344,7 @@ function LiveToolPanel({ entries, live, onClose }: { entries: Entry[]; live: Liv
   return (
     <aside className="live-panel" aria-label="Tool running">
       <div className="row gap">
-        <strong className="grow">working…</strong>
+        <strong className="grow">{t || stream ? 'working…' : 'Nothing running'}</strong>
         <button type="button" className="btn ghost icon" aria-label="Close tool panel" onClick={onClose}><Icon name="x" /></button>
       </div>
       <div className="truncate">{title}{preview ? ` · ${preview}` : ''}</div>

@@ -16,7 +16,7 @@ import { Splitter, usePane } from './Splitter'
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
 const RAIL_MIN = 72
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
-const NAV: { view: View; label: string; icon: IconName }[] = [
+const FOOT: { view: View; label: string; icon: IconName }[] = [
   { view: 'library', label: 'Files', icon: 'library' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
@@ -352,19 +352,22 @@ export function Sidebar() {
   })()
   const shownPins = model.pinned.length > 0 || !!dragId
   const dot = waitingCount > 0 ? <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} /> : null
+  const inboxTip = inboxUnread > 0 ? `Inbox · ${inboxUnread} unread` : 'Inbox'
+  const inboxBadge = inboxUnread > 0 ? <span className="badge rail-badge accent" aria-label={`${inboxUnread} unread`}>{inboxUnread > 99 ? '99+' : inboxUnread}</span> : null
+  const navBtn = (n: (typeof FOOT)[number], extra?: ReactNode) => {
+    const on = view === n.view
+    const open = () => setView(n.view)
+    return wide
+      ? <Tip key={n.label} label={n.label} side="right"><button className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-label={n.label} aria-current={on ? 'page' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}{extra}</button></Tip>
+      : <Tile key={n.label} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} />{extra}</Tile>
+  }
   return (
     <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: rail.size }}>
       <Splitter pane={rail} edge="right" label="Resize sidebar" />
       <div className="rail-drag" />
-      <Tile label="Inbox" tip={inboxUnread > 0 ? `Inbox · ${inboxUnread} unread` : 'Inbox'} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}>
-        <Icon name="bell" size={20} />
-        {inboxUnread > 0 && <span className="badge rail-badge accent" aria-label={`${inboxUnread} unread`}>{inboxUnread > 99 ? '99+' : inboxUnread}</span>}
-      </Tile>
-      <div className="rail-top">
-        {wide
-          ? <Tip label={`More · ${kbd}`} side="right"><button data-id="more" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="plus" size={20} />More</button></Tip>
-          : <Tile id="more" label="More" tip={`More · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="plus" size={20} /></Tile>}
-      </div>
+      {wide
+        ? <Tip label={inboxTip} side="right"><button className={`rail-row rail-row-nav${view === 'inbox' ? ' active' : ''}`} aria-label="Inbox" aria-current={view === 'inbox' ? 'page' : undefined} onClick={() => setView('inbox')}><Icon name="bell" size={20} />Inbox{inboxBadge}</button></Tip>
+        : <Tile label="Inbox" tip={inboxTip} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}><Icon name="bell" size={20} />{inboxBadge}</Tile>}
       {wide ? (
         <div className="rail-scroll rail-rows">
           {model.pinned.length > 0 && (
@@ -406,14 +409,11 @@ export function Sidebar() {
       </div>
       )}
       <div className="rail-nav">
-        {NAV.map((n) => {
-          const on = view === n.view
-          const open = () => setView(n.view)
-          const dots = n.view === 'settings' ? dot : null
-          return wide
-            ? <Tip key={n.label} label={n.label} side="right"><button className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-current={on ? 'page' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}{dots}</button></Tip>
-            : <Tile key={n.label} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} />{dots}</Tile>
-        })}
+        {navBtn(FOOT[0]!)}
+        {wide
+          ? <Tip label={`More · ${kbd}`} side="right"><button data-id="more" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="plus" size={20} />More</button></Tip>
+          : <Tile id="more" label="More" tip={`More · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="plus" size={20} /></Tile>}
+        {navBtn(FOOT[1]!, dot)}
       </div>
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : crewMenu(menu)} />}

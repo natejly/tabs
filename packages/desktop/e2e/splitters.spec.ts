@@ -31,7 +31,7 @@ const SPECS: Spec[] = [
   { name: 'Settings sidebar', label: 'Resize settings sidebar', pane: '.set-nav-wrap', axis: 'x', grow: 1, open: (p) => go(p, 'Settings') },
   {
     name: 'Bot details pane', label: 'Resize Bot panel', pane: '.right-pane', axis: 'x', grow: -1,
-    open: async (p) => { await p.locator('.rail-bot').first().click(); await p.getByRole('button', { name: 'Show details' }).click() },
+    open: async (p) => { await p.locator('.rail-bot').first().click(); await p.getByRole('button', { name: 'Chat menu' }).click(); await p.getByRole('menuitem', { name: 'Details' }).click() },
   },
   { name: 'viewer side panel', label: 'Resize panel', pane: '.side-panel', axis: 'x', grow: -1, open: openPanel },
   {

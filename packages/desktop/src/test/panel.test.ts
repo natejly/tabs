@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
+import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, sideView, tabKey, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
 
 const it = (id: string, version?: number, type: PanelItem['type'] = 'canvas'): PanelItem => ({ type, id, title: id, version })
 const ids = (s: PanelState) => s.tabs.map((t) => t.id)
+
+test('side panel stays shut until opened, then shows code, a file, or live activity', () => {
+  const file = it('notes', 1, 'file')
+  const code = it('sess', 1, 'code')
+  assert.equal(sideView(false, [], null), null)
+  assert.equal(sideView(false, [file], tabKey(file)), null)
+  assert.equal(sideView(true, [], null), 'live')
+  assert.equal(sideView(true, [file], tabKey(file)), 'file')
+  assert.equal(sideView(true, [code, file], tabKey(code)), 'code')
+  assert.equal(sideView(true, [code, file], tabKey(file)), 'file')
+})
 
 test('artifact on empty state opens and activates', () => {
   const s = r(panelInit, { t: 'artifact', item: it('a', 1) })
