@@ -13,8 +13,6 @@ import { ContextPanel } from './ContextPanel'
 import { AddRoutine } from './AddRoutine'
 import { RoutineList } from './Lists'
 import { ChromeImport } from './ChromeImport'
-import { BotCoding, useBotSessions } from './code/BotCoding'
-import { ScreenCard } from './ScreenCard'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
@@ -23,10 +21,10 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export const ALL_TABS = ['Details', 'Knowledge', 'Computer', 'Coding', 'Context'] as const
+export const ALL_TABS = ['Details', 'Knowledge', 'Computer', 'Context'] as const
 export type Tab = (typeof ALL_TABS)[number]
-/** Context (what is in the prompt) is Tweaker mode only; Coding shows only once the Bot has Claude Code sessions. */
-export const tabsFor = (tweaker: boolean, coding = false): readonly Tab[] => ALL_TABS.filter((t) => (t !== 'Context' || tweaker) && (t !== 'Coding' || coding))
+/** Context (what is in the prompt) is Tweaker mode only. Tool runs use the live side panel, not a tab. */
+export const tabsFor = (tweaker: boolean): readonly Tab[] => ALL_TABS.filter((t) => t !== 'Context' || tweaker)
 const tabKey = (id: string) => `pane-tab:${id}`
 const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
   try { const t = localStorage.getItem(tabKey(id)); return tabs.find((x) => x === t) ?? 'Details' } catch { return 'Details' }
@@ -37,10 +35,9 @@ const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
 export function RightPane({ agent, request }: { agent: Agent; request?: { tab: Tab; n: number } | null }) {
   const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
   const { advancedMode } = useApp()
-  const { sessions, reload: reloadSessions } = useBotSessions(agent.id)
-  const TABS = tabsFor(advancedMode, !!sessions?.length)
+  const TABS = tabsFor(advancedMode)
   const [tab, setTab] = useState<Tab>(() => loadTab(agent.id, TABS))
-  useEffect(() => setTab(loadTab(agent.id, TABS)), [agent.id, advancedMode, !!sessions?.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setTab(loadTab(agent.id, TABS)), [agent.id, advancedMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => { setTab(t); try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ } }, [agent.id])
   useEffect(() => { if (request && TABS.includes(request.tab)) pick(request.tab) }, [request, pick]) // eslint-disable-line react-hooks/exhaustive-deps
   const onKey = (e: React.KeyboardEvent) => {
@@ -64,7 +61,6 @@ export function RightPane({ agent, request }: { agent: Agent; request?: { tab: T
         {tab === 'Details' && <Details agent={agent} />}
         {tab === 'Knowledge' && <Knowledge agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
-        {tab === 'Coding' && !!sessions?.length && <BotCoding sessions={sessions} reload={reloadSessions} />}
         {tab === 'Context' && advancedMode && <ContextPanel agent={agent} onTab={pick} />}
       </div>
       </div>
@@ -238,7 +234,6 @@ function Computer({ agent }: { agent: Agent }) {
         </div>
       </div>
     </section>
-    {agent.kind === 'bot' && <ScreenCard key={agent.id} agent={agent} />}
     {agent.kind === 'bot' && <ChromeImport key={agent.id} agent={agent} />}
     </>
   )
