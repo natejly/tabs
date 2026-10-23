@@ -69,6 +69,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   if (c.toolEntryId) ctx.tx.update(c.toolEntryId, { taskId: task.worker ?? task.id })
   const id = task.worker ?? task.id
   const mSessionId = `sub:${id}`
+  ctx.trace.event({ type: 'subagent', phase: 'spawn', taskId: id, parentAgentId: t.tAgentId, parentSessionId: t.tSessionId, toolUseId: c.toolUseId })
   // Asking another Bot is a Bot-to-Bot exchange: the card, the Activity tab and the audit trail all read this record. Its id is the task id (the side session is `sub:<id>`).
   if (asked) {
     saveExchange(ctx, { id: task.id, kind: 'ask', from: t.agent.id, to: persona.id, text: i.prompt.slice(0, 4000), replyTo: false, hop: 1, status: 'thinking', at: Date.now(), fromChat: t.tAgentId, fromEntryId: c.toolEntryId, taint: c.turn.tainted })
@@ -107,20 +108,23 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     return `[check FAILED${why ? ` (${why})` : ''} on every tier tried; treat the output as unverified]\n${text}`
   }
   if (!i.route) ctx.audit.log('route', t.agent.id, { job: 'general', tier: JOB_TIERS.general, model: ctx.settings.modelFor(persona), attempt: 1, retry: false, validated: false })
+  const finishTrace = (status: string) => ctx.trace.event({ type: 'subagent', phase: 'finish', taskId: id, agentId: t.agent.id, status })
   if (i.background) {
     (i.route ? routed(signal, i.route) : run(signal))
-      .then((text) => (done('replied', text), ctx.tasks.finish(task.id, 'done', text || '(no output)')))
-      .catch((e) => (done('failed', errMsg(e)), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e))))
+      .then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)')))
+      .catch((e) => (done('failed', errMsg(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e))))
     const n = new Set(ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').map((x) => x.worker ?? x.id)).size
     return `Started worker ${id} on "${i.description}". You will get its result as a message when it finishes; reply to the owner meanwhile. Follow-ups on this work: task {worker: "${id}"}.${n >= 3 ? ` You now have ${n} active workers; prefer follow-ups to an existing one over starting more.` : ''}`
   }
   try {
     const text = await run(AbortSignal.any([c.signal, signal]))
     done('replied', text)
+    finishTrace('done')
     ctx.tasks.finish(task.id, 'done', text || '(no output)', false)
     return text || '(no output)'
   } catch (e) {
     done('failed', errMsg(e))
+    finishTrace(c.signal.aborted || signal.aborted ? 'cancelled' : 'failed')
     ctx.tasks.finish(task.id, c.signal.aborted || signal.aborted ? 'cancelled' : 'failed', errMsg(e), false)
     throw new Error(`task failed because ${errMsg(e)}. Do the work yourself or try a smaller job.`)
   }

@@ -1,7 +1,7 @@
 import type { Agent } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
-import { TOOL_SEARCH_THRESHOLD } from '../../snapshot.js'
-import { loadedTools, rank } from '../../toolsearch.js'
+import { TERMINAL_TOOLS, TOOL_SEARCH_THRESHOLD } from '../../snapshot.js'
+import { rank } from '../../toolsearch.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -11,12 +11,16 @@ import { sandboxOf } from './sandbox.js'
 const NAME = 'execute'
 
 interface Avail { name: string; def: ToolDef; hot: boolean }
-/** The tools code may call: this Bot's enabled, non-blocked, non-outbound tools (never `execute` itself). */
-export function callable(ctx: Ctx, agent: Agent, isChild = false): Avail[] {
+const TERMINAL = new Set<string>(TERMINAL_TOOLS)
+/** The tools code may call. A child without `grant` gets no terminal tools; `grant` is the only set. */
+export function callable(ctx: Ctx, agent: Agent, isChild = false, grant?: readonly string[]): Avail[] {
+  const allow = grant ? new Set(grant.flatMap((t) => (t === 'terminal' ? [...TERMINAL_TOOLS] : [t]))) : undefined
   const out: Avail[] = []
   for (const m of ctx.plugins.activeFor(agent)) {
+    if (!Array.isArray(m.tools)) continue
     for (const def of m.tools) {
       if (def.name === NAME || m.outbound.includes(def.name) || (isChild && def.parentOnly) || def.when?.(ctx, agent) === false || ctx.plugins.policy(m.id, def.name) === 'block') continue
+      if (allow ? !allow.has(def.name) : isChild && TERMINAL.has(def.name)) continue
       out.push({ name: def.name, def, hot: m.hot.includes(def.name) })
     }
   }
@@ -52,10 +56,10 @@ Use it when a job needs 3 or more dependent tool calls, a fan-out over many item
 Every tool call from code goes through the same approvals, audit and secret handling as a normal call. Tools that send or publish (outbound) cannot be called from code; call them directly. Limits: ${LIMITS.timeoutMs / 1000} s of run time, ${LIMITS.maxCalls} tool calls, ${LIMITS.maxOutput / 1000} KB of output. No import statements.
 tools.list() returns [{name, description}] and tools.search(query) returns the best matches with their signatures, including tools not shown below.`
 
-function describe(ctx: Ctx, agent: Agent, o: { session?: string }): string {
+function describe(ctx: Ctx, agent: Agent): string {
+  // Hot tools only: a session's loaded tools must not change this description, or the cached tool prefix moves.
   const all = callable(ctx, agent)
-  const loaded = o.session ? loadedTools(ctx, o.session) : []
-  const shown = all.filter((a) => all.length <= TOOL_SEARCH_THRESHOLD || a.hot || loaded.includes(a.name))
+  const shown = all.filter((a) => all.length <= TOOL_SEARCH_THRESHOLD || a.hot)
   let used = 0
   const lines: string[] = []
   for (const a of shown) {
@@ -69,8 +73,8 @@ function describe(ctx: Ctx, agent: Agent, o: { session?: string }): string {
 }
 
 /** The bridge for one run: every call goes through the loop's own tool pipeline (`callTool`). */
-function bridgeFor(ctx: Ctx, agent: Agent, isChild: boolean, callTool: NonNullable<import('../../tools/types.js').ToolCtx['callTool']>): Bridge {
-  const avail = () => callable(ctx, agent, isChild)
+function bridgeFor(ctx: Ctx, agent: Agent, isChild: boolean, callTool: NonNullable<import('../../tools/types.js').ToolCtx['callTool']>, grant?: readonly string[]): Bridge {
+  const avail = () => callable(ctx, agent, isChild, grant)
   return {
     async call(name, input) {
       if (!avail().some((a) => a.name === name)) {
@@ -95,6 +99,7 @@ const execute: ToolDef = {
   description: BASE,
   describe,
   callsTools: true,
+  when: (ctx) => ctx.settings.get().loop.codeMode,
   properties: {
     code: S('TypeScript/JavaScript body (runs inside an async function: use await, return a value). No imports.'),
     description: S('One line: what this code does'),
@@ -111,7 +116,7 @@ const execute: ToolDef = {
     const code = str(i.code, 'code')
     str(i.description, 'description')
     if (!c.callTool) throw new Error('Code mode can only run inside a Bot turn')
-    return runCode({ sandbox: sandboxOf(c.ctx, c.t.agent), agentId: c.t.agent.id, code, bridge: bridgeFor(c.ctx, c.t.agent, c.isChild, c.callTool), signal: c.signal, tail: c.tail, runId: uid().replace(/[^a-z0-9]/gi, '').slice(0, 16) })
+    return runCode({ sandbox: sandboxOf(c.ctx, c.t.agent), agentId: c.t.agent.id, code, bridge: bridgeFor(c.ctx, c.t.agent, c.isChild, c.callTool, c.grant), signal: c.signal, tail: c.tail, runId: uid().replace(/[^a-z0-9]/gi, '').slice(0, 16) })
   },
 }
 
@@ -124,7 +129,7 @@ const code: PluginManifest = {
   tools: [execute],
   hot: [NAME],
   outbound: [],
-  defaultEnabled: false,
+  defaultEnabled: true,
   requires: 'box',
 }
 export default code

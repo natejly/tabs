@@ -26,7 +26,7 @@ const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane }: {
+export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending }: {
   agentId: string
   /** The crew whose thread this is (@everyone is offered there). */
   crewId?: string
@@ -38,6 +38,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   /** An approval card is waiting on the owner: a reply skips it. */
   waiting: boolean
   halted: boolean
+  /** Fires as the send leaves the composer, before the server answers. */
+  onPending?: (pending: boolean) => void
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
@@ -203,6 +205,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue, undefined, payload.replyTo)
       last.current = null
     } catch (e) {
+      onPending?.(false)
       setError(errText(e))
       // Put the message back so nothing is lost.
       setText((cur) => cur || payload.text)
@@ -220,6 +223,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
+    onPending?.(true)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId }
     setReply(null)
     setText('')

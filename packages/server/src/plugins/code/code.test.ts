@@ -59,6 +59,44 @@ const run = (b: ScriptBox, o: { bridge?: Bridge; limits?: Partial<Limits>; signa
 
 // ---------- RPC framing ----------
 
+test('runCode: independent calls overlap, capped by maxParallel', async () => {
+  let inflight = 0, max = 0
+  const b = new ScriptBox(async (p) => {
+    p.emit(
+      { t: 'call', id: 1, name: 'a', input: {} },
+      { t: 'call', id: 2, name: 'b', input: {} },
+      { t: 'call', id: 3, name: 'c', input: {} },
+      { t: 'call', id: 4, name: 'd', input: {} },
+    )
+    await waitFor(() => p.replies.length === 4)
+    p.emit({ t: 'done', v: 'ok' })
+    p.exit(0)
+  })
+  await run(b, {
+    limits: { maxParallel: 2 },
+    bridge: bridge(async () => {
+      inflight++
+      max = Math.max(max, inflight)
+      await new Promise((r) => setTimeout(r, 40))
+      inflight--
+      return 'ok'
+    }),
+  })
+  assert.equal(max, 2)
+})
+
+test('callable: a child gets no terminal tools unless the grant names them', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    assert.ok(callable(ctx, a).some((t) => t.name === 'box_shell'))
+    assert.ok(!callable(ctx, a, true).some((t) => t.name === 'box_shell'))
+    const granted = callable(ctx, a, true, ['box_shell', 'todo_write']).map((t) => t.name)
+    assert.ok(granted.includes('box_shell') && granted.includes('todo_write'))
+    assert.ok(!granted.includes('host_shell'))
+  } finally { cleanup() }
+})
+
 test('Lines: frames split across chunks and several per chunk come out whole', () => {
   const l = new Lines()
   assert.deepEqual(l.push('{"t":"lo'), [])
@@ -390,7 +428,7 @@ test('describe: stubs for hot tools are in the execute description; the rest are
 // ---------- real Deno in a real Docker box (CODEMODE_DOCKER=1) ----------
 
 test('docker: real Deno runs code with tool calls, and malicious code cannot reach the network, files or env', { skip: !process.env.CODEMODE_DOCKER }, async () => {
-  const image = process.env.GROKBOT_BOX_IMAGE ?? 'node:20-bookworm'
+  const image = process.env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm'
   const box = createDockerBox(image)
   const agent = `codemode-test-${process.pid}`
   const sb: CodeSandbox = { exec: (a, c, o) => box.exec(a, c, o), writeFile: (a, p, c) => box.writeFile(a, p, c), spawn: (a, argv, o) => box.spawn!(a, argv, o) }
