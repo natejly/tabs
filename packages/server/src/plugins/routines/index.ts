@@ -7,7 +7,7 @@ import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Store
 
 const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message to send the owner, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, the Bot just sends that text.
 Routines: routine_create makes a recurring (cron), one-shot (trigger {kind:"once", at}), webhook or app-event routine; until:true makes it a watch.
-A triggered run is silent unless you call routine_report. Call it only when the owner would want to know. Write the message as if speaking directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked", "I can help right now" offers). For a watch, call it with done:true when the thing you were waiting for has happened. Write the report so your next run can pick up from it.`
+A triggered run is silent unless you call routine_report. Call it only on a change, decision, or blocker. Write the message as if speaking directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked", "I can help right now" offers). For a watch, call it with done:true when the thing you were waiting for has happened. Write the report so your next run can pick up from it.`
 
 const routines: PluginManifest = {
   id: 'routines',
@@ -22,13 +22,14 @@ const routines: PluginManifest = {
   childExcluded: true,
   guide: GUIDE,
   notes: async (ctx, agent, m) => {
-    const intent = routineIntent(m.text)
+    const intent = routineIntent(m.text, Date.now(), ctx.settings.timezone())
     if (!intent) return undefined
     if (intent.action === 'offer') return { text: `<notice>This may be a routine (${intent.name}). Offer it with ask_owner, one question and clickable options. Do not create it unless they say yes.</notice>` }
     if (ctx.scheduler.list(agent.id).some((r) => r.name === intent.name && r.state === 'active')) return { text: `<notice>Routine "${intent.name}" already exists. Do not create another.</notice>` }
     try {
-      const r = ctx.scheduler.create(agent.id, { name: intent.name, prompt: intent.prompt, trigger: { kind: 'cron', cron: intent.cron }, until: intent.until })
-      return { text: `<notice>Created routine "${r.name}" (${intent.cron}). Tell the owner in one sentence. Do not ask them to confirm it.</notice>` }
+      const trigger = intent.onceAt ? { kind: 'once' as const, at: intent.onceAt } : { kind: 'cron' as const, cron: intent.cron }
+      const r = ctx.scheduler.create(agent.id, { name: intent.name, prompt: intent.reminder ? 'Reminder' : intent.prompt, ...(intent.reminder ? { reminder: intent.reminder } : {}), trigger, until: intent.until })
+      return { text: `<notice>Created routine "${r.name}" (${intent.onceAt ? 'once' : intent.cron}). Tell the owner in one sentence. Do not create another and do not ask them to confirm it.</notice>` }
     } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Offer it with ask_owner instead.</notice>` } }
   },
   migrate: migrateRoutines,

@@ -128,15 +128,51 @@ export interface RoutineIntent {
   prompt: string
   cron: string
   until?: boolean
+  /** Epoch ms for a one-shot reminder. */
+  onceAt?: number
+  reminder?: string
 }
 
-/** Recurring / watch phrasing. A question that is not a watch is ignored. */
-export function routineIntent(text: string): RoutineIntent | null {
+const REMIND = /\bremind me(?:\s+(?:to|about|that))?\s+(.{3,120})/i
+const CLOCK = /\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i
+
+/** Minutes from local now until h:mi in `tz`. Negative when that clock time already passed today. */
+function localDelta(now: number, tz: string, h: number, mi: number): number {
+  try {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now))
+    const n = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0)
+    return ((h - n('hour')) * 60 + (mi - n('minute'))) * 60_000
+  } catch {
+    const d = new Date(now)
+    return ((h - d.getHours()) * 60 + (mi - d.getMinutes())) * 60_000
+  }
+}
+
+/** Next epoch for "at 3pm" / "tomorrow at 9am". Undefined when there is no clock time. */
+export function remindAt(line: string, now = Date.now(), tz = 'UTC'): number | undefined {
+  const m = CLOCK.exec(line)
+  if (!m) return undefined
+  let h = Number(m[1])
+  const mi = Number(m[2] ?? 0)
+  if (h < 1 || h > 12 || mi > 59) return undefined
+  const ap = m[3]!.toLowerCase()
+  if (ap === 'pm' && h < 12) h += 12
+  if (ap === 'am' && h === 12) h = 0
+  let delta = localDelta(now, tz, h, mi)
+  if (/\btomorrow\b/i.test(line)) delta += 24 * 60 * 60_000
+  let at = now + delta
+  if (at <= now + 1000) at += 24 * 60 * 60_000
+  return at
+}
+
+/** Recurring / watch / remind phrasing. A question that is not a watch is ignored. */
+export function routineIntent(text: string, now = Date.now(), tz = 'UTC'): RoutineIntent | null {
   const line = text.trim().split('\n')[0]?.trim() ?? ''
   if (!line || line.length > 400) return null
   const watch = WATCH.exec(line)
   const recurring = EVERY_MORNING.test(line) || EVERY_DAY.test(line) || EVERY_WEEK.test(line)
-  if (!watch && !recurring) return null
+  const rem = !watch && !recurring ? REMIND.exec(line) : null
+  if (!watch && !recurring && !rem) return null
   if (line.includes('?') && !watch) return null
   const unsure = UNSURE.test(line)
   if (watch) {
@@ -144,6 +180,12 @@ export function routineIntent(text: string): RoutineIntent | null {
     const cron = '0 * * * *'
     const base = { name: `Watch: ${what}`.slice(0, 80), cron, until: true, prompt: `Check whether this happened: ${what}. If it did, call routine_report and stop the watch with done:true. If not, reply NO_REPLY.` }
     return unsure ? { action: 'offer', ...base } : { action: 'create', ...base }
+  }
+  if (rem) {
+    const what = rem[1].replace(/\b(?:tomorrow\s+)?at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i, '').replace(/[.!]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 60)
+    const at = remindAt(line, now, tz)
+    const base = { name: `Reminder: ${what || 'reminder'}`.slice(0, 80), cron: at ? '' : '0 9 * * *', prompt: line, ...(at ? { onceAt: at, reminder: `Time to ${what || 'do that'}.`.slice(0, 200) } : {}) }
+    return unsure || !at ? { action: 'offer', ...base } : { action: 'create', ...base }
   }
   const cron = EVERY_WEEK.test(line) ? '0 9 * * 1' : EVERY_MORNING.test(line) && /weekday/.test(line) ? '0 8 * * 1-5' : EVERY_MORNING.test(line) ? '0 8 * * *' : '0 9 * * *'
   const base = { name: line.replace(/[.!]+$/, '').slice(0, 80), cron, prompt: line }
@@ -193,7 +235,7 @@ export function resumeBlock(m: ThreadMemo, now: number, restart: boolean): strin
 export function scheduleCheckin(ctx: Ctx, agentId: string, taskId: string, title: string): string {
   const r = ctx.scheduler.create(agentId, {
     name: `Check: ${title}`.slice(0, 80),
-    prompt: `Background job "${title}" (task ${taskId}). Report its true state to the owner in one or two sentences: done, waiting on X, or failed because Y. If it already finished and you have nothing new, reply NO_REPLY.`,
+    prompt: `Background job "${title}" (task ${taskId}). Tell the owner only if the state changed, you need a decision, or you are blocked. One or two sentences: done, waiting on X, or failed because Y. If nothing changed, reply NO_REPLY.`,
     trigger: { kind: 'once', at: Date.now() + CHECKIN_MS },
   })
   kvSet(ctx.db, `checkin:${taskId}`, r.id)
