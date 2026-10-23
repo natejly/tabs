@@ -463,6 +463,11 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .notice::before, .notice::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .error-entry { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3) var(--s-4); border-radius: var(--radius-md); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); background: var(--bad-soft); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
 .error-entry-ico { color: var(--bad); display: grid; place-content: center; height: var(--lh-1); }
+.plan-card { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--surface); font-size: var(--fs-1); min-width: 0; }
+.plan-row { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: baseline; }
+.plan-state { color: var(--text-3); min-width: 5.5rem; }
+.plan-row.is-blocked .plan-state { color: var(--bad); }
+.plan-graph { margin: var(--s-1) 0 0; white-space: pre-wrap; font: 12px/1.4 var(--mono); color: var(--text-3); }
 .quiet-card { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; padding: var(--s-2) var(--s-3); border: 0; border-radius: var(--radius-md); background: var(--surface); font-size: var(--fs-1); color: var(--text-2); min-width: 0; }
 .quiet-label { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--text-3); text-transform: capitalize; }
 .quiet-card.task-failed .quiet-label { color: var(--bad); }

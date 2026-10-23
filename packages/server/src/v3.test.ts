@@ -278,6 +278,42 @@ test('L5: todo_write updates one plan entry in place per turn', async () => {
   })
 })
 
+test('L5: todo_write stores the dependency graph, cascade, and retry', async () => {
+  const list = (todos: object[]) => ({ todos })
+  await withCtx([
+    [toolUse('p1', 'todo_write', list([
+      { id: 'a', content: 'root', status: 'failed' },
+      { id: 'b', content: 'child', status: 'pending', dependsOn: ['a'] },
+    ]))],
+    [toolUse('p2', 'todo_write', list([
+      { id: 'a', content: 'root', status: 'pending' },
+      { id: 'b', content: 'child', status: 'failed', dependsOn: ['a'] },
+    ]))],
+    [text('ok')],
+    [toolUse('p3', 'todo_write', list([
+      { id: 'a', content: 'root', status: 'pending', dependsOn: ['missing'] },
+    ]))],
+    [text('still ok')],
+  ], async ({ ctx, main }) => {
+    await run(ctx, main.id, 'm1', 'plan it')
+    const first = toolOut(ctx, main.id, 'p1')!
+    assert.equal(first.status, 'done')
+    assert.match(first.output ?? '', /blocked by a \(failed\)/)
+    const plans = entries(ctx, main.id, 'plan')
+    assert.equal(plans.length, 1)
+    const b = plans[0].body
+    assert.ok(b.kind === 'plan')
+    assert.equal(b.todos[0].status, 'in_progress')
+    assert.equal(b.todos[1].status, 'pending')
+    assert.equal(b.todos[1].state, 'blocked')
+    assert.match(toolOut(ctx, main.id, 'p2')!.output ?? '', /waiting on a/)
+    await run(ctx, main.id, 'm2', 'bad graph')
+    const bad = toolOut(ctx, main.id, 'p3')!
+    assert.equal(bad.status, 'error')
+    assert.match(bad.output ?? '', /unknown id "missing"/)
+  })
+})
+
 test('L6: the last allowed round is sent with tool_choice none and a summary note', async () => {
   await withCtx([[toolUse('t1', 'memory_recall', { regex: 'a' })], [text('Summary: did a, b is left.')]], async ({ ctx, claude, main }) => {
     ctx.settings.put({ loop: { maxRounds: 2 } })
