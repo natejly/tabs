@@ -276,7 +276,7 @@ test('journey 5: settings, bubbles, tweaker budget, google permissions, backup',
   await page.getByRole('switch', { name: 'Tweaker mode' }).click().catch(() => {})
   // Google account permissions
   await page.locator('.rail').getByRole('button', { name: 'Apps', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Accounts' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Apps', level: 2 })).toBeVisible()
   await shot('apps')
   await page.getByRole('button', { name: /Google/ }).first().click()
   await expect(page.locator('strong', { hasText: 'sam@example.com' })).toBeVisible()
