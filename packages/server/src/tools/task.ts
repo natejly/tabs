@@ -1,12 +1,13 @@
 import { presentAsk, presentTask } from '../plugins/agents/present.js'
 import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
 import { errMsg } from '../util.js'
+import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
 /** Kept for the legacy tool name and old tests; the limit now comes from Settings.loop.subagentMaxConcurrent. */
 export const MAX_RUNNING_SUBAGENTS = 4 // H2
 
-interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean }
+interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean; /** run_in_background: fixed-tier attempts by job type. */ route?: { job: JobType; check?: Check } }
 
 /** Runs on one worker's session are serialized so a follow-up never interleaves with an earlier run. */
 const chains = new Map<string, Promise<unknown>>()
@@ -71,17 +72,34 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     : `You are a subagent working for another instance of yourself. Complete the job below on your own, then reply with the final result only (no questions; make reasonable assumptions).\n\nJob: ${i.description}\n\n${i.prompt}`
   // P5: a child of a tainted turn starts tainted (it may be handed private data); snapshot now, since a background parent keeps running.
   const inheritSources = c.turn.tainted ? [...c.turn.sources] : undefined
-  const run = (sig: AbortSignal) => {
+  const run = (sig: AbortSignal, model?: string, n = 1) => {
+    const sid = n > 1 ? `${mSessionId}:r${n}` : mSessionId // a retry gets a fresh child session
     const p = (chains.get(id) ?? Promise.resolve()).then(() => {
-      ctx.msgs.repair(mSessionId) // answers tool_use left dangling by a run a restart cancelled
-      ctx.msgs.append(mSessionId, { role: 'user', content: message })
-      return ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources })
+      ctx.msgs.repair(sid) // answers tool_use left dangling by a run a restart cancelled
+      ctx.msgs.append(sid, { role: 'user', content: message })
+      return ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources, model })
     })
     chains.set(id, p.catch(() => {}))
     return p
   }
+  // Routed job: attempts in order on fixed tiers; a validated one retries once on the next tier when the check fails.
+  const routed = async (sig: AbortSignal, r: NonNullable<TaskInput['route']>): Promise<string> => {
+    const attempts = routeJob({ job: r.job, validated: !!r.check, botModel: ctx.settings.modelFor(persona) })
+    let text = '', why: string | undefined
+    for (const [n, a] of attempts.entries()) {
+      ctx.audit.log('route', t.agent.id, { job: r.job, tier: a.tier, model: a.model, attempt: n + 1, retry: n > 0, validated: !!r.check })
+      text = await run(sig, a.model, n + 1)
+      if (!r.check) return text
+      const v = checkOutput(text, r.check)
+      ctx.audit.log('route', t.agent.id, { job: r.job, tier: a.tier, model: a.model, attempt: n + 1, retry: n > 0, validated: true, ok: v.ok, ...(v.why ? { why: v.why } : {}) })
+      if (v.ok) return `[check passed on the ${a.tier} tier]\n${text}`
+      why = v.why
+    }
+    return `[check FAILED${why ? ` (${why})` : ''} on every tier tried; treat the output as unverified]\n${text}`
+  }
+  if (!i.route) ctx.audit.log('route', t.agent.id, { job: 'general', tier: JOB_TIERS.general, model: ctx.settings.modelFor(persona), attempt: 1, retry: false, validated: false })
   if (i.background) {
-    run(signal)
+    (i.route ? routed(signal, i.route) : run(signal))
       .then((text) => (done('replied', text), ctx.tasks.finish(task.id, 'done', text || '(no output)')))
       .catch((e) => (done('failed', errMsg(e)), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e))))
     const n = new Set(ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').map((x) => x.worker ?? x.id)).size
@@ -149,5 +167,33 @@ export const taskTools: ToolDef[] = [
     summary: (i) => `Start subagent: ${i.title}`,
     detail: (i) => String(i.instructions),
     run: (i, c) => startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true }),
+  },
+  {
+    name: 'run_in_background',
+    description:
+      'Hand a long, self-contained job to a background worker that runs on a model tier fixed by the job type (lookup/summarize = small, research/data/writing = mid, code/general = your own model). It cannot see this chat, so give complete instructions. The result arrives as a new message; reply to the owner meanwhile. If the output can be checked mechanically, pass "check": a failed check retries once on a stronger tier and the result says whether it passed.',
+    properties: {
+      title: S('Short title for the job'),
+      instructions: S('Complete, self-contained instructions and the expected result'),
+      job: { type: 'string', enum: [...JOB_TYPES], description: 'Job type (default general)' },
+      check: { type: 'object', description: 'Optional deterministic check of the output', properties: { json: { type: 'boolean', description: 'Output must be valid JSON' }, contains: { type: 'array', items: { type: 'string' }, description: 'Strings the output must contain' }, pattern: { type: 'string', description: 'Regex the output must match' } } },
+    },
+    required: ['title', 'instructions'],
+    surface: 'subagent',
+    parentOnly: true,
+    present: presentTask,
+    summary: (i) => `Start background job: ${i.title}`,
+    detail: (i) => String(i.instructions),
+    run: (i, c) => {
+      const job = JOB_TYPES.find((j) => j === i.job) ?? 'general'
+      let check: Check | undefined
+      if (i.check && typeof i.check === 'object') {
+        const k = i.check as Check
+        check = { ...(k.json ? { json: true } : {}), ...(Array.isArray(k.contains) && k.contains.length ? { contains: k.contains.map(String) } : {}), ...(typeof k.pattern === 'string' && k.pattern ? { pattern: k.pattern } : {}) }
+        if (check.pattern) try { new RegExp(check.pattern) } catch (e) { throw new Error(`run_in_background failed because check.pattern is not a valid regex: ${errMsg(e)}`) }
+        if (!Object.keys(check).length) check = undefined
+      }
+      return startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true, route: { job, check } })
+    },
   },
 ]

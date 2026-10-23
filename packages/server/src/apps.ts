@@ -52,7 +52,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     if (!a) throw new HttpError(404, 'No such agent')
     if (m.id === CORE_PLUGIN) throw new HttpError(400, 'Core cannot be turned off')
     if (a.kind !== 'bot') throw new HttpError(400, 'Only Bots have apps')
-    if (enabled && ctx.plugins.isOff(m.id)) throw new HttpError(400, `${m.name} is off in Settings. Turn it on in Settings > Plugins first.`)
+    if (enabled && ctx.plugins.isOff(m.id)) throw new HttpError(400, `${m.name} is off for the whole app. Turn it on ${m.app || m.connection ? 'from the Apps page' : 'in Settings > Plugins'} first.`)
     const cur = ctx.plugins.idsFor(a)
     const b = m.bundle?.(ctx) ?? {}
     const ids = [m.id, ...(b.plugins ?? [])]

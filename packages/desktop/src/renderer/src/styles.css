@@ -718,6 +718,12 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .list.compact > li.item-col { flex-direction: column; align-items: stretch; gap: var(--s-1); }
 .list.compact .row { width: 100%; }
 .right-pane .list.compact .output { margin-top: var(--s-1); max-height: 120px; }
+.task-list { max-height: 40vh; overflow-y: auto; overflow-x: hidden; }
+.task-head { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.task-caret { width: 1em; flex: none; color: var(--text-dim, inherit); }
+.task-body { min-width: 0; overflow-wrap: anywhere; }
+.task-result { margin-top: var(--s-1); max-height: 240px; overflow: auto; min-width: 0; }
+.task-result pre { white-space: pre-wrap; overflow-x: auto; max-width: 100%; }
 .right-pane .pane-section { display: flex; flex-direction: column; gap: var(--s-3); }
 .right-pane .pane-section.drop-over { outline: 2px dashed var(--accent, currentColor); outline-offset: 2px; }
 /* Bot files as a folder tree */
@@ -1608,6 +1614,18 @@ button.reaction-pill { cursor: pointer; }
 .bubbles .assistant.msg > .reaction-bar { right: auto; left: calc(100% + var(--s-1)); }
 .bubbles .msg-user > .reaction-bar .bar-pop { right: 0; }
 .bubbles .assistant.msg > .reaction-bar .bar-pop { right: auto; left: 0; }
+
+/* Bot panel: Coding tab terminal */
+.bc-session { gap: var(--s-1); }
+.term { background: #0d1117; color: #d0d7de; border-radius: var(--radius-md); font: 12px/1.5 var(--mono); overflow: hidden; }
+.term-scroll { height: 220px; overflow-y: auto; padding: var(--s-2) var(--s-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-cmd { color: #7ee787; }
+.term-out, .term-note { color: #8b949e; }
+.term-err { color: #ff7b72; }
+.term-done { color: #79c0ff; }
+.term-prompt { display: flex; gap: var(--s-1); padding: var(--s-1) var(--s-3); border-top: 1px solid #30363d; }
+.term-prompt input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: inherit; font: inherit; }
+.term-prompt input::placeholder { color: #6e7681; }
 
 /* split-screen tiles */
 .chat-area { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
