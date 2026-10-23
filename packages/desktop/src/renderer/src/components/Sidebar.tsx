@@ -1,5 +1,5 @@
 import { CREW_COLORS, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@grokbot/protocol'
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useApp, type View } from '../context'
 import { agentStatusLabel } from '../lib/groupEntries'
@@ -374,7 +374,6 @@ export function Sidebar() {
               {sec.ids.map(row)}
             </section>
           ))}
-          <button className="rail-row rail-row-add" onClick={() => setNaming({ anchor: 'new-crew', memberIds: [] })}><Icon name="folder" size={16} />New crew</button>
         </div>
       ) : (
       <div className="rail-scroll" onKeyDown={arrows}>
@@ -397,7 +396,6 @@ export function Sidebar() {
             </span>
           </Tile>
         )}
-        <Tile id="new-crew" label="New crew" className="rail-add" onClick={() => setNaming({ anchor: 'new-crew', memberIds: [] })}><Icon name="folder" size={18} /></Tile>
       </div>
       )}
       <div className="rail-nav">
@@ -407,9 +405,14 @@ export function Sidebar() {
             {count > 0 && <span className="badge rail-badge info" aria-label={`${count} running`}>{count}</span>}
             {n.view === 'settings' && waitingCount > 0 && <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
           </>
-          return wide
+          const entry = wide
             ? <button key={n.view} className={`rail-row rail-row-nav${view === n.view ? ' active' : ''}`} aria-current={view === n.view ? 'page' : undefined} onClick={() => setView(n.view)}><Icon name={n.icon} size={20} />{n.label}{dots}</button>
             : <Tile key={n.view} label={n.label} active={view === n.view} onClick={() => setView(n.view)}><Icon name={n.icon} size={20} />{dots}</Tile>
+          if (n.view !== 'apps') return entry
+          const newCrew = () => setNaming({ anchor: 'new-crew', memberIds: [] })
+          return <Fragment key={n.view}>{entry}{wide
+            ? <button className="rail-row rail-row-nav" data-id="new-crew" onClick={newCrew}><Icon name="folder" size={20} />New crew</button>
+            : <Tile id="new-crew" label="New crew" onClick={newCrew}><Icon name="folder" size={20} /></Tile>}</Fragment>
         })}
       </div>
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
