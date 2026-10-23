@@ -23,8 +23,17 @@ export async function notes(ctx: Ctx, agent: Agent, m: { text: string }): Promis
   let hits
   try {
     const r = ctx.slots.get('retrieval', { agent })
-    hits = await r.search(m.text, { owners: [agent.id, ...crewsOf(ctx, agent.id).map((c) => c.id)], kinds: ['file', 'meeting'], k: 8, signal: AbortSignal.timeout(1500) })
-  } catch { return undefined } // no ready provider, or the search failed: no excerpts
+    const ac = new AbortController()
+    const owners = [agent.id, ...crewsOf(ctx, agent.id).map((c) => c.id)]
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timed = new Promise<never>((_, reject) => { timer = setTimeout(() => { ac.abort(); reject(new Error('excerpts timed out')) }, 1500) })
+    try {
+      hits = await Promise.race([
+        r.search(m.text, { owners, kinds: ['file', 'meeting'], k: 8, signal: ac.signal }),
+        timed,
+      ])
+    } finally { clearTimeout(timer) }
+  } catch { return undefined } // no ready provider, the search failed, or it did not finish in time
   const out: string[] = [], items: ManifestItem[] = [], num = new Map<string, number>()
   let used = 0
   for (const h of hits.filter((h) => !h.source && h.strong)) {

@@ -22,6 +22,7 @@ import { createWindow, lockDownSession } from './window'
 /** Dev userData followed the package name. Keep that folder when it already has files and Boathouse's does not. */
 function pinUserData(): void {
   app.setName('Boathouse')
+  if (process.argv.some((a) => a.startsWith('--user-data-dir'))) return
   const base = app.getPath('appData')
   const next = join(base, 'Boathouse')
   const occupied = (p: string) => { try { return existsSync(p) && readdirSync(p).some((n) => n !== '.DS_Store') } catch { return false } }

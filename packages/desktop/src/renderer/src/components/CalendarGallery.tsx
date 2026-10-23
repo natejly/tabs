@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react'
 import { calRenderers } from '../widgets/google/cal'
-import { reviews } from '../widgets/registry'
+import { loadWidgets, reviews, widgetsReady } from '../widgets/registry'
 import { ApprovalCardView } from './entries/ApprovalCardView'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -10,6 +11,9 @@ const ev = (id: string, title: string, d: number, h: number, m: number, mins: nu
 
 /** Dev-only (`#calendar`): the day grid, the week grid and a create approval with a conflict, from mock data, for the screenshot hook. */
 export function CalendarGallery() {
+  const [on, setOn] = useState(widgetsReady())
+  useEffect(() => { let dead = false; void loadWidgets().then(() => { if (!dead) setOn(true) }); return () => { dead = true } }, [])
+  if (!on) return null
   const now = new Date()
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
   const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7))

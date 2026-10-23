@@ -186,6 +186,7 @@ export class Tasks {
     task.endedAt = Date.now()
     task.exitCode = exitCode
     const logTail = task.where === 'box' ? (this.tails.get(task.id) ?? result ?? '') : readTail(task.logPath)
+    this.tails.delete(task.id)
     const commits = task.cwd ? commitsSince(task.cwd, task.startedAt) : []
     const text = jobWake({ kind: task.kind, title: task.title, status, worker: task.worker, exitCode, logTail, commits, result })
     task.result = (result ?? text).slice(0, 20_000)
