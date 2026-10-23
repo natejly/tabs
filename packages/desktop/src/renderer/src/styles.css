@@ -1609,3 +1609,5 @@ button.reaction-pill { cursor: pointer; }
 .bubbles .assistant.msg > .reaction-bar { right: auto; left: calc(100% + var(--s-1)); }
 .bubbles .msg-user > .reaction-bar .bar-pop { right: 0; }
 .bubbles .assistant.msg > .reaction-bar .bar-pop { right: auto; left: 0; }
+.settings-page .page { padding: 0; overflow: visible; }
+.settings-page .page > * { max-width: none; }

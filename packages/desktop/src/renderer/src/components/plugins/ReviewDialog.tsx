@@ -66,7 +66,7 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
       {done !== null && (
         <div className="card" role="status">
           <div className="row gap"><strong className="grow">Installed, currently {done ? 'on' : 'off'}.</strong><span className="hint">Turn on</span><Switch label={`Turn on ${p.name}`} checked={done} onChange={turn} /></div>
-          <span className="hint">Then choose which Bots use it on the Apps page.</span>
+          <span className="hint">Then choose which Bots use it in Settings &gt; Apps.</span>
         </div>
       )}
       {done === null && !upToDate && warnings.map((w) => <Banner key={w} kind="warn">{w}</Banner>)}

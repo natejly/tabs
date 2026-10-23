@@ -34,6 +34,8 @@ import vault from './vault/index.js'
 import voice from './voice/index.js'
 import web from './web/index.js'
 import type { SlotId } from '@grokbot/protocol'
+import type { Ctx } from '../ctx.js'
+import { resolveKey } from '../providers/keys.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
@@ -44,6 +46,10 @@ export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'rout
 
 /** Which provider each slot uses until the owner picks another (`Settings.capabilities`, Bot override). */
 export const SLOT_DEFAULTS: Record<SlotId, string | 'auto'> = {
-  sandbox: 'docker', browser: 'box', memory: 'optmem', search: 'model', transcriber: 'local', notify: 'ntfy',
-  'credential-store': 'file', retrieval: 'local', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
+  sandbox: 'docker', browser: 'box', memory: 'optmem', search: 'model', transcriber: 'openai', notify: 'ntfy',
+  'credential-store': 'file', retrieval: 'openai', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
 }
+
+/** Provider by default, local when there is no OpenAI key, so a fresh install without one still works. */
+const openaiElseLocal = (ctx: Ctx): string => (resolveKey(ctx, 'openai') ? 'openai' : 'local')
+export const SLOT_DYNAMIC: Partial<Record<SlotId, (ctx: Ctx) => string>> = { transcriber: openaiElseLocal, retrieval: openaiElseLocal }

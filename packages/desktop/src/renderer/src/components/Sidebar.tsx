@@ -16,7 +16,6 @@ const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
 const RAIL_MIN = 72
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
 const NAV: { view: View; label: string; icon: IconName }[] = [
-  { view: 'apps', label: 'Apps', icon: 'apps' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
 

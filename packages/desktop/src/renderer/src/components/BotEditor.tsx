@@ -302,7 +302,7 @@ export function BotEditor() {
                 {BADGES.map((b) => <button key={b.id} type="button" role="radio" aria-checked={badge === b.id} className={badge === b.id ? 'on' : ''} onClick={() => setBadge(b.id)}><Icon name={BADGE_ICON[b.id]} size={14} />{b.label}</button>)}
               </div>
             </fieldset>
-            {advancedMode && <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>}
+            <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
             {advancedMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
             {advancedMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
           </>

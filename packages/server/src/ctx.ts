@@ -10,7 +10,8 @@ import { wireBudgetAlerts } from './budget.js'
 import { Inbox } from './inbox.js'
 import { Loop } from './loop.js'
 import { Outputs } from './outputs.js'
-import { BUILTIN, SLOT_DEFAULTS } from './plugins/builtin.js'
+import { resolveKey } from './providers/keys.js'
+import { BUILTIN, SLOT_DEFAULTS, SLOT_DYNAMIC } from './plugins/builtin.js'
 import { checkDeclarations, Plugins } from './plugins/registry.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { VaultHooks } from './tools/types.js'
@@ -92,7 +93,8 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   } as Ctx
   ctx.plugins = new Plugins(ctx)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
-  ctx.slots = new Slots(ctx, { ...SLOT_DEFAULTS, ...o.slotDefaults })
+  settings.keyed = (p) => !!resolveKey(ctx, p)
+  ctx.slots = new Slots(ctx, { ...SLOT_DEFAULTS, ...o.slotDefaults }, Object.fromEntries(Object.entries(SLOT_DYNAMIC).filter(([k]) => !o.slotDefaults?.[k as SlotId])))
   ctx.skills = new Skills(db, cfg.dataRoot, () => ctx.cfg.claudeSkillsDir)
   ctx.outputs = new Outputs(cfg.dataRoot)
   ctx.suggestions = new Suggestions(ctx)

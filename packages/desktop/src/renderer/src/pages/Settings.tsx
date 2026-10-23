@@ -16,8 +16,8 @@ import { Activity } from './Activity'
 import { Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
-import { VoiceAdvanced, VoiceSection } from './SettingsVoice'
-import { SettingsPluginsPage } from './SettingsPlugins'
+import { VoiceSection } from './SettingsVoice'
+import { Apps } from './Apps'
 import { Usage } from './Usage'
 import { DevicesPage } from './SettingsDevices'
 
@@ -31,8 +31,8 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'devices', label: 'Devices', icon: 'computer' },
-  { id: 'plugins', label: 'Plugins', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
   { id: 'models', label: 'Models', icon: 'sparkle' },
@@ -119,8 +119,7 @@ export function Settings() {
               <TimezoneSection save={save} />
               <VoiceSection />
               <LocalSwitch label="Tweaker mode" hint="Show models, limits, approvals and full chat details" checked={advancedMode} set={setAdvancedMode} />
-              <details className="set-advanced">
-                <summary>Advanced</summary>
+              {advancedMode && (
                 <div className="field">
                   <div className="row gap-3">
                     <div className="grow stack">
@@ -130,14 +129,14 @@ export function Settings() {
                     <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
                   </div>
                 </div>
-                <VoiceAdvanced />
-                <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
-              </details>
+              )}
+              <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
             </Sec>
             </>
           )}
+          {cur === 'apps' && <Apps />}
           {cur === 'devices' && <DevicesPage />}
-          {cur === 'plugins' && <SettingsPluginsPage />}
+          
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
           {cur === 'models' && <ModelsPage save={save} />}
@@ -265,7 +264,7 @@ function ApprovalSection({ save }: { save: Save }) {
   const { settings, navigate } = useApp()
   return (
     <>
-      <p className="hint">How each kind of action is handled. Per-tool Allow / Ask / Block is set in <button className="btn sm ghost" onClick={() => navigate('apps')}>Apps</button>.</p>
+      <p className="hint">How each kind of action is handled. Per-tool Allow / Ask / Block is set in <button className="btn sm ghost" onClick={() => navigate('settings:apps')}>Settings &gt; Apps</button>.</p>
       {SURFACES.map((s: Surface) => (
         <Field key={s} label={SURFACE_TITLES[s]}>
           {(id) => (

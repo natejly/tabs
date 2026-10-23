@@ -79,7 +79,7 @@ export async function autoReview(
     blockRules: blockInstructions,
   })
   try {
-    const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: REVIEW_SYSTEM, user, schema: REVIEW_SCHEMA, agentId: p.agentId })) as Partial<ReviewResult>
+    const r = (await ctx.claude.review({ model: ctx.settings.lowModel(p.agentId ? ctx.agents.get(p.agentId) : undefined), system: REVIEW_SYSTEM, user, schema: REVIEW_SCHEMA, agentId: p.agentId })) as Partial<ReviewResult>
     if (r.verdict === 'allow' || r.verdict === 'block' || r.verdict === 'ask') return { verdict: r.verdict, reason: String(r.reason ?? '') }
     return { verdict: 'ask', reason: 'Reviewer gave an invalid answer' }
   } catch (e) {

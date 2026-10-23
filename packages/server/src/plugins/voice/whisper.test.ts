@@ -134,7 +134,7 @@ test('routes: GET /api/voice shape; PUT model rejects unknown ids; install witho
   } finally { cleanup() }
 })
 
-test('owner never chose + local not set up + OpenAI key: dictation falls back to OpenAI; an explicit local choice does not', async () => {
+test('owner never chose + OpenAI key: dictation defaults to OpenAI; an explicit local choice does not', async () => {
   const { ctx, cleanup } = mk(false)
   try {
     storeKey(ctx, 'openai', 'sk-test-SECRETKEY1234')
@@ -142,7 +142,7 @@ test('owner never chose + local not set up + OpenAI key: dictation falls back to
     const h = { authorization: 'Bearer tok' }
     const j = (await (await app.request('/api/voice', { headers: h })).json()) as { dictation: unknown; transcriber: unknown }
     assert.deepEqual(j.dictation, { available: true })
-    assert.deepEqual(j.transcriber, { chosen: 'local', effective: 'openai', openaiReady: true })
+    assert.deepEqual(j.transcriber, { chosen: 'openai', effective: 'openai', openaiReady: true })
     assert.equal(ctx.plugins.get('voice')!.status!(ctx).state, 'ready')
     ctx.settings.put({ capabilities: { transcriber: 'local' } })
     const k = (await (await app.request('/api/voice', { headers: h })).json()) as { dictation: unknown }
