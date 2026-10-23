@@ -1,4 +1,4 @@
-import type { PlanItem, PlanState, PlanStatus } from '@grokbot/protocol'
+import type { PlanItem, PlanState, PlanStatus } from '@boathouse/protocol'
 import { stepsFrom } from '../checkpoint.js'
 
 /** How many independent ready todos run at once. */

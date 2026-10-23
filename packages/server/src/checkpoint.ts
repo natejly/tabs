@@ -1,4 +1,4 @@
-import type { Initiator, PlanItem, PlanStatus } from '@grokbot/protocol'
+import type { Initiator, PlanItem, PlanStatus } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { isDestructive } from './destructive.js'
 

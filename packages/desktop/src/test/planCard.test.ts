@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { PlanItem } from '@grokbot/protocol'
+import type { PlanItem } from '@boathouse/protocol'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PlanCard } from '../renderer/src/components/entries/PlanCard'
