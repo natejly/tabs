@@ -1,4 +1,5 @@
-import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodeRepo, CodeSession } from '@grokbot/protocol'
+import { DEFAULT_CODE_PERMISSIONS } from '@grokbot/protocol'
+import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@grokbot/protocol'
 import type { Ctx } from '../../ctx.js'
 
 /** The stored record: a CodeSession plus private bookkeeping that never leaves the server. */
@@ -9,9 +10,9 @@ const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_cod
 export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => s
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli' }
-export const config = (ctx: Ctx): CodeConfig => {
-  const { id: _id, ...c } = configs(ctx).get('main') ?? { id: 'main' }
-  return { ...DEFAULT_CONFIG, ...c }
+export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
+  const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
+  return { ...DEFAULT_CONFIG, ...c, permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
 }
 export const saveConfig = (ctx: Ctx, c: CodeConfig): void => void configs(ctx).put({ ...c, id: 'main' })
 export const repoOf = (ctx: Ctx, idOrLabel: string): CodeRepo | undefined => config(ctx).repos.find((r) => r.id === idOrLabel || r.label === idOrLabel)
