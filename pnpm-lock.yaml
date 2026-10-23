@@ -17,7 +17,7 @@ importers:
 
   packages/daemon:
     dependencies:
-      '@grokbot/protocol':
+      '@boathouse/protocol':
         specifier: workspace:*
         version: link:../protocol
     devDependencies:
@@ -37,6 +37,12 @@ importers:
         specifier: 1.5.4
         version: 1.5.4
     devDependencies:
+      '@boathouse/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@boathouse/server':
+        specifier: workspace:*
+        version: link:../server
       '@codemirror/commands':
         specifier: ^6.11.1
         version: 6.11.1
@@ -55,12 +61,6 @@ importers:
       '@electron/fuses':
         specifier: ^1.8.0
         version: 1.8.0
-      '@grokbot/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      '@grokbot/server':
-        specifier: workspace:*
-        version: link:../server
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
@@ -160,7 +160,7 @@ importers:
       '@anthropic-ai/sdk':
         specifier: 0.137.0
         version: 0.137.0(zod@3.25.76)
-      '@grokbot/protocol':
+      '@boathouse/protocol':
         specifier: workspace:*
         version: link:../protocol
       '@hono/node-server':

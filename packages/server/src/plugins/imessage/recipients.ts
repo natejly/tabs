@@ -1,4 +1,4 @@
-import type { ImsgRecipient } from '@grokbot/protocol'
+import type { ImsgRecipient } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { uid } from '../../util.js'
 

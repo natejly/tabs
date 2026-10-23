@@ -8,7 +8,7 @@ Local embedding needs a llama-server new enough for EmbeddingGemma 2, and the bu
 
 ## llama-server lookup
 
-Order: `GROKBOT_LLAMA_SERVER`, `/opt/homebrew/bin/llama-server`, `/usr/local/bin/llama-server`, `llama-server` on PATH, then `${resourcesPath}/bin/llama-server`. The first that answers `--version` wins and its build number is kept. A hit is cached for the process. A miss is cached for 15 seconds, so `brew install llama.cpp` is picked up without a restart.
+Order: `BOATHOUSE_LLAMA_SERVER`, `/opt/homebrew/bin/llama-server`, `/usr/local/bin/llama-server`, `llama-server` on PATH, then `${resourcesPath}/bin/llama-server`. The first that answers `--version` wins and its build number is kept. A hit is cached for the process. A miss is cached for 15 seconds, so `brew install llama.cpp` is picked up without a restart.
 
 ## Settings
 

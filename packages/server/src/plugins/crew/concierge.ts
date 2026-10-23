@@ -1,4 +1,4 @@
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { roleOf } from './floor.js'
 import { crews } from './store.js'

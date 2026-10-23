@@ -1,5 +1,5 @@
 import { Cron } from 'croner'
-import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@grokbot/protocol'
+import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@boathouse/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'

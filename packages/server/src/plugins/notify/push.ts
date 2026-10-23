@@ -48,7 +48,7 @@ export function saveConfig(ctx: Ctx, i: { topic?: unknown; server?: unknown }): 
 const sent = new Map<string, number[]>()
 const header = (s: string): string => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`)
 
-const CLICK = /^(grokbot-clone|boathouse):\/\//
+const CLICK = /^(?:boathouse|grokbot-clone):\/\//
 /** One POST to <server>/<topic>; throws on a network error or a non-2xx. Shared with the devices plugin's phone ping. */
 export async function post(server: string, topic: string, m: { title?: string; message: string; urgent?: boolean; click?: string }): Promise<void> {
   const res = await net.fetch(`${server}/${topic}`, {

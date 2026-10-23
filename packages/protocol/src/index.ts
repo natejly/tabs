@@ -1095,7 +1095,7 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
 export interface LocalExecSupervisorState { pid: number; at: number }
-export interface CredentialIpcMessage { type: 'grokbot-local-exec-credential'; credential: string; machineId: string }
+export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential'; credential: string; machineId: string }
 
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
@@ -1321,8 +1321,25 @@ export type PickedPackage = { kind: 'folder'; name: string; files: Record<string
 export type ConnectStep = { step?: string; [k: string]: unknown }
 
 // ---- v3: plan (L5) ----
-export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled'
-export interface PlanItem { content: string; status: PlanStatus }
+export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled' | 'failed'
+/** Derived view. `blocked` and `ready` are pending items; the rest match `status`. */
+export type PlanState = 'blocked' | 'ready' | 'in_progress' | 'completed' | 'failed' | 'cancelled'
+export interface PlanItem {
+  content: string
+  status: PlanStatus
+  /** Stable id. The server assigns s1, s2, ... when the model omits it. */
+  id?: string
+  /** Ids that must be completed first. When no item sets this, the list is a chain. */
+  dependsOn?: string[]
+  /** What a finished step produced. */
+  result?: string
+  /** Why a failed or blocked item is not running. */
+  reason?: string
+  /** Upstream id that caused a cascade failure. */
+  blockedBy?: string
+  /** Server-computed. Absent on older cards. */
+  state?: PlanState
+}
 
 // ---- v3: skills (K) ----
 export type SkillStatus = 'ok' | 'changed'

@@ -1,4 +1,4 @@
-import type { RequestFrame, ResponseFrame } from '@grokbot/protocol'
+import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { BridgeTimeoutError } from '../../bridge.js'
 import type { BrowserLogins } from '../../slots.js'

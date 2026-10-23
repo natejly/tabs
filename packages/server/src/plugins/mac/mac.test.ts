@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AuthorizedBy, RequestFrame, ResponseFrame } from '@grokbot/protocol'
+import type { AuthorizedBy, RequestFrame, ResponseFrame } from '@boathouse/protocol'
 import { LEGACY_PLUGINS } from '../builtin.js'
 import { localExecContract } from '../../slots.contract.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'

@@ -1,4 +1,4 @@
-import type { Thumb } from '@grokbot/protocol'
+import type { Thumb } from '@boathouse/protocol'
 import { cap } from '../../util.js'
 import { optNum, S, str, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
 import { controlFor } from './control.js'

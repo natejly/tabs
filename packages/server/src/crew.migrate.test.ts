@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile, Crew } from '@grokbot/protocol'
+import type { BotFile, Crew } from '@boathouse/protocol'
 import { Coll, kvGet, kvSet } from './db.js'
 import { createApp } from './http.js'
 import { migrateCrews } from './plugins/crew/migrate.js'

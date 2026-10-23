@@ -1,7 +1,7 @@
 import { speakBlob, voiceInfo } from '../api'
 import { pickEngine } from './speech'
 import { vd } from './voiceApi'
-import type { VoiceSettings } from '@grokbot/protocol'
+import type { VoiceSettings } from '@boathouse/protocol'
 
 // One utterance at a time: local `say` (desktop main) or OpenAI audio on a blob URL.
 let speaking = false

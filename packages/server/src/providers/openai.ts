@@ -1,4 +1,4 @@
-import type { ModelInfo } from '@grokbot/protocol'
+import type { ModelInfo } from '@boathouse/protocol'
 import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
 import type { Tokens } from '../usage.js'
 import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
@@ -9,7 +9,7 @@ const BASE = 'https://api.openai.com/v1'
 const REASONING = /^(o\d|gpt-[56])/
 
 export const openaiCaps = (): Caps => ({
-  promptCache: false, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true, documents: false,
+  promptCache: true, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true, documents: false,
 })
 
 /** Responses API request. Everything Anthropic-only is dropped (see wire.parts / fnTools); web_search maps to the built-in tool. */
@@ -35,9 +35,7 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
     ...(server.some((s) => s.name === 'web_search' && s.type.startsWith('web_search')) ? [{ type: 'web_search' }] : []),
   ]
   return {
-    model, instructions: sysText(req.system), input, store: false,
-    // Same key every turn of a Bot so a byte-stable prefix can hit the prompt cache.
-    prompt_cache_key: req.agentId || 'boathouse',
+    model, instructions: sysText(req.system), input, store: false, prompt_cache_key: 'boathouse',
     ...(tools.length ? { tools } : {}),
     ...(req.toolChoice === 'none' && tools.length ? { tool_choice: 'none' } : {}),
     ...(REASONING.test(model) ? { reasoning: { effort: req.effort } } : {}),

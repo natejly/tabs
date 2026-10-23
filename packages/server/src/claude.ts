@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import type { Effort, Initiator, Settings } from '@grokbot/protocol'
+import type { Effort, Initiator, Settings } from '@boathouse/protocol'
 import { ProviderError } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
 
@@ -164,7 +164,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           }
         }
         const fin = await s.finalMessage()
-        if (process.env.GROKBOT_DEBUG_API) console.log('[claude] betas', betas.join(','), 'usage', JSON.stringify(fin.usage))
+        if (process.env.BOATHOUSE_DEBUG_API) console.log('[claude] betas', betas.join(','), 'usage', JSON.stringify(fin.usage))
         return fin
       } catch (e) {
         if (e instanceof Anthropic.BadRequestError) {
@@ -216,9 +216,9 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
     return JSON.parse(text.text)
   }
 
-  /** Same model/thinking/effort/tools as real traffic, explicit cache breakpoint on the last system block (not top-level). */
+  /** Same model/thinking/effort/tools as real traffic. The persona and tool breakpoints are already on the request; do not stamp the volatile tail. */
   async function prewarm(req: TurnRequest): Promise<BetaMessage> {
-    const system = req.system.map((b, i) => (i === req.system.length - 1 ? { ...b, cache_control: { type: 'ephemeral' as const } } : b))
+    const system = req.system
     const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(compactOn ? [COMPACT_BETA] : [])]
     return client.beta.messages.create(
       {
@@ -261,12 +261,14 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     }
     throw new Error(over.message)
   }
-  const record = (agentId: string | undefined, source: string, model: string, tokens: Tokens, latencyMs: number, ttftMs: number | undefined, child = false) => {
+  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false, ttftMs?: number) => {
+    const tokens = tokensOf(m)
     g.usage.record({ agentId, source, model, tokens })
     g.trace?.({
-      type: 'model', model, agentId, source, latencyMs, ttftMs, child,
-      input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
+      type: 'model', model, agentId, source, latencyMs, child,
+      ...(ttftMs !== undefined ? { ttftMs } : {}),
       cacheHit: tokens.cacheRead > 0, costUsd: estimateUsd(model, tokens),
+      input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
     })
   }
   return {
@@ -277,22 +279,20 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       let ttftMs: number | undefined
       const mark = () => { if (ttftMs === undefined) ttftMs = Date.now() - t0 }
       const m = await inner.stream(req, {
-        start: (k) => { mark(); h.start(k) },
-        delta(k, t) {
-          if (t) mark()
-          h.delta(k, t)
-        },
-        toolInput: h.toolInput ? (id, name, d) => { if (d) mark(); h.toolInput!(id, name, d) } : undefined,
+        start(k) { mark(); h.start(k) },
+        delta(k, t) { mark(); h.delta(k, t) },
+        toolInput(id, name, j) { mark(); h.toolInput?.(id, name, j) },
       })
+      const latencyMs = Date.now() - t0
       // A tool block that arrives whole has no streamed token; the reply itself is the first byte.
-      record(req.agentId, source, req.model, tokensOf(m), Date.now() - t0, ttftMs ?? Date.now() - t0, req.child === true)
+      record(req.agentId, source, req.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs)
       return m
     },
     async review(req) {
       const source = req.source ?? 'reviewer'
       before(req.agentId, source, req.model)
       const t0 = Date.now()
-      let tokens: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
+      let tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
       const out = await inner.review({ ...req, onUsage: (t) => { tokens = t; g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: t }) } })
       const latencyMs = Date.now() - t0
       g.trace?.({
@@ -307,7 +307,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
         before(req.agentId, 'prewarm', req.model)
         const t0 = Date.now()
         const m = await inner.prewarm!(req)
-        record(req.agentId, 'prewarm', req.model, tokensOf(m), Date.now() - t0, undefined)
+        record(req.agentId, 'prewarm', req.model, m, Date.now() - t0)
         return m
       },
     }),

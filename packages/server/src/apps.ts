@@ -1,5 +1,5 @@
-import { CORE_PLUGIN } from '@grokbot/protocol'
-import type { AppRow } from '@grokbot/protocol'
+import { CORE_PLUGIN } from '@boathouse/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from './ctx.js'

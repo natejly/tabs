@@ -1,4 +1,4 @@
-import type { LibraryItem } from '@grokbot/protocol'
+import type { LibraryItem } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 

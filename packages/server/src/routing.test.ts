@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_MODEL } from '@grokbot/protocol'
+import { DEFAULT_MODEL } from '@boathouse/protocol'
 import { OPENAI_DEFAULT, providerOf } from './providers/models.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, tierModel } from './routing.js'
 import { FAST } from './voiceRoute.js'

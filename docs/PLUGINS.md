@@ -1,12 +1,12 @@
 # Plugins, skills and MCP servers (design, not built yet)
 
 Status: proposal. Today the clone has a fixed built-in toolset and no MCP, plugins or skills.
-Sources: `personal-agent/docs/reverse-engineering/` (grok-bot findings, claude-desktop `findings/mcp.md`), and the always-on agents research
+Sources: `personal-agent/docs/reverse-engineering/` (boathouse findings, claude-desktop `findings/mcp.md`), and the always-on agents research
 (`safety_and_approvals.md`, report §Blueprint).
 
 ## What the originals do
 
-| | Grok Bot | Claude Desktop |
+| | Boathouse | Claude Desktop |
 |---|---|---|
 | Where MCP runs | In the cloud box. The Mac daemon has no MCP executor. Config travels as `mcpConfigJson` on each prompt. | Three planes: the web page as MCP client, local agent servers, and remote servers in a separate `directMcpHost` process. |
 | Local servers | none on the Mac | stdio in a utilityProcess (`disclaim:true`, env limited to HOME/PATH/…) |
@@ -31,7 +31,7 @@ server* is a connection. A *plugin* is a manifest that bundles skills and MCP se
 **Where things run**
 - Remote MCP servers (streamable HTTP): the **server** is the MCP client (`@modelcontextprotocol/sdk`). OAuth
   tokens are encrypted in the server DB and never enter the box or the prompt.
-- Local stdio MCP servers run **inside the Bot's box** (Docker), like Grok Bot. Running a server on the Mac
+- Local stdio MCP servers run **inside the Bot's box** (Docker), like Boathouse. Running a server on the Mac
   is off and not offered in v1. If it is added later: daemon-spawned, scrubbed env, deny-list paths, `ask`.
 - We don't use Anthropic's hosted MCP connector (`mcp_servers` param). Anthropic would execute those calls
   itself, which skips our per-call approval gate and audit log.
@@ -46,7 +46,7 @@ server* is a connection. A *plugin* is a manifest that bundles skills and MCP se
   box_shell with normal approvals.
 
 **Per-Bot enablement and tool policy**
-- Servers and skills are enabled per Bot (Grok Bot shares them across Bots; per-Bot scope limits blast radius).
+- Servers and skills are enabled per Bot (Boathouse shares them across Bots; per-Bot scope limits blast radius).
 - Each MCP tool has a policy: `always-allow | needs-approval | blocked`. The default is `needs-approval`;
   the owner may mark read-only tools `always-allow`. The server's own `readOnlyHint` is shown but **not trusted**.
 - New approval surface `mcp`: the card shows server, tool and raw arguments. Auto-review stays

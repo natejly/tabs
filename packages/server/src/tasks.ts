@@ -1,4 +1,4 @@
-import type { Task, TaskKind, TaskStatus } from '@grokbot/protocol'
+import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { uid } from './util.js'
@@ -36,13 +36,14 @@ export class Tasks {
     this.ctx.hub.publish('task', task)
     this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
     if (status !== 'cancelled' && notify) {
-      // Hand the result back to the Bot as a new turn.
+      // A subagent handoff is hidden: the Bot's reply is what the owner sees, and it ends the turn. A shell task stays a proactive notice.
+      const sub = task.kind === 'subagent'
       const verb = status === 'done' ? 'finished' : 'failed'
-      const text = task.kind === 'subagent'
-        ? `[Background subagent task "${task.title}" ${verb} (worker ${task.worker})]\n${result ?? ''}\n\nTo follow up on this work: task {worker: "${task.worker}"}`
+      const text = sub
+        ? `[Background subagent task "${task.title}" ${verb} (worker ${task.worker})]\n${result ?? ''}\n\nReply to the owner with this. Your message ends the turn. To follow up on this work: task {worker: "${task.worker}"}`
         : `[Background ${task.kind} task "${task.title}" ${verb}]\n${result ?? ''}`
-      const why = `${task.kind === 'subagent' ? 'Subagent' : 'Background command'} "${task.title}" ${status === 'done' ? 'finished' : 'failed'}`
-      void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why }).catch(() => {})
+      const why = `${sub ? 'Subagent' : 'Background command'} "${task.title}" ${status === 'done' ? 'finished' : 'failed'}`
+      void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(sub ? { hidden: true, plain: true } : {}) }).catch(() => {})
     }
   }
 

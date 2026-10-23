@@ -1,4 +1,4 @@
-import type { InboxItem } from '@grokbot/protocol'
+import type { InboxItem } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

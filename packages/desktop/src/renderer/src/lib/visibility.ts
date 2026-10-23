@@ -1,10 +1,10 @@
-import type { Entry, EntryBody, TurnStats } from '@grokbot/protocol'
+import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
-  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report',
+  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report', 'plan',
 ])
 
 /** Read and search tools: one collapsed line in the chat, never a card. */
@@ -14,7 +14,7 @@ export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
 /** Cards the owner approves, edits, or sends. Everything else is a line. */
 const DECISION_WIDGET = new Set([
   'core.choice', 'core.confirm', 'google.draft', 'google.event',
-  'computer.newfiles', 'botintro.offer', 'claude-code.session', 'claude-code.pick_repo', 'meetings.card',
+  'computer.newfiles', 'botintro.offer', 'botintro.summary', 'claude-code.session', 'claude-code.pick_repo', 'meetings.card',
 ])
 export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || /purchase|checkout/i.test(type)
 
@@ -25,7 +25,7 @@ export function visibleEntry(e: Entry, tweaker: boolean): boolean {
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || tweaker // Bot-to-Bot cards are part of the chat in every mode
   if (b.kind === 'tool_call' && isReadTool(b.name)) return !b.via || tweaker // one collapsed line, even in normal mode
   if (tweaker) return true
-  if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, plan, routine/task events
+  if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, routine/task events
   return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise
 }
 

@@ -1,4 +1,4 @@
-import type { CodeSession } from '@grokbot/protocol'
+import type { CodeSession } from '@boathouse/protocol'
 import type { ComponentType } from 'react'
 import { clearSession, getSessions, registerSession, updateSession, type DockSession } from '../dock'
 import { formatElapsed } from '../talk/pill'

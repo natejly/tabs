@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { Agent, Crew, SearchHit } from '@grokbot/protocol'
+import type { Agent, Crew, SearchHit } from '@boathouse/protocol'
 import { api } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'

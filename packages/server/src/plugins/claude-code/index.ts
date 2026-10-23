@@ -1,4 +1,4 @@
-import { CODE_SESSION_STATES, type CodeCardData } from '@grokbot/protocol'
+import { CODE_SESSION_STATES, type CodeCardData } from '@boathouse/protocol'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'

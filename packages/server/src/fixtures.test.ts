@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import type { Agent, CrewsState, Entry, EntryBody } from '@grokbot/protocol'
+import type { Agent, CrewsState, Entry, EntryBody } from '@boathouse/protocol'
 
 // One realistic sample per EntryBody kind, written for the Swift ProtocolFixtureTests to decode.
 // The mapped type fails typecheck the day a kind is added without a sample here.

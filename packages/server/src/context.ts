@@ -1,4 +1,4 @@
-import type { Agent, ContextOverride, ContextResponse, ContextSource } from '@grokbot/protocol'
+import type { Agent, ContextOverride, ContextResponse, ContextSource } from '@boathouse/protocol'
 import type { Msg } from './claude.js'
 import { loadedTools } from './toolsearch.js'
 import { agentForTurn } from './turnhooks.js'

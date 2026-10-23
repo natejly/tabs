@@ -1,4 +1,4 @@
-import type { ModelInfo } from '@grokbot/protocol'
+import type { ModelInfo } from '@boathouse/protocol'
 import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
 import { describeModel, splitModel } from './models.js'
 import { failure, fnTools, parts, postJson, ProviderError, safeJson, sse, sysText, usageOf, type Caps } from './wire.js'

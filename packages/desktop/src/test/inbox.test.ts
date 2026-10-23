@@ -1,4 +1,4 @@
-import type { InboxItem } from '@grokbot/protocol'
+import type { InboxItem } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applyInbox, filterInbox, inboxCrews, parseHref, splitSections, unreadCount } from '../renderer/src/lib/inbox'

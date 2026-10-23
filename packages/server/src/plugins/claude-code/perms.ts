@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
-import type { CodePermissions, Surface } from '@grokbot/protocol'
+import type { CodePermissions, Surface } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Target } from '../../tools/types.js'
 import { cap, uid } from '../../util.js'
@@ -118,7 +118,7 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
         rec.waiting = mine
         note(ctx, rec, `Waiting for approval: ${toolName}`)
         setState(ctx, rec, 'waiting')
-        void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${label} needs your approval`, urgent: true, click: `grokbot-clone://inbox/approval:${approvalId}` })).catch(() => {})
+        void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${label} needs your approval`, urgent: true, click: `boathouse://inbox/approval:${approvalId}` })).catch(() => {})
       },
     })
     const left = (pendingAsks.get(rec) ?? []).filter((a) => a !== mine)

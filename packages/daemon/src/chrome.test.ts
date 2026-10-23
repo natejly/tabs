@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { RequestFrame, ResponseFrame } from '@grokbot/protocol'
-import { isPublicSuffix } from '@grokbot/protocol'
+import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import { isPublicSuffix } from '@boathouse/protocol'
 import { createChrome, deriveKey, hostMatches, KEYCHAIN_DENIED, MAX_ORIGINS, siteOf, sweepTemp } from './chrome.js'
 import { createExecutor, HALTED, type DaemonSettings } from './executor.js'
 

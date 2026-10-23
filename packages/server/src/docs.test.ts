@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile, Canvas, LibraryDocument } from '@grokbot/protocol'
+import type { BotFile, Canvas, LibraryDocument } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { migrateDocuments } from './plugins/docs/index.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'

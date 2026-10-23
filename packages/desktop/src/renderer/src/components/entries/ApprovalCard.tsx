@@ -1,4 +1,4 @@
-import type { EntryBody } from '@grokbot/protocol'
+import type { EntryBody } from '@boathouse/protocol'
 import { useApp } from '../../context'
 import { reviews } from '../../widgets/registry'
 import { ApprovalCardView } from './ApprovalCardView'

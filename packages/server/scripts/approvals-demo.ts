@@ -1,6 +1,6 @@
 // Verification server for the human-readable approval cards: a scripted model proposes five tool calls (archive emails, a shell command,
 // a file edit, ask_bot, code mode) and Google is faked in-process. No API key, no network.
-// Usage: GROKBOT_DATA_ROOT=/tmp/x PORT=47123 pnpm exec tsx scripts/approvals-demo.ts   (prints "ready"; SIGTERM to stop)
+// Usage: BOATHOUSE_DATA_ROOT=/tmp/x PORT=47123 pnpm exec tsx scripts/approvals-demo.ts   (prints "ready"; SIGTERM to stop)
 import fs from 'node:fs'
 import path from 'node:path'
 import { serve } from '@hono/node-server'
@@ -14,8 +14,8 @@ import { createFile } from '../src/plugins/files/tools.js'
 import { text, toolUse } from '../src/testutil.js'
 import { uid } from '../src/util.js'
 
-const root = process.env.GROKBOT_DATA_ROOT
-if (!root) throw new Error('set GROKBOT_DATA_ROOT')
+const root = process.env.BOATHOUSE_DATA_ROOT
+if (!root) throw new Error('set BOATHOUSE_DATA_ROOT')
 const port = Number(process.env.PORT ?? 0)
 if (port < 47000 || port > 48999) throw new Error('PORT must be 47000-48999')
 fs.mkdirSync(root, { recursive: true, mode: 0o700 })

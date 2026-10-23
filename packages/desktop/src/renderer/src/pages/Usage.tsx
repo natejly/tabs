@@ -1,5 +1,5 @@
-import { BUDGET_FEATURES, PROVIDER_IDS } from '@grokbot/protocol'
-import type { Budget, UsageResponse } from '@grokbot/protocol'
+import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
+import type { Budget, UsageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'

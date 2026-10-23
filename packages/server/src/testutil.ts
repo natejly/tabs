@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { SlotId } from '@grokbot/protocol'
+import type { SlotId } from '@boathouse/protocol'
 import type { Sandbox } from './slots.js'
 import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, TurnRequest } from './claude.js'
 import { loadConfig } from './config.js'
@@ -62,7 +62,7 @@ export class FakeBox implements Sandbox {
 }
 
 export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void } {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grokbot-test-'))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-test-'))
   const fakebox: PluginManifest = {
     id: 'fakebox', name: 'Fake box', icon: 'terminal', version: '1.0.0', description: 'Test sandbox', tools: [], hot: [], outbound: [],
     hidden: true, suggestable: false, defaultEnabled: false,

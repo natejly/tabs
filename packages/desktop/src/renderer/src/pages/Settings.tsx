@@ -1,7 +1,7 @@
 import {
   AUTO_REVIEW_LIMITS, MODES, SURFACES, SURFACE_TITLES,
   type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
-} from '@grokbot/protocol'
+} from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'

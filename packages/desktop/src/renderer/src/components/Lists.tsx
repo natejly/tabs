@@ -1,4 +1,4 @@
-import type { PluginInfo, Routine, Task } from '@grokbot/protocol'
+import type { PluginInfo, Routine, Task } from '@boathouse/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api, getConnection } from '../api'
 import { useApp } from '../context'

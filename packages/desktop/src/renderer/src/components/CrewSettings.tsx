@@ -1,4 +1,4 @@
-import { MAX_CREW_INSTRUCTIONS, CREW_COLORS, type CrewColor } from '@grokbot/protocol'
+import { MAX_CREW_INSTRUCTIONS, CREW_COLORS, type CrewColor } from '@boathouse/protocol'
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'

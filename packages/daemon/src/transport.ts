@@ -1,4 +1,4 @@
-import { UC_SAFETY_POLL_MS, type RequestFrame, type ResponseFrame, type UcHelloRequest, type UcPollResponse } from '@grokbot/protocol'
+import { UC_SAFETY_POLL_MS, type RequestFrame, type ResponseFrame, type UcHelloRequest, type UcPollResponse } from '@boathouse/protocol'
 
 export interface SseEvent { event: string; data: string }
 

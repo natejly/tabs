@@ -80,7 +80,7 @@ Out: joining calls, capturing audio in the overlay (the main window's recorder d
 ### 2.2 Protocol
 
 - `MeetingPrefs` gains `assistModel: string` (`''` = fastest available) and `autoAnswer: boolean` (default true). `DEFAULT_MEETING_PREFS` and the server's zod shape follow.
-- `looksLikeQuestion(text)` moves from `plugins/meetings/hints.ts` to `@grokbot/protocol` (the overlay renderer needs it); `hints.ts` imports and re-exports it.
+- `looksLikeQuestion(text)` moves from `plugins/meetings/hints.ts` to `@boathouse/protocol` (the overlay renderer needs it); `hints.ts` imports and re-exports it.
 - `OverlaySettings { toggle: string; say: string; screen: string }` (accelerators) with `DEFAULT_OVERLAY_SETTINGS = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.' }`. Stored per device in the desktop's local settings, like `VoiceSettings`.
 - `DesktopApi.meetings` gains:
   - `overlay: { toggle(): Promise<void>; show(): Promise<void>; isVisible(): Promise<boolean>; onVisible(cb: (on: boolean) => void): () => void; getSettings(): Promise<OverlaySettings>; setSettings(patch: Partial<OverlaySettings>): Promise<{ ok: true; settings: OverlaySettings } | { ok: false; error: string }> }` for the main window.

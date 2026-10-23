@@ -1,4 +1,4 @@
-import { REVIEWER_MODEL, type ActivitySettings } from '@grokbot/protocol'
+import { REVIEWER_MODEL, type ActivitySettings } from '@boathouse/protocol'
 import { OPENAI_CHEAP, providerOf } from '../../providers/models.js'
 
 export const MAX_WORDS = 12

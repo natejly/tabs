@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { LocalExecDaemonState, LocalExecSupervisorState } from '@grokbot/protocol'
+import type { LocalExecDaemonState, LocalExecSupervisorState } from '@boathouse/protocol'
 import { dataRoot } from './settings.js'
 
 export const SUPERVISOR_STALE_MS = 90_000

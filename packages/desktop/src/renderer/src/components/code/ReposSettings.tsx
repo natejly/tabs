@@ -1,4 +1,4 @@
-import { DEFAULT_CODE_PERMISSIONS, type CodeConfig, type CodePermissions, type CodeRepo } from '@grokbot/protocol'
+import { DEFAULT_CODE_PERMISSIONS, type CodeConfig, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { useApp } from '../../context'

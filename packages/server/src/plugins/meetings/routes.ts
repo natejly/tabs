@@ -1,4 +1,4 @@
-import type { Meeting, MeetingSegment, MeetingSpeaker, UpcomingMeeting } from '@grokbot/protocol'
+import type { Meeting, MeetingSegment, MeetingSpeaker, UpcomingMeeting } from '@boathouse/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'

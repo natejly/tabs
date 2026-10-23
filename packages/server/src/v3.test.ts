@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry, LibraryDocument } from '@grokbot/protocol'
+import type { Entry, LibraryDocument } from '@boathouse/protocol'
 import { legacy, mem } from './plugins/optmem/optmem.js'
 import type { Block, ToolParam, TurnRequest } from './claude.js'
 import { CLEAR_TOOL_USES, withoutToolSearch } from './claude.js'
@@ -144,8 +144,7 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     await run(ctx, main.id, 'm1', 'go')
     assert.deepEqual(claude.calls[0].tools, claude.calls[1].tools)
     assert.deepEqual(claude.calls[1].tools, claude.calls[2].tools)
-    assert.ok(!names(claude.calls[0]).includes('write_document')) // docs tools load with their namespace
-    assert.ok(names(claude.calls[0]).includes('load_namespace'))
+    assert.ok(names(claude.calls[0]).includes('load_tools') && !names(claude.calls[0]).includes('write_document'))
     await run(ctx, main.id, 'm2', 'again')
     const n = names(claude.calls[3])
     assert.ok(!n.includes('write_document') && !n.includes('host_shell') && !n.includes('web_search'))
@@ -156,7 +155,7 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     assert.equal(eager.at(-1)!.cache_control !== undefined, true)
     assert.equal(tools.filter((t) => t.cache_control).length, 1)
     const eagerNames = eager.map((t) => (t as { name: string }).name)
-    assert.deepEqual(eagerNames.slice(0, 4), ['box_list_directory', 'box_read_file', 'box_shell', 'box_write_file']) // plugin "computer" sorts before "core"
+    assert.deepEqual(eagerNames.slice(0, 4), ['load_tools', 'box_list_directory', 'box_read_file', 'box_shell']) // load_tools, then plugin "computer" before "core"
   })
 })
 
@@ -177,21 +176,19 @@ test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch s
     await run(ctx, main.id, 'm1', 'x')
     const tools = claude.calls[0].tools as (ToolParam & { defer_loading?: boolean; name?: string; type?: string })[]
     const names0 = tools.map((t) => t.name)
-    assert.ok(names0.includes('load_namespace') && names0.includes('tool_search'))
-    assert.ok(!names0.includes('host_shell')) // cold plugin tools are not sent until their namespace loads
-    assert.ok(names0.includes('box_shell') && names0.includes('todo_write'))
+    assert.ok(names0.includes('load_tools') && names0.includes('box_shell') && names0.includes('web_fetch'))
+    assert.ok(!names0.includes('host_shell'), 'cold schemas are not sent until that namespace is loaded')
     assert.ok(!tools.some((t) => t.defer_loading || t.type === 'tool_search_tool_bm25_20251119'))
-    assert.ok(tools.some((t) => t.name === 'web_fetch')) // server tools stay eager
 
     ctx.agents.update(main.id, { plugins: ['core'] }) // 15 tools or fewer (core plus the always-on plugins)
     await run(ctx, main.id, 'm2', 'y')
     assert.ok(!claude.calls[1].tools.some((t) => 'defer_loading' in t || (t as { type?: string }).type === 'tool_search_tool_bm25_20251119'))
 
-    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS] })
     ctx.settings.put({ loop: { toolSearch: 'native' } })
     await run(ctx, main.id, 'm3', 'z')
     assert.ok(claude.calls[2].tools.some((t) => (t as { defer_loading?: boolean }).defer_loading))
 
+    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS] })
     ctx.settings.put({ loop: { toolSearch: 'off' } })
     await run(ctx, main.id, 'm4', 'w')
     assert.ok(!claude.calls[3].tools.some((t) => 'defer_loading' in t))
@@ -275,6 +272,42 @@ test('L5: todo_write updates one plan entry in place per turn', async () => {
     assert.equal(entries(ctx, main.id, 'plan').length, 2) // a new turn gets its own card
     const bad = toolOut(ctx, main.id, 'p1')!
     assert.equal(bad.status, 'done')
+  })
+})
+
+test('L5: todo_write stores the dependency graph, cascade, and retry', async () => {
+  const list = (todos: object[]) => ({ todos })
+  await withCtx([
+    [toolUse('p1', 'todo_write', list([
+      { id: 'a', content: 'root', status: 'failed' },
+      { id: 'b', content: 'child', status: 'pending', dependsOn: ['a'] },
+    ]))],
+    [toolUse('p2', 'todo_write', list([
+      { id: 'a', content: 'root', status: 'pending' },
+      { id: 'b', content: 'child', status: 'failed', dependsOn: ['a'] },
+    ]))],
+    [text('ok')],
+    [toolUse('p3', 'todo_write', list([
+      { id: 'a', content: 'root', status: 'pending', dependsOn: ['missing'] },
+    ]))],
+    [text('still ok')],
+  ], async ({ ctx, main }) => {
+    await run(ctx, main.id, 'm1', 'plan it')
+    const first = toolOut(ctx, main.id, 'p1')!
+    assert.equal(first.status, 'done')
+    assert.match(first.output ?? '', /blocked by a \(failed\)/)
+    const plans = entries(ctx, main.id, 'plan')
+    assert.equal(plans.length, 1)
+    const b = plans[0].body
+    assert.ok(b.kind === 'plan')
+    assert.equal(b.todos[0].status, 'in_progress')
+    assert.equal(b.todos[1].status, 'pending')
+    assert.equal(b.todos[1].state, 'blocked')
+    assert.match(toolOut(ctx, main.id, 'p2')!.output ?? '', /waiting on a/)
+    await run(ctx, main.id, 'm2', 'bad graph')
+    const bad = toolOut(ctx, main.id, 'p3')!
+    assert.equal(bad.status, 'error')
+    assert.match(bad.output ?? '', /unknown id "missing"/)
   })
 })
 
@@ -550,14 +583,14 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
     const sugg = ctx.suggestions.list(main.id, 'open')
     assert.equal(sugg.length, 3)
     const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
-    assert.throws(() => ctx.suggestions.create({ agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'x' }, turn, { kind: 'integration', pluginId: 'vault' }, 'r'), /already have 2 open/)
+    assert.throws(() => ctx.suggestions.create({ agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'x' }, turn, { kind: 'integration', pluginId: 'imessage' }, 'r'), /already have 2 open/)
 
     const app = createApp(ctx, 'tok'.repeat(20))
     const h = { Authorization: `Bearer ${'tok'.repeat(20)}`, 'Content-Type': 'application/json' }
     const groupSug = sugg.find((s) => s.kind === 'crew')!
     const r = await app.request(`/api/suggestions/${groupSug.id}/accept`, { method: 'POST', headers: h })
     assert.equal(r.status, 200)
-    const room = ctx.store<import('@grokbot/protocol').Crew>('crews').list().find((c) => c.name === 'Kitchen')!
+    const room = ctx.store<import('@boathouse/protocol').Crew>('crews').list().find((c) => c.name === 'Kitchen')!
     const chef = ctx.agents.list().find((a) => a.name === 'Chef')!
     assert.ok(chef && chef.kind === 'bot' && chef.plugins)
     assert.deepEqual(room.memberIds, [chef.id, main.id])
@@ -615,7 +648,7 @@ test('S: dismiss is silent; a skill proposal installs and enables on accept; rou
     const fresh = ctx.suggestions.create(
       { agent: ctx.agents.get(main.id)!, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'x' },
       { quiet: false, tainted: false, sources: new Set(), source: 'user' },
-      { kind: 'integration', pluginId: 'code' }, 'maybe',
+      { kind: 'integration', pluginId: 'imessage' }, 'maybe',
     )
     assert.equal(ctx.suggestions.dismiss(fresh.id).status, 'dismissed')
     assert.equal(ctx.suggestions.pendingNotices(main.id).length, before)
@@ -623,10 +656,9 @@ test('S: dismiss is silent; a skill proposal installs and enables on accept; rou
 })
 
 test('S3: suggestions from a routine turn outside active hours are held', async () => {
-  await withCtx([[toolUse('s1', 'suggest', { kind: 'integration', pluginId: 'google', reason: 'r' })], [text('NO_REPLY')]], async ({ ctx, main }) => {
+  await withCtx([[toolUse('s1', 'suggest', { kind: 'integration', pluginId: 'imessage', reason: 'r' })], [text('NO_REPLY')]], async ({ ctx, main }) => {
     ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: false, everyMinutes: 120 }, activeHours: { start: '00:00', end: '00:01' }, digestTime: null } })
     ctx.settings.put({ timezone: 'UTC' })
-    // 'code' is available (no tools yet); allowed as a suggestion target only when suggestable: here it has no tools, but explicit ids still validate
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'r1', text: 'routine fire', initiator: 'routine', why: 'Routine "x" ran' })
     await ctx.loop.idle(main.id)
     const card = entries(ctx, main.id, 'suggestion')[0]?.body as { proactive?: { source: string }; held?: boolean } | undefined
@@ -676,6 +708,16 @@ test('L9: task background returns immediately and notifies on completion; unknow
     assert.match(toolOut(ctx, main.id, 'k1')!.output ?? '', /Started worker/)
     assert.match(toolOut(ctx, main.id, 'k2')!.output ?? '', /no Bot with id or name "nope"/)
     assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Background subagent task \\"bg\\" finished/)
+    const parent = ctx.tx.page(main.id, undefined, 500, main.currentSessionId)
+    const last = parent.at(-1)!.body
+    assert.equal(last.kind, 'assistant_text')
+    if (last.kind === 'assistant_text') assert.equal(last.proactive, undefined)
+    assert.equal(parent.some((e) => e.body.kind === 'user_message' && e.body.initiator === 'task'), false)
+    const log = ctx.trace.tail(200).map((l) => JSON.parse(l) as { type?: string; phase?: string })
+    assert.ok(log.some((e) => e.type === 'step'))
+    assert.ok(log.some((e) => e.type === 'tool'))
+    assert.ok(log.some((e) => e.type === 'subagent' && e.phase === 'spawn'))
+    assert.ok(log.some((e) => e.type === 'subagent' && e.phase === 'finish'))
   })
 })
 

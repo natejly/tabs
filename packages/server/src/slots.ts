@@ -1,5 +1,5 @@
-import { PLATFORMS, SLOT_IDS } from '@grokbot/protocol'
-import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, ProviderId, Side, SlotId } from '@grokbot/protocol'
+import { PLATFORMS, SLOT_IDS } from '@boathouse/protocol'
+import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, ProviderId, Side, SlotId } from '@boathouse/protocol'
 import type { Hono, Context } from 'hono'
 import { z } from 'zod'
 import type { ToolParam } from './claude.js'

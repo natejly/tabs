@@ -1,4 +1,4 @@
-import type { ImageInput } from '@grokbot/protocol'
+import type { ImageInput } from '@boathouse/protocol'
 
 export const MAX_EDGE = 2048
 export const MAX_BYTES = 4.5 * 1024 * 1024

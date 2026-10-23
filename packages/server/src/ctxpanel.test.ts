@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CtxPanelResponse, ExactRequest, ManifestItem } from '@grokbot/protocol'
+import type { CtxPanelResponse, ExactRequest, ManifestItem } from '@boathouse/protocol'
 import type { TurnRequest } from './claude.js'
 import { contextReport, layout, messageTokens, type Seg } from './context.js'
 import { createApp } from './http.js'

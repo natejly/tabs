@@ -1,4 +1,4 @@
-import type { CodeConfig, CodeNeedsConfirm, CodeDiffFile, CodeEvent, CodeMergeJob, CodeSession, CodeSummary } from '@grokbot/protocol'
+import type { CodeConfig, CodeNeedsConfirm, CodeDiffFile, CodeEvent, CodeMergeJob, CodeSession, CodeSummary } from '@boathouse/protocol'
 import { req } from '../../api'
 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.

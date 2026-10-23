@@ -1,4 +1,4 @@
-import type { MeetingSetup } from '@grokbot/protocol'
+import type { MeetingSetup } from '@boathouse/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

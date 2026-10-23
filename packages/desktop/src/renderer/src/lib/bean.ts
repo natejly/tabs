@@ -1,5 +1,5 @@
 /** Bot colors: soft, mid-saturation, solid; picked from the agent id. */
-import { BLADE_COLORS as COLORS, BLADE_PATTERNS, type BladePattern } from '@grokbot/protocol'
+import { BLADE_COLORS as COLORS, BLADE_PATTERNS, type BladePattern } from '@boathouse/protocol'
 export { COLORS }
 export type BladeColor = keyof typeof COLORS
 export interface Blade { base: BladeColor; pattern: BladePattern }

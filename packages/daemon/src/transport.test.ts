@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { LocalSettings, RequestFrame, ResponseFrame } from '@grokbot/protocol'
+import type { LocalSettings, RequestFrame, ResponseFrame } from '@boathouse/protocol'
 import { createExecutor } from './executor.js'
 import { SseParser, createTransport } from './transport.js'
 

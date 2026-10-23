@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile, LibraryItem, LibraryPage } from '@grokbot/protocol'
+import type { BotFile, LibraryItem, LibraryPage } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'

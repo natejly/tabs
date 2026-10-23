@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { AppRow } from '@grokbot/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import { CARD_COPY, connectedIds, imessageComingSoon, onboardingCards } from '../renderer/src/components/onboarding/cards'
 import { chipsFor } from '../renderer/src/components/onboarding/examplePrompts'
 import { nextStep, prevStep } from '../renderer/src/components/onboarding/steps'

@@ -1,6 +1,6 @@
 // Reusable Bot identity pieces: blade swatch, role badge, avatar, label, chip, picker. Drop these in anywhere a Bot is named.
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { BLADE_COLORS, type Agent, type BladePattern as Pattern } from '@grokbot/protocol'
+import { BLADE_COLORS, type Agent, type BladePattern as Pattern } from '@boathouse/protocol'
 import { rankAgents } from '../lib/groupEntries'
 import { bladeFor, COLORS, patternInk } from '../lib/bean'
 import { Avatar } from '../ui'

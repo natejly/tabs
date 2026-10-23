@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AuthorizedBy, LocalAction, PermissionLevel } from '@grokbot/protocol'
+import type { AuthorizedBy, LocalAction, PermissionLevel } from '@boathouse/protocol'
 import { decide } from './permission.js'
 
 const actions: LocalAction[] = ['run-command', 'read-file', 'list-directory', 'write-file']

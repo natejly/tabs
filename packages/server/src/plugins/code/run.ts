@@ -1,6 +1,6 @@
 import type { CodeSandbox } from './sandbox.js'
 
-export const LIMITS = { timeoutMs: 60_000, hardMs: 600_000, maxCalls: 50, maxInflight: 4, maxOutput: 100_000 }
+export const LIMITS = { timeoutMs: 60_000, hardMs: 600_000, maxCalls: 50, maxOutput: 100_000, maxParallel: 8 }
 export type Limits = typeof LIMITS
 
 /** Pinned Deno: version and the sha256 of each release zip (from the official .sha256sum files). */
@@ -118,16 +118,17 @@ const RUN_ID = /^[a-z0-9]{1,32}$/
 /** Runs `code` in Deno (no permissions) in the Bot's box and serves its `tools.*` calls. Returns console output + returned value; throws on failure. */
 export async function runCode(o: RunOpts): Promise<string> {
   const limits: Limits = { ...LIMITS, ...o.limits }
+  let slots = limits.maxParallel
+  const waiters: (() => void)[] = []
+  const acquire = () => (slots > 0 ? (slots--, Promise.resolve()) : new Promise<void>((r) => waiters.push(r)))
+  const release = () => { const w = waiters.shift(); if (w) w(); else slots++ }
   if (!RUN_ID.test(o.runId)) throw new Error('Bad run id') // it ends up in a shell pattern (pkill) and a file name
   const { sandbox: sb, agentId } = o
   await ensureDeno(sb, agentId)
   const file = `/tmp/codemode-${o.runId}.ts`
   await sb.writeFile(agentId, file, WRAPPER + o.code + WRAPPER_END)
   const logs: string[] = []
-  let logBytes = 0, calls = 0, pending = 0, inflight = 0
-  const slots: (() => void)[] = []
-  const acquire = () => (inflight < limits.maxInflight ? (inflight++, Promise.resolve()) : new Promise<void>((r) => slots.push(r)))
-  const release = () => { const n = slots.shift(); if (n) n(); else inflight-- }
+  let logBytes = 0, calls = 0, pending = 0
   let truncated = false, timedOut = false, hardTimedOut = false, aborted = false, killed = false
   let value: string | undefined, failure: string | undefined, callLimitHit = false
   let stderr = ''
@@ -170,22 +171,16 @@ export async function runCode(o: RunOpts): Promise<string> {
       return
     }
     if (++calls > limits.maxCalls) { callLimitHit = true; return reply({ id, ok: false, e: `Call limit reached (${limits.maxCalls} tool calls per run)` }) }
+    if (pending++ === 0) pause() // time waiting on tools (approvals included) is not the code's time
     const input = m.input && typeof m.input === 'object' && !Array.isArray(m.input) ? (m.input as Record<string, unknown>) : {}
-    // At most maxInflight bridge calls at once (each still goes through approvals and the allowlist).
     void (async () => {
       await acquire()
-      if (killed) { release(); return }
-      if (pending++ === 0) pause() // time waiting on tools (approvals included) is not the code's time
+      if (killed) { release(); pending--; resume(); return }
       try {
-        const v = await o.bridge.call(name, input)
-        reply({ id, ok: true, v })
+        reply({ id, ok: true, v: await o.bridge.call(name, input) })
       } catch (e) {
         reply({ id, ok: false, e: e instanceof Error ? e.message : String(e) })
-      } finally {
-        pending--
-        release()
-        resume()
-      }
+      } finally { release(); pending--; resume() }
     })()
   }
   const onAbort = () => { aborted = true; kill() }

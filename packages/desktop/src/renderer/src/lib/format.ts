@@ -1,5 +1,5 @@
-import { BUDGET_FEATURES, PROVIDER_IDS } from '@grokbot/protocol'
-import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@grokbot/protocol'
+import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
+import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@boathouse/protocol'
 
 /** m:ss for a remaining duration; "expired" at <= 0. */
 export function formatCountdown(msRemaining: number): string {

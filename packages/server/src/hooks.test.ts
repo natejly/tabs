@@ -20,7 +20,7 @@ const memAppend = (ctx: ReturnType<typeof mk>['ctx'], a: string) => mem(ctx).app
 const mk = (...plugins: PluginManifest[]) => makeCtx(new FakeClaude([]), undefined, plugins)
 const system = async (ctx: ReturnType<typeof mk>['ctx'], plugins: string[]) => {
   const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
-  return (await buildSystem(ctx, a, buildSnapshot(ctx, a))).filter((b) => !/^(Not connected|Enabled but not connected|Tool namespaces )/.test(b.text)) // connection and unloaded-namespace lists are their own blocks
+  return (await buildSystem(ctx, a, buildSnapshot(ctx, a))).filter((b) => !/^(Not connected|Enabled but not connected)/.test(b.text)) // the connection list is its own block, tested in v3.test.ts
 }
 
 test('collections create a usable store; undeclared throws', () => {
@@ -229,7 +229,7 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
 test('retired profile plugin id is stripped from Bots once; rooms untouched', async () => {
   const { ctx, cleanup } = mk()
   const a = ctx.agents.ensureMain().id
-  new Coll<import('@grokbot/protocol').Agent>(ctx.db, 'agents').put({ ...ctx.agents.get(a)!, plugins: ['core', 'memory', 'profile'] })
+  new Coll<import('@boathouse/protocol').Agent>(ctx.db, 'agents').put({ ...ctx.agents.get(a)!, plugins: ['core', 'memory', 'profile'] })
   await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code'])
   await recover(ctx)

@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, Entry, EntryBody } from '@grokbot/protocol'
+import type { Agent, AgentStatus, Entry, EntryBody } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 
 /** An ask_bot card entry carrying the tool calls that ran inside it (their `via` is its toolUseId). */

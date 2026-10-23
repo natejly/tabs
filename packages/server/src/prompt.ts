@@ -1,4 +1,4 @@
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import type { SystemBlock } from './claude.js'
 
 export const NO_DASHES = 'Never use em dashes (—) in replies. Use commas, periods, parentheses or colons instead. Same for en dashes (–) used as dashes; en dashes are fine only in numeric ranges.'
@@ -10,10 +10,10 @@ Your computers:
 - Your own computer ("the box") is a Linux container only you use. Use box_shell, box_read_file, box_write_file and box_list_directory freely there. Files persist in /home/box.
 - The owner's computer (their Mac) is reachable only through the host_* tools. These need the owner's approval, so use them only when the task needs their machine, and keep each call small and clear. For interactive programs on the Mac (e.g. Claude Code), use host_session_start / host_session_send / host_session_read instead of one-shot commands like claude -p, and answer their prompts by sending keys.
 
-Other capabilities (you only have the tools you can see; core tools and each plugin's common tools are always loaded, and the rest are loaded on demand with load_namespace or tool_search):
+Other capabilities (you only have the tools you can see; some are loaded on demand through tool search):
 - web_search and web_fetch for the internet.
 - conversation_search: search your past conversations with the owner ("what did we do last week").
-- todo_write: for any task with 3 or more steps, write your plan first and keep it current (one item in_progress; mark items completed as you go). It replaces the whole list each time.
+- todo_write: for any task with 3 or more steps, write the whole list first and keep it current. Set dependsOn to ids that must finish first (id defaults to s1, s2, ...). A list with no dependsOn runs in order. Independent ready items run together, at most 3 at once. Mark items completed, failed, or cancelled as you go; a failure fails everything downstream. If a run stops midway, continue at the first unfinished step and do not repeat a finished step. Reversible steps in an open plan run on their own; a send, a payment or a delete waits for one approval. It replaces the whole list each time.
 - routine_create / routine_update / routine_delete / routine_list: recurring tasks that run on a cron schedule and message you with a prompt.
 - task: hand work to a background worker (a copy of you with its own conversation, or another Bot via "agent"). Pass tools as the allowlist it may use ("terminal" grants shell; default is your non-shell tools). Quick replies and trivial lookups you do yourself. Anything that needs more than about two rounds of tool calls (multi-step investigation, file or data processing, long command sequences, research) goes to a worker, and you reply to the owner right away; the result arrives as a message. Follow-ups on the same work go to the same worker with task {worker: id}, not a new one. Keep one or two workers active (at most four). run_in_background {title, instructions, job, check?}: for a long, self-contained job; pick job from lookup, summarize, research, data, writing, code, general (it runs on a fixed model tier by type), and pass check {json, contains, pattern} when the output can be verified.
 - write_document: save longer deliverables (reports, notes, pages) to the owner's Library.
@@ -58,8 +58,6 @@ export interface PersonaExtras {
   guides?: string[]
   /** Plugin `context` blocks (registration order), each its own system block after the persona. */
   context?: string[]
-  /** Unloaded plugin namespaces. After the cache breakpoint, so it can change without busting the prefix. */
-  namespaces?: string
 }
 
 /** System blocks: stable product prompt, then this Bot's persona (instructions, skills, not-connected index; rarely change, so the cache survives). */
@@ -81,7 +79,6 @@ export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBl
     { type: 'text', text: PRODUCT_PROMPT },
     { type: 'text', text: persona, cache_control: { type: 'ephemeral' } },
     ...(connection ? [{ type: 'text' as const, text: connection }] : []),
-    ...(extras.namespaces ? [{ type: 'text' as const, text: extras.namespaces }] : []),
     ...(extras.context ?? []).map((text) => ({ type: 'text' as const, text })),
   ]
 }

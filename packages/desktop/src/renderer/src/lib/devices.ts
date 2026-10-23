@@ -1,4 +1,4 @@
-import type { Device, DeviceKind, Settings } from '@grokbot/protocol'
+import type { Device, DeviceKind, Settings } from '@boathouse/protocol'
 
 export const pairLink = (url: string, code: string) => `boathouse://pair?url=${encodeURIComponent(url)}&code=${code}`
 

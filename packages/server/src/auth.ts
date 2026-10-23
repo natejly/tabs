@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import type { MiddlewareHandler } from 'hono'
-import type { Principal } from '@grokbot/protocol'
+import type { Principal } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 
 export type { Principal }

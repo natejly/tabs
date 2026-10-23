@@ -1,5 +1,5 @@
-import { CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@grokbot/protocol'
-import type { Agent, AgentInput, AgentStatus, Proactivity } from '@grokbot/protocol'
+import { CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@boathouse/protocol'
+import type { Agent, AgentInput, AgentStatus, Proactivity } from '@boathouse/protocol'
 import { Coll, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Transcript } from './transcript.js'

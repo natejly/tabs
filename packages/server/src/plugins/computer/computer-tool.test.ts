@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Thumb } from '@grokbot/protocol'
+import type { Thumb } from '@boathouse/protocol'
 import { buildSnapshot } from '../../snapshot.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'

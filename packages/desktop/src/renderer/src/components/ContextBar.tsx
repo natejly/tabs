@@ -1,4 +1,4 @@
-import type { ContextResponse } from '@grokbot/protocol'
+import type { ContextResponse } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

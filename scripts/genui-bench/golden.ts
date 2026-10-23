@@ -519,7 +519,7 @@ root = Stack([
   },
 ]
 
-/** Writes the GROKBOT_FAKE_SCRIPT file for the scripted fake model: the model answers each case's prompt with ui_render. */
+/** Writes the BOATHOUSE_FAKE_SCRIPT file for the scripted fake model: the model answers each case's prompt with ui_render. */
 export function writeFakeScript(path: string, cases: Golden[] = GOLDEN): void {
   const script = Object.fromEntries(cases.map((c) => [c.id, { match: c.prompt, tool: 'ui_render', input: { title: c.title, spec: c.spec, ...(c.data === undefined ? {} : { data: c.data }) } }]))
   fs.writeFileSync(path, JSON.stringify(script, null, 2))

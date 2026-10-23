@@ -1,4 +1,4 @@
-import type { Agent, Entry } from '@grokbot/protocol'
+import type { Agent, Entry } from '@boathouse/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
 import { hasOpenAIKey, predicate } from './decisions.js'

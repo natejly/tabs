@@ -1,4 +1,4 @@
-import { DEFAULT_MEETING_PREFS, type MeetingPrefs } from '@grokbot/protocol'
+import { DEFAULT_MEETING_PREFS, type MeetingPrefs } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'

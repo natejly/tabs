@@ -1,4 +1,4 @@
-import type { CodeEvent } from '@grokbot/protocol'
+import type { CodeEvent } from '@boathouse/protocol'
 
 export interface TermLine { kind: 'text' | 'cmd' | 'out' | 'err' | 'note' | 'done'; text: string }
 

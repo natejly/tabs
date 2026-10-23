@@ -1,4 +1,4 @@
-import type { InboxItem, SseChannelMap } from '@grokbot/protocol'
+import type { InboxItem, SseChannelMap } from '@boathouse/protocol'
 
 const NEEDS_YOU = new Set<InboxItem['kind']>(['approval', 'question', 'held'])
 

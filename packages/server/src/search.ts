@@ -1,4 +1,4 @@
-import type { Canvas, LibraryDocument, SearchHit } from '@grokbot/protocol'
+import type { Canvas, LibraryDocument, SearchHit } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 
 const PER = 8

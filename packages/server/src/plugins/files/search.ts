@@ -10,10 +10,10 @@ export interface Hit { n: number; id: string; path: string; line: number; text: 
 const MAX_HITS = 30, PER_FILE = 3, LINE_MAX = 240
 
 let rg: string | null | undefined
-/** ripgrep if this machine has one (the app bundles none: a JS scan covers its absence). GROKBOT_RG overrides. */
+/** ripgrep if this machine has one (the app bundles none: a JS scan covers its absence). BOATHOUSE_RG overrides. */
 export function rgPath(): string | null {
   if (rg !== undefined) return rg
-  const candidates = [process.env.GROKBOT_RG, 'rg', '/opt/homebrew/bin/rg', '/usr/local/bin/rg', '/usr/bin/rg'].filter((c): c is string => !!c)
+  const candidates = [process.env.BOATHOUSE_RG, 'rg', '/opt/homebrew/bin/rg', '/usr/local/bin/rg', '/usr/bin/rg'].filter((c): c is string => !!c)
   rg = candidates.find((c) => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0) ?? null
   return rg
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { MAX_TABLE_ROWS } from '@grokbot/protocol'
+import { MAX_TABLE_ROWS } from '@boathouse/protocol'
 import { GenUi } from '../renderer/src/components/genui/GenUi'
 import {
   barGeometry, cellText, drawMath, fmtNumber, KATEX_OPTS, lineGeometry, nextSort, niceScale, normCols, normSeries, pieGeometry, tableView,

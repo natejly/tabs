@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { on, reportChatError } from '../renderer/src/lib/bus'

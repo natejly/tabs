@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Routine } from '@grokbot/protocol'
+import type { Routine } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { hookClock, ipPrefix, MAX_BODY } from './hooks.js'
 import { createApp } from './http.js'

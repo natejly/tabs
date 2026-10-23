@@ -1,4 +1,4 @@
-import type { CredentialIpcMessage } from '@grokbot/protocol'
+import type { CredentialIpcMessage } from '@boathouse/protocol'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
@@ -6,7 +6,7 @@ import { hostname } from 'node:os'
 import { scrubEnv } from './env'
 import { daemonBackoffMs } from './logic'
 import { app } from 'electron'
-import { dataFile, forkPackaged, launchSpec, logsDir } from './paths'
+import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { mintCredential, serverUrl } from './server'
 import { lifecycle } from './state'
 
@@ -38,8 +38,8 @@ async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null)
   const id = machineId()
   const credential = await mintCredential(id, hostname())
   writeSupervisor()
-  const msg: CredentialIpcMessage = { type: 'grokbot-local-exec-credential', credential, machineId: id }
-  const env = { ...scrubEnv(process.env), GROKBOT_SERVER_URL: serverUrl(), BOATHOUSE_HOST_APP: app.getName() }
+  const msg: CredentialIpcMessage = { type: 'boathouse-local-exec-credential', credential, machineId: id }
+  const env = { ...scrubEnv(process.env), BOATHOUSE_SERVER_URL: serverUrl(), BOATHOUSE_HOST_APP: app.getName(), BOATHOUSE_DATA_ROOT: dataRoot() }
   if (app.isPackaged) {
     const child = forkPackaged('daemon', ['--supervised'], env)
     current = child

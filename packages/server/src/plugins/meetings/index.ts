@@ -1,4 +1,4 @@
-import type { MeetingCardData } from '@grokbot/protocol'
+import type { MeetingCardData } from '@boathouse/protocol'
 import type { PluginManifest } from '../types.js'
 import { delHints } from './hints.js'
 import { startSweep, unindexMeeting } from './rag.js'

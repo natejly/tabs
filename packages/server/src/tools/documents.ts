@@ -3,7 +3,7 @@ import { canvases, writeVersion } from '../plugins/canvas/tools.js'
 import { createFile, files, freePath, writeFile } from '../plugins/files/tools.js'
 import { readRange, RANGE_PROPS } from './range.js'
 import { changeField, unavailable } from '../plugins/files/change.js'
-import type { LibraryDocument } from '@grokbot/protocol'
+import type { LibraryDocument } from '@boathouse/protocol'
 import { uid } from '../util.js'
 import { S, str, type ToolDef } from './types.js'
 

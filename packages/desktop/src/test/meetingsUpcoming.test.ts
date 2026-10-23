@@ -1,4 +1,4 @@
-import type { UpcomingMeeting } from '@grokbot/protocol'
+import type { UpcomingMeeting } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bannerText, pickUpcoming, pollUpcoming } from '../renderer/src/lib/meetings/upcoming'

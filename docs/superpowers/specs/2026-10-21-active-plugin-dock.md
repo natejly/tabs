@@ -110,6 +110,6 @@ Drag to reorder, badges with counts, a server-side session registry (sessions he
 
 ## Testing
 
-- `pnpm --filter @grokbot/desktop typecheck`
+- `pnpm --filter @boathouse/desktop typecheck`
 - `src/test/dock.test.ts`: register/replace/update/clear/order/subscribe on the pure store
 - existing `talk.test.ts`, `meetingsCapture.test.ts`, `commands.test.ts`, one at a time

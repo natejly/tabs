@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { api } from '../../api'
 import { WidgetFrame } from '../../widgets/WidgetFrame'
 import { renderers } from '../../widgets/registry'

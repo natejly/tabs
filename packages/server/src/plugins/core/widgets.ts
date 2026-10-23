@@ -1,4 +1,4 @@
-import type { WidgetActionResponse } from '@grokbot/protocol'
+import type { WidgetActionResponse } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'

@@ -1,6 +1,6 @@
 # Providers, Models and a Simpler Settings
 
-Status: design, 2026-10-21. The UX model is Grok Bot's: Settings has one "Model" row ("Choose which AI model Boathouse thinks with"), the server fills its choices, and Usage lives inside Settings (see `docs/reverse-engineering/grok-bot/findings/renderer.md` §Settings and §3 Models).
+Status: design, 2026-10-21. The UX model is Boathouse's: Settings has one "Model" row ("Choose which AI model Boathouse thinks with"), the server fills its choices, and Usage lives inside Settings (see `docs/reverse-engineering/boathouse/findings/renderer.md` §Settings and §3 Models).
 
 ## Why
 

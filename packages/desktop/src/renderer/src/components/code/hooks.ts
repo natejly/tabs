@@ -1,4 +1,4 @@
-import type { CodeConfig, CodeEvent } from '@grokbot/protocol'
+import type { CodeConfig, CodeEvent } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { errText } from '../../api'
 import { codeApi } from '../../lib/code/api'

@@ -1,4 +1,4 @@
-import type { CodeEvent, CodeSummary } from '@grokbot/protocol'
+import type { CodeEvent, CodeSummary } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { codeCommand } from '../renderer/src/lib/code/command'

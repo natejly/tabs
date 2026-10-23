@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, AppRow } from '@grokbot/protocol'
+import type { Agent, AgentStatus, AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'

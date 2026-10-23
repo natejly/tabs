@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
-import type { BoxState } from '@grokbot/protocol'
+import type { BoxState } from '@boathouse/protocol'
 import type { ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
 import { Capture, errMsg } from '../../util.js'
 
@@ -24,9 +24,13 @@ export function boxPath(p: string): string {
   return abs.length > 1 && abs.endsWith('/') ? abs.slice(0, -1) : abs
 }
 
-export const boxName = (agentId: string): string => `grokbot-box-${agentId}`
+export const boxName = (agentId: string): string => `boathouse-box-${agentId}`
+const legacyBoxName = (agentId: string): string => `grokbot-box-${agentId}`
 /** The browser's home (profile, with any imported logins) is its own volume, mounted only for the `chrome` user's 0700 directory. */
 export const chromeVolume = (agentId: string): string => `${boxName(agentId)}-chrome`
+const isDisplay = (img: string) => img.startsWith('boathouse-box-display:') || img.startsWith('grokbot-box-display:')
+const BOX_PREFIXES = ['boathouse-box-', 'grokbot-box-']
+const boxId = (n: string): string => { const p = BOX_PREFIXES.find((x) => n.startsWith(x)); return p ? n.slice(p.length) : n }
 
 export interface RunOpts {
   input?: string
@@ -118,25 +122,27 @@ export function dockerCli(args: string[], o: RunOpts = {}): Promise<RunResult> {
 
 /** H9: container hardening flags. The only host mounts are the folders plugins ask for (`boxMounts`: the Bot's files folder), and no env passthrough (no -e). */
 export const HARDENING_FLAGS = [
-  '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'grokbot.clone=1',
+  '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'boathouse.clone=1',
 ]
 export const BOX_IDLE_MS = 15 * 60_000
 
 export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
 /** Built locally by `pnpm box:build`; never pulled. */
-export const DISPLAY_BOX_IMAGE = 'grokbot-box-display:2'
+export const DISPLAY_BOX_IMAGE = 'boathouse-box-display:2'
+const LEGACY_DISPLAY_BOX_IMAGE = 'grokbot-box-display:2'
 
 /**
- * The image a new box starts from: an explicit GROKBOT_BOX_IMAGE wins; otherwise the local display image when it was built; otherwise the plain node image.
- * ponytail: setting GROKBOT_BOX_IMAGE to the default name itself reads as unset; add a flag in Config if that ever matters.
+ * The image a new box starts from: an explicit BOATHOUSE_BOX_IMAGE wins; otherwise the local display image when it was built; otherwise the plain node image.
+ * ponytail: setting BOATHOUSE_BOX_IMAGE to the default name itself reads as unset; add a flag in Config if that ever matters.
  */
 export async function resolveImage(configured: string, run: DockerFn): Promise<string> {
   if (configured !== DEFAULT_BOX_IMAGE) return configured
-  try {
-    return (await run(['image', 'inspect', '-f', '{{.Id}}', DISPLAY_BOX_IMAGE])).code === 0 ? DISPLAY_BOX_IMAGE : configured
-  } catch {
-    return configured
+  for (const img of [DISPLAY_BOX_IMAGE, LEGACY_DISPLAY_BOX_IMAGE]) {
+    try {
+      if ((await run(['image', 'inspect', '-f', '{{.Id}}', img])).code === 0) return img
+    } catch { /* try the next tag */ }
   }
+  return configured
 }
 
 export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
@@ -196,7 +202,27 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     return r.stdout.split('\n').slice(1).some((l) => l.trim() && l.trim() !== 'sleep infinity')
   }
 
+  /** `docker rename` keeps the home and browser volumes mounted. A failed rename must not start a second, empty computer. */
+  async function adopt(agentId: string): Promise<void> {
+    const next = boxName(agentId)
+    const cur = await run(['inspect', '-f', '{{.State.Running}}', next]).catch(() => undefined)
+    if (cur && cur.code === 0) return
+    const prev = legacyBoxName(agentId)
+    const old = await run(['inspect', '-f', '{{.State.Running}}', prev]).catch(() => undefined)
+    if (!old || old.code !== 0) return
+    const r = await run(['rename', prev, next])
+    if (r.code !== 0) throw new Error(`Could not keep the existing computer (${prev}): ${r.stderr.trim() || r.stdout.trim()}`)
+  }
+
+  async function volumeFor(next: string, prev: string): Promise<string> {
+    const has = async (v: string) => (await run(['volume', 'inspect', v]).catch(() => undefined))?.code === 0
+    if (await has(next)) return next
+    if (await has(prev)) return prev
+    return next
+  }
+
   async function start0(agentId: string): Promise<void> {
+    await adopt(agentId)
     const name = boxName(agentId)
     let s = await state(agentId)
     if (s === 'unavailable') throw new Error('Docker is not available (is Docker running?). The box cannot start.')
@@ -204,9 +230,10 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     // A box made from an older display image has no `box`/`chrome` users: it is replaced (volumes kept) once nothing runs in it.
     if (s !== 'absent' && !mounted.has(agentId)) {
       const want = await resolveImage(image, run)
-      if (want.startsWith('grokbot-box-display:')) {
+      if (isDisplay(want)) {
         const have = await run(['inspect', '-f', '{{.Config.Image}}', name])
-        if (have.code === 0 && have.stdout.trim().startsWith('grokbot-box-display:') && have.stdout.trim() !== want) {
+        const got = have.stdout.trim()
+        if (have.code === 0 && isDisplay(got) && got !== want) {
           if (s === 'running' && (await running(name))) { stale.add(agentId); iso.delete(agentId); return }
           await run(['rm', '-f', name]); s = 'absent'; iso.delete(agentId)
         }
@@ -230,23 +257,29 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       const mem = Number((await run(['info', '--format', '{{.MemTotal}}']).catch(() => undefined))?.stdout.trim())
       cap = Number.isFinite(mem) && mem > 0 ? Math.min(6, Math.max(1, Math.floor(mem / (2.5 * 1024 ** 3)))) : 3
     }
-    const others = ((await run(['ps', '--filter', 'label=grokbot.clone=1', '--format', '{{.Names}}']).catch(() => undefined))?.stdout ?? '')
-      .split('\n').map((l) => l.trim()).filter((n) => n.startsWith('grokbot-box-') && n !== name)
-    if (others.length >= cap) {
-      const idOf = (n: string) => n.slice('grokbot-box-'.length)
+    const others = new Set<string>()
+    for (const label of ['boathouse.clone=1', 'grokbot.clone=1']) {
+      for (const n of ((await run(['ps', '--filter', `label=${label}`, '--format', '{{.Names}}']).catch(() => undefined))?.stdout ?? '').split('\n').map((l) => l.trim()))
+        if (BOX_PREFIXES.some((p) => n.startsWith(p)) && n !== name) others.add(n)
+    }
+    if (others.size >= cap) {
+      const idOf = boxId
+      const list = [...others]
       let evicted = 0
-      for (const n of others.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0))) {
+      for (const n of list.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0))) {
         if (await running(n)) continue
         clearTimeout(idle.get(idOf(n))); idle.delete(idOf(n)); lastTouch.delete(idOf(n))
         await run(['stop', n])
-        if (others.length - ++evicted < cap) break
+        if (list.length - ++evicted < cap) break
       }
-      if (others.length - evicted >= cap) throw new Error(`${others.length - evicted} desktops are running (limit ${cap}). Stop one from its Computer tab.`)
+      if (list.length - evicted >= cap) throw new Error(`${list.length - evicted} desktops are running (limit ${cap}). Stop one from its Computer tab.`)
     }
+    const homeVol = s === 'absent' ? await volumeFor(name, legacyBoxName(agentId)) : name
+    const chromeVol = s === 'absent' ? await volumeFor(chromeVolume(agentId), `${legacyBoxName(agentId)}-chrome`) : chromeVolume(agentId)
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${name}:/home/box`, '-v', `${chromeVolume(agentId)}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await resolveImage(image, run), 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await resolveImage(image, run), 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 
@@ -354,10 +387,10 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       const name = boxName(agentId)
       clearTimeout(idle.get(agentId))
       idle.delete(agentId)
-      await run(['rm', '-f', name]).catch((e) => console.warn('[box] rm failed:', errMsg(e)))
+      const prev = legacyBoxName(agentId)
+      await run(['rm', '-f', name, prev]).catch((e) => console.warn('[box] rm failed:', errMsg(e)))
       iso.delete(agentId)
-      await run(['volume', 'rm', '-f', name]).catch(() => {})
-      await run(['volume', 'rm', '-f', chromeVolume(agentId)]).catch(() => {})
+      for (const v of [name, prev, chromeVolume(agentId), `${prev}-chrome`]) await run(['volume', 'rm', '-f', v]).catch(() => {})
     },
   }
 }

@@ -1,4 +1,4 @@
-import type { PluginInfo, Routine } from '@grokbot/protocol'
+import type { PluginInfo, Routine } from '@boathouse/protocol'
 import { formatRelative, formatTime12 } from './format'
 
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']

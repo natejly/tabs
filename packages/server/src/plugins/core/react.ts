@@ -1,4 +1,4 @@
-import { REACTION_EMOJI, type ReactionEmoji } from '@grokbot/protocol'
+import { REACTION_EMOJI, type ReactionEmoji } from '@boathouse/protocol'
 import { S, str, type ToolDef } from '../../tools/types.js'
 
 /** Bookkeeping tools for owner chats: no surface, never counted against the inline budget (core is an INLINE_PLUGIN). */

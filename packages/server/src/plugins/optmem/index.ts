@@ -1,4 +1,4 @@
-import type { MemoryScope } from '@grokbot/protocol'
+import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { MemoryStore } from '../../slots.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
