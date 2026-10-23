@@ -9,7 +9,7 @@ async function go(page: Page, label: string) {
 }
 
 async function openPanel(page: Page) {
-  await page.getByRole('button', { name: 'Library' }).click()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
   await page.locator('.doc-item', { hasText: 'notes.md' }).click()
   await expect(page.locator('.side-panel')).toBeVisible()
 }

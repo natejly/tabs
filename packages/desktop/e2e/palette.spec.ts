@@ -52,7 +52,7 @@ test('palette: ArrowUp from the top wraps to the last item, scrolled into view',
   await open(page)
   await page.keyboard.press('ArrowUp')
   const sel = page.locator('.palette-list li[aria-selected=true]')
-  await expect(sel).toContainText('New Bot')
+  await expect(sel).toContainText('New bot')
   await expectInside(sel, page.locator('.palette-list'), 'last row scrolled into view')
   await page.keyboard.press('Enter')
   await expect(page.locator('.modal')).toBeVisible()

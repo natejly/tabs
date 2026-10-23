@@ -11,7 +11,7 @@ const sameLine = async (control: Locator, label: Locator) => {
 }
 
 test('Library: the auto-save checkbox sits inline with its text', async ({ page }) => {
-  await page.getByRole('button', { name: 'Library' }).click()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
   const label = page.locator('label', { hasText: 'Auto-save long replies' })
   await expect(label).toBeVisible()
   expect(await label.evaluate((e) => getComputedStyle(e).flexDirection)).toBe('row')

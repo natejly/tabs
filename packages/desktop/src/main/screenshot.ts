@@ -738,7 +738,7 @@ async function crewStep(wc: BrowserWindow['webContents'], dir: string, setTheme:
     await sleep(500)
     wc.send('desktop:navigate', 'chat')
     await sleep(1200)
-    await click('.rail-mark')
+    await click('.rail [data-main]')
     await shot(`crew-concierge-${theme}`, 1200) // the main chat: "-> Asked Budget" and Budget's own bubble; the rail shows the unread dot on Budget
     await shot(`crew-rail-${theme}`, 200)
     await openBot('Trip', 'Planner'); await shot(`crew-ask-card-${theme}`, 1000)

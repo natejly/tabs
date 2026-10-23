@@ -2,9 +2,10 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Agent, Crew, SearchHit } from '@grokbot/protocol'
 import { api } from '../api'
 import { useApp } from '../context'
-import type { PanelItem } from '../lib/panel'
+import { emit } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
+import type { PanelItem } from '../lib/panel'
 import { Avatar } from '../ui'
 import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
@@ -15,7 +16,8 @@ const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | st
   { id: 'routines', label: 'Routines', icon: 'routines', run: 'routines' },
   { id: 'activity', label: 'Activity', icon: 'activity', run: 'activity' },
   { id: 'usage', label: 'Usage', icon: 'usage', run: 'usage' },
-  { id: 'new-bot', label: 'New Bot', icon: 'plus', run: 'new-bot' },
+  { id: 'new-crew', label: 'New crew', icon: 'folder', run: 'new-crew' },
+  { id: 'new-bot', label: 'New bot', icon: 'plus', run: 'new-bot' },
 ]
 
 type Row = { crew: Crew; bot?: undefined } | { bot: Agent; crew?: undefined }
@@ -65,7 +67,10 @@ export function Switcher() {
     setIdx(0)
     const prev = document.activeElement as HTMLElement | null
     input.current?.focus()
-    return () => prev?.focus?.()
+    return () => {
+      const cur = document.activeElement
+      if (!cur || cur === document.body || !cur.isConnected) prev?.focus?.()
+    }
   }, [switcherOpen])
   useEffect(() => setIdx(0), [query])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
@@ -104,6 +109,7 @@ export function Switcher() {
     const c = cmds[j - ranked.length]
     if (!c) return
     if (c.run === 'new-bot') setEditor({})
+    else if (c.run === 'new-crew') emit('new-crew')
     else if (c.run === 'edit' && selected) setEditor({ agent: selected })
     else navigate(c.run)
   }
