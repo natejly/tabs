@@ -1322,7 +1322,16 @@ export type ConnectStep = { step?: string; [k: string]: unknown }
 
 // ---- v3: plan (L5) ----
 export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled'
-export interface PlanItem { content: string; status: PlanStatus }
+export interface PlanItem {
+  content: string
+  status: PlanStatus
+  /** Stable id. The server assigns s1, s2, ... when the model omits it. */
+  id?: string
+  /** Ids that must be completed first. When no item sets this, the list is a chain. */
+  dependsOn?: string[]
+  /** What a finished or blocked step produced. */
+  result?: string
+}
 
 // ---- v3: skills (K) ----
 export type SkillStatus = 'ok' | 'changed'
