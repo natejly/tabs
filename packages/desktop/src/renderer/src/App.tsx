@@ -1,5 +1,5 @@
 import { BotEditor } from './components/BotEditor'
-import { Chat } from './components/Chat'
+import { ChatArea } from './components/ChatArea'
 import { CodeDockHost } from './components/code/CodeDockHost'
 import { Dock } from './components/Dock'
 import { CrewView } from './components/CrewView'
@@ -30,7 +30,7 @@ function Shell() {
         {view === 'chat' && (selectedCrew
           ? <CrewView key={selectedCrew.id} />
           : selected
-          ? <Chat key={selected.id} />
+          ? <ChatArea />
           : (
             <EmptyState
               icon={<MarkOnWater size={72} />}
