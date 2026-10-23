@@ -1,19 +1,21 @@
-import { BotEditor } from './components/BotEditor'
+import { lazy, Suspense } from 'react'
 import { ChatArea } from './components/ChatArea'
 import { CodeDockHost } from './components/code/CodeDockHost'
 import { Dock } from './components/Dock'
-import { CrewView } from './components/CrewView'
 import { MeetingHost } from './components/meetings/MeetingHost'
-import { Onboarding } from './components/onboarding/Onboarding'
 import { HaltedBanner } from './components/HaltedBanner'
 import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
-import { Inbox } from './pages/Inbox'
-import { Library } from './pages/Library'
-import { Settings } from './pages/Settings'
 import { TalkProvider } from './components/TalkProvider'
 import { Avatar, EmptyState, MarkOnWater } from './ui'
+
+const Inbox = lazy(() => import('./pages/Inbox').then((m) => ({ default: m.Inbox })))
+const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })))
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
+const BotEditor = lazy(() => import('./components/BotEditor').then((m) => ({ default: m.BotEditor })))
+const CrewView = lazy(() => import('./components/CrewView').then((m) => ({ default: m.CrewView })))
+const Onboarding = lazy(() => import('./components/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
 
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor } = useApp()
@@ -25,7 +27,7 @@ function Shell() {
         <MeetingHost />
         <CodeDockHost />
         {view === 'chat' && (selectedCrew
-          ? <CrewView key={selectedCrew.id} />
+          ? <Suspense fallback={null}><CrewView key={selectedCrew.id} /></Suspense>
           : selected
           ? <ChatArea />
           : (
@@ -35,14 +37,14 @@ function Shell() {
               action={<button className="btn primary" onClick={() => setEditor({})}>Create a Bot</button>}
             />
           ))}
-        {view === 'inbox' && <Inbox />}
-        {view === 'library' && <Library />}
-        {view === 'settings' && <Settings />}
+        {view === 'inbox' && <Suspense fallback={null}><Inbox /></Suspense>}
+        {view === 'library' && <Suspense fallback={null}><Library /></Suspense>}
+        {view === 'settings' && <Suspense fallback={null}><Settings /></Suspense>}
       </main>
       <Dock />
-      {editor && <BotEditor key={editor.agent?.id ?? 'new'} />}
+      {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
       <Switcher />
-      <Onboarding />
+      <Suspense fallback={null}><Onboarding /></Suspense>
     </div>
   )
 }

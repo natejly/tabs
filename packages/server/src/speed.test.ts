@@ -4,6 +4,22 @@ import type { TurnRequest, StreamHandlers } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
+test('a single message starts the model call without waiting out the burst window', async () => {
+  const claude = new FakeClaude([[text('ok')]])
+  let at = 0
+  const t0 = Date.now()
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => { at = Date.now() - t0; return orig(req, h) }
+  const { ctx, cleanup } = makeCtx(claude)
+  ctx.loop.batchMs = 1500
+  try {
+    const id = ctx.agents.ensureMain().id
+    await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'ping hello there' })
+    await ctx.loop.idle(id)
+    assert.ok(at < 500, `model call at ${at}ms`)
+  } finally { cleanup() }
+})
+
 test('the first token is in the transcript before the model call finishes, and working starts before it', async () => {
   const claude = new FakeClaude([[text('Hi there')]])
   let release!: () => void

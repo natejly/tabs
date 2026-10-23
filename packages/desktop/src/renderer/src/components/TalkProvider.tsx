@@ -23,7 +23,6 @@ import { useEvents } from '../useEvents'
 import { clearSession, registerSession, updateSession } from '../lib/dock'
 import { fmtLatency } from '../lib/talk/latency'
 import { formatElapsed } from '../lib/talk/pill'
-import { VoiceSection } from '../pages/SettingsVoice'
 import { useApp } from '../context'
 
 const SAMPLE_RATE = 16000
@@ -309,11 +308,15 @@ export function TalkProvider({ children }: { children: ReactNode }) {
   const open = !!call
   useEffect(() => {
     if (!open) return
-    registerSession({
-      id: 'talk', plugin: 'voice', icon: 'speaker', tone: 'live', label: `Talking with ${name}`, status: '', controls: [],
-      Detail: TalkDetail, Settings: VoiceSection,
+    let dead = false
+    void import('../pages/SettingsVoice').then(({ VoiceSection }) => {
+      if (dead) return
+      registerSession({
+        id: 'talk', plugin: 'voice', icon: 'speaker', tone: 'live', label: `Talking with ${name}`, status: '', controls: [],
+        Detail: TalkDetail, Settings: VoiceSection,
+      })
     })
-    return () => clearSession('talk')
+    return () => { dead = true; clearSession('talk') }
   }, [open])
   useEffect(() => {
     if (!open) return

@@ -3,11 +3,12 @@ import { api } from '../api'
 import { isBinaryFile } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { Skeleton } from '../ui'
-import { CodePanel } from './code/CodePanel'
-import { CodeSessionPage } from './code/CodeSessionPage'
-import { MeetingPage } from './meetings/MeetingPage'
-import { DocCanvasView } from './viewers/DocCanvasView'
-import { UiView } from './viewers/UiView'
+
+const CodePanel = lazy(() => import('./code/CodePanel').then((m) => ({ default: m.CodePanel })))
+const CodeSessionPage = lazy(() => import('./code/CodeSessionPage').then((m) => ({ default: m.CodeSessionPage })))
+const MeetingPage = lazy(() => import('./meetings/MeetingPage').then((m) => ({ default: m.MeetingPage })))
+const DocCanvasView = lazy(() => import('./viewers/DocCanvasView').then((m) => ({ default: m.DocCanvasView })))
+const UiView = lazy(() => import('./viewers/UiView').then((m) => ({ default: m.UiView })))
 
 // Heavy viewers load on first use, so the first paint pays nothing for pdf.js or the grid.
 const FileViewer = lazy(() => import('./viewers/FileViewer'))
@@ -19,12 +20,12 @@ const loading = <div className="viewer-body"><p className="hint pad">Loading vie
 /** The side panel / Library viewer: picks the view by what the tab is. Canvases, docs and text files keep the editable DocCanvasView. */
 export function Viewer(props: Props) {
   const { item } = props
-  if (item.type === 'meeting') return <MeetingPage item={item} />
-  if (item.type === 'code') return item.id === 'home' ? <CodePanel /> : <CodeSessionPage id={item.id} />
+  if (item.type === 'meeting') return <Suspense fallback={loading}><MeetingPage item={item} /></Suspense>
+  if (item.type === 'code') return <Suspense fallback={loading}>{item.id === 'home' ? <CodePanel /> : <CodeSessionPage id={item.id} />}</Suspense>
   if (item.type === 'attachment') return <Suspense fallback={loading}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
-  if (item.type === 'ui') return <UiView {...props} />
-  return <DocCanvasView {...props} />
+  if (item.type === 'ui') return <Suspense fallback={loading}><UiView {...props} /></Suspense>
+  return <Suspense fallback={loading}><DocCanvasView {...props} /></Suspense>
 }
 
 /** A file tab may not know its kind yet (artifact cards carry no kind): ask the server once. */
@@ -36,5 +37,5 @@ function FileSwitch(props: Props) {
     if (!item.kind) api.file(item.id).then((f) => setKind(f.kind)).catch(() => setKind('md')) // a 404 or error shows in the text view
   }, [item.id, item.kind])
   if (!kind) return loading
-  return isBinaryFile(kind) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <DocCanvasView {...props} />
+  return isBinaryFile(kind) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} /></Suspense>
 }
