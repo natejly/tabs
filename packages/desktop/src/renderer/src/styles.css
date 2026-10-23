@@ -377,8 +377,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rail-tile.active { background: var(--surface-hover); color: var(--text); }
 .rail-tile:focus-visible { outline-offset: 0; border-radius: var(--radius-lg); }
 .rail-mark, .rail-mark.active { color: var(--accent); }
-.rail-add { height: 40px; width: 40px; border: 1px dashed var(--border-strong); color: var(--text-3); opacity: .7; }
-.rail-add:hover { opacity: 1; background: none; border-color: var(--text-3); }
 .rail-unread { position: absolute; left: 3px; top: 50%; width: 6px; height: 6px; margin-top: -6px; } /* sits above the corner role badge (y 30-46) with a 6px gap */
 .rail-bell { height: 40px; }
 .entry-flash { animation: entry-flash 2.2s var(--ease); border-radius: var(--radius-lg); }
@@ -1092,8 +1090,6 @@ button.rail-sec-head:hover { color: var(--text); }
 .rail-row-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .rail-row-txt > b { font-weight: 600; font-size: 14px; }
 .rail-row-prev { color: var(--text-3); font-size: 13px; min-height: 1.3em; }
-.rail-row-add { margin-top: var(--s-2); padding: var(--s-1) var(--s-2); color: var(--text-3); font-size: 13px; }
-.rail-row-add:hover { color: var(--text); }
 .rail-bench { background: var(--surface-2); border: 1px solid var(--border); }
 .bench-ico { display: grid; justify-items: center; gap: 1px; }
 .bench-avs { display: flex; }
