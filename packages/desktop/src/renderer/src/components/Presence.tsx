@@ -2,6 +2,7 @@ import type { AgentStatus } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../context'
 import { BeanRower } from './BeanRower'
+import { WorkingMark } from './WorkingMark'
 
 const FADE_MS = 200
 
@@ -20,7 +21,7 @@ export function Presence({ agent }: { agent: { id: string; name: string; status:
   }, [busy])
   if (!advancedMode) {
     if (!busy) return null
-    return <div className="activity-line" role="status">working…</div>
+    return <WorkingMark />
   }
   if (!live && !busy) return null
   return (
