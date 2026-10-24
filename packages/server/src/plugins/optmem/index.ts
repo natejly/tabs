@@ -1,9 +1,27 @@
 import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { kvGet, kvSet } from '../../db.js'
 import type { MemoryStore } from '../../slots.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scopeKey, type Scope } from './optmem.js'
+
+/** Settings preview sets this on the agent (`context.ts`) so the slider sees a live wake. */
+const contextPreview = Symbol.for('boathouse.contextPreview')
+const pinKey = (agentId: string) => `optmem.wake:${agentId}`
+const isWake = (t: string) => t.startsWith('What you know about the owner') || t.startsWith('Your memory')
+interface Pin { session: string; blocks: string[] }
+function readPin(ctx: Ctx, agentId: string): Pin | undefined {
+  const raw = kvGet(ctx.db, pinKey(agentId))
+  if (!raw) return
+  try {
+    const v = JSON.parse(raw) as Pin
+    if (typeof v.session === 'string' && Array.isArray(v.blocks) && v.blocks.every((b) => typeof b === 'string')) return v
+  } catch { /* absent or stale */ }
+}
+function kept(blocks: string[], shared: number, own: number): string[] {
+  return blocks.filter((b) => (b.startsWith('What you know about the owner') ? shared > 0 : own > 0))
+}
 
 const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_forget drops a bad summary. Shared owner summaries use the same tools with scope: "owner".`
 
@@ -89,9 +107,16 @@ function store(ctx: Ctx): MemoryStore {
       if (own === undefined) return shared
       return shared === 'No match.' ? own : `Shared (owner):\n${shared}\n\nYours:\n${own}`
     },
-    // Two blocks: shared owner memory first (changes rarely, so it caches), then this Bot's own. The owner block is omitted while empty.
+    // Two blocks: shared owner memory first, then this Bot's own. The owner block is omitted while empty.
+    // ponytail: first user turn of a chat pins the wake. Later turns reuse it so the history cache prefix stays put. A new chat rebuilds it; a stale nap line lasts until then.
     async wake(agentId, has, o = {}) {
-      const c = ctx.settings.contextFor(o.agent ?? ctx.agents.get(agentId))
+      const agent = o.agent ?? ctx.agents.get(agentId)
+      const c = ctx.settings.contextFor(agent)
+      const session = agent?.currentSessionId
+      if (session && !(agent && contextPreview in agent)) {
+        const pin = readPin(ctx, agentId)
+        if (pin?.session === session) return kept(pin.blocks, c.sharedWakeLines, c.ownWakeLines)
+      }
       // 0 lines (only a chat's scope can set it) leaves that block out.
       return [c.sharedWakeLines > 0 && m.wake(OWNER, has('memory_nap'), c.sharedWakeLines), c.ownWakeLines > 0 && m.wake(agentId, has('memory_nap'), c.ownWakeLines)].filter(Boolean) as string[]
     },
@@ -137,5 +162,14 @@ const optmem: PluginManifest = {
   // Its own data goes even while another provider is chosen (idempotent with the consumer's call).
   onAgentDelete: (ctx, id) => store(ctx).onAgentDelete(id),
   purgeSource: (ctx, src) => store(ctx).purgeSource(src),
+  onRequest(ctx, info) {
+    if (info.request.source !== 'user' || info.request.child) return
+    const agent = info.agentId ? ctx.agents.get(info.agentId) : undefined
+    if (!agent || info.sessionId !== agent.currentSessionId || ctx.slots.chosen('memory', agent) !== 'optmem') return
+    const blocks = info.request.system.map((b) => b.text).filter(isWake)
+    if (!blocks.length) return
+    if (readPin(ctx, agent.id)?.session === info.sessionId) return
+    kvSet(ctx.db, pinKey(agent.id), JSON.stringify({ session: info.sessionId, blocks } satisfies Pin))
+  },
 }
 export default optmem

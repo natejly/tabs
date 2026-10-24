@@ -30,9 +30,10 @@ test('cache prefix is byte-stable across turns when memory and the clock change'
     await ctx.loop.idle(main.id)
     const [a, b] = [claude.calls[0]!, claude.calls[1]!]
     assert.equal(cachePrefix(a.system, a.tools), cachePrefix(b.system, b.tools))
+    assert.equal(JSON.stringify(a.system), JSON.stringify(b.system)) // wake pinned for the session; the history breakpoint includes it
     assert.notEqual(JSON.stringify(a.messages), JSON.stringify(b.messages))
     assert.doesNotMatch(cachePrefix(a.system, a.tools), /Current time|vegetarian/)
-    assert.match(JSON.stringify(b.system), /vegetarian/)
+    assert.doesNotMatch(JSON.stringify(b.system), /vegetarian/)
     const rows = ctx.trace.tail(50).map((l) => JSON.parse(l) as { type: string; ttftMs?: number; latencyMs?: number; costUsd?: number; cacheHit?: boolean })
     assert.ok(rows.some((r) => r.type === 'step'))
     const model = rows.find((r) => r.type === 'model')
