@@ -28,6 +28,8 @@ test('decide: request shape, parsing, refusal -> null', () => withKey(async (ctx
   assert.equal((seen!.init.headers as Record<string, string>).authorization, `Bearer ${KEY}`)
   const q = resp(JSON.stringify({ answers: [{ type: 'predicate', name: 'q', probability: 0.1 }] })) as unknown as typeof fetch
   assert.equal(await predicate(ctx, 'x', 'Q?', { fetch: q }), 0.1)
+  const row = ctx.usage.report().rows.find((r) => r.model === 'openai:gpt-6-luna')
+  assert.ok(row && row.priced && row.usd > 0 && row.source === 'triage')
 }))
 
 test('decide: non-200 throws without the key; no key throws', () => withKey(async (ctx) => {
