@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chipState, dropFiles, retrying } from '../renderer/src/lib/drop'
+import { chipState, dropFiles, hasLibraryDrag, retrying } from '../renderer/src/lib/drop'
 
 const f = { name: 'a.pdf' } as File
 const ev = (types: string[], defaultPrevented = false, files: File[] = [f]) => ({ defaultPrevented, dataTransfer: { types, files } })
@@ -11,6 +11,12 @@ test('dropFiles: files only; links, text, handled drops and empty events are ign
   assert.equal(dropFiles(ev(['text/plain'])), null)
   assert.equal(dropFiles(ev(['Files'], true)), null) // a nested zone already handled it: no double attach
   assert.equal(dropFiles({ defaultPrevented: false, dataTransfer: null }), null)
+})
+
+test('hasLibraryDrag: a Files-tree drag, not a Finder file, and not one a nested zone already took', () => {
+  assert.equal(hasLibraryDrag(ev(['application/x-boathouse-file'])), true)
+  assert.equal(hasLibraryDrag(ev(['Files'])), false)
+  assert.equal(hasLibraryDrag(ev(['application/x-boathouse-file'], true)), false)
 })
 
 test('chips: uploading and failed block Send, ready does not; retry reopens only the failed chip', () => {
