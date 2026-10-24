@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppRow } from '@boathouse/protocol'
-import { moreEntries } from '../renderer/src/lib/plugins'
-import { createPluginHost, panelsIn, voiceDesktop, voiceThreadOpen, voiceThreadStored } from '../renderer/src/lib/pluginHost'
+import { moreEntries, rowsForMore } from '../renderer/src/lib/plugins'
+import { createPluginHost, meetingsDesktop, panelsIn, voiceDesktop, voiceThreadOpen, voiceThreadStored } from '../renderer/src/lib/pluginHost'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
 
@@ -68,6 +68,39 @@ test('disabling voice removes its widget, settings, More entry, and hooks; notch
   assert.ok(panelsIn(h.snapshot(), 'chat').some((s) => s.pluginId === 'voice' && s.id === 'widget'))
   assert.equal(voiceThreadOpen(voiceThreadStored(true)), true)
   assert.equal(voiceThreadOpen(voiceThreadStored(false)), false)
+})
+
+test('disabling meetings removes its UI, IPC, shortcuts and More entry; enabling restores them', () => {
+  const h = createPluginHost()
+  let hotkey = false
+  let overlay = false
+  let ipc = false
+  h.add({
+    ...meetingsDesktop,
+    ipc: () => { ipc = true; return () => { ipc = false } },
+    shortcuts: () => { hotkey = true; return () => { hotkey = false } },
+    windows: () => { overlay = true; return () => { overlay = false } },
+  })
+  const rows = [row({ id: 'meetings', name: 'Meetings' })]
+  const labels = () => moreEntries(rowsForMore(rows, ['meetings'], h.snapshot().enabled), '', false, h.snapshot().more).map((e) => e.label)
+  h.sync(['meetings'])
+  const on = h.snapshot()
+  assert.equal(hotkey && overlay && ipc, true)
+  assert.ok(on.screens.some((s) => s.pluginId === 'meetings' && s.id === 'host' && s.slot === 'shell'))
+  assert.ok(on.screens.some((s) => s.pluginId === 'meetings' && s.kind === 'route' && s.slot === 'overlay'))
+  assert.ok(on.more.some((s) => s.label === 'Meetings'))
+  assert.deepEqual(labels(), ['Meetings', 'New bot', 'New crew'])
+  h.sync([])
+  const off = h.snapshot()
+  assert.equal(hotkey || overlay || ipc, false)
+  assert.equal(off.screens.some((s) => s.pluginId === 'meetings'), false)
+  assert.equal(off.more.some((s) => s.label === 'Meetings'), false)
+  assert.deepEqual(off.main, [])
+  assert.deepEqual(labels(), ['New bot', 'New crew'])
+  h.sync(['meetings'])
+  assert.equal(hotkey && overlay && ipc, true)
+  assert.ok(h.snapshot().screens.some((s) => s.pluginId === 'meetings' && s.id === 'host'))
+  assert.deepEqual(labels(), ['Meetings', 'New bot', 'New crew'])
 })
 
 test('More menu lists a plugin contribution only while it is enabled', () => {

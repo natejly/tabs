@@ -2,13 +2,12 @@ import { lazy, Suspense, useEffect, useRef } from 'react'
 import { ChatArea } from './components/ChatArea'
 import { CodeDockHost } from './components/code/CodeDockHost'
 import { Dock } from './components/Dock'
-import { MeetingHost } from './components/meetings/MeetingHost'
 import { HaltedBanner } from './components/HaltedBanner'
 import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
 import { PluginPanels, VoiceGate } from './components/PluginSurfaces'
-import { desktopPlugins, voiceDesktop } from './lib/pluginHost'
+import { desktopPlugins, meetingsDesktop, voiceDesktop } from './lib/pluginHost'
 import { clearHelp, useHelpLine } from './lib/helpme'
 import { Avatar, EmptyState, MarkOnWater } from './ui'
 
@@ -29,7 +28,9 @@ const CrewView = lazy(() => import('./components/CrewView').then((m) => ({ defau
 const Onboarding = lazy(() => import('./components/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
 
 desktopPlugins.add(voiceDesktop)
+desktopPlugins.add(meetingsDesktop)
 desktopPlugins.setEnabled('voice', true)
+desktopPlugins.setEnabled('meetings', true)
 
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor } = useApp()
@@ -40,7 +41,6 @@ function Shell() {
         <HaltedBanner />
         <HelpNote />
         <PluginPanels slot="shell" />
-        <MeetingHost />
         <CodeDockHost />
         {view === 'chat' && (selectedCrew
           ? <Suspense fallback={null}><CrewView key={selectedCrew.id} /></Suspense>

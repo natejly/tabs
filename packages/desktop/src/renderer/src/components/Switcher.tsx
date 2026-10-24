@@ -6,7 +6,8 @@ import { emit } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import type { PanelItem } from '../lib/panel'
-import { moreEntries } from '../lib/plugins'
+import { desktopPlugins } from '../lib/pluginHost'
+import { moreEntries, rowsForMore } from '../lib/plugins'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { BOT_TEMPLATES } from '../lib/templates'
 import { openAppNext } from '../lib/tour'
@@ -72,7 +73,7 @@ export function Switcher() {
       .filter((c) => !q || c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0)
   }, [query, q, selected, resumeSetup, advancedMode, voiceOn])
   const shown = (hits.q === q ? hits.hits : []).filter((h) => advancedMode || h.kind === 'chat' || h.kind === 'file')
-  const more = useMemo(() => moreEntries(pluginRows, query, advancedMode, plugins.more), [pluginRows, query, advancedMode, plugins.more])
+  const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, advancedMode, plugins.more), [pluginRows, query, advancedMode, plugins.more, plugins.enabled])
   const loading = !!q && hits.q !== q
   const total = shown.length + ranked.length + cmds.length + more.length
 
