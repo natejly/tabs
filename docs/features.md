@@ -2,6 +2,8 @@
 
 A running list of Boathouse features: what is planned for later and why. Specs for features in progress live in `docs/superpowers/specs/`.
 
+All UI work must follow the [UI design rules](ui-rules.md).
+
 ## Later
 
 - **Hosted Boathouse server**: deploy a Boathouse server to online hosting so bots, routines and tasks keep running asynchronously when the main Mac is asleep or offline. Later goal, not for now.
