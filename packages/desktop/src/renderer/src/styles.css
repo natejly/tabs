@@ -3,7 +3,7 @@
  *
  * TOKENS (contract): --bg --surface --surface-2 --surface-hover --border --border-strong
  *   --text --text-2 --text-3 --accent --accent-hover --accent-fg --accent-soft
- *   --ok --warn --bad --info (+ -soft variants) --radius-sm/md/lg/xl/full
+ *   --ok --warn --bad --info (+ -soft variants) --radius-sm/md/lg/xl/full/icon
  *   --s-1..--s-12 (4px multiples) --fs-1..5 (13/14/15/18/22) --lh-1..5 --font --mono
  *   --ease --dur-1 (120ms) --dur-2 (200ms) --spring --spring-soft --dur-spring (480ms) --dur-hover (160ms) --lift
  *   --shadow-1 --shadow-2 --rail-w --col-w
@@ -64,6 +64,7 @@
   --radius-lg: 12px;
   --radius-xl: 16px;
   --radius-full: 999px;
+  --radius-icon: 4px;
 
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px;
   --s-7: 28px; --s-8: 32px; --s-9: 36px; --s-10: 40px; --s-11: 44px; --s-12: 48px;
@@ -396,7 +397,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rail-tile:focus-visible { outline-offset: 0; border-radius: var(--radius-lg); }
 .rail-mark, .rail-mark.active { color: var(--accent); }
 .rail-unread { position: absolute; left: 6px; top: 6px; width: 8px; height: 8px; }
-.rail-initial { font-size: 15px; font-weight: 600; color: var(--text); line-height: 1; }
 .rail-bell { height: 40px; }
 .entry-flash { animation: entry-flash 2.2s var(--ease); border-radius: var(--radius-lg); }
 @keyframes entry-flash { 0%, 60% { background: var(--accent-soft); } }
@@ -648,7 +648,7 @@ button.sysline:hover { color: var(--text-2); }
 .md li + li { margin-top: var(--s-1); }
 .md hr { margin: var(--s-4) 0; }
 .md a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; }
-.md a .link-icon { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; border-radius: 2px; background: #fff; }
+.md a .link-icon { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; border-radius: var(--radius-icon); overflow: hidden; background: #fff; }
 [data-theme='light'] .md a .link-icon { background: transparent; }
 .md code { font-family: var(--mono); font-size: 0.88em; }
 .md :not(pre) > code { background: var(--surface-2); border: 1px solid var(--border); padding: 1px 5px; border-radius: 5px; }
@@ -918,6 +918,8 @@ button.sysline:hover { color: var(--text-2); }
 /* Boathouse mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
 .bhm { position: relative; display: inline-block; flex: none; line-height: 0; }
 .bhm > svg { display: block; overflow: visible; }
+.rail .pb > svg,
+.rail .bhm > svg { border-radius: var(--radius-icon); overflow: hidden; }
 .bhm-body { transform-box: view-box; transform-origin: 50px 90px; }
 .bhm-eyes { transform-box: fill-box; transform-origin: center; }
 .bhm[data-status="thinking"] .bhm-body { animation: bhm-lean 3.4s ease-in-out infinite; }
@@ -1090,6 +1092,9 @@ button.sysline:hover { color: var(--text-2); }
 .set-nav [role='tab'] { display: flex; align-items: center; gap: var(--s-2); height: 30px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-full); background: none; color: var(--text-3); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
 .set-nav [role='tab']:hover { color: var(--text); }
 .set-nav [role='tab'][aria-selected='true'] { background: var(--surface-hover); color: var(--text); }
+.set-nav.plain [role='tab'] { height: auto; align-items: center; padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); }
+.set-nav.plain [role='tab'] .hint { font-weight: 400; }
+.set-page-hint { display: none; }
 .set-group { margin: var(--s-4) var(--s-3) var(--s-1); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
 .set-dot { position: static; flex: none; box-shadow: none; }
 .settings-body { -webkit-app-region: drag; flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
@@ -1099,6 +1104,7 @@ button.sysline:hover { color: var(--text-2); }
   .settings { flex-direction: column; }
   .set-nav-wrap { display: none; }
   .set-select { display: block; }
+  .set-page-hint { display: block; }
   .settings-body { padding: var(--s-6) var(--s-4) var(--s-10); }
 }
 
@@ -1176,9 +1182,7 @@ button.sysline:hover { color: var(--text-2); }
 .rail-sec-head { -webkit-app-region: no-drag; align-self: flex-start; max-width: 100%; margin: var(--s-3) 0 var(--s-1); padding: 0 var(--s-2); border: 0; background: none; color: var(--text-3); font-size: 12px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.rail-sec-head:hover { color: var(--text); }
 .rail-row { -webkit-app-region: no-drag; display: flex; align-items: center; gap: var(--s-3); width: 100%; min-width: 0; padding: var(--s-2); border: 0; border-radius: var(--radius-lg); background: none; color: var(--text); text-align: left; transition: background var(--dur-1) var(--ease); }
-.rail-rows .rail-row { padding-left: calc(var(--s-2) + 20px + var(--s-3)); } /* names line up with Files and Settings */
-.rail-marks { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
-.rail-row .rail-marks .unread-dot, .rail-row .rail-marks .rail-dot { position: static; margin: 0; width: 8px; height: 8px; }
+.rail-row-av .rail-dot { position: absolute; margin: 0; right: 0; top: 0; } /* the row rule flattens nav dots; this one stays on the icon */
 .rail-row:hover { background: var(--surface-2); }
 .rail-row.active { background: var(--surface-hover); }
 .rail-row-av { position: relative; flex: none; display: grid; }

@@ -14,7 +14,7 @@ export const BoathouseMark = ({ size = 30, status = 'idle', motion }: { size?: n
   <span className="bhm" data-status={status} data-motion={motion} style={{ width: size, height: size }}>
     <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
       <g className="bhm-body">
-        <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
+        <path d="M50,10 C68,10 90,32 90,50 C90,68 68,90 50,90 C32,90 10,68 10,50 C10,32 32,10 50,10 Z" />
         <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
       </g>
     </svg>
