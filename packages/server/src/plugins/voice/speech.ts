@@ -1,4 +1,4 @@
-import { toSpeakable } from '@boathouse/protocol'
+import { speechSpeed, NATURAL_WPM, toSpeakable } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { isQuota, unreachable, upstreamError, VoiceError } from './errors.js'
 import { getOpenAiKey } from './key.js'
@@ -6,10 +6,12 @@ import type { Deps } from './transcriber.js'
 
 /** TTS has no capability slot yet; this is the shape it would take. */
 export interface Speech {
-  synthesize(text: string, o: { voice: string; signal?: AbortSignal }): Promise<{ stream: ReadableStream<Uint8Array>; mime: string }>
+  synthesize(text: string, o: { voice: string; speed?: number; signal?: AbortSignal }): Promise<{ stream: ReadableStream<Uint8Array>; mime: string }>
 }
 /** One fixed brief so every chunk of a reply keeps the same delivery. */
-export const TTS_INSTRUCTIONS = 'Speak in a calm, natural, conversational tone at a brisk pace. Keep the same voice and energy throughout.'
+export const TTS_INSTRUCTIONS = 'Speak at a natural conversational pace, like one person talking to another. Keep the same voice and energy throughout.'
+/** OpenAI `speed` for the default conversational rate. 1.0 is the API default and sounds slow; the instructions do not set the rate. */
+export const TTS_SPEED = speechSpeed(NATURAL_WPM)
 export const OPENAI_VOICES = ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer']
 
 export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch }): Speech {
@@ -24,7 +26,7 @@ export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch
         res = await o.fetch('https://api.openai.com/v1/audio/speech', {
           method: 'POST',
           headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ model: 'gpt-4o-mini-tts', input, voice: opt.voice, response_format: 'wav', instructions: TTS_INSTRUCTIONS }),
+          body: JSON.stringify({ model: 'gpt-4o-mini-tts', input, voice: opt.voice, response_format: 'wav', speed: opt.speed ?? TTS_SPEED, instructions: TTS_INSTRUCTIONS }),
           signal: opt.signal,
         })
       } catch { throw unreachable() }

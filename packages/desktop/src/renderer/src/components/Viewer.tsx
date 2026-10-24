@@ -3,6 +3,7 @@ import { api } from '../api'
 import { requestPane } from '../lib/bus'
 import { isBinaryFile, markdownNotes } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { Skeleton } from '../ui'
 
 const CodeSessionPage = lazy(() => import('./code/CodeSessionPage').then((m) => ({ default: m.CodeSessionPage })))
@@ -19,10 +20,12 @@ const loading = <div className="viewer-body"><p className="hint pad">Loading vie
 
 /** The side panel / Library viewer: picks the view by what the tab is. Canvases, docs and text files keep the editable DocCanvasView. */
 export function Viewer(props: Props) {
+  const codingOn = useDesktopPlugins().enabled.includes('coding')
   const { item } = props
   if (item.type === 'meeting') return <Suspense fallback={loading}><MeetingPage item={item} /></Suspense>
+  if (item.type === 'code' && !codingOn) return null
   if (item.type === 'code' && item.id === 'home') return <CodeHome onClose={props.onClose} />
-  if (item.type === 'code') return <Suspense fallback={loading}><CodeSessionPage id={item.id} kind={item.kind} /></Suspense>
+  if (item.type === 'code') return <Suspense fallback={loading}><CodeSessionPage id={item.id} kind={item.kind} onClose={props.onClose} /></Suspense>
   if (item.type === 'attachment') return <Suspense fallback={loading}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
   if (item.type === 'ui') return <Suspense fallback={loading}><UiView {...props} /></Suspense>

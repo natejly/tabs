@@ -3,7 +3,7 @@ import { mkdtempSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { createQuickShortcut, createSpeaker, filterVoices, mediaAllowed, parseVoices, validateAccelerator, validateVoicePatch, voiceWithDefaults, type ExecFileFn, type SayChild } from '../main/voice'
+import { SAY_WPM, createQuickShortcut, createSpeaker, filterVoices, mediaAllowed, parseVoices, validateAccelerator, validateVoicePatch, voiceWithDefaults, type ExecFileFn, type SayChild } from '../main/voice'
 
 test('voice: voiceModel accepts auto/same/fast only', () => {
   for (const m of ['auto', 'same', 'fast']) assert.deepEqual(validateVoicePatch({ voiceModel: m }), { patch: { voiceModel: m } })
@@ -120,7 +120,7 @@ test('say: text on stdin, never argv; allowlisted voice only', async () => {
   const p = s.say('-v evil; rm -rf')
   await new Promise((r) => setTimeout(r, 5))
   assert.equal(calls[0].file, '/usr/bin/say')
-  assert.deepEqual(calls[0].args, ['-v', 'Alex', '-f', '-'])
+  assert.deepEqual(calls[0].args, ['-v', 'Alex', '-r', String(SAY_WPM), '-f', '-'])
   assert.equal(calls[0].stdin, '-v evil; rm -rf')
   calls[0].finish()
   await p // resolves on normal exit
@@ -129,7 +129,7 @@ test('say: text on stdin, never argv; allowlisted voice only', async () => {
   const s2 = speaker(calls2, '../../bin/sh')
   const p2 = s2.say('hi')
   await new Promise((r) => setTimeout(r, 5))
-  assert.deepEqual(calls2[0].args, ['-f', '-'], 'unknown voice dropped')
+  assert.deepEqual(calls2[0].args, ['-r', String(SAY_WPM), '-f', '-'], 'unknown voice dropped')
   calls2[0].finish()
   await p2
 })
@@ -186,8 +186,8 @@ test('say: stopSaying while the voice list is still loading means it never start
 })
 
 test('voice patch validation', () => {
-  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always' })
-  assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 700)
+  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: 160 })
+  assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 500)
   assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300, talk: true }), { patch: { vadSilenceMs: 300, talk: true } })
   for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: 1 }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])
     assert.ok('error' in validateVoicePatch(bad), JSON.stringify(bad))
@@ -199,7 +199,7 @@ test('local settings: defaults, 0600, invalid patch rejected, rejected shortcut 
   assert.equal(ls.getVoice().shortcut, 'Alt+Space')
   const bad = ls.setVoice({ vadSilenceMs: 10 })
   assert.equal(bad.ok, false)
-  assert.equal(ls.getVoice().vadSilenceMs, 700)
+  assert.equal(ls.getVoice().vadSilenceMs, 500)
   const r = ls.setVoice({ talk: true, sayVoice: 'Alex' })
   assert.ok(r.ok && r.settings.talk && r.settings.sayVoice === 'Alex')
   assert.equal(statSync(join(process.env.BOATHOUSE_DATA_ROOT, 'settings.json')).mode & 0o777, 0o600)

@@ -1,0 +1,160 @@
+import type { NotchPrefs, NotchState } from '@boathouse/protocol'
+
+/** Notch helper protocol v1. One JSON object per line. Both sides drop anything that fails these checks. */
+
+export const NOTCH_PROTOCOL = 1
+const MAX_TEXT = 400
+const MAX_LEVELS = 8
+const MAX_WINDOWS = 32
+
+export type { NotchPrefs, NotchState }
+
+/** Persisted pill settings. `on` stops the helper without removing the voice widget. */
+export const DEFAULT_NOTCH: NotchPrefs = { on: true, hideFullscreen: true, fallback: false, display: '' }
+
+export interface NotchDisplay { id: string; label: string }
+
+export type ToHelper =
+  | { v: 1; op: 'state'; voice: NotchState['voice']; meeting: NotchState['meeting'] }
+  | { v: 1; op: 'settings'; hideFullscreen: boolean; fallback: boolean; display: string }
+  | { v: 1; op: 'quit' }
+  | { v: 1; op: 'reply'; text: string }
+
+export type FromHelper =
+  | { v: 1; op: 'ready'; sharing: 'none'; windows: number[] }
+  | { v: 1; op: 'mute' }
+  | { v: 1; op: 'end' }
+  | { v: 1; op: 'stop' }
+  | { v: 1; op: 'openQuickChat' }
+  | { v: 1; op: 'submit'; text: string }
+  | { v: 1; op: 'open' }
+
+export type NotchCommand = Exclude<FromHelper, { op: 'ready' }>
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const bool = (v: unknown): v is boolean => typeof v === 'boolean'
+const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_TEXT && !/[\u0000-\u001f]/.test(v)
+const displayId = (v: unknown): v is string => typeof v === 'string' && /^\d{0,16}$/.test(v)
+
+function levels(v: unknown): number[] | null {
+  if (!Array.isArray(v) || v.length > MAX_LEVELS) return null
+  const out: number[] = []
+  for (const n of v) {
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1) return null
+    out.push(n)
+  }
+  return out
+}
+
+function startedAt(v: unknown): number | null | undefined {
+  if (v === null) return null
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1e15) return undefined
+  return v
+}
+
+function windows(v: unknown): number[] | null {
+  if (!Array.isArray(v) || v.length > MAX_WINDOWS) return null
+  const out: number[] = []
+  for (const n of v) {
+    if (typeof n !== 'number' || !Number.isInteger(n) || n <= 0) return null
+    if (!out.includes(n)) out.push(n)
+  }
+  return out
+}
+
+function parse(line: string): Record<string, unknown> | null {
+  const s = line.trim()
+  if (!s || s.length > 16_384) return null
+  try {
+    const v = JSON.parse(s) as unknown
+    if (!isObj(v) || v.v !== NOTCH_PROTOCOL || typeof v.op !== 'string') return null
+    return v
+  } catch { return null }
+}
+
+export function decodeTo(line: string): ToHelper | null {
+  const v = parse(line)
+  if (!v) return null
+  if (v.op === 'quit') return { v: 1, op: 'quit' }
+  if (v.op === 'reply') return text(v.text) ? { v: 1, op: 'reply', text: v.text } : null
+  if (v.op === 'settings') {
+    if (!bool(v.hideFullscreen) || !bool(v.fallback) || !displayId(v.display)) return null
+    return { v: 1, op: 'settings', hideFullscreen: v.hideFullscreen, fallback: v.fallback, display: v.display }
+  }
+  if (v.op !== 'state' || !isObj(v.voice) || !isObj(v.meeting)) return null
+  const level = levels(v.voice.level)
+  const at = startedAt(v.meeting.startedAt)
+  if (!bool(v.voice.active) || !bool(v.voice.muted) || !level || !bool(v.meeting.recording) || !bool(v.meeting.transcribing) || at === undefined) return null
+  return { v: 1, op: 'state', voice: { active: v.voice.active, muted: v.voice.muted, level }, meeting: { recording: v.meeting.recording, transcribing: v.meeting.transcribing, startedAt: at } }
+}
+
+export function decodeFrom(line: string): FromHelper | null {
+  const v = parse(line)
+  if (!v) return null
+  if (v.op === 'mute' || v.op === 'end' || v.op === 'stop' || v.op === 'openQuickChat' || v.op === 'open') return { v: 1, op: v.op }
+  if (v.op === 'submit') return text(v.text) ? { v: 1, op: 'submit', text: v.text } : null
+  if (v.op !== 'ready' || v.sharing !== 'none') return null
+  const ids = windows(v.windows)
+  return ids ? { v: 1, op: 'ready', sharing: 'none', windows: ids } : null
+}
+
+export function encodeTo(m: ToHelper): string | null {
+  const line = JSON.stringify(m)
+  return decodeTo(line) ? line : null
+}
+
+export function encodeFrom(m: FromHelper): string | null {
+  const line = JSON.stringify(m)
+  return decodeFrom(line) ? line : null
+}
+
+export function notchPrefs(raw: unknown): NotchPrefs {
+  const o = isObj(raw) ? raw : {}
+  return {
+    on: bool(o.on) ? o.on : DEFAULT_NOTCH.on,
+    hideFullscreen: bool(o.hideFullscreen) ? o.hideFullscreen : DEFAULT_NOTCH.hideFullscreen,
+    fallback: o.fallback === true,
+    display: displayId(o.display) ? o.display : '',
+  }
+}
+
+/** One line for the notch reply. The voice thread itself stays closed until the owner opens it. */
+export function oneLine(text: string): string {
+  const t = text.replace(/\s+/g, ' ').trim()
+  return t.length > 160 ? t.slice(0, 160) : t
+}
+
+export const BAR_COUNT = 5
+/** Five bars, each 0..1, so the closed pill stays inside the notch. */
+export function bars(level: readonly number[]): number[] {
+  const out: number[] = []
+  for (let i = 0; i < BAR_COUNT; i++) {
+    const n = level[i]
+    out.push(typeof n === 'number' && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0)
+  }
+  return out
+}
+
+export interface Pill { show: boolean; voice: boolean; meeting: boolean }
+
+/** Idle hides the pill. A call shows the waveform; a meeting shows the recording dot and timer. */
+export function pillOf(s: NotchState): Pill {
+  const voice = s.voice.active
+  const meeting = s.meeting.recording || s.meeting.transcribing
+  return { show: voice || meeting, voice, meeting }
+}
+
+export interface DisplayIn { id: number; internal?: boolean; bounds: { width: number; height: number } }
+
+/** Labels for the display select. Duplicate names gain the resolution so the value is never free text. */
+export function displayChoices(list: readonly DisplayIn[]): NotchDisplay[] {
+  const rows = list.filter((d) => Number.isSafeInteger(d.id) && d.id > 0)
+  let ext = 0
+  const base = rows.map((d) => (d.internal ? 'Built-in' : `Display ${++ext}`))
+  const n = new Map<string, number>()
+  for (const l of base) n.set(l, (n.get(l) ?? 0) + 1)
+  return rows.map((d, i) => {
+    const label = (n.get(base[i]!) ?? 0) > 1 ? `${base[i]} ${d.bounds.width}×${d.bounds.height}` : base[i]!
+    return { id: String(d.id), label }
+  })
+}

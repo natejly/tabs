@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppRow, PackageDiff, PackagePreview } from '@boathouse/protocol'
-import { formatSize, groupPage, groupPlugins, groupSettingsApps, kindLabel, originLabel, reviewWarnings, summarizeDiff } from '../renderer/src/lib/plugins'
+import { formatSize, groupPage, groupPlugins, groupSettingsApps, kindLabel, moreEntries, originLabel, reviewWarnings, summarizeDiff } from '../renderer/src/lib/plugins'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
 const diff = (o: Partial<PackageDiff> = {}): PackageDiff => ({ added: [], removed: [], changed: [], guideChanged: false, skills: { added: [], removed: [] }, mcp: { added: [], removed: [], changed: [] }, ...o })
@@ -38,6 +38,23 @@ test('groupPage: Claude Code and Cursor are apps; off packages hide unless Tweak
   assert.deepEqual([ids(off.apps), ids(off.plugins)], [['claude-code', 'cursor', 'google', 'mcp:a'], ['meetings', 'pkg:on']])
   assert.deepEqual(ids(groupPage(rows, '', true).plugins), ['meetings', 'pkg:on', 'pkg:off'])
   assert.deepEqual(ids(groupPage(rows, 'meet').plugins), ['meetings'])
+})
+
+test('moreEntries: installed plugins, then New bot and New crew', () => {
+  const rows = [
+    row({ id: 'meetings', name: 'Meetings' }),
+    row({ id: 'google', kind: 'account', name: 'Google Workspace' }),
+    row({ id: 'claude-code', name: 'Claude Code', app: true }),
+    row({ id: 'pkg:on', name: 'Acme' }),
+    row({ id: 'pkg:off', name: 'Offpack', enabledGlobally: false }),
+  ]
+  const labels = (q = '', tweaker = false) => moreEntries(rows, q, tweaker).map((e) => e.label)
+  assert.deepEqual(labels(), ['Meetings', 'Acme', 'New bot', 'New crew'])
+  assert.deepEqual(labels('', true), ['Meetings', 'Acme', 'Offpack', 'New bot', 'New crew'])
+  assert.deepEqual(labels('meet'), ['Meetings'])
+  assert.deepEqual(labels('new'), ['New bot', 'New crew'])
+  assert.deepEqual(moreEntries([]).map((e) => e.id), ['new-bot', 'new-crew'])
+  assert.equal(moreEntries(rows).find((e) => e.pluginId === 'meetings')?.pluginId, 'meetings')
 })
 
 test('summarizeDiff: callouts first (version, MCP URLs, skills, guide), then a file count', () => {

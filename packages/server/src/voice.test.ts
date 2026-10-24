@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import { createApp } from './http.js'
 import { slidingLimiter } from './plugins/voice/limit.js'
-import { OPENAI_VOICES, TTS_INSTRUCTIONS, openAiSpeech } from './plugins/voice/speech.js'
+import { OPENAI_VOICES, TTS_INSTRUCTIONS, TTS_SPEED, openAiSpeech } from './plugins/voice/speech.js'
 import { openAiTranscriber, resetTranscriberFallback } from './plugins/voice/transcriber.js'
 import { VoiceError } from './plugins/voice/errors.js'
 import { storeKey } from './providers/keys.js'
@@ -227,7 +227,7 @@ test('speak: 413, 400, streams audio/wav with the right request', async () => {
     assert.equal(r.status, 200)
     assert.equal(r.headers.get('content-type'), 'audio/wav')
     assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [9, 9, 9])
-    assert.deepEqual(JSON.parse(calls[0]!.init.body as string), { model: 'gpt-4o-mini-tts', input: 'hi', voice: 'nova', response_format: 'wav', instructions: TTS_INSTRUCTIONS })
+    assert.deepEqual(JSON.parse(calls[0]!.init.body as string), { model: 'gpt-4o-mini-tts', input: 'hi', voice: 'nova', response_format: 'wav', speed: TTS_SPEED, instructions: TTS_INSTRUCTIONS })
     reply = () => new Response('nope', { status: 401 })
     assert.equal((await t.sp({ text: 'hi', voice: 'nova' })).status, 502)
     const n = mk(false)

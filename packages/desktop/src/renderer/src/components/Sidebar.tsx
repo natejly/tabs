@@ -1,12 +1,13 @@
 import { CREW_COLORS, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
 import { useApp, type View } from '../context'
 import { on } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
 import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin, type DropTarget, type RailSection, type Zone } from '../lib/rail'
-import { ContextMenu, Tip, type MenuItem } from '../ui'
+import { Avatar, ContextMenu, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
@@ -14,7 +15,6 @@ import { Icon, type IconName } from './icons'
 import { Splitter, usePane } from './Splitter'
 
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
-const RAIL_MIN = 72
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
 const FOOT: { view: View; label: string; icon: IconName }[] = [
   { view: 'library', label: 'Files', icon: 'library' },
@@ -193,7 +193,7 @@ export function Sidebar() {
     const isUnread = (unread.has(a.id) || a.markedUnread) && !active
     return (
       <Tile key={a.id} id={a.id} list={list} main={a.isMain} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden ? ' hidden-bot' : ''}`} onClick={() => select(a.id)} onContextMenu={ctx(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
-        <span className="rail-initial" aria-hidden="true">{[...a.name][0] ?? '•'}</span>
+        <Avatar agent={a} size={38} />
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
       </Tile>
@@ -209,16 +209,15 @@ export function Sidebar() {
       <Tip key={a.id} label={state(a)} side="right">
         <button data-id={a.id} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
           onClick={() => select(a.id)} onContextMenu={ctx(a)}>
+          <span className="rail-row-av">
+            <Avatar agent={a} size={38} />
+            {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+            {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
+          </span>
           <span className="rail-row-txt">
             <b className="truncate">{a.name}</b>
             <span className="rail-row-prev truncate">{a.status === 'waiting' ? 'Needs your OK' : previewText(previews[a.id] ?? '')}</span>
           </span>
-          {(isUnread || (a.status === 'waiting' && !active)) && (
-            <span className="rail-marks">
-              {isUnread && <span className="unread-dot" role="img" aria-label="Unread messages" />}
-              {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
-            </span>
-          )}
         </button>
       </Tip>
     )

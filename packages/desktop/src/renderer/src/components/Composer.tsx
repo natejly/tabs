@@ -16,10 +16,10 @@ import { Icon } from './icons'
 import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
-import { meetingsOn } from '../lib/meetings/prefs'
 import { showHelp } from '../lib/helpme'
 import { composerButtons, retryPayload, surfaceError } from '../lib/chatSend'
 import { useVoiceSettings } from '../lib/voiceApi'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
@@ -49,7 +49,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, advancedMode, setEditor, openBeside, settings, refreshAgents, view, page } = useApp()
+  const { agents, crews, advancedMode, setEditor, openBeside, refreshAgents, view, page } = useApp()
+  const pluginsOn = useDesktopPlugins().enabled
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
   const warm = () => { if (!isCrew) api.prewarm(agentId) }
@@ -133,7 +134,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     try {
       await c.run(args, {
         newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
-        meeting: (a) => meetingsOn(settings) ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Apps'),
+        meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Apps'),
         code: (a) => runCodeCommand(a, agentId, setToast),
         toggleTalk: () => emit('talk:toggle', agentId),
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
@@ -223,10 +224,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     else dropped.current.add(d.key)
   }
 
+  const voiceOn = pluginsOn.includes('voice')
   const talk = useTalk()
   const [vs] = useVoiceSettings()
   const push = vs?.handsFree === 'ptt'
-  const voiceFor = (t: string) => spokenVoice(talk.active && talk.agentId === agentId ? 'handsfree' : 'typed', t)
+  const voiceFor = (t: string) => spokenVoice('typed', t)
   const submit = async (payload: Payload) => {
     setSending(true)
     setError(null)
@@ -370,7 +372,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />
             </span>
           )}
-          {!isCrew && (
+          {voiceOn && !isCrew && (
             <Tip label={push ? 'Hold the mic or the fn key to talk.' : hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : hands.live ? hands.label : 'Hands-free voice'} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
               onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
               onPointerUp={() => { if (push) talk.hold(false) }}

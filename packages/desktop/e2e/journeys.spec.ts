@@ -58,7 +58,7 @@ test('journey 1: new bot, intro interview, saved profile', async ({ page, env },
   try {
     await shot('start')
     await page.getByRole('button', { name: 'More', exact: true }).click()
-    await page.getByRole('option', { name: 'New agent', exact: true }).click()
+    await page.getByRole('option', { name: 'New bot', exact: true }).click()
     const dlg = page.getByRole('dialog')
     await expect(dlg).toBeVisible()
     await expect(dlg.locator('textarea')).toBeFocused() // autofocus lands in the description
@@ -115,12 +115,12 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await page.keyboard.press('Escape')
   await expect(page.locator('.palette')).toHaveCount(0)
   await page.getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('option', { name: 'New agent', exact: true }).click()
+  await page.getByRole('option', { name: 'New bot', exact: true }).click()
   await expect(page.getByRole('dialog').locator('textarea')).toBeFocused()
   await shot('newbot-collapsed')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  // Inbox, pinned, bots, then Files, More, Settings. New crew and New agent live in More.
+  // Inbox, pinned, bots, then Files, More, Settings. New crew and New bot live in More.
   const nav = () => sh(page).locator('.rail-nav')
   await expect(nav().getByRole('button', { name: 'Files', exact: true })).toBeVisible()
   await expect(nav().getByRole('button', { name: 'More', exact: true })).toBeVisible()
@@ -153,7 +153,7 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await shot('search-expanded')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('option', { name: 'New agent', exact: true }).click()
+  await page.getByRole('option', { name: 'New bot', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await shot('newbot-expanded')
   await page.keyboard.press('Escape')

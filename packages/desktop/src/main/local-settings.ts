@@ -2,6 +2,7 @@ import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type Overla
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
+import { notchPrefs, type NotchPrefs } from '../renderer/src/lib/notch'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateVoicePatch, voiceWithDefaults } from './voice'
 
@@ -92,4 +93,12 @@ export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, acce
   const settings = { ...cur, ...v.patch }
   write({ ...read(), overlay: settings })
   return { ok: true, settings }
+}
+
+export const getNotch = (): NotchPrefs => notchPrefs((read() as { notch?: unknown }).notch)
+
+export function setNotch(patch: unknown): NotchPrefs {
+  const settings = notchPrefs({ ...getNotch(), ...(patch && typeof patch === 'object' ? patch : {}) })
+  write({ ...read(), notch: settings })
+  return settings
 }
