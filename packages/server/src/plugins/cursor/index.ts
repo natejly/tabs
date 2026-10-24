@@ -6,6 +6,7 @@ import { S, str, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { mem } from '../claude-code/memory.js'
 import { CODING_FREE_PCT, CODING_PAUSE_PCT, hasCodingSkill } from '../coding/gate.js'
+import { termRead, termReady, termSeed } from '../claude-code/term.js'
 import { beginRun, cursorModel, ownerInput, pauseLive, runView, type Job, type Sink } from './run.js'
 
 const Input = z.object({
@@ -94,6 +95,15 @@ const plugin: PluginManifest = {
   guide: GUIDE,
   routes(app, ctx) {
     app.get('/api/cursor/runs/:taskId', (c) => c.json(runView(ctx, c.req.param('taskId'))))
+    app.get('/api/cursor/runs/:taskId/term', (c) => {
+      const id = c.req.param('taskId')
+      if (!termReady(ctx, id)) {
+        const lines = runView(ctx, id).lines
+        termSeed(ctx, id, lines.length ? `${lines.join('\n')}\n` : '')
+      }
+      const q = Number(c.req.query('after'))
+      return c.json(termRead(ctx, id, Number.isFinite(q) && q > 0 ? Math.floor(q) : 0))
+    })
     app.post('/api/cursor/runs/:taskId/input', async (c) => {
       if ((c as unknown as { get(k: string): { kind?: string } | undefined }).get('principal')?.kind !== 'owner') return c.json({ error: 'Only the home device can do that' }, 403)
       const p = Input.safeParse(await c.req.json().catch(() => null))
