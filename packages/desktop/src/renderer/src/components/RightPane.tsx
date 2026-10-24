@@ -1,4 +1,4 @@
-import type { Agent, BoxResponse, BoxState, Canvas, MemoryLine, PlanItem } from '@boathouse/protocol'
+import type { Agent, BoxResponse, BoxState, Canvas, PlanItem } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -11,8 +11,8 @@ import { formatMs, recentTurns } from '../lib/visibility'
 import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
 import { ContextPanel } from './ContextPanel'
-import { AddRoutine } from './AddRoutine'
 import { RoutineList, SubagentList, TaskList } from './Lists'
+import { SubagentThread } from './SubagentThread'
 import { CodingSessions } from './code/BotCoding'
 import { notePane } from '../lib/bus'
 import { BackgroundWorkers } from './Workers'
@@ -27,13 +27,17 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export const ALL_TABS = ['Details', 'Coding sessions', 'Library', 'Computer', 'Context'] as const
+export const ALL_TABS = ['Details', 'Coding', 'Library', 'Computer', 'Context'] as const
 export type Tab = (typeof ALL_TABS)[number]
 /** Context (what is in the prompt) is Tweaker mode only. Tool runs use the live side panel, not a tab. */
 export const tabsFor = (tweaker: boolean): readonly Tab[] => ALL_TABS.filter((t) => t !== 'Context' || tweaker)
 const tabKey = (id: string) => `pane-tab:${id}`
 const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
-  try { const t = localStorage.getItem(tabKey(id)); return tabs.find((x) => x === t) ?? 'Details' } catch { return 'Details' }
+  try {
+    const raw = localStorage.getItem(tabKey(id))
+    const t = raw === 'Coding sessions' ? 'Coding' : raw
+    return tabs.find((x) => x === t) ?? 'Details'
+  } catch { return 'Details' }
 }
 
 const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
@@ -48,7 +52,7 @@ export function RightPane({ agent, request, plan, onClose }: { agent: Agent; req
   const pick = useCallback((t: Tab) => {
     setTab(t)
     try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ }
-    if (t !== 'Coding sessions') { setFocus(undefined); notePane(t) }
+    if (t !== 'Coding') { setFocus(undefined); notePane(t) }
   }, [agent.id])
   useEffect(() => {
     if (request && TABS.includes(request.tab)) { pick(request.tab); setFocus(request.focus) }
@@ -74,7 +78,7 @@ export function RightPane({ agent, request, plan, onClose }: { agent: Agent; req
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && <Details agent={agent} plan={plan} />}
-        {tab === 'Coding sessions' && <CodingSessions agentId={agent.id} focus={focus} />}
+        {tab === 'Coding' && <CodingSessions agentId={agent.id} focus={focus} />}
         {tab === 'Library' && <Library agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
         {tab === 'Context' && advancedMode && <ContextPanel agent={agent} onTab={pick} />}
@@ -92,19 +96,18 @@ function Activity({ agent }: { agent: Agent }) {
     setTurns(null)
     api.transcript(agent.id, undefined, 100, agent.currentSessionId).then((r) => setTurns(recentTurns(r.entries))).catch(() => setTurns([]))
   }, [agent.id, agent.currentSessionId, agent.status])
+  if (!turns?.length) return null
   return (
     <section className="pane-section">
       <h3 className="pane-title">Activity</h3>
-      {turns === null ? <Skeleton lines={2} /> : turns.length === 0 ? <EmptyState title="No turns yet" /> : (
-        <ul className="list compact">
-          {turns.map((t) => (
-            <li key={t.entryId} className="stack">
-              <span className="truncate">{t.preview || '(no text)'}</span>
-              <span className="hint tnum">{formatRelative(t.at, now)} · {formatTokens(t.turn.inputTokens + t.turn.outputTokens)} tokens · {t.turn.priced ? formatUsd(t.turn.usd) : 'unpriced'} · {formatMs(t.turn.ms)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="list compact">
+        {turns.map((t) => (
+          <li key={t.entryId} className="stack">
+            <span className="truncate">{t.preview || '(no text)'}</span>
+            <span className="hint tnum">{formatRelative(t.at, now)} · {formatTokens(t.turn.inputTokens + t.turn.outputTokens)} tokens · {t.turn.priced ? formatUsd(t.turn.usd) : 'unpriced'} · {formatMs(t.turn.ms)}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }
@@ -113,72 +116,35 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
   const { tasks, routines, advancedMode } = useApp()
   const now = useNow(1000)
   const work = tasks.filter((t) => t.agentId === agent.id)
-  const [mine, setMine] = useState<MemoryLine[] | null>(null)
-  const [shared, setShared] = useState<MemoryLine[] | null>(null)
-  const [err, setErr] = useState<unknown>(null)
-  const [q, setQ] = useState('')
-  const load = useCallback(() => {
-    setErr(null)
-    api.memories(agent.id).then(setMine).catch((e) => { setErr(e); setMine([]) })
-    api.memories(undefined, 'owner').then(setShared).catch((e) => { setErr(e); setShared([]) })
-  }, [agent.id])
-  useEffect(() => { setMine(null); setShared(null); load() }, [load])
-  const forget = (set: typeof setMine) => (m: MemoryLine) => api.deleteMemory(m.id).then(() => set((l) => (l ?? []).filter((x) => x.id !== m.id))).catch(setErr)
-  const match = (l: MemoryLine[] | null) => (l ?? []).filter((m) => m.text.toLowerCase().includes(q.trim().toLowerCase()))
-  const list = (title: string, all: MemoryLine[] | null, set: typeof setMine, empty: string) => (
-    <>
-      <h4 className="pane-subtitle">{title}</h4>
-      {all === null ? <Skeleton lines={3} /> : all.length === 0 ? (
-        <EmptyState title={empty} />
-      ) : match(all).length === 0 ? (
-        <EmptyState title="No matches" />
-      ) : (
-        <ul className="list compact">
-          {match(all).map((m) => (
-            <li key={m.id} className="memory">
-              <div className="grow stack gap-1">
-                <span className="pre-wrap">{m.text}</span>
-                {m.scope === 'owner' && m.by && m.by !== 'owner' && <span className="hint">via {m.by === agent.id ? agent.name : 'another Bot'}</span>}
-              </div>
-              <Tip label="Delete memory"><button className="btn sm ghost icon" aria-label={`Delete memory: ${m.text.slice(0, 40)}`} onClick={() => forget(set)(m)}>✕</button></Tip>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
-  )
+  const jobs = work.filter((t) => t.kind !== 'subagent')
+  const mine = routines.filter((r) => r.agentId === agent.id)
+  const [openId, setOpenId] = useState<string | null>(null)
+  useEffect(() => setOpenId(null), [agent.id])
+  const opened = work.find((t) => t.id === openId && t.kind === 'subagent')
+  if (opened) return <SubagentThread agentId={agent.id} task={opened} sessionId={opened.sessionId ?? agent.currentSessionId} onBack={() => setOpenId(null)} />
   return (
     <>
-      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      {advancedMode && <Activity agent={agent} />}
-      {advancedMode && <BackgroundWorkers agentId={agent.id} variant="pane" />}
       {!!plan?.length && (
         <section className="pane-section">
-          <h3 className="pane-title">Checklist</h3>
+          <h3 className="pane-title">Todo</h3>
           <PlanCard todos={plan} tweaker={advancedMode} />
         </section>
       )}
-      <section className="pane-section">
-        <h3 className="pane-title">Subagents</h3>
-        <SubagentList tasks={work} tweaker={advancedMode} now={now} />
-      </section>
-      <section className="pane-section">
-        <h3 className="pane-title">Tasks</h3>
-        <TaskList tasks={work.filter((t) => t.kind !== 'subagent')} />
-      </section>
-      <section className="pane-section">
-        <h3 className="pane-title">Routines</h3>
-        <RoutineList routines={routines.filter((r) => r.agentId === agent.id)} />
-        <AddRoutine agentId={agent.id} />
-      </section>
-      <section className="pane-section">
-        <h3 className="pane-title">Memory</h3>
-        {((mine?.length ?? 0) + (shared?.length ?? 0)) > 0 && (
-          <input className="input" type="search" placeholder="Filter memory" aria-label="Filter memory" value={q} onChange={(e) => setQ(e.target.value)} />
-        )}
-        {list('Shared · about you', shared, setShared, 'Nothing yet. Bots learn it from your chats; /remember-all adds a line.')}
-        {list(`${agent.name}'s memory`, mine, setMine, 'No memories')}
-      </section>
+      <SubagentList tasks={work} now={now} onOpen={(t) => setOpenId(t.id)} />
+      {jobs.length > 0 && (
+        <section className="pane-section">
+          <h3 className="pane-title">Tasks</h3>
+          <TaskList tasks={jobs} />
+        </section>
+      )}
+      {mine.length > 0 && (
+        <section className="pane-section">
+          <h3 className="pane-title">Routines</h3>
+          <RoutineList routines={mine} />
+        </section>
+      )}
+      {advancedMode && <Activity agent={agent} />}
+      {advancedMode && <BackgroundWorkers agentId={agent.id} variant="pane" />}
     </>
   )
 }
@@ -196,7 +162,7 @@ function Library({ agent }: { agent: Agent }) {
       </section>
       <section className="pane-section">
         <h3 className="pane-title">Files</h3>
-        <BotFiles agent={agent} />
+        <BotFiles agent={agent} viewOnly />
         <BotLibrary agent={agent} />
       </section>
     </>
