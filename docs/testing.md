@@ -12,15 +12,36 @@ The full end-to-end suite is slow, so it no longer runs per PR.
 
 Do not run `pnpm e2e` or `pnpm test:full` on a PR.
 
+## Hourly overnight QA
+
+`scripts/qa-hourly.sh` is the 12–6 AM ET check. It is not the full suite.
+
+On the hour from midnight through 6 AM ET (cron hour 0–6, `CRON_TZ=America/New_York`), it:
+
+1. Looks at commits that landed on `origin/build` in the last 70 minutes (the extra 10 minutes covers an hourly boundary).
+2. If there were any, runs `pnpm test:scoped --no-e2e` with `SCOPED_BASE` set to the commit just before that window, so only the unit tests for files those commits touched run. `--no-e2e` skips the desktop rebuild and Playwright.
+3. Runs the persona scenario tests (`packages/server/src/personas/scenarios.test.ts` and `packages/desktop/src/test/personas.test.ts`). See `docs/personas.md`.
+4. Appends a dated line to `~/Library/Logs/Boathouse/qa-hourly.log` and writes `/tmp/qa-hourly-last.md`.
+5. Opens a GitHub issue with `gh` only when a run fails and no open issue already has that title (`QA hourly: scoped tests failed` or `QA hourly: persona tests failed`).
+
+If nothing merged and the persona tests passed last time, it logs a skip and exits. It never runs `pnpm test:full`, `pnpm e2e`, `pnpm install`, or a desktop rebuild.
+
+```
+CRON_TZ=America/New_York
+0 0-6 * * * cd /path/to/boathouse && ./scripts/qa-hourly.sh
+```
+
+The 4 AM hour runs this scoped check and, separately, the full suite below. This script does not start the full suite.
+
 ## Full suite
 
 `pnpm test:full` = `pnpm typecheck && pnpm test && pnpm e2e` (every unit test plus all Playwright specs, including the accumulated `e2e/pr/` ones). It runs:
 
-- nightly via `.github/workflows/full-e2e.yml` (08:00 UTC, about 4 AM ET), and on demand with workflow_dispatch;
+- nightly via `.github/workflows/full-e2e.yml` (08:00 UTC, 4 AM ET), and on demand with workflow_dispatch;
 - once before a major merge or a release rebuild (`pnpm package`), run by hand or by the rebuild script;
 - in deliberate full-regression runs.
 
-It doesn't run on every push to build, because one Electron run per spec across four size and theme projects takes too long.
+It doesn't run on every push to build, and it doesn't run from `scripts/qa-hourly.sh`, because one Electron run per spec across four size and theme projects takes too long.
 
 ## CI
 
