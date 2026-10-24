@@ -27,7 +27,7 @@ export interface TurnRequest {
   toolChoice?: 'none'
   /** L8: thinking display (default summarized). */
   thinkingDisplay?: 'summarized' | 'omitted'
-  /** L4: beta context editing / compaction, each default on; the client also drops one if the API rejects it. */
+  /** Context editing defaults on. Compaction is sent only when true: a plugin that folds history passes false, and true only as an emergency. */
   contextEditing?: boolean
   compaction?: boolean
   /** Context-editing thresholds (default `CLEAR_TOOL_USES`). */
@@ -135,7 +135,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
   async function stream(req: TurnRequest, h: StreamHandlers): Promise<BetaMessage> {
     for (;;) {
       const useEdit = contextEditOn && req.contextEditing !== false
-      const useCompact = compactOn && req.compaction !== false
+      const useCompact = compactOn && req.compaction === true
       const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(useEdit ? [CONTEXT_EDIT_BETA] : []), ...(useCompact ? [COMPACT_BETA] : [])]
       const edits = [...(useEdit ? [clearEdit(req.clear)] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
       try {
@@ -225,7 +225,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
   /** Same model/thinking/effort/tools as real traffic. The persona and tool breakpoints are already on the request; do not stamp the volatile tail. */
   async function prewarm(req: TurnRequest): Promise<BetaMessage> {
     const system = req.system
-    const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(compactOn ? [COMPACT_BETA] : [])]
+    const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(compactOn && req.compaction === true ? [COMPACT_BETA] : [])]
     return client.beta.messages.create(
       {
         model: req.model,
