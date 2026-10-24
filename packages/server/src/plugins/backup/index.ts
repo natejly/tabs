@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -93,7 +94,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
 export async function tick(ctx: Ctx, now = Date.now()): Promise<void> {
   const c = config(ctx)
   if (!c.enabled || busy || now - runs(ctx).at < c.intervalHours * 3600_000) return
-  try { await runBackup(ctx) } catch (e) { console.error(`[backup] ${errMsg(e)}`) }
+  try { await runBackup(ctx) } catch (e) { log.error('backup', `[backup] ${errMsg(e)}`) }
 }
 
 const view = (ctx: Ctx) => {

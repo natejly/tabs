@@ -1,3 +1,4 @@
+import { log } from './log.js';
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Ctx } from './ctx.js'
@@ -14,7 +15,7 @@ export function upgradeListener(ctx: Ctx): (req: IncomingMessage, socket: Duplex
         if (match) return r.handle(req, socket, head, match)
       }
     } catch (e) {
-      console.error(`[upgrade] ${errMsg(e)}`)
+      log.error('upgrade', `[upgrade] ${errMsg(e)}`)
     }
     socket.destroy()
   }

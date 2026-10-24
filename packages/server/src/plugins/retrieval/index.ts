@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { MemoryStore, Provision, RagDoc, Retrieval } from '../../slots.js'
@@ -165,9 +166,9 @@ const retrieval: PluginManifest = {
       try {
         if (p.type === 'deleted') engine(ctx).remove(`file:${p.id}`)
         else if (p.type === 'updated') { const f = files(ctx).get(p.id); if (f && indexable(f)) engine(ctx).upsert(fileDoc(f)) } // canvases share the channel; not a file = ignored
-      } catch (e) { console.error(`[retrieval] index update failed: ${errMsg(e)}`) }
+      } catch (e) { log.error('retrieval', `[retrieval] index update failed: ${errMsg(e)}`) }
     })
-    const run = () => { if (dead) return; sweep(ctx).then(() => { if (!dead) s.queue.kick() }).catch((e) => console.error(`[retrieval] sweep failed: ${errMsg(e)}`)) }
+    const run = () => { if (dead) return; sweep(ctx).then(() => { if (!dead) s.queue.kick() }).catch((e) => log.error('retrieval', `[retrieval] sweep failed: ${errMsg(e)}`)) }
     run()
     const hourly = setInterval(run, 3_600_000)
     const idle = setInterval(() => { if (!dead && s.lastEmbed && Date.now() - s.lastEmbed > IDLE_STOP_MS && embedServer.state() !== 'off') { embedServer.stop(); s.lastEmbed = 0 } }, 60_000)

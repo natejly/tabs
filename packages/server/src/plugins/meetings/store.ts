@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { Meeting, MeetingCardData, MeetingSegment, MeetingSpeaker } from '@boathouse/protocol'
 import { EventEmitter } from 'node:events'
 import type { Ctx } from '../../ctx.js'
@@ -35,6 +36,6 @@ export function syncCard(ctx: Ctx, m: Rec): void {
     meetings(ctx).put({ ...m, cardId: e.entryId })
     m.cardId = e.entryId
   } catch (e) {
-    console.error('[meetings] card failed:', e instanceof Error ? e.message : e)
+    log.error('meetings', '[meetings] card failed:', { extra: e instanceof Error ? e.message : e })
   }
 }

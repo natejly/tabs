@@ -1,3 +1,4 @@
+import { log } from './log.js';
 import type { InboxAction, InboxItem, InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
@@ -103,7 +104,7 @@ export class Inbox {
         const keep = new Set(want.map((w) => w.id))
         for (const w of want) this.publish({ ...w, pluginId: m.id })
         for (const i of this.coll.list()) if (i.pluginId === m.id && i.actionable && !keep.has(i.id)) this.retract(i.id)
-      } catch (e) { console.error(`[inbox] ${m.id} reconcile failed: ${e instanceof Error ? e.message : e}`) }
+      } catch (e) { log.error('inbox', `[inbox] ${m.id} reconcile failed: ${e instanceof Error ? e.message : e}`) }
     }
     for (const i of this.coll.list()) if (i.actionable && !plugins.get(i.pluginId)) this.retract(i.id)
   }
