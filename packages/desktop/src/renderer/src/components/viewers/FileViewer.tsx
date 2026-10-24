@@ -4,7 +4,7 @@ import { api, ApiError, errText } from '../../api'
 import type { PanelItem } from '../../lib/panel'
 import { displayName, fmtSize, viewerFor } from '../../lib/uploads'
 import { Skeleton } from '../../ui'
-import { Markdown } from '../Markdown'
+import { FileBody } from './FileBody'
 
 const PdfView = lazy(() => import('./PdfView'))
 const SheetView = lazy(() => import('./SheetView'))
@@ -54,8 +54,7 @@ export default function FileViewer({ item, onClose, actions }: { item: PanelItem
     : view === 'sheet' ? <SheetView gridPath={f.grid} sheets={f.sheets} />
     : view === 'image' ? <ImageView load={() => api.bytes(f.blob!)} mediaType={f.mediaType ?? 'image/png'} name={displayName(f.name)} />
     : f.kind === 'other' ? <p className="hint pad">No preview for this kind of file. Use Download to save it.</p>
-    : f.kind === 'md' || (f.kind === 'text' && /\.md$/i.test(f.name)) ? <div className="viewer-doc"><Markdown text={f.text} /></div>
-    : <pre className="viewer-source">{f.text || '(no extractable text)'}</pre>
+    : <FileBody text={f.text} markdown={f.kind === 'md' || (f.kind === 'text' && /\.md$/i.test(f.name))} />
 
   return (
     <div className="viewer">

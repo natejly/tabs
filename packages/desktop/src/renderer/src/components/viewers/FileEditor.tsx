@@ -8,13 +8,7 @@ import { tags as t } from '@lezer/highlight'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { autosave, decideRemote, lineDiff, resolveConflict } from '../../lib/editing'
-import { Segmented } from '../../ui'
-import { Markdown } from '../Markdown'
-import { Splitter, usePane } from '../Splitter'
-
-const PREV_MAX = () => Math.max(80, Math.round(window.innerHeight * 0.4))
-
-type View = 'source' | 'preview' | 'split'
+import { FileBody } from './FileBody'
 
 // Everything draws from the app's CSS tokens, so light and dark follow the theme with no second palette.
 const theme = EditorView.theme({
@@ -48,7 +42,6 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
 }) {
   const isMd = file.kind === 'md'
   const [text, setText] = useState(file.text)
-  const [view, setView] = useState<View>('source')
   const [status, setStatus] = useState<{ k: 'saved'; v: number } | { k: 'dirty' } | { k: 'saving' } | { k: 'error'; msg: string }>({ k: 'saved', v: file.version })
   const [theirs, setTheirs] = useState<BotFile | null>(null)
   const host = useRef<HTMLDivElement>(null)
@@ -147,12 +140,9 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
   }
 
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])
-  const show = isMd ? view : 'source'
-  const prevH = usePane('boathouse.editorPreviewHeight', 160, 80, PREV_MAX)
   return (
     <div className="file-editor">
       <div className="editor-bar row gap">
-        {isMd && <Segmented<View> label="Editor view" value={view} onChange={setView} options={[{ value: 'source', label: 'Source' }, { value: 'preview', label: 'Preview' }, { value: 'split', label: 'Split' }]} />}
         <span className="grow" />
         <span className={`hint tnum${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite">
           {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? `Saved · v${status.v}` : status.msg}
@@ -172,15 +162,9 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
           <span className="hint">- is the Bot's version, + is yours.</span>
         </div>
       )}
-      <div className={`editor-panes ${show}`}>
-        <div className="editor-src" ref={host} hidden={show === 'preview'} />
-        {show === 'preview' && <div className="editor-prev viewer-doc" aria-label="Preview"><Markdown text={text} /></div>}
-        {show === 'split' && (
-          <div className="editor-prev-wrap" style={{ height: prevH.size }}>
-            <Splitter pane={prevH} edge="top" label="Resize preview" />
-            <div className="editor-prev viewer-doc" aria-label="Preview"><Markdown text={text} /></div>
-          </div>
-        )}
+      <div className="editor-panes split">
+        <div className="editor-src" ref={host} />
+        <div className="editor-prev" aria-label="Preview"><FileBody text={text} markdown={isMd} /></div>
       </div>
     </div>
   )

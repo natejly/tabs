@@ -1,26 +1,28 @@
-import type { FileTree } from '@boathouse/protocol'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { Agent, FileTree } from '@boathouse/protocol'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
+import { FileThumb } from '../components/FileThumb'
 import { Viewer } from '../components/Viewer'
 import { Icon } from '../components/icons'
 import { useApp } from '../context'
 import { buildTree, dropFolder, FILE_MIME, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
 import type { PanelItem } from '../lib/panel'
 import { displayName } from '../lib/uploads'
-import { EmptyState } from '../ui'
+import { Avatar } from '../ui'
 
 type FileRow = FileTree['files'][number]
-type Owner = { id: string; name: string; shared: boolean }
+type Owner = { id: string; name: string; shared: boolean; agent?: Agent }
 const canDesktop = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
 /** One Bot or crew in the left tree: its folders, and a drop target for files from anywhere else. */
-function OwnerTree({ owner, open, onToggle, selected, onSelect, rev }: {
+function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
   owner: Owner
   open: boolean
   onToggle(): void
   selected?: string
   onSelect(item: PanelItem): void
   rev: number
+  q: string
 }) {
   const [tree, setTree] = useState<FileTree | null>(null)
   const [over, setOver] = useState<string | null>(null)
@@ -31,8 +33,20 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev }: {
     api.fileTree(owner.id, kind).then((t) => { setTree(t); setErr(null); setDirs((d) => (d.size ? d : new Set(t.files.length <= 40 ? t.folders : []))) }).catch((e) => setErr(errText(e)))
   }, [owner.id, kind])
   useEffect(() => { if (open) void load() }, [open, load, rev])
-  const rows = useMemo(() => (tree ? visible(buildTree(tree.files, tree.folders), dirs) : []), [tree, dirs])
+  const needle = q.trim().toLowerCase()
+  const files = useMemo(() => {
+    if (!tree) return []
+    if (!needle || owner.name.toLowerCase().includes(needle)) return tree.files
+    return tree.files.filter((f) => (f.path ?? f.name).toLowerCase().includes(needle) || (f.preview ?? '').toLowerCase().includes(needle))
+  }, [tree, needle, owner.name])
+  const folders = useMemo(() => {
+    if (!tree) return []
+    if (!needle || owner.name.toLowerCase().includes(needle)) return tree.folders
+    return tree.folders.filter((d) => files.some((f) => (f.path ?? f.name).toLowerCase().startsWith(`${d.toLowerCase()}/`)))
+  }, [tree, files, needle, owner.name])
+  const rows = useMemo(() => (tree ? visible(buildTree(files, folders), needle ? new Set(folders) : dirs) : []), [tree, files, folders, dirs, needle])
   const toggleDir = (p: string) => setDirs((d) => { const n = new Set(d); if (n.has(p)) n.delete(p); else n.add(p); return n })
+  if (tree && needle && !owner.name.toLowerCase().includes(needle) && files.length === 0) return null
 
   const drop = (e: React.DragEvent, target?: { type: 'folder' | 'file'; path: string }) => {
     e.preventDefault(); e.stopPropagation()
@@ -54,14 +68,14 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev }: {
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(`f:${n.file.id}`) }} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
         <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }} data-file-id={n.file.id}
           onClick={() => onSelect({ type: 'file', id: n.file.id, title: n.file.name, version: n.file.version, kind: n.file.kind })}>
-          <Icon name="file" size={13} />
+          <FileThumb preview={n.file.preview} title={n.name} image={n.file.kind === 'image'} id={n.file.id} />
           <span className="truncate item-title grow">{displayName(n.name)}</span>
         </button>
       </div>
     </li>
   )
   const folderRow = (n: Extract<TreeNode<FileRow>, { type: 'folder' }>, depth: number) => {
-    const isOpen = dirs.has(n.path)
+    const isOpen = needle ? true : dirs.has(n.path)
     return (
       <li key={`d:${n.path}`}>
         <div className={`ftree-row${over === n.path ? ' drop-over' : ''}`}
@@ -82,69 +96,64 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev }: {
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver('') }} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e)}>
         <button type="button" className="ftree-main" aria-expanded={open} onClick={onToggle}>
           <span className={`ftree-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
-          <Icon name={owner.shared ? 'usersGroup' : 'user'} size={13} />
+          {owner.agent ? <span aria-hidden="true"><Avatar agent={owner.agent} size={16} badge={false} /></span> : <Icon name="usersGroup" size={13} />}
           <span className="truncate item-title grow">{owner.name}</span>
         </button>
       </div>
-      {open && (err ? <p className="hint pad">{err}</p> : !tree ? <p className="hint pad">Loading…</p> : rows.length === 0 ? <p className="hint pad">No files</p> : (
+      {open && (err ? <p className="hint pad">{err}</p> : tree && rows.length > 0 && (
         <ul className="ftree">{rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth + 1) : fileRow(node, depth + 1)))}</ul>
       ))}
     </li>
   )
 }
 
-/** Browse: Mine (each Bot) and Shared (each crew) on the left, the file on the right. */
-export function FilesBrowse() {
-  const { agents, crews, subscribeCanvas } = useApp()
+/** Browse: each Bot, then each crew, on the left. The file opens on the right. */
+export function FilesBrowse({ q }: { q: string }) {
+  const { agents, crews, subscribeCanvas, openBeside } = useApp()
   const [open, setOpen] = useState<Set<string>>(new Set())
-  const [selected, setSelected] = useState<PanelItem | null>(null)
+  const [selected, setSelected] = useState<{ item: PanelItem; agentId: string } | null>(null)
   const [rev, setRev] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => subscribeCanvas((m) => {
     setRev((n) => n + 1)
-    if (m.type === 'updated') setSelected((s) => (s && s.id === m.id ? { ...s, version: m.version } : s))
+    if (m.type === 'updated') setSelected((s) => (s && s.item.id === m.id ? { ...s, item: { ...s.item, version: m.version } } : s))
   }), [subscribeCanvas])
-  const bots: Owner[] = agents.filter((a) => a.kind === 'bot').map((a) => ({ id: a.id, name: a.name, shared: false }))
+  const bots: Owner[] = agents.filter((a) => a.kind === 'bot').map((a) => ({ id: a.id, name: a.name, shared: false, agent: a }))
   const shared: Owner[] = crews.crews.map((c) => ({ id: c.id, name: c.name, shared: true }))
   const toggle = (id: string) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const needle = q.trim().toLowerCase()
+  const shown = [...bots, ...shared]
 
   const place = async (id: string) => {
     const loc = await api.fileLocation(id)
     return loc.file ?? loc.dir
   }
-  const reveal = async () => { if (!selected) return; try { await window.desktop.revealPath(await place(selected.id)) } catch (e) { setToast(errText(e)) } }
+  const reveal = async () => { if (!selected) return; try { await window.desktop.revealPath(await place(selected.item.id)) } catch (e) { setToast(errText(e)) } }
   const openApp = async () => {
     if (!selected) return
-    try { if (!(await window.desktop.openPath(await place(selected.id)))) setToast('Could not open that file.') } catch (e) { setToast(errText(e)) }
+    try { if (!(await window.desktop.openPath(await place(selected.item.id)))) setToast('Could not open that file.') } catch (e) { setToast(errText(e)) }
   }
-  const actions = selected && canDesktop() ? (
+  const actions: ReactNode = selected && (
     <>
-      <button type="button" className="btn sm ghost" onClick={() => void openApp()}>Open in default app</button>
-      <button type="button" className="btn sm ghost" onClick={() => void reveal()}>Reveal in Finder</button>
+      <button type="button" className="btn sm ghost" onClick={() => openBeside(selected.item, selected.agentId)}>Open in chat</button>
+      {canDesktop() && <>
+        <button type="button" className="btn sm ghost" onClick={() => void openApp()}>Open in default app</button>
+        <button type="button" className="btn sm ghost" onClick={() => void reveal()}>Reveal in Finder</button>
+      </>}
     </>
-  ) : undefined
-
-  const group = (title: string, rows: Owner[]) => (
-    <div className="files-group">
-      <h2>{title}</h2>
-      {rows.length === 0 ? <p className="hint pad">None yet</p> : (
-        <ul className="ftree">
-          {rows.map((o) => <OwnerTree key={o.id} owner={o} open={open.has(o.id)} onToggle={() => toggle(o.id)} selected={selected?.id} onSelect={setSelected} rev={rev} />)}
-        </ul>
-      )}
-    </div>
   )
 
   return (
-    <div className="files-split">
+    <>
       <nav className="files-tree" aria-label="All files">
-        {group('Mine · Bots', bots)}
-        {group('Shared · Crews', shared)}
+        <ul className="ftree">
+          {shown.map((o) => <OwnerTree key={o.id} owner={o} open={needle ? true : open.has(o.id)} onToggle={() => toggle(o.id)} selected={selected?.item.id} onSelect={(item) => setSelected({ item, agentId: o.id })} rev={rev} q={q} />)}
+        </ul>
       </nav>
       <div className="files-main">
         {toast && <p className="error-text pad" role="alert">{toast}</p>}
-        {selected ? <Viewer item={selected} actions={actions} /> : <EmptyState title="Choose a file" />}
+        {selected && <Viewer item={selected.item} actions={actions} />}
       </div>
-    </div>
+    </>
   )
 }
