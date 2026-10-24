@@ -12,6 +12,7 @@ import { errMsg, HttpError } from '../../util.js'
 import type { Principal } from '@boathouse/protocol'
 import { controlFor, NOTE_MAX } from './control.js'
 import { SCREEN } from './docker-display.js'
+import { probes } from './tool.js'
 import { RfbClientFilter } from './rfb-filter.js'
 import { overridden, sandboxFor, type DisplayAction, type DisplayStream } from './sandbox.js'
 
@@ -103,11 +104,13 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ control: ctl.active(id) })
   })
   const inputBody = z.object({
-    type: z.enum(['click', 'type', 'key']),
+    type: z.enum(['click', 'type', 'key', 'scroll']),
     x: z.number().int().optional(),
     y: z.number().int().optional(),
     text: z.string().max(2000).optional(),
     keys: z.string().max(40).optional(),
+    dir: z.enum(['up', 'down', 'left', 'right']).optional(),
+    amount: z.number().int().min(1).max(50).optional(),
   })
   app.post('/api/agents/:id/display/input', async (c) => {
     ownerOrDevice(c)
@@ -117,11 +120,18 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
     if (!ctl.active(id)) throw new HttpError(409, 'Take control before typing or tapping')
     const d = sandboxFor(ctx, id).display
     if (!d || (await d.status(id)) !== 'ready') throw new HttpError(409, 'The screen is not on')
+    // The phone must not inject keystrokes into a password field. The check is here, not only on the Bot's tool.
+    if ((b.type === 'type' || b.type === 'key') && await probes.password(ctx, id)) {
+      throw new HttpError(409, 'A password field is focused. Type it on your Mac.')
+    }
     let action: DisplayAction
-    if (b.type === 'click') {
-      if (b.x === undefined || b.y === undefined) throw new HttpError(400, 'A tap needs x and y')
+    if (b.type === 'click' || b.type === 'scroll') {
+      if (b.x === undefined || b.y === undefined) throw new HttpError(400, b.type === 'scroll' ? 'A scroll needs x and y' : 'A tap needs x and y')
       if (b.x < 0 || b.y < 0 || b.x >= d.size.width || b.y >= d.size.height) throw new HttpError(400, 'That tap is off the screen')
-      action = { type: 'click', x: b.x, y: b.y }
+      if (b.type === 'scroll') {
+        if (!b.dir) throw new HttpError(400, 'A scroll needs a direction')
+        action = { type: 'scroll', x: b.x, y: b.y, dir: b.dir, amount: b.amount ?? 3 }
+      } else action = { type: 'click', x: b.x, y: b.y }
     } else if (b.type === 'type') {
       if (!b.text) throw new HttpError(400, 'Nothing to type')
       action = { type: 'type', text: b.text }

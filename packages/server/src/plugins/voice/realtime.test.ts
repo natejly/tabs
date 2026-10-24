@@ -7,7 +7,8 @@ import WebSocket from 'ws'
 import { ensureToken } from '../../config.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import { realtimeUpgrades, relay, sessionUpdate, type Sock } from './realtime.js'
+import { VOICE_PROSE_INSTRUCTION } from '@boathouse/protocol'
+import { realtimeTools, realtimeUpgrades, relay, sessionUpdate, speechInstructions, type Sock } from './realtime.js'
 
 const devPlugin: PluginManifest = { id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined) }
 
@@ -37,6 +38,31 @@ test('locked session.update goes first; the model never auto-answers; relay.read
   assert.deepEqual(client.sent, [{ type: 'session.updated' }, { type: 'relay.ready' }])
 })
 
+test('speech-to-speech session answers with the bot instructions; a later speak still reads aloud', () => {
+  const speech = {
+    instructions: speechInstructions('You are Ada.'),
+    tools: realtimeTools([
+      { name: 'calendar', description: 'Read the calendar', properties: { day: { type: 'string' } }, required: ['day'] },
+      { name: 'voice_speak', description: 'Speak', properties: {}, required: [] },
+    ]),
+  }
+  assert.match(speech.instructions, /You are Ada/)
+  assert.ok(speech.instructions.includes(VOICE_PROSE_INSTRUCTION))
+  assert.equal(speech.tools.some((t) => t.name === 'voice_speak'), false)
+  const client = new Fake(), upstream = new Fake()
+  relay({ client, upstream, voice: 'alloy', silence: 500, allowSpeak: () => true, audit: () => {}, speech })
+  const session = upstream.sent[0].session
+  assert.equal(session.audio.input.turn_detection.create_response, true)
+  assert.equal(session.instructions, speech.instructions)
+  assert.equal(session.tools[0].name, 'calendar')
+  assert.equal(session.tool_choice, 'auto')
+  upstream.emit('message', Buffer.from(JSON.stringify({ type: 'session.updated' })))
+  client.emit('message', Buffer.from(JSON.stringify({ type: 'speak', text: 'The meeting is at noon.' })), false)
+  const speak = upstream.sent.find((m) => m.type === 'response.create')
+  assert.equal(speak.response.conversation, 'none')
+  assert.equal(speak.response.instructions.includes('Read the user message aloud'), true)
+})
+
 test('client events buffer until ready; speak becomes the verbatim response.create with conversation none', () => {
   const { upstream, say, up, audits, client } = setup()
   say({ type: 'speak', text: 'Hello there.' })
@@ -51,6 +77,16 @@ test('client events buffer until ready; speak becomes the verbatim response.crea
   assert.equal(audits.length, 1)
   assert.equal(audits[0].speaks, 1)
   assert.equal(upstream.closed, 1000)
+})
+
+test('speak strips markdown and still asks for a verbatim reading', () => {
+  const { upstream, say, up } = setup()
+  up({ type: 'session.updated' })
+  say({ type: 'speak', text: '**Hello** there.' })
+  const ev = upstream.sent.at(-1).response
+  assert.equal(ev.instructions, 'Read the user message aloud exactly as written, word for word. Add nothing, skip nothing, answer nothing.')
+  assert.equal(ev.input[0].content[0].text, 'Hello there.')
+  assert.equal(upstream.sent[0].session.instructions.includes('voice conversation'), false)
 })
 
 test('client session.update, response.create and unknown events never reach upstream; cancel and clear pass', () => {

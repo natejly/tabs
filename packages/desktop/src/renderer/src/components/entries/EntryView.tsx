@@ -8,7 +8,7 @@ import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
-import { costLabel, decisionWidget, errorView, formatMs, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
+import { costLabel, decisionWidget, errorView, formatMs, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
@@ -259,10 +259,15 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
     case 'error': {
       const v = errorView(b, advancedMode)
+      const again = retryText(entries)
       return (
         <div className="error-entry" role="alert">
           <span className="error-entry-ico"><Icon name="x" size={14} /></span>
-          <span className="grow">{v.text}{v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}</span>
+          <span className="grow">
+            {v.text}
+            {v.retry && again && <button type="button" className="btn sm" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }}>Try again</button>}
+            {v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}
+          </span>
         </div>
       )
     }

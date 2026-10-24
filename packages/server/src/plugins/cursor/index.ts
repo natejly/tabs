@@ -1,10 +1,16 @@
+import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
-import { errMsg, uid } from '../../util.js'
+import { errMsg, HttpError, uid } from '../../util.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { mem } from '../claude-code/memory.js'
 import { CODING_FREE_PCT, CODING_PAUSE_PCT, hasCodingSkill } from '../coding/gate.js'
-import { beginRun, cursorModel, pauseLive, type Job, type Sink } from './run.js'
+import { beginRun, cursorModel, ownerInput, pauseLive, runView, type Job, type Sink } from './run.js'
+
+const Input = z.object({
+  text: z.string().max(4000).optional(),
+  cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
+}).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 
 const GUIDE = 'cursor_run codes in a git repo (headless, new worktree). Follow the cursor_run rules in your instructions. A follow-up passes resume and is queued; do not paste into a terminal.'
 
@@ -79,5 +85,16 @@ const plugin: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   guide: GUIDE,
+  routes(app, ctx) {
+    app.get('/api/cursor/runs/:taskId', (c) => c.json(runView(ctx, c.req.param('taskId'))))
+    app.post('/api/cursor/runs/:taskId/input', async (c) => {
+      if ((c as unknown as { get(k: string): { kind?: string } | undefined }).get('principal')?.kind !== 'owner') return c.json({ error: 'Only the home device can do that' }, 403)
+      const p = Input.safeParse(await c.req.json().catch(() => null))
+      if (!p.success) throw new HttpError(400, 'Nothing to send')
+      const b = p.data
+      ownerInput(ctx, c.req.param('taskId'), b.text, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined)
+      return c.json({ ok: true })
+    })
+  },
 }
 export default plugin

@@ -1,18 +1,21 @@
 import { useEffect, useRef } from 'react'
 import { api, transcribe, voiceInfo } from '../api'
 import { useApp } from '../context'
+import { showHelp } from '../lib/helpme'
 import { useEvents } from '../useEvents'
 import { cleanForSpeech } from '../lib/speech'
 import { speak } from '../lib/speaker'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
-import { dictationEngine, markTurn, setPttRecording, setWakeArmed, shouldPlayTts, takeTurn } from '../lib/voiceRoute'
+import { dictationEngine, markTurn, setPttRecording, setWakeArmed, shouldPlayTts, spokenVoice, takeTurn } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
 type Win = Window & { __voice?: { down(): void; up(): void }; __voiceMockAudio?: boolean }
 
 /** Push-to-talk, the wake word, and spoken replies for turns that are not already inside a hands-free call. */
 export function VoiceHost() {
-  const { selected } = useApp()
+  const { selected, view, page } = useApp()
+  const place = useRef({ view, page })
+  place.current = { view, page }
   const talk = useTalk()
   const [settings] = useVoiceSettings()
   const agentId = useRef<string | null>(null)
@@ -63,8 +66,10 @@ export function VoiceHost() {
     let text = ''
     try { text = (await transcribe(blob, { engine })).trim() } catch { return }
     if (!text) return
+    const line = showHelp(text, place.current)
+    if (line) { if (settingsRef.current) void speak(line, settingsRef.current); return }
     markTurn(id, 'ptt', text)
-    await api.sendPrompt(id, text).catch(() => {})
+    await api.sendPrompt(id, text, undefined, undefined, undefined, undefined, undefined, spokenVoice('ptt', text)).catch(() => {})
   }
 
   useEffect(() => {

@@ -23,7 +23,7 @@ export function CodingSessions({ agentId, focus }: { agentId: string; focus?: st
   const { config } = useCodeConfig()
   const rows = useMemo(() => sessions && codingRows(sessions, tasks, config?.repos ?? [], agentId), [sessions, tasks, config, agentId])
   if (!rows) return <p className="hint">Loading sessions…</p>
-  return <CodingSessionList rows={rows} focus={focus} onOpen={(r) => { if (r.sessionId) openBeside({ type: 'code', id: r.sessionId, title: r.title }, agentId) }} />
+  return <CodingSessionList rows={rows} focus={focus} onOpen={(r) => openBeside({ type: 'code', id: r.sessionId ?? r.id, title: r.title, kind: r.cli === 'Cursor' ? 'cursor' : undefined }, agentId)} />
 }
 
 export function CodingSessionList({ rows, focus, onOpen }: { rows: CodingRow[]; focus?: string; onOpen(r: CodingRow): void }) {
@@ -42,9 +42,7 @@ export function CodingSessionList({ rows, focus, onOpen }: { rows: CodingRow[]; 
         )
         return (
           <li key={r.id} id={`coding-${r.id}`} className="item-col" data-testid="coding-session">
-            {r.sessionId
-              ? <button type="button" className="pane-row" aria-current={on ? 'true' : undefined} onClick={() => onOpen(r)}>{body}</button>
-              : <div className="pane-row">{body}</div>}
+            <button type="button" className="pane-row" aria-current={on ? 'true' : undefined} onClick={() => onOpen(r)}>{body}</button>
             <span className="hint truncate">{r.place}{r.activity ? ` · ${r.activity}` : ''}{r.commit ? ` · ${r.commit}` : ''}</span>
           </li>
         )
