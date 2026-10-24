@@ -2,9 +2,13 @@ import { test, expect, boxOf } from './fixtures'
 import type { Page } from '@playwright/test'
 
 async function go(page: Page, label: string) {
+  if (label === 'Settings') {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    return
+  }
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(label)
-  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: label, exact: true }).click()
   await expect(page.locator('.palette')).toHaveCount(0)
 }
 

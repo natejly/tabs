@@ -1,11 +1,17 @@
 import { test, expect, inside, boxOf, viewport, expectInside } from './fixtures'
 import type { Page, Locator } from '@playwright/test'
 
-/** Jump to a view through the palette (same path a user takes). */
+/** Settings, Routines and Activity are sidebar pages. Everything else is a palette command. */
 async function go(page: Page, label: string) {
+  if (label === 'Settings' || label === 'Routines' || label === 'Activity') {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    if (label !== 'Settings') await page.locator('.set-nav').getByRole('tab', { name: label, exact: true }).click()
+    return
+  }
+  const name = label === 'New bot' ? 'New agent' : label
   await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill(label)
-  await page.keyboard.press('Enter')
+  await page.locator('.palette input').fill(name)
+  await page.getByRole('option', { name, exact: true }).click()
   await expect(page.locator('.palette')).toHaveCount(0)
 }
 
@@ -24,6 +30,7 @@ async function sweepSelects(page: Page, scope: Locator = page.locator('body')) {
     const vals = await s.evaluate((e) => [...(e as HTMLSelectElement).options].filter((o) => !o.disabled).map((o) => o.value))
     const orig = await s.inputValue()
     if (vals.length < 2) continue
+    if (name === 'Autonomy' && orig === 'mixed') continue // Mixed is only listed while the surfaces disagree; picking one removes it
     const last = vals[vals.length - 1]!
     await s.selectOption(last)
     await expect(s, `select "${name}" took its last option`).toHaveValue(last) // saves are async: the value settles after the round trip
