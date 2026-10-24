@@ -1,4 +1,4 @@
-import type { Initiator } from '@boathouse/protocol'
+import type { Initiator, VoiceEngineChoice } from '@boathouse/protocol'
 
 export const MAX_SPOKEN = 1200
 
@@ -27,8 +27,18 @@ export function cleanForSpeech(md: string): string {
   return s
 }
 
-export const pickEngine = (settings: { engine: 'local' | 'openai' }, hasKey: boolean): 'local' | 'openai' =>
-  settings.engine === 'openai' && hasKey ? 'openai' : 'local'
+/** A saved `engine: 'local'` (a Mac voice) is a manual pick. `engine: 'openai'` with no `tts` is the old default, so it follows the key. */
+export function ttsChoice(s: { engine: 'local' | 'openai'; tts?: VoiceEngineChoice }): VoiceEngineChoice {
+  if (s.tts) return s.tts
+  return s.engine === 'local' ? 'local' : 'auto'
+}
+
+/** What to play. A pinned OpenAI engine with no key uses the Mac voice for this utterance; the saved choice stays OpenAI. */
+export function pickEngine(s: { engine: 'local' | 'openai'; tts?: VoiceEngineChoice }, hasKey: boolean): 'local' | 'openai' {
+  const choice = ttsChoice(s)
+  const resolved = choice === 'auto' ? (hasKey ? 'openai' : 'local') : choice
+  return resolved === 'openai' && !hasKey ? 'local' : resolved
+}
 
 export interface OwnSend { agentId: string; at: number }
 /**

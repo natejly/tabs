@@ -2,10 +2,11 @@ import {
   AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
   type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
-import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
+import { rowingOn, setRowing, subscribeRowing } from '../lib/rowing'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
@@ -22,6 +23,7 @@ import { Apps } from './Apps'
 import { Usage } from './Usage'
 import { DevicesPage } from './SettingsDevices'
 import { Routines } from './Routines'
+import { ComputerSettings } from './SettingsComputer'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -33,6 +35,7 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'computer', label: 'Computer', icon: 'terminal' },
   { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'devices', label: 'Devices', icon: 'computer' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
@@ -51,6 +54,7 @@ const NAV_MAX = () => 320
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
   const { settings, patchSettings, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
+  const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
   const [err, setErr] = useState<string | null>(null)
   const pages = PAGES.filter((p) => advancedMode || !ADVANCED_PAGES.includes(p.id))
   const cur = pages.some((p) => p.id === page) ? page : 'general'
@@ -106,6 +110,7 @@ export function Settings() {
               <Autonomy save={save} />
               <Notifications save={save} />
               <LocalSwitch label="Tweaker mode" hint="Show the rest of Settings, and full chat details" checked={advancedMode} set={setAdvancedMode} />
+              <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
               {advancedMode && (
                 <>
                   <Field label="Theme">
@@ -143,6 +148,7 @@ export function Settings() {
             </Sec>
             </>
           )}
+          {cur === 'computer' && <ComputerSettings />}
           {cur === 'apps' && <Apps />}
           {cur === 'devices' && <DevicesPage />}
           
@@ -393,7 +399,7 @@ function Corrections() {
   return (
     <div className="stack gap">
       <span className="item-title">Corrections</span>
-      <span className="hint">A thumbs-down with a note on a reply. This Bot applies them next time.</span>
+      <span className="hint">Corrections this Bot picked up from chat. It applies them next time.</span>
       {err && <Banner kind="error">{err}</Banner>}
       {rows.length === 0 && <span className="hint">None yet.</span>}
       {rows.map((row) => (

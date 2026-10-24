@@ -1,6 +1,6 @@
 import type { CodeSession, Task, TaskStatus } from '@boathouse/protocol'
 
-/** Labels the Coding sessions tab is allowed to show. Anything else is not confirmed. */
+/** Labels the Coding tab is allowed to show. Anything else is not confirmed. */
 export type CodingStatus = 'Running' | 'Waiting' | 'Done' | 'Failed'
 
 export interface CodingRow {

@@ -1,6 +1,4 @@
 import type { BoxResponse } from '@boathouse/protocol'
-import { accessSync, constants } from 'node:fs'
-import { delimiter, join } from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { ToolDef, TurnState } from '../../tools/types.js'
@@ -8,7 +6,8 @@ import type { PluginManifest } from '../types.js'
 import { controlFor } from './control.js'
 import { createBoxBrowser } from './browser.js'
 import { closeViewers, displayRoutes, displayUpgrades } from './display.js'
-import { boxName, createDockerBox, dockerCli } from './docker.js'
+import { appleBackend, cliOnPath, containerInstalled, dockerBackend, wrapBackend, type ComputerBackend } from './backend.js'
+import { boxName, containerCli, createDockerBox, dockerCli } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
 import { sandboxFor } from './sandbox.js'
 import { computerTool } from './tool.js'
@@ -17,24 +16,21 @@ import { offer, parseScan, scanScript } from './detect.js'
 import { boxTools } from './tools.js'
 import { computerWidgets, plainName } from './widgets.js'
 
+const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } })
+
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
-const docker = (ctx: Ctx) => {
-  const box = createDockerBox(ctx.cfg.boxImage, { maxRunning: ctx.cfg.maxBoxes, mounts: (id) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } }) })
-  // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container.
-  const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: ctx.cfg.boxImage })
+const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
+  const raw = backend.kind === 'apple-container' ? containerCli : dockerCli
+  const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx) })
+  // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
+  const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin })
   return Object.assign(box, { display, pipe: display.openPipe })
 }
 
-/** Is the docker CLI on PATH? Status is read on every render and turn, so the answer is cached for 30 s. */
-let dockerSeen: { at: number; path: string; ok: boolean } | null = null
-export const dockerInstalled = (): boolean => {
-  const path = process.env.PATH ?? ''
-  if (dockerSeen && dockerSeen.path === path && Date.now() - dockerSeen.at < 30_000) return dockerSeen.ok
-  const exe = process.platform === 'win32' ? 'docker.exe' : 'docker'
-  const ok = path.split(delimiter).some((d) => { try { accessSync(join(d, exe), constants.X_OK); return true } catch { return false } })
-  dockerSeen = { at: Date.now(), path, ok }
-  return ok
-}
+/** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
+export const dockerInstalled = (): boolean => cliOnPath('docker')
+
+const APPLE_MISSING = "The container CLI isn't installed, so Apple containers stay off."
 
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
 const usedBox = new WeakSet<TurnState>()
@@ -60,10 +56,16 @@ const computer: PluginManifest = {
   requires: 'box',
   consumes: ['sandbox'],
   provides: [
-    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: docker,
+    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: sandboxOf(dockerBackend),
       status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: 'Install Docker to give Bots their own computer.' }) },
+    { slot: 'sandbox', id: 'apple-container', label: 'Apple containers', description: 'One lightweight Linux VM per Bot, via Apple\'s container CLI', impl: sandboxOf(appleBackend),
+      status: () => (containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }) },
     { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: (ctx) => createBoxBrowser((id) => sandboxFor(ctx, id)),
-      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: "Install Docker: the browser runs in the Bot's computer." }) },
+      status: (ctx) => {
+        const apple = ctx.slots.chosen('sandbox') === 'apple-container'
+        if (apple) return containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }
+        return dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: "Install Docker: the browser runs in the Bot's computer." }
+      } },
   ],
   // ponytail: resets the Bot's chosen sandbox only; a box left on another provider after a switch is not reaped.
   upgrades: displayUpgrades,

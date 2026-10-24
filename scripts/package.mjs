@@ -39,8 +39,10 @@ cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
 mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
-const sck = resolve(root, 'packages/desktop/resources/native/boathouse-sck') // built by the desktop build (swiftc); signed with the app via Resources/bin
-if (existsSync(sck)) cpSync(sck, `${stage}/bin/boathouse-sck`)
+for (const bin of ['boathouse-sck', 'boathouse-ptt', 'boathouse-wake.app']) { // built by the desktop build (swiftc); signed with the app via Resources/bin
+  const src = resolve(root, 'packages/desktop/resources/native', bin)
+  if (existsSync(src)) cpSync(src, `${stage}/bin/${bin}`, { recursive: true })
+}
 const env = { ...process.env }
 if (!env.CSC_LINK && !env.CSC_NAME) env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
 run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })
