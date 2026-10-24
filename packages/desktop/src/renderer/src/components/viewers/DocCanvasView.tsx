@@ -9,7 +9,31 @@ import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
 import { Skeleton, useNow } from '../../ui'
 import { Markdown } from '../Markdown'
+import { FileBody } from './FileBody'
 import { FileEditor } from './FileEditor'
+
+/** File header: version, Edit, History, Close. No kind tag, reload, or copy. */
+export function FileToolbar({ title, version, editing, history, onEdit, onHistory, onClose, actions }: {
+  title: string
+  version?: number
+  editing: boolean
+  history: boolean
+  onEdit(): void
+  onHistory(): void
+  onClose?: () => void
+  actions?: ReactNode
+}) {
+  return (
+    <header className="viewer-head">
+      <strong className="truncate grow" title={title}>{title}</strong>
+      {version !== undefined && <span className="badge tnum">v{version}</span>}
+      <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={onEdit} disabled={editing}>Edit</button>
+      <button type="button" className="btn sm ghost" aria-pressed={history} onClick={onHistory}>History</button>
+      {actions}
+      {onClose && <button type="button" className="btn sm ghost" onClick={onClose}>Close</button>}
+    </header>
+  )
+}
 
 type Versions = Pick<CanvasVersion, 'version' | 'createdAt' | 'author'>[]
 
@@ -70,22 +94,27 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false }: 
     try { await (isFile ? api.restoreFile : api.restoreCanvas)(item.id, v); await load(); setMode('view') } catch (e) { setErr(errText(e)) }
   }
 
+  const fileBar = (
+    <FileToolbar title={title} version={curVersion} editing={editing} history={mode === 'history'} actions={actions} onClose={onClose}
+      onEdit={() => { setEditing(true); setMode('view') }} onHistory={() => toggle('history')} />
+  )
   return (
     <div className="viewer">
+      {isFile ? fileBar : (
       <header className="viewer-head">
         <strong className="truncate grow" title={title}>{title}</strong>
-        <span className="badge">{isCanvas ? 'Canvas' : isFile ? 'File' : 'Doc'}</span>
+        <span className="badge">{isCanvas ? 'Canvas' : 'Doc'}</span>
         {curVersion !== undefined && <span className="badge tnum">v{curVersion}</span>}
         <button className="btn sm ghost" onClick={() => { setNonce((n) => n + 1); void load() }}>Reload</button>
-        {isFile && file && <button className="btn sm ghost" aria-pressed={editing} onClick={() => { setEditing(true); setMode('view') }} disabled={editing}>Edit</button>}
-        {(isCanvas || isFile) && <button className="btn sm ghost" aria-pressed={mode === 'history'} onClick={() => toggle('history')}>History</button>}
-        {text !== undefined && !isFile && <button className="btn sm ghost" aria-pressed={mode === 'source'} onClick={() => toggle('source')}>View source</button>}
+        {isCanvas && <button className="btn sm ghost" aria-pressed={mode === 'history'} onClick={() => toggle('history')}>History</button>}
+        {text !== undefined && <button className="btn sm ghost" aria-pressed={mode === 'source'} onClick={() => toggle('source')}>View source</button>}
         {isCanvas
           ? <button className="btn sm ghost" disabled={html === undefined} onClick={save}>Save .{canvas?.format === 'tsx' ? 'tsx' : 'html'}</button>
           : <button className="btn sm ghost" disabled={text === undefined} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>}
         {actions}
         {onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}
       </header>
+      )}
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-body">
         {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : editing && file && mode === 'view' ? (
@@ -107,7 +136,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false }: 
           : isCanvas ? (canvas
             ? <iframe ref={frame} key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
             : !err && <Skeleton lines={6} />)
-          : isFile ? (file ? (markdownNotes(file.kind, file.name) ? <div className="viewer-doc"><Markdown text={file.text} /></div> : <pre className="viewer-source">{file.text}</pre>) : !err && <Skeleton lines={6} />)
+          : isFile ? (file ? <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} /> : !err && <Skeleton lines={6} />)
           : doc ? (doc.format === 'html'
             ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
             : <div className="viewer-doc"><Markdown text={doc.content} /></div>)
