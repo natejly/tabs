@@ -56,6 +56,7 @@ export function messageTokens(msgs: Msg[]): { history: number; attachments: numb
 /** Context bar data: real size of the session's last request, plus chars/4 estimates of what the prompt is made of. */
 export async function contextReport(ctx: Ctx, base: Agent, preview?: ContextOverride): Promise<ContextResponse> {
   const agent = preview ? { ...base, context: preview } : agentForTurn(ctx, base, base.currentSessionId) // preview: not saved; else this chat's overrides
+  if (preview) (agent as Agent & Record<symbol, true>)[Symbol.for('boathouse.contextPreview')] = true // OptMem: live wake, not the session pin
   const last = ctx.usage.last(agent.currentSessionId)
   const model = last?.model || ctx.settings.modelFor(agent)
   const used = last?.used ?? 0
