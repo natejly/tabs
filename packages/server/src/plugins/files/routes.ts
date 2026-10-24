@@ -28,7 +28,14 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
   /** Every file of the owner and every folder on disk (empty ones too), to draw the tree. */
   app.get('/api/files/tree', (c) => {
     const r = ref(q(c))
-    return c.json({ folders: store.folders(r), files: store.meta(r.id).filter((f) => !!f.ownerKind === r.shared).map(fileMeta) })
+    return c.json({
+      folders: store.folders(r),
+      files: store.meta(r.id).filter((f) => !!f.ownerKind === r.shared).map((f) => {
+        const row = fileMeta(f)
+        const clip = f.kind === 'image' || f.kind === 'other' ? '' : f.text.replace(/\s+/g, ' ').trim().slice(0, 160)
+        return clip ? { ...row, preview: clip } : row
+      }),
+    })
   })
   /** The folder itself, for Reveal in Finder. */
   app.get('/api/files/root', (c) => c.json({ dir: store.ensure(ref(q(c))) }))

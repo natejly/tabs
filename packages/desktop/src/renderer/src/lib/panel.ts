@@ -23,6 +23,12 @@ export function sideView(open: boolean, tabs: PanelItem[], active: string | null
   return tab.type === 'code' ? 'code' : 'file'
 }
 
+/** Closing the last viewer that covered the Bot panel returns to that panel's tab. Null keeps the side (the live tool view). */
+export function restorePaneTab(paneWasOpen: boolean, tab: string | null | undefined): string | null {
+  if (!paneWasOpen) return null
+  return tab || 'Library'
+}
+
 /** Open the viewer after the first snapshot when a tab is added, or the active tab is replaced (notes take the meeting tab's place). A close must not pop it back open. */
 export function sideReveal(prev: { n: number; active: string | null }, next: { n: number; active: string | null }, first: boolean): boolean {
   if (first) return false
