@@ -123,76 +123,31 @@ struct ExchangeList: View {
     }
 }
 
-/// Crew settings (Tweaker off): name, color, instructions and members. Shared files stay on the Mac.
+/// Crew settings, read-only. Ask in the thread to change them.
 struct CrewSettingsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     let id: String
-    @State private var name = ""
-    @State private var color = "blue"
-    @State private var text = ""
-    @State private var loaded = false
-    @State private var busy = false
 
     private var crew: Crew? { state.crew(id) }
     private var members: [Agent] { (crew?.memberIds ?? []).compactMap { state.agent($0) } }
-    private var others: [Agent] { state.agents.filter { $0.kind == "bot" && $0.archived != true && !(crew?.memberIds.contains($0.id) ?? true) } }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Crew") {
-                    TextField("Name", text: $name)
-                    Picker("Color", selection: $color) { ForEach(CrewColors.all, id: \.self) { Text(CrewColors.label($0)).tag($0) } }
-                }
-                Section {
-                    TextEditor(text: $text).frame(minHeight: 120)
-                } header: { Text("Instructions") } footer: {
-                    Text("A brief every Bot in this crew reads before it replies. \(text.count) / \(CrewColors.maxInstructions)")
-                }
-                Section("Members") {
-                    if members.isEmpty { Text("No Bots in this crew yet.").foregroundStyle(Theme.text3) }
-                    ForEach(members) { a in
-                        HStack { BotAvatar(agent: a, size: 28); Text(a.name); Spacer()
-                            Button("Remove", role: .destructive) { setMembers((crew?.memberIds ?? []).filter { $0 != a.id }) }.font(.footnote).disabled(!state.canWrite || busy)
-                        }
+            List {
+                if let crew {
+                    LabeledContent("Name", value: crew.name)
+                    LabeledContent("Color", value: CrewColors.label(crew.color ?? "gray"))
+                    Section("Instructions") { Text((crew.instructions ?? "").isEmpty ? "None" : crew.instructions!).font(.body) }
+                    Section("Members") {
+                        if members.isEmpty { Text("None").foregroundStyle(Theme.text3) }
+                        ForEach(members) { a in HStack { BotAvatar(agent: a, size: 28); Text(a.name) } }
                     }
-                    if !others.isEmpty {
-                        Menu {
-                            ForEach(others) { a in Button(a.name) { setMembers((crew?.memberIds ?? []) + [a.id]) } }
-                        } label: { Label("Add Bot", systemImage: "plus") }.disabled(!state.canWrite || busy)
-                    }
-                }
-                if !state.canWrite { Section { Text("Saving is off while you are offline.").font(.footnote).foregroundStyle(Theme.warn) } }
-            }
-            .parityChrome("Crew settings")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save") { save() }.disabled(busy || !state.canWrite || name.trimmingCharacters(in: .whitespaces).isEmpty || text.count > CrewColors.maxInstructions)
+                    Section { Text("Ask in the thread to change the crew.").font(.footnote).foregroundStyle(Theme.text3) }
                 }
             }
-            .onAppear {
-                guard !loaded, let c = crew else { return }
-                name = c.name; color = c.color ?? "blue"; text = c.instructions ?? ""; loaded = true
-            }
-        }
-    }
-
-    private func save() {
-        busy = true
-        Task {
-            let ok = await state.attempt { _ = try await state.api?.updateCrew(id, CrewPatch(name: name.trimmingCharacters(in: .whitespaces), color: color, instructions: text)); await state.refresh() }
-            busy = false
-            if ok { dismiss() }
-        }
-    }
-
-    private func setMembers(_ ids: [String]) {
-        busy = true
-        Task {
-            await state.attempt { _ = try await state.api?.updateCrew(id, CrewPatch(memberIds: ids)); await state.refresh() }
-            busy = false
+            .parityChrome("Crew")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
     }
 }
