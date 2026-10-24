@@ -115,6 +115,23 @@ test('notes: against a hybrid store an unrelated message gets no excerpts, a par
   } finally { m.cleanup() }
 })
 
+test('rerank on without a model still returns the fusion hit', async () => {
+  const prev = process.env.BOATHOUSE_LLAMA_RERANKER
+  delete process.env.BOATHOUSE_LLAMA_RERANKER
+  const m = setup()
+  try {
+    m.ctx.settings.put({ rerank: true })
+    const f = createFile(m.ctx, m.main.id, 'notes.md', 'The harbor migration cutoff is March.', 'owner')
+    await sweep(m.ctx)
+    await m.rag().idle()
+    assert.equal((await m.rag().search('harbor migration cutoff', { owners: [m.main.id] }))[0]?.ref, f.id)
+  } finally {
+    m.stop(); m.cleanup()
+    if (prev === undefined) delete process.env.BOATHOUSE_LLAMA_RERANKER
+    else process.env.BOATHOUSE_LLAMA_RERANKER = prev
+  }
+})
+
 test('touching a non-chosen engine never wipes the active index', () => {
   const m = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'local' })
   try {

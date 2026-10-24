@@ -76,7 +76,8 @@ export function parseBlock(s: string): Range {
   return [lo, hi]
 }
 
-interface Row { idx: number; text: string; created_at: number; dead: number }
+interface Row { idx: number; text: string; created_at: number; dead: number; superseded_by: number | null }
+const current = (r: Row) => !r.dead && r.superseded_by == null
 
 export class OptMem {
   constructor(private db: DB) {}
@@ -88,12 +89,12 @@ export class OptMem {
   append(agent: string, text: string, source?: string, at = Date.now(), by?: string): number {
     return this.db.transaction(() => {
       const idx = this.len(agent)
-      this.db.prepare('INSERT INTO mem_log(agent_id,idx,text,created_at,source,by) VALUES(?,?,?,?,?,?)').run(agent, idx, oneLine(text), at, source ?? null, by ?? null)
+      this.db.prepare('INSERT INTO mem_log(agent_id,idx,text,created_at,source,by,valid_from) VALUES(?,?,?,?,?,?,?)').run(agent, idx, oneLine(text), at, source ?? null, by ?? null, at)
       return idx
     })()
   }
   private rows(agent: string, lo: number, hi: number): Row[] {
-    return this.db.prepare('SELECT idx,text,created_at,dead FROM mem_log WHERE agent_id=? AND idx>=? AND idx<? ORDER BY idx').all(agent, lo, hi) as Row[]
+    return this.db.prepare('SELECT idx,text,created_at,dead,superseded_by FROM mem_log WHERE agent_id=? AND idx>=? AND idx<? ORDER BY idx').all(agent, lo, hi) as Row[]
   }
   private line = (r: Row) => `#${r.idx} ${date(r.created_at)} ${r.dead ? '(removed)' : r.text}`
 
@@ -123,7 +124,7 @@ export class OptMem {
     if (!first) return undefined
     const [lo, hi] = first
     let body: string
-    if (hi - lo <= RAW_MAX) body = this.rows(agent, lo, hi).filter((r) => !r.dead).map((r) => `  ${this.line(r)}`).join('\n')
+    if (hi - lo <= RAW_MAX) body = this.rows(agent, lo, hi).filter(current).map((r) => `  ${this.line(r)}`).join('\n')
     else {
       const mid = (lo + hi) / 2
       body = [[lo, mid], [mid, hi]].map(([a, b]) => `  #${id(a!, b!)} ${this.node(agent, a!, b!) ?? ''}`).join('\n')
@@ -145,7 +146,7 @@ export class OptMem {
     for (const [lo, hi] of cover(T, size)) {
       if (hi - lo === 1) {
         const r = this.rows(agent, lo, hi)[0]!
-        if (!r.dead) lines.push(this.line(r))
+        if (current(r)) lines.push(this.line(r))
       } else lines.push(`#${id(lo, hi)} ${this.node(agent, lo, hi) ?? '(not compressed yet; memory_zoom opens it)'}`)
     }
     const todo = this.pending(agent)
@@ -157,7 +158,7 @@ export class OptMem {
   recall(agent: string, regex: string): string {
     let re: RegExp
     try { re = new RegExp(regex, 'i') } catch (e) { throw new Error(`bad regex: ${(e as Error).message}`) }
-    const hits = this.rows(agent, 0, Number.MAX_SAFE_INTEGER).filter((r) => !r.dead).map((r) => this.line(r)).filter((l) => re.test(l))
+    const hits = this.rows(agent, 0, Number.MAX_SAFE_INTEGER).filter(current).map((r) => this.line(r)).filter((l) => re.test(l))
     if (!hits.length) return 'No match.'
     let size = 0, from = hits.length
     while (from > 0 && size + bytes(hits[from - 1]!) + 1 <= RECALL_BYTES) size += bytes(hits[--from]!) + 1
@@ -171,7 +172,11 @@ export class OptMem {
     const mid = (lo + hi) / 2
     return [[lo, mid], [mid, hi]]
       .filter(([a]) => a! < T)
-      .map(([a, b]) => (b! - a! === 1 ? this.line(this.rows(agent, a!, b!)[0]!) : `#${id(a!, b!)} ${this.node(agent, a!, b!) ?? 'not compressed yet'}`))
+      .flatMap(([a, b]) => {
+        if (b! - a! !== 1) return [`#${id(a!, b!)} ${this.node(agent, a!, b!) ?? 'not compressed yet'}`]
+        const r = this.rows(agent, a!, b!)[0]!
+        return r.superseded_by == null ? [this.line(r)] : []
+      })
       .join('\n')
   }
 
@@ -179,6 +184,18 @@ export class OptMem {
    * The one deviation from "never edited": revocation (P6) and owner deletion blank the entry and drop every summary that
    * covers it, so the next naps rebuild without it.
    */
+  /** Soft-delete: the row and its text stay, but wake, recall and list skip it. `byIdx` is the line that replaced it. */
+  supersede(agent: string, lineId: string, byIdx: number): number | undefined {
+    const m = /^(.+):(\d+)$/.exec(lineId)
+    if (!m || m[1] !== agent || Number(m[2]) === byIdx) return undefined
+    const idx = Number(m[2])
+    return this.db.transaction(() => {
+      const changes = this.db.prepare('UPDATE mem_log SET superseded_by=? WHERE agent_id=? AND idx=? AND dead=0 AND superseded_by IS NULL').run(byIdx, agent, idx).changes
+      if (!changes) return undefined
+      this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(agent, idx, idx)
+      return idx
+    })()
+  }
   tombstone(agent: string, idxs: number[]): void {
     this.db.transaction(() => {
       for (const i of idxs) {
@@ -215,7 +232,7 @@ export class OptMem {
     this.db.prepare('DELETE FROM mem_tree WHERE agent_id=?').run(agent)
   }
   list(agent?: string): MemoryLine[] {
-    const q = `SELECT agent_id,idx,text,created_at,source,by FROM mem_log WHERE dead=0 ${agent ? 'AND agent_id=? ' : ''}ORDER BY agent_id,idx`
+    const q = `SELECT agent_id,idx,text,created_at,source,by FROM mem_log WHERE dead=0 AND superseded_by IS NULL ${agent ? 'AND agent_id=? ' : ''}ORDER BY agent_id,idx`
     const rows = (agent ? this.db.prepare(q).all(agent) : this.db.prepare(q).all()) as { agent_id: string; idx: number; text: string; created_at: number; source: string | null; by: string | null }[]
     return rows.map((r) => ({
       id: `${r.agent_id}:${r.idx}`, agentId: r.agent_id, index: r.idx, text: r.text, createdAt: r.created_at, scope: r.agent_id === OWNER ? 'owner' : 'bot',
@@ -265,7 +282,13 @@ export const legacy = (ctx: Ctx) => ctx.store<Memory>('memories')
 
 /** Boot: add `by`; once import legacy memories; once import the old About-you text as shared lines (the `memory` consumer gives every Bot the plugin). */
 export function migrateMemory(ctx: Ctx): void {
-  if (!(ctx.db.prepare('PRAGMA table_info(mem_log)').all() as { name: string }[]).some((c) => c.name === 'by')) ctx.db.exec('ALTER TABLE mem_log ADD COLUMN by TEXT')
+  const have = new Set((ctx.db.prepare('PRAGMA table_info(mem_log)').all() as { name: string }[]).map((c) => c.name))
+  if (!have.has('by')) ctx.db.exec('ALTER TABLE mem_log ADD COLUMN by TEXT')
+  if (!have.has('superseded_by')) ctx.db.exec('ALTER TABLE mem_log ADD COLUMN superseded_by INTEGER')
+  if (!have.has('valid_from')) {
+    ctx.db.exec('ALTER TABLE mem_log ADD COLUMN valid_from INTEGER')
+    ctx.db.exec('UPDATE mem_log SET valid_from=created_at WHERE valid_from IS NULL')
+  }
   if (!kvGet(ctx.db, 'memory.migrated')) {
     mem(ctx).migrate(legacy(ctx).list())
     kvSet(ctx.db, 'memory.migrated', '1')
