@@ -2,6 +2,7 @@ import type { Task } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useNow } from '../ui'
 
 const KIND: Record<Task['kind'], string> = { shell: 'Shell', subagent: 'Subagent', cli: 'Coding', build: 'Build' }
@@ -66,6 +67,7 @@ export function WorkerList({ tasks, now, tweaker, variant, tails, logId, onStop,
 /** Tweaker mode only. Normal mode renders nothing (the chat shows the working mark). */
 export function BackgroundWorkers({ agentId, variant }: { agentId: string; variant: 'pane' | 'chat' }) {
   const { tasks, advancedMode } = useApp()
+  const codingOn = useDesktopPlugins().enabled.includes('coding')
   const now = useNow(1000, advancedMode)
   const [logId, setLogId] = useState<string | null>(null)
   const [tails, setTails] = useState<Record<string, string>>({})
@@ -79,7 +81,7 @@ export function BackgroundWorkers({ agentId, variant }: { agentId: string; varia
   }, [advancedMode, logId])
   return (
     <WorkerList
-      tasks={tasks.filter((t) => t.agentId === agentId)}
+      tasks={tasks.filter((t) => t.agentId === agentId && (codingOn || t.kind !== 'cli'))}
       now={now}
       tweaker={advancedMode}
       variant={variant}

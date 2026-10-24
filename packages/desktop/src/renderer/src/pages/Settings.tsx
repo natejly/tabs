@@ -7,7 +7,6 @@ import { api, errText, req } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { rowingOn, setRowing, subscribeRowing } from '../lib/rowing'
-import { codingView, setCodingView, subscribeCodingView, type CodeView } from '../lib/code/view'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
@@ -64,7 +63,6 @@ export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
   const { settings, patchSettings, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
   const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
-  const codeView = useSyncExternalStore(subscribeCodingView, codingView, () => 'summary' as const)
   const [err, setErr] = useState<string | null>(null)
   const allowed = visibleSettingsPages(advancedMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
@@ -146,14 +144,6 @@ export function Settings() {
               <MorningNote />
               <LocalSwitch label="Tweaker mode" hint="Show the rest of Settings, and full chat details" checked={advancedMode} set={setAdvancedMode} />
               <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
-              <Field label="Coding session view">
-                {(id) => (
-                  <select id={id} aria-label="Coding session view" value={codeView} onChange={(e) => { const v = e.target.value; if (v === 'summary' || v === 'terminal') setCodingView(v as CodeView) }}>
-                    <option value="summary">Summary</option>
-                    <option value="terminal">Terminal</option>
-                  </select>
-                )}
-              </Field>
               {advancedMode && (
                 <>
                   <TimezoneSection save={save} />
