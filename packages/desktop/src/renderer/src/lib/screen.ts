@@ -82,6 +82,11 @@ export function screenView(d: DisplayResponse | null, conn: Conn): ScreenView {
   return d.display === 'asleep' ? { badge: { text: 'Asleep', tone: '' }, placeholder: 'Asleep. Click to wake', canWake: true, live: false } : { badge: { text: 'Starting', tone: '' }, placeholder: 'Connecting…', canWake: false, live: false }
 }
 
+/** Reset deletes the computer and its saved site logins. The Files folder on this Mac stays. */
+export const RESET_CONFIRM = "Reset this Bot's computer? Installed programs and saved site logins will be erased. Files in the Files list stay."
+export const BOX_STOP_FAIL = "Couldn't stop this Bot's computer. Try again."
+export const BOX_RESET_FAIL = "Couldn't reset this Bot's computer. Try again."
+
 // ---- approval card marker ----
 /** The last "(x, y)" in an action's detail line ("Click (640, 412)", "Drag (1, 2) to (3, 4)"). */
 export function coordFromDetail(detail: string): [number, number] | undefined {

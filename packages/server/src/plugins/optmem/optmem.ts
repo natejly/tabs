@@ -199,6 +199,17 @@ export class OptMem {
     this.tombstone(m![1]!, [Number(m![2])])
     return true
   }
+  /** Owner edit. The log stays append-only except this and tombstone; summaries that covered the line are dropped so the next nap rebuilds them. */
+  edit(lineId: string, text: string): boolean {
+    const m = /^(.+):(\d+)$/.exec(lineId)
+    if (!m) return false
+    const agent = m[1]!, idx = Number(m[2])
+    const live = this.db.prepare('SELECT 1 x FROM mem_log WHERE agent_id=? AND idx=? AND dead=0').get(agent, idx)
+    if (!live) return false
+    this.db.prepare('UPDATE mem_log SET text=? WHERE agent_id=? AND idx=?').run(oneLine(text), agent, idx)
+    this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(agent, idx, idx)
+    return true
+  }
   delByAgent(agent: string): void {
     this.db.prepare('DELETE FROM mem_log WHERE agent_id=?').run(agent)
     this.db.prepare('DELETE FROM mem_tree WHERE agent_id=?').run(agent)

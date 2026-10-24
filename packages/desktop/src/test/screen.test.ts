@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DisplayResponse } from '@boathouse/protocol'
-import { bearerProtocol, botUsingScreen, consumeTakeover, controlBar, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, paceQuality, requestTakeover, retryDelay, screenView, stepControl, viewOnly, winningView, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
+import { bearerProtocol, botUsingScreen, BOX_RESET_FAIL, BOX_STOP_FAIL, consumeTakeover, controlBar, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, paceQuality, requestTakeover, RESET_CONFIRM, retryDelay, screenView, stepControl, viewOnly, winningView, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
 
 const run = (events: ControlEvent[]) => {
   let s: ControlState = INITIAL_CONTROL
@@ -85,6 +85,14 @@ test('takeover request is consumed once', () => {
   requestTakeover('bot-1')
   assert.equal(consumeTakeover('bot-1'), true)
   assert.equal(consumeTakeover('bot-1'), false)
+})
+
+test('reset says files in the Files list stay', () => {
+  assert.match(RESET_CONFIRM, /Files in the Files list stay/)
+  assert.match(RESET_CONFIRM, /saved site logins/)
+  assert.doesNotMatch(RESET_CONFIRM, /files and installed software will be erased/)
+  assert.match(BOX_STOP_FAIL, /Try again/)
+  assert.match(BOX_RESET_FAIL, /Try again/)
 })
 
 test('controlBar: says who has the screen; hidden when not live', () => {
