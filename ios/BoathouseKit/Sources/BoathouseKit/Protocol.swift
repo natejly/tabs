@@ -233,6 +233,8 @@ public struct WidgetBody: Codable, Equatable, Hashable, Sendable {
 }
 public struct ErrorBody: Codable, Equatable, Hashable, Sendable { public var message: String; public var code: String? }
 public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String }
+public struct EventLineOpen: Codable, Equatable, Hashable, Sendable { public var kind: String; public var id: String? }
+public struct EventLineBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var open: EventLineOpen? }
 public struct DigestBody: Codable, Equatable, Hashable, Sendable { public var items: [DigestItem] }
 public struct PlanBody: Codable, Equatable, Hashable, Sendable { public var todos: [PlanItem] }
 public struct SuggestionBody: Codable, Equatable, Hashable, Sendable {
@@ -261,6 +263,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
     case outbox(OutboxBody)
     case widget(WidgetBody)
     case error(ErrorBody)
+    case eventLine(EventLineBody)
     case notice(NoticeBody)
     case digest(DigestBody)
     case plan(PlanBody)
@@ -285,6 +288,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
         case .outbox: return "outbox"
         case .widget: return "widget"
         case .error: return "error"
+        case .eventLine: return "event_line"
         case .notice: return "notice"
         case .digest: return "digest"
         case .plan: return "plan"
@@ -310,6 +314,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
             case "outbox": self = .outbox(try OutboxBody(from: decoder))
             case "widget": self = .widget(try WidgetBody(from: decoder))
             case "error": self = .error(try ErrorBody(from: decoder))
+            case "event_line": self = .eventLine(try EventLineBody(from: decoder))
             case "notice": self = .notice(try NoticeBody(from: decoder))
             case "digest": self = .digest(try DigestBody(from: decoder))
             case "plan": self = .plan(try PlanBody(from: decoder))
@@ -338,6 +343,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
         case .outbox(let b): try b.encode(to: encoder)
         case .widget(let b): try b.encode(to: encoder)
         case .error(let b): try b.encode(to: encoder)
+        case .eventLine(let b): try b.encode(to: encoder)
         case .notice(let b): try b.encode(to: encoder)
         case .digest(let b): try b.encode(to: encoder)
         case .plan(let b): try b.encode(to: encoder)
