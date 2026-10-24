@@ -1762,3 +1762,17 @@ button.reaction-pill { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .tile:hover, .tile-min:hover, .tile-close:hover, .tile-chip-restore:hover { transform: none; }
 }
+
+/* floating voice panel (#/voice) */
+.vover { height: 100vh; display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); overflow: hidden; }
+.vover-top { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); }
+.vover-mode { flex: 1; min-width: 0; color: var(--text-2); font-size: var(--fs-2); }
+.vover-actions { display: flex; gap: var(--s-2); }
+.vover .btn.icon { width: 44px; height: 44px; border-radius: var(--radius-full); }
+.vover .btn[aria-pressed='true'] { background: var(--surface-hover); color: var(--bad); }
+.vover .end-call { background: var(--bad); border-color: var(--bad); color: var(--accent-fg); }
+.vover-log { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); }
+.vover-user { display: flex; justify-content: flex-end; }
+.vover-bot { display: flex; justify-content: flex-start; }
+.vover-bot .bubble { background: var(--bg); border: 1px solid var(--border); border-radius: 18px 18px 18px 6px; padding: var(--s-2) var(--s-4); max-width: 82%; }
+.vover-status { margin: 0; text-align: center; }
