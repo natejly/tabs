@@ -104,7 +104,7 @@ test('pass: a pass then a message keeps the conversation going (the pass counter
 test('parallel thinking, serial posting: two picked Bots run at once and post in finish order', run(async ({ cast, a, b, owner, said, idle }) => {
   let n = 0
   cast.route = () => (++n === 1 ? pick(a.id, b.id) : [])
-  cast.say(a.id, { text: 'slow one', delay: 120 }).say(b.id, { text: 'fast one', delay: 10 })
+  cast.say(a.id, { text: 'slow one', delay: 80, waitFor: 2 }).say(b.id, { text: 'fast one', delay: 10, waitFor: 2 })
   await owner('both of you', 'pp1')
   await idle()
   assert.deepEqual(said(), ['Ben: fast one', 'Ann: slow one'])
