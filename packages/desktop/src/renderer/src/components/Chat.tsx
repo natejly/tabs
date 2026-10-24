@@ -9,6 +9,7 @@ import { bubblesOn, bubbleRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../lib/screen'
+import { surfaceError } from '../lib/chatSend'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
 import { panelInit, sideReveal, sideView, type PanelAction } from '../lib/panel'
 import { startersFor } from '../lib/starters'
@@ -296,7 +297,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
           {!loaded && <SkeletonList rows={4} />}
-          {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
+          {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{surfaceError(error, advancedMode)}</Banner>}
           {loaded && !error && entries.length === 0 && (
             <>
               <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <Icon name="folder" size={22} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />

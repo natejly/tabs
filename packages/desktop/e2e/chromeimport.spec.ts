@@ -62,18 +62,22 @@ const shot = async (page: Page, info: TestInfo, name: string) => {
   if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: join(dir, `${name}-${info.project.name}.png`) }) }
 }
 async function openComputer(page: Page, botId: string) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+  const tweaker = page.getByRole('switch', { name: 'Tweaker mode' })
+  if ((await tweaker.getAttribute('aria-checked')) !== 'true') await tweaker.click()
   await page.locator(`.rail-bot[data-id="${botId}"]`).click()
   await page.getByRole('button', { name: 'Show side panel' }).click()
   await page.getByRole('tab', { name: 'Computer' }).click()
   await expect(page.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
 }
 test.describe('Chrome import', () => {
-  test('the Computer tab has no import button; an empty list stays hidden', async ({ page, env }, info) => {
+  test('the Computer tab offers Import from Chrome; an empty list has no Re-import', async ({ page, env }, info) => {
     await openComputer(page, env.throwaway)
     await shot(page, info, '1-computer-tab')
-    await expect(page.getByRole('button', { name: 'Import from Chrome…' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Import from Chrome…' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Re-import' })).toHaveCount(0)
-    await expect(page.getByRole('region', { name: 'Chrome logins' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Chrome logins' })).toBeVisible()
   })
 
   test('an imported grant shows on the Computer tab; Revoke and Forget remove it (real box browser)', async ({ page, env }, info) => {
@@ -92,14 +96,15 @@ test.describe('Chrome import', () => {
       const grants = page.getByRole('list', { name: 'Imported logins' })
       await expect(grants).toContainText('github.test', { timeout: 20_000 })
       await expect(grants).toContainText('3 cookies')
-      await expect(page.getByRole('button', { name: 'Re-import' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Re-import' })).toBeVisible()
       await expect(page.getByRole('region', { name: 'Chrome logins' }).getByText('These sites will treat the Bot as you.')).toBeVisible()
       await shot(page, info, '6-grants')
       await grants.locator('li', { hasText: 'notion.test' }).getByRole('button', { name: 'Revoke' }).click()
       await expect(grants.locator('li')).toHaveCount(1)
       await page.getByRole('button', { name: 'Forget imported sessions' }).click()
       await expect(page.getByRole('list', { name: 'Imported logins' })).toHaveCount(0)
-      await expect(page.getByRole('region', { name: 'Chrome logins' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Import from Chrome…' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Re-import' })).toHaveCount(0)
       await shot(page, info, '7-forgotten')
     } finally {
       stop()

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ChromeGrant, ChromeOrigin } from '@boathouse/protocol'
-import { confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/lib/chromeimport'
+import { confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/lib/chromeimport'
 
 const NOW = 1_800_000_000_000
 const O: ChromeOrigin[] = [
@@ -45,6 +45,10 @@ test('grants: active shows age and count; revoking and missing say what will hap
 
 test('result lines name what was copied and what could not be read', () => {
   assert.deepEqual(resultLines({ imported: { 'github.com': 3 }, skipped: { 'github.com': 2, 'x.com': 0 }, asking: true }), ['github.com: 3 cookies copied', 'github.com: 2 could not be read and was left out'])
+})
+
+test('re-import refreshes every site that is not already being removed', () => {
+  assert.deepEqual(reimportSites([{ site: 'a.com', status: 'active' }, { site: 'b.com', status: 'missing' }, { site: 'c.com', status: 'revoking' }]), ['a.com', 'b.com'])
 })
 
 test('fixed copy keeps its points: acts as you, can do anything, choose carefully, Keychain prompt explained, revoke removes, cookies only', () => {

@@ -1,3 +1,4 @@
+import { emit } from './bus'
 import type { PaneTab } from './paneTabs'
 export type { PaneTab }
 /** What a command may do; Composer/Chat supply the real implementations. */
@@ -47,7 +48,7 @@ export const COMMANDS: Command[] = [
       await e.remember(a.trim(), true); e.notify('Remembered for all Bots')
     },
   },
-  pane('memory', 'Details', 'Show memory'),
+  { name: 'memory', description: 'Show what Bots remember', run: () => emit('navigate', 'settings:memory') },
   pane('knowledge', 'Library', 'Show instructions and files'),
   pane('library', 'Library', "Show this Bot's files"),
   { ...pane('computer', 'Computer', "Show the Bot's computer"), advancedOnly: true },

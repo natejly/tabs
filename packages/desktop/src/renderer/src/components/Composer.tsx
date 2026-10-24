@@ -18,7 +18,7 @@ import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
 import { meetingsOn } from '../lib/meetings/prefs'
 import { showHelp } from '../lib/helpme'
-import { shownError } from '../lib/visibility'
+import { composerButtons, retryPayload, surfaceError } from '../lib/chatSend'
 import { useVoiceSettings } from '../lib/voiceApi'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
@@ -26,7 +26,7 @@ import { useTalk } from './TalkProvider'
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
 interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; file: File; ref?: AttachmentRef; error?: string }
-type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string }
+type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string; messageId: string; queue: boolean }
 const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', csv: 'sheet', image: 'file', text: 'file' }
 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
@@ -227,12 +227,12 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const [vs] = useVoiceSettings()
   const push = vs?.handsFree === 'ptt'
   const voiceFor = (t: string) => spokenVoice(talk.active && talk.agentId === agentId ? 'handsfree' : 'typed', t)
-  const submit = async (payload: Payload, queue = false) => {
+  const submit = async (payload: Payload) => {
     setSending(true)
     setError(null)
-    last.current = { ...payload, queue }
+    last.current = payload
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue, voiceFor(payload.text), payload.replyTo)
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, voiceFor(payload.text), payload.replyTo, payload.messageId)
       last.current = null
     } catch (e) {
       setError(errText(e))
@@ -255,14 +255,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
     onPending?.(true)
     markTurn(agentId, 'typed', t)
-    const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId }
+    const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue }
     setReply(null)
     setText('')
     setChips([])
     setImages([])
     setDocs([])
     setAttachErr(null)
-    void submit(payload, queue)
+    void submit(payload)
   }
   const pickCommand = (c: (typeof COMMANDS)[number], run: boolean) => {
     if (c.args || !run) { setText(`/${c.name} `); area.current?.focus() } else void runCommand(c, '')
@@ -273,8 +273,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const recording = usePttRecording()
   const wakeArmed = useWakeArmed()
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
-  const showStop = busy && !hasContent
-  const stoppedMsg = error && /stopped/i.test(error)
+  const actions = composerButtons(busy, hasContent)
+  const stoppedMsg = error && /^stopped\b/i.test(error.trim())
 
   return (
     <div className="composer-wrap">
@@ -282,15 +282,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         <Banner
           kind={stoppedMsg ? 'warn' : 'error'}
           onDismiss={() => setError(null)}
-          onRetry={!stoppedMsg && last.current ? () => {
-            const p = last.current!
-            setText((cur) => (cur === p.text ? '' : cur))
-            setImages((cur) => (cur === p.images || cur.length === p.images.length ? [] : cur))
-            setDocs([])
-            void submit(p, p.queue)
-          } : undefined}
+          onRetry={!stoppedMsg && last.current ? () => { void submit(retryPayload(last.current!)) } : undefined}
         >
-          {shownError(error, advancedMode)}
+          {surfaceError(error, advancedMode)}
         </Banner>
       )}
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
@@ -386,11 +380,12 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               {hands.live && <span className="boat-live" aria-hidden="true" />}
             </button></Tip>
           )}
-          {showStop ? (
+          {actions.stop && (
             <Tip label="Stop (⌘.)" side="top"><button type="button" className="btn danger primary icon send" onClick={stop} aria-label="Stop">
               <Icon name="stop" size={14} />
             </button></Tip>
-          ) : (
+          )}
+          {actions.send && (
             <Tip label={busy && advancedMode ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
