@@ -1138,8 +1138,11 @@ export class Loop {
         break
       }
 
-      // A spoken turn on the small fast model reached for a tool: nothing runs on it. The Bot's own model sees the same history and decides.
-      if (!o.child && !quiet && ctx.settings.dropTurnModel(t.agent.id)) {
+      // A spoken turn on the small fast model reached for a real tool: nothing runs on it, and its draft is wiped. The Bot's own model writes the one reply.
+      // A tool that ends the turn (voice_speak) is not a handoff: the words already streamed are the reply.
+      const handsOff = uses.some((u) => !snap.defs.find((d) => d.name === u.name)?.endsTurn)
+      if (!o.child && !quiet && ctx.settings.dropTurnModel(t.agent.id) && handsOff) {
+        this.blankText(t, finalText)
         const note = 'Not run: handed to the Bot\'s full model.'
         for (const u of uses) { const e = openCall(ctx, t, { toolUseId: u.id, name: u.name, input: u.input }); closeCall(ctx, e, t.agent.id, { tool: u.name, input: u.input, source, status: 'cancelled', output: note }) }
         ctx.msgs.append(t.mSessionId, { role: 'user', content: uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: note })) })

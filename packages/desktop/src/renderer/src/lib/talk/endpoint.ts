@@ -15,7 +15,7 @@ export interface HoldInput {
 }
 
 export const MIN_HOLD_MS = 300
-export const QUIET_MS = 250
+export const QUIET_MS = 120
 
 // Words a sentence cannot end on: the speaker is mid-thought.
 const OPEN = new Set(['and', 'but', 'so', 'because', 'or', 'if', 'the', 'a', 'an', 'to', 'of', 'with', 'that', 'which', 'then', 'when', 'for', 'in', 'on', 'at', 'my', 'your', 'is', 'are', 'um', 'uh', 'like', 'also', 'plus', 'about'])
