@@ -1,7 +1,7 @@
 import type { ProviderInfo, QuickCheckModel } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import { useApp } from '../context'
+import { useAppOptional } from '../context'
 import { ModelPicker, type ModelPickerOption } from './ModelPicker'
 
 const PAY = {
@@ -70,7 +70,7 @@ export function modelLine(list: ProviderInfo[] | null, value: string): string {
 export function ModelSelect({ id, list, value, onChange, none, label }: {
   id?: string; list: ProviderInfo[]; value: string; onChange(v: string): void; none?: string; label?: string
 }) {
-  const { advancedMode } = useApp()
+  const advancedMode = useAppOptional()?.advancedMode ?? false
   const cur = value && !value.includes(':') ? `anthropic:${value}` : value
   return (
     <ModelPicker id={id} label={label ?? 'Model'} value={cur} onChange={onChange}
