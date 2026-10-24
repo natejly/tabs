@@ -396,7 +396,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rail-tile:focus-visible { outline-offset: 0; border-radius: var(--radius-lg); }
 .rail-mark, .rail-mark.active { color: var(--accent); }
 .rail-unread { position: absolute; left: 6px; top: 6px; width: 8px; height: 8px; }
-.rail-initial { font-size: 15px; font-weight: 600; color: var(--text); line-height: 1; }
 .rail-bell { height: 40px; }
 .entry-flash { animation: entry-flash 2.2s var(--ease); border-radius: var(--radius-lg); }
 @keyframes entry-flash { 0%, 60% { background: var(--accent-soft); } }
@@ -1176,9 +1175,7 @@ button.sysline:hover { color: var(--text-2); }
 .rail-sec-head { -webkit-app-region: no-drag; align-self: flex-start; max-width: 100%; margin: var(--s-3) 0 var(--s-1); padding: 0 var(--s-2); border: 0; background: none; color: var(--text-3); font-size: 12px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.rail-sec-head:hover { color: var(--text); }
 .rail-row { -webkit-app-region: no-drag; display: flex; align-items: center; gap: var(--s-3); width: 100%; min-width: 0; padding: var(--s-2); border: 0; border-radius: var(--radius-lg); background: none; color: var(--text); text-align: left; transition: background var(--dur-1) var(--ease); }
-.rail-rows .rail-row { padding-left: calc(var(--s-2) + 20px + var(--s-3)); } /* names line up with Files and Settings */
-.rail-marks { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
-.rail-row .rail-marks .unread-dot, .rail-row .rail-marks .rail-dot { position: static; margin: 0; width: 8px; height: 8px; }
+.rail-row-av .rail-dot { position: absolute; margin: 0; right: 0; top: 0; } /* the row rule flattens nav dots; this one stays on the icon */
 .rail-row:hover { background: var(--surface-2); }
 .rail-row.active { background: var(--surface-hover); }
 .rail-row-av { position: relative; flex: none; display: grid; }
