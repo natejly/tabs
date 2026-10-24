@@ -1,6 +1,6 @@
 import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
 import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
@@ -267,8 +267,11 @@ export const api = {
   restoreGenui: (id: string, version: number) => req<unknown>('POST', `/api/genui/${id}/restore`, { version }),
   deleteGenui: (id: string) => req<void>('DELETE', `/api/genui/${id}`),
   // onboarding
-  onboarding: () => req<{ show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null }>('GET', '/api/onboarding'),
+  onboarding: () => req<{ show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null; phoneDone?: boolean }>('GET', '/api/onboarding'),
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
+  completePhone: () => req<{ phoneDone: boolean }>('POST', '/api/onboarding/phone'),
+  bind: () => req<BindStatus>('GET', '/api/bind'),
+  setBind: (host: string | null) => req<BindStatus>('PUT', '/api/bind', { host }),
   startOnboarding: (resume = false) => req<{ done: boolean; agentId: string; entryId: string | null; step: string; paused: boolean }>('POST', '/api/onboarding/start', { resume }),
   // apps
   apps: () => req<AppRow[]>('GET', '/api/apps'),
