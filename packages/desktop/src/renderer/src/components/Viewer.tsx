@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { requestPane } from '../lib/bus'
-import { isBinaryFile } from '../lib/uploads'
+import { isBinaryFile, markdownNotes } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { Skeleton } from '../ui'
 
@@ -43,6 +43,7 @@ function FileSwitch(props: Props) {
     setKind(item.kind)
     if (!item.kind) api.file(item.id).then((f) => setKind(f.kind)).catch(() => setKind('md')) // a 404 or error shows in the text view
   }, [item.id, item.kind])
-  if (!kind) return loading
-  return isBinaryFile(kind) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} startEditing={kind !== 'md'} /></Suspense>
+  const shown = markdownNotes(kind, item.title) ? 'md' : kind
+  if (!shown) return loading
+  return isBinaryFile(shown) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} startEditing={shown !== 'md'} /></Suspense>
 }

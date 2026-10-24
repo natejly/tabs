@@ -4,6 +4,7 @@ import { api, errText } from '../../api'
 import type { PanelItem } from '../panel'
 import { audioInputs, clientPlatform, micStream, resolveProvider, systemSources, type Pick, type Source } from './captureSlot'
 import { createChunker, type Chunk, type Rec } from './chunker'
+import { autosave } from '../editing'
 import { EXPAND_EVERY_MS, shouldExpand } from './expand'
 import { createUploadQueue } from './uploadQueue'
 import { encodeWav16k } from './wav'
@@ -43,8 +44,12 @@ export const setOverlayVisible = (on: boolean) => { overlayVisible = on }
 interface Run { meeting: Meeting; chunkers: ReturnType<typeof createChunker>[]; release: (() => unknown)[]; timers: ReturnType<typeof setInterval>[]; queue: ReturnType<typeof createUploadQueue<Chunk>> }
 let run: Run | null = null
 let exp = { notes: '', count: 0, at: 0 } // what the last expansion saw
-let notesTimer: ReturnType<typeof setTimeout> | undefined
-let notesDirty = false
+// Latest text wins: a slow save cannot overwrite a newer one, and a failed save stays pending.
+const notesSave = autosave(async (text) => {
+  const id = run?.meeting.id
+  if (!id) return
+  await api.meetingNotes(id, text)
+}, 800)
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -86,10 +91,7 @@ function rmsSource(stream: MediaStream) {
 }
 
 async function flushNotes() {
-  clearTimeout(notesTimer)
-  if (!run || !notesDirty) return
-  notesDirty = false
-  try { await api.meetingNotes(run.meeting.id, state.notes) } catch { notesDirty = true } // next edit or stop retries
+  for (let i = 0; i < 3 && notesSave.dirty; i++) await notesSave.flush()
 }
 
 /** Expand now (button) or on the cadence (`auto`). A 409 means one is already running: ignore it. */
@@ -125,8 +127,8 @@ export const recorder = {
   openDialog(init: DialogInit) { set({ dialog: init }) },
   closeDialog() { set({ dialog: null }) },
   setNotes(text: string) {
-    set({ notes: text }); notesDirty = true
-    clearTimeout(notesTimer); notesTimer = setTimeout(() => void flushNotes(), 800)
+    set({ notes: text })
+    notesSave.change(text)
   },
   expandNow: () => expand(),
   async refreshSpeakers() { if (state.meeting) set({ speakers: await api.meetingSpeakers(state.meeting.id).catch(() => state.speakers) }) },
@@ -134,6 +136,7 @@ export const recorder = {
 
   async start(o: StartOpts): Promise<void> {
     if (state.phase !== 'idle') throw new Error('A meeting is already recording')
+    notesSave.cancel()
     if (!o.consented) throw new Error('Read the recording reminder and choose "Got it" first')
     set({ phase: 'starting', error: null })
     const release: Run['release'] = []
@@ -203,7 +206,7 @@ export const recorder = {
       await Promise.race([r.queue.flush(), sleep(15_000)])
       await flushNotes()
       if (r.queue.lost) set({ lostAudio: true })
-      await api.meetingEnd(r.meeting.id)
+      await api.meetingEnd(r.meeting.id, state.notes)
       run = null
       await waitForNotes(r.meeting)
     } catch (e) {

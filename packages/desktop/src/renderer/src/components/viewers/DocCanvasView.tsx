@@ -4,6 +4,7 @@ import { api, ApiError, errText } from '../../api'
 import { canvasUrl } from '../../lib/canvasUrl'
 import { useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
+import { markdownNotes } from '../../lib/uploads'
 import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
 import { Skeleton, useNow } from '../../ui'
@@ -106,7 +107,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false }: 
           : isCanvas ? (canvas
             ? <iframe ref={frame} key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
             : !err && <Skeleton lines={6} />)
-          : isFile ? (file ? (file.kind === 'md' ? <div className="viewer-doc"><Markdown text={file.text} /></div> : <pre className="viewer-source">{file.text}</pre>) : !err && <Skeleton lines={6} />)
+          : isFile ? (file ? (markdownNotes(file.kind, file.name) ? <div className="viewer-doc"><Markdown text={file.text} /></div> : <pre className="viewer-source">{file.text}</pre>) : !err && <Skeleton lines={6} />)
           : doc ? (doc.format === 'html'
             ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
             : <div className="viewer-doc"><Markdown text={doc.content} /></div>)
