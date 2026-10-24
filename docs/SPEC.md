@@ -215,10 +215,13 @@ Screens (left sidebar + main + optional right pane):
 - Chat: transcript cards per entry kind (user bubble; assistant markdown; collapsible "Thinking" summary;
   tool cards — shell shows `$ command` + output tail, read/write/list show path; web search/fetch; approval card
   with **Approve / Deny / Always allow**, showing decidedBy for auto decisions; routine/task/document/notice/error
-  cards). Composer: textarea (Enter sends, Shift+Enter newline), image paste/drop, Stop button while running,
-  "New conversation" action. Header shows Bot name/emoji and status.
-- Right pane (toggle): Bot's computer (box state, reset), this Bot's Tasks, Routines (pause/resume/delete/run
-  now), Memories (delete).
+  cards). Composer: textarea (Enter sends, Shift+Enter newline), image paste/drop, Stop button for the whole time a reply is generating (it stays while the box has text),
+  "New conversation" action. A failed send's Retry resends that prompt once (same message id) and leaves whatever is typed in the box. Send failures and a chat that will not load show "Something went wrong. Try again."; Tweaker mode shows the raw error. Header shows Bot name/emoji and status.
+- Right pane (toggle): Bot's computer (box state, reset). Reset clears installed programs and saved site logins; files in the Files list stay. This Bot's Tasks, Routines (pause/resume/delete/run
+  now). Memories are Settings → Memory (list per Bot, plus shared notes, edit and delete), not the right pane.
+- Settings → Devices (Pair a phone) is on the list without Tweaker mode. The main text does not assume a terminal. One button turns on access; then Show pairing code.
+- Computer tab (Tweaker mode): Import from Chrome… picks a profile and sites, then imports. Re-import appears once something is imported.
+- A click approval shows the screen, "Loading the picture…" until it arrives, or "Couldn't load the picture." if the request fails. A secret typed into an approval is cleared only after Save succeeds.
 - Tasks page: all tasks ("No async tasks in progress" empty state). Routines page ("Routines are recurring tasks
   this Bot runs on a schedule. Ask it in chat to set one up."). Library: list + viewer (markdown rendered; html in
   a sandboxed iframe `sandbox=""` via `srcdoc`).
@@ -244,5 +247,5 @@ Screens (left sidebar + main + optional right pane):
 
 ## 6. Out of scope (deliberately, for now)
 Cursor/xAI accounts, billing, Slack/Teams, voice calls, VNC desktop streaming, macOS computer use sidecar,
-iMessage, Chrome cookie import, 1Password, WebAuthn proxy, egress tunnel, auto-update, marketplace, MCP
+iMessage, 1Password, WebAuthn proxy, egress tunnel, auto-update, marketplace, MCP
 connectors, telemetry. Each maps to a later module.
