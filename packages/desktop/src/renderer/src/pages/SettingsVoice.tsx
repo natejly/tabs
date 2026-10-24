@@ -26,7 +26,14 @@ const MODEL_HINT: Record<VoiceModelMode, string> = {
 export function QuickChecks({ save }: { save: Save }) {
   const { settings } = useApp()
   const q = settings.quickChecks ?? DEFAULT_QUICK_CHECKS
-  const options = QUICK_CHECK_MODELS.map((m) => ({ id: m.id, label: m.label, disabled: !!m.unavailable, reason: m.unavailable }))
+  const [localOk, setLocalOk] = useState(false)
+  useEffect(() => {
+    api.localRuntimes().then((r) => setLocalOk(r.runtimes.some((x) => x.id === r.active && x.logprobs && (x.running || (x.id === 'llama' && x.installed))))).catch(() => setLocalOk(false))
+  }, [])
+  const options = QUICK_CHECK_MODELS.map((m) => {
+    const local = m.id.startsWith('local:')
+    return { id: m.id, label: m.label, disabled: local ? !localOk : !!m.unavailable, reason: local && !localOk ? 'Not running' : m.unavailable }
+  })
   return (
     <div className="field">
       <div className="row gap-3">
@@ -204,9 +211,7 @@ export function VoiceAdvanced() {
       <Field label="Model for spoken turns" error={err}>
         {(id) => (
           <>
-            <select id={id} value={vs.voiceModel} onChange={(e) => void save({ voiceModel: e.target.value as VoiceModelMode })}>
-              {MODEL_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
+            <ModelPicker id={id} label="Model for spoken turns" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />
             <span className="hint">{MODEL_HINT[vs.voiceModel]}</span>
           </>
         )}

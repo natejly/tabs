@@ -37,8 +37,8 @@ export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
 export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
-export type ProviderId = 'anthropic' | 'openai' | 'fireworks'
-export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks']
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
 export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Tweaker mode). */ price?: string }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
@@ -120,13 +120,13 @@ export interface AssistantSettings {
 }
 export const DEFAULT_ASSISTANT: AssistantSettings = { decide: true, danger: [...DANGER_IDS] }
 
-/** Cheap yes/no helper. Local rows stay unavailable until llama.cpp can run them. */
+/** Cheap yes/no helper. Local rows run on whatever local backend is active. */
 export interface QuickCheckModel { id: string; label: string; unavailable?: string }
 export const QUICK_CHECK_MODELS: readonly QuickCheckModel[] = [
   { id: 'decisions:gpt-6-luna', label: 'OpenAI Decisions (GPT-6 Luna)' },
   { id: 'openai:gpt-5-nano', label: 'GPT-5 nano' },
-  { id: 'local:qwen3-1.7b', label: 'Qwen3 1.7B', unavailable: 'Needs a newer llama.cpp' },
-  { id: 'local:gemma-3-1b', label: 'Gemma 3 1B', unavailable: 'Needs a newer llama.cpp' },
+  { id: 'local:qwen3-1.7b', label: 'Local model (Qwen3 1.7B)' },
+  { id: 'local:gemma-3-1b', label: 'Local model (Gemma 3 1B)' },
 ]
 export const DEFAULT_QUICK_CHECK_MODEL = 'decisions:gpt-6-luna'
 export interface QuickCheckSettings { enabled: boolean; model: string }
@@ -1281,7 +1281,7 @@ export interface DesktopApi {
 
 // ---- v3: plugins (P1-P3) ----
 // ---- capability slots ----
-export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'retrieval', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture'] as const
+export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'retrieval', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture', 'local-runtime'] as const
 export type SlotId = (typeof SLOT_IDS)[number]
 /** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
 export type Side = 'server' | 'agent' | 'client'
