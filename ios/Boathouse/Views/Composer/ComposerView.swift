@@ -7,6 +7,8 @@ struct ComposerView: View {
     @Environment(AppState.self) private var state
     let agentId: String
     var isCrew = false
+    @Binding var reply: ReplyDraft?
+    var voice: VoiceSession
 
     @State private var text = ""
     @State private var images: [(ImageInput, UIImage)] = []
@@ -29,10 +31,19 @@ struct ComposerView: View {
                 Text("Boathouse is stopped. Resume on your Mac.").font(.footnote.weight(.medium)).foregroundStyle(Theme.bad)
                     .frame(maxWidth: .infinity).padding(8).background(Theme.bad.opacity(0.14))
             }
+            if let reply {
+                HStack {
+                    Text(reply.quote).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+                    Spacer()
+                    Button { self.reply = nil } label: { Image(systemName: "xmark") }.accessibilityLabel("Clear reply")
+                }
+                .padding(.horizontal, 12)
+            }
             if !images.isEmpty || !files.isEmpty { chips }
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
             HStack(alignment: .bottom, spacing: 8) {
                 attachMenu
+                micButton
                 TextField(state.halted ? "Stopped" : "Message", text: $text, axis: .vertical)
                     .lineLimit(1...6).focused($focused)
                     .padding(.horizontal, 12).padding(.vertical, 9).card(Theme.surface, radius: 18)
@@ -62,6 +73,24 @@ struct ComposerView: View {
             Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 36, height: 36).foregroundStyle(Theme.text2)
         }
         .disabled(state.halted)
+    }
+
+    private var micButton: some View {
+        Image(systemName: voice.recording ? "mic.fill" : "mic")
+            .font(.title3.weight(.semibold)).frame(width: 36, height: 36)
+            .foregroundStyle(voice.recording ? Theme.bad : Theme.text2)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold() }.onEnded { _ in Task { await finishTalk() } })
+            .accessibilityLabel("Hold to talk")
+            .disabled(state.halted)
+    }
+
+    private func finishTalk() async {
+        guard let data = voice.endHold(), !data.isEmpty else { return }
+        let heard: String?
+        if let api = state.api, state.canWrite, let t = try? await api.transcribe(data), !t.isEmpty { heard = t }
+        else { heard = await VoiceSession.deviceTranscript(data) }
+        guard let heard, !heard.isEmpty else { state.show("Could not transcribe that."); return }
+        text = text.isEmpty ? heard : text + " " + heard
     }
 
     @ViewBuilder private var actionButton: some View {
@@ -110,8 +139,9 @@ struct ComposerView: View {
         guard hasContent else { return }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let imgs = images.map(\.0), fs = files
-        text = ""; images = []; files = []
-        Task { await state.send(agentId: agentId, text: t, images: imgs, files: fs, mode: mode) }
+        let quote = reply?.entryId
+        text = ""; images = []; files = []; reply = nil
+        Task { await state.send(agentId: agentId, text: t, images: imgs, files: fs, replyTo: quote, mode: mode) }
     }
 
     private func add(_ ui: UIImage) {

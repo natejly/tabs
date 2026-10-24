@@ -7,6 +7,8 @@ struct ChatView: View {
     var isCrew = false
     @State private var viewing: ViewerItem?
     @State private var didInitialScroll = false
+    @State private var reply: ReplyDraft?
+    @State private var voice = VoiceSession()
 
     private var agent: Agent? { state.agent(id) }
 
@@ -22,7 +24,10 @@ struct ChatView: View {
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         }
                         ForEach(list) { e in
-                            EntryRow(entry: e, agentId: id, viewing: $viewing).id(e.entryId)
+                            EntryRow(entry: e, agentId: id, entries: list, stopIds: ChatParity.stoppable(list), reply: $reply, viewing: $viewing) { entryId in
+                                withAnimation { proxy.scrollTo(entryId, anchor: .center) }
+                            }
+                            .id(e.entryId)
                         }
                         ForEach(queued) { OutboxBubble(item: $0) }
                         Color.clear.frame(height: 1).id("bottom")
@@ -35,15 +40,19 @@ struct ChatView: View {
                 .onChange(of: list.count) { _, _ in focusIfNeeded(proxy, list) }
                 .onAppear { focusIfNeeded(proxy, list) }
             }
-            ComposerView(agentId: id, isCrew: isCrew)
+            ComposerView(agentId: id, isCrew: isCrew, reply: $reply, voice: voice)
         }
         .background(Theme.bg)
+        .environment(voice)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { header }
             if !isCrew {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: NavDestination.botEditor(id)) { Image(systemName: "slider.horizontal.3") }
+                    HStack(spacing: 16) {
+                        NavigationLink(value: NavDestination.files(id)) { Image(systemName: "folder") }.accessibilityLabel("Files")
+                        NavigationLink(value: NavDestination.botEditor(id)) { Image(systemName: "info.circle") }.accessibilityLabel("Bot")
+                    }
                 }
             }
         }

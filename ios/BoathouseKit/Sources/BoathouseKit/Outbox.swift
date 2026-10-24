@@ -17,6 +17,7 @@ public struct OutboxItem: Codable, Equatable, Sendable, Identifiable {
     public var createdAt: Double
     /// Set when the server refused it (not for a dropped connection); the bubble shows it with Retry and Delete.
     public var lastError: String?
+    public var replyTo: String?
     public var id: String { messageId }
 }
 
@@ -51,7 +52,7 @@ public actor Outbox {
 
     /// `files`: (name, mime, local file) copies are kept inside the outbox directory.
     @discardableResult
-    public func add(agentId: String, text: String, images: [ImageInput] = [], files: [(name: String, mime: String, url: URL)] = [], messageId: String = UUID().uuidString, now: Date = Date()) -> OutboxItem {
+    public func add(agentId: String, text: String, images: [ImageInput] = [], files: [(name: String, mime: String, url: URL)] = [], messageId: String = UUID().uuidString, replyTo: String? = nil, now: Date = Date()) -> OutboxItem {
         var stored: [OutboxFile] = []
         let dir = filesDir(messageId)
         if !files.isEmpty { try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
@@ -60,7 +61,7 @@ public actor Outbox {
             try? FileManager.default.copyItem(at: f.url, to: dir.appendingPathComponent(name))
             stored.append(OutboxFile(name: name, mime: f.mime))
         }
-        let item = OutboxItem(messageId: messageId, agentId: agentId, text: text, images: images, attachmentFiles: stored, uploaded: [], createdAt: now.timeIntervalSince1970 * 1000, lastError: nil)
+        let item = OutboxItem(messageId: messageId, agentId: agentId, text: text, images: images, attachmentFiles: stored, uploaded: [], createdAt: now.timeIntervalSince1970 * 1000, lastError: nil, replyTo: replyTo)
         list.append(item)
         save()
         return item
@@ -96,7 +97,7 @@ public actor Outbox {
                     list[j].uploaded.append(ref); save()
                     item = list[j]
                 }
-                let req = SendPromptRequest(agentId: item.agentId, messageId: item.messageId, text: item.text, images: item.images, attachments: item.uploaded.map(\.id), mode: .queue)
+                let req = SendPromptRequest(agentId: item.agentId, messageId: item.messageId, text: item.text, images: item.images, attachments: item.uploaded.map(\.id), replyTo: item.replyTo, mode: .queue)
                 try await sender.send(req)
                 remove(messageId: item.messageId)
                 sent.append(item.messageId)

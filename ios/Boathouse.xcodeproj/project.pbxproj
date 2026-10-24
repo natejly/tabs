@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		007EE585A3002531986A03EF /* SettingsPagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44533D4ABD292C0F54B24F7 /* SettingsPagesView.swift */; };
+		F11E0002A1B2C3D4E5F60718 /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E0001A1B2C3D4E5F60718 /* FilesView.swift */; };
+		F11E0004A1B2C3D4E5F60718 /* VoiceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E0003A1B2C3D4E5F60718 /* VoiceSession.swift */; };
 		1E68CF3B3074FE40023CBC51 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */; };
 		28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */; };
 		2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58CF760F204812DB14313A2C /* CrewView.swift */; };
@@ -40,6 +42,8 @@
 
 /* Begin PBXFileReference section */
 		01251DA2E716F8C738B963D5 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		F11E0001A1B2C3D4E5F60718 /* FilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesView.swift; sourceTree = "<group>"; };
+		F11E0003A1B2C3D4E5F60718 /* VoiceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSession.swift; sourceTree = "<group>"; };
 		0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		17EB783CE44B740BD4387381 /* PairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingView.swift; sourceTree = "<group>"; };
 		1AC77CC1BA7372E5D275AABD /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
@@ -191,6 +195,7 @@
 			children = (
 				93F7D037D23CA81CE28BD142 /* AppState.swift */,
 				6EA841B151029260F95F8E3E /* BoathouseApp.swift */,
+				F11E0003A1B2C3D4E5F60718 /* VoiceSession.swift */,
 				3328527A94D2D7E37D9124A1 /* Keychain.swift */,
 				E97E6F50E7F92E5A624BAE08 /* Lock.swift */,
 				23BD754273B3290972F99303 /* Nav.swift */,
@@ -205,6 +210,7 @@
 				5141832205748EA8E95495E2 /* AppsView.swift */,
 				3D48C066798403A29145FBCF /* BotEditorView.swift */,
 				58CF760F204812DB14313A2C /* CrewView.swift */,
+				F11E0001A1B2C3D4E5F60718 /* FilesView.swift */,
 				A1B6972135E9E9AA1725F38B /* InboxView.swift */,
 				82FB10EC898A522B2D8E9E71 /* LibraryView.swift */,
 				CED9593555C43774738878DB /* RoutinesView.swift */,
@@ -308,6 +314,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				B7810E8EFE3FC3F2AF853C42 /* AppSettingsSheet.swift in Sources */,
+				F11E0002A1B2C3D4E5F60718 /* FilesView.swift in Sources */,
+				F11E0004A1B2C3D4E5F60718 /* VoiceSession.swift in Sources */,
 				EDB6EA3E2A4199C2B5DC4F18 /* AppState.swift in Sources */,
 				28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */,
 				C9BCD1EFB4EEE1CF5FDB5A93 /* AppsView.swift in Sources */,
