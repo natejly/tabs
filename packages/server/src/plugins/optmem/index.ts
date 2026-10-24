@@ -79,8 +79,9 @@ function store(ctx: Ctx): MemoryStore {
     async note(agentId, text, o = {}) {
       const key = keyOf(o.scope, agentId), owner = o.scope === 'owner'
       const n = m.append(key, text, o.source, o.at, owner ? agentId : undefined)
+      const old = o.supersedes ? m.supersede(key, o.supersedes, n) : undefined
       const nap = m.nextNap(key)
-      return `${owner ? 'Saved to shared owner memory as' : 'Saved as'} #${n}.${nap ? `\n\n${nap}` : ''}`
+      return `${owner ? 'Saved to shared owner memory as' : 'Saved as'} #${n}.${old !== undefined ? ` Supersedes #${old}.` : ''}${nap ? `\n\n${nap}` : ''}`
     },
     async recall(agentId, query, o = {}) {
       const own = o.scope === 'owner' ? undefined : m.recall(agentId, query)
@@ -127,7 +128,7 @@ const optmem: PluginManifest = {
   defaultEnabled: false,
   collections: ['memories'],
   schema: [
-    `CREATE TABLE IF NOT EXISTS mem_log(agent_id TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, source TEXT, dead INTEGER NOT NULL DEFAULT 0, by TEXT, PRIMARY KEY(agent_id, idx))`,
+    `CREATE TABLE IF NOT EXISTS mem_log(agent_id TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, source TEXT, dead INTEGER NOT NULL DEFAULT 0, by TEXT, superseded_by INTEGER, valid_from INTEGER, PRIMARY KEY(agent_id, idx))`,
     `CREATE TABLE IF NOT EXISTS mem_tree(agent_id TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(agent_id, lo, hi))`,
   ],
   guide: GUIDE,
