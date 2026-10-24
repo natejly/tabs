@@ -18,6 +18,8 @@ final class DeepLinkTests: XCTestCase {
         XCTAssertNil(DeepLink.parse(URL(string: "https://mac.ts.net/other?agent=a")!))
         XCTAssertNil(DeepLink.parse(URL(string: "other://chat/a")!))
         XCTAssertEqual(DeepLink.parse(href: "chat/a?entry=e"), .chat(agentId: "a", entryId: "e"))
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://inbox/result:e1")!), .inbox("result:e1"))
+        XCTAssertNil(DeepLink.parse(URL(string: "boathouse://inbox")!))
     }
     func testBannerStateMachine() {
         XCTAssertEqual(Connection.banner(pathOK: false, hostReachable: nil, healthOK: nil, unauthorized: false), .offline)

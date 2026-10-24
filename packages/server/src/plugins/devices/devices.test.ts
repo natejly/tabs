@@ -9,6 +9,20 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { Entry } from '@boathouse/protocol'
 import { net } from '../notify/push.js'
 import { Pairing } from './pairing.js'
+import { phoneClick, pingReason } from './rules.js'
+
+test('phone ping: https /open when the serve origin is https, else the app link; new kinds still ping', () => {
+  assert.equal(phoneClick('https://mac.tailnet.ts.net', 'a1', 'e1'), 'https://mac.tailnet.ts.net/open?agent=a1&entry=e1')
+  assert.equal(phoneClick('https://mac.tailnet.ts.net/serve', 'a1', 'e1'), 'https://mac.tailnet.ts.net/open?agent=a1&entry=e1')
+  assert.equal(phoneClick('http://home.ts.net', 'a1', 'e1'), 'boathouse://chat/a1?entry=e1')
+  assert.equal(phoneClick(undefined, 'a1', 'e1'), 'boathouse://chat/a1?entry=e1')
+  const e = (body: Entry['body']): Entry => ({ seq: 1, updatedSeq: 1, entryId: 'e', agentId: 'a', sessionId: 's', createdAt: 1, body })
+  assert.equal(pingReason(e({ kind: 'routine_report', routineId: 'r', name: 'N', text: 'hi' })), 'report')
+  assert.equal(pingReason(e({ kind: 'routine_report', routineId: 'r', name: 'N', text: 'hi', held: true })), null)
+  assert.equal(pingReason(e({ kind: 'task_event', taskId: 't', taskKind: 'build', title: 'x', event: 'finished' })), 'task')
+  assert.equal(pingReason(e({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'finished' })), null)
+  assert.equal(pingReason(e({ kind: 'widget', pluginId: 'computer', type: 'computer.delivered', data: {}, fallback: 'Delivered', state: 'done' })), 'handoff')
+})
 
 test('pairing: single use, expiry, 3 wrong guesses burn the code, per-IP limit', () => {
   let t = 1000
@@ -201,13 +215,20 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     for (let i = 0; i < 25; i++) pub(text(`m${i}`, { proactive: { source: 'task', why: 'w' } }))
     pub(approval('e3'))
     await new Promise((r) => setTimeout(r, 20))
-    assert.equal(calls.length, 3 + 18 + 1)
+    // once the Mac has an https serve address, the click is the /open page; the words stay the generic ping
+    await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'https://mac.tailnet.ts.net' }) })
+    pub(approval('e9'))
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal((calls.at(-1)!.init.headers as Record<string, string>).Click, 'https://mac.tailnet.ts.net/open?agent=a1&entry=e9')
+    assert.equal(calls.at(-1)!.init.body, 'Check Boathouse')
+
+    assert.equal(calls.length, 4 + 18 + 1)
 
     // revoked phone: silent again
     await fetch(base + `/api/devices/${deviceId}`, { method: 'DELETE', headers: owner })
     pub(approval('e4'))
     await new Promise((r) => setTimeout(r, 20))
-    assert.equal(calls.length, 22)
+    assert.equal(calls.length, 23)
 
     // /open: public, redirects to the app link, rejects odd ids
     const o = await fetch(base + '/open?agent=a1&entry=e-1_x')

@@ -1,18 +1,25 @@
 import BoathouseKit
 import SwiftUI
 
+struct ReplyDraft: Equatable { var entryId: String; var quote: String }
+
 struct EntryRow: View {
-    @Environment(AppState.self) private var state
     let entry: Entry
     let agentId: String
+    var entries: [Entry] = []
+    var stopIds: Set<String> = []
+    @Binding var reply: ReplyDraft?
     @Binding var viewing: ViewerItem?
+    var scrollTo: (String) -> Void = { _ in }
 
     var body: some View {
         switch entry.body {
-        case .userMessage(let m): UserBubble(m: m, viewing: $viewing)
+        case .userMessage(let m): UserBubble(entry: entry, m: m, entries: entries, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
         case .assistantText(let m):
             if m.text.isEmpty && m.streaming == true { TypingDots() }
-            else if !m.text.isEmpty { AssistantBubble(m: m) }
+            else if !m.text.isEmpty {
+                AssistantBubble(entry: entry, m: m, entries: entries, stop: stopIds.contains(entry.entryId), reply: $reply, scrollTo: scrollTo)
+            }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
         case .routineReport(let r):
             Card { VStack(alignment: .leading, spacing: 6) {
@@ -41,7 +48,10 @@ struct EntryRow: View {
                 Label(o.status.capitalized, systemImage: "paperplane").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
                 Text(o.summary).font(.subheadline)
             } }
-        case .widget(let w): Card { Text(w.fallback).font(.subheadline) }
+        case .widget(let w):
+            if let card = ChoiceCard.parse(type: w.type, data: w.data) {
+                ChoiceCardView(entryId: entry.entryId, card: card, active: w.state == nil || w.state == "active", note: w.note)
+            } else { Card { Text(w.fallback).font(.subheadline) } }
         case .suggestion(let s): SuggestionCard(s: s)
         case .toolCall(let t): BotCard(t: t)
         case .unknown: Text("Open on your Mac to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(10).card()
@@ -75,13 +85,17 @@ struct TypingDots: View {
 }
 
 struct UserBubble: View {
-    @Environment(AppState.self) private var state
+    let entry: Entry
     let m: UserMessageBody
+    var entries: [Entry]
+    @Binding var reply: ReplyDraft?
     @Binding var viewing: ViewerItem?
+    var scrollTo: (String) -> Void
     var body: some View {
         let fromBot = m.from
         VStack(alignment: fromBot == nil ? .trailing : .leading, spacing: 6) {
             if let f = fromBot { Text("From \(f.name)").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) }
+            QuoteButton(entries: entries, replyTo: m.replyTo, scrollTo: scrollTo)
             ForEach(Array((m.images ?? []).enumerated()), id: \.offset) { _, img in
                 if let d = Data(base64Encoded: img.dataBase64), let ui = UIImage(data: d) {
                     Image(uiImage: ui).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 12))
@@ -90,7 +104,7 @@ struct UserBubble: View {
             ForEach(m.attachments ?? []) { a in
                 Button { viewing = ViewerItem(kind: .attachment(a.id), title: a.name) } label: {
                     Label(a.name, systemImage: "paperclip").font(.footnote).padding(.horizontal, 10).padding(.vertical, 6).card(Theme.surface2, radius: 14)
-                }.foregroundStyle(Theme.text)
+                }.foregroundStyle(Theme.text).accessibilityLabel("Attachment \(a.name)")
             }
             if !m.text.isEmpty {
                 Text(m.text).padding(.horizontal, 14).padding(.vertical, 9)
@@ -98,24 +112,178 @@ struct UserBubble: View {
                     .background(fromBot == nil ? Theme.accent : Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
             }
             if m.steering == true { Text("Steering…").font(.caption).foregroundStyle(Theme.text3) }
+            ReactionPills(entry: entry, reactions: m.reactions)
         }
         .frame(maxWidth: .infinity, alignment: fromBot == nil ? .trailing : .leading)
+        .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
     }
 }
 
 struct AssistantBubble: View {
+    @Environment(AppState.self) private var state
+    @Environment(VoiceSession.self) private var voice
     @State private var why = false
+    let entry: Entry
     let m: AssistantTextBody
+    var entries: [Entry]
+    var stop: Bool
+    @Binding var reply: ReplyDraft?
+    var scrollTo: (String) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if stop {
+                Button("Stop") { Task { await state.interrupt(entry.agentId, messageId: m.replyTo) } }
+                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.bad)
+                    .accessibilityLabel("Stop this reply")
+            }
+            QuoteButton(entries: entries, replyTo: m.replyTo, scrollTo: scrollTo)
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
             if let p = m.proactive {
-                Button { why = true } label: { Label("Why you're seeing this", systemImage: "sparkles").font(.caption).foregroundStyle(Theme.accent) }
+                Button { why = true } label: { Text("Why you're seeing this").font(.caption).foregroundStyle(Theme.accent) }
+                    .accessibilityLabel("Why you're seeing this")
                     .alert("Why you're seeing this", isPresented: $why) { Button("OK", role: .cancel) {} } message: { Text(p.why) }
             }
             if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) }
+            if m.streaming != true && !m.text.isEmpty {
+                Button(voice.playing ? "Stop" : "Listen") {
+                    if voice.playing { voice.stop() } else { Task { await listen() } }
+                }
+                .font(.caption).foregroundStyle(Theme.text3)
+                .accessibilityLabel(voice.playing ? "Stop reading" : "Read aloud")
+            }
+            ReactionPills(entry: entry, reactions: m.reactions)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
+    }
+
+    private func listen() async {
+        switch VoicePick.route(picked: VoiceStore.picked, openaiVoices: (try? await state.api?.voiceInfo())?.openaiVoices ?? []) {
+        case .server(let name):
+            if let data = try? await state.api?.speak(text: m.text, voice: name), !data.isEmpty { voice.play(data); return }
+            voice.speak(m.text, voice: nil)
+        case .device(let name):
+            voice.speak(m.text, voice: name)
+        }
+    }
+}
+
+struct QuoteButton: View {
+    var entries: [Entry]
+    var replyTo: String?
+    var scrollTo: (String) -> Void
+    var body: some View {
+        if let replyTo, let q = ChatParity.quote(of: entries, id: replyTo) {
+            Button { scrollTo(replyTo) } label: {
+                Text(q).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+            }
+            .accessibilityLabel("Replying to \(q)")
+        }
+    }
+}
+
+struct ReactionPills: View {
+    @Environment(AppState.self) private var state
+    let entry: Entry
+    let reactions: [Reaction]?
+    var body: some View {
+        if let reactions, !reactions.isEmpty {
+            HStack(spacing: 6) {
+                ForEach(Array(reactions.enumerated()), id: \.offset) { _, r in
+                    if r.by == "owner" {
+                        Button(r.emoji) { Task { try? await state.api?.react(entry.entryId, emoji: r.emoji, on: false) } }
+                            .font(.caption)
+                            .accessibilityLabel("Remove your reaction")
+                    } else {
+                        Text(r.emoji).font(.caption).accessibilityLabel("Bot reaction")
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct ReactionMenu: View {
+    @Environment(AppState.self) private var state
+    let entry: Entry
+    let quote: String
+    @Binding var reply: ReplyDraft?
+    var body: some View {
+        ForEach(reactionEmoji, id: \.self) { emoji in
+            Button(emoji) { Task { try? await state.api?.react(entry.entryId, emoji: emoji, on: true) } }
+        }
+        Button("Reply") { reply = ReplyDraft(entryId: entry.entryId, quote: ChatParity.quote(of: [entry], id: entry.entryId) ?? String(quote.prefix(120))) }
+    }
+}
+
+struct ChoiceCardView: View {
+    @Environment(AppState.self) private var state
+    let entryId: String
+    let card: ChoiceCard
+    let active: Bool
+    let note: String?
+    @State private var picked: Set<String> = []
+    @State private var other = ""
+    @State private var busy = false
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(card.title).font(.subheadline.weight(.semibold))
+                if let body = card.body, !body.isEmpty { Text(body).font(.footnote).foregroundStyle(Theme.text2) }
+                if active {
+                    switch card.kind {
+                    case .choice:
+                        ForEach(card.options) { o in
+                            Button { toggle(o.id) } label: {
+                                HStack {
+                                    Image(systemName: picked.contains(o.id) ? "checkmark.circle.fill" : "circle")
+                                    Text(o.label)
+                                    Spacer()
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(o.label)
+                            .accessibilityAddTraits(picked.contains(o.id) ? .isSelected : [])
+                        }
+                        if card.other { TextField("Other", text: $other).textFieldStyle(.roundedBorder).accessibilityLabel("Other") }
+                        Button("Send") { Task { await send() } }.buttonStyle(AccentButtonStyle()).disabled(busy || !state.canWrite || !canSend)
+                            .accessibilityLabel("Send answer")
+                    case .confirm(let label):
+                        HStack {
+                            Button(label) { act("confirm") }.buttonStyle(AccentButtonStyle()).accessibilityLabel(label)
+                            Button("No") { act("decline") }.buttonStyle(AccentButtonStyle(filled: false)).accessibilityLabel("No")
+                        }.disabled(busy || !state.canWrite)
+                    }
+                    Button("Dismiss") { act("dismiss") }.font(.caption).foregroundStyle(Theme.text3).disabled(busy || !state.canWrite)
+                        .accessibilityLabel("Dismiss")
+                } else if let note { Text(note).font(.caption).foregroundStyle(Theme.text3) }
+            }
+        }
+    }
+
+    private var canSend: Bool { !picked.isEmpty || !other.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private func toggle(_ id: String) {
+        if card.multi { if picked.contains(id) { picked.remove(id) } else { picked.insert(id) } }
+        else { picked = [id] }
+    }
+
+    private func send() async {
+        var input: [String: String] = [:]
+        if card.multi { input["options"] = picked.sorted().joined(separator: "\n") }
+        else if let id = picked.first { input["option"] = id }
+        let extra = other.trimmingCharacters(in: .whitespaces)
+        if !extra.isEmpty { input["other"] = extra }
+        await run("answer", input)
+    }
+
+    private func act(_ action: String) { Task { await run(action, [:]) } }
+
+    private func run(_ action: String, _ input: [String: String]) async {
+        busy = true
+        defer { busy = false }
+        await state.attempt { try await state.api?.widgetAction(entryId, action: action, input: input) }
     }
 }
 

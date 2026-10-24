@@ -22,10 +22,15 @@ struct RoutinesView: View {
                     Text("\(RoutineText.trigger(r)) · \(state.name(of: r.agentId))").font(.caption).foregroundStyle(Theme.text3)
                     Text(status(r)).font(.caption).foregroundStyle(Theme.text3)
                     if let t = r.reminder ?? r.prompt, !t.isEmpty { Text(t).font(.footnote).foregroundStyle(Theme.text2).lineLimit(3) }
-                    if RoutineText.canTogglePause(r) {
-                        Button(RoutineText.isActive(r) ? "Pause" : "Resume") {
-                            Task { if await state.attempt({ _ = try await state.api?.setRoutinePaused(r.id, paused: RoutineText.isActive(r)) }) { await load() } }
-                        }.buttonStyle(AccentButtonStyle(filled: false)).disabled(!state.canWrite)
+                    HStack {
+                        Button("Run") {
+                            Task { if await state.attempt({ try await state.api?.runRoutine(r.id) }) { state.show("Running.") } }
+                        }.buttonStyle(AccentButtonStyle(filled: false)).disabled(!state.canWrite).accessibilityLabel("Run \(r.name)")
+                        if RoutineText.canTogglePause(r) {
+                            Button(RoutineText.isActive(r) ? "Pause" : "Resume") {
+                                Task { if await state.attempt({ _ = try await state.api?.setRoutinePaused(r.id, paused: RoutineText.isActive(r)) }) { await load() } }
+                            }.buttonStyle(AccentButtonStyle(filled: false)).disabled(!state.canWrite).accessibilityLabel(RoutineText.isActive(r) ? "Pause \(r.name)" : "Resume \(r.name)")
+                        }
                     }
                 }
             }
