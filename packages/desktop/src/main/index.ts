@@ -12,7 +12,9 @@ import { createOverlay } from './overlay'
 import { pairWithHome } from './pairing'
 import { parsePairLink } from './remote'
 import { createQuickEntry } from './quick-entry'
-import { createVoiceOverlay } from './voiceOverlay'
+import { desktopPlugins } from '../renderer/src/lib/pluginHost'
+import { voiceMainPlugin } from './voicePlugin'
+import type { VoiceOverlay } from './voiceOverlay'
 import { runScreenshots } from './screenshot'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
@@ -55,7 +57,17 @@ let mainWindow: BrowserWindow | null = null
 let recordingGuard: { onClose: () => Promise<boolean> } | null = null
 const quick = createQuickEntry()
 const overlay = createOverlay({ getMain: () => mainWindow, showMain: () => showMain() })
-const voiceOverlay = createVoiceOverlay({ getMain: () => mainWindow, showMain: () => showMain() })
+const voiceSlot: { overlay: VoiceOverlay | null } = { overlay: null }
+
+async function syncDesktopPlugins() {
+  try {
+    const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` } })
+    if (!r.ok) return
+    const s = (await r.json()) as { disabledPlugins?: string[] }
+    const off = new Set(s.disabledPlugins ?? [])
+    desktopPlugins.sync(desktopPlugins.ids().filter((id) => !off.has(id)))
+  } catch (e) { console.error('[desktop] plugins:', e) }
+}
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -160,7 +172,11 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    recordingGuard = registerIpc(() => mainWindow, ready, { quick, overlay, voice: voiceOverlay, openMain: (id) => navigate(`chat:${id}`) })
+    const ipc = registerIpc(() => mainWindow, ready, { quick, overlay, voice: () => voiceSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    recordingGuard = ipc
+    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), quick, slot: voiceSlot }))
+    desktopPlugins.setEnabled('voice', true)
+    void ready.then(() => syncDesktopPlugins())
     const win = open()
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
@@ -191,9 +207,9 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
   app.on('before-quit', () => {
     lifecycle.isQuitting = true
+    desktopPlugins.release()
     quick.release()
     overlay.release()
-    voiceOverlay.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
     stopDaemon()

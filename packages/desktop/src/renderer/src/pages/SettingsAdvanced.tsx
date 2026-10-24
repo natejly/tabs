@@ -7,7 +7,7 @@ import { useApp } from '../context'
 import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
 import { shownError } from '../lib/visibility'
 import { Sec, type Save } from './common'
-import { VoiceAdvanced } from './SettingsVoice'
+import { PluginSettings } from '../components/PluginSurfaces'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
@@ -70,7 +70,7 @@ export function ModelsPage({ save }: { save: Save }) {
           </select>
         )}
       </Field>
-      <VoiceAdvanced />
+      <PluginSettings place="models" />
       <details>
         <summary className="item-title">Per-Bot model ({bots.length})</summary>
         {bots.length === 0 ? <EmptyState title="No Bots" /> : (

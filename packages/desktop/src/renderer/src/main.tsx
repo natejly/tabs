@@ -37,7 +37,7 @@ const quick = location.hash === '#/quick'
 
 /** `#/overlay` is the assist overlay window: same rule, no App. */
 const overlay = location.hash === '#/overlay'
-/** `#/voice` is the floating voice panel. The main window owns the microphone. */
+/** `#/voice` is the voice plugin's overlay route. The main process opens this window only while voice is enabled. */
 const voice = location.hash === '#/voice'
 
 createRoot(document.getElementById('root')!).render(<Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : voice ? <VoiceOverlay /> : <Root />}</Suspense>)

@@ -1321,6 +1321,8 @@ export interface DesktopApi {
     reveal(secretId: string, reason: string): Promise<string>
   }
   meetings?: MeetingsDesktopApi
+  /** Ask the main process to re-read which plugins are enabled. */
+  pluginsRefresh?(): Promise<void>
   /** Dictation, quick entry and spoken replies (macOS). Mic capture itself happens in the renderer. */
   voice: {
     getSettings(): Promise<VoiceSettings>

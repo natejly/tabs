@@ -1,3 +1,36 @@
+# Desktop plugin contributions
+
+Anything that is not the chat loop is a plugin. The server plugin lives in `packages/server/src/plugins/<id>`. The desktop side contributes through `createPluginHost()` (`packages/desktop/src/renderer/src/lib/pluginHost.ts`). One host in the renderer, one in the main process. Both follow the server plugin's enabled state (`settings.disabledPlugins`).
+
+While a plugin is enabled, its contributions are registered. Disabling calls each hook's unregister and drops the contribution from the snapshot:
+
+- **screens** — a panel slot (`shell`, `chat`) or a route (`voice` is the `#/voice` overlay window)
+- **settings** — a section on a Settings page (`place`: `general`, `models`)
+- **more** — a row in the More menu (the same list as Settings > Apps). Hidden server plugins, such as voice, add their row here
+- **ipc / shortcuts / windows** — main-process hooks. Each returns a function that removes handlers, global shortcuts, or windows
+
+Voice (`voiceDesktop`) is the first plugin on this host. Its floating widget is the `chat` panel. A later notch pill is a different panel. Enabling the notch does not remove or hide the voice widget.
+
+```ts
+import { createPluginHost } from './pluginHost'
+
+const host = createPluginHost()
+host.add({
+  id: 'voice',
+  screens: [{ id: 'widget', kind: 'panel', slot: 'chat' }],
+  settings: [{ id: 'voice', title: 'Voice', place: 'general' }],
+  more: { id: 'voice', label: 'Voice', to: 'settings:general' },
+  shortcuts() {
+    register()
+    return () => unregister()
+  },
+})
+host.setEnabled('voice', true) // registers
+host.setEnabled('voice', false) // unregisters
+```
+
+The section below is an older packaging proposal. It is not the desktop contribution API.
+
 # Plugins, skills and MCP servers (design, not built yet)
 
 Status: proposal. Today the clone has a fixed built-in toolset and no MCP, plugins or skills.
