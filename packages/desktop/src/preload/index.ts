@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopApi, OverlaySettings, VoiceOverlayState } from '@boathouse/protocol'
+import type { DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings, VoiceOverlayState } from '@boathouse/protocol'
 
 const sub = <T>(ch: string, fn: (v: T) => void) => {
   const l = (_e: unknown, v: T) => fn(v)
@@ -70,6 +70,15 @@ const api: DesktopApi = {
       onSettings: (cb) => sub('meetings:overlay:settings', (s: OverlaySettings) => cb(s)),
     },
   },
+  pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
+  notch: {
+    getSettings: () => ipcRenderer.invoke('notch:getSettings'),
+    setSettings: (patch: Partial<NotchPrefs>) => ipcRenderer.invoke('notch:setSettings', patch),
+    displays: () => ipcRenderer.invoke('notch:displays'),
+    state: (s: NotchState) => ipcRenderer.invoke('notch:state', s),
+    reply: (text: string) => ipcRenderer.invoke('notch:reply', text),
+    onCommand: (cb: (c: NotchCommand) => void) => sub('notch:cmd', (c: NotchCommand) => { if (c && typeof c === 'object' && typeof c.op === 'string') cb(c) }),
+  },
   voice: {
     getSettings: () => ipcRenderer.invoke('voice:getSettings'),
     setSettings: (patch) => ipcRenderer.invoke('voice:setSettings', patch),
@@ -86,7 +95,7 @@ const api: DesktopApi = {
     onWakeState: (cb) => sub('voice:wake-state', (s: { armed: boolean; reason?: string }) => cb(s)),
     overlay: {
       sync: (state) => ipcRenderer.invoke('voice-overlay:sync', state),
-      onCommand: (cb) => sub('voice-overlay:cmd', (c: 'mute' | 'end') => { if (c === 'mute' || c === 'end') cb(c) }),
+      onCommand: (cb) => sub('voice-overlay:cmd', (c: 'settings' | 'mute' | 'end') => { if (c === 'settings' || c === 'mute' || c === 'end') cb(c) }),
     },
     overlayWindow: {
       onState: (cb) => sub('voice-overlay:state', (s: VoiceOverlayState) => cb(s)),

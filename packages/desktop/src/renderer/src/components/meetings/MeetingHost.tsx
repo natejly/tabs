@@ -5,7 +5,7 @@ import { useApp } from '../../context'
 import { emit, on as bus_on } from '../../lib/bus'
 import { isMock } from '../../lib/mock'
 import { MOCK_MEETING, MOCK_SEGMENTS } from '../../lib/meetings/mock'
-import { meetingsOn, prefs } from '../../lib/meetings/prefs'
+import { prefs } from '../../lib/meetings/prefs'
 import { recorder, setOverlayVisible } from '../../lib/meetings/recorder'
 import { clearSession, registerSession, updateSession } from '../../lib/dock'
 import { pillLabel, writingLabel } from '../../lib/meetings/text'
@@ -19,8 +19,7 @@ const dismissed = new Set<string>() // for this app session; dismissing starts n
 
 /** Mounted once in the shell: gives the recorder its pane hooks, polls the calendar suggestion, shows the Start dialog. */
 export function MeetingHost() {
-  const { openBeside, panelDispatch, agents, settings } = useApp()
-  const on = meetingsOn(settings)
+  const { openBeside, panelDispatch, agents } = useApp()
   const r = useRecorder()
   const [pick, setPick] = useState<UpcomingMeeting | null>(null)
   const idle = r.phase === 'idle'
@@ -63,7 +62,7 @@ export function MeetingHost() {
     if (live || !sid.current) return
     clearSession(sid.current); sid.current = null
   }, [live])
-  useEffect(() => () => { if (sid.current) clearSession(sid.current) }, [])
+  useEffect(() => () => { if (sid.current) clearSession(sid.current); void recorder.stop() }, [])
 
   // A transcript link in any markdown: open the meeting, then seek once its page has mounted.
   // ponytail: fixed 300 ms wait for the page to mount; a pending-seek slot if it ever misses.
@@ -75,13 +74,13 @@ export function MeetingHost() {
 
   // Poll only while the app is open and nothing is recording.
   useEffect(() => {
-    if (!on || !idle || isMock()) { setPick(null); return }
+    if (!idle || isMock()) { setPick(null); return }
     let live = true
     const tick = () => { pollUpcoming({ suggest: prefs.suggest, fetch: api.meetingsUpcoming, now: Date.now, dismissed }).then((m) => live && setPick(m)).catch(() => live && setPick(null)) }
     tick()
     const t = setInterval(tick, POLL_MS)
     return () => { live = false; clearInterval(t) }
-  }, [on, idle])
+  }, [idle])
 
   // #mock only: canned states for screenshots.
   useEffect(() => {
@@ -98,7 +97,6 @@ export function MeetingHost() {
     }
   }, [agents, openBeside])
 
-  if (!on) return null
   return (
     <>
       {pick && idle && !r.dialog && (

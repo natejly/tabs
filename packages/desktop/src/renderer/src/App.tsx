@@ -1,14 +1,12 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
 import { ChatArea } from './components/ChatArea'
-import { CodeDockHost } from './components/code/CodeDockHost'
 import { Dock } from './components/Dock'
-import { MeetingHost } from './components/meetings/MeetingHost'
 import { HaltedBanner } from './components/HaltedBanner'
 import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
-import { TalkProvider } from './components/TalkProvider'
-import { VoiceHost } from './components/VoiceHost'
+import { PluginPanels, VoiceGate } from './components/PluginSurfaces'
+import { codingDesktop, desktopPlugins, meetingsDesktop, notchDesktop, voiceDesktop } from './lib/pluginHost'
 import { clearHelp, useHelpLine } from './lib/helpme'
 import { Avatar, EmptyState, MarkOnWater } from './ui'
 
@@ -28,6 +26,15 @@ const BotEditor = lazy(() => import('./components/BotEditor').then((m) => ({ def
 const CrewView = lazy(() => import('./components/CrewView').then((m) => ({ default: m.CrewView })))
 const Onboarding = lazy(() => import('./components/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
 
+desktopPlugins.add(voiceDesktop)
+desktopPlugins.add(meetingsDesktop)
+desktopPlugins.add(notchDesktop)
+desktopPlugins.add(codingDesktop)
+desktopPlugins.setEnabled('voice', true)
+desktopPlugins.setEnabled('meetings', true)
+desktopPlugins.setEnabled('notch', true)
+desktopPlugins.setEnabled('coding', true)
+
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor } = useApp()
   return (
@@ -36,9 +43,7 @@ function Shell() {
       <main className="main">
         <HaltedBanner />
         <HelpNote />
-        <VoiceHost />
-        <MeetingHost />
-        <CodeDockHost />
+        <PluginPanels slot="shell" />
         {view === 'chat' && (selectedCrew
           ? <Suspense fallback={null}><CrewView key={selectedCrew.id} /></Suspense>
           : selected
@@ -65,7 +70,7 @@ function Shell() {
 export function App() {
   return (
     <AppProvider>
-      <TalkProvider><Shell /></TalkProvider>
+      <VoiceGate><Shell /></VoiceGate>
     </AppProvider>
   )
 }

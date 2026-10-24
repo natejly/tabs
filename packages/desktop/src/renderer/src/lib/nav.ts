@@ -3,12 +3,12 @@ import { SURFACES, type Mode, type Surface } from '@boathouse/protocol'
 export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-export const SETTINGS_PAGES = ['general', 'memory', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'approvals', 'limits', 'system', 'loop'] as const
+export const SETTINGS_PAGES = ['general', 'appearance', 'memory', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'approvals', 'limits', 'system', 'loop'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Tweaker mode is on. They sit in the Tweaker group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['models', 'context', 'approvals', 'limits', 'system', 'loop']
 /** Hidden when Tweaker mode is off, and left in the main list when it is on. */
-export const PLAIN_HIDDEN: readonly SettingsPage[] = ['computer', 'apps', 'usage', 'activity', 'routines']
+export const PLAIN_HIDDEN: readonly SettingsPage[] = ['memory', 'computer', 'usage', 'activity', 'routines']
 
 /** Settings pages for this mode. Tweaker mode keeps the full list. */
 export function visibleSettingsPages(advanced: boolean): SettingsPage[] {

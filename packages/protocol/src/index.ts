@@ -579,6 +579,8 @@ export interface LibraryItem {
   delivered?: boolean
   /** Search only: the line of the text that matched, when the title did not. */
   match?: string
+  /** First bit of the text, for a row thumbnail. */
+  preview?: string
   /** Opens in the side-panel viewer. */
   open?: { type: 'canvas' | 'doc' | 'file'; id: string; version?: number; fileKind?: string }
   /** Opens outside the app (https on the Google web apps only). */
@@ -620,7 +622,7 @@ export interface BotFile {
   delivered?: number
 }
 /** GET /api/files/tree: every file and every folder (empty ones too) of a Bot or section. */
-export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number }> }
+export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number; preview?: string }> }
 /** A deleted file waiting in the Trash (30 days). */
 export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
 /** One search hit; `n` is the [n] citation. */
@@ -1075,9 +1077,11 @@ export interface SseChannelMap {
   activity: { agentId: string; line: string | null }
   /** Transient: a streaming tool call's input so far. */
   toolinput: ToolInputEvent
+  /** A finished voice handoff: the short line the call should read out. Not a chat entry. */
+  voice: { type: 'summary'; agentId: string; text: string }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
@@ -1222,6 +1226,8 @@ export interface VoiceSettings {
   wake: boolean
   /** How the mic listens during a voice call. */
   handsFree: ListenMode
+  /** Spoken pace in words per minute. The slider's default is a conversational rate. */
+  speechWpm: number
 }
 export interface VoiceOverlayLine { id: number; who: 'user' | 'assistant' | 'status'; text: string }
 export interface VoiceOverlayState {
@@ -1236,9 +1242,38 @@ export interface VoiceOverlayState {
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
+/** What the notch pill is showing. Idle (`voice.active` and meeting both false) hides it. */
+export interface NotchState {
+  voice: { active: boolean; muted: boolean; level: number[] }
+  meeting: { recording: boolean; transcribing: boolean; startedAt: number | null }
+}
+/** Desktop-only notch pill. Absent stored values use the defaults in the desktop app. */
+export interface NotchPrefs {
+  on: boolean
+  hideFullscreen: boolean
+  fallback: boolean
+  /** Display id from the desktop, or '' for automatic. */
+  display: string
+}
+export interface NotchDisplay { id: string; label: string }
+export type NotchCommand =
+  | { op: 'mute' }
+  | { op: 'end' }
+  | { op: 'stop' }
+  | { op: 'openQuickChat' }
+  | { op: 'submit'; text: string }
+  | { op: 'open' }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always' }
+/** Conversational speech, about one person talking to another. */
+export const NATURAL_WPM = 160
+/**
+ * OpenAI `speed` 1.0 is the API default and lands slow of conversation.
+ * `speed` multiplies this baseline. macOS `say -r` is already words per minute, so it uses `speechWpm` directly.
+ */
+export const OPENAI_WPM_AT_1 = 145
+export const speechSpeed = (wpm: number): number => Math.min(4, Math.max(0.25, Math.round((wpm / OPENAI_WPM_AT_1) * 1000) / 1000))
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: NATURAL_WPM }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -1307,6 +1342,8 @@ export interface DesktopApi {
     reveal(secretId: string, reason: string): Promise<string>
   }
   meetings?: MeetingsDesktopApi
+  /** Ask the main process to re-read which plugins are enabled. */
+  pluginsRefresh?(): Promise<void>
   /** Dictation, quick entry and spoken replies (macOS). Mic capture itself happens in the renderer. */
   voice: {
     getSettings(): Promise<VoiceSettings>
@@ -1330,13 +1367,22 @@ export interface DesktopApi {
     /** Main window: show the floating voice panel while a call is up. */
     overlay?: {
       sync(state: VoiceOverlayState): Promise<void>
-      onCommand(cb: (cmd: 'mute' | 'end') => void): () => void
+      onCommand(cb: (cmd: 'settings' | 'mute' | 'end') => void): () => void
     }
     /** Voice overlay window only (`#/voice`). */
     overlayWindow?: {
       onState(cb: (s: VoiceOverlayState) => void): () => void
       command(cmd: 'settings' | 'chat' | 'mute' | 'end'): Promise<void>
     }
+  }
+  /** Menu-bar pill. Does not replace the floating voice widget. */
+  notch?: {
+    getSettings(): Promise<NotchPrefs>
+    setSettings(patch: Partial<NotchPrefs>): Promise<NotchPrefs>
+    displays(): Promise<NotchDisplay[]>
+    state(s: NotchState): Promise<void>
+    reply(text: string): Promise<void>
+    onCommand(cb: (c: NotchCommand) => void): () => void
   }
 }
 

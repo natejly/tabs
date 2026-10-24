@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
@@ -9,6 +9,8 @@ import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
 import { MOCK_SETUP } from './lib/meetings/mock'
 import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
+import { emit } from './lib/bus'
+import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
 
 declare global {
   interface Window { desktop: DesktopApi }
@@ -69,8 +71,9 @@ async function rawOk(res: Response): Promise<Response> {
 }
 
 export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
-/** Server runs the parting-greeting check. If it cannot be reached, the strict phrase list decides. */
+/** A parting phrase asks the server. Anything else is not a goodbye, so the reply is not held for that round trip. */
 export async function voiceEnding(text: string): Promise<boolean> {
+  if (!partingPrefilter(text)) return false
   try {
     const res = await rawFetch('/api/voice/end-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
     if (res.ok) {
@@ -78,7 +81,6 @@ export async function voiceEnding(text: string): Promise<boolean> {
       if (typeof j.end === 'boolean') return j.end
     }
   } catch { /* offline */ }
-  const { shouldEndCall } = await import('./lib/talk/endCall')
   return shouldEndCall(text, async () => null)
 }
 export const voiceLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local'))).json()
@@ -94,12 +96,40 @@ export async function transcribe(blob: Blob, o: { fast?: boolean; partial?: bool
   const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob, signal: o.signal }))
   return ((await res.json()) as { text: string }).text
 }
-export async function speakBlob(text: string, voice: string, signal?: AbortSignal): Promise<Blob> {
-  return (await speakResponse(text, voice, signal)).blob()
+export async function speakBlob(text: string, voice: string, signal?: AbortSignal, wpm?: number): Promise<Blob> {
+  return (await speakResponse(text, voice, signal, wpm)).blob()
 }
-/** The WAV body, still streaming, so playback can start on the first samples. */
-export async function speakResponse(text: string, voice: string, signal?: AbortSignal): Promise<Response> {
-  return rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice }), signal }))
+/** The WAV body, still streaming, so playback can start on the first samples. `wpm` is the saved conversational rate. */
+export async function speakResponse(text: string, voice: string, signal?: AbortSignal, wpm?: number): Promise<Response> {
+  return rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice, ...(wpm ? { speed: speechSpeed(wpm) } : {}) }), signal }))
+}
+
+/** One voice-thread turn. Deltas arrive as the model writes; the main chat is not involved. */
+export async function voiceTurn(agentId: string, text: string, onDelta: (d: string) => void, signal?: AbortSignal): Promise<{ said: string; handoff: boolean }> {
+  const res = await rawOk(await rawFetch('/api/voice/turn', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, text }), signal }))
+  const reader = res.body?.getReader()
+  if (!reader) return { said: '', handoff: false }
+  const dec = new TextDecoder()
+  let buf = ''
+  let said = ''
+  let handoff = false
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (value) buf += dec.decode(value, { stream: !done })
+    let i = buf.indexOf('\n')
+    while (i >= 0) {
+      const line = buf.slice(0, i).trim()
+      buf = buf.slice(i + 1)
+      i = buf.indexOf('\n')
+      if (!line) continue
+      const j = JSON.parse(line) as { t?: string; done?: boolean; said?: string; handoff?: boolean; error?: string }
+      if (j.error) throw new Error(j.error)
+      if (typeof j.t === 'string') { said += j.t; onDelta(j.t) }
+      if (j.done) { handoff = !!j.handoff; if (typeof j.said === 'string') said = j.said }
+    }
+    if (done) break
+  }
+  return { said, handoff }
 }
 
 export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false): Promise<T> {
@@ -334,7 +364,11 @@ export const api = {
   exportMemories: (agentId?: string, scope?: string) => req<string>('GET', `/api/memories/export${q({ agentId, scope })}`, undefined, undefined, true),
   importMemories: (text: string) => req<{ imported: number }>('POST', '/api/memories/import', undefined, { type: 'text/plain', data: text }),
   managePlugins: () => req<AppRow[]>('GET', '/api/plugins/manage'),
-  setPluginEnabled: (id: string, enabled: boolean) => req<unknown>('PUT', `/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled }),
+  setPluginEnabled: async (id: string, enabled: boolean) => {
+    const r = await req<unknown>('PUT', `/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled })
+    emit('plugins:changed', { id, enabled })
+    return r
+  },
   stagePackage: (body: { url?: string; catalogId?: string; expectedSha256?: string; files?: Record<string, string>; name?: string }) => req<StageResponse>('POST', '/api/pkgs/stage', body),
   stageZip: (data: Uint8Array, name: string) => req<StageResponse>('POST', `/api/pkgs/stage${q({ name })}`, undefined, { type: 'application/zip', data: data as BodyInit }),
   installStaged: (token: string, sha256: string) => req<AppRow>('POST', `/api/pkgs/stage/${token}/install`, { sha256 }),

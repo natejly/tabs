@@ -82,7 +82,7 @@ export function createVoiceOverlay(deps: { getMain: () => BrowserWindow | null; 
       win = null
     },
     command(cmd: string) {
-      if (cmd === 'settings') { deps.showMain(); tellMain('desktop:navigate', 'settings:general'); return }
+      if (cmd === 'settings') { deps.showMain(); tellMain('voice-overlay:cmd', 'settings'); return }
       if (cmd === 'chat') { deps.showMain(); tellMain('desktop:navigate', agentId ? `chat:${agentId}` : 'chat'); return }
       if (cmd === 'end') { close(); return }
       if (cmd === 'mute') tellMain('voice-overlay:cmd', 'mute')

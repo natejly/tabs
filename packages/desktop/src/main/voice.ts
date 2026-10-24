@@ -1,5 +1,5 @@
 // Pure voice helpers (no electron imports) so they can be unit-tested with fakes.
-import { DEFAULT_VOICE_SETTINGS, toSpeakable, VOICE_MODEL_MODES, type ListenMode, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_VOICE_SETTINGS, NATURAL_WPM, toSpeakable, VOICE_MODEL_MODES, type ListenMode, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
 import { permissionAllowed, type PermDetails } from './permissions'
 
 // ---- settings ----
@@ -56,6 +56,10 @@ export function validateVoicePatch(p: unknown): { patch: Partial<VoiceSettings> 
         out.handsFree = m
         break
       }
+      case 'speechWpm':
+        if (typeof val !== 'number' || !Number.isInteger(val) || val < 120 || val > 220) return { error: 'Speed must be 120 to 220 words per minute' }
+        out.speechWpm = val
+        break
       default: return { error: `Unknown setting ${k}` }
     }
   }
@@ -141,6 +145,8 @@ export interface SayChild { stdin: { end(data: string): void; on?(ev: 'error', c
 export type ExecFileFn = (file: string, args: string[], cb: (err: Error | null, stdout: string) => void) => SayChild
 
 const TEXT_MAX = 4000
+/** macOS `say -r` is words per minute. The voice's own default is often sluggish or brisk; this is conversational. */
+export const SAY_WPM = NATURAL_WPM
 export function parseVoices(out: string): { name: string; lang: string }[] {
   const voices: { name: string; lang: string }[] = []
   for (const line of out.split('\n')) {
@@ -156,7 +162,7 @@ export function filterVoices(all: { name: string; lang: string }[], locale: stri
   return all.filter((v) => want.has(v.lang.toLowerCase().split(/[-_]/)[0])).slice(0, cap)
 }
 
-export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => string | undefined; locale?: string; platform?: string }) {
+export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => string | undefined; getWpm?: () => number; locale?: string; platform?: string }) {
   const supported = (opts.platform ?? process.platform) === 'darwin'
   let cache: Promise<{ name: string; lang: string }[]> | null = null
   let active: { child: SayChild; done: () => void } | null = null
@@ -190,7 +196,9 @@ export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => stri
       const wanted = opts.getVoice()
       const known = wanted ? (await voices()).some((v) => v.name === wanted) : false
       if (gen !== my) return // stopped (barge-in, End) or superseded while awaiting
-      const args = [...(known ? ['-v', wanted!] : []), '-f', '-']
+      const rate = opts.getWpm?.()
+      const wpm = typeof rate === 'number' && Number.isInteger(rate) && rate >= 120 && rate <= 220 ? rate : SAY_WPM
+      const args = [...(known ? ['-v', wanted!] : []), '-r', String(wpm), '-f', '-']
       return new Promise<void>((resolve) => {
         let me: { child: SayChild; done: () => void } | null = null
         const done = () => { if (active === me) active = null; resolve() }

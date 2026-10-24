@@ -40,7 +40,10 @@ test('a voice utterance is one send to the Bot, and the call does not open a spe
   assert.equal(sent.actions.filter((a) => a.type === 'send').length, 1)
   const talk = read('../renderer/src/components/TalkProvider.tsx')
   assert.doesNotMatch(talk, /\/api\/voice\/realtime|createSpeechToSpeech|speech-to-speech/)
-  assert.match(talk, /sendPrompt/)
+  assert.match(talk, /voiceTurn\(/)
+  assert.doesNotMatch(talk, /sendPrompt/)
+  const host = read('../renderer/src/components/VoiceHost.tsx')
+  assert.match(host, /turn\.origin === 'handsfree'\) return/)
 })
 
 test('wake word is Hey Boathouse, detected on this Mac', () => {

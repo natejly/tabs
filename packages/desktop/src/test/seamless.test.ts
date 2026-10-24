@@ -7,11 +7,16 @@ import { PLAIN_ERROR, presenceLine, retryText, shownError } from '../renderer/sr
 
 const JARGON = /\b(plugin|container|token|MCP|subagent)\b/i
 
-test('everyday settings keep Memory and Devices, and the Tweaker switch', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'memory', 'devices'])
+test('everyday settings are General, Appearance, Apps and Devices, each with one plain line', () => {
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'apps', 'devices'])
   assert.equal(PLAIN.tweakerSection, 'Advanced')
   assert.equal(PLAIN.tweakerLabel, 'Tweaker mode')
-  for (const s of [PLAIN.tweakerHint, PLAIN.notifyHint, PLAIN.morningHint, PLAIN.welcomeBody]) assert.equal(JARGON.test(s), false, s)
+  const hints = PLAIN.sectionHint
+  assert.deepEqual(hints && Object.keys(hints), ['general', 'appearance', 'apps', 'devices'])
+  for (const s of [PLAIN.tweakerHint, PLAIN.notifyHint, PLAIN.morningHint, PLAIN.welcomeBody, ...Object.values(hints ?? {})]) {
+    assert.equal(s.includes('\n'), false, s)
+    assert.equal(JARGON.test(s), false, s)
+  }
 })
 
 test('help me and what is this explain the current screen in one sentence', () => {

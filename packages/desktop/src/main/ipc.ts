@@ -1,7 +1,6 @@
-import { app, dialog, globalShortcut, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import { execFile } from 'node:child_process'
+import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission, getVoice, setVoice, getOverlay, setOverlay } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
@@ -17,32 +16,30 @@ import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
 import { openExternalSafe } from './window'
-import { registerMeetings } from './meetings'
 import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
 import type { VoiceOverlay } from './voiceOverlay'
-import { createSpeaker, type ExecFileFn } from './voice'
-import { startVoiceInput } from './voiceInput'
 
-const MIC_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
-const INPUT_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
 // The quick-entry window shares the renderer bundle but may only call these.
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain'])
 
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
 const VOICE_CHANNELS = new Set(['voice-overlay:cmd'])
 
-export interface IpcDeps { quick: QuickEntry; overlay: Overlay; voice: VoiceOverlay; openMain: (agentId: string) => void }
+export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
+export interface IpcDeps { quick: QuickEntry; overlay: () => Overlay | null; voice: () => VoiceOverlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
-export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { onClose: () => Promise<boolean> } {
+export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
   const handle = (channel: string, fn: (...args: any[]) => unknown) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()
       const fromMain = !!win && event.sender === win.webContents
       const fromQuick = event.sender === deps.quick.window()?.webContents && QUICK_CHANNELS.has(channel)
-      const fromOverlay = event.sender === deps.overlay.window()?.webContents && OVERLAY_CHANNELS.has(channel)
-      const fromVoice = event.sender === deps.voice.window()?.webContents && VOICE_CHANNELS.has(channel)
+      const ov = deps.overlay()
+      const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
+      const voiceWin = deps.voice()?.window()
+      const fromVoice = !!voiceWin && !voiceWin.isDestroyed() && event.sender === voiceWin.webContents && VOICE_CHANNELS.has(channel)
       if (!fromMain && !fromQuick && !fromOverlay && !fromVoice) throw new Error('Untrusted sender')
       return fn(...args)
     })
@@ -162,57 +159,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
 
-  // ---- voice ----
-  const speaker = createSpeaker({
-    execFile: execFile as unknown as ExecFileFn,
-    getVoice: () => getVoice().sayVoice,
-    locale: app.getLocale(),
-  })
-  handle('voice:getSettings', () => getVoice())
-  const input = startVoiceInput({ getWindow, shortcut: globalShortcut })
-  handle('voice:setSettings', (patch) => {
-    const cur = getVoice()
-    // Register the new shortcut first; on failure nothing is persisted and the old binding stays.
-    const r = setVoice(patch, (accel) => (accel === cur.shortcut ? { ok: true } : deps.quick.setShortcut(accel)))
-    if (r.ok) input.sync()
-    return r.ok ? { ok: true, settings: r.settings } : { ok: false, error: r.error, settings: cur }
-  })
-  handle('voice:pttMode', () => input.mode())
-  handle('voice:openInputSettings', async () => { if (process.platform === 'darwin') await shell.openExternal(INPUT_PANE) })
-  handle('voice:micStatus', () => (process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted'))
-  handle('voice:askMic', () => (process.platform === 'darwin' ? systemPreferences.askForMediaAccess('microphone') : true))
-  handle('voice:openMicSettings', async () => { if (process.platform === 'darwin') await shell.openExternal(MIC_PANE) })
-  handle('voice:say', (text) => speaker.say(String(text)))
-  handle('voice:stopSaying', () => speaker.stop())
-  handle('voice:listVoices', () => speaker.listVoices())
-  handle('voice-overlay:sync', (state) => { if (state && typeof state === 'object') deps.voice.sync(state as { active?: boolean; agentId?: string | null }) })
-  handle('voice-overlay:cmd', (cmd) => { if (typeof cmd === 'string') deps.voice.command(cmd) })
+  handle('plugins:refresh', () => deps.syncPlugins())
   handle('quick:hide', () => deps.quick.hide())
   handle('quick:openMain', (agentId) => {
     if (typeof agentId !== 'string' || !agentId) throw new Error('Invalid Bot')
     deps.quick.hide()
     deps.openMain(agentId)
   })
-  // ---- meeting overlay ----
-  handle('overlay:hide', () => deps.overlay.hide())
-  handle('overlay:setCompact', (on) => {
-    if (typeof on !== 'boolean') throw new Error('Invalid value')
-    deps.overlay.setCompact(on)
-  })
-  handle('overlay:captureScreen', () => deps.overlay.captureScreen())
-  handle('overlay:openScreenSettings', () => deps.overlay.openScreenSettings())
-  handle('overlay:openMain', () => deps.overlay.openMain())
-  handle('overlay:toggle', () => deps.overlay.toggle())
-  handle('overlay:show', () => deps.overlay.show())
-  handle('overlay:isVisible', () => deps.overlay.isVisible())
-  handle('overlay:getSettings', () => getOverlay())
-  handle('overlay:setSettings', (patch) => {
-    const cur = getOverlay()
-    const r = setOverlay(patch, (k, accel) => deps.overlay.setShortcut(k, accel))
-    if (r.ok) deps.overlay.applySettings(r.settings)
-    return r.ok ? { ok: true, settings: r.settings } : { ok: false, error: r.error, settings: cur }
-  })
-  app.on('before-quit', () => { speaker.stop(); input.stop() })
-
-  return registerMeetings(handle, getWindow)
+  return { handle }
 }

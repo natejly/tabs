@@ -7,21 +7,21 @@
   "scripts": {
     "dev": "node scripts/build-canvas-kit.mjs && electron-vite dev",
     "build:sck": "node scripts/build-sck.mjs",
-    "build": "node scripts/build-sck.mjs && node scripts/build-canvas-kit.mjs && electron-vite build",
+    "build": "node scripts/build-notch.mjs && node scripts/build-sck.mjs && node scripts/build-canvas-kit.mjs && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx --tsconfig tsconfig.web.json --test src/test/*.test.ts",
     "e2e": "node scripts/build-canvas-kit.mjs && electron-vite build && playwright test -c e2e/playwright.config.ts",
     "build:canvas-kit": "node scripts/build-canvas-kit.mjs"
   },
   "devDependencies": {
+    "@boathouse/protocol": "workspace:*",
+    "@boathouse/server": "workspace:*",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@electron/fuses": "^1.8.0",
-    "@boathouse/protocol": "workspace:*",
-    "@boathouse/server": "workspace:*",
     "@lezer/highlight": "^1.2.5",
     "@novnc/novnc": "1.5.0",
     "@playwright/test": "^1.64.1",
@@ -50,6 +50,7 @@
   "description": "Boathouse",
   "author": "natejly",
   "dependencies": {
+    "@xterm/xterm": "^6.0.0",
     "qrcode": "1.5.4"
   }
 }

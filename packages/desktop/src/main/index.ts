@@ -8,11 +8,16 @@ import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
-import { createOverlay } from './overlay'
+import { meetingsMainPlugin } from './meetings'
+import type { Overlay } from './overlay'
 import { pairWithHome } from './pairing'
 import { parsePairLink } from './remote'
 import { createQuickEntry } from './quick-entry'
-import { createVoiceOverlay } from './voiceOverlay'
+import { codingMainPlugin } from './codingPlugin'
+import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
+import { notchMainPlugin } from './notchPlugin'
+import { voiceMainPlugin } from './voicePlugin'
+import type { VoiceOverlay } from './voiceOverlay'
 import { runScreenshots } from './screenshot'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
@@ -52,10 +57,18 @@ const e2e = process.env.BOATHOUSE_E2E === '1'
 if (process.env.BOATHOUSE_NO_FOCUS && process.platform === 'darwin') app.setActivationPolicy('accessory')
 
 let mainWindow: BrowserWindow | null = null
-let recordingGuard: { onClose: () => Promise<boolean> } | null = null
 const quick = createQuickEntry()
-const overlay = createOverlay({ getMain: () => mainWindow, showMain: () => showMain() })
-const voiceOverlay = createVoiceOverlay({ getMain: () => mainWindow, showMain: () => showMain() })
+const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> } = { overlay: null, onClose: async () => false }
+const voiceSlot: { overlay: VoiceOverlay | null } = { overlay: null }
+
+async function syncDesktopPlugins() {
+  try {
+    const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` } })
+    if (!r.ok) return
+    const s = (await r.json()) as { disabledPlugins?: string[] }
+    desktopPlugins.sync(enabledDesktopIds(desktopPlugins.ids(), s.disabledPlugins ?? []))
+  } catch (e) { console.error('[desktop] plugins:', e) }
+}
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -92,7 +105,7 @@ function open(): BrowserWindow {
     e.preventDefault()
     if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // a /talk call must release the mic
     // While recording, ask first; "Stop and close" stops capture, then hides as usual.
-    void (recordingGuard?.onClose() ?? Promise.resolve(false)).then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
+    void meetingsSlot.onClose().then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
   })
   win.on('closed', () => { mainWindow = null })
   return win
@@ -160,7 +173,16 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    recordingGuard = registerIpc(() => mainWindow, ready, { quick, overlay, voice: voiceOverlay, openMain: (id) => navigate(`chat:${id}`) })
+    const ipc = registerIpc(() => mainWindow, ready, { quick, overlay: () => meetingsSlot.overlay, voice: () => voiceSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
+    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), quick, slot: voiceSlot }))
+    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
+    desktopPlugins.add(codingMainPlugin())
+    desktopPlugins.setEnabled('meetings', true)
+    desktopPlugins.setEnabled('voice', true)
+    desktopPlugins.setEnabled('notch', true)
+    desktopPlugins.setEnabled('coding', true)
+    void ready.then(() => syncDesktopPlugins())
     const win = open()
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
@@ -168,8 +190,6 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
     const q = quick.start()
     if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
-    const o = overlay.start()
-    if (!o.ok) console.error('[desktop] overlay shortcuts:', o.errors.join('; '))
     const shots = process.env.BOATHOUSE_SCREENSHOT
     // Screenshot runs must not supersede the owner's running daemon.
     if (!shots && !(process.env.BOATHOUSE_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
@@ -191,9 +211,8 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
   app.on('before-quit', () => {
     lifecycle.isQuitting = true
+    desktopPlugins.release()
     quick.release()
-    overlay.release()
-    voiceOverlay.release()
     globalShortcut.unregisterAll()
     stopHeartbeat()
     stopDaemon()
