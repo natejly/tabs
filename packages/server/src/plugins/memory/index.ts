@@ -9,7 +9,7 @@ import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
 import { rememberLine } from './decide.js'
-import { rememberFacts } from './facts.js'
+import { captureTurn } from './facts.js'
 import { presentNote } from './present.js'
 
 const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know: a duplicate is skipped and a contradiction supersedes the old line. memory_recall {query} searches every memory word for word when your memory block does not have the detail. Subagents have no memory tools.
@@ -120,8 +120,8 @@ const memory: PluginManifest = {
     }
   },
   opened: (_ctx, _agent, tool, i) => (tool === 'memory_recall' ? [opened('memory', 'search', `memory:${String(i.query ?? i.regex)}`, `memory_recall ${String(i.query ?? i.regex)}`)] : []),
-  // Owner-stated preferences and facts land in shared memory before the turn's wake block is built, so this chat and later ones see them.
-  notes: async (ctx, agent, m) => { await rememberFacts(ctx, agent.id, m.text); return undefined },
+  // After a clean owner turn, a cheap model proposes shared facts. The next turn's wake shows them.
+  turnEnd: async (ctx, t, turn, info) => { await captureTurn(ctx, t, turn, info) },
   // Once: this plugin used to be part of the always-on core. Existing installs (legacy import already done) are left as the owner set them.
   migrate: (ctx) => {
     for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })
