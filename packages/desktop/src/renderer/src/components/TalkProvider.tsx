@@ -1,15 +1,14 @@
 import type { Entry } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, transcribe, voiceEnding, voiceInfo } from '../api'
+import { api, speakResponse, transcribe, voiceEnding, voiceInfo, voiceTurn } from '../api'
 import { on } from '../lib/bus'
 import { micHint } from '../lib/micHint'
-import { recordOwnSend } from '../lib/ownSend'
 import { cleanForSpeech, pickEngine } from '../lib/speech'
-import { playSpeakStream, setSpeakGain } from '../lib/speaker'
-import { dictationEngine, markTurn } from '../lib/voiceRoute'
+import { closeAudioClock, createAudioClock, playSpeakStream, setSpeakGain, stopAudioClock } from '../lib/speaker'
+import { dictationEngine } from '../lib/voiceRoute'
 import { createBargeIn } from '../lib/talk/bargein'
 import { createPipelineEngine } from '../lib/talk/engine'
-import { dropLast, patchPanel, pushLine, usePanel } from '../lib/talk/panel'
+import { dropLast, patchPanel, pushLine } from '../lib/talk/panel'
 import { createSentenceChunker } from '../lib/talk/chunk'
 import { holdFor, QUIET_MS } from '../lib/talk/endpoint'
 import { createFillerScheduler } from '../lib/talk/filler'
@@ -60,6 +59,14 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   let outputOn = true
   // Read-aloud follows the saved speech engine. A whisper-only Mac is not an OpenAI key.
   const tts = pickEngine(settings, !!info?.transcriber.openaiReady)
+  const readSettings = () => window.desktop!.voice.getSettings()
+  const audioCache = new Map<string, Promise<Response>>()
+  const loadAudio = (text: string, voice: string, wpm: number, signal: AbortSignal) => {
+    const k = `${voice}|${wpm}|${text}`
+    let p = audioCache.get(k)
+    if (!p) { p = speakResponse(text, voice, signal, wpm); audioCache.set(k, p) }
+    return p
+  }
   const rate = SAMPLE_RATE
   const startedAt = Date.now()
   // The Bot's newest entry now: only entries after it count as this call's replies (server seq, not clocks).
@@ -67,6 +74,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
   let ac: AudioContext
   try { ac = new AudioContext({ sampleRate: rate }) } catch (e) { stream.getTracks().forEach((t) => t.stop()); throw e }
+  const clock = createAudioClock()
 
   let state = createTalkState(startedAt)
   let ended = false
@@ -97,10 +105,11 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   const pipeline = createPipelineEngine({
     say: async (text, signal) => {
       if (!outputOn) return
-      if (tts === 'local') await window.desktop!.voice.say(text)
-      else await playSpeakStream(text, settings.openaiVoice, signal)
+      const s = await readSettings()
+      if (pickEngine(s, !!info?.transcriber.openaiReady) === 'local') await window.desktop!.voice.say(text)
+      else await playSpeakStream(text, s.openaiVoice, signal, { wpm: s.speechWpm, clock, pending: loadAudio(text, s.openaiVoice, s.speechWpm, signal) })
     },
-    stop: () => { void window.desktop!.voice.stopSaying() },
+    stop: () => { if (clock) stopAudioClock(clock); void window.desktop!.voice.stopSaying() },
   })
   const engine = pipeline
   const stt = createTurnStt({ run: (pcm, kind) => transcribe(wavBlob(pcm, SAMPLE_RATE), { fast: true, partial: kind === 'partial', spec: kind === 'spec', ...(sttPick ? { engine: sttPick } : {}), ...(kind === 'final' ? {} : { signal: sttAbort.signal }) }).then((t) => t.trim()) })
@@ -112,7 +121,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       try { if (outputOn) await engine.speak(text) } finally { signal.removeEventListener('abort', abort) }
       if (!signal.aborted && replyLines.delete(text)) played.push(text) // played to the end (a cut chunk is not counted as heard)
     },
-    prefetch: undefined,
+    prefetch: (text, signal) => readSettings().then((s) => { if (pickEngine(s, !!info?.transcriber.openaiReady) === 'openai') return loadAudio(text, s.openaiVoice, s.speechWpm, signal) }).catch(() => {}),
     onState: (playing) => { if (playing) { filler.audio(); if (tts === 'local') barge.playbackStarted(); markLat('audio'); h.onPhase?.('speaking') } else { barge.playbackStopped(); h.onPhase?.('listening') }; dispatch({ type: 'tts', playing }) },
     onError: () => {},
   })
@@ -127,7 +136,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     try { proc.disconnect(); src.disconnect() } catch { /* already disconnected */ }
     stream.getTracks().forEach((t) => t.stop())
     void ac.close().catch(() => {})
-    queue.stop(); void window.desktop!.voice.stopSaying()
+    queue.stop(); closeAudioClock(clock); void window.desktop!.voice.stopSaying()
     h.level.current = 0
     h.onEnd(reasonOf)
   }
@@ -139,9 +148,11 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       case 'stopSpeech': muteReply = true; if (queue.speaking || replyLines.size) cutOff = played.join(' '); replyLines.clear(); filler.audio(); barge.playbackStopped(); chunker.flush(); queue.stop(); engine.interrupt(); break
       case 'interrupt': api.interrupt(agentId).catch(() => {}); break
       case 'send':
-        muteReply = false; recordOwnSend(agentId); markTurn(agentId, 'handsfree', a.text); filler.turnSent()
-        { const heard = cutOff; cutOff = null; played.length = 0
-        api.sendPrompt(agentId, a.text, undefined, undefined, undefined, undefined, undefined, { model: settings.voiceModel, ...(heard !== null ? { heard } : {}) }).catch((e) => { h.toast(e instanceof Error ? e.message : 'Could not send'); dispatch({ type: 'botBusy', busy: false }) }) }
+        muteReply = false; cutOff = null; played.length = 0; filler.turnSent(); h.onPhase?.('thinking')
+        voiceTurn(agentId, a.text, (d) => { markLat('token'); speakDelta(d, false) }).then((r) => {
+          speakDelta('', true)
+          if (r.handoff) pushLine('status', 'Working on it in the main chat')
+        }).catch((e) => { h.toast(e instanceof Error ? e.message : 'Could not send'); dispatch({ type: 'botBusy', busy: false }) })
         break
       case 'say': queue.enqueue(a.text); break
       case 'end': reasonOf = a.reason; void Promise.race([queue.idle(), new Promise((r) => setTimeout(r, 4000))]).then(teardown); break
@@ -236,12 +247,17 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
           filler.toolStarted(ev.name, ev.input)
           if (!working) { working = true; pushLine('status', 'Working on it in the main chat') }
         }
-        else if (ev.type === 'botText') markLat('token')
         else if (ev.type === 'approvalPending') filler.audio()
         dispatch(ev)
       }
-      if (r.retract) { chunker.flush(); spoken = ''; replyLines.clear(); queue.stop(); dropLast('assistant'); return }
-      if (r.delta || r.final) speakDelta(r.delta, r.final)
+      if (r.retract) { chunker.flush(); spoken = ''; replyLines.clear(); queue.stop(); dropLast('assistant') }
+    },
+    /** A finished handoff: read the short summary, not the main chat's transcript. */
+    hear(text: string) {
+      const t = cleanForSpeech(text)
+      if (!t) return
+      if (outputOn) { replyLines.add(t); queue.enqueue(t) }
+      pushLine('assistant', t)
     },
     busy: (busy: boolean) => { if (!busy) filler.audio(); dispatch({ type: 'botBusy', busy }) },
   }
@@ -349,6 +365,7 @@ export function TalkProvider({ children }: { children: ReactNode }) {
   useEffect(() => window.desktop?.voice.overlay?.onCommand((cmd) => {
     if (cmd === 'mute') mute(!mutedRef.current)
     if (cmd === 'end') end('owner')
+    if (cmd === 'settings') window.dispatchEvent(new Event('voice-live-settings'))
   }) ?? (() => {}), [mute, end])
   useEffect(() => {
     if (!call) return
@@ -361,17 +378,10 @@ export function TalkProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <VoiceOverlayBridge />
       {call && <TalkStream agentId={call.agentId} callRef={callRef} />}
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
     </Ctx.Provider>
   )
-}
-
-function VoiceOverlayBridge() {
-  const panel = usePanel()
-  useEffect(() => { void window.desktop?.voice.overlay?.sync(panel) }, [panel])
-  return null
 }
 
 /** Subscribes to the call's Bot only while a call is open (the Bot keeps talking even if the owner views another). */
@@ -379,7 +389,8 @@ function TalkStream({ agentId, callRef }: { agentId: string; callRef: { current:
   useEvents({
     agentId,
     onMessage: (m) => {
-      if (m.channel === 'entry') callRef.current?.feed(m.data)
+      if (m.channel === 'voice' && m.data.agentId === agentId) callRef.current?.hear(m.data.text)
+      else if (m.channel === 'entry') callRef.current?.feed(m.data)
       else if (m.channel === 'agent' && m.data.id === agentId) callRef.current?.busy(m.data.status !== 'idle')
     },
   }, [agentId])

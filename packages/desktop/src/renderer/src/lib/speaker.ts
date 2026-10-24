@@ -31,26 +31,50 @@ function drop() {
   }
 }
 
-/** Schedules PCM as each WAV chunk arrives. Resolves when playback finishes or `signal` aborts. */
-export async function playSpeakStream(text: string, voice: string, signal?: AbortSignal): Promise<void> {
+/** One clock so the next sentence starts where the previous ended, at the WAV's own sample rate. */
+export interface AudioClock { ctx: AudioContext; gain: GainNode; at: number; sources: AudioBufferSourceNode[] }
+export function createAudioClock(): AudioClock {
+  const ctx = new AudioContext()
+  const gain = ctx.createGain()
+  gain.gain.value = speakGain
+  gain.connect(ctx.destination)
+  gains.add(gain)
+  return { ctx, gain, at: ctx.currentTime, sources: [] }
+}
+export function stopAudioClock(clock: AudioClock): void {
+  for (const s of clock.sources) { try { s.stop() } catch { /* not started */ } }
+  clock.sources.length = 0
+  try { clock.at = clock.ctx.currentTime } catch { /* closed */ }
+}
+export function closeAudioClock(clock: AudioClock): void {
+  stopAudioClock(clock)
+  gains.delete(clock.gain)
+  void clock.ctx.close().catch(() => {})
+}
+
+/** Schedules PCM as each WAV chunk arrives. Resolves when playback finishes or `signal` aborts. A shared clock chains sentences with no gap. */
+export async function playSpeakStream(text: string, voice: string, signal?: AbortSignal, o?: { wpm?: number; clock?: AudioClock; pending?: Promise<Response> }): Promise<void> {
   const mine = gen
-  const res = await speakResponse(text, voice, signal)
-  if (mine !== gen || signal?.aborted) return
+  const clock = o?.clock
+  const res = await (o?.pending ?? speakResponse(text, voice, signal, o?.wpm))
+  if ((mine !== gen && !clock) || signal?.aborted) return
   const body = res.body
   if (!body) return
   const reader = body.getReader()
   const wav = createWavReader()
-  const ctx = new AudioContext()
-  const g = ctx.createGain()
-  g.gain.value = speakGain
-  g.connect(ctx.destination)
-  gains.add(g)
-  const sources: AudioBufferSourceNode[] = []
-  const owned = !signal
+  const ctx = clock?.ctx ?? new AudioContext()
+  const g = clock?.gain ?? ctx.createGain()
+  if (!clock) { g.gain.value = speakGain; g.connect(ctx.destination); gains.add(g) }
+  const sources = clock?.sources ?? []
+  const owned = !signal && !clock
   if (owned) live = { ctx, sources }
-  let at = ctx.currentTime + 0.05
-  const dead = () => (owned && mine !== gen) || !!signal?.aborted
-  const halt = () => { reader.cancel().catch(() => {}); for (const s of sources) { try { s.stop() } catch { /* not started */ } }; void ctx.close().catch(() => {}) }
+  let at = clock ? Math.max(clock.at, ctx.currentTime) : ctx.currentTime + 0.02
+  const dead = () => ((owned || !clock) && mine !== gen) || !!signal?.aborted
+  const halt = () => {
+    reader.cancel().catch(() => {})
+    for (const s of sources) { try { s.stop() } catch { /* not started */ } }
+    if (!clock) void ctx.close().catch(() => {})
+  }
   const onAbort = () => halt()
   signal?.addEventListener('abort', onAbort)
   try {
@@ -59,6 +83,7 @@ export async function playSpeakStream(text: string, voice: string, signal?: Abor
       if (done || !value) break
       const pcm = wav.push(value)
       if (!pcm?.length || dead()) continue
+      // The buffer rate is the WAV header, so 24 kHz audio is not played as 16 kHz.
       const buf = ctx.createBuffer(1, pcm.length, wav.rate())
       const ch = buf.getChannelData(0)
       for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i]! / 32768
@@ -70,13 +95,14 @@ export async function playSpeakStream(text: string, voice: string, signal?: Abor
       at = start + buf.duration
       sources.push(src)
     }
+    if (clock) clock.at = at
     const wait = Math.max(0, at - ctx.currentTime)
     if (wait > 0 && !dead()) await new Promise((r) => setTimeout(r, wait * 1000))
   } finally {
     signal?.removeEventListener('abort', onAbort)
-    gains.delete(g)
+    if (!clock) gains.delete(g)
     if (owned && live?.ctx === ctx) drop()
-    else if (!owned) halt()
+    else if (!owned && !clock) halt()
   }
 }
 
@@ -97,7 +123,7 @@ export async function speak(text: string, s: VoiceSettings): Promise<void> {
     const hasKey = !!(await voiceInfo().catch(() => null))?.openaiVoices.length
     if (my !== token) return
     if (pickEngine(s, !!hasKey) === 'openai') {
-      await playSpeakStream(text, s.openaiVoice)
+      await playSpeakStream(text, s.openaiVoice, undefined, { wpm: s.speechWpm })
       if (my !== token) return
     } else await vd().say(text)
   } catch { /* speech is best-effort */ } finally {

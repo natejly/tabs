@@ -7,6 +7,7 @@ import { getOpenAiKey } from './key.js'
 import { slidingLimiter } from './limit.js'
 import { shouldEndCall } from '../../../../desktop/src/renderer/src/lib/talk/endCall.js'
 import { OPENAI_VOICES, speechFor } from './speech.js'
+import { clearVoiceThread, noteVoiceSummary, runVoiceTurn } from './thread.js'
 import { triage } from '../../decisions.js'
 import { openAiFor, type Deps } from './transcriber.js'
 import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, whisperTranscriber, type WhisperDeps } from './whisper.js'
@@ -79,6 +80,11 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : 'Install whisper.cpp or add an OpenAI API key in Settings > General > Voice.' }
       }
     },
+    turnDone: (ctx, e) => {
+      const n = noteVoiceSummary(ctx, e.messageId, e.text)
+      if (n) ctx.hub.publish('voice', { type: 'summary', agentId: n.agentId, text: n.summary })
+    },
+    onAgentDelete: (ctx, id) => clearVoiceThread(ctx, id),
     routes: (app, ctx) => {
       const allow = slidingLimiter(30, 60_000, deps.now) // final transcripts only: nothing else spends it, so the owner's turn is never starved
       const allowSpeak = slidingLimiter(120, 60_000, deps.now) // clause-sized chunks of a reply: many per minute
@@ -153,17 +159,40 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         }
       })
 
+      app.post('/api/voice/turn', async (c) => {
+        const b = (await c.req.json().catch(() => ({}))) as { agentId?: unknown; text?: unknown }
+        const agent = typeof b.agentId === 'string' ? ctx.agents.get(b.agentId) : undefined
+        if (!agent) return c.json({ error: 'no_agent', message: 'No such Bot.' }, 404)
+        const text = typeof b.text === 'string' ? b.text.trim().slice(0, 2000) : ''
+        if (!text) return c.json({ error: 'empty', message: 'Nothing to say.' }, 400)
+        if (!allow()) return c.json({ error: 'rate_limited', message: 'Too many voice requests. Try again in a minute.' }, 429)
+        const enc = new TextEncoder()
+        const stream = new ReadableStream({
+          async start(controller) {
+            const send = (o: unknown) => controller.enqueue(enc.encode(JSON.stringify(o) + '\n'))
+            try {
+              const r = await runVoiceTurn(ctx, agent, text, (d) => send({ t: d }))
+              send({ done: true, said: r.said, handoff: r.handoff })
+            } catch (e) {
+              send({ error: e instanceof Error ? e.message : 'Voice failed.' })
+            } finally { controller.close() }
+          },
+        })
+        return new Response(stream, { headers: { 'content-type': 'application/x-ndjson' } })
+      })
+
       app.use('/api/voice/speak', bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: 'too_large', message: 'That text is too long to read aloud.' }, 413) }))
       app.post('/api/voice/speak', async (c) => {
         if (process.env.BOATHOUSE_VOICE_MOCK === '1') return new Response(new Uint8Array(tinyWav()), { headers: { 'content-type': 'audio/wav' } })
-        const b = (await c.req.json().catch(() => ({}))) as { text?: unknown; voice?: unknown }
+        const b = (await c.req.json().catch(() => ({}))) as { text?: unknown; voice?: unknown; speed?: unknown }
         if (typeof b.text !== 'string' || !b.text.trim()) return c.json({ error: 'empty', message: 'Nothing to say.' }, 400)
         if (b.text.length > MAX_CHARS) return c.json({ error: 'too_large', message: 'That text is too long to read aloud.' }, 413)
         if (typeof b.voice !== 'string' || !OPENAI_VOICES.includes(b.voice)) return c.json({ error: 'bad_voice', message: 'Unknown voice.' }, 400)
         if (!allowSpeak()) return c.json({ error: 'rate_limited', message: 'Too many voice requests. Try again in a minute.' }, 429)
         const t0 = Date.now()
         try {
-          const { stream, mime } = await speechFor(ctx, deps).synthesize(b.text, { voice: b.voice, signal: c.req.raw.signal })
+          const speed = typeof b.speed === 'number' && b.speed >= 0.25 && b.speed <= 4 ? b.speed : undefined
+          const { stream, mime } = await speechFor(ctx, deps).synthesize(b.text, { voice: b.voice, ...(speed ? { speed } : {}), signal: c.req.raw.signal })
           ctx.audit.log('voice.speak', undefined, { chars: b.text.length, ms: Date.now() - t0, ok: true })
           return new Response(stream, { headers: { 'content-type': mime } })
         } catch (e) {
