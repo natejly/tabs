@@ -99,6 +99,10 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   turnAgent?(ctx: Ctx, agent: Agent, sessionId: string): Agent
   /** Called with every model request a chat turn sends (the exact request view). Must not throw or mutate. */
   onRequest?(ctx: Ctx, info: { agentId: string; sessionId: string; request: TurnRequest }): void
+  /** Message list for the model. The stored transcript is not changed. undefined leaves the list. */
+  viewMessages?(ctx: Ctx, agent: Agent, sessionId: string, messages: Msg[]): Msg[] | undefined
+  /** Server compaction for this request. undefined keeps `setting`. false turns it off. true asks for it. */
+  serverCompaction?(ctx: Ctx, agent: Agent, sessionId: string, o: { setting: boolean; messages: Msg[] }): boolean | undefined
   /** Order of this plugin's `context` blocks (default 0, lower first; ties keep registration order). A late value keeps volatile blocks at the end of the cached prefix. */
   contextOrder?: number
   /**
