@@ -145,8 +145,8 @@ test('notify tool: sends, and reports a missing setup', async () => {
   } finally { t.cleanup() }
 })
 
-test('post: Click carries only app links (boathouse:// and the previous scheme)', async () => {
-  for (const [click, want] of [['boathouse://chat/a?entry=e', 'boathouse://chat/a?entry=e'], ['grokbot-clone://x', 'grokbot-clone://x'], ['https://evil.example', undefined]] as const) {
+test('post: Click carries only app links (boathouse://, the previous scheme, and https /open)', async () => {
+  for (const [click, want] of [['boathouse://chat/a?entry=e', 'boathouse://chat/a?entry=e'], ['grokbot-clone://x', 'grokbot-clone://x'], ['https://mac.ts.net/open?agent=a&entry=e', 'https://mac.ts.net/open?agent=a&entry=e'], ['https://evil.example', undefined], ['https://mac.ts.net/steal', undefined]] as const) {
     calls = []
     await post('https://ntfy.sh', 'topic', { message: 'x', click })
     assert.equal((calls[0]!.init.headers as Record<string, string>).Click, want)

@@ -12,7 +12,7 @@ import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { cachedModels } from './providers/keys.js'
 import { QUICK_SURE, quickChecksActive, triageChoice } from './decisions.js'
-import { FAST, heardNote, routeVoiceModel } from './voiceRoute.js'
+import { FAST, heardNote, routeVoiceModel, spokenPreface } from './voiceRoute.js'
 import { providerOf } from './providers/models.js'
 import { pruneImages } from './transcript.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
@@ -73,6 +73,8 @@ interface Queued {
   turnModel?: string
   /** What the owner heard of the previous spoken reply before interrupting it (the renderer's played chunks). */
   heard?: string
+  /** Turn note for a reply that will be spoken. */
+  preface?: string
   viewing?: ViewingRef
   /** Another Bot sent this (message_bot). */
   from?: BotFrom
@@ -335,9 +337,11 @@ export class Loop {
     const live = this.runs.get(agent.id)
     const routed = initiator === 'user' && !req.queue && agent.kind === 'bot' && !carry.length && (this.liveTurns(agent.id).length > 0 || this.triageTail.has(agent.id) || this.bursts.has(agent.id))
     const fast = initiator === 'user' && req.voice && agent.kind === 'bot' && !live && !routed ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel: ctx.settings.modelFor(agent), known: cachedModels(ctx, providerOf(ctx.settings.modelFor(agent))) }) : undefined
+    const preface = initiator === 'user' ? spokenPreface(!!req.voice, req.text) : undefined
     const q: Queued = {
       ...(fast?.fast ? { turnModel: fast.model } : {}),
       ...(initiator === 'user' && req.voice?.heard !== undefined ? { heard: req.voice.heard } : {}),
+      ...(preface ? { preface } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
       ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.plain ? { plain: true } : {}),
@@ -607,7 +611,7 @@ export class Loop {
       this.unsteer(q)
       if (this.ctx.approvals.wasTold(q.messageId)) continue // the model already read it in a declined card's note
       const att = await this.attachmentContent(t, q.attachments)
-      out.push(...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), { type: 'text', text: q.text })
+      out.push(...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text })
     }
     return out
   }
@@ -814,7 +818,7 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; from?: BotFrom; inheritSources?: string[] } | undefined,
+    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; preface?: string; from?: BotFrom; inheritSources?: string[] } | undefined,
     signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'why' | 'plain' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
@@ -861,6 +865,7 @@ export class Loop {
           ...this.replyNote(m.replyTo),
           ...(m.parallel ? [{ type: 'text' as const, text: m.parallel }] : []),
           ...this.viewingNote(t.agent, m.viewing).map((n) => ({ type: 'text' as const, text: `<viewing>${n}</viewing>` })),
+          ...(m.preface ? [{ type: 'text' as const, text: m.preface }] : []),
           ...(m.heard !== undefined ? [{ type: 'text' as const, text: heardNote(m.heard) }] : []),
           ...notices.map((n) => ({ type: 'text' as const, text: `<notice>${n}</notice>` })),
           ...noted.map((n) => ({ type: 'text' as const, text: n.text })),

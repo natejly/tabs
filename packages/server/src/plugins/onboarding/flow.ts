@@ -4,7 +4,7 @@ import type { Finding } from '../health/check.js'
 import { providerOf, tierModel } from '../../providers/models.js'
 import { resolveKey } from '../../providers/keys.js'
 
-export const STEPS = ['gmail', 'calendar', 'cursor', 'claude', 'model', 'defaults', 'templates', 'tasks'] as const
+export const STEPS = ['gmail', 'calendar', 'cursor', 'claude', 'model', 'defaults', 'templates', 'phone', 'tasks'] as const
 export type Step = (typeof STEPS)[number]
 export const VERIFY: readonly Step[] = ['gmail', 'calendar', 'cursor', 'claude', 'model']
 const isStep = (s: string): s is Step => (STEPS as readonly string[]).includes(s)
@@ -20,6 +20,7 @@ export const COPY: Record<Step, { title: string; body: string }> = {
   model: { title: 'Model API key', body: 'Add a key for the provider this model uses, or check a key already on this computer.' },
   defaults: { title: 'Defaults', body: 'One tap sets the model, autonomy, and notifications. Change them later in Settings.' },
   templates: { title: 'Starter templates', body: 'Add another Bot from a preset, or skip.' },
+  phone: { title: 'Phone access (Tailscale)', body: '' },
   tasks: { title: 'Try one of these', body: 'Only tasks this Bot can do with the tools that are actually connected.' },
 }
 
@@ -56,9 +57,13 @@ export function suggestedTasks(bot: TaskBot): string[] {
   return out.length ? out : FALLBACK
 }
 
-export const nextOf = (s: Step): Step | 'done' => {
+/** `skipPhone` jumps over the phone step when the server is already on a tailnet address, or the step was already finished. */
+export const nextOf = (s: Step, skipPhone = false): Step | 'done' => {
   const i = STEPS.indexOf(s)
-  return i < 0 || i >= STEPS.length - 1 ? 'done' : STEPS[i + 1]!
+  if (i < 0 || i >= STEPS.length - 1) return 'done'
+  let n = i + 1
+  if (STEPS[n] === 'phone' && skipPhone) n++
+  return n >= STEPS.length ? 'done' : STEPS[n]!
 }
 
 /** One setup step against the health-check findings. Gmail and Calendar fail closed when nothing is signed in. */
@@ -150,6 +155,8 @@ export interface Progress {
   skipped: Step[]
   passed: Step[]
   entryId?: string
+  /** The phone-access step was finished or skipped. One-time, same store as the other steps. */
+  phoneDone?: boolean
 }
 
 export function cardData(ctx: Ctx, st: Progress): Card {

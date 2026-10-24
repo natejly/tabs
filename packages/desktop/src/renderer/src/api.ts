@@ -1,6 +1,6 @@
 import { DEFAULT_BUDGET, type BladePattern, type AuditEvent, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
 import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
@@ -267,8 +267,11 @@ export const api = {
   restoreGenui: (id: string, version: number) => req<unknown>('POST', `/api/genui/${id}/restore`, { version }),
   deleteGenui: (id: string) => req<void>('DELETE', `/api/genui/${id}`),
   // onboarding
-  onboarding: () => req<{ show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null }>('GET', '/api/onboarding'),
+  onboarding: () => req<{ show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null; phoneDone?: boolean }>('GET', '/api/onboarding'),
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
+  completePhone: () => req<{ phoneDone: boolean }>('POST', '/api/onboarding/phone'),
+  bind: () => req<BindStatus>('GET', '/api/bind'),
+  setBind: (host: string | null) => req<BindStatus>('PUT', '/api/bind', { host }),
   startOnboarding: (resume = false) => req<{ done: boolean; agentId: string; entryId: string | null; step: string; paused: boolean }>('POST', '/api/onboarding/start', { resume }),
   // apps
   apps: () => req<AppRow[]>('GET', '/api/apps'),
@@ -342,6 +345,8 @@ export const api = {
   uploadFile: (agentId: string, file: File, ownerKind?: 'crew', folder?: string) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, undefined, ownerKind, folder),
   fileTree: (agentId: string, ownerKind?: 'crew') => req<FileTree>('GET', `/api/files/tree${q({ agentId, ownerKind })}`),
   moveFile: (agentId: string, id: string, to: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files/move', { agentId, id, to, ownerKind }),
+  /** Move a file onto another Bot or crew. `to` is the destination folder ('' = top). */
+  transferFile: (id: string, agentId: string, ownerKind: 'crew' | undefined, to: string) => req<Omit<BotFile, 'text'>>('POST', '/api/files/transfer', { id, agentId, ...(ownerKind ? { ownerKind } : {}), to }),
   makeFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ path: string }>('POST', '/api/files/folder', { agentId, path, ownerKind }),
   deleteFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ removed: number }>('DELETE', `/api/files/folder${q({ agentId, path, ownerKind })}`),
   trash: async (agentId: string, ownerKind?: 'crew') => list<TrashItem>(await req('GET', `/api/files/trash${q({ agentId, ownerKind })}`), 'items'),
@@ -406,7 +411,7 @@ export const api = {
   // live view (the `computer` plugin)
   display: (agentId: string) => req<DisplayResponse>('GET', `/api/agents/${agentId}/display`),
   wakeDisplay: (agentId: string) => req<DisplayResponse>('POST', `/api/agents/${agentId}/display/wake`),
-  setDisplayControl: (agentId: string, on: boolean) => req<{ control: boolean }>('POST', `/api/agents/${agentId}/display/control`, { on }),
+  setDisplayControl: (agentId: string, on: boolean, note?: string) => req<{ control: boolean }>('POST', `/api/agents/${agentId}/display/control`, { on, ...(note ? { note } : {}) }),
   /** A current screenshot as an object URL (revoke it when done). */
   displayShot: async (agentId: string): Promise<string> => {
     const conn = await getConnection()

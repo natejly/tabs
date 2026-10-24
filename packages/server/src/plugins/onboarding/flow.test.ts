@@ -5,6 +5,9 @@ import { modelLabel, nextOf, parseCard, sensibleModel, stepResult, suggestedTask
 
 test('steps advance in order and stop at the end', () => {
   assert.equal(nextOf('gmail'), 'calendar')
+  assert.equal(nextOf('templates'), 'phone')
+  assert.equal(nextOf('templates', true), 'tasks')
+  assert.equal(nextOf('phone'), 'tasks')
   assert.equal(nextOf('tasks'), 'done')
 })
 

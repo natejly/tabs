@@ -54,8 +54,21 @@ struct SidebarView: View {
 
 struct StatusDot: View {
     let status: AgentStatus
+    @ScaledMetric(relativeTo: .caption) private var dot = 8.0
+    @State private var nudge = false
     var body: some View {
-        Circle().fill(color).frame(width: 8, height: 8).accessibilityLabel(status.call)
+        Circle().fill(color).frame(width: dot, height: dot)
+            .offset(x: status == .working && nudge ? 3 : 0)
+            .opacity(status == .thinking && nudge ? 0.4 : 1)
+            .onChange(of: status) { _, _ in
+                nudge = false
+                withAnimation(.easeInOut(duration: 0.28)) { nudge = true }
+                Task {
+                    try? await Task.sleep(nanoseconds: 320_000_000)
+                    withAnimation(.easeInOut(duration: 0.22)) { nudge = false }
+                }
+            }
+            .accessibilityLabel(status.call)
     }
     private var color: Color {
         switch status { case .idle: return Theme.borderStrong; case .thinking: return Theme.info; case .working: return Theme.ok; case .waiting: return Theme.warn }
@@ -68,7 +81,7 @@ struct BotRow: View {
     var body: some View {
         NavigationLink(value: NavDestination.chat(agent.id)) {
             HStack(spacing: 12) {
-                Text(agent.emoji ?? "🚣").font(.title3).frame(width: 36, height: 36).background(Theme.surface2, in: Circle())
+                BotAvatar(agent: agent, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(agent.name).font(.body.weight(.medium)).lineLimit(1)
                     Text(subtitle).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)

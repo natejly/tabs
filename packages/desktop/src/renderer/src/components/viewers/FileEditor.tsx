@@ -49,7 +49,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
   const isMd = file.kind === 'md'
   const [text, setText] = useState(file.text)
   const [view, setView] = useState<View>('source')
-  const [status, setStatus] = useState<{ k: 'saved'; v: number } | { k: 'saving' } | { k: 'error'; msg: string }>({ k: 'saved', v: file.version })
+  const [status, setStatus] = useState<{ k: 'saved'; v: number } | { k: 'dirty' } | { k: 'saving' } | { k: 'error'; msg: string }>({ k: 'saved', v: file.version })
   const [theirs, setTheirs] = useState<BotFile | null>(null)
   const host = useRef<HTMLDivElement>(null)
   const cm = useRef<EditorView | null>(null)
@@ -115,13 +115,15 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
         setText(body)
         warned.current = false
         saver.change(body)
-        setStatus({ k: 'saving' })
+        setStatus({ k: 'dirty' })
       }),
     ]
     const v = new EditorView({ state: EditorState.create({ doc: textRef.current, extensions: ext }), parent: host.current! })
     cm.current = v
     v.focus()
-    return () => { void saver.flush(); v.destroy(); cm.current = null }
+    const onLeave = (e: BeforeUnloadEvent) => { if (saver.dirty) { e.preventDefault(); e.returnValue = '' } }
+    window.addEventListener('beforeunload', onLeave)
+    return () => { window.removeEventListener('beforeunload', onLeave); void saver.flush(); v.destroy(); cm.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -152,8 +154,8 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
       <div className="editor-bar row gap">
         {isMd && <Segmented<View> label="Editor view" value={view} onChange={setView} options={[{ value: 'source', label: 'Source' }, { value: 'preview', label: 'Preview' }, { value: 'split', label: 'Split' }]} />}
         <span className="grow" />
-        <span className="hint tnum" role="status" aria-live="polite">
-          {status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? `Saved · v${status.v}` : status.msg}
+        <span className={`hint tnum${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite">
+          {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? `Saved · v${status.v}` : status.msg}
         </span>
         <button type="button" className="btn sm" onClick={() => void exit()}>Done</button>
       </div>
@@ -162,7 +164,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
           <div className="row gap">
             <strong className="grow">The Bot changed this file. Review its version</strong>
             <button type="button" className="btn sm" onClick={() => choose('mine')}>Keep mine</button>
-            <button type="button" className="btn sm primary" onClick={() => choose('theirs')}>Take theirs</button>
+            <button type="button" className="btn sm primary" onClick={() => choose('theirs')}>Take the bot's</button>
           </div>
           <pre className="diff-pre editor-diff" aria-label="Their version compared with yours">
             {diff.map((l, i) => <span key={i} className={`diff d-${l.op}`}>{l.op === 'add' ? '+ ' : l.op === 'del' ? '- ' : '  '}{l.text}{'\n'}</span>)}
