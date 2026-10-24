@@ -1,5 +1,5 @@
 import type { Agent, BoxResponse, BoxState, Canvas, PlanItem } from '@boathouse/protocol'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
@@ -13,7 +13,10 @@ import { BotFiles } from './BotFiles'
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
 import { SubagentThread } from './SubagentThread'
-import { CodingSessions } from './code/BotCoding'
+import { codingRows } from '../lib/code/rows'
+import { codingActive, PANE_TABS, paneTabs, shownPaneTab, subagentsRunning, type PaneTab } from '../lib/paneTabs'
+import { CodingSessions, useBotSessions } from './code/BotCoding'
+import { useRecorder } from './meetings/hooks'
 import { notePane } from '../lib/bus'
 import { BackgroundWorkers } from './Workers'
 import { ChromeImport } from './ChromeImport'
@@ -27,10 +30,7 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export const ALL_TABS = ['Details', 'Coding', 'Library', 'Computer', 'Context'] as const
-export type Tab = (typeof ALL_TABS)[number]
-/** Context (what is in the prompt) is Tweaker mode only. Tool runs use the live side panel, not a tab. */
-export const tabsFor = (tweaker: boolean): readonly Tab[] => (tweaker ? ALL_TABS : ['Details', 'Library'])
+export type Tab = PaneTab
 const tabKey = (id: string) => `pane-tab:${id}`
 const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
   try {
@@ -44,19 +44,35 @@ const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
 
 export function RightPane({ agent, request, plan, onClose }: { agent: Agent; request?: { tab: Tab; focus?: string; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
   const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
-  const { advancedMode } = useApp()
-  const TABS = tabsFor(advancedMode)
-  const [tab, setTab] = useState<Tab>(() => loadTab(agent.id, TABS))
+  const { advancedMode, tasks } = useApp()
+  const rec = useRecorder()
+  const { sessions } = useBotSessions(agent.id)
+  const TABS = useMemo(() => paneTabs({
+    tweaker: advancedMode,
+    meeting: !!(rec.meeting && rec.meeting.agentId === agent.id && rec.phase !== 'idle'),
+    subagents: subagentsRunning(tasks, agent.id),
+    coding: codingActive(sessions ? codingRows(sessions, tasks, [], agent.id) : []),
+  }), [advancedMode, rec.meeting, rec.phase, agent.id, tasks, sessions])
+  const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(agent.id, PANE_TABS), TABS))
   const [focus, setFocus] = useState<string | undefined>()
-  useEffect(() => { setTab(loadTab(agent.id, TABS)); setFocus(undefined) }, [agent.id, advancedMode]) // eslint-disable-line react-hooks/exhaustive-deps
+  const seenReq = useRef<number | null>(null)
+  useEffect(() => { setTab(shownPaneTab(loadTab(agent.id, PANE_TABS), TABS)); setFocus(undefined) }, [agent.id, advancedMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => {
     setTab(t)
     try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ }
     if (t !== 'Coding') { setFocus(undefined); notePane(t) }
   }, [agent.id])
   useEffect(() => {
-    if (request && TABS.includes(request.tab)) { pick(request.tab); setFocus(request.focus) }
-  }, [request, pick]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!request || seenReq.current === request.n) return
+    if (!TABS.includes(request.tab)) return
+    seenReq.current = request.n
+    pick(request.tab)
+    setFocus(request.focus)
+  }, [request, TABS, pick])
+  useEffect(() => {
+    const next = shownPaneTab(tab, TABS)
+    if (next !== tab) pick(next)
+  }, [tab, TABS, pick])
   const onKey = (e: React.KeyboardEvent) => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (!d && e.key !== 'Home' && e.key !== 'End') return
@@ -78,6 +94,8 @@ export function RightPane({ agent, request, plan, onClose }: { agent: Agent; req
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && <Details agent={agent} plan={plan} />}
+        {tab === 'Meetings' && <Meetings agent={agent} />}
+        {tab === 'Subagents' && <Subagents agent={agent} />}
         {tab === 'Coding' && <CodingSessions agentId={agent.id} focus={focus} />}
         {tab === 'Library' && <Library agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
@@ -114,14 +132,9 @@ function Activity({ agent }: { agent: Agent }) {
 
 function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
   const { tasks, routines, advancedMode } = useApp()
-  const now = useNow(1000)
   const work = tasks.filter((t) => t.agentId === agent.id)
   const jobs = work.filter((t) => t.kind !== 'subagent')
   const mine = routines.filter((r) => r.agentId === agent.id)
-  const [openId, setOpenId] = useState<string | null>(null)
-  useEffect(() => setOpenId(null), [agent.id])
-  const opened = work.find((t) => t.id === openId && t.kind === 'subagent')
-  if (opened) return <SubagentThread agentId={agent.id} task={opened} sessionId={opened.sessionId ?? agent.currentSessionId} onBack={() => setOpenId(null)} />
   return (
     <>
       {!!plan?.length && (
@@ -130,7 +143,6 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
           <PlanCard todos={plan} tweaker={advancedMode} />
         </section>
       )}
-      {advancedMode && <SubagentList tasks={work} now={now} onOpen={(t) => setOpenId(t.id)} />}
       {advancedMode && jobs.length > 0 && (
         <section className="pane-section">
           <h3 className="pane-title">Tasks</h3>
@@ -147,6 +159,32 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
       {advancedMode && <BackgroundWorkers agentId={agent.id} variant="pane" />}
     </>
   )
+}
+
+function Meetings({ agent }: { agent: Agent }) {
+  const rec = useRecorder()
+  const { openBeside } = useApp()
+  const m = rec.meeting
+  if (!m || m.agentId !== agent.id || rec.phase === 'idle') return <p className="hint">No meeting.</p>
+  const state = rec.phase === 'recording' ? 'Recording' : rec.phase === 'processing' ? 'Writing notes' : 'Starting'
+  return (
+    <section className="pane-section">
+      <h3 className="pane-title">{m.title}</h3>
+      <p className="hint">{state}</p>
+      <button className="btn sm" onClick={() => openBeside({ type: 'meeting', id: m.id, title: m.title }, agent.id)}>Open</button>
+    </section>
+  )
+}
+
+function Subagents({ agent }: { agent: Agent }) {
+  const { tasks } = useApp()
+  const now = useNow(1000)
+  const running = tasks.filter((t) => t.agentId === agent.id && t.kind === 'subagent' && t.status === 'running')
+  const [openId, setOpenId] = useState<string | null>(null)
+  useEffect(() => setOpenId(null), [agent.id])
+  const opened = tasks.find((t) => t.id === openId && t.kind === 'subagent')
+  if (opened) return <SubagentThread agentId={agent.id} task={opened} sessionId={opened.sessionId ?? agent.currentSessionId} onBack={() => setOpenId(null)} />
+  return <SubagentList tasks={running} now={now} onOpen={(t) => setOpenId(t.id)} />
 }
 
 function Library({ agent }: { agent: Agent }) {

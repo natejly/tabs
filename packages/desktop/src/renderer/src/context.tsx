@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
-import { emit, on } from './lib/bus'
+import { emit, on, requestSide } from './lib/bus'
 import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
 import { mergeExchanges, type Muted } from './lib/exchanges'
@@ -109,6 +109,8 @@ export const useApp = (): AppState => {
   if (!v) throw new Error('useApp outside provider')
   return v
 }
+/** The assist window renders outside AppProvider. Callers there get null instead of a thrown tree. */
+export const useAppOptional = (): AppState | null => useContext(Ctx)
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
@@ -351,7 +353,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openBeside: (item, agentId) => {
       const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
       if (!id) return
-      dispatchPanels({ agentId: id, a: { t: 'open', item } }); select(id)
+      requestSide()
+      dispatchPanels({ agentId: id, a: { t: 'open', item } })
+      select(id)
+      emit('show-side')
     },
     subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
     editor, setEditor,

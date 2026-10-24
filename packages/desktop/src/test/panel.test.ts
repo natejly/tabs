@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, sideView, tabKey, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
+import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, sideReveal, sideView, tabKey, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
 
 const it = (id: string, version?: number, type: PanelItem['type'] = 'canvas'): PanelItem => ({ type, id, title: id, version })
 const ids = (s: PanelState) => s.tabs.map((t) => t.id)
@@ -14,6 +14,17 @@ test('side panel stays shut until opened, then shows code, a file, or live activ
   assert.equal(sideView(true, [file], tabKey(file)), 'file')
   assert.equal(sideView(true, [code, file], tabKey(code)), 'code')
   assert.equal(sideView(true, [code, file], tabKey(file)), 'file')
+})
+
+test('side viewer opens when a tab is added or replaced, not on the first snapshot or a close', () => {
+  const none = { n: 0, active: null }
+  const one = { n: 1, active: 'meeting:m' }
+  const notes = { n: 1, active: 'file:notes' }
+  assert.equal(sideReveal(none, one, true), false)
+  assert.equal(sideReveal(none, one, false), true)
+  assert.equal(sideReveal(one, notes, false), true)
+  assert.equal(sideReveal(one, { n: 0, active: null }, false), false)
+  assert.equal(sideReveal(one, one, false), false)
 })
 
 test('artifact on empty state opens and activates', () => {
