@@ -16,6 +16,10 @@ import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
 import { meetingsOn } from '../lib/meetings/prefs'
+import { showHelp } from '../lib/helpme'
+import { holdFnHint } from '../lib/micHint'
+import { PLAIN } from '../lib/plain'
+import { shownError } from '../lib/visibility'
 import { handsFreeButton, markTurn, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
@@ -45,7 +49,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, advancedMode, setEditor, openBeside, settings, refreshAgents } = useApp()
+  const { agents, crews, advancedMode, setEditor, openBeside, settings, refreshAgents, view, page } = useApp()
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
   const warm = () => { if (!isCrew) api.prewarm(agentId) }
@@ -224,6 +228,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
+    if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
     onPending?.(true)
     markTurn(agentId, 'typed', t)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId }
@@ -243,6 +248,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const talk = useTalk()
   const hands = handsFreeButton(talk.active && talk.agentId === agentId)
   const recording = usePttRecording()
+  const [micSeen, setMicSeen] = useState(() => { try { return localStorage.getItem('boathouse.holdFnSeen') === '1' } catch { return false } })
+  const seeMic = () => { try { localStorage.setItem('boathouse.holdFnSeen', '1') } catch { /* private mode */ }; setMicSeen(true) }
+  useEffect(() => { if (recording || (talk.active && talk.agentId === agentId)) seeMic() }, [recording, talk.active, talk.agentId, agentId])
   const wakeArmed = useWakeArmed()
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
   const showStop = busy && !hasContent
@@ -262,7 +270,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             void submit(p, p.queue)
           } : undefined}
         >
-          {error}
+          {shownError(error, advancedMode)}
         </Banner>
       )}
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
@@ -342,15 +350,18 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             <Icon name="plus" />
           </button></Tip>
           {!isCrew && (
-            <Tip label={hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label="Hands-free voice" aria-pressed={hands.pressed} title={hands.label} disabled={halted} onClick={() => emit('talk:toggle', agentId)}>
-              <Icon name="mic" />
-              {hands.live && <span className="boat-live" aria-hidden="true" />}
-            </button></Tip>
+            <>
+              {!advancedMode && holdFnHint(micSeen) && <span className="mic-hint">{holdFnHint(micSeen)}</span>}
+              <Tip label={advancedMode ? hands.label : hands.live ? PLAIN.handsOff : 'Hold fn to talk. Click to keep talking.'} side="top"><button type="button" className={`btn ghost icon voice-mic${advancedMode ? '' : ' prominent'}${hands.live ? ' on' : ''}`} aria-label={advancedMode ? 'Hands-free voice' : hands.live ? PLAIN.handsOff : PLAIN.micLabel} aria-pressed={hands.pressed} title={hands.label} disabled={halted} onClick={() => { seeMic(); emit('talk:toggle', agentId) }}>
+                <Icon name="mic" size={advancedMode ? 16 : 28} />
+                {hands.live && <span className="boat-live" aria-hidden="true" />}
+              </button></Tip>
+            </>
           )}
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <span className="spacer" />
-          {!isCrew && (
+          {advancedMode && !isCrew && (
             <span className="composer-model">
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />
             </span>
