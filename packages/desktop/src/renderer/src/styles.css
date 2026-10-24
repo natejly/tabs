@@ -553,7 +553,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* working indicator */
 .presence { width: 64px; transition: opacity 0.2s var(--ease); }
-.presence:has(.activity-line) { width: auto; display: flex; align-items: center; gap: var(--s-2); }
+.presence:has(.activity-line) { width: auto; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--s-2); }
 .activity-line { font-size: var(--fs-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workers-fold { margin: var(--s-2) 0; }
 .workers-fold > summary { cursor: pointer; }
