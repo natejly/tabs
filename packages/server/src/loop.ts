@@ -8,6 +8,7 @@ import { kvGet, kvSet } from './db.js'
 import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat.js'
 import { wrapRoutinePayload } from './payload.js'
 import { jobBlocks } from './jobs.js'
+import { autorecall } from './autorecall.js'
 import { contextLine, stampHistoryCache } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
@@ -852,15 +853,19 @@ export class Loop {
           : Promise.resolve([])
         hint = m.text
         const view = agentForTurn(ctx, t.agent, t.tSessionId)
+        const recallP = source === 'user' ? autorecall(ctx, t.agent, m.text) : Promise.resolve(undefined)
         const [notes, att] = await Promise.all([
           notesP,
           this.attachmentContent(t, m.attachments),
         ])
         system = await buildSystem(ctx, view, this.snapshotFor(view, t.mSessionId, { hint, extra: o.extraTools }), o.thread)
+        const recalled = await recallP
         const noted: { text: string }[] = []
         for (const n of notes) if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])) }
+        if (recalled) noteItems.push(...recalled.items)
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.timezone()) },
+          ...(recalled ? [{ type: 'text' as const, text: recalled.text }] : []),
           ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
           ...this.replyNote(m.replyTo),
