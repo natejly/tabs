@@ -1,6 +1,6 @@
 import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission, getOverlay, setOverlay } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
@@ -16,7 +16,6 @@ import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
 import { openExternalSafe } from './window'
-import { registerMeetings } from './meetings'
 import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
 import type { VoiceOverlay } from './voiceOverlay'
@@ -28,16 +27,17 @@ const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setThe
 const VOICE_CHANNELS = new Set(['voice-overlay:cmd'])
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
-export interface IpcDeps { quick: QuickEntry; overlay: Overlay; voice: () => VoiceOverlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
+export interface IpcDeps { quick: QuickEntry; overlay: () => Overlay | null; voice: () => VoiceOverlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
-export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { onClose: () => Promise<boolean>; handle: IpcHandle } {
+export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
   const handle = (channel: string, fn: (...args: any[]) => unknown) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()
       const fromMain = !!win && event.sender === win.webContents
       const fromQuick = event.sender === deps.quick.window()?.webContents && QUICK_CHANNELS.has(channel)
-      const fromOverlay = event.sender === deps.overlay.window()?.webContents && OVERLAY_CHANNELS.has(channel)
+      const ov = deps.overlay()
+      const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
       const voiceWin = deps.voice()?.window()
       const fromVoice = !!voiceWin && !voiceWin.isDestroyed() && event.sender === voiceWin.webContents && VOICE_CHANNELS.has(channel)
       if (!fromMain && !fromQuick && !fromOverlay && !fromVoice) throw new Error('Untrusted sender')
@@ -166,24 +166,5 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     deps.quick.hide()
     deps.openMain(agentId)
   })
-  // ---- meeting overlay ----
-  handle('overlay:hide', () => deps.overlay.hide())
-  handle('overlay:setCompact', (on) => {
-    if (typeof on !== 'boolean') throw new Error('Invalid value')
-    deps.overlay.setCompact(on)
-  })
-  handle('overlay:captureScreen', () => deps.overlay.captureScreen())
-  handle('overlay:openScreenSettings', () => deps.overlay.openScreenSettings())
-  handle('overlay:openMain', () => deps.overlay.openMain())
-  handle('overlay:toggle', () => deps.overlay.toggle())
-  handle('overlay:show', () => deps.overlay.show())
-  handle('overlay:isVisible', () => deps.overlay.isVisible())
-  handle('overlay:getSettings', () => getOverlay())
-  handle('overlay:setSettings', (patch) => {
-    const cur = getOverlay()
-    const r = setOverlay(patch, (k, accel) => deps.overlay.setShortcut(k, accel))
-    if (r.ok) deps.overlay.applySettings(r.settings)
-    return r.ok ? { ok: true, settings: r.settings } : { ok: false, error: r.error, settings: cur }
-  })
-  return { ...registerMeetings(handle, getWindow), handle }
+  return { handle }
 }

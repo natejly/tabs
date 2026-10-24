@@ -136,6 +136,16 @@ export const voiceDesktop: DesktopPlugin = {
   more: { id: 'voice', label: 'Voice', to: 'settings:general' },
 }
 
+/** Meeting notes. Settings stay on the Meetings app page. The main process adds `ipc` / `shortcuts` / `windows`. */
+export const meetingsDesktop: DesktopPlugin = {
+  id: 'meetings',
+  screens: [
+    { id: 'host', kind: 'panel', slot: 'shell' },
+    { id: 'overlay', kind: 'route', slot: 'overlay' },
+  ],
+  more: { id: 'meetings', label: 'Meetings' },
+}
+
 export const VOICE_THREAD_KEY = 'boathouse.voice.thread'
 /** Collapsed until the owner opens it. `1` is the session value for open. */
 export const voiceThreadOpen = (stored: string | null): boolean => stored === '1'
