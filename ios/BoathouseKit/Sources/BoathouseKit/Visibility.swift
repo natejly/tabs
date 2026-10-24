@@ -18,7 +18,7 @@ public enum Visibility {
             return false
         case .userMessage(let m):
             return m.initiator == "user" || m.from != nil // "Routine fired" prompts are noise
-        case .assistantText, .approval, .outbox, .widget, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport:
+        case .assistantText, .approval, .outbox, .widget, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
             return true
         case .thinking, .plan, .routineEvent, .taskEvent:
             return false

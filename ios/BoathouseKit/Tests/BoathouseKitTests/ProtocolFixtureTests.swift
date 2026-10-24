@@ -49,6 +49,7 @@ final class ProtocolFixtureTests: XCTestCase {
             ("widget", #"{"kind":"widget","pluginId":"p","type":"core.confirm","data":{"a":[1,2]},"fallback":"f","state":"active"}"#),
             ("error", #"{"kind":"error","message":"boom"}"#),
             ("notice", #"{"kind":"notice","text":"n"}"#),
+            ("event_line", #"{"kind":"event_line","text":"New routine “Morning digest”","open":{"kind":"routine","id":"r"}}"#),
             ("digest", #"{"kind":"digest","items":[{"entryId":"e","source":"s","why":"w","preview":"p"}]}"#),
             ("plan", #"{"kind":"plan","todos":[{"content":"c","status":"pending"}]}"#),
             ("suggestion", #"{"kind":"suggestion","suggestionId":"s","suggestionKind":"skill","payload":{"kind":"skill","name":"n"},"title":"t","reason":"r","status":"open"}"#),
