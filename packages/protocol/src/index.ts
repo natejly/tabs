@@ -96,6 +96,8 @@ export interface Settings {
   activity: ActivitySettings
   /** Tweaker › Approvals: the Bot approves its own tool calls except the danger list. */
   assistant: AssistantSettings
+  /** Cheap yes/no helper for review, routing and gates. Off: those go straight to the regular reviewer or the owner. */
+  quickChecks: QuickCheckSettings
 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Tweaker mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
@@ -115,6 +117,18 @@ export interface AssistantSettings {
   danger: DangerId[]
 }
 export const DEFAULT_ASSISTANT: AssistantSettings = { decide: true, danger: [...DANGER_IDS] }
+
+/** Cheap yes/no helper. Local rows stay unavailable until llama.cpp can run them. */
+export interface QuickCheckModel { id: string; label: string; unavailable?: string }
+export const QUICK_CHECK_MODELS: readonly QuickCheckModel[] = [
+  { id: 'decisions:gpt-6-luna', label: 'OpenAI Decisions (GPT-6 Luna)' },
+  { id: 'openai:gpt-5-nano', label: 'GPT-5 nano' },
+  { id: 'local:qwen3-1.7b', label: 'Qwen3 1.7B', unavailable: 'Needs a newer llama.cpp' },
+  { id: 'local:gemma-3-1b', label: 'Gemma 3 1B', unavailable: 'Needs a newer llama.cpp' },
+]
+export const DEFAULT_QUICK_CHECK_MODEL = 'decisions:gpt-6-luna'
+export interface QuickCheckSettings { enabled: boolean; model: string }
+export const DEFAULT_QUICK_CHECKS: QuickCheckSettings = { enabled: true, model: DEFAULT_QUICK_CHECK_MODEL }
 export interface ActivitySettings {
   enabled: boolean
   /** '' = automatic: the cheap model of the Bot's provider. */
@@ -257,6 +271,7 @@ export const DEFAULT_SETTINGS: Settings = {
   crew: DEFAULT_CREW_SETTINGS,
   activity: { enabled: true, model: '' },
   assistant: DEFAULT_ASSISTANT,
+  quickChecks: DEFAULT_QUICK_CHECKS,
 }
 
 // ---- 1.1 Agents ----
@@ -929,7 +944,7 @@ export interface DisplayResponse { state: BoxState; display: DisplayStatus; widt
 export interface UsageRow {
   day: string
   agentId: string
-  source: Initiator | 'reviewer' | 'prewarm'
+  source: Initiator | 'reviewer' | 'prewarm' | 'triage'
   model: string
   inputTokens: number
   outputTokens: number
