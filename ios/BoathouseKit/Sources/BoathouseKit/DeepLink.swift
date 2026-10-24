@@ -3,6 +3,7 @@ import Foundation
 public enum DeepLink: Equatable, Sendable {
     case chat(agentId: String, entryId: String?)
     case screen(agentId: String)
+    case talk(agentId: String?)
     case inbox(String)
     case pair(url: URL, code: String)
 
@@ -24,6 +25,9 @@ public enum DeepLink: Equatable, Sendable {
             let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
             guard !id.isEmpty else { return nil }
             return .screen(agentId: id)
+        case "talk":
+            let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
+            return .talk(agentId: id.isEmpty ? nil : id)
         case "inbox":
             let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
             guard !id.isEmpty else { return nil }

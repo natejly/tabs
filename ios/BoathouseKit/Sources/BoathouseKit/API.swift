@@ -139,9 +139,13 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func displayInput(_ id: String, _ body: DisplayInputBody) async throws {
         let _: Empty = try await call("POST", "/api/agents/\(id)/display/input", body: body)
     }
-    /// One chunk of the JPEG frame stream. `slow` is for a backgrounded phone.
-    public func displayFrame(_ id: String, slow: Bool) async throws -> Data {
-        try await perform(request("GET", "/api/agents/\(id)/display/frames", query: ["n": "1", "pace": ScreenPace.pace(foreground: !slow)]))
+    /// One JPEG from the frame stream. `pace` is `full` or `slow` (smaller frames). The caller pauses instead of calling this in the background.
+    public func displayFrame(_ id: String, pace: String) async throws -> Data {
+        try await perform(request("GET", "/api/agents/\(id)/display/frames", query: ["n": "1", "pace": pace]))
+    }
+    /// A short-lived OpenAI Realtime token. The API key stays on the Mac; the phone dials `url` itself.
+    public func realtimeSession(voice: String) async throws -> RealtimeTicket {
+        try await call("POST", "/api/voice/realtime/session", body: ["voice": voice])
     }
     /// Kill switch. There is deliberately no resume call in the app.
     public func stopAll() async throws -> StopAllResponse { try await call("POST", "/api/stop-all") }
