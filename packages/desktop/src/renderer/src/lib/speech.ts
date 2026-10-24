@@ -1,23 +1,9 @@
-import type { Initiator, VoiceEngineChoice } from '@boathouse/protocol'
+import { toSpeakable, type Initiator, type VoiceEngineChoice } from '@boathouse/protocol'
 
 export const MAX_SPOKEN = 1200
 
 export function cleanForSpeech(md: string): string {
-  let s = md
-    .replace(/```[\s\S]*?(```|$)/g, ' code omitted. ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/https?:\/\/\S+/g, 'link')
-    .replace(/^\s*\|.*$/gm, ' ')
-    .replace(/^\s*#{1,6}\s+/gm, '')
-    .replace(/^\s*>\s?/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/(\*\*|__|~~)/g, '')
-    .replace(/[*_]/g, (m, i: number, str: string) => (/\w/.test(str[i - 1] ?? '') && /\w/.test(str[i + 1] ?? '') && m === '_' ? m : ''))
-    .replace(/[\p{Extended_Pictographic}‍️]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+  let s = toSpeakable(md)
   if (s.length > MAX_SPOKEN) {
     const head = s.slice(0, MAX_SPOKEN)
     const m = [...head.matchAll(/[.!?](?=\s|$)/g)].pop()
