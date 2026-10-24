@@ -99,6 +99,14 @@ test('fresh setup: fail a check, skip, pause, resume from the palette, finish', 
     await expect(templates.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible()
     await expect(templates.getByRole('button', { name: 'Research', exact: true })).toBeVisible()
     await templates.getByRole('button', { name: 'Skip', exact: true }).click()
+    const phone = card(page, 'Phone access (Tailscale)')
+    await expect(phone).toBeVisible()
+    const skipPhone = phone.getByRole('button', { name: 'Skip', exact: true })
+    if (await skipPhone.count()) await skipPhone.click()
+    else {
+      await phone.getByRole('button', { name: /^Listen on / }).click()
+      await phone.getByRole('button', { name: 'Next', exact: true }).click()
+    }
     const tasks = card(page, 'Try one of these')
     await expect(tasks).toBeVisible()
     await expect(tasks).not.toContainText(/email|calendar|bug/i)

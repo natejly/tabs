@@ -645,6 +645,26 @@ export interface PairStartResponse { code: string; url: string; expiresAt: numbe
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
 export interface PairCompleteResponse { deviceId: string; deviceToken: string }
 export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean }
+/** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
+export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
+
+/** IPv4 inside 100.64.0.0/10. A leading `::ffff:` (the socket form of a mapped address) counts. */
+export function isTailnetIpv4(addr: string): boolean {
+  let v = addr.trim().toLowerCase()
+  if (v.startsWith('::ffff:')) v = v.slice(7)
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(v)
+  if (!m) return false
+  const parts = m.slice(1)
+  if (parts.some((p) => p.length > 1 && p.startsWith('0'))) return false
+  const o = parts.map(Number)
+  if (o.some((n) => n > 255)) return false
+  return o[0] === 100 && o[1]! >= 64 && o[1]! <= 127
+}
+
+/** Plain IPv4 in 100.64.0.0/10. The only address the server will bind besides 127.0.0.1. */
+export function isTailnetBindHost(host: string): boolean {
+  return !host.includes(':') && isTailnetIpv4(host)
+}
 
 // ---- 1.5 Tool names ----
 export const TOOL_NAMES = [
@@ -1150,6 +1170,10 @@ export interface DesktopApi {
   tailscaleStatus?(): Promise<TailscaleStatus>
   /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
   tailscaleServe?(): Promise<TailscaleStatus>
+  /** Tailscale installed, and its tailnet IPv4 from `tailscale ip -4` when there is one. */
+  tailscaleIp?(): Promise<{ installed: boolean; ip?: string }>
+  /** HTTP GET `http://ip:port/health` with a short timeout. */
+  tailscaleReachable?(ip: string): Promise<boolean>
   /** Pair this computer with a home server using a code from its QR. */
   pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string }>
   /** This computer's stable machine id (the daemon's). */

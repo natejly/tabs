@@ -1,11 +1,51 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import type { TailscaleStatus } from '@boathouse/protocol'
+import path from 'node:path'
+import { isTailnetBindHost, isTailnetIpv4, type TailscaleStatus } from '@boathouse/protocol'
 
-const CLIS = ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']
+export const TAILSCALE_APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
+const CLIS = [TAILSCALE_APP, '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale']
 const port = () => String(process.env.PORT ?? 4000)
 
-export const findCli = (): string | undefined => CLIS.find((p) => existsSync(p))
+/** `tailscale` on PATH, else the app bundle, else the usual install paths. */
+export function findCli(env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = existsSync): string | undefined {
+  for (const dir of (env.PATH ?? '').split(path.delimiter)) {
+    if (!dir) continue
+    const p = path.join(dir, 'tailscale')
+    if (exists(p)) return p
+  }
+  return CLIS.find((p) => exists(p))
+}
+
+/** First 100.64.0.0/10 line of `tailscale ip -4`. */
+export function parseIp(stdout: string): string | undefined {
+  for (const line of stdout.split(/\r?\n/)) {
+    const s = line.trim()
+    if (isTailnetIpv4(s)) return s
+  }
+  return undefined
+}
+
+export async function tailscaleIp(): Promise<{ installed: boolean; ip?: string }> {
+  const cli = findCli()
+  if (!cli) return { installed: false }
+  try {
+    const ip = parseIp(await run(cli, ['ip', '-4']))
+    return ip ? { installed: true, ip } : { installed: true }
+  } catch {
+    return { installed: true }
+  }
+}
+
+/** GET http://ip:port/health. Refuses anything outside the tailnet range. */
+export async function reachable(ip: string, p = port()): Promise<boolean> {
+  if (!isTailnetBindHost(ip)) return false
+  try {
+    return (await fetch(`http://${ip}:${p}/health`, { signal: AbortSignal.timeout(2000) })).ok
+  } catch {
+    return false
+  }
+}
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
 

@@ -1,3 +1,5 @@
+import { isTailnetIpv4 } from '@boathouse/protocol'
+import { bindHosts } from '../../bind.js'
 import { mem, OWNER } from '../optmem/optmem.js'
 import type { Ctx } from '../../ctx.js'
 import { connect } from '../../providers/keys.js'
@@ -24,13 +26,14 @@ const load = (ctx: Ctx): Progress => {
     skipped: (s?.skipped ?? []).filter((x): x is Step => (STEPS as readonly string[]).includes(x)),
     passed: (s?.passed ?? []).filter((x): x is Step => (VERIFY as readonly string[]).includes(x)),
     ...(s?.entryId ? { entryId: s.entryId } : {}),
+    phoneDone: s?.phoneDone === true,
   }
 }
 
 const save = (ctx: Ctx, st: Progress) => {
   store(ctx).put({
     id: 'state', done: st.done, at: st.at || Date.now(), step: st.step, paused: st.paused,
-    skipped: st.skipped, passed: st.passed, ...(st.entryId ? { entryId: st.entryId } : {}),
+    skipped: st.skipped, passed: st.passed, phoneDone: st.phoneDone === true, ...(st.entryId ? { entryId: st.entryId } : {}),
   })
 }
 
@@ -39,7 +42,17 @@ const status = (ctx: Ctx) => {
   const st = load(ctx)
   const bots = ctx.agents.list().filter((a) => a.kind === 'bot')
   const show = !st.done && bots.length === 1 && ctx.tx.count(bots[0]!.id) === 0 && mem(ctx).list(OWNER).length === 0
-  return { done: st.done, show, step: st.done ? 'done' : st.step, paused: st.paused, entryId: st.entryId ?? null }
+  return { done: st.done, show, step: st.done ? 'done' : st.step, paused: st.paused, entryId: st.entryId ?? null, phoneDone: st.phoneDone === true }
+}
+
+const phoneReady = (st: Progress) => st.phoneDone === true || bindHosts().some((h) => isTailnetIpv4(h))
+
+/** Already bound, or the step was finished: don't show it again. */
+function hopPhone(st: Progress): Progress {
+  if (st.step !== 'phone' || !phoneReady(st)) return st
+  const n = nextOf('phone')
+  if (n === 'done') return st
+  return { ...st, step: n, phoneDone: true, skipped: [...new Set([...st.skipped, 'phone' as Step])] }
 }
 
 const enablePlugin = (ctx: Ctx, agentId: string, id: string) => {
@@ -56,6 +69,8 @@ function ensure(ctx: Ctx, resume: boolean): { done: boolean; agentId: string; en
   const main = ctx.agents.ensureMain()
   let st = load(ctx)
   if (st.done) return { done: true, agentId: main.id, entryId: st.entryId ?? null, step: 'done', paused: false }
+  const prev = st.step
+  st = hopPhone(st)
   enablePlugin(ctx, main.id, 'onboarding')
   const wasPaused = st.paused
   if (resume) st.paused = false
@@ -66,7 +81,7 @@ function ensure(ctx: Ctx, resume: boolean): { done: boolean; agentId: string; en
     entryId = ctx.tx.add(main.id, main.currentSessionId, {
       kind: 'widget', pluginId: 'onboarding', type: 'onboarding.setup', state: 'active', data, fallback: fallbackOf(data),
     }).entryId
-  } else if (resume && wasPaused) {
+  } else if ((resume && wasPaused) || st.step !== prev) {
     ctx.tx.update(cur.entryId, { data, state: 'active', fallback: fallbackOf(data), note: undefined })
     entryId = cur.entryId
   }
@@ -88,9 +103,11 @@ const finish = (ctx: Ctx, st: Progress, entryId: string) => {
 }
 
 const advance = (ctx: Ctx, st: Progress, entryId: string) => {
-  const n = nextOf(st.step)
+  const skip = phoneReady(st)
+  const n = nextOf(st.step, skip)
   if (n === 'done') return finish(ctx, st, entryId)
   const next = { ...st, step: n, paused: false, entryId, at: st.at || Date.now() }
+  if (skip && nextOf(st.step) === 'phone') next.skipped = [...new Set([...next.skipped, 'phone' as Step])]
   save(ctx, next)
   return paint(ctx, entryId, { data: cardData(ctx, next), note: undefined as string | undefined })
 }
@@ -120,6 +137,7 @@ const widgets: Record<string, WidgetType> = {
           guard(st)
           const card = w.body.data as Card
           if ((VERIFY as readonly string[]).includes(st.step) && card.check !== 'pass') throw new Error('Check has to pass before continuing. Skip this step to move on.')
+          if (st.step === 'phone') st.phoneDone = true
           return advance(ctx, st, w.entryId)
         },
       },
@@ -127,6 +145,7 @@ const widgets: Record<string, WidgetType> = {
         async run(ctx, w) {
           const st = load(ctx)
           guard(st)
+          if (st.step === 'phone') st.phoneDone = true
           st.skipped = [...new Set([...st.skipped, st.step])]
           return advance(ctx, st, w.entryId)
         },
@@ -219,6 +238,11 @@ const onboarding: PluginManifest = {
       return c.json(ensure(ctx, b?.resume === true))
     })
     // Server-owned flag: set only here (first `at` wins), never through PUT /api/settings.
+    app.post('/api/onboarding/phone', (c) => {
+      const cur = load(ctx)
+      save(ctx, { ...cur, phoneDone: true })
+      return c.json({ phoneDone: true })
+    })
     app.post('/api/onboarding/complete', (c) => {
       const cur = load(ctx)
       const at = cur.at || Date.now()
