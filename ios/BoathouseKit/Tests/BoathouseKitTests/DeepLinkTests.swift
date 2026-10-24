@@ -22,6 +22,8 @@ final class DeepLinkTests: XCTestCase {
         XCTAssertEqual(ScreenPace.pace(foreground: false), "slow")
         XCTAssertEqual(TapPoint.map(viewX: 80, viewY: 40, viewW: 160, viewH: 100, screenW: 1280, screenH: 800), TapPoint(x: 640, y: 320))
         XCTAssertNil(TapPoint.map(viewX: 200, viewY: 10, viewW: 160, viewH: 100, screenW: 1280, screenH: 800))
+        XCTAssertEqual(TapPoint.map(viewX: 100, viewY: 40, viewW: 200, viewH: 100, screenW: 1280, screenH: 800), TapPoint(x: 640, y: 320))
+        XCTAssertNil(TapPoint.map(viewX: 10, viewY: 40, viewW: 200, viewH: 100, screenW: 1280, screenH: 800))
         XCTAssertEqual(HandoffCopy.title("2fa"), "Verification code")
     }
     func testPair() {
