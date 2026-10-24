@@ -7,6 +7,7 @@
 export type SttKind = 'partial' | 'spec' | 'final'
 export interface TurnSttOpts {
   run(pcm: Float32Array, kind: SttKind): Promise<string>
+  onText?(text: string, kind: SttKind): void
   /** Most rolling partials one call may send (cost cap; a partial re-sends all the audio so far). */
   maxPartials?: number
 }
@@ -21,14 +22,14 @@ export function createTurnStt(o: TurnSttOpts) {
       partials++
       inflight = true
       const g = gen
-      o.run(pcm, 'partial').then((t) => { if (g === gen && t.trim()) latest = t }, () => {}).finally(() => { inflight = false })
+      o.run(pcm, 'partial').then((t) => { if (g === gen && t.trim()) { latest = t; o.onText?.(t, 'partial') } }, () => {}).finally(() => { inflight = false })
     },
     quiet(pcm: Float32Array): void {
       if (stopped) return
       const g = gen
       const p = o.run(pcm, 'spec')
       spec = { len: pcm.length, p }
-      p.then((t) => { if (g === gen && spec?.p === p && t.trim()) latest = t }, () => {})
+      p.then((t) => { if (g === gen && spec?.p === p && t.trim()) { latest = t; o.onText?.(t, 'spec') } }, () => {})
     },
     async final(pcm: Float32Array, quietLen: number | null): Promise<string> {
       const s = spec

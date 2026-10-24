@@ -1209,7 +1209,7 @@ export interface VoiceSettings {
   /** Talk mode: read the Bot's replies aloud. */
   talk: boolean
   engine: 'local' | 'openai'
-  /** macOS `say` voice; absent = system default. */
+  /** macOS `say` voice. Absent prefers Samantha, Ava, or Zoe when installed, otherwise the system voice. */
   sayVoice?: string
   openaiVoice: string
   /** Silence that ends a spoken turn, 300..2000 ms. */
@@ -1273,7 +1273,7 @@ export const NATURAL_WPM = 160
  */
 export const OPENAI_WPM_AT_1 = 145
 export const speechSpeed = (wpm: number): number => Math.min(4, Math.max(0.25, Math.round((wpm / OPENAI_WPM_AT_1) * 1000) / 1000))
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: NATURAL_WPM }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'marin', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: NATURAL_WPM }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -1852,5 +1852,5 @@ export interface SearchHit {
 }
 
 export { isPublicSuffix, registrableDomain } from './psl.js'
-export { SPOKEN_CODE, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
+export { SPOKEN_CODE, SPOKEN_SENTENCES, SPOKEN_WORDS, takeSpoken, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
 export * from './bui/index.js'
