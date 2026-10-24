@@ -8,6 +8,10 @@ test('composer: "+" Attach files button, no mic, no read-aloud control, no attac
   assert.match(src, /aria-label="Attach files"[^>]*onClick=\{\(\) => fileInput\.current\?\.click\(\)\}>\s*<Icon name="plus" \/>/)
   assert.match(src, /<Tip label="Attach files"/)
   assert.doesNotMatch(src, /MicButton|SpeakerToggle|Read replies aloud|insertDictation|stopSpeaking/)
+  assert.match(src, /aria-label="Hands-free voice"/)
+  assert.match(src, /aria-pressed=\{hands\.pressed\}/)
+  assert.match(src, /title=\{hands\.label\}/)
+  assert.match(src, /boat-live/)
   assert.doesNotMatch(src, /MAX_ATTACHMENTS|too large|up to \d+/)
   assert.match(src, /onPaste=/) // paste attach stays
   assert.match(src, /addEventListener\('drop'/) // drag-anywhere stays

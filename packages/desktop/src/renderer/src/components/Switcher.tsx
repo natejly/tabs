@@ -12,6 +12,7 @@ import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
 
 const COMMANDS: { id: string; label: string; icon: IconName; run: string }[] = [
+  { id: 'voice', label: 'Hands-free voice', icon: 'mic', run: 'talk' },
   ...BOT_TEMPLATES.map((t) => ({ id: `tpl-${t.id}`, label: `Template: ${t.label}`, icon: 'sparkle' as IconName, run: `template:${t.id}` })),
   { id: 'new-crew', label: 'New crew', icon: 'folder', run: 'new-crew' },
   { id: 'new-agent', label: 'New agent', icon: 'plus', run: 'new-agent' },
@@ -121,6 +122,10 @@ export function Switcher() {
     const c = cmds[j - ranked.length]
     if (!c) return
     if (c.run === 'resume-setup') emit('resume-setup')
+    else if (c.run === 'talk') {
+      const id = selected?.id ?? agents.find((a) => !a.archived)?.id
+      if (id) { select(id); navigate('chat'); emit('talk:toggle', id) }
+    }
     else if (c.run === 'new-agent') setEditor({})
     else if (c.run.startsWith('template:')) {
       const t = BOT_TEMPLATES.find((x) => x.id === c.run.slice('template:'.length))
