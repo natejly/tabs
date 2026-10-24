@@ -70,7 +70,7 @@ export interface Sandbox {
 }
 
 // ---- browser ----
-export interface CdpClient { send(method: string, params?: object): Promise<unknown>; close(): void }
+export interface CdpClient { send(method: string, params?: object, sessionId?: string): Promise<unknown>; close(): void }
 export interface Browser {
   /** Start the Bot's browser if needed (idempotent). */
   ensure(agentId: string): Promise<'ready' | 'unavailable'>

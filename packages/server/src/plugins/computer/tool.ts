@@ -4,8 +4,9 @@ import { optNum, S, str, type ToolCtx, type ToolDef, type TurnState } from '../.
 import { controlFor } from './control.js'
 import { SCREEN } from './docker-display.js'
 import { browserFor } from './browser.js'
+import { elementCenter, pageMapText, rememberElements } from './pagemap.js'
 import { clickTarget, passwordFocused, type Sensitive } from './password.js'
-import { sandboxFor, type DisplayAction, type SandboxDisplay } from './sandbox.js'
+import { sandboxFor, type DisplayAction, type Sandbox, type SandboxDisplay } from './sandbox.js'
 
 /** Acting actions per turn before the tool stops. */
 export const MAX_ACTIONS_PER_TURN = 60
@@ -21,7 +22,7 @@ export const probes = {
 const THUMB_WIDTH = 320
 const THUMB_MAX_BYTES = 40_000
 
-export const ACTIONS = ['screenshot', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'mouse_move', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'cursor_position'] as const
+export const ACTIONS = ['screenshot', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'mouse_move', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'cursor_position', 'click_element', 'type_element'] as const
 type Action = (typeof ACTIONS)[number]
 const SILENT = new Set<string>(['screenshot', 'wait', 'cursor_position', 'mouse_move'])
 const DIRS = ['up', 'down', 'left', 'right'] as const
@@ -76,6 +77,8 @@ const label = (i: Record<string, unknown>): string => {
     case 'triple_click': return `Triple-click${at}`
     case 'left_click_drag': return `Drag ${Array.isArray(i.start_coordinate) ? `(${i.start_coordinate.join(', ')}) to` : 'to'}${at}`
     case 'type': { const t = String(i.text ?? ''); return `Type "${t.length > 24 ? `${t.slice(0, 24)}…` : t}"` }
+    case 'click_element': return `Click element [${String(i.element)}]${at}`
+    case 'type_element': { const t = String(i.text ?? ''); return `Type "${t.length > 24 ? `${t.slice(0, 24)}…` : t}" into element [${String(i.element)}]${at}` }
     case 'key': return `Press ${String(i.text ?? '')}`
     case 'scroll': return `Scroll ${String(i.scroll_direction ?? '')}${at}`
     default: return String(i.action)
@@ -100,6 +103,22 @@ async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; hei
   return { ...full, kept: true }
 }
 
+/** Page map for the focused Chromium window, when that setting is on. '' keeps the shot pixel-only. */
+async function maybeMap(c: ToolCtx, sb: Sandbox): Promise<string> {
+  if (c.ctx.settings.get().webPages !== 'map') return ''
+  const id = c.t.agent.id
+  let info = ''
+  try { info = (await sb.exec(id, 'DISPLAY=:1 xdotool getactivewindow getwindowclassname getwindowname', { timeoutSec: 5 })).output } catch { /* not a browser window */ }
+  try {
+    const client = /chromium/i.test(info) ? await browserFor(c.ctx, c.t.agent).cdp(id) : null
+    return await pageMapText(id, info, client)
+  } catch (e) {
+    console.error('[computer] page map failed:', e instanceof Error ? e.message : e)
+    rememberElements(id, [])
+    return ''
+  }
+}
+
 async function held(c: ToolCtx, action: string): Promise<string> {
   const id = c.t.agent.id
   const control = controlFor(c.ctx)
@@ -112,12 +131,13 @@ export const computerTool: ToolDef = {
   name: 'computer',
   description:
     `See and operate your computer's screen (${SCREEN.width}x${SCREEN.height} pixels, origin top left). Start with action "screenshot". Every action that changes something returns a fresh screenshot. ` +
-    'A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. GUI programs you start from box_shell with DISPLAY=:1 appear here too. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. The owner may be watching, and may take control: if you are told they did, stop and wait.',
+    'A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. GUI programs you start from box_shell with DISPLAY=:1 appear here too. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. When a page map is attached, elements are numbered [n]: click_element and type_element use that number. The owner may be watching, and may take control: if you are told they did, stop and wait.',
   properties: {
     action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },
     coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] for clicks, mouse_move, scroll and the end of a drag' },
     start_coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] where a left_click_drag starts' },
-    text: S('Text to type (action "type"), or key names such as "Return" or "ctrl+l" (action "key")'),
+    text: S('Text to type (action "type" or "type_element"), or key names such as "Return" or "ctrl+l" (action "key")'),
+    element: { type: 'integer', description: 'The [n] from the page map, for click_element and type_element' },
     scroll_direction: { type: 'string', enum: [...DIRS], description: 'For action "scroll"' },
     scroll_amount: { type: 'number', description: 'Wheel clicks for "scroll" (default 3)' },
     duration: { type: 'number', description: `Seconds for "wait" (max ${MAX_WAIT_S})` },
@@ -127,9 +147,16 @@ export const computerTool: ToolDef = {
   surface: (i) => (typeof i.action === 'string' && SILENT.has(i.action) ? undefined : 'computer'),
   // Login, payment and send clicks still ask even when the surface is set to always-allow. Best-effort: only when the browser can see the control.
   prepare: async (input, c) => {
-    if (typeof input.action !== 'string' || !input.action.includes('click')) return input
-    const kind = await probes.targetKind(c.ctx, c.t.agent.id, input).catch(() => undefined)
-    return kind ? { ...input, _sensitive: kind } : input
+    let next = input
+    if ((next.action === 'click_element' || next.action === 'type_element') && c.ctx.settings.get().webPages === 'map') {
+      const n = optNum(next.element)
+      const at = n !== undefined && Number.isInteger(n) ? elementCenter(c.t.agent.id, n) : undefined
+      if (at) next = { ...next, coordinate: at }
+    }
+    const act = next.action
+    if (act !== 'type_element' && (typeof act !== 'string' || !act.includes('click'))) return next
+    const kind = await probes.targetKind(c.ctx, c.t.agent.id, next).catch(() => undefined)
+    return kind ? { ...next, _sensitive: kind } : next
   },
   destructive: (i) => i._sensitive === 'login' || i._sensitive === 'payment' || i._sensitive === 'send',
   gateWhenTainted: true,
@@ -139,7 +166,8 @@ export const computerTool: ToolDef = {
   detail: (i) => label(i),
   // The card the owner sees, in plain words. Typed text shows only as the (shortened) label, as in the summary.
   present: async (_ctx, i) => ({ title: "Use the Bot's screen?", fields: [{ label: 'Action', value: label(i) }] }),
-  async run(i, c) {
+  async run(input, c) {
+    let i = input
     const action = i.action as Action
     if (!ACTIONS.includes(action)) throw new Error(`Unknown action "${String(i.action)}"`)
     const { ctx } = c
@@ -150,6 +178,14 @@ export const computerTool: ToolDef = {
     const control = controlFor(ctx)
     if (control.blocksBot(id)) return held(c, action)
     if ((await d.ensure(id)) === 'unavailable') throw new Error('This computer has no screen yet: the display image is not built. Ask the owner to run "pnpm box:build" and reset your computer in Settings.')
+    if (action === 'click_element' || action === 'type_element') {
+      if (ctx.settings.get().webPages !== 'map') throw new Error('Page map is off. Click with coordinates, or choose Screenshots + page map in Settings.')
+      const n = optNum(i.element)
+      if (n === undefined || !Number.isInteger(n)) throw new Error('"element" must be the [n] from the page map')
+      const at = rawCoord(i) ?? elementCenter(id, n)
+      if (!at) throw new Error(`No element [${n}]. Take a screenshot while the browser is focused.`)
+      i = { ...i, coordinate: at }
+    }
 
     const acting = !SILENT.has(action)
     if (acting) {
@@ -179,7 +215,19 @@ export const computerTool: ToolDef = {
       if (sb.isolated && sb.pipe) await browserFor(ctx, c.t.agent).ensure(id).catch(() => undefined)
       const s = await shot(c, d)
       if (!s.kept) return OWNER_HAS_IT
-      return `Screenshot attached (${s.width}x${s.height}).`
+      const map = await maybeMap(c, sb)
+      return `Screenshot attached (${s.width}x${s.height}).${map ? `\n${map}` : ''}`
+    }
+    if (action === 'click_element' || action === 'type_element') {
+      const [x, y] = raw!
+      if (action === 'type_element' && control.active(id)) return held(c, 'type')
+      await d.input(id, { type: 'click', x, y })
+      if (action === 'type_element') await d.input(id, { type: 'type', text: str(i.text, 'text') })
+      await timing.sleep(timing.settleMs)
+      const s = await shot(c, d)
+      if (!s.kept) return OWNER_HAS_IT
+      const map = await maybeMap(c, sb)
+      return cap(`Done: ${label(i)}. A fresh screenshot is attached.${map ? `\n${map}` : ''}`)
     }
     const da = toDisplayAction(i)!
     if (da.type === 'type' && control.active(id)) return held(c, action)
@@ -191,6 +239,7 @@ export const computerTool: ToolDef = {
     await timing.sleep(timing.settleMs)
     const s = await shot(c, d)
     if (!s.kept) return OWNER_HAS_IT
-    return cap(`Done: ${label(i)}. A fresh screenshot is attached.`)
+    const map = await maybeMap(c, sb)
+    return cap(`Done: ${label(i)}. A fresh screenshot is attached.${map ? `\n${map}` : ''}`)
   },
 }
