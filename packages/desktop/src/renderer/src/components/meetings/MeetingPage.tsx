@@ -10,7 +10,7 @@ import { Spinner, useNow } from '../../ui'
 import { Markdown } from '../Markdown'
 import { useRecorder } from './hooks'
 
-/** The meeting in the right pane: notes left, transcript right. Live adds Stop; an ended meeting offers its notes, Regenerate and Ask. */
+/** The meeting in the side viewer: notes and transcript. Live adds Stop; an ended meeting offers its notes file and Regenerate. */
 export function MeetingPage({ item }: { item: PanelItem }) {
   const r = useRecorder()
   const live = r.meeting?.id === item.id && r.phase !== 'idle'
@@ -24,13 +24,7 @@ function Live() {
   const now = useNow(1000, r.phase === 'recording')
   const recording = r.phase === 'recording'
   const [gone, setGone] = useState<Set<string>>(new Set())
-  const [looked, setLooked] = useState<{ q: string; hits: RetrievalHit[] } | null>(null)
-  const [lerr, setLerr] = useState<string | null>(null)
   const open = (h: RetrievalHit) => { if (h.fileId) openBeside({ type: 'file', id: h.fileId, title: h.title, kind: 'md' }, h.agentId ?? m.agentId) }
-  const lookup = async (q: string) => {
-    setLerr(null)
-    try { setLooked({ q, hits: (await api.meetingLookup(m.id, q)).hits }) } catch (e) { setLerr(errText(e)) }
-  }
   const hints = r.hints.filter((h) => !gone.has(h.id))
   return (
     <div className="mt-page">
@@ -45,18 +39,15 @@ function Live() {
         <div className="mt-col">
           <textarea
             className="mt-notes" aria-label="Meeting notes" value={r.notes} disabled={!recording}
-            placeholder="Type rough notes. Boathouse fills in the detail afterwards."
+            placeholder="Rough notes"
             onChange={(e) => recorder.setNotes(e.target.value)}
           />
           <Expanded text={r.expanded} busy={r.expanding} action={recording ? <button className="btn sm" disabled={r.expanding} onClick={() => void recorder.expandNow()}>Expand now</button> : null} />
         </div>
         <div className="mt-col">
-          {r.prefs.liveAnswers && (
+          {r.prefs.liveAnswers && hints.length > 0 && (
             <div className="mt-hints">
               {hints.map((h) => <HintCard key={h.id} title={h.query} hits={h.hits.slice(0, 1)} open={open} onDismiss={() => setGone(new Set(gone).add(h.id))} />)}
-              {looked && <HintCard title={looked.q} hits={looked.hits.slice(0, 3)} open={open} onDismiss={() => setLooked(null)} />}
-              <input aria-label="Look up" placeholder="Look up in my documents" onKeyDown={(e) => { const v = e.currentTarget.value.trim(); if (e.key === 'Enter' && v) { void lookup(v); e.currentTarget.value = '' } }} />
-              {lerr && <p className="error-text" role="alert">{lerr}</p>}
             </div>
           )}
           <Transcript meetingId={m.id} segments={r.segments} speakers={r.speakers} onRenamed={() => void recorder.refreshSpeakers()} />
@@ -79,11 +70,9 @@ function Past({ id, title }: { id: string; title: string }) {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [expanding, setExpanding] = useState(false)
-  const [answer, setAnswer] = useState<string | null>(null)
-  const [asking, setAsking] = useState(false)
   const loadSpeakers = () => { api.meetingSpeakers(id).then(setSpeakers).catch(() => {}) }
   useEffect(() => {
-    setErr(null); setAnswer(null)
+    setErr(null)
     api.meeting(id).then(setM).catch((e) => setErr(errText(e)))
     api.meetingSegments(id).then(setSegments).catch(() => {})
     loadSpeakers()
@@ -95,10 +84,6 @@ function Past({ id, title }: { id: string; title: string }) {
   const expand = async () => {
     setExpanding(true); setErr(null)
     try { const { markdown } = await api.meetingExpand(id); setM((x) => (x ? { ...x, expanded: markdown } : x)) } catch (e) { setErr(errText(e)) } finally { setExpanding(false) }
-  }
-  const ask = async (q: string) => {
-    setAsking(true); setErr(null)
-    try { setAnswer((await api.meetingAsk({ q, meetingIds: [id] })).answer) } catch (e) { setErr(errText(e)) } finally { setAsking(false) }
   }
   return (
     <div className="mt-page">
@@ -112,8 +97,6 @@ function Past({ id, title }: { id: string; title: string }) {
         </div>
         <div className="mt-col">
           <Transcript meetingId={id} segments={segments} speakers={speakers} onRenamed={loadSpeakers} />
-          <AskBox label="Ask about this meeting" busy={asking} onAsk={(q) => void ask(q)} />
-          {answer && <Markdown text={answer} />}
         </div>
       </div>
       <footer className="mt-foot">
@@ -131,17 +114,6 @@ function Expanded({ text, busy, action }: { text: string; busy: boolean; action:
       <div className="row gap-2"><strong className="grow">Expanded notes</strong>{busy && <span className="hint">Expanding…</span>}{action}</div>
       {text && <Markdown text={text} />}
     </section>
-  )
-}
-
-/** An input that asks on Enter and clears itself. */
-export function AskBox({ label, busy, onAsk }: { label: string; busy: boolean; onAsk(q: string): void }) {
-  return (
-    <div className="row gap-2">
-      <input className="grow" aria-label={label} placeholder={label} disabled={busy}
-        onKeyDown={(e) => { const v = e.currentTarget.value.trim(); if (e.key === 'Enter' && v) { onAsk(v); e.currentTarget.value = '' } }} />
-      {busy && <Spinner label="Thinking" />}
-    </div>
   )
 }
 

@@ -4,16 +4,20 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { CodeEvent, CodeSession, Task } from '@boathouse/protocol'
 import { SubagentList } from '../renderer/src/components/Lists'
-import { tabsFor } from '../renderer/src/components/RightPane'
+import { paneTabs, shownPaneTab } from '../renderer/src/lib/paneTabs'
 import { ActivityStream } from '../renderer/src/components/code/ActivityStream'
 import { CodingSessionList } from '../renderer/src/components/code/BotCoding'
 import { SessionInput } from '../renderer/src/components/code/CodeSessionPage'
 import { codingRows, confirmedStatus } from '../renderer/src/lib/code/rows'
 import { subagentRows } from '../renderer/src/lib/subagents'
 
-test('tabsFor: everyday chat is Details and Library; Coding, Computer, and Context stay in Tweaker mode', () => {
-  assert.deepEqual([...tabsFor(false)], ['Details', 'Library'])
-  assert.deepEqual([...tabsFor(true)], ['Details', 'Coding', 'Library', 'Computer', 'Context'])
+test('pane tabs: meetings, subagents, and coding only while that work is active', () => {
+  const idle = { tweaker: false, meeting: false, subagents: false, coding: false }
+  assert.deepEqual(paneTabs(idle), ['Details', 'Library'])
+  assert.deepEqual(paneTabs({ ...idle, tweaker: true }), ['Details', 'Library', 'Computer', 'Context'])
+  assert.deepEqual(paneTabs({ tweaker: false, meeting: true, subagents: true, coding: true }), ['Details', 'Meetings', 'Subagents', 'Coding', 'Library'])
+  assert.equal(shownPaneTab('Coding', ['Details', 'Library']), 'Details')
+  assert.equal(shownPaneTab('Library', ['Details', 'Library']), 'Library')
 })
 
 test('user and agent sessions both take input and add no controls', () => {
