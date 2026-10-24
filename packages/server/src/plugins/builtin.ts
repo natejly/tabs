@@ -18,6 +18,7 @@ import devices from './devices/index.js'
 import docs from './docs/index.js'
 import genui from './genui/index.js'
 import files from './files/index.js'
+import chatgpt from './chatgpt/index.js'
 import google from './google/index.js'
 import imessage from './imessage/index.js'
 import mac from './mac/index.js'
@@ -46,7 +47,7 @@ import { resolveKey } from '../providers/keys.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, code, google, imessage, notify, mcp, packages, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, crew, ctxpanel, chromeimport, claudeCode, cursor, briefings, capture, backup, botintro, coding, health, proactive]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, code, google, chatgpt, imessage, notify, mcp, packages, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, crew, ctxpanel, chromeimport, claudeCode, cursor, briefings, capture, backup, botintro, coding, health, proactive]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']

@@ -1,14 +1,51 @@
-import type { ProviderInfo } from '@boathouse/protocol'
+import type { ProviderInfo, QuickCheckModel } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ModelPicker, type ModelPickerOption } from './ModelPicker'
 
+const PAY = {
+  plan: { label: 'Your ChatGPT plan', tag: 'ChatGPT plan' },
+  key: { label: 'API key (pay per use)', tag: 'API key' },
+  local: { label: 'On this Mac (free)', tag: 'On this Mac' },
+} as const
+type Pay = keyof typeof PAY
+
+/** One row per model. A model on both the plan and a key is listed once, under the plan. */
+export function groupModels(list: ProviderInfo[], price = false): { label: string; options: ModelPickerOption[] }[] {
+  const buckets: Record<Pay, ModelPickerOption[]> = { plan: [], key: [], local: [] }
+  const seen = new Set<string>()
+  const take = (id: string, label: string, group: Pay, priceText?: string) => {
+    if (!id || seen.has(id)) return
+    seen.add(id)
+    buckets[group].push({ id, label: price && priceText ? `${label} · ${priceText}` : label, tag: PAY[group].tag })
+  }
+  for (const p of list) for (const m of p.models) if (m.pays === 'plan') take(m.id, m.label, 'plan', m.price)
+  for (const p of list) {
+    if (p.id !== 'local' && !p.connected) continue
+    if (p.id === 'local' && !p.connected) continue
+    for (const m of p.models) {
+      if (m.pays === 'plan') continue
+      take(m.id, m.label, p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
+    }
+  }
+  return (['plan', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
+}
+
+/** Quick-check rows in the same three groups. A plan model is not repeated under the key. */
+export function groupQuick(models: readonly QuickCheckModel[], planIds: ReadonlySet<string>, localOk: boolean): { label: string; options: ModelPickerOption[] }[] {
+  const rows = models.map((m) => {
+    const local = m.id.startsWith('local:')
+    const plan = planIds.has(m.id)
+    const group: Pay = local ? 'local' : plan ? 'plan' : 'key'
+    return { id: m.id, label: m.label, tag: PAY[group].tag, group, disabled: local ? !localOk : !!m.unavailable, reason: local && !localOk ? 'Not running' : m.unavailable }
+  })
+  return (['plan', 'key', 'local'] as const).map((g) => ({ label: PAY[g].label, options: rows.filter((r) => r.group === g) })).filter((g) => g.options.length)
+}
+
 /** Plain names for the compact picker. Prices only when Tweaker mode asks for them. */
 export function modelOptions(list: ProviderInfo[], price = false): ModelPickerOption[] {
-  return list.filter((p) => p.connected && p.models.length).flatMap((p) => p.models.map((m) => ({
-    id: m.id, label: price && m.price ? `${m.label} · ${m.price}` : m.label,
-  })))
+  return groupModels(list, price).flatMap((g) => g.options)
 }
 
 /** Providers + their models from the server; `list` is null until loaded and stays null if the server can't say. */
@@ -34,30 +71,17 @@ export function ModelSelect({ id, list, value, onChange, none, label }: {
   id?: string; list: ProviderInfo[]; value: string; onChange(v: string): void; none?: string; label?: string
 }) {
   const { advancedMode } = useApp()
-  const groups = list.filter((p) => p.connected && p.models.length)
-  const known = new Set(groups.flatMap((p) => p.models.map((m) => m.id)))
   const cur = value && !value.includes(':') ? `anthropic:${value}` : value
   return (
-    <select id={id} aria-label={label} value={cur} onChange={(e) => onChange(e.target.value)}>
-      {none && <option value="">{none}</option>}
-      {cur && !known.has(cur) && <option value={cur}>Unknown ({cur})</option>}
-      {groups.flatMap((p) => (['latest', 'older', undefined] as const).map((g) => ({ p, g, ms: p.models.filter((m) => m.group === g) })).filter((x) => x.ms.length).map(({ p, g, ms }) => (
-        <optgroup key={`${p.id}-${g}`} label={g ? `${p.name} · ${g === 'latest' ? 'Latest' : 'Older'}` : p.name}>
-          {ms.map((m) => <option key={m.id} value={m.id}>{m.label}{m.hint ? ` · ${m.hint}` : ''}{advancedMode && m.price ? ` · ${m.price}` : ''}</option>)}
-        </optgroup>
-      )))}
-    </select>
+    <ModelPicker id={id} label={label ?? 'Model'} value={cur} onChange={onChange}
+      options={none ? [{ id: '', label: none }] : []}
+      groups={groupModels(list, advancedMode)} />
   )
 }
 
 /** Model picker; while the provider list is unavailable it shows the stored value in a disabled select (never a free-text field). */
 export function ModelField({ id, value, onChange, none, label }: { id?: string; value: string; onChange(v: string): void; none?: string; label?: string }) {
-  const { advancedMode } = useApp()
   const { list } = useProviders()
   if (!list) return <select id={id} aria-label={label} value={value} disabled><option value={value}>{value || none || 'Models unavailable'}</option></select>
-  if (!advancedMode) {
-    const options = modelOptions(list)
-    return <ModelPicker id={id} label={label ?? 'Model'} value={value} options={none ? [{ id: '', label: none }, ...options] : options} onChange={onChange} />
-  }
   return <ModelSelect id={id} list={list} value={value} onChange={onChange} none={none} label={label} />
 }

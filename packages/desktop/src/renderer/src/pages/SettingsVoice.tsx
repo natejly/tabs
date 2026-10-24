@@ -6,6 +6,7 @@ import { speak, stopSpeaking } from '../lib/speaker'
 import { resolveHandsFree } from '../lib/talk/engine'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
 import { ModelPicker } from '../components/ModelPicker'
+import { groupQuick, useProviders } from '../components/ModelSelect'
 import { TranscriberFields } from '../components/TranscriberFields'
 import { Field, Switch } from '../ui'
 import { useApp } from '../context'
@@ -25,15 +26,13 @@ const MODEL_HINT: Record<VoiceModelMode, string> = {
 /** Cheap yes/no helper. Shown in normal settings; risky actions still ask the owner. */
 export function QuickChecks({ save }: { save: Save }) {
   const { settings } = useApp()
+  const { list } = useProviders()
   const q = settings.quickChecks ?? DEFAULT_QUICK_CHECKS
   const [localOk, setLocalOk] = useState(false)
   useEffect(() => {
     api.localRuntimes().then((r) => setLocalOk(r.runtimes.some((x) => x.id === r.active && x.logprobs && (x.running || (x.id === 'llama' && x.installed))))).catch(() => setLocalOk(false))
   }, [])
-  const options = QUICK_CHECK_MODELS.map((m) => {
-    const local = m.id.startsWith('local:')
-    return { id: m.id, label: m.label, disabled: local ? !localOk : !!m.unavailable, reason: local && !localOk ? 'Not running' : m.unavailable }
-  })
+  const planIds = new Set((list ?? []).flatMap((p) => p.models.filter((m) => m.pays === 'plan').map((m) => m.id)))
   return (
     <div className="field">
       <div className="row gap-3">
@@ -44,7 +43,7 @@ export function QuickChecks({ save }: { save: Save }) {
         <Switch checked={q.enabled} label="Quick checks" onChange={(v) => void save({ quickChecks: { ...q, enabled: v } })} />
       </div>
       <Field label="Quick check model">
-        {(id) => <ModelPicker id={id} label="Quick check model" value={q.model} options={options} onChange={(model) => void save({ quickChecks: { ...q, model } })} />}
+        {(id) => <ModelPicker id={id} label="Quick check model" value={q.model} options={[]} groups={groupQuick(QUICK_CHECK_MODELS, planIds, localOk)} onChange={(model) => void save({ quickChecks: { ...q, model } })} />}
       </Field>
     </div>
   )
