@@ -1,4 +1,4 @@
-export type PaneTab = 'Details' | 'Subagents' | 'Coding sessions' | 'Library' | 'Computer' | 'Context'
+export type PaneTab = 'Details' | 'Coding sessions' | 'Library' | 'Computer' | 'Context'
 /** What a command may do; Composer/Chat supply the real implementations. */
 export interface CommandEnv {
   newChat(): void
@@ -66,7 +66,7 @@ export const COMMANDS: Command[] = [
   { name: 'talk', description: 'Start or end a hands-free voice conversation', run: (_, e) => e.toggleTalk() },
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
-  { name: 'code', args: '[stop]', description: 'Open Claude Code, or stop its running session', run: (a, e) => e.code(a) },
+  { name: 'code', description: 'Open Coding sessions', run: (a, e) => e.code(a) },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
 ]
 

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { boxOf, expect, test } from './fixtures'
+import { expect, test } from './fixtures'
 
 /** Adds scripted replies for one test. The fake model re-reads the file on every call. */
 function script(file: string, extra: Record<string, { match: string; tool: string; input: Record<string, unknown> }>) {
@@ -54,7 +54,7 @@ const call = (env: { url: string; token: string }, method: string, path: string,
     return r.json() as Promise<any>
   })
 
-test('Claude Code sessions appear under Code and open in the side panel', async ({ page, env }) => {
+test('Claude Code sessions open as a read-only transcript, not under Code', async ({ page, env }) => {
   const repo = join(env.root, 'code-repo')
   mkdirSync(repo, { recursive: true })
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo })
@@ -72,24 +72,23 @@ test('Claude Code sessions appear under Code and open in the side panel', async 
   })
   try {
     await send(page, 'please start a coding session')
-    const section = page.getByRole('group', { name: 'Code' })
-    const row = section.getByRole('button', { name: /Add greeting/ })
+    await expect(page.getByRole('group', { name: 'Code' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Show side panel' }).click()
+    await page.getByRole('tab', { name: 'Coding sessions' }).click()
+    const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
     await expect(row).toBeVisible({ timeout: 30_000 })
-    await expect(section).toContainText('Code')
-    const edge = await boxOf(page.getByRole('separator', { name: 'Resize sidebar' }))
-    const x = edge.x + edge.width / 2, y = edge.y + edge.height / 2
-    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 200, y); await page.mouse.up()
-    await expect(page.locator('.rail')).toHaveClass(/wide/)
-    await expect(page.locator('.rail-sec-head', { hasText: 'Code' })).toBeVisible()
-    await page.locator('.rail.wide').getByRole('button', { name: /Add greeting/ }).click()
-    const focused = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
-    await expect(focused).toBeVisible()
-    await expect(focused).toHaveAttribute('aria-current', 'true')
-    await focused.click()
+    await row.click()
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
     await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toBeVisible()
+    await expect(panel.locator('.code-activity')).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
+    await expect(panel.getByRole('tab', { name: 'Changes' })).toHaveCount(0)
+    await expect(panel.getByRole('tab', { name: 'Tests' })).toHaveCount(0)
+    await expect(panel.getByRole('tab', { name: 'Activity' })).toHaveCount(0)
     expect(a.id).toBeTruthy()
   } finally { restore() }
 })
@@ -215,7 +214,7 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await page.getByRole('button', { name: 'Show side panel' }).click()
   const pane = page.getByRole('complementary', { name: 'Bot panel' })
   await expect(pane.getByRole('tab', { name: 'Details' })).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Subagents' })).toBeVisible()
+  await expect(pane.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
   await expect(pane.getByRole('tab', { name: 'Coding sessions' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Library' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Computer' })).toBeVisible()

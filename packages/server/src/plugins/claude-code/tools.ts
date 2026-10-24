@@ -29,7 +29,7 @@ const row = (s: Rec): string => `${s.id} · ${s.title} · ${s.state} · ${usd(s.
 export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_start',
-    description: "Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. Sessions run in the background and show under Code in the sidebar; you get a message when a turn ends. The owner approves risky steps on the approval card. If repo is missing or not configured, the owner gets a 'Choose repo' card to pick the folder and the session starts when they do; you cannot add repos yourself.",
+    description: "Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. Sessions run in the background and show in the Coding sessions tab; you get a message when a turn ends. The owner approves risky steps on the approval card. If repo is missing or not configured, the owner gets a 'Choose repo' card to pick the folder and the session starts when they do; you cannot add repos yourself.",
     properties: {
       repo: S('Repo id or label (optional; omit to let the owner choose the folder)'),
       prompt: S('The brief for the session'),
