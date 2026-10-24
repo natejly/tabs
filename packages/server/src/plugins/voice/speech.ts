@@ -1,3 +1,4 @@
+import { toSpeakable } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { isQuota, unreachable, upstreamError, VoiceError } from './errors.js'
 import { getOpenAiKey } from './key.js'
@@ -14,6 +15,8 @@ export const OPENAI_VOICES = ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 
 export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch }): Speech {
   return {
     async synthesize(text, opt) {
+      const input = toSpeakable(text)
+      if (!input) throw new VoiceError(400, 'empty', 'Nothing to say.')
       const key = o.key()
       if (!key) throw new VoiceError(503, 'no_key', 'Speech needs an OpenAI key.')
       let res: Response
@@ -21,7 +24,7 @@ export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch
         res = await o.fetch('https://api.openai.com/v1/audio/speech', {
           method: 'POST',
           headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ model: 'gpt-4o-mini-tts', input: text, voice: opt.voice, response_format: 'wav', instructions: TTS_INSTRUCTIONS }),
+          body: JSON.stringify({ model: 'gpt-4o-mini-tts', input, voice: opt.voice, response_format: 'wav', instructions: TTS_INSTRUCTIONS }),
           signal: opt.signal,
         })
       } catch { throw unreachable() }

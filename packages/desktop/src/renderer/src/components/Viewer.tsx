@@ -22,7 +22,7 @@ export function Viewer(props: Props) {
   const { item } = props
   if (item.type === 'meeting') return <Suspense fallback={loading}><MeetingPage item={item} /></Suspense>
   if (item.type === 'code' && item.id === 'home') return <CodeHome onClose={props.onClose} />
-  if (item.type === 'code') return <Suspense fallback={loading}><CodeSessionPage id={item.id} /></Suspense>
+  if (item.type === 'code') return <Suspense fallback={loading}><CodeSessionPage id={item.id} kind={item.kind} /></Suspense>
   if (item.type === 'attachment') return <Suspense fallback={loading}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
   if (item.type === 'ui') return <Suspense fallback={loading}><UiView {...props} /></Suspense>

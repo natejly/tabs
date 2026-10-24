@@ -33,7 +33,7 @@ export const pickRepoWidget: WidgetType = {
         // Only this owner click adds a folder to the approved list; the agent that asked cannot.
         const { repo } = await addRepo(ctx, String(input.path ?? ''))
         const brief = Object.fromEntries(Object.entries(d.brief).filter(([, v]) => v !== undefined)) as unknown as Brief
-        const s = await create(ctx, { ...brief, agentId: w.agentId, source: 'user', repoId: repo.id })
+        const s = await create(ctx, { ...brief, agentId: w.agentId, source: 'user', origin: 'agent', repoId: repo.id })
         if ('needsConfirmation' in s) throw new HttpError(409, `Free memory is ${s.freeMemoryPct}%, below 20%. Start it from the Claude Code panel to confirm.`)
         return { data: { ...d, result: { sessionId: s.id, repo: repo.label, title: s.title } }, state: 'done', note: `Started in ${repo.label}` }
       },

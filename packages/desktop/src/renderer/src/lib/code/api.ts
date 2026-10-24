@@ -18,4 +18,11 @@ export const codeApi = {
   sessions: async () => arr<CodeSession>(await req('GET', `${B}/sessions`), 'sessions'),
   session: (id: string) => req<CodeSession>('GET', `${B}/sessions/${id}`),
   events: async (id: string, after = 0, limit = 1000) => arr<CodeEvent>(await req('GET', `${B}/sessions/${id}/events?after=${after}&limit=${limit}`), 'events'),
+  /** Owner text into the live session, or a viewport size. Does not stop or resume it. */
+  input: (id: string, body: { text?: string; cols?: number; rows?: number }) => req<{ ok: true }>('POST', `${B}/sessions/${id}/steer`, body),
+}
+
+export const cursorApi = {
+  run: (id: string) => req<{ live: boolean; lines: string[] }>('GET', `/api/cursor/runs/${encodeURIComponent(id)}`),
+  input: (id: string, body: { text?: string; cols?: number; rows?: number }) => req<{ ok: true }>('POST', `/api/cursor/runs/${encodeURIComponent(id)}/input`, body),
 }

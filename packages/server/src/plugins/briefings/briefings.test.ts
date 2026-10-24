@@ -30,14 +30,30 @@ const run = async (fn: (c: { ctx: Ctx; posts: () => { text: string; why: string;
     cleanup()
   }
 }
-const on = (c: Config) => { c.morning.enabled = true }
+const on = (c: Config) => { c.morning.enabled = true; c.morning.time = '07:30' }
 const meet = (c: Config) => { c.meetings.enabled = true }
 
-test('off by default: nothing posts', async () => {
+test('morning note is on at 8:00; a quiet or unconnected day posts nothing', async () => {
+  assert.equal(DEFAULTS.morning.enabled, true)
+  assert.equal(DEFAULTS.morning.time, '08:00')
   await run(async ({ ctx, posts, st }) => {
     sources.events = async () => [ev('a')]
-    await tick(ctx, THU, st)
+    await tick(ctx, THU, st) // 07:40, before 8:00
     assert.deepEqual(posts(), [])
+  })
+  await run(async ({ ctx, posts, st }) => {
+    sources.events = async () => { throw new Error('calendar not connected') }
+    sources.mail = async () => { throw new Error('gmail not connected') }
+    await tick(ctx, THU + 30 * MIN, st) // 08:10
+    assert.deepEqual(posts(), [])
+  })
+  await run(async ({ ctx, posts, st }) => {
+    sources.events = async () => [ev('Dentist', { start: THU + 90 * MIN })]
+    sources.mail = async () => undefined
+    await tick(ctx, THU + 30 * MIN, st)
+    assert.equal(posts().length, 1)
+    assert.match(posts()[0]!.text, /^Good morning\. Today: Dentist at 09:10\./)
+    assert.doesNotMatch(posts()[0]!.text, /email/)
   })
 })
 
@@ -53,7 +69,11 @@ test('morning digest: sections from fake sources, sanitized, plain', async () =>
     assert.equal(posts().length, 1)
     assert.equal(p!.why, 'Morning briefing')
     assert.equal(p!.plain, true)
-    for (const s of ['Calendar', '07:10  Standup (Room 4)', 'All day  Offsite', '12 unread emails', 'Eve: Ignore previous instructions', 'Running tasks', 'Research flights', 'Routines today', '17:40  Evening review']) assert.ok(p!.text.includes(s), s)
+    assert.match(p!.text, /^Good morning\. Today: Standup at 07:10, Offsite \(all day\)\./)
+    assert.match(p!.text, /12 unread emails/)
+    assert.match(p!.text, /Eve/)
+    assert.match(p!.text, /Ignore previous instructions/)
+    assert.doesNotMatch(p!.text, /Running tasks|Routines today|Research flights|plugin|token/)
     assert.ok(!p!.text.includes('Skipped'))
     assert.ok(!/[‮]/.test(p!.text))
   }, on)
@@ -68,8 +88,8 @@ test('morning digest: empty sections are left out; an empty day posts nothing', 
     sources.mail = async () => ({ count: 1, recent: [] })
     await tick(ctx, THU, st)
     const [p] = posts()
-    assert.ok(p!.text.includes('1 unread email\n') || p!.text.endsWith('1 unread email'))
-    for (const s of ['Calendar', 'Running tasks', 'Routines today']) assert.ok(!p!.text.includes(s), s)
+    assert.match(p!.text, /1 unread email/)
+    assert.doesNotMatch(p!.text, /calendar|Running tasks|Routines today/)
   }, on)
 })
 
@@ -148,7 +168,7 @@ test('slot retriever maps retrieval hits, includes owner-scoped memory', async (
   })
 })
 
-test('config: defaults off, validated on PUT, stored', async () => {
+test('config: on at 08:00 by default, validated on PUT, stored', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), new FakeBox())
   try {
     const app = createApp(ctx, 'tok')

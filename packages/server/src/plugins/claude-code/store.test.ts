@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { mem, memoryLevel } from './memory.js'
-import { addEvent, config, DEFAULT_CONFIG, events, fallback, saveConfig, sessions, syncCard, type Rec } from './store.js'
+import { addEvent, config, DEFAULT_CONFIG, events, fallback, originOf, pub, saveConfig, sessions, syncCard, type Rec } from './store.js'
 
 const rec = (agentId: string, over: Partial<Rec> = {}): Rec => ({
   id: 's1', agentId, repoId: 'r1', cwd: '/tmp/x', title: 'Add route', prompt: 'p', source: 'user', state: 'running', live: true,
@@ -23,6 +23,19 @@ test('config defaults and round trip', () => {
     assert.deepEqual(config(ctx).permissions, DEFAULT_CODE_PERMISSIONS)
     saveConfig(ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'auto' } as never })
     assert.deepEqual(config(ctx).permissions, { ...DEFAULT_CODE_PERMISSIONS, mode: 'auto' })
+  } finally { cleanup() }
+})
+
+test('missing origin reads as agent; an explicit user origin is kept', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    const s = rec(ctx.agents.ensureMain().id)
+    delete (s as { origin?: string }).origin
+    sessions(ctx).put(s)
+    assert.equal(originOf(sessions(ctx).get('s1')!), 'agent')
+    assert.equal(pub(sessions(ctx).get('s1')!).origin, 'agent')
+    sessions(ctx).put({ ...sessions(ctx).get('s1')!, origin: 'user' })
+    assert.equal(pub(sessions(ctx).get('s1')!).origin, 'user')
   } finally { cleanup() }
 })
 

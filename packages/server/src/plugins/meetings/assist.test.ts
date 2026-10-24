@@ -174,6 +174,26 @@ test('a failing check means no veto', async () => {
   s.cleanup()
 })
 
+test('openai question check follows quick checks: off skips it, a low yes vetoes', async () => {
+  const [k, f] = [process.env.OPENAI_API_KEY, globalThis.fetch]
+  let n = 0
+  process.env.OPENAI_API_KEY = 'sk-test-gate'
+  globalThis.fetch = (async () => { n++; return new Response(JSON.stringify({ answers: [{ type: 'predicate', name: 'q', probability: 0.01 }] })) }) as typeof fetch
+  try {
+    const s = veto(counting(), [[text('a')], [text('b')]])
+    await s.req('/prefs', 'PUT', { questionCheck: 'openai' })
+    const m = await s.start()
+    const off = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q, segId: 's1' }))
+    assert.equal(n, 0)
+    assert.ok(!off.some((e) => 'veto' in e))
+    s.ctx.settings.put({ quickChecks: { enabled: true } })
+    const on = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q, segId: 's2' }))
+    assert.ok(n >= 1)
+    assert.ok(on.some((e) => 'veto' in e))
+    s.cleanup()
+  } finally { globalThis.fetch = f; if (k === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = k }
+})
+
 test('an owner-typed question (no segId) and questionCheck off run no check', async () => {
   const e = counting()
   const s = veto(e, [[text('a')], [text('b')]])
