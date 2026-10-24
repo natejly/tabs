@@ -32,7 +32,8 @@ Type in the composer and press Enter to send (Shift+Enter adds a new line). Past
 - **Alt+Enter** queues: your message waits and runs after the current turn ends.
 - If the Bot is waiting on an approval card, a question card (confirm or choice), or a vault request, replying skips it. The card shows "Skipped. You replied in chat" and the Bot is told you did not approve and what you said instead. Typing "yes" never approves anything; to approve, use the card, or ask the Bot to propose the action again and approve the new card. Touch ID and vault approvals are skipped the same way and are never approved by chat.
 - Routines, heartbeats and other background work never steer a turn; they wait their turn as before. Your message still takes priority over a running routine.
-- Use the Stop button to cancel a turn; steering only adds your message.
+- Use the Stop button to cancel a turn. It stays on screen the whole time a reply is generating, including while you type. Steering only adds your message.
+- If a send fails, Retry sends that same message again, once. Text you have typed since stays in the box. The banner says "Something went wrong. Try again." The same sentence is used when a chat will not load. Tweaker mode shows the server's own words.
 
 ## Slash commands
 
@@ -42,7 +43,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/stop`: stop the Bot's current work.
 - `/remember <text>`: save a memory for this Bot without a model turn.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
-- `/memory`: open the Details tab (memory, tasks, routines).
+- `/memory`: open Settings → Memory (what each Bot remembers, and the shared notes).
 - `/knowledge`: open the Knowledge tab (instructions and files).
 - `/code [prompt|stop]`: run a Claude Code session.
 - `/library`: open the Library tab (this Bot's canvases).
@@ -77,7 +78,7 @@ Type `/talk` in the composer to start a hands-free voice conversation with that 
 
 ## The Bot pane tabs
 
-The right pane beside a chat has four tabs: **Details** (recent activity, tasks, routines and the Bot's memory), **Knowledge** (its instructions and files, what it always knows), **Library** (its canvases) and **Computer** (the state of its own computer, and a live view of its screen). Switch with the mouse or the arrow keys, Home and End.
+The right pane beside a chat has four tabs: **Details** (recent activity, tasks and routines), **Knowledge** (its instructions and files, what it always knows), **Library** (its canvases) and **Computer** (the state of its own computer, and a live view of its screen). Switch with the mouse or the arrow keys, Home and End. What a Bot remembers is in Settings → Memory, not on Details.
 
 ## Memory
 
@@ -86,7 +87,7 @@ Memory is permanent and kept as a log of one-line notes that older Bots compress
 - **Own memory**: for the Bot's own work (tasks, what it learned, project details).
 - **Shared owner memory**: lasting facts about you (name, work, preferences) that every Bot reads. A Bot only writes to it in a chat you started and after reading nothing untrusted; otherwise the note goes to its own memory.
 - Bots save notes themselves. You can add one with `/remember` (this Bot) or `/remember-all` (every Bot).
-- See and delete memories in the Details tab (a filter box is included).
+- See, edit and delete memories in Settings → Memory. Pick a Bot to see its notes, and the shared notes every Bot reads. `/memory` opens that page.
 
 ## Files, canvases and the Library
 
@@ -181,7 +182,7 @@ By default Boathouse runs its own server on this computer. To run the server on 
 
 ## Devices and the agent box
 
-The computer that runs your server is the home device; all chats, memory and secrets live there and never leave it. Other computers and phones pair with it in Settings > Devices. On the home computer, turn on tailnet access (`tailscale serve --bg 4000`), choose Show pairing code, and scan the QR code or enter the six-digit code (valid for 5 minutes) on the other device. Boathouse refuses to pair while Tailscale Funnel is on. A paired device gets its own token; Revoke removes it at any time.
+The computer that runs your server is the home device; all chats, memory and secrets live there and never leave it. Pair a phone in Settings → Devices, which is on the list without Tweaker mode. On the home computer, press Turn on access, then Show pairing code, and scan the QR code or enter the six-digit code (valid for 5 minutes) on the phone. If phone access is open to the public internet, turn that off before pairing. A paired device gets its own token; Revoke removes it at any time. Tweaker mode still shows the network setup, including the shell command.
 
 The agent box is the device where Bots run their tools. By default it is the home device. Pick another online computer with Set as agent box, or override it for one Bot in the Bot editor (Tweaker mode > Agent box). If the chosen device is offline, Bots fall back to the home device and say so in the chat. Tool calls show which device they ran on.
 
@@ -429,10 +430,10 @@ You can attach or upload more than images. Boathouse reads the file for the Bot 
 
 The Bot's computer can have a screen. The Computer tab shows it live, and the Bot can look at it and click, type and scroll with the `computer` tool.
 
-- **One-time setup**: the screen needs a display image. Run `pnpm box:build` in the repo (a few minutes, once; nothing downloads by itself). Until then the Screen card says "No display image" with a Copy button for the command. A Bot whose computer is on an older display image is rebuilt on its own once idle (files kept); to switch images by hand use Reset in the Computer tab once after building (its files are erased).
+- **One-time setup**: the screen needs a display image. Until it is ready the Screen card says why. A Bot whose computer is on an older display image is rebuilt on its own once idle (files kept). Reset in the Computer tab clears installed programs and saved site logins. Files in the Files list stay.
 - **Watching**: the Screen card is live and view-only. Opening the tab never wakes a sleeping computer: it says "Asleep. Click to wake". A viewer left open does not keep the computer awake; it stops after 15 idle minutes like before.
 - **Take control**: the switch asks once per session, then your mouse and keyboard drive the screen and the Bot is told to stop and wait. View-only is enforced by the server, not just the app. Control ends when you switch it off, change Bots, close the tab, or after 10 minutes without input; the Bot waits 10 more seconds, then must take a fresh screenshot before acting.
-- **Approvals**: anything the Bot does to the screen (click, type, key, scroll, drag) is under "Operate the Bot's screen", which asks first. Looking (screenshot, wait, cursor, pointer move) never asks. The card shows a current screenshot with a red marker where a click will land. After the Bot has looked at a web page, its next screen actions always ask, even under Always allow (a page could be trying to steer it).
+- **Approvals**: anything the Bot does to the screen (click, type, key, scroll, drag) is under "Operate the Bot's screen", which asks first. Looking (screenshot, wait, cursor, pointer move) never asks. The card shows a current screenshot with a red marker where a click will land. If the picture cannot load, the card says "Couldn't load the picture." Until it arrives, the card says it is loading. After the Bot has looked at a web page, its next screen actions always ask, even under Always allow (a page could be trying to steer it). A secret typed into an approval stays in the field if Save fails, with "Couldn't save that. Try again."
 - **Privacy**: no port is published; the screen reaches the app only through the server and your owner token (carried in the websocket subprotocol, never in a URL). Typed text and key presses are not written to the audit log, only their length. The chat keeps a small thumbnail of what the Bot saw; the model keeps only its latest two screenshots. In Tweaker mode, the audit log shows `computer_action`, `display_control` and `display_view` rows.
 - **Limits**: 1280x800 only, Claude models only (other models keep the shell tools), at most 60 screen actions per turn, 2 viewers per Bot, no audio or clipboard.
 
@@ -442,15 +443,15 @@ Chromium runs inside the Bot's computer (`box-browser`, profile on the Bot's vol
 
 ## Chrome logins (import from your Mac's Chrome)
 
-A Bot's computer has its own browser, and it is signed in to nothing. In the Bot's Computer tab, **Import from Chrome…** copies the logins of sites you choose from Chrome on your Mac into that Bot's browser only.
+A Bot's computer has its own browser, and it is signed in to nothing. In Tweaker mode, the Bot's Computer tab has **Import from Chrome…**, which copies the logins of sites you choose from Chrome on your Mac into that Bot's browser only.
 
 - **Pick, then review.** Choose the Chrome profile (a select, shown when there is more than one), then add sites from a searchable list of the sites Chrome has cookies for. Review shows exactly what will be copied: each site, how many cookies, and (in Tweaker mode) the cookie hosts. Nothing is copied until you press Import on that step.
 - **The macOS prompt.** The dialog explains it first: macOS asks to let Boathouse read "Chrome Safe Storage", which is Chrome's key for unlocking its cookies. Click Allow. Boathouse uses the key once, only for the sites you chose, and does not keep it. Every import and every Re-import asks again.
 - **Cookies only.** No passwords, history, autofill or other data. Cookies are decrypted on your Mac by the Boathouse desktop app's helper, sent over the existing connection to the server, put straight into the Bot's browser profile (`/home/box/.chrome-profile` in its computer) and dropped. They are never shown, logged, audited, stored in the database or sent to the AI model. The audit log (`chrome_import`) records site names and counts only. The helper reads a temporary copy of Chrome's cookie file and deletes it right away; it never opens your real profile for writing.
 - **Per Bot.** Imported logins live in that Bot's browser only. Revoke removes one site's cookies (and any cookies the Bot's browsing added on it); **Forget imported sessions** removes all of that Bot's. If the Bot's computer is asleep, removal waits and finishes when its browser next starts ("Will be removed when the Bot's computer starts"). Resetting the Bot's computer wipes its browser profile, so the logins go with it; the list then says "Not in the Bot's browser any more" and Re-import puts them back. Deleting the Bot removes its computer and the list.
 - **Re-import** replaces a site's cookies (a stale one is overwritten, one Chrome no longer has is removed).
-- **The Bot acts as you.** The Bot sees only the site names ("You are signed in as the owner on: github.com"), never a cookie. Pages it opens are untrusted content as usual. While a Bot has imported logins, everything it does on its screen and every shell command it runs asks you first: the first import switches that Bot's "Operate the Bot's screen" and shell approvals to Ask if they were on Always allow or Auto-review (you can turn either back off per Bot). The browser runs as a separate user in the Bot's computer, so the Bot's shell, files and deliveries cannot read the saved logins or reach the browser's DevTools; the Bot can still use the sites through its screen, which is why you should only choose sites you would let it use. This needs display image 2: run `pnpm box:build` (tag `boathouse-box-display:2`); a computer made from image 1 is replaced (its files kept) once it is idle. In the new image the Bot's commands run as an unprivileged user without sudo, so `apt install` no longer works there.
-- **Platforms.** macOS and Chrome only for now; other computers show "Not available yet". Firefox, Safari, Edge, Brave and Arc are not supported. It needs the Boathouse desktop app running on the Mac and the Bot's display image (`pnpm box:build`).
+- **The Bot acts as you.** The Bot sees only the site names ("You are signed in as the owner on: github.com"), never a cookie. Pages it opens are untrusted content as usual. While a Bot has imported logins, everything it does on its screen and every shell command it runs asks you first: the first import switches that Bot's "Operate the Bot's screen" and shell approvals to Ask if they were on Always allow or Auto-review (you can turn either back off per Bot). The browser runs as a separate user in the Bot's computer, so the Bot's shell, files and deliveries cannot read the saved logins or reach the browser's DevTools; the Bot can still use the sites through its screen, which is why you should only choose sites you would let it use. This needs the current screen image; a computer on the older image is replaced (its files kept) once it is idle. In the new image the Bot's commands run as an unprivileged user without sudo, so `apt install` no longer works there.
+- **Platforms.** macOS and Chrome only for now; other computers show "Not available yet". Firefox, Safari, Edge, Brave and Arc are not supported. It needs the Boathouse desktop app running on the Mac and the Bot's screen.
 - **For plugin authors.** The `chromeimport` plugin has no tools (the Bot cannot start or read an import). The Mac side is the `browser-logins` slot (agent side, macOS only; provider `chrome-macos`); the Bot's browser is reached through `browserFor` (see The box browser). Daemon: `packages/daemon/src/chrome.ts` is the only code that touches Chrome's cookie database and the Keychain.
 
 ## The mark in motion

@@ -3,15 +3,13 @@ import QRCode from 'qrcode'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { deviceKindLabel, pairLink } from '../lib/devices'
+import { deviceKindLabel, pairGate, pairLink } from '../lib/devices'
 import { formatRelative } from '../lib/format'
 import { Banner, EmptyState, Field, useNow } from '../ui'
 import { Sec } from './common'
 
-const PORT = 4000
-
 export function DevicesPage() {
-  const { settings, patchSettings } = useApp()
+  const { settings, patchSettings, advancedMode } = useApp()
   const [devices, setDevices] = useState<Device[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [revoking, setRevoking] = useState<string | null>(null)
@@ -21,7 +19,7 @@ export function DevicesPage() {
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); load() } catch (e) { setErr(errText(e)) } }
   return (
     <>
-      <Sec title="Devices">
+      {advancedMode && <Sec title="Devices">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {devices && devices.length === 0 && <EmptyState title="No devices" />}
         <ul className="plain">
@@ -46,15 +44,16 @@ export function DevicesPage() {
             )
           })}
         </ul>
-      </Sec>
+      </Sec>}
       <PairDevice />
-      <Capture />
-      <PairWithHome />
+      {advancedMode && <Capture />}
+      {advancedMode && <PairWithHome />}
     </>
   )
 }
 
 function PairDevice() {
+  const { advancedMode } = useApp()
   const [local, setLocal] = useState<boolean | null>(null)
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
   const [pair, setPair] = useState<PairStartResponse | null>(null)
@@ -73,42 +72,40 @@ function PairDevice() {
     QRCode.toDataURL(pairLink(pair.url, pair.code), { margin: 1, width: 200 }).then(setQr).catch(() => setQr(''))
   }, [pair])
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) } }
+  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, tweaker: advancedMode })
   const body = () => {
-    if (local === false) return <p className="hint">Pair new devices from your home computer.</p>
-    if (!ts) return <p className="hint">{window.desktop.tailscaleStatus ? 'Checking Tailscale…' : 'Pairing is not available here.'}</p>
-    if (!ts.installed) return <p className="hint">Install Tailscale on this Mac first.</p>
-    if (!ts.connected) return <p className="hint">Open Tailscale and sign in.</p>
-    if (ts.funnel) return <Banner kind="error">Funnel is on. Boathouse only pairs over your tailnet. Run `tailscale funnel off`.</Banner>
-    if (!ts.serveUrl) {
+    if (gate.action === 'code' && ts?.serveUrl) {
+      const url = ts.serveUrl
       return (
         <div className="stack gap">
-          <p className="hint">Boathouse is not reachable on your tailnet yet. Or run this in a terminal:</p>
-          <code className="mono">tailscale serve --bg {PORT}</code>
-          <div className="row gap">
-            <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => run(async () => setTs(await window.desktop.tailscaleServe!()))}>Turn on tailnet access</button>
-            <button className="btn sm ghost" onClick={refresh}>Check again</button>
-          </div>
+          {pair && left > 0 ? (
+            <>
+              {qr && <img src={qr} width={200} height={200} alt="Pairing QR code" />}
+              <span className="mono" style={{ fontSize: 32, letterSpacing: 4 }}>{pair.code}</span>
+              {advancedMode && <span className="hint mono">{pair.url}</span>}
+              <span className="hint tnum">Expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
+            </>
+          ) : (
+            <div><button className="btn" disabled={busy} aria-busy={busy} onClick={() => run(async () => setPair(await api.pairStart(url)))}>Show pairing code</button></div>
+          )}
         </div>
       )
     }
-    const url = ts.serveUrl
     return (
       <div className="stack gap">
-        {pair && left > 0 ? (
-          <>
-            {qr && <img src={qr} width={200} height={200} alt="Pairing QR code" />}
-            <span className="mono" style={{ fontSize: 32, letterSpacing: 4 }}>{pair.code}</span>
-            <span className="hint mono">{pair.url}</span>
-            <span className="hint tnum">Expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
-          </>
-        ) : (
-          <div><button className="btn" disabled={busy} aria-busy={busy} onClick={() => run(async () => setPair(await api.pairStart(url)))}>Show pairing code</button></div>
+        {gate.text && <p className="hint">{gate.text}</p>}
+        {gate.command && <code className="mono">{gate.command}</code>}
+        {gate.action === 'serve' && (
+          <div className="row gap">
+            <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => run(async () => setTs(await window.desktop.tailscaleServe!()))}>Turn on access</button>
+            {advancedMode && <button className="btn sm ghost" onClick={refresh}>Check again</button>}
+          </div>
         )}
       </div>
     )
   }
   return (
-    <Sec title="Pair a device">
+    <Sec title="Pair a phone">
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {body()}
     </Sec>

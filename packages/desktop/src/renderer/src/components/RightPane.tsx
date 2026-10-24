@@ -19,6 +19,7 @@ import { CodingSessions, useBotSessions } from './code/BotCoding'
 import { useRecorder } from './meetings/hooks'
 import { notePane } from '../lib/bus'
 import { BackgroundWorkers } from './Workers'
+import { BOX_RESET_FAIL, BOX_STOP_FAIL, RESET_CONFIRM } from '../lib/screen'
 import { ChromeImport } from './ChromeImport'
 import { PlanCard } from './entries/PlanCard'
 import { ScreenCard } from './ScreenCard'
@@ -246,13 +247,13 @@ function Computer({ agent }: { agent: Agent }) {
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
   useEffect(() => { setBox(null); void loadBox() }, [loadBox])
   const reset = async () => {
-    if (!confirm("Reset this Bot's computer? Its files and installed software will be erased.")) return
+    if (!confirm(RESET_CONFIRM)) return
     setResetting(true)
-    try { await api.resetBox(agent.id); await loadBox() } catch (e) { setErr(e) } finally { setResetting(false) }
+    try { await api.resetBox(agent.id); await loadBox() } catch { setErr(new Error(BOX_RESET_FAIL)) } finally { setResetting(false) }
   }
   const stop = async () => {
     setStopping(true)
-    try { await api.stopBox(agent.id); await loadBox() } catch (e) { setErr(e) } finally { setStopping(false) }
+    try { await api.stopBox(agent.id); await loadBox() } catch { setErr(new Error(BOX_STOP_FAIL)) } finally { setStopping(false) }
   }
   const label = box ? BOX_LABEL[box.state] ?? { text: box.state, badge: '' } : null
   return (

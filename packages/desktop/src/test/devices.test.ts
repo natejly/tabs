@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parsePairLink } from '../main/remote'
 import { parseStatus } from '../main/tailscale'
-import { agentBoxLabel, deviceKindLabel, pairLink } from '../renderer/src/lib/devices'
+import { agentBoxLabel, deviceKindLabel, pairGate, pairLink } from '../renderer/src/lib/devices'
 
 const st = { BackendState: 'Running', Self: { DNSName: 'home.tail1.ts.net.' } }
 const serve = { TCP: { 443: { HTTPS: true } }, Web: { 'home.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } } } }
@@ -28,6 +28,24 @@ test('device helpers', () => {
   const d = (id: string, kind: 'home' | 'computer', label: string) => ({ id, kind, label }) as never
   assert.equal(agentBoxLabel({ agentBox: null }, [d('a', 'home', 'Mini'), d('b', 'computer', 'Air')]), 'Mini')
   assert.equal(agentBoxLabel({ agentBox: 'b' }, [d('a', 'home', 'Mini'), d('b', 'computer', 'Air')]), 'Air')
+})
+
+test('phone pairing copy does not assume Tailscale or a terminal', () => {
+  const plain = { checking: false, local: true as boolean | null, canCheck: true, tweaker: false }
+  const states = [
+    null,
+    { installed: false, connected: false, funnel: false },
+    { installed: true, connected: false, funnel: false },
+    { installed: true, connected: true, funnel: true },
+    { installed: true, connected: true, funnel: false },
+  ]
+  for (const ts of states) {
+    const g = pairGate(ts, plain)
+    assert.doesNotMatch(`${g.text} ${g.command ?? ''}`, /tailscale|tailnet|terminal/i, g.text)
+  }
+  assert.equal(pairGate({ installed: true, connected: true, funnel: false }, plain).action, 'serve')
+  assert.equal(pairGate({ installed: true, connected: true, funnel: false, serveUrl: 'https://mac.example' }, plain).action, 'code')
+  assert.equal(pairGate({ installed: true, connected: true, funnel: false }, { ...plain, tweaker: true }).command, 'tailscale serve --bg 4000')
 })
 
 test('parsePairLink', () => {

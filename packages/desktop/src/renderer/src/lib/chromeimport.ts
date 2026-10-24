@@ -50,5 +50,10 @@ export function resultLines(r: ChromeImportResult): string[] {
   return [...done, ...skipped]
 }
 
+/** Sites a Re-import should refresh. A removal already in progress is left alone. */
+export function reimportSites(grants: { site: string; status: string }[]): string[] {
+  return grants.filter((g) => g.status !== 'revoking').map((g) => g.site)
+}
+
 export const confirmRevoke = (site: string): string => `Remove ${site} logins from the Bot's computer?`
 export const confirmForget = (n: number): string => `Remove all ${n} imported login${n === 1 ? '' : 's'} from the Bot's computer?`

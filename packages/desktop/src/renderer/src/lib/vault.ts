@@ -25,6 +25,10 @@ export const approvalOf = (a: Extract<EntryBody, { kind: 'approval' }>) => ({
   request: a.vault?.request,
 })
 
+/** Clear a secret typed into an approval only after Save succeeds. */
+export const keptSecret = (ok: boolean, value: string): string => (ok ? '' : value)
+export const SECRET_SAVE_FAILED = "Couldn't save that. Try again."
+
 /** Badge text for the list row. */
 export const askBadge = (s: Pick<SecretRow, 'kind' | 'touchid' | 'useWithoutAsking'>): 'touchid' | 'free' | 'ask' =>
   s.kind === 'card' || s.touchid ? 'touchid' : s.useWithoutAsking ? 'free' : 'ask'
