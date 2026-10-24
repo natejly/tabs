@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { CodeSummary } from '@boathouse/protocol'
+import type { CodeEvent, CodeSummary } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
@@ -11,6 +11,7 @@ import { mem } from './memory.js'
 import { addRepo, isRepo } from './repos.js'
 import { interrupt, resume, steer, stop } from './runner.js'
 import { config, events, merges, pub, repoOf, saveConfig, sessions } from './store.js'
+import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string().refine(isRepo, 'Not a git work tree'),
@@ -100,6 +101,22 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     sessions(ctx).del(s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
     return c.json({ ok: true })
+  })
+  app.get('/api/claude-code/sessions/:id/term', (c) => {
+    const s = get(c.req.param('id'))
+    if (!termReady(ctx, s.id)) {
+      const all: CodeEvent[] = []
+      let after = 0
+      for (;;) {
+        const batch = events(ctx, s.id, after, 1000)
+        all.push(...batch)
+        if (batch.length < 1000) break
+        after = batch[batch.length - 1]!.seq
+      }
+      termSeed(ctx, s.id, all.map(codeEventText).join(''))
+    }
+    const q = Number(c.req.query('after'))
+    return c.json(termRead(ctx, s.id, Number.isFinite(q) && q > 0 ? Math.floor(q) : 0))
   })
   app.get('/api/claude-code/sessions/:id/events', (c) => {
     const s = get(c.req.param('id'))

@@ -7,7 +7,7 @@ import { SubagentList } from '../renderer/src/components/Lists'
 import { paneTabs, shownPaneTab } from '../renderer/src/lib/paneTabs'
 import { ActivityStream } from '../renderer/src/components/code/ActivityStream'
 import { CodingSessionList } from '../renderer/src/components/code/BotCoding'
-import { SessionInput } from '../renderer/src/components/code/CodeSessionPage'
+import { SessionChrome, SessionInput } from '../renderer/src/components/code/CodeSessionPage'
 import { codingRows, confirmedStatus } from '../renderer/src/lib/code/rows'
 import { subagentRows } from '../renderer/src/lib/subagents'
 
@@ -34,19 +34,44 @@ test('user and agent sessions both take input and add no controls', () => {
   assert.doesNotMatch(idle, /<button/)
 })
 
-test('session transcript is read-only; a finished tool call is muted text', () => {
+test('summary bubbles: owner on the right, Claude on the left, no role prefix; tools only in Tweaker mode', () => {
   const events = [
-    { seq: 1, at: 1, kind: 'text', text: 'Hello' },
-    { seq: 2, at: 2, kind: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } },
-    { seq: 3, at: 3, kind: 'tool_result', toolUseId: 't1', tail: 'a', isError: false },
-    { seq: 4, at: 4, kind: 'tool_use', id: 't2', name: 'Read', input: { file_path: 'a.ts' } },
+    { seq: 1, at: 1, kind: 'note', text: 'Owner: hello from me' },
+    { seq: 2, at: 2, kind: 'note', text: 'orchestrator: ship it' },
+    { seq: 3, at: 3, kind: 'text', text: 'On it' },
+    { seq: 4, at: 4, kind: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } },
+    { seq: 5, at: 5, kind: 'tool_result', toolUseId: 't1', tail: 'a', isError: false },
+    { seq: 6, at: 6, kind: 'note', text: 'Server restarted' },
+    { seq: 7, at: 7, kind: 'tool_use', id: 't2', name: 'Read', input: { file_path: 'a.ts' } },
   ] as CodeEvent[]
   const html = renderToStaticMarkup(createElement(ActivityStream, { events, agentId: 'a', sessionId: 's', live: true }))
-  assert.match(html, /Hello/)
-  assert.match(html, /code-tool muted/)
-  assert.match(html, /\$ ls/)
-  assert.match(html, /a\.ts/)
-  assert.doesNotMatch(html, /<button|Steer|Resume|Queue merge|Approve|Deny/)
+  assert.match(html, /bub-user/)
+  assert.match(html, /hello from me/)
+  assert.match(html, /ship it/)
+  assert.match(html, /bub-agent/)
+  assert.match(html, /On it/)
+  assert.doesNotMatch(html, /Owner:|orchestrator:/)
+  assert.doesNotMatch(html, /\$ ls/)
+  assert.doesNotMatch(html, /Server restarted/)
+  assert.doesNotMatch(html, /a\.ts/)
+  assert.doesNotMatch(html, /Steer|Resume|Queue merge|Approve|Deny/)
+  const tweak = renderToStaticMarkup(createElement(ActivityStream, { events, agentId: 'a', sessionId: 's', live: true, tweaker: true }))
+  assert.match(tweak, /\$ ls/)
+  assert.match(tweak, /Server restarted/)
+  assert.match(tweak, /a\.ts/)
+  const userAt = html.indexOf('bub-user')
+  const agentAt = html.indexOf('bub-agent')
+  assert.ok(userAt >= 0 && agentAt > userAt)
+})
+
+test('session header toggles Summary and Terminal and can close', () => {
+  const summary = renderToStaticMarkup(createElement(SessionChrome, { title: 'Add greeting', badge: 'Running', badgeClass: 'info', view: 'summary', onView() {}, onClose() {} }))
+  assert.match(summary, /aria-label="Coding session view"/)
+  assert.match(summary, /aria-checked="true">\s*Summary/)
+  assert.match(summary, /aria-label="Close"/)
+  assert.doesNotMatch(summary, /Steer|Stop|Interrupt|Resume|Queue merge/)
+  const term = renderToStaticMarkup(createElement(SessionChrome, { title: 'Add greeting', badge: 'Running', view: 'terminal', onView() {}, onClose() {} }))
+  assert.match(term, /aria-checked="true">\s*Terminal/)
 })
 
 const session = (over: Partial<CodeSession> = {}): CodeSession => ({
