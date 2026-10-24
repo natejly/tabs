@@ -14,6 +14,7 @@ export const SLOTS: Record<SlotId, { label: string; side: Side; appWide?: true }
   search: { label: 'Web search', side: 'server' }, transcriber: { label: 'Transcription', side: 'server' }, notify: { label: 'Phone notifications', side: 'server' },
   'credential-store': { label: 'Secret storage', side: 'server', appWide: true }, retrieval: { label: 'Document search', side: 'server', appWide: true },
   'local-exec': { label: "Owner's computer", side: 'agent' }, 'browser-logins': { label: "Owner's browser logins", side: 'agent', appWide: true }, 'secure-approval': { label: 'Approval confirmation', side: 'client' }, 'audio-capture': { label: 'Meeting audio', side: 'client' },
+  'local-runtime': { label: 'Local model', side: 'server', appWide: true },
 }
 
 // ---- sandbox ----
@@ -155,6 +156,16 @@ export interface SecureApproval {
 export type ChunkKind = 'text' | 'markdown' | 'pdf' | 'docx' | 'sheet' | 'code' | 'transcript' | 'memory'
 export interface RagDoc { id: string; owner: string; kind: 'file' | 'memory' | 'meeting'; ref: string; title: string; text: string; source?: string; updatedAt: number; chunker?: ChunkKind }
 export interface RagHit { docId: string; owner: string; kind: string; ref: string; title: string; chunk: string; meta: Record<string, unknown>; score: number; source?: string; /** Cosine, when the chunk came from the semantic list. */ sim?: number; /** Came from the keyword list. */ kw?: boolean; /** A keyword match or a clearly relevant semantic one (the bar for unprompted excerpts). */ strong?: boolean }
+/** A local model server. Chat and completion are required; logprobs and embeddings are optional. */
+export interface LocalRuntime {
+  detect(): Promise<{ installed: boolean; running: boolean; version?: string }>
+  listModels(): Promise<{ id: string; label: string }[]>
+  chat(o: { model: string; messages: { role: string; content: string }[]; signal?: AbortSignal }): Promise<{ text: string }>
+  complete(o: { model: string; prompt: string; signal?: AbortSignal }): Promise<{ text: string }>
+  logprobs?(o: { model: string; prompt: string; n: number; signal?: AbortSignal }): Promise<{ token: string; logprob: number }[]>
+  embed?(texts: string[], o?: { model?: string; kind?: 'query' | 'document'; signal?: AbortSignal }): Promise<number[][]>
+}
+
 export interface Retrieval {
   mode: 'hybrid' | 'keyword'
   /** Queue (or re-queue) a document; a same-hash document is a no-op. */
@@ -169,7 +180,7 @@ export interface Retrieval {
 
 export interface SlotImpl {
   sandbox: Sandbox; browser: Browser; memory: MemoryStore; search: SearchProvider; transcriber: Transcriber; notify: Notifier
-  'credential-store': CredentialStore; retrieval: Retrieval; 'local-exec': LocalExec; 'browser-logins': BrowserLogins; 'secure-approval': SecureApproval
+  'credential-store': CredentialStore; retrieval: Retrieval; 'local-runtime': LocalRuntime; 'local-exec': LocalExec; 'browser-logins': BrowserLogins; 'secure-approval': SecureApproval
   /** Runs entirely in the client; the server only arbitrates. */
   'audio-capture': undefined
 }
