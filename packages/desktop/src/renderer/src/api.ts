@@ -447,7 +447,7 @@ export const api = {
   /** SSE: the merged segment list now, then again whenever one is stored. */
   meetingSegmentStream: async (id: string, signal: AbortSignal) => rawOk(await rawFetch(`/api/meetings/${id}/segments/stream`, { headers: { accept: 'text/event-stream' }, signal })),
   meetingSegments: async (id: string) => list<MeetingSegment>(await req('GET', `/api/meetings/${id}/segments`), 'segments'),
-  meetingEnd: (id: string) => req<unknown>('POST', `/api/meetings/${id}/end`),
+  meetingEnd: (id: string, text?: string) => req<unknown>('POST', `/api/meetings/${id}/end`, text === undefined ? {} : { text }),
   meetingSummarize: (id: string) => req<unknown>('POST', `/api/meetings/${id}/summarize`),
   meetingSpeakers: async (id: string) => (isMock() ? [] : list<MeetingSpeaker>(await req('GET', `/api/meetings/${id}/speakers`), 'speakers')),
   renameSpeaker: (id: string, name: string) => req<MeetingSpeaker>('PUT', `/api/meetings/speakers/${id}`, { name }),
