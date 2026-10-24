@@ -7,12 +7,27 @@ import { SubagentList } from '../renderer/src/components/Lists'
 import { tabsFor } from '../renderer/src/components/RightPane'
 import { ActivityStream } from '../renderer/src/components/code/ActivityStream'
 import { CodingSessionList } from '../renderer/src/components/code/BotCoding'
+import { SessionInput } from '../renderer/src/components/code/CodeSessionPage'
 import { codingRows, confirmedStatus } from '../renderer/src/lib/code/rows'
 import { subagentRows } from '../renderer/src/lib/subagents'
 
 test('tabsFor: everyday chat is Details and Library; Coding, Computer, and Context stay in Tweaker mode', () => {
   assert.deepEqual([...tabsFor(false)], ['Details', 'Library'])
   assert.deepEqual([...tabsFor(true)], ['Details', 'Coding', 'Library', 'Computer', 'Context'])
+})
+
+test('user and agent sessions both take input and add no controls', () => {
+  for (const origin of ['user', 'agent'] as const) {
+    const html = renderToStaticMarkup(createElement(SessionInput, { origin, live: true, value: 'hi', onChange() {}, onSubmit() {} }))
+    assert.match(html, /<textarea/)
+    assert.match(html, /Message this session/)
+    assert.doesNotMatch(html, /<button|Steer|Resume|Interrupt|Stop|Queue merge|Approve|Deny/)
+    if (origin === 'user') assert.match(html, /autofocus/i)
+    else assert.doesNotMatch(html, /autofocus/i)
+  }
+  const idle = renderToStaticMarkup(createElement(SessionInput, { origin: 'agent', live: false, value: '', onChange() {}, onSubmit() {} }))
+  assert.match(idle, /disabled/)
+  assert.doesNotMatch(idle, /<button/)
 })
 
 test('session transcript is read-only; a finished tool call is muted text', () => {
