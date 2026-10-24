@@ -4,6 +4,8 @@ import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { TurnRequest } from '../../claude.js'
 import { voiceHistory, runVoiceTurn } from './thread.js'
 
+const LONG_REPLY = 'Sure, I can help with that. The afternoon is open, so you could move the call. Want me to check the rest of the week too? There is also a note from yesterday that I have not read yet, and it might change the plan.'
+
 const voiceCall = (req: TurnRequest) => req.tools.length === 1 && (req.tools[0] as { name?: string }).name === 'voice_task'
 const sys = (req: TurnRequest) => req.system.map((b) => ('text' in b ? b.text : '')).join('\n')
 const main = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string, sessionId: string) => ctx.tx.page(id, undefined, 50, sessionId)
@@ -79,5 +81,35 @@ test('when that work finishes, voice gets a short summary, and the main chat nev
     assert.ok(lines.some((l) => l.role === 'user' && l.text.startsWith('Please check')))
     assert.ok(lines.some((l) => l.text === 'On it.'))
     assert.ok(lines.some((l) => l.text === 'Nothing tomorrow.'))
+  } finally { cleanup() }
+})
+
+test('a spoken reply is one idea even when the model keeps going, and the prompt says so', async () => {
+  const claude = new FakeClaude([() => [text(LONG_REPLY)]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const r = await runVoiceTurn(ctx, agent, 'what does the afternoon look like', () => {})
+    assert.equal(r.said, 'Sure, I can help with that. The afternoon is open, so you could move the call.')
+    assert.ok(r.said.split(/\s+/).length <= 40)
+    assert.match(sys(claude.calls[0]!), /one or two short sentences/)
+    assert.match(sys(claude.calls[0]!), /no markdown/)
+  } finally { cleanup() }
+})
+
+test('aborting a voice turn saves nothing and does not hand the task off', async () => {
+  const ac = new AbortController()
+  const claude = new FakeClaude([() => {
+    ac.abort()
+    return [text('On it.'), toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
+  }])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const r = await runVoiceTurn(ctx, agent, 'Please check the calendar', () => {}, ac.signal)
+    assert.equal(r.said, '')
+    assert.equal(r.handoff, false)
+    assert.equal(voiceHistory(ctx, agent.id).length, 0)
+    assert.equal(main(ctx, agent.id, agent.currentSessionId).length, 0)
   } finally { cleanup() }
 })

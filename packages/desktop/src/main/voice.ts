@@ -145,6 +145,14 @@ export interface SayChild { stdin: { end(data: string): void; on?(ev: 'error', c
 export type ExecFileFn = (file: string, args: string[], cb: (err: Error | null, stdout: string) => void) => SayChild
 
 const TEXT_MAX = 4000
+const NATURAL_SAY = ['Samantha', 'Ava (Premium)', 'Ava', 'Zoe (Premium)', 'Zoe']
+
+/** Saved voice if it is installed. With none saved, the most natural installed voice from `NATURAL_SAY`. */
+export function preferredSayVoice(names: string[], wanted?: string): string | undefined {
+  if (wanted && names.includes(wanted)) return wanted
+  if (wanted) return undefined
+  return NATURAL_SAY.find((n) => names.includes(n))
+}
 /** macOS `say -r` is words per minute. The voice's own default is often sluggish or brisk; this is conversational. */
 export const SAY_WPM = NATURAL_WPM
 export function parseVoices(out: string): { name: string; lang: string }[] {
@@ -194,11 +202,12 @@ export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => stri
       stop() // one utterance at a time
       const my = gen
       const wanted = opts.getVoice()
-      const known = wanted ? (await voices()).some((v) => v.name === wanted) : false
+      const names = (await voices()).map((v) => v.name)
       if (gen !== my) return // stopped (barge-in, End) or superseded while awaiting
+      const chosen = preferredSayVoice(names, wanted)
       const rate = opts.getWpm?.()
       const wpm = typeof rate === 'number' && Number.isInteger(rate) && rate >= 120 && rate <= 220 ? rate : SAY_WPM
-      const args = [...(known ? ['-v', wanted!] : []), '-r', String(wpm), '-f', '-']
+      const args = [...(chosen ? ['-v', chosen] : []), '-r', String(wpm), '-f', '-']
       return new Promise<void>((resolve) => {
         let me: { child: SayChild; done: () => void } | null = null
         const done = () => { if (active === me) active = null; resolve() }
