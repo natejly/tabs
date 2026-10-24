@@ -2,6 +2,8 @@
 
 A running list of Boathouse features: what is planned for later and why. Specs for features in progress live in `docs/superpowers/specs/`.
 
+Testing: per-PR scoped QA and the nightly full suite are described in [docs/testing.md](testing.md).
+
 All UI work must follow the [UI design rules](ui-rules.md).
 
 ## Later
