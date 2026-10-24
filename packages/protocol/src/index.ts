@@ -1242,6 +1242,27 @@ export interface VoiceOverlayState {
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
+/** What the notch pill is showing. Idle (`voice.active` and meeting both false) hides it. */
+export interface NotchState {
+  voice: { active: boolean; muted: boolean; level: number[] }
+  meeting: { recording: boolean; transcribing: boolean; startedAt: number | null }
+}
+/** Desktop-only notch pill. Absent stored values use the defaults in the desktop app. */
+export interface NotchPrefs {
+  on: boolean
+  hideFullscreen: boolean
+  fallback: boolean
+  /** Display id from the desktop, or '' for automatic. */
+  display: string
+}
+export interface NotchDisplay { id: string; label: string }
+export type NotchCommand =
+  | { op: 'mute' }
+  | { op: 'end' }
+  | { op: 'stop' }
+  | { op: 'openQuickChat' }
+  | { op: 'submit'; text: string }
+  | { op: 'open' }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
 /** Conversational speech, about one person talking to another. */
@@ -1353,6 +1374,15 @@ export interface DesktopApi {
       onState(cb: (s: VoiceOverlayState) => void): () => void
       command(cmd: 'settings' | 'chat' | 'mute' | 'end'): Promise<void>
     }
+  }
+  /** Menu-bar pill. Does not replace the floating voice widget. */
+  notch?: {
+    getSettings(): Promise<NotchPrefs>
+    setSettings(patch: Partial<NotchPrefs>): Promise<NotchPrefs>
+    displays(): Promise<NotchDisplay[]>
+    state(s: NotchState): Promise<void>
+    reply(text: string): Promise<void>
+    onCommand(cb: (c: NotchCommand) => void): () => void
   }
 }
 

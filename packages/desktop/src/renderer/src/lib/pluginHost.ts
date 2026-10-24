@@ -136,6 +136,14 @@ export const voiceDesktop: DesktopPlugin = {
   more: { id: 'voice', label: 'Voice', to: 'settings:general' },
 }
 
+/** Menu-bar pill. A different slot from the voice widget, so enabling it leaves that widget up. */
+export const notchDesktop: DesktopPlugin = {
+  id: 'notch',
+  screens: [{ id: 'host', kind: 'panel', slot: 'shell' }],
+  settings: [{ id: 'notch', title: 'Notch', place: 'notch' }],
+  more: { id: 'notch', label: 'Notch', to: 'settings:general' },
+}
+
 /** Meeting notes. Settings stay on the Meetings app page. The main process adds `ipc` / `shortcuts` / `windows`. */
 export const meetingsDesktop: DesktopPlugin = {
   id: 'meetings',
