@@ -32,6 +32,13 @@ async function walk(page: Page) {
 test('palette: every item reachable by ArrowDown', async ({ page }) => {
   await open(page)
   expect(await page.locator('.palette-list li[role=option]').count()).toBeGreaterThan(25)
+  await expect(page.getByRole('option', { name: 'New agent', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'New crew', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Template: Coding', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Settings', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: /^Settings:/ })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: 'Activity', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: 'Usage', exact: true })).toHaveCount(0)
   await walk(page)
 })
 
@@ -52,7 +59,7 @@ test('palette: ArrowUp from the top wraps to the last item, scrolled into view',
   await open(page)
   await page.keyboard.press('ArrowUp')
   const sel = page.locator('.palette-list li[aria-selected=true]')
-  await expect(sel).toContainText('New bot')
+  await expect(sel).toContainText('New agent')
   await expectInside(sel, page.locator('.palette-list'), 'last row scrolled into view')
   await page.keyboard.press('Enter')
   await expect(page.locator('.modal')).toBeVisible()

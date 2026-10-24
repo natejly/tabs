@@ -47,8 +47,6 @@ const TRIAGE_MS = 1500
 const CORRECTION = /^\s*(no|wait|actually|instead|also|and|stop|nvm|not that)\b/i
 const TRIAGE_SYSTEM = 'You route a chat message that arrived while the assistant is already working on other requests. Reply with JSON only: {"verdict":"steer|parallel|both","target":"<id>","long":false}. The message may hold several messages sent back to back: read them together. steer = a follow-up or correction to one request (target = its id). parallel = an independent new request. both = corrects one request (target) AND asks something new. long = true only when the new ask is long-running (research, multi-step, tool-heavy) rather than a quick question.'
 
-const NO_FILLER = new Set(['react', 'reply_to', 'ask_owner', 'pass']) // a round of only these gets no "On it" line
-
 /** A tool result's text (a result with images is a list of blocks). */
 const textOf = (c: ToolResult['content'] | undefined): string => (c === undefined ? '' : typeof c === 'string' ? c : c.map((b) => (b.type === 'text' ? b.text : '')).join(''))
 
@@ -1080,9 +1078,6 @@ export class Loop {
       }
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
-      // Tell the owner we're on it before the tool cards appear (chat only, not in the model history).
-      if (round === 0 && source === 'user' && !quiet && !o.child && msg.content.some((b) => (b.type === 'tool_use' && !NO_FILLER.has(b.name)) || b.type === 'server_tool_use') && !finalText.trim())
-        ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'assistant_text', text: 'On it, checking now.', streaming: false }, t.author)
       if (round > 0 && uses.length && isNarration(finalText)) this.blankText(t, finalText)
 
       if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') {
