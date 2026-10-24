@@ -22,6 +22,8 @@ export const viewerFor = (kind: UploadKind | BotFile['kind']): ViewerKind =>
   kind === 'pdf' ? 'pdf' : kind === 'xlsx' || kind === 'csv' ? 'sheet' : kind === 'image' ? 'image' : 'text'
 /** Bot file kinds whose original lives in the blob store (read-only, own viewer). Text kinds keep the editable doc view. */
 export const isBinaryFile = (kind: string): boolean => kind === 'pdf' || kind === 'docx' || kind === 'xlsx' || kind === 'image' || kind === 'other'
+/** Meeting notes are markdown even when the row's kind was stored as text or other. A `.md` name opens in the app, not the binary viewer. */
+export const markdownNotes = (kind: string | undefined, name: string): boolean => kind === 'md' || /\.md$/i.test(name)
 
 /** File names come from disk or the model: no path, no control or bidi characters, at most 40 chars with the extension kept. */
 export function displayName(name: string, max = 40): string {

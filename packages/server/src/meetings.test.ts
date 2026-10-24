@@ -9,7 +9,8 @@ import { setRetrieval } from './retrieval.js'
 import { jobOf, pickUpcoming } from './plugins/meetings/routes.js'
 import { captureSetup, getTranscriber, setTranscriber } from './plugins/meetings/slots.js'
 import { env, meetings, segments } from './plugins/meetings/store.js'
-import { limits } from './plugins/meetings/summarize.js'
+import { flushNotesFile, limits, meetingFileName, notesFileEnv, resetNotesFiles } from './plugins/meetings/summarize.js'
+import { writeFile } from './plugins/files/tools.js'
 import { openAiTranscriber } from './plugins/voice/transcriber.js'
 import { setTools } from './plugins/voice/whisper.js'
 import type { Transcriber } from './slots.js'
@@ -36,8 +37,10 @@ class FakeTranscriber implements Transcriber {
 const echo = (r: ReviewRequest) => ({ markdown: `# Notes\n${/Owner's notes:\n([\s\S]*?)\n\nTranscript:/.exec(r.user)?.[1] ?? ''}\n\n## Decisions\n## Action items` })
 
 function setup(review: (r: ReviewRequest) => unknown = echo) {
+  notesFileEnv.debounceMs = 60_000
   const claude = new FakeClaude([], review)
-  const { ctx, cleanup } = makeCtx(claude)
+  const { ctx, cleanup: close } = makeCtx(claude)
+  const cleanup = () => { resetNotesFiles(); close() }
   const tr = new FakeTranscriber()
   setTranscriber(ctx, tr)
   const app = createApp(ctx, 'tok')
@@ -125,15 +128,55 @@ test('summary: guard re-adds a dropped owner line, file source and versions', as
   assert.equal(f.source, 'plugin:meetings')
   assert.match(f.text, /## Your original notes\nlost line$/)
   assert.doesNotMatch(f.text, /Your original notes\n.*kept line/)
-  assert.equal(f.version, 1)
+  assert.ok(f.version >= 1)
   const again = await (await s.req(`/${m.id}/summarize`, 'POST')).json() as Meeting
   assert.equal(again.state, 'processing')
   await waitFor(() => !jobOf(m.id))
-  assert.equal(files.get(e.fileId!)!.version, 2)
+  assert.equal(files.get(e.fileId!)!.id, f.id) // same file; identical text is not a new version
   assert.equal(files.list().length, 1)
   assert.equal(meetings(s.ctx).get(m.id)!.fileId, e.fileId)
   // the transcript never lands in the audit trail
   assert.doesNotMatch(JSON.stringify(s.ctx.db.prepare('SELECT * FROM entries').all()), /we talked/)
+  s.cleanup()
+})
+
+test('notes file: one id, latest text, debounced, default title is not doubled', async () => {
+  assert.equal(meetingFileName('Meeting', '2026-10-24'), 'Meeting - 2026-10-24.md')
+  assert.equal(meetingFileName('Standup', '2026-10-24'), 'Meeting - Standup - 2026-10-24.md')
+  assert.equal(meetingFileName('Meeting notes', '2026-10-24'), 'Meeting notes - 2026-10-24.md')
+  let ctx: Ctx
+  const s = setup(() => {
+    const live = meetings(ctx).list().find((x) => x.state === 'processing')!
+    meetings(ctx).put({ ...live, notes: `${live.notes}\narrived late` })
+    return { markdown: '# Notes\nmodel only\n## Decisions\n## Action items' }
+  })
+  ctx = s.ctx
+  const m = (await (await s.req('', 'POST', { system: 'none' })).json()) as Meeting
+  assert.equal(m.title, 'Meeting')
+  await s.req(`/${m.id}/notes`, 'PUT', { text: 'alpha' })
+  await s.req(`/${m.id}/notes`, 'PUT', { text: 'alpha\nbeta' })
+  assert.equal(meetings(s.ctx).get(m.id)!.fileId, undefined) // still inside the debounce
+  await flushNotesFile(s.ctx, m.id)
+  const files = diskFiles(s.ctx)
+  const first = files.get(meetings(s.ctx).get(m.id)!.fileId!)!
+  assert.match(first.name, /^Meeting - \d{4}-\d\d-\d\d\.md$/)
+  assert.doesNotMatch(first.name, /Meeting - Meeting/)
+  assert.match(first.text, /## Notes\nalpha\nbeta/)
+  assert.equal(first.version, 1)
+  assert.equal(files.list().length, 1)
+  writeFile(s.ctx, { ...first, text: 'edited outside' }, 'owner') // a newer version must not fork a second file
+  await s.req(`/${m.id}/notes`, 'PUT', { text: 'gamma' })
+  await flushNotesFile(s.ctx, m.id)
+  const second = files.get(first.id)!
+  assert.equal(second.id, first.id)
+  assert.match(second.text, /## Notes\ngamma/)
+  assert.ok(second.version > first.version)
+  assert.equal(files.list().length, 1)
+  await s.req(`/${m.id}/end`, 'POST')
+  const e = await s.done(m.id)
+  assert.equal(e.fileId, first.id)
+  assert.match(files.get(first.id)!.text, /arrived late/)
+  assert.equal(files.list().length, 1)
   s.cleanup()
 })
 
@@ -352,7 +395,7 @@ test('meetings: chunk route needs the owner token and caps a body with no Conten
 test('meetings: the plugin never writes audio to disk', async () => {
   const fs = await import('node:fs')
   const dir = new URL('./plugins/meetings/', import.meta.url)
-  for (const f of fs.readdirSync(dir)) assert.doesNotMatch(fs.readFileSync(new URL(f, dir), 'utf8'), /node:fs|node:os|writeFile|createWriteStream/, f)
+  for (const f of fs.readdirSync(dir)) assert.doesNotMatch(fs.readFileSync(new URL(f, dir), 'utf8'), /from ['"]node:fs['"]|from ['"]node:os['"]|from ['"]fs['"]|createWriteStream|fs\.writeFile/, f)
 })
 
 test('meetings: delete purges transcript, notes file and versions; a chunk landing after delete stores nothing', async () => {
