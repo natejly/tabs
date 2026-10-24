@@ -1654,6 +1654,7 @@ button.bchip { cursor: pointer; }
 .code-drawer pre, .code-out { margin: var(--s-1) 0 0; max-height: 280px; overflow: auto; padding: var(--s-2); background: var(--surface-2); border-radius: var(--radius-sm); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .code-cmd { color: var(--text-2); overflow-wrap: anywhere; }
 .code-activity-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.code-term { flex: 1; min-height: 0; min-width: 0; background: var(--bg); }
 .code-activity { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-2); padding-right: var(--s-1); }
 .code-tool { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; color: var(--text-2); font-size: var(--fs-1); }
 .code-tool.muted { color: var(--text-3); }
