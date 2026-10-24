@@ -20,7 +20,7 @@ import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
-import { VoiceSection } from './SettingsVoice'
+import { QuickChecks, VoiceSection } from './SettingsVoice'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
 import { PhoneAccess } from '../components/onboarding/PhoneAccess'
@@ -110,6 +110,7 @@ export function Settings() {
           {cur === 'general' && !advancedMode && (
             <Sec title="Settings">
               <Notifications save={save} />
+              <QuickChecks save={save} />
               <MorningNote />
               <h2 className="sec-title">{PLAIN.tweakerSection}</h2>
               <LocalSwitch label={PLAIN.tweakerLabel} hint={PLAIN.tweakerHint} checked={advancedMode} set={setAdvancedMode} />
@@ -121,6 +122,7 @@ export function Settings() {
               <DefaultModel save={save} />
               <Autonomy save={save} />
               <Notifications save={save} />
+              <QuickChecks save={save} />
               <LocalSwitch label="Tweaker mode" hint="Show the rest of Settings, and full chat details" checked={advancedMode} set={setAdvancedMode} />
               <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
               {advancedMode && (
