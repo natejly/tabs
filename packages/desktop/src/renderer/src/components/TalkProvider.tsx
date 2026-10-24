@@ -9,7 +9,7 @@ import { playSpeakStream, setSpeakGain } from '../lib/speaker'
 import { dictationEngine, markTurn } from '../lib/voiceRoute'
 import { createBargeIn } from '../lib/talk/bargein'
 import { createPipelineEngine } from '../lib/talk/engine'
-import { patchPanel, pushLine, usePanel } from '../lib/talk/panel'
+import { dropLast, patchPanel, pushLine, usePanel } from '../lib/talk/panel'
 import { createSentenceChunker } from '../lib/talk/chunk'
 import { holdFor, QUIET_MS } from '../lib/talk/endpoint'
 import { createFillerScheduler } from '../lib/talk/filler'
@@ -240,6 +240,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         else if (ev.type === 'approvalPending') filler.audio()
         dispatch(ev)
       }
+      if (r.retract) { chunker.flush(); spoken = ''; replyLines.clear(); queue.stop(); dropLast('assistant'); return }
       if (r.delta || r.final) speakDelta(r.delta, r.final)
     },
     busy: (busy: boolean) => { if (!busy) filler.audio(); dispatch({ type: 'botBusy', busy }) },

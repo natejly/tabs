@@ -9,6 +9,7 @@ import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
 import { MOCK_SETUP } from './lib/meetings/mock'
 import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
+import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
 
 declare global {
   interface Window { desktop: DesktopApi }
@@ -69,8 +70,9 @@ async function rawOk(res: Response): Promise<Response> {
 }
 
 export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
-/** Server runs the parting-greeting check. If it cannot be reached, the strict phrase list decides. */
+/** A parting phrase asks the server. Anything else is not a goodbye, so the reply is not held for that round trip. */
 export async function voiceEnding(text: string): Promise<boolean> {
+  if (!partingPrefilter(text)) return false
   try {
     const res = await rawFetch('/api/voice/end-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
     if (res.ok) {
@@ -78,7 +80,6 @@ export async function voiceEnding(text: string): Promise<boolean> {
       if (typeof j.end === 'boolean') return j.end
     }
   } catch { /* offline */ }
-  const { shouldEndCall } = await import('./lib/talk/endCall')
   return shouldEndCall(text, async () => null)
 }
 export const voiceLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local'))).json()

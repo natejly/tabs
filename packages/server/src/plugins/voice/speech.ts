@@ -9,7 +9,9 @@ export interface Speech {
   synthesize(text: string, o: { voice: string; signal?: AbortSignal }): Promise<{ stream: ReadableStream<Uint8Array>; mime: string }>
 }
 /** One fixed brief so every chunk of a reply keeps the same delivery. */
-export const TTS_INSTRUCTIONS = 'Speak in a calm, natural, conversational tone at a brisk pace. Keep the same voice and energy throughout.'
+export const TTS_INSTRUCTIONS = 'Speak at a natural conversational pace, like one person talking to another. Keep the same voice and energy throughout.'
+/** OpenAI `speed`. 1 is the API default and sounds slow; the instructions do not set the rate. */
+export const TTS_SPEED = 1.1
 export const OPENAI_VOICES = ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer']
 
 export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch }): Speech {
@@ -24,7 +26,7 @@ export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch
         res = await o.fetch('https://api.openai.com/v1/audio/speech', {
           method: 'POST',
           headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ model: 'gpt-4o-mini-tts', input, voice: opt.voice, response_format: 'wav', instructions: TTS_INSTRUCTIONS }),
+          body: JSON.stringify({ model: 'gpt-4o-mini-tts', input, voice: opt.voice, response_format: 'wav', speed: TTS_SPEED, instructions: TTS_INSTRUCTIONS }),
           signal: opt.signal,
         })
       } catch { throw unreachable() }
