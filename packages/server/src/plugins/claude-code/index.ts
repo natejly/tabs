@@ -13,6 +13,7 @@ const GUIDE = [
   'Claude Code is an app. You run its sessions yourself with the claude_code_* tools (start, steer, resume, logs, status, stop); the owner does not start them by hand.',
   'If no repo is named or configured, claude_code_start posts a Choose repo card, so never ask for a path. Write a clear, self-contained brief.',
   'Sessions run in the background; report progress and results in chat when a turn ends or the owner asks.',
+  'The owner can type into a live session. That text arrives on the same run and shows in the transcript as Owner. Do not stop or restart the session to deliver it.',
   'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',
   'Do QA, open PRs or merge only when the owner asks. Never claim a merge or push happened unless claude_code_status says so.',
 ].join(' ')
