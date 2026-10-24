@@ -63,7 +63,7 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
       })
       await soft('editor', async () => {
         await page.getByRole('button', { name: 'More', exact: true }).click()
-        await page.getByRole('option', { name: 'New bot', exact: true }).click(); await settle()
+        await page.getByRole('option', { name: 'New agent', exact: true }).click(); await settle()
         await shot('bot-editor')
         const dlg = page.locator('[role=dialog]').first()
         m.botEditor = await inventory(page, '[role=dialog]')

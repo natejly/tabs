@@ -10,8 +10,8 @@ import { CodingSessionList } from '../renderer/src/components/code/BotCoding'
 import { codingRows, confirmedStatus } from '../renderer/src/lib/code/rows'
 import { subagentRows } from '../renderer/src/lib/subagents'
 
-test('tabsFor: Details, Coding sessions, Library, Computer; Context only in Tweaker mode', () => {
-  assert.deepEqual([...tabsFor(false)], ['Details', 'Coding sessions', 'Library', 'Computer'])
+test('tabsFor: Details, Coding, Library, Computer; Context only in Tweaker mode', () => {
+  assert.deepEqual([...tabsFor(false)], ['Details', 'Coding', 'Library', 'Computer'])
   assert.ok(tabsFor(true).includes('Context'))
   assert.ok(!tabsFor(false).includes('Context'))
 })
@@ -63,22 +63,24 @@ test('coding rows: supervisor status, worktree, activity, commit; no status with
   assert.equal(rows[2]!.status, null)
 })
 
-test('subagents: running then recent; simple list hides activity, tweaker can open it', () => {
+test('subagents: running then recent; a row is a button and the list hides when empty', () => {
   const t = (id: string, status: Task['status'], startedAt: number): Task => ({ id, agentId: 'a', kind: 'subagent', title: id, status, startedAt, result: `result ${id}` })
   const rows = subagentRows([t('old', 'done', 1), t('run', 'running', 3), t('mid', 'failed', 2), { ...t('shell', 'running', 9), kind: 'shell' }], 1)
   assert.deepEqual(rows.map((r) => r.id), ['run', 'mid'])
   const tasks = [t('Long report', 'done', 1_000)]
-  const simple = renderToStaticMarkup(createElement(SubagentList, { tasks, tweaker: false, now: 61_000 }))
-  assert.match(simple, /Long report/)
-  assert.match(simple, /done/)
-  assert.match(simple, /1m 0s/)
-  assert.doesNotMatch(simple, /task-result|aria-expanded|result Long/)
-  const tweaker = renderToStaticMarkup(createElement(SubagentList, { tasks, tweaker: true, now: 61_000 }))
-  assert.match(tweaker, /aria-expanded="false"/)
-  assert.doesNotMatch(tweaker, /result Long/)
+  let opened = ''
+  const html = renderToStaticMarkup(createElement(SubagentList, { tasks, now: 61_000, onOpen: (t) => { opened = t.id } }))
+  assert.match(html, /Subagents/)
+  assert.match(html, /Long report/)
+  assert.match(html, /done/)
+  assert.match(html, /1m 0s/)
+  assert.match(html, /<button/)
+  assert.doesNotMatch(html, /aria-expanded|result Long|Add /)
+  assert.equal(opened, '')
+  assert.equal(renderToStaticMarkup(createElement(SubagentList, { tasks: [], now: 1, onOpen: () => {} })), '')
 })
 
-test('Coding sessions list shows the row and opens a Claude Code session on click', () => {
+test('Coding list shows the row and opens a Claude Code session on click', () => {
   const rows = codingRows([session()], [job({ handle: 'claude-code:s1', result: 'editing', commit: 'abc123 hi' })], [{ id: 'r', label: 'Repo', path: '/repo' }], 'a')
   let opened = ''
   const html = renderToStaticMarkup(createElement(CodingSessionList, { rows, focus: 's1', onOpen: (r) => { opened = r.sessionId ?? '' } }))

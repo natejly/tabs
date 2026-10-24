@@ -11,7 +11,7 @@ cp ../.env .env   # or copy .env.example and set ANTHROPIC_API_KEY
 pnpm dev          # server (:4000) + desktop (renderer :5173)
 ```
 
-Other: `pnpm test`, `pnpm typecheck`.
+Other: `pnpm typecheck`, `pnpm test:scoped` (per PR), `pnpm test:full` (nightly and before rebuilds). See `docs/testing.md`.
 
 ## Packages
 
