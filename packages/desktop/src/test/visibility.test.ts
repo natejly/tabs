@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
-import { decisionWidget, errorView, isReadTool, recentTurns, routineChrome, routineMeta, visibleEntry } from '../renderer/src/lib/visibility'
+import { decisionWidget, errorView, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, statusLine, visibleEntry } from '../renderer/src/lib/visibility'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
 const turn = (usd: number): TurnStats => ({ model: 'm', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, usd, priced: true, ms: 5, toolCalls: 0 })
@@ -52,6 +52,17 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
   const partial = e({ kind: 'assistant_text', text: 'Hel', streaming: true })
   assert.equal(visibleEntry(partial, false), false)
   assert.equal(visibleEntry(partial, true), true)
+  for (const text of ['Working on it', 'On it.', 'Checking now', 'Working on it in the main chat']) {
+    assert.equal(visibleEntry(e({ kind: 'assistant_text', text, streaming: false }), false), false, text)
+    assert.equal(visibleEntry(e({ kind: 'assistant_text', text, streaming: false }), true), true, text)
+  }
+  assert.equal(visibleEntry(e({ kind: 'assistant_text', text: 'On it. The tide is at 4.', streaming: false }), false), true)
+  assert.equal(isStockAck('Working on it.'), true)
+  assert.equal(isStockAck('Reading a file'), false)
+  assert.equal(presenceLine(true, 'Working on it'), null)
+  assert.equal(presenceLine(true, 'Reading a file'), 'Reading a file')
+  assert.equal(statusLine('Working on it in the main chat', false), null)
+  assert.equal(statusLine('Working on it in the main chat', true), 'Working on it in the main chat')
 })
 
 test('errors are plain in simple mode, raw in Tweaker mode', () => {
