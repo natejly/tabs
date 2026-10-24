@@ -22,3 +22,34 @@ test('errors retry', async () => {
   q.kick(); await q.idle(); console.warn = w
   assert.equal(calls, 4)
 })
+
+test('a note that arrives while the empty check runs is still embedded', async () => {
+  let pending = 0, phase = 0
+  const q = new IndexQueue({
+    work: async () => { if (++phase === 1) { await Promise.resolve(); pending = 1; q.kick(); return 0 } const k = pending; pending = 0; return k },
+    queued: () => pending,
+    power: () => 'full',
+  })
+  q.kick()
+  await q.idle()
+  assert.equal(pending, 0)
+  assert.equal(phase, 3)
+})
+
+test('a handful of notes embed under trickle without waiting out the cap', async () => {
+  let left = 14
+  const q = new IndexQueue({
+    work: async () => { if (left > 4) { left--; return 1 } const k = left; left = 0; return k },
+    queued: () => left,
+    power: () => 'trickle',
+  })
+  q.kick()
+  try {
+    const result = await Promise.race([
+      q.idle().then(() => 'done' as const),
+      new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 800)),
+    ])
+    assert.equal(result, 'done')
+    assert.equal(left, 0)
+  } finally { q.stop() }
+})
