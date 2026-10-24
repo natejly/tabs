@@ -1,3 +1,4 @@
+import type { ContextBlock, ContextSource } from '@boathouse/protocol'
 import type { Msg } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { chunk } from '../retrieval/chunk.js'
@@ -212,6 +213,56 @@ export function search(ctx: Ctx, session: string, query: string): string {
     out.push(`${/^m\d+/.exec(c.text)?.[0] ?? 'transcript'} ${c.text.replace(/\s+/g, ' ').slice(0, 240)}`)
   }
   return out.length ? out.slice(0, 20).join('\n') : 'No match.'
+}
+
+type Raw = Omit<ContextSource, 'cachedTokens'>
+const turnsBetween = (msgs: Msg[], lo: number, hi: number) => {
+  let n = 0
+  for (let i = lo; i <= hi && i < msgs.length; i++) if (plainUser(msgs[i]!)) n++
+  return n
+}
+function spanSources(msgs: Msg[], lo: number, hi: number): Raw[] {
+  let chat = 0, results = 0
+  for (let i = lo; i <= hi && i < msgs.length; i++) {
+    const n = est(body(msgs[i]!))
+    if (toolResult(msgs[i]!)) results += n
+    else chat += n
+  }
+  const out: Raw[] = []
+  if (chat) out.push({ id: 'before:chat', label: 'Conversation', group: 'conversation', kind: 'chat', tokens: chat })
+  if (results) out.push({ id: 'before:results', label: 'Tool results', group: 'conversation', kind: 'results', tokens: results })
+  return out
+}
+
+/** Active summary tiles, plus the sources from just before the newest compaction. Undefined when the tree is off or empty. */
+export function panelSources(ctx: Ctx, session: string): { sources: Raw[]; cover(index: number): boolean; compaction: { turns: number; before: number; after: number; sources: Raw[] } } | undefined {
+  if (!enabled(ctx)) return undefined
+  const blocks = rows(ctx, session)
+  const live = active(blocks)
+  if (!live.length) return undefined
+  const msgs = ctx.msgs.load(session)
+  const sources: Raw[] = live.map((b) => ({ id: `summary:${b.id}`, label: `Summary ${b.id}`, group: 'conversation', kind: 'summary', tokens: b.tokens, blockId: b.id, plugin: 'ctxtree' }))
+  const last = [...blocks].reverse().find((b) => b.active)!
+  const kids = last.children.flatMap((id) => { const c = blocks.find((b) => b.id === id); return c ? [c] : [] })
+  const beforeSources = kids.length
+    ? kids.map((b): Raw => ({ id: `before:${b.id}`, label: `Summary ${b.id}`, group: 'conversation', kind: 'summary', tokens: b.tokens, blockId: b.id }))
+    : spanSources(msgs, last.lo, last.hi)
+  return {
+    sources,
+    cover: (i) => covers(blocks, i),
+    compaction: { turns: turnsBetween(msgs, last.lo, last.hi), before: beforeSources.reduce((n, s) => n + s.tokens, 0), after: last.tokens, sources: beforeSources },
+  }
+}
+
+const TEXT_CAP = 800 // ponytail: a peek of the folded messages; raise it if the branch view needs the whole span
+/** What ctx_expand would open. Does not change the tree. */
+export function branch(ctx: Ctx, session: string, blockId: string): ContextBlock | undefined {
+  const blocks = rows(ctx, session)
+  const b = blocks.find((x) => x.id === blockId)
+  if (!b) return undefined
+  const children = b.children.flatMap((id) => { const c = blocks.find((x) => x.id === id); return c ? [{ id: c.id, summary: c.summary, tokens: c.tokens }] : [] })
+  const text = children.length ? '' : ctx.msgs.load(session).slice(b.lo, b.hi + 1).map((m) => body(m)).join('\n').slice(0, TEXT_CAP)
+  return { id: b.id, summary: b.summary, range: `${refOf(b.lo)}-${refOf(b.hi)}`, tokens: b.tokens, text, children }
 }
 
 export function asRanges(v: unknown): string[] {

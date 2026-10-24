@@ -934,22 +934,49 @@ export interface ContextResponse {
   sources?: ContextSource[]
   /** Ids of sources that end an explicit cache breakpoint. */
   breakpoints?: string[]
-  /** Estimated tokens of the whole next request, and what is left of the window. */
+  /** Estimated tokens of the whole next request. */
   estimated?: number
+  /** Tokens left in the window: window - used. */
   free?: number
   /** The last request's real usage. */
   lastTurn?: { input: number; output: number; cacheRead: number; cacheWrite: number }
   /** Tools announced but not loaded (deferred), not counted above. */
   deferredTools?: number
+  /** The latest compaction, with the sources from just before it. */
+  compaction?: ContextCompaction
+}
+export type ContextKind = 'system' | 'tools' | 'memory' | 'files' | 'chat' | 'results' | 'summary'
+export interface ContextCompaction {
+  /** Turns folded by the last compaction. */
+  turns: number
+  /** Token estimate of what that compaction replaced. */
+  before: number
+  /** Token estimate of the summary that replaced it. */
+  after: number
+  /** Sources as they stood just before. */
+  sources: ContextSource[]
+}
+/** Read-only view of one summary block (what ctx_expand would open). */
+export interface ContextBlock {
+  id: string
+  summary: string
+  range: string
+  tokens: number
+  /** Covered messages, capped. Empty when the block folds other blocks. */
+  text: string
+  children: { id: string; summary: string; tokens: number }[]
 }
 export interface ContextSource {
   id: string
   label: string
   group: 'system' | 'plugin' | 'memory' | 'files' | 'index' | 'tools' | 'conversation' | 'attachments' | 'message'
+  kind: ContextKind
   tokens: number
   /** Tokens of this source inside the prefix the last request read from cache. */
   cachedTokens: number
   plugin?: string
+  /** Set on summary tiles: the ctxtree block id. */
+  blockId?: string
 }
 /** GET /api/agents/:id/ctxpanel: the panel's other data. */
 export interface CtxPanelResponse {

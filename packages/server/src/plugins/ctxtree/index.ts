@@ -1,6 +1,9 @@
+import type { Hono } from 'hono'
 import { S, str, type ToolDef } from '../../tools/types.js'
+import type { Ctx } from '../../ctx.js'
+import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { EMERGENCY_AT, asRanges, compress, enabled, expand, fold, openTokens, search } from './tree.js'
+import { EMERGENCY_AT, asRanges, branch, compress, enabled, expand, fold, openTokens, panelSources, search } from './tree.js'
 
 const GUIDE = `- ctx_compress / ctx_expand / ctx_search: older turns are summary blocks at the top of the conversation. If a note asks for a compression, call ctx_compress with that range before your next action. ctx_expand {blockId} opens a block. ctx_search {query} searches summaries and the full transcript. Messages are never deleted.`
 
@@ -57,6 +60,18 @@ const ctxtree: PluginManifest = {
   defaultEnabled: false,
   alwaysOn: true,
   guide: GUIDE,
+  routes(app: Hono, ctx: Ctx) {
+    app.get('/api/agents/:id/context/blocks/:blockId', (c) => {
+      const a = ctx.agents.get(c.req.param('id'))
+      if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+      const b = branch(ctx, a.currentSessionId, c.req.param('blockId'))
+      if (!b) throw new HttpError(404, 'No such block')
+      return c.json(b)
+    })
+  },
+  contextSources(ctx, _agent, sessionId) {
+    return panelSources(ctx, sessionId)
+  },
   schema: [
     `CREATE TABLE IF NOT EXISTS ctx_blocks(id TEXT NOT NULL, session TEXT NOT NULL, tier INTEGER NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, children TEXT NOT NULL, summary TEXT NOT NULL, tokens INTEGER NOT NULL, active INTEGER NOT NULL, PRIMARY KEY(id, session))`,
   ],

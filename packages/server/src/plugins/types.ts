@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef, ContextSource } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -91,6 +91,15 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   ambient?: boolean
   /** Names one of this plugin's `context` blocks for the context panel (default: the plugin's name, group 'plugin'). Metadata only. */
   contextInfo?(block: string): { label: string; group: ContextGroup } | undefined
+  /**
+   * Extra context-panel sources. `cover` marks transcript indexes those sources replace.
+   * `compaction` is the last fold, including the sources from just before it.
+   */
+  contextSources?(ctx: Ctx, agent: Agent, sessionId: string): {
+    sources: Omit<ContextSource, 'cachedTokens'>[]
+    cover?(index: number): boolean
+    compaction?: { turns: number; before: number; after: number; sources: Omit<ContextSource, 'cachedTokens'>[] }
+  } | undefined
   /** What this plugin's context blocks put into the prompt, for the turn manifest. Metadata only; must be cheap. */
   injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[] | Promise<ManifestItem[]>
   /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */

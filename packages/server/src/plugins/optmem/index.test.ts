@@ -30,10 +30,10 @@ test('a rewritten wake drops cachedPct; the session pin keeps the history prefix
     const wake = est(wakeText(a.system))
     const history = 200_000
     const segs: Seg[] = [
-      { id: 'tools:hot', label: 'Tools', group: 'tools', tokens: tools },
-      { id: 'system', label: 'System persona', group: 'system', tokens: persona },
-      { id: 'ctx:memory:0', label: 'Memory', group: 'memory', tokens: wake },
-      { id: 'history', label: 'Conversation', group: 'conversation', tokens: history },
+      { id: 'tools:hot', label: 'Tools', group: 'tools', kind: 'tools', tokens: tools },
+      { id: 'system', label: 'System persona', group: 'system', kind: 'system', tokens: persona },
+      { id: 'ctx:memory:0', label: 'Memory', group: 'memory', kind: 'memory', tokens: wake },
+      { id: 'history', label: 'Conversation', group: 'conversation', kind: 'chat', tokens: history },
     ]
     const used = segs.reduce((n, s) => n + s.tokens, 0)
     const pct = (cacheRead: number) => Math.round((cacheRead / used) * 100) // context.ts cachedPct
