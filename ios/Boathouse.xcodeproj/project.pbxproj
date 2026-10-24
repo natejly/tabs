@@ -10,6 +10,10 @@
 		007EE585A3002531986A03EF /* SettingsPagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44533D4ABD292C0F54B24F7 /* SettingsPagesView.swift */; };
 		F11E0002A1B2C3D4E5F60718 /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E0001A1B2C3D4E5F60718 /* FilesView.swift */; };
 		F11E0004A1B2C3D4E5F60718 /* VoiceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E0003A1B2C3D4E5F60718 /* VoiceSession.swift */; };
+		A1TALK000000000000000002 /* HandsFree.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1TALK000000000000000001 /* HandsFree.swift */; };
+		A1TALK000000000000000004 /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1TALK000000000000000003 /* TalkIntent.swift */; };
+		A1TALK000000000000000006 /* TalkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1TALK000000000000000005 /* TalkView.swift */; };
+		B1UITE000000000000000002 /* ScreenUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1UITE000000000000000001 /* ScreenUITests.swift */; };
 		1E68CF3B3074FE40023CBC51 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */; };
 		28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */; };
 		2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58CF760F204812DB14313A2C /* CrewView.swift */; };
@@ -44,6 +48,11 @@
 		01251DA2E716F8C738B963D5 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		F11E0001A1B2C3D4E5F60718 /* FilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesView.swift; sourceTree = "<group>"; };
 		F11E0003A1B2C3D4E5F60718 /* VoiceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSession.swift; sourceTree = "<group>"; };
+		A1TALK000000000000000001 /* HandsFree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandsFree.swift; sourceTree = "<group>"; };
+		A1TALK000000000000000003 /* TalkIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkIntent.swift; sourceTree = "<group>"; };
+		A1TALK000000000000000005 /* TalkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkView.swift; sourceTree = "<group>"; };
+		B1UITE000000000000000001 /* ScreenUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenUITests.swift; sourceTree = "<group>"; };
+		B1UITE00000000000000000C /* BoathouseUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BoathouseUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		17EB783CE44B740BD4387381 /* PairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingView.swift; sourceTree = "<group>"; };
 		1AC77CC1BA7372E5D275AABD /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
@@ -86,6 +95,24 @@
 		};
 /* End PBXFrameworksBuildPhase section */
 
+/* Begin extra UITest phases */
+		B1UITE000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1UITE000000000000000002 /* ScreenUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B1UITE000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End extra UITest phases */
+
 /* Begin PBXGroup section */
 		003F16BF6B92343FAC1B4E6E /* Settings */ = {
 			isa = PBXGroup;
@@ -110,6 +137,7 @@
 				ACD320B2DADA69E5158E127E /* ChatView.swift */,
 				A09A335D0FA733EB7E1E93E7 /* EntryRow.swift */,
 				D5F9B2C10E304B7F9C2D4E61 /* ScreenView.swift */,
+				A1TALK000000000000000005 /* TalkView.swift */,
 			);
 			path = Chat;
 			sourceTree = "<group>";
@@ -118,6 +146,7 @@
 			isa = PBXGroup;
 			children = (
 				3ED48F4B96A809657AEFF425 /* Boathouse */,
+				B1UITE000000000000000003 /* BoathouseUITests */,
 				A3681E8E528470E915058741 /* Packages */,
 				62DE1CE6C516719A8510D7BD /* Products */,
 			);
@@ -162,6 +191,7 @@
 			isa = PBXGroup;
 			children = (
 				DEDE8BC888A1C900F74C5AD3 /* Boathouse.app */,
+				B1UITE00000000000000000C /* BoathouseUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -190,11 +220,21 @@
 			name = Packages;
 			sourceTree = "<group>";
 		};
+		B1UITE000000000000000003 /* BoathouseUITests */ = {
+			isa = PBXGroup;
+			children = (
+				B1UITE000000000000000001 /* ScreenUITests.swift */,
+			);
+			path = BoathouseUITests;
+			sourceTree = "<group>";
+		};
 		B33516634D25D83F37B17BBF /* App */ = {
 			isa = PBXGroup;
 			children = (
 				93F7D037D23CA81CE28BD142 /* AppState.swift */,
 				6EA841B151029260F95F8E3E /* BoathouseApp.swift */,
+				A1TALK000000000000000001 /* HandsFree.swift */,
+				A1TALK000000000000000003 /* TalkIntent.swift */,
 				F11E0003A1B2C3D4E5F60718 /* VoiceSession.swift */,
 				3328527A94D2D7E37D9124A1 /* Keychain.swift */,
 				E97E6F50E7F92E5A624BAE08 /* Lock.swift */,
@@ -260,6 +300,23 @@
 			productReference = DEDE8BC888A1C900F74C5AD3 /* Boathouse.app */;
 			productType = "com.apple.product-type.application";
 		};
+		B1UITE000000000000000006 /* BoathouseUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B1UITE00000000000000000B /* Build configuration list for PBXNativeTarget "BoathouseUITests" */;
+			buildPhases = (
+				B1UITE000000000000000004 /* Sources */,
+				B1UITE000000000000000005 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B1UITE000000000000000008 /* PBXTargetDependency */,
+			);
+			name = BoathouseUITests;
+			productName = BoathouseUITests;
+			productReference = B1UITE00000000000000000C /* BoathouseUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -272,6 +329,11 @@
 					008BED07548F15C10D85962B = {
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
+					};
+					B1UITE000000000000000006 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+						TestTargetID = 008BED07548F15C10D85962B;
 					};
 				};
 			};
@@ -293,6 +355,7 @@
 			projectRoot = "";
 			targets = (
 				008BED07548F15C10D85962B /* Boathouse */,
+				B1UITE000000000000000006 /* BoathouseUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -316,6 +379,9 @@
 				B7810E8EFE3FC3F2AF853C42 /* AppSettingsSheet.swift in Sources */,
 				F11E0002A1B2C3D4E5F60718 /* FilesView.swift in Sources */,
 				F11E0004A1B2C3D4E5F60718 /* VoiceSession.swift in Sources */,
+				A1TALK000000000000000002 /* HandsFree.swift in Sources */,
+				A1TALK000000000000000004 /* TalkIntent.swift in Sources */,
+				A1TALK000000000000000006 /* TalkView.swift in Sources */,
 				EDB6EA3E2A4199C2B5DC4F18 /* AppState.swift in Sources */,
 				28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */,
 				C9BCD1EFB4EEE1CF5FDB5A93 /* AppsView.swift in Sources */,
@@ -346,6 +412,24 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B1UITE000000000000000008 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 008BED07548F15C10D85962B /* Boathouse */;
+			targetProxy = B1UITE000000000000000007 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXContainerItemProxy section */
+		B1UITE000000000000000007 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4D2A507A1A3E955E41A0C96D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 008BED07548F15C10D85962B;
+			remoteInfo = Boathouse;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin XCBuildConfiguration section */
 		024F10CA5E26E4691873AF0B /* Debug */ = {
@@ -509,6 +593,38 @@
 			};
 			name = Release;
 		};
+		B1UITE000000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.natejly.boathouse.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Boathouse;
+			};
+			name = Debug;
+		};
+		B1UITE00000000000000000A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.natejly.boathouse.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Boathouse;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -526,6 +642,15 @@
 			buildConfigurations = (
 				0750C548E2FA86C47F5B4CFC /* Debug */,
 				377257E7CB6773C862778010 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B1UITE00000000000000000B /* Build configuration list for PBXNativeTarget "BoathouseUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B1UITE000000000000000009 /* Debug */,
+				B1UITE00000000000000000A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
