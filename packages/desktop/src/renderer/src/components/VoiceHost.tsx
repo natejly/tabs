@@ -102,13 +102,15 @@ export function VoiceHost() {
       const b = m.data.body
       if (b.kind === 'tool_call' && b.name === 'voice_speak' && b.status === 'done' && !talkOn.current) {
         const text = (b.input as { text?: string } | null)?.text
-        takeTurn(selected.id)
+        const turn = takeTurn(selected.id)
+        if (!turn || turn.origin === 'handsfree') return
         if (text?.trim() && settingsRef.current) void speak(cleanForSpeech(text), settingsRef.current)
         return
       }
       if (b.kind !== 'assistant_text' || b.streaming) return
       const turn = takeTurn(selected.id)
       if (!turn || !settingsRef.current) return
+      if (talkOn.current || turn.origin === 'handsfree') return
       const said = cleanForSpeech(b.text)
       if (said) pushLine('assistant', said)
       if (!talkOn.current) patchPanel({ active: false, phase: 'listening' })

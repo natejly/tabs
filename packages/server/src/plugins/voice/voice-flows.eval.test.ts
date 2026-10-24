@@ -5,7 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createApp } from '../../http.js'
 import { storeKey, removeKey } from '../../providers/keys.js'
-import { FakeClaude, makeCtx } from '../../testutil.js'
+import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { setTools } from './whisper.js'
 
 const KEY = 'sk-test-SECRETKEY1234'
@@ -69,6 +69,24 @@ test('one utterance is one pipeline turn: goodbye ends the call, and there is no
     assert.equal(((await (await post('ok')).json()) as { end: boolean }).end, false)
     assert.equal(((await (await post('say bye to Sam for me')).json()) as { end: boolean }).end, false)
     assert.equal((await app.request('/api/voice/realtime/session', { method: 'POST', headers, body: '{}' })).status, 404)
+  } finally { cleanup() }
+})
+
+test('a voice utterance that also calls voice_speak is still one reply', async () => {
+  const claude = new FakeClaude([
+    () => [text('Hello there.'), toolUse('tu1', 'voice_speak', { text: 'Hello there.' })],
+    () => [text('And I will say that again.')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    storeKey(ctx, 'openai', KEY) // voice is ready, so voice_speak is actually in the turn
+    const id = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['voice'] }).id
+    await ctx.loop.sendPrompt({ agentId: id, messageId: 'v1', text: 'hey how are you', voice: { model: 'fast' } })
+    await ctx.loop.idle(id)
+    const replies = ctx.tx.page(id).filter((e) => e.body.kind === 'assistant_text' && e.body.text.trim())
+    assert.equal(replies.length, 1)
+    assert.equal(replies[0]!.body.kind === 'assistant_text' ? replies[0]!.body.text : '', 'Hello there.')
+    assert.equal(claude.calls.length, 1)
   } finally { cleanup() }
 })
 

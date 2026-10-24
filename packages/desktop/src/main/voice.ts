@@ -141,6 +141,8 @@ export interface SayChild { stdin: { end(data: string): void; on?(ev: 'error', c
 export type ExecFileFn = (file: string, args: string[], cb: (err: Error | null, stdout: string) => void) => SayChild
 
 const TEXT_MAX = 4000
+/** macOS `say` words per minute. Omitted, the voice's own default is often sluggish. */
+export const SAY_WPM = 200
 export function parseVoices(out: string): { name: string; lang: string }[] {
   const voices: { name: string; lang: string }[] = []
   for (const line of out.split('\n')) {
@@ -190,7 +192,7 @@ export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => stri
       const wanted = opts.getVoice()
       const known = wanted ? (await voices()).some((v) => v.name === wanted) : false
       if (gen !== my) return // stopped (barge-in, End) or superseded while awaiting
-      const args = [...(known ? ['-v', wanted!] : []), '-f', '-']
+      const args = [...(known ? ['-v', wanted!] : []), '-r', String(SAY_WPM), '-f', '-']
       return new Promise<void>((resolve) => {
         let me: { child: SayChild; done: () => void } | null = null
         const done = () => { if (active === me) active = null; resolve() }

@@ -10,6 +10,11 @@ const emit = () => { for (const f of subs) f() }
 export const getPanel = (): VoiceOverlayState => state
 export function setPanel(p: VoiceOverlayState) { state = p; emit() }
 export function patchPanel(p: Partial<VoiceOverlayState>) { state = { ...state, ...p }; emit() }
+export function dropLast(who: VoiceOverlayState['lines'][number]['who']): void {
+  if (state.lines.at(-1)?.who !== who) return
+  state = { ...state, lines: state.lines.slice(0, -1) }
+  emit()
+}
 export function pushLine(who: VoiceOverlayState['lines'][number]['who'], text: string) {
   const t = text.trim()
   if (!t) return
