@@ -43,10 +43,20 @@ for (const f of changed) {
   }
 }
 
+const scriptTests = []
+for (const f of changed) {
+  if (!f.startsWith('scripts/') || f.includes('..')) continue
+  if (/\.test\.ts$/.test(f) && existsSync(f)) { if (!scriptTests.includes(f)) scriptTests.push(f); continue }
+  const stem = basename(f).replace(/\.[^.]+$/, '')
+  const t = join('scripts', `${stem}.test.ts`)
+  if (existsSync(t) && !scriptTests.includes(t)) scriptTests.push(t)
+}
+
 const spec = `packages/desktop/e2e/pr/${slug}.spec.ts`
 const hasSpec = existsSync(spec)
 console.log(`scoped QA vs ${base} (${mb.slice(0, 8)}), ${changed.size} changed files, slug "${slug}"`)
 for (const [p, ts] of Object.entries(pkgs)) if (ts.length) console.log(`  ${p}: ${ts.join(' ')}`)
+if (scriptTests.length) console.log(`  scripts: ${scriptTests.join(' ')}`)
 console.log(hasSpec ? `  e2e: ${spec}` : `  e2e: none (no ${spec})`)
 if (dry) process.exit(0)
 
@@ -61,10 +71,13 @@ for (const [p, ts] of Object.entries(pkgs)) {
   const timeout = p === 'packages/server' ? ['--test-timeout=120000'] : []
   run('pnpm', ['exec', 'tsx', ...(tsxArgs[p] || []), '--test', ...timeout, ...ts], p)
 }
+if (scriptTests.length) {
+  run('pnpm', ['exec', 'tsx', '--test', ...scriptTests.map((f) => join(root, f))], 'packages/server')
+}
 if (hasSpec && !noE2e) {
   run('node', ['scripts/build-canvas-kit.mjs'], 'packages/desktop')
   run('pnpm', ['exec', 'electron-vite', 'build'], 'packages/desktop')
   run('pnpm', ['exec', 'playwright', 'test', '-c', 'e2e/playwright.config.ts', `e2e/pr/${slug}.spec.ts`], 'packages/desktop')
 }
-if (!Object.values(pkgs).some((t) => t.length) && !hasSpec) console.log('nothing scoped to run; write a spec under packages/desktop/e2e/pr/ for UI changes')
+if (!Object.values(pkgs).some((t) => t.length) && !scriptTests.length && !hasSpec) console.log('nothing scoped to run; write a spec under packages/desktop/e2e/pr/ for UI changes')
 process.exit(failed ? 1 : 0)

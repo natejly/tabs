@@ -76,12 +76,25 @@ struct ComposerView: View {
     }
 
     private var micButton: some View {
-        Image(systemName: voice.recording ? "mic.fill" : "mic")
-            .font(.title3.weight(.semibold)).frame(width: 36, height: 36)
-            .foregroundStyle(voice.recording ? Theme.bad : Theme.text2)
-            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold() }.onEnded { _ in Task { await finishTalk() } })
-            .accessibilityLabel("Hold to talk")
-            .disabled(state.halted)
+        HStack(spacing: 0) {
+            Image(systemName: voice.recording ? "mic.fill" : "mic")
+                .font(.title3.weight(.semibold)).frame(width: 36, height: 36)
+                .foregroundStyle(voice.recording ? Theme.bad : Theme.text2)
+                .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold() }.onEnded { _ in Task { await finishTalk() } })
+                .accessibilityLabel("Hold to talk")
+            if !isCrew {
+                Button {
+                    state.talk = state.talk?.id == agentId ? nil : TalkRoute(id: agentId)
+                } label: {
+                    Image(systemName: state.talk?.id == agentId ? "waveform.circle.fill" : "waveform")
+                        .font(.title3.weight(.semibold)).frame(width: 36, height: 36)
+                        .foregroundStyle(state.talk?.id == agentId ? Theme.accent : Theme.text2)
+                }
+                .accessibilityLabel("Hands-free")
+                .disabled(state.halted)
+            }
+        }
+        .disabled(state.halted)
     }
 
     private func finishTalk() async {

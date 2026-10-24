@@ -1,11 +1,15 @@
-import { DEFAULT_VOICE_SETTINGS, type LocalWhisperStatus, type MicStatus, type VoiceEngineChoice, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_QUICK_CHECKS, DEFAULT_VOICE_SETTINGS, QUICK_CHECK_MODELS, type LocalWhisperStatus, type MicStatus, type VoiceEngineChoice, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
 import { speak, stopSpeaking } from '../lib/speaker'
+import { resolveHandsFree } from '../lib/talk/engine'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
+import { ModelPicker } from '../components/ModelPicker'
 import { TranscriberFields } from '../components/TranscriberFields'
-import { Field } from '../ui'
+import { Field, Switch } from '../ui'
+import { useApp } from '../context'
+import type { Save } from './common'
 
 const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not allowed', 'not-determined': 'Not asked', restricted: 'Blocked by your Mac' }
 const PAUSES = [500, 700, 1000, 1500]
@@ -16,6 +20,27 @@ const MODEL_HINT: Record<VoiceModelMode, string> = {
   auto: 'Short, casual turns that need no tools get a quick answer from a small fast model; everything else uses the Bot\'s own model.',
   same: 'Every spoken turn uses the Bot\'s own model.',
   fast: 'Every spoken turn uses a small fast model of the same provider. Fastest, but it may think less on hard questions.',
+}
+
+/** Cheap yes/no helper. Shown in normal settings; risky actions still ask the owner. */
+export function QuickChecks({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const q = settings.quickChecks ?? DEFAULT_QUICK_CHECKS
+  const options = QUICK_CHECK_MODELS.map((m) => ({ id: m.id, label: m.label, disabled: !!m.unavailable, reason: m.unavailable }))
+  return (
+    <div className="field">
+      <div className="row gap-3">
+        <div className="grow stack">
+          <span className="item-title">Quick checks</span>
+          <span className="hint">Uses a fast, low-cost helper for simple yes-or-no decisions. Anything risky still asks you.</span>
+        </div>
+        <Switch checked={q.enabled} label="Quick checks" onChange={(v) => void save({ quickChecks: { ...q, enabled: v } })} />
+      </div>
+      <Field label="Quick check model">
+        {(id) => <ModelPicker id={id} label="Quick check model" value={q.model} options={options} onChange={(model) => void save({ quickChecks: { ...q, model } })} />}
+      </Field>
+    </div>
+  )
 }
 
 /** General > Voice: talk-mode status, quick-entry shortcut, voice, microphone. Engine choices live in Settings > Models. */
@@ -56,6 +81,7 @@ export function VoiceSection() {
   if (!vs) return null
 
   const hasKey = !!info?.openaiVoices.length
+  const handsFree = resolveHandsFree(vs.handsFree, hasKey)
   const natural = vs.engine === 'openai' && hasKey
   const value = natural ? OPENAI + vs.openaiVoice : vs.sayVoice ?? ''
   const pick = (v: string) => (v.startsWith(OPENAI) ? save({ engine: 'openai', tts: 'openai', openaiVoice: v.slice(OPENAI.length) }) : save({ engine: 'local', tts: 'local', sayVoice: v }))
@@ -113,6 +139,19 @@ export function VoiceSection() {
           </>
         )}
       </Field>
+      <Field label="Hands-free mode">
+        {(id) => (
+          <>
+            <select id={id} value={handsFree} onChange={(e) => void save({ handsFree: e.target.value as 's2s' | 'pipeline' })}>
+              <option value="s2s" disabled={!!info && !hasKey}>Speech-to-speech</option>
+              <option value="pipeline">Pipeline</option>
+            </select>
+            <span className="hint">Lower latency, most natural. Needs an OpenAI key; audio is sent to OpenAI.</span>
+            {info && !hasKey && <span className="hint">Speech-to-speech needs an OpenAI key, so this uses Pipeline.</span>}
+            <span className="hint">Can run more locally, and every step is visible as text. Higher latency.</span>
+          </>
+        )}
+      </Field>
       <label className="check"><input type="checkbox" checked={vs.wake} onChange={(e) => void save({ wake: e.target.checked })} /> Wake word</label>
       <span className="hint">“Hey Boathouse” starts a hands-free session. Listening stays on this Mac and is off until you turn it on. macOS will ask for the microphone and on-device speech recognition. To use a different keyword, train an openWakeWord model or a Porcupine keyword and swap the phrase in the wake helper.</span>
       {wakeNote && <span className="hint" role="status">{wakeNote}</span>}
@@ -162,18 +201,7 @@ export function VoiceAdvanced() {
     <div className="stack gap-3" role="group" aria-label="Voice engines">
       <span className="item-title">Voice</span>
       <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
-      <Field label="Talk mode engine" error={err}>
-        {(id) => (
-          <>
-            <select id={id} value={vs.talkMode} onChange={(e) => void save({ talkMode: e.target.value as VoiceSettings['talkMode'] })}>
-              <option value="standard">Standard</option>
-              <option value="realtime" disabled={!info?.realtime.available && vs.talkMode !== 'realtime'}>OpenAI Realtime{info?.realtime.available ? '' : ' - needs an OpenAI key'}</option>
-            </select>
-            {vs.talkMode === 'realtime' && <span className="hint">Audio streams to OpenAI both ways. Lower latency. Tool calls still ask on screen.</span>}
-          </>
-        )}
-      </Field>
-      <Field label="Model for spoken turns">
+      <Field label="Model for spoken turns" error={err}>
         {(id) => (
           <>
             <select id={id} value={vs.voiceModel} onChange={(e) => void save({ voiceModel: e.target.value as VoiceModelMode })}>
