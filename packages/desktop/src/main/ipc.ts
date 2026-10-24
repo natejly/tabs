@@ -134,6 +134,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     shell.showItemInFolder(file)
     return true
   })
+  handle('desktop:openPath', async (file) => {
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
+    return !(await shell.openPath(file))
+  })
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')

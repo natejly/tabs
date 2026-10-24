@@ -162,6 +162,16 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 .page { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
+.page.files-page { overflow: hidden; display: flex; flex-direction: column; }
+.page.files-page > .files-wrap { max-width: none; flex: 1; min-height: 0; margin: 0; display: flex; flex-direction: column; gap: var(--s-3); }
+.files-recent { flex: 1; min-height: 0; overflow: auto; max-width: 880px; width: 100%; }
+.files-split { flex: 1; min-height: 0; display: flex; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.files-tree { width: 280px; flex: none; overflow: auto; border-right: 1px solid var(--border); }
+.files-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.files-main > .viewer { flex: 1; min-height: 0; }
+.files-group h2 { margin: 0; padding: var(--s-3) var(--s-3) var(--s-1); font-size: var(--fs-1); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+.ftree-row.on { background: var(--accent-soft); }
+.pad { padding: var(--s-2) var(--s-3); }
 .page { -webkit-app-region: drag; }
 .page > * { -webkit-app-region: no-drag; width: 100%; max-width: 880px; margin-inline: auto; }
 .page > * + * { margin-top: var(--s-8); }
@@ -1392,6 +1402,8 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 /* ===== hand-editing a Bot file ===== */
 .file-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .editor-bar { flex: none; padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); background: var(--surface); align-items: center; }
+.editor-bar .unsaved { color: var(--warn, var(--text)); }
+.editor-bar .unsaved::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: middle; }
 .editor-panes { flex: 1; min-height: 0; display: flex; }
 .editor-panes.split { flex-direction: column; }
 .editor-src { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
