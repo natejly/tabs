@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import { isPublicSuffix, type ChromeGrant, type ChromeImportResult } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
@@ -41,7 +42,7 @@ const safe = (name: string, fn: (c: Context) => Promise<Response>) => async (c: 
     else if (e instanceof LoginsError) (code = e.code, message = e.message)
     else if (e instanceof z.ZodError) code = 'bad_request'
   }
-  console.error(`[chromeimport] ${name} failed: ${code}`) // the code only
+  log.error('chromeimport', `[chromeimport] ${name} failed: ${code}`) // the code only
   const { status, message: dflt } = CODES[code]!
   return c.json({ error: message ?? dflt, code }, status) // `error` is the sentence the app shows; `code` is for programs
 }

@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import { DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
 import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -45,7 +46,7 @@ export function syncCard(ctx: Ctx, s: Rec): void {
     sessions(ctx).put({ ...s, cardId: e.entryId })
     s.cardId = e.entryId
   } catch (e) {
-    console.error('[claude-code] card failed:', e instanceof Error ? e.message : e)
+    log.error('claude-code', '[claude-code] card failed:', { extra: e instanceof Error ? e.message : e })
   }
 }
 

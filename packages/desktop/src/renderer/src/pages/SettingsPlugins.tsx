@@ -115,7 +115,7 @@ export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; r
     <section className="stack gap" aria-label="Engines">
       <h3 className="sec-title">Engines</h3>
       <p className="hint">Which implementation runs each capability. Changing one takes effect at the next turn.</p>
-      <ul className="list">{visibleSlots(slots).map((s) => {
+      <ul className="list">{visibleSlots(slots).filter((s) => s.id !== 'local-runtime').map((s) => {
         const value = s.global
         const shown = s.providers.find((p) => p.id === (value === 'auto' ? s.resolved : value))
         const pending = ask?.slot.id === s.id ? ask : null

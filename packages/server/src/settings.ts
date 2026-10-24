@@ -29,6 +29,7 @@ const patchSchema = z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
     taskLocation: z.enum(['host', 'box']),
+    webPages: z.enum(['screenshots', 'map']),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
     disabledPlugins: z.array(z.string().max(200)).max(500),
     pluginCatalog: z.string().max(300),
@@ -103,6 +104,7 @@ export class SettingsStore {
     return {
       ...DEFAULT_SETTINGS,
       ...s,
+      webPages: s.webPages === 'map' ? 'map' : 'screenshots',
       model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
       reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
@@ -171,10 +173,12 @@ export class SettingsStore {
     return m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
   }
 
-  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider. */
+  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider. A local Bot stays on its own model. */
   lowModel(agent?: Agent): string {
     const r = this.get().reviewerModel
-    return r !== REVIEWER_MODEL ? r : tierModel(providerOf(agent ? this.modelFor(agent) : this.globalModel()), 'low')
+    if (r !== REVIEWER_MODEL) return r
+    const m = agent ? this.modelFor(agent) : this.globalModel()
+    return providerOf(m) === 'local' ? m : tierModel(providerOf(m), 'low')
   }
 
   /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */

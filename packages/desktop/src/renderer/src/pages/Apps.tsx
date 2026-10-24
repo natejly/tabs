@@ -52,7 +52,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   return <section className="sec" aria-label={title}><h2 className="sec-title">{title}</h2><div className="app-grid">{children}</div></section>
 }
 
-/** Settings > Apps: apps (accounts, Claude Code, MCP servers), plugins (built in + packages) and skills as one card grid. */
+/** Settings > Apps: apps (accounts, Claude Code, Cursor, MCP servers), plugins (built in + packages) and skills as one card grid. */
 export function Apps() {
   const { agents, advancedMode } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
@@ -78,7 +78,8 @@ export function Apps() {
 
   const back = () => { setOpen(null); load() }
   const row = open?.type === 'app' ? rows?.find((r) => r.id === open.id) : undefined
-  const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:'))
+  // cursor is an app card; it keeps the same whole-app switch as when it lived under Plugins
+  const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:') || row.id === 'cursor')
   const reviewer = review && <ReviewDialog stage={review} onClose={() => setReview(null)} onDone={load} />
   if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} extra={isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined} />{reviewer}</>
   if (open?.type === 'skill') return <SkillDetail name={open.name} onBack={back} onChanged={load} />

@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { BoxResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
@@ -17,7 +18,7 @@ import { offer, parseScan, scanScript } from './detect.js'
 import { boxTools } from './tools.js'
 import { computerWidgets, plainName } from './widgets.js'
 
-const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } })
+const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { log.error('plugin', `[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } })
 
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
 const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {

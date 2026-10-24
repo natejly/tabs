@@ -9,8 +9,6 @@ export const PLAIN = {
   welcomeTitle: 'Welcome',
   welcomeBody: 'Hold the microphone and say what you need.',
   welcomeAction: 'Got it',
-  micLabel: 'Microphone. Hold fn to talk, or click to keep talking.',
-  handsOff: 'Turn off hands-free voice',
 } as const
 
 /** Step id owned by the Tailscale onboarding work. Plain mode never shows it. */

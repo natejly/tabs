@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { LibraryItem, LibraryKind, LibraryPage } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
@@ -30,7 +31,7 @@ export function mergeLibrary(ctx: Ctx, f: LibraryQuery): LibraryPage {
         all.push(q && !item.title.toLowerCase().includes(q) ? { ...item, match: snippet(text!, q) } : item)
       }
     } catch (e) {
-      console.error(`[plugin ${m.id}] library failed: ${errMsg(e)}`)
+      log.error('plugin', `[plugin ${m.id}] library failed: ${errMsg(e)}`)
     }
   }
   all.sort((a, b) => b.updatedAt - a.updatedAt)

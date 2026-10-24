@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import { looksLikeQuestion, type MeetingHint, type MeetingSegment } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
@@ -26,6 +27,6 @@ export async function maybeHint(ctx: Ctx, m: Rec, seg: MeetingSegment, prev?: Me
     if (!found.length || !ctx.store<Rec>('meetings').get(m.id)) { last.delete(m.id); return } // nothing good, or the meeting was deleted meanwhile
     hints(ctx).put({ id: uid(), meetingId: m.id, segmentId: seg.id, t0: seg.t0, query, hits: found, createdAt: now })
   } catch (e) {
-    console.error('[meetings] hint failed:', errMsg(e))
+    log.error('meetings', '[meetings] hint failed:', { extra: errMsg(e) })
   }
 }

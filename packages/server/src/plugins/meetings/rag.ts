@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { Ctx } from '../../ctx.js'
 import { SlotError } from '../../slots.js'
 import { lineOf, mergeSegments } from './merge.js'
@@ -19,12 +20,12 @@ export function sweep(ctx: Ctx): void {
     const going = m.state === 'recording' || m.state === 'processing'
     if (!going && !live.delete(m.id)) continue
     if (m.state === 'recording') live.add(m.id)
-    try { indexMeeting(ctx, m) } catch (e) { console.error('[meetings] index failed:', e instanceof Error ? e.message : e) }
+    try { indexMeeting(ctx, m) } catch (e) { log.error('meetings', '[meetings] index failed:', { extra: e instanceof Error ? e.message : e }) }
   }
 }
 /** Every meeting, finished ones included: at boot and hourly, so transcripts recorded before the index existed (or while the engine was down) become searchable. Same-text upserts are no-ops. */
 export function sweepAll(ctx: Ctx): void {
-  for (const m of meetings(ctx).list()) try { indexMeeting(ctx, m) } catch (e) { console.error('[meetings] index failed:', e instanceof Error ? e.message : e) }
+  for (const m of meetings(ctx).list()) try { indexMeeting(ctx, m) } catch (e) { log.error('meetings', '[meetings] index failed:', { extra: e instanceof Error ? e.message : e }) }
 }
 export function startSweep(ctx: Ctx): () => void {
   sweepAll(ctx)

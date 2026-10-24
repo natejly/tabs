@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { CapabilitySlot } from '@boathouse/protocol'
+import type { CapabilitySlot, Settings } from '@boathouse/protocol'
 import { api, errText } from '../api'
+import { useApp } from '../context'
 import { Field } from '../ui'
 import { Sec } from './common'
 
@@ -28,7 +29,21 @@ export function ComputerRuntime({ value, appleAvailable, note, onChange }: {
   )
 }
 
+export function WebPagesField({ value, onChange }: { value: Settings['webPages']; onChange(v: Settings['webPages']): void }) {
+  return (
+    <Field label="How the bot sees web pages">
+      {(id) => (
+        <select id={id} value={value} onChange={(e) => onChange(e.target.value as Settings['webPages'])}>
+          <option value="screenshots">Screenshots only</option>
+          <option value="map">Screenshots + page map</option>
+        </select>
+      )}
+    </Field>
+  )
+}
+
 export function ComputerSettings() {
+  const { settings, patchSettings } = useApp()
   const [slot, setSlot] = useState<CapabilitySlot | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const load = useCallback(() => {
@@ -52,6 +67,13 @@ export function ComputerSettings() {
           }}
         />
       )}
+      <WebPagesField
+        value={settings.webPages === 'map' ? 'map' : 'screenshots'}
+        onChange={(webPages) => {
+          setErr(null)
+          patchSettings({ webPages }).catch((e) => setErr(errText(e)))
+        }}
+      />
     </Sec>
   )
 }

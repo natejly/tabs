@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import { randomUUID } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import type { Review } from '../../approvals.js'
@@ -46,7 +47,7 @@ type GTool = Omit<ToolDef, 'run' | 'summary' | 'detail' | 'review'> & {
 }
 /** Post an owner card stamped with the account it came from. The tool's text result never depends on it. */
 const card = (c: GC, type: string, w: { data: unknown; fallback: string }): void => {
-  try { c.widget(type, { ...(w.data as object), account: refOf(c.a) }, w.fallback) } catch (e) { console.error(`[google] ${type} card skipped: ${e instanceof Error ? e.message : e}`) }
+  try { c.widget(type, { ...(w.data as object), account: refOf(c.a) }, w.fallback) } catch (e) { log.error('google', `[google] ${type} card skipped: ${e instanceof Error ? e.message : e}`) }
 }
 const from = (a?: Account): string => (a ? ` (From: ${a.email})` : '')
 const fromLine = (a?: Account): string => (a ? `From: ${a.email}\n` : '')

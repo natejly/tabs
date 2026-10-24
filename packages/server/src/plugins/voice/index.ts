@@ -7,6 +7,7 @@ import { getOpenAiKey } from './key.js'
 import { slidingLimiter } from './limit.js'
 import { realtimeUpgrades } from './realtime.js'
 import { OPENAI_VOICES, speechFor } from './speech.js'
+import { REALTIME_WS, realtimeSessionFor } from './session.js'
 import { openAiFor, type Deps } from './transcriber.js'
 import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, whisperTranscriber, type WhisperDeps } from './whisper.js'
 import type { Ctx } from '../../ctx.js'
@@ -82,6 +83,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
       const allow = slidingLimiter(30, 60_000, deps.now) // final transcripts only: nothing else spends it, so the owner's turn is never starved
       const allowSpeak = slidingLimiter(120, 60_000, deps.now) // clause-sized chunks of a reply: many per minute
       const allowPartial = slidingLimiter(120, 60_000, deps.now) // rolling partials and speculative transcripts (?spec=1; the final redoes it if refused)
+      const allowSession = slidingLimiter(10, 60_000, deps.now) // one short-lived token per hands-free start
       const fail = (e: unknown) => {
         if (e instanceof SlotError) return { status: 503 as const, body: { error: 'no_key', message: e.message } } // the chosen engine is not ready; its message says why
         const v = e instanceof VoiceError ? e : new VoiceError(502, 'provider', 'Voice failed. Try again.')
@@ -95,6 +97,28 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         const effective = st.state === 'ready' ? st.provider : !ctx.settings.get().capabilities.transcriber && has ? 'openai' : undefined
         const dictation = effective ? { available: true } : { available: false, reason: chosen === 'openai' ? 'no_key' : 'not_installed' }
         return c.json({ dictation, openaiVoices: has ? OPENAI_VOICES : [], transcriber: { chosen, effective, openaiReady: has }, local: localStatus(ctx), realtime: { available: has } })
+      })
+
+      app.post('/api/voice/realtime/session', async (c) => {
+        const b = (await c.req.json().catch(() => ({}))) as { voice?: unknown }
+        const voice = typeof b.voice === 'string' && b.voice ? b.voice : 'alloy'
+        if (!OPENAI_VOICES.includes(voice)) return c.json({ error: 'bad_voice', message: 'Unknown voice.' }, 400)
+        if (process.env.BOATHOUSE_VOICE_MOCK !== '1' && !getOpenAiKey(ctx)) return c.json({ error: 'no_key', message: 'Hands-free voice needs an OpenAI key on your Mac.' }, 503)
+        if (!allowSession()) return c.json({ error: 'rate_limited', message: 'Too many voice requests. Try again in a minute.' }, 429)
+        if (process.env.BOATHOUSE_VOICE_MOCK === '1') {
+          const ticket = { token: 'ek_mock', expiresAt: Math.floor(Date.now() / 1000) + 600, url: REALTIME_WS, voice }
+          ctx.audit.log('voice.realtime_session', undefined, { voice, expiresAt: ticket.expiresAt })
+          return c.json(ticket)
+        }
+        try {
+          const ticket = await realtimeSessionFor(ctx, voice, deps)
+          ctx.audit.log('voice.realtime_session', undefined, { voice, expiresAt: ticket.expiresAt })
+          return c.json(ticket)
+        } catch (e) {
+          ctx.audit.log('voice.realtime_session', undefined, { voice, ok: false })
+          const f = fail(e)
+          return c.json(f.body, f.status)
+        }
       })
 
       app.get('/api/voice/local', (c) => c.json(localStatus(ctx)))

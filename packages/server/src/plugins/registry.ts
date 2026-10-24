@@ -5,6 +5,7 @@ import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, SCHEMA } from '../db.js'
 import type { Ctx } from '../ctx.js'
 import { checkProvisions, SLOTS } from '../slots.js'
+import { log } from '../log.js'
 import { errMsg } from '../util.js'
 
 const tableOf = (ddl: string) => /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\[]?(\w+)/i.exec(ddl)?.[1]?.toLowerCase()
@@ -193,11 +194,11 @@ export class Plugins {
       try {
         const stop = p.start?.(this.ctx)
         if (stop) this.stops.push(stop)
-      } catch (e) { console.error(`[plugin ${p.id}] start failed: ${errMsg(e)}`) }
+      } catch (e) { log.error('plugin', `[plugin ${p.id}] start failed: ${errMsg(e)}`) }
     }
   }
   stop(): void {
-    for (const s of this.stops.splice(0)) try { s() } catch (e) { console.error(`[plugin] stop failed: ${errMsg(e)}`) }
+    for (const s of this.stops.splice(0)) try { s() } catch (e) { log.error('plugin', `[plugin] stop failed: ${errMsg(e)}`) }
   }
 
   /** P3: names for the prompt's one-line "not connected" index: plugins with tools that this Bot has not enabled. */
@@ -226,7 +227,7 @@ export class Plugins {
     const errors: string[] = []
     const fail = (id: string, what: string, e: unknown) => {
       errors.push(id)
-      console.error(`[plugin ${id}] ${what} failed: ${errMsg(e)}`)
+      log.error('plugin', `[plugin ${id}] ${what} failed: ${errMsg(e)}`)
     }
     const outputs = ctx.outputs.purgeSource(pluginId)
     try { await this.get(pluginId)?.purge?.(ctx) } catch (e) { fail(pluginId, 'purge', e) }
