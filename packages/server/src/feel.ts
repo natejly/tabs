@@ -29,6 +29,32 @@ export function feedbackLine(vote: 'up' | 'down', note: string, reply: string): 
 const NARR = /^(let me|i'll|i will|i'm going to|i am going to|now i|looking|checking|reading|opening|running|going to|first,? i|next,? i|alright|okay,?\s+i|sure,|one moment|hang on)\b/i
 const MILE = /\b(blocked|waiting on|failed|decided|instead|can't|cannot|found|result|plan|because|error)\b/i
 
+const STOCK_OPENERS = new Set([
+  'on it', 'on it, checking now', 'checking now', 'checking', 'let me check', "i'll check", "i will check",
+  'looking into it', 'looking into this', 'sure', 'got it', 'one moment', 'hang on',
+])
+
+/** First sentence, lowercased, without a trailing period. */
+export function openerOf(text: string): string {
+  const line = text.trim().split('\n')[0] ?? ''
+  const sentence = line.split(/(?<=[.!])\s/)[0] ?? line
+  return sentence.replace(/[.!]+$/, '').trim().toLowerCase()
+}
+
+/** Stock openers used more than once. Empty when each opener is used at most once. */
+export function repeatedStockOpeners(turns: string[]): string[] {
+  const seen = new Map<string, number>()
+  const flagged: string[] = []
+  for (const t of turns) {
+    const o = openerOf(t)
+    if (!STOCK_OPENERS.has(o)) continue
+    const n = (seen.get(o) ?? 0) + 1
+    seen.set(o, n)
+    if (n === 2) flagged.push(o)
+  }
+  return flagged
+}
+
 /** Mid-task filler. A milestone (result, decision, blocker, plan change) is not filler. */
 export function isNarration(text: string): boolean {
   const t = text.trim()

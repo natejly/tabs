@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { BoxState } from '@boathouse/protocol'
 import type { ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
 import { Capture, errMsg } from '../../util.js'
+import { dockerBackend, wrapBackend, type ComputerBackend } from './backend.js'
 
 export interface BoxSpawnOpts {
   onStdout(s: string): void
@@ -50,9 +51,9 @@ export type DockerFn = (args: string[], o?: RunOpts) => Promise<RunResult>
 /** Like DockerFn but stdout stays raw bytes; stops (and reports `truncated`) once more than `maxBytes` arrive. */
 export type DockerBinFn = (args: string[], o: { maxBytes: number; signal?: AbortSignal }) => Promise<{ stdout: Buffer; stderr: string; code: number | null; truncated: boolean }>
 
-const dockerBin: DockerBinFn = (args, o) =>
+const bytesCli = (bin: string): DockerBinFn => (args, o) =>
   new Promise((resolve, reject) => {
-    const child = spawn('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
     const chunks: Buffer[] = []
     let n = 0, truncated = false, stderr = ''
     child.stdout.on('data', (b: Buffer) => {
@@ -92,9 +93,9 @@ export function untar1(tar: Buffer, max: number): Buffer {
 /** Run in the box: one line, `file <bytes>` for a plain regular file, else why not. A path that changes under readlink -f has a symlink somewhere in it. */
 const PROBE = 'p="$1"; [ -e "$p" ] || { echo missing; exit 0; }; [ "$(readlink -f -- "$p")" = "$p" ] || { echo link; exit 0; }; [ -f "$p" ] || { echo notfile; exit 0; }; echo "file $(stat -c %s -- "$p")"'
 
-export function dockerCli(args: string[], o: RunOpts = {}): Promise<RunResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('docker', args, { stdio: ['pipe', 'pipe', 'pipe'] })
+function namedCli(bin: string, missing: string): DockerFn {
+  return (args, o = {}) => new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] })
     const out = new Capture(), err = new Capture(), both = new Capture()
     const feed = (cap: Capture) => (b: Buffer) => {
       const s = b.toString('utf8')
@@ -108,7 +109,7 @@ export function dockerCli(args: string[], o: RunOpts = {}): Promise<RunResult> {
     const timer = o.killAfterMs ? setTimeout(kill, o.killAfterMs) : undefined
     o.signal?.addEventListener('abort', kill, { once: true })
     child.on('error', (e) =>
-      reject((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error('Docker is not installed (docker not found on PATH)') : e),
+      reject((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error(missing) : e),
     )
     child.on('close', (code) => {
       clearTimeout(timer)
@@ -119,6 +120,9 @@ export function dockerCli(args: string[], o: RunOpts = {}): Promise<RunResult> {
     child.stdin.end(o.input ?? '')
   })
 }
+
+export const dockerCli = namedCli('docker', 'Docker is not installed (docker not found on PATH)')
+export const containerCli = namedCli('container', 'Apple containers are not installed (container not found on PATH)')
 
 /** H9: container hardening flags. The only host mounts are the folders plugins ask for (`boxMounts`: the Bot's files folder), and no env passthrough (no -e). */
 export const HARDENING_FLAGS = [
@@ -145,9 +149,15 @@ export async function resolveImage(configured: string, run: DockerFn): Promise<s
   return configured
 }
 
-export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
-  const run: DockerFn = o.docker ?? dockerCli
-  const bin: DockerBinFn = o.dockerBin ?? dockerBin
+export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
+  const backend = o.backend ?? dockerBackend
+  const raw: DockerFn = o.docker ?? (backend.kind === 'apple-container' ? containerCli : dockerCli)
+  const run: DockerFn = wrapBackend(backend, raw)
+  const bin: DockerBinFn = o.dockerBin ?? ((args, bo) => {
+    const spec = backend.prepare(args)
+    if (spec.reply) return Promise.resolve({ stdout: Buffer.alloc(0), stderr: spec.reply.stderr, code: spec.reply.code, truncated: false })
+    return bytesCli(backend.bin)(spec.args, bo)
+  })
   const idleMs = o.idleMs ?? BOX_IDLE_MS
   const ensuring = new Map<string, Promise<void>>()
   const mounted = new Set<string>()
@@ -330,7 +340,8 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     await ensure(agentId)
     inflight.set(agentId, (inflight.get(agentId) ?? 0) + 1)
     touch(agentId)
-    const child = spawn('docker', ['exec', '-i', ...who(agentId), boxName(agentId), ...argv], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const spec = backend.prepare(['exec', '-i', ...who(agentId), boxName(agentId), ...argv])
+    const child = spawn(backend.bin, spec.args ?? [], { stdio: ['pipe', 'pipe', 'pipe'] })
     child.stdout.setEncoding('utf8').on('data', so.onStdout)
     child.stderr.setEncoding('utf8').on('data', (s: string) => so.onStderr?.(s))
     child.stdin.on('error', () => {})

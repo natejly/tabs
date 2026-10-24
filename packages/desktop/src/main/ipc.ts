@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, globalShortcut, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { execFile } from 'node:child_process'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getAdvancedMode, setAdvancedMode, isPermission, setLocalToolPermission, getVoice, setVoice, getOverlay, setOverlay } from './local-settings'
@@ -21,8 +21,10 @@ import { registerMeetings } from './meetings'
 import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
 import { createSpeaker, type ExecFileFn } from './voice'
+import { startVoiceInput } from './voiceInput'
 
 const MIC_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
+const INPUT_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
 // The quick-entry window shares the renderer bundle but may only call these.
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain'])
 
@@ -159,12 +161,16 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     locale: app.getLocale(),
   })
   handle('voice:getSettings', () => getVoice())
+  const input = startVoiceInput({ getWindow, shortcut: globalShortcut })
   handle('voice:setSettings', (patch) => {
     const cur = getVoice()
     // Register the new shortcut first; on failure nothing is persisted and the old binding stays.
     const r = setVoice(patch, (accel) => (accel === cur.shortcut ? { ok: true } : deps.quick.setShortcut(accel)))
+    if (r.ok) input.sync()
     return r.ok ? { ok: true, settings: r.settings } : { ok: false, error: r.error, settings: cur }
   })
+  handle('voice:pttMode', () => input.mode())
+  handle('voice:openInputSettings', async () => { if (process.platform === 'darwin') await shell.openExternal(INPUT_PANE) })
   handle('voice:micStatus', () => (process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted'))
   handle('voice:askMic', () => (process.platform === 'darwin' ? systemPreferences.askForMediaAccess('microphone') : true))
   handle('voice:openMicSettings', async () => { if (process.platform === 'darwin') await shell.openExternal(MIC_PANE) })
@@ -196,7 +202,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (r.ok) deps.overlay.applySettings(r.settings)
     return r.ok ? { ok: true, settings: r.settings } : { ok: false, error: r.error, settings: cur }
   })
-  app.on('before-quit', () => speaker.stop())
+  app.on('before-quit', () => { speaker.stop(); input.stop() })
 
   return registerMeetings(handle, getWindow)
 }
