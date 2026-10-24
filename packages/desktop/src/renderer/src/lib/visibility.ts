@@ -22,6 +22,7 @@ export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(typ
 export function visibleEntry(e: Entry, tweaker: boolean): boolean {
   const b = e.body
   if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration or an unverified done-claim
+  if (!tweaker && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the boat shows the wait; the real reply is the bubble
   if (b.kind === 'plan' || (b.kind === 'tool_call' && b.name === 'todo_write')) return false // the checklist lives in the side panel
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || tweaker // Bot-to-Bot cards are part of the chat in every mode
@@ -60,10 +61,29 @@ export function retryText(entries: { body: EntryBody }[]): string | null {
   return null
 }
 
-/** Shimmer line under the boat. Blank activity stays blank so the boat shows alone. */
+const STOCK_ACK = new Set([
+  'on it', 'on it, checking now', 'working on it', 'working on it in the main chat', 'checking now',
+])
+
+/** A whole reply or status line that is only a stock acknowledgement. */
+export function isStockAck(text: string): boolean {
+  const parts = text.replace(/\s+/g, ' ').trim().split(/(?<=[.!])\s+/).map((s) => s.replace(/[.!…]+$/u, '').trim().toLowerCase()).filter(Boolean)
+  return parts.length > 0 && parts.every((p) => STOCK_ACK.has(p))
+}
+
+/** Shimmer line under the boat. Blank or stock activity stays blank so the boat shows alone. */
 export function presenceLine(busy: boolean, activity?: string): string | null {
   if (!busy) return null
-  return activity?.trim() || null
+  const line = activity?.trim()
+  if (!line || isStockAck(line)) return null
+  return line
+}
+
+/** Voice status text. Normal mode drops a stock line; the boat already shows the wait. */
+export function statusLine(text: string, tweaker: boolean): string | null {
+  const t = text.trim()
+  if (!t || (!tweaker && isStockAck(t))) return null
+  return t
 }
 
 export const formatMs = (ms: number): string => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`)

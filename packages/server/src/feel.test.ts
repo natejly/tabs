@@ -6,18 +6,22 @@ import { PRODUCT_PROMPT } from './prompt.js'
 import { mem } from './plugins/optmem/optmem.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import {
-  CHECKIN_MS, claimsDone, clearCheckin, dangerHit, feedbackLine, GAP_MS, isNarration, loadMemo,
-  recoveryNote, resumeBlock, rollMemo, routineIntent, saveMemo, scheduleCheckin,
+  CHECKIN_MS, claimsDone, clearCheckin, dangerHit, feedbackLine, GAP_MS, isNarration, loadMemo, openerOf,
+  recoveryNote, repeatedStockOpeners, resumeBlock, rollMemo, routineIntent, saveMemo, scheduleCheckin,
 } from './feel.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 
 test('prompt: reply first, sparse updates, no fabrication, drafts, one question', () => {
   for (const s of [
-    'Never go silent', 'No narration', 'Never invent numbers, names, or results', 'say it is missing',
+    'Never go silent', 'No narration', 'skip the acknowledgement', 'Never invent numbers, names, or results', 'say it is missing',
     'waiting on X', 'ask_owner', 'Do not start over', 'retry once', 'offer a routine',
     'never ask again', 'Correction memory', 'ask_bot', 'attach it', 'never send on your own',
   ]) assert.match(PRODUCT_PROMPT, new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.match(PRODUCT_PROMPT, /"Working on it"/)
+  assert.doesNotMatch(PRODUCT_PROMPT, /names the actual first step/)
+  assert.equal(openerOf('Working on it.'), 'working on it')
+  assert.deepEqual(repeatedStockOpeners(['Working on it.', 'Working on it.']), ['working on it'])
   assert.equal(DEFAULT_ASSISTANT.decide, true)
   assert.deepEqual(DEFAULT_ASSISTANT.danger, [...DANGER_IDS])
 })

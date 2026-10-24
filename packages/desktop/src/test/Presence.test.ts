@@ -21,6 +21,19 @@ test('normal mode shows the working mark and the shimmer line', () => {
   assert.equal(html(false, 'idle', 'Reading a file'), '')
 })
 
+test('normal mode hides a stock status line and keeps the boat until the reply', () => {
+  for (const line of ['Working on it', 'On it.', 'Checking now', 'Working on it in the main chat']) {
+    const on = html(false, 'working', line)
+    assert.match(on, /working-mark/, line)
+    assert.doesNotMatch(on, /activity-line/, line)
+    assert.doesNotMatch(on, /Working on it|On it|Checking now/, line)
+  }
+  assert.equal(html(false, 'idle', 'Working on it'), '')
+  const kept = html(true, 'working', 'Working on it')
+  assert.match(kept, /rower/)
+  assert.match(kept, /Working on it/)
+})
+
 test('tweaker mode keeps the rower and the line', () => {
   const on = html(true, 'working', 'Reading a file')
   assert.match(on, /rower/)
