@@ -192,7 +192,9 @@ test('plan: a restart resumes the in-flight turn without repeating a finished st
 })
 
 test('memory: a stated preference is saved once and shown in a later chat', async () => {
-  const claude = new FakeClaude([[text('ok')], [text('ok')]])
+  const claude = new FakeClaude([[text('ok')], [text('ok')]], (r) => (
+    r.source === 'memory-capture' && /oat milk/i.test(r.user) ? { facts: ['I prefer oat milk.'] } : { verdict: 'allow', reason: 'looks fine' }
+  ))
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
@@ -201,7 +203,7 @@ test('memory: a stated preference is saved once and shown in a later chat', asyn
     await send(ctx, main.id, 'u2', 'I prefer oat milk.')
     await ctx.loop.idle(main.id)
     const sys = (i: number) => JSON.stringify(claude.calls[i].system)
-    assert.match(sys(0), /oat milk/)
+    assert.equal(sys(0).includes('oat milk'), false)
     assert.match(sys(1), /oat milk/)
     const lines = await ctx.slots.get('memory', { agent: ctx.agents.get(main.id) as Agent }).list({ scope: 'owner' })
     assert.equal(lines.filter((l) => /oat milk/i.test(l.text)).length, 1)
