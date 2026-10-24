@@ -5,7 +5,6 @@ import { firstLine, newOthers, newQuestions, parseSse, questionText, rateLimiter
 import { Spinner } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
-import { ModelField } from '../ModelSelect'
 
 interface Card { id: number; title: string; answer: string; sources: { title: string; fileId?: string }[]; model?: string; error?: string; streaming: boolean }
 type AskBody = { kind: MeetingAssistKind; q?: string; segId?: string; image?: { mediaType: 'image/jpeg' | 'image/png'; data: string } }
@@ -75,7 +74,7 @@ export function Overlay() {
     const dark = window.matchMedia('(prefers-color-scheme: dark)')
     const theme = () => { document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light' }
     theme(); dark.addEventListener('change', theme)
-    document.body.style.background = 'transparent' // the window is transparent; .ov paints the glass
+    document.body.style.background = 'transparent' // the window is transparent; .ov paints a solid panel
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) void ow().hide() }
     window.addEventListener('keydown', esc)
     ow().getSettings().then((s) => setHidden(s.hideFromShare)).catch(() => {})
@@ -163,8 +162,7 @@ export function Overlay() {
   return (
     <div className="ov">
       <div className="ov-head">
-        <b>Boathouse</b>
-        <span className="ov-title">{meeting?.title}</span>
+        <span className="ov-title">{meeting?.title || 'Meetings'}</span>
         <button className="btn sm ghost" aria-label={compact ? 'Expand' : 'Compact'} onClick={() => void toggleCompact()}><Icon name="chevron" size={14} /></button>
         <button className="btn sm ghost" aria-label="Hide" onClick={() => void ow().hide()}><Icon name="x" size={14} /></button>
       </div>
@@ -172,7 +170,7 @@ export function Overlay() {
         <div className="ov-line">{newest ? (newest.answer ? firstLine(newest.answer) : newest.error ?? '...') : meeting ? 'Listening' : 'No meeting'}</div>
       ) : !meeting ? (
         <div className="ov-cards">
-          <p className="hint">Start a meeting in Boathouse to get live help.</p>
+          <p className="hint">No meeting.</p>
           <button className="btn sm" onClick={() => void ow().openMain()}>Open Boathouse</button>
         </div>
       ) : (
@@ -181,7 +179,7 @@ export function Overlay() {
             {screenErr && (
               <p className="error-text">{screenErr.message} {screenErr.denied && <button className="btn sm" onClick={() => void ow().openScreenSettings()}>Open Settings</button>}</p>
             )}
-            {!newest && !screenErr && <p className="hint">Listening. Questions you hear get an answer here.</p>}
+            {!newest && !screenErr && <p className="hint">Listening.</p>}
             {newest && <CardView c={newest} />}
             {older.length > 0 && (
               <details className="ov-history">
@@ -194,7 +192,6 @@ export function Overlay() {
             <input aria-label="Ask" placeholder="Ask anything" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit() }} />
             <button className="btn sm" onClick={() => void ask({ kind: 'say' }, 'What should I say')}>What should I say</button>
             <button className="btn sm" onClick={screen}>My screen</button>
-            <ModelField value={prefs.assistModel} none="Fastest" label="Answer model" onChange={(v) => { setPrefs((p) => ({ ...p, assistModel: v })); void api.setMeetingPrefs({ assistModel: v }).catch(() => {}) }} />
           </div>
         </>
       )}

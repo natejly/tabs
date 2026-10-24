@@ -1154,14 +1154,14 @@ export interface VoiceInfo {
   openaiVoices: string[]
   transcriber: { chosen: string; effective?: string; openaiReady: boolean }
   local: LocalWhisperStatus
-  /** OpenAI key present */
+  /** OpenAI key is saved. Dictation and read-aloud only; there is no speech-to-speech session. */
   realtime: { available: boolean }
 }
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 /** `auto` follows whether an OpenAI key is saved. `local` or `openai` is a manual pick that stays when the key changes. */
 export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
-/** `auto` is speech-to-speech when an OpenAI key is saved, otherwise the pipeline. An explicit pick stays. */
-export type HandsFreeChoice = 'auto' | 's2s' | 'pipeline'
+/** How the mic listens. `always` stays open (wake word can start it). `ptt` listens while fn or the mic is held. */
+export type ListenMode = 'always' | 'ptt'
 export interface VoiceSettings {
   /** Electron accelerator for the global quick-entry window. */
   shortcut: string
@@ -1177,16 +1177,25 @@ export interface VoiceSettings {
   vadSilenceMs: number
   /** Which model answers a spoken turn: Auto = the fast model for short chit-chat, else the Bot's own. */
   voiceModel: VoiceModelMode
-  /** Talk mode engine: the standard call, or OpenAI Realtime (audio streams to OpenAI both ways, relayed by the server). */
-  talkMode: 'standard' | 'realtime'
+  /** Kept so older settings files still load. Always the pipeline; a stored `realtime` is read as `standard`. */
+  talkMode: 'standard'
   /** Dictation engine. */
   stt: VoiceEngineChoice
-  /** Spoken-reply engine outside a hands-free session. */
+  /** Spoken-reply engine: read the reply aloud. */
   tts: VoiceEngineChoice
-  /** Local "Hey Boathouse" wake word. Off until the owner turns it on. */
+  /** Local "Hey Boathouse" wake word. Off until the owner turns it on. Starts an always-listening call. */
   wake: boolean
-  /** Hands-free call: speech-to-speech, the pipeline, or auto from the OpenAI key. */
-  handsFree: HandsFreeChoice
+  /** How the mic listens during a voice call. */
+  handsFree: ListenMode
+}
+export interface VoiceOverlayLine { id: number; who: 'user' | 'assistant' | 'status'; text: string }
+export interface VoiceOverlayState {
+  active: boolean
+  agentId: string | null
+  listen: ListenMode
+  muted: boolean
+  phase: 'listening' | 'speaking' | 'thinking'
+  lines: VoiceOverlayLine[]
 }
 /** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
@@ -1194,7 +1203,7 @@ export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hi
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'realtime', stt: 'auto', tts: 'auto', wake: false, handsFree: 'auto' }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always' }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -1283,6 +1292,16 @@ export interface DesktopApi {
     openInputSettings?(): Promise<void>
     onWake?(cb: () => void): () => void
     onWakeState?(cb: (s: { armed: boolean; reason?: string }) => void): () => void
+    /** Main window: show the floating voice panel while a call is up. */
+    overlay?: {
+      sync(state: VoiceOverlayState): Promise<void>
+      onCommand(cb: (cmd: 'mute' | 'end') => void): () => void
+    }
+    /** Voice overlay window only (`#/voice`). */
+    overlayWindow?: {
+      onState(cb: (s: VoiceOverlayState) => void): () => void
+      command(cmd: 'settings' | 'chat' | 'mute' | 'end'): Promise<void>
+    }
   }
 }
 

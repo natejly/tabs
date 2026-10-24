@@ -23,6 +23,13 @@ export function sideView(open: boolean, tabs: PanelItem[], active: string | null
   return tab.type === 'code' ? 'code' : 'file'
 }
 
+/** Open the viewer after the first snapshot when a tab is added, or the active tab is replaced (notes take the meeting tab's place). A close must not pop it back open. */
+export function sideReveal(prev: { n: number; active: string | null }, next: { n: number; active: string | null }, first: boolean): boolean {
+  if (first) return false
+  if (next.n > prev.n) return true
+  return next.n >= prev.n && !!next.active && next.active !== prev.active
+}
+
 function focus(s: PanelState, item: PanelItem): PanelState {
   const k = tabKey(item)
   if (s.tabs.some((t) => tabKey(t) === k)) {
