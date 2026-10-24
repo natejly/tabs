@@ -83,7 +83,7 @@
   --dur-spring: 480ms;
   --dur-hover: 160ms;
   --lift: -2px;
-  --rail-w: 72px;
+  --rail-w: 104px;
   --col-w: 760px;
   color-scheme: dark;
 }
@@ -384,7 +384,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* ===== sidebar rail (owned by shell agent) ===== */
 .rail { position: relative; z-index: 3; width: var(--rail-w); flex: none; border-right: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; align-items: center; min-height: 0; }
-.rail-drag { -webkit-app-region: drag; height: 40px; width: 100%; flex: none; }
+.rail-drag { -webkit-app-region: drag; height: var(--s-12); padding-left: var(--s-7); width: 100%; flex: none; }
 .rail-div { width: 32px; margin: var(--s-2) 0; flex: none; }
 .rail-scroll { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: 0 0 var(--s-2); scrollbar-width: none; }
 .rail-scroll::-webkit-scrollbar { display: none; }

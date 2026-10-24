@@ -1,5 +1,6 @@
 import { CREW_COLORS, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
 import { useApp, type View } from '../context'
 import { on } from '../lib/bus'
@@ -14,7 +15,6 @@ import { Icon, type IconName } from './icons'
 import { Splitter, usePane } from './Splitter'
 
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
-const RAIL_MIN = 72
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
 const FOOT: { view: View; label: string; icon: IconName }[] = [
   { view: 'library', label: 'Files', icon: 'library' },
