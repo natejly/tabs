@@ -16,6 +16,13 @@ struct ViewerSheet: View {
     let item: ViewerItem
     enum Content { case loading, failed(String), preview(URL), text(String), markdown(String), html(String, live: Bool) }
     @State private var content: Content = .loading
+    @State private var draft = ""
+    @State private var version: Int?
+    @State private var fileId: String?
+    @State private var canEdit = false
+    @State private var editing = false
+    @State private var conflict = false
+    @State private var busy = false
 
     var body: some View {
         NavigationStack {
@@ -24,7 +31,13 @@ struct ViewerSheet: View {
                 case .loading: ProgressView()
                 case .failed(let m): Text(m).foregroundStyle(Theme.text3).padding()
                 case .preview(let u): QuickLookView(url: u).ignoresSafeArea(edges: .bottom)
-                case .text(let t): ScrollView { Text(t).font(.system(.footnote, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).padding().textSelection(.enabled) }
+                case .text(let t):
+                    if editing {
+                        TextEditor(text: $draft).font(.system(.body, design: .monospaced)).padding(8)
+                            .accessibilityLabel("File text")
+                    } else {
+                        ScrollView { Text(t).font(.system(.body, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).padding().textSelection(.enabled) }
+                    }
                 case .markdown(let t): ScrollView { MarkdownText(text: t).padding() }
                 case .html(let h, let live):
                     VStack(spacing: 0) {
@@ -36,9 +49,39 @@ struct ViewerSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.bg)
             .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() }.accessibilityLabel("Done") }
+                if canEdit {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(editing ? "Save" : "Edit") { editing ? save() : (editing = true) }
+                            .disabled(busy || (editing && !state.canWrite))
+                            .accessibilityLabel(editing ? "Save file" : "Edit file")
+                    }
+                }
+            }
+            .alert("This file changed", isPresented: $conflict) {
+                Button("Reload") { Task { await load() } }
+                Button("Keep editing", role: .cancel) {}
+            } message: { Text("Changed since you opened it. Reload.") }
         }
         .task { await load() }
+    }
+
+    private func save() {
+        guard let fileId, let version else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let next = try await state.api?.saveFile(fileId, baseVersion: version, text: draft)
+                self.version = next?.version ?? version
+                content = .text(draft)
+                editing = false
+            } catch {
+                if FileSaveRules.isConflict(error) { conflict = true }
+                else { state.show(error.localizedDescription) }
+            }
+        }
     }
 
     private func load() async {
@@ -65,6 +108,13 @@ struct ViewerSheet: View {
             let url = dir.appendingPathComponent(f.name.replacingOccurrences(of: "/", with: "_"))
             try data.write(to: url)
             content = .preview(url)
+        } else if FileSaveRules.editable(kind: f.kind) {
+            canEdit = true
+            fileId = f.id
+            version = f.version
+            draft = f.text ?? ""
+            editing = false
+            content = .text(draft)
         } else {
             content = .text(f.text ?? "")
         }

@@ -16,8 +16,15 @@ extension AppState {
 struct BotAvatar: View {
     let agent: Agent?
     var size: CGFloat = 32
+    private var mark: String {
+        let emoji = agent?.emoji?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !emoji.isEmpty { return emoji }
+        let name = agent?.name ?? ""
+        return name.isEmpty ? "?" : String(name.prefix(1)).uppercased()
+    }
     var body: some View {
-        Text(agent?.emoji ?? "🚣").font(.system(size: size * 0.55)).frame(width: size, height: size).background(Theme.surface2, in: Circle())
+        Text(mark).font(.body).frame(minWidth: size, minHeight: size).background(Theme.surface2, in: Circle())
+            .accessibilityLabel(agent?.name ?? "Bot")
     }
 }
 
