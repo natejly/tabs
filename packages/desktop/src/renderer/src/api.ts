@@ -9,6 +9,7 @@ import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
 import { MOCK_SETUP } from './lib/meetings/mock'
 import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
+import { emit } from './lib/bus'
 import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
 
 declare global {
@@ -363,7 +364,11 @@ export const api = {
   exportMemories: (agentId?: string, scope?: string) => req<string>('GET', `/api/memories/export${q({ agentId, scope })}`, undefined, undefined, true),
   importMemories: (text: string) => req<{ imported: number }>('POST', '/api/memories/import', undefined, { type: 'text/plain', data: text }),
   managePlugins: () => req<AppRow[]>('GET', '/api/plugins/manage'),
-  setPluginEnabled: (id: string, enabled: boolean) => req<unknown>('PUT', `/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled }),
+  setPluginEnabled: async (id: string, enabled: boolean) => {
+    const r = await req<unknown>('PUT', `/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled })
+    emit('plugins:changed', { id, enabled })
+    return r
+  },
   stagePackage: (body: { url?: string; catalogId?: string; expectedSha256?: string; files?: Record<string, string>; name?: string }) => req<StageResponse>('POST', '/api/pkgs/stage', body),
   stageZip: (data: Uint8Array, name: string) => req<StageResponse>('POST', `/api/pkgs/stage${q({ name })}`, undefined, { type: 'application/zip', data: data as BodyInit }),
   installStaged: (token: string, sha256: string) => req<AppRow>('POST', `/api/pkgs/stage/${token}/install`, { sha256 }),
