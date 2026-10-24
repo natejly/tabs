@@ -1238,7 +1238,7 @@ export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hi
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always' }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always' }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }

@@ -25,13 +25,14 @@ export function transcriberFor(ctx: Ctx, deps: Deps = {}) {
 const TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav']
 const MAX_BYTES = 10 * 1024 * 1024
 const MAX_CHARS = 4000
-const GUIDE = `Voice: when the owner asks to hear an answer ("say it", "read that out loud") or just sent a voice message, call voice_speak with the plain words to say, and also write the answer in the chat.`
+const GUIDE = `Voice: a voice conversation is already read aloud from your reply. Do not call voice_speak on it. When the owner types a request to hear something ("say it", "read that out loud"), call voice_speak with the plain words, and also write those words in the chat.`
 
 const speakTool: ToolDef = {
   name: 'voice_speak',
-  description: 'Speak this reply aloud in the app. Use when the owner asks to hear an answer, or just sent a voice message. Pass the plain words to say, with no markdown.',
+  description: 'Speak this reply aloud. Only when the owner typed a request to hear something. A voice conversation is already read aloud, so answer in prose and do not call this.',
   properties: { text: S('The words to speak, plain text, 4000 characters max') },
   required: ['text'],
+  endsTurn: true,
   auditRedact: ['text'],
   summary: () => 'Speak the reply',
   async run(i) {
