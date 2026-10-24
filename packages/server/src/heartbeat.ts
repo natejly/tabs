@@ -1,7 +1,7 @@
 import type { Agent, Entry } from '@boathouse/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
-import { hasOpenAIKey, predicate } from './decisions.js'
+import { quickChecksActive, triage } from './decisions.js'
 import { Coll, kvGet, kvSet } from './db.js'
 import type { Loop } from './loop.js'
 import { jobBlocks } from './jobs.js'
@@ -118,9 +118,9 @@ export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: A
   ctx.msgs.repair(sid)
   ctx.msgs.trim(sid, ctx.settings.contextFor(agent).heartbeatExchanges)
   const summary = heartbeatPrompt(ctx, agent)
-  if (proactivityOf(agent).heartbeat.decisionsGate && hasOpenAIKey(ctx)) {
+  if (proactivityOf(agent).heartbeat.decisionsGate && quickChecksActive(ctx)) {
     // Fail open: an error or refusal falls through to the full turn.
-    const p = await predicate(ctx, summary.slice(0, 4000), 'Is there something worth interrupting the owner about right now?', { signal }).catch(() => null)
+    const p = await triage(ctx, 'Is there something worth interrupting the owner about right now?', summary.slice(0, 4000), { signal, source: 'heartbeat' }).catch(() => null)
     if (signal.aborted) return
     if (p !== null && p < GATE_MIN) {
       ctx.agents.setHeartbeat(agent.id, Date.now())

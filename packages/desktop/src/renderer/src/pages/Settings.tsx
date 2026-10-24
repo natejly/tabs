@@ -18,7 +18,7 @@ import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
-import { VoiceSection } from './SettingsVoice'
+import { QuickChecks, VoiceSection } from './SettingsVoice'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
 import { DevicesPage } from './SettingsDevices'
@@ -109,6 +109,7 @@ export function Settings() {
               <DefaultModel save={save} />
               <Autonomy save={save} />
               <Notifications save={save} />
+              <QuickChecks save={save} />
               <LocalSwitch label="Tweaker mode" hint="Show the rest of Settings, and full chat details" checked={advancedMode} set={setAdvancedMode} />
               <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
               {advancedMode && (
