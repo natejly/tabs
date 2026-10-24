@@ -13,6 +13,7 @@ import { mem } from './memory.js'
 import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { canUseToolFor } from './perms.js'
 import { addEvent, config, env as clock, repoOf, sessions, syncCard, type Rec } from './store.js'
+import { termAppend } from './term.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
 export const env = { query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)) }
@@ -339,7 +340,7 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
   const options: Options = {
     cwd: s.cwd, ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
     permissionMode: 'default', canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
-    abortController: abort, stderr: (d: string) => void (s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096)),
+    abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
     settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
   }
   assertSafe(options)

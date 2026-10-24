@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { spawnTmux, termAppend, termSource } from '../claude-code/term.js'
 import { DEFAULT_MODEL } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError, uid } from '../../util.js'
@@ -122,10 +123,11 @@ const remembered = new Map<string, string>()
 
 export const hooks: Hooks = {
   // ponytail: stdin stays closed. cursor-agent -p takes the prompt as an argument and would block if stdin were a pipe. Owner text is queued and started with --resume after this process exits.
-  spawn: (cmd, args, cwd, term) => spawn(cmd, args, {
+  // ponytail: tmux+script when tmux exists (real pty, pane log). Otherwise a pipe; the caller tees it to the same log.
+  spawn: (cmd, args, cwd, term) => spawnTmux(cmd, args, cwd, term?.cols, term?.rows) ?? (spawn(cmd, args, {
     cwd, stdio: ['ignore', 'pipe', 'pipe'],
     ...(term ? { env: { ...process.env, COLUMNS: String(term.cols), LINES: String(term.rows) } } : {}),
-  }) as ChildProcess,
+  }) as ChildProcess),
   worktree: async (repo, name) => (await addWorktree(repo, name, 'HEAD', '.cursor')).path,
   gitFiles: async (cwd) => (await git(cwd, ['status', '--porcelain'])).split('\n').map((l) => l.slice(3).trim()).filter(Boolean),
   cwdFor: (id) => remembered.get(id),
@@ -204,6 +206,7 @@ export function ownerInput(ctx: Ctx, taskId: string, text?: string, size?: { col
   const cur = linesOf(ctx).get(taskId) ?? []
   cur.push(t.slice(0, 500))
   linesOf(ctx).set(taskId, cur.slice(-50))
+  termAppend(ctx, taskId, `${t.slice(0, 500)}\r\n`)
   const job = ownerJob(live, t)
   if (!live.sessionId) live.pendingOwner.push(job)
   else live.queue.unshift({ job, sink: quietSink(), owner: true })
@@ -224,6 +227,7 @@ export async function beginRun(ctx: Ctx, job: Job, sink: Sink, h: Hooks = hooks)
 
 function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): void {
   const proc = h.spawn('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume }), job.cwd, job.term)
+  if ((proc as { pty?: boolean }).pty) termSource(ctx, job.taskId, 'pty')
   job.onSpawn?.(proc, job.cwd)
   const live: Live = { cwd: job.cwd, sessionId: job.resume, queue: [], proc, taskId: job.taskId, agentId: job.agentId, model: job.model, title: job.title, cols: job.term?.cols, rows: job.term?.rows, pendingOwner: [] }
   livesOf(ctx).set(job.agentId, live)
@@ -237,12 +241,13 @@ function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): v
     if (bit && Date.now() - last >= 250) { last = Date.now(); sink.progress(bit) }
   }
   proc.stdout?.on('data', (b: Buffer) => {
+    termAppend(ctx, job.taskId, b.toString())
     buf += b.toString()
     let i: number
     while ((i = buf.indexOf('\n')) >= 0) { take(buf.slice(0, i)); buf = buf.slice(i + 1) }
   })
   let err = ''
-  proc.stderr?.on('data', (b: Buffer) => { err = (err + b.toString()).slice(-2000) })
+  proc.stderr?.on('data', (b: Buffer) => { const s = b.toString(); err = (err + s).slice(-2000); termAppend(ctx, job.taskId, s) })
   let settled = false
   const settle = (code: number) => {
     if (settled) return
