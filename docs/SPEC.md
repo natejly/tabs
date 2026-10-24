@@ -67,6 +67,11 @@ attributed by `authorAgentId`.
 
 ### 1.3 HTTP API (JSON; mirrors the gateway command names)
 - `GET /health`
+- `GET /api/favicon?domain=` — site icon for chat links (plugin `favicon`). Hostname only (lowercase, punycode).
+  DNS must be public: private, loopback, link-local, CGNAT and ULA are refused, including after each redirect
+  (at most 3). http/80 and https/443 only. Page HTML is capped at 64 KB and 5 s; the image at 100 KB
+  (png, ico, svg, webp, jpeg). Disk cache `<dataRoot>/favicons/<sha1(domain)>`: hits 14 days, misses 1 day.
+  `Cache-Control: public, max-age=86400`.
 - `GET /events?agentId=&since=<updatedSeq>` SSE. Frames: `event: <channel>` `data: <json>`. Channels:
   `entry` (Entry), `agent` (Agent, on status/name change), `task` (Task), `routine` (Routine),
   `machine` (Machine). On connect replay entries with `updatedSeq > since` for that agent (or all agents if no
@@ -217,6 +222,12 @@ Screens (left sidebar + main + optional right pane):
   with **Approve / Deny / Always allow**, showing decidedBy for auto decisions; routine/task/document/notice/error
   cards). Composer: textarea (Enter sends, Shift+Enter newline), image paste/drop, Stop button while running,
   "New conversation" action. Header shows Bot name/emoji and status.
+  External http(s) links in markdown can show a 14px site icon. Known apps use a bundled SVG
+  (`renderer/src/lib/linkicons/known.ts`; source and license per icon in `LICENSES.md` beside it). Anything else
+  is `GET /api/favicon?domain=` (the renderer fetches it with the owner token and uses a blob URL, so img-src
+  stays `'self' data: blob:`). No icon and no reserved gap when none is found or the image fails. `meeting:` and
+  `boathouse:` links, and code, are skipped. `BOATHOUSE_FAVICON_DDG=1` tries DuckDuckGo when a site has no icon;
+  there is no settings switch. To add a known icon: one SVG, one row in `LICENSES.md`, one entry in `known.ts`.
 - Right pane (toggle): Bot's computer (box state, reset), this Bot's Tasks, Routines (pause/resume/delete/run
   now), Memories (delete).
 - Tasks page: all tasks ("No async tasks in progress" empty state). Routines page ("Routines are recurring tasks
