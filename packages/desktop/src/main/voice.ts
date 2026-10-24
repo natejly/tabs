@@ -1,5 +1,5 @@
 // Pure voice helpers (no electron imports) so they can be unit-tested with fakes.
-import { DEFAULT_VOICE_SETTINGS, VOICE_MODEL_MODES, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_VOICE_SETTINGS, toSpeakable, VOICE_MODEL_MODES, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
 import { permissionAllowed, type PermDetails } from './permissions'
 
 // ---- settings ----
@@ -170,7 +170,7 @@ export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => stri
     /** Resolves when speech finished or was stopped; never rejects. */
     async say(text: string): Promise<void> {
       if (!supported || typeof text !== 'string') return
-      const t = text.slice(0, TEXT_MAX)
+      const t = toSpeakable(text).slice(0, TEXT_MAX)
       if (!t.trim()) return
       stop() // one utterance at a time
       const my = gen

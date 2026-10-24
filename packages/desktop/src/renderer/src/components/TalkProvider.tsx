@@ -26,6 +26,7 @@ import { clearSession, registerSession, updateSession } from '../lib/dock'
 import { fmtLatency } from '../lib/talk/latency'
 import { formatElapsed } from '../lib/talk/pill'
 import { useApp } from '../context'
+import { showHelp } from '../lib/helpme'
 
 const SAMPLE_RATE = 16000
 const RT_RATE = 24000 // OpenAI Realtime pcm16, both ways
@@ -51,7 +52,7 @@ const Ctx = createContext<TalkCtx>({ active: false, agentId: null, startedAt: 0,
 export const useTalk = (): TalkCtx => useContext(Ctx)
 
 /** One call: mic -> VAD -> transcribe -> send, and the Bot's reply -> sentences -> speech. Everything is decided by talkReduce. */
-async function openCall(agentId: string, h: { level: { current: number }; onLatency(l: TurnLatency): void; onEnd(reason: string): void; toast(t: string): void }) {
+async function openCall(agentId: string, h: { level: { current: number }; onLatency(l: TurnLatency): void; onEnd(reason: string): void; toast(t: string): void; help?(text: string): string | null }) {
   const settings = await window.desktop!.voice.getSettings()
   const info = await voiceInfo().catch(() => null)
   // Realtime swaps three seams only (mic input, turn end, speech output); the Bot's loop, approval gate and fillers are shared.
@@ -170,6 +171,10 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
   }
   function dispatch(e: TalkEvent) {
     if (ended) return
+    if (e.type === 'utterance') {
+      const line = h.help?.(e.text)
+      if (line) { queue.enqueue(line); return }
+    }
     const r = talkReduce(state, e)
     state = r.state
     r.actions.forEach(run)
@@ -260,6 +265,9 @@ export function TalkProvider({ children }: { children: ReactNode }) {
   const level = useRef(0)
   const [muted, setMuted] = useState(false)
   const [latency, setLatency] = useState<TurnLatency | null>(null)
+  const { agents, view, page } = useApp()
+  const place = useRef({ view, page })
+  place.current = { view, page }
 
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
 
@@ -278,7 +286,7 @@ export function TalkProvider({ children }: { children: ReactNode }) {
       const hint = micHint({ dictation: rtOn ? { available: true } : info?.dictation ?? { available: true }, mic })
       if (hint && mic !== 'granted') return setToast(hint.text)
       if (info && !rtOn && !info.dictation.available) return setToast('Talk mode needs whisper.cpp or an OpenAI key. Set one up in Settings > Voice')
-      const c = await openCall(agentId, { level, toast: setToast, onLatency: setLatency, onEnd: () => { callRef.current = null; setCall(null); setLatency(null); setMuted(false) } })
+      const c = await openCall(agentId, { level, toast: setToast, onLatency: setLatency, onEnd: () => { callRef.current = null; setCall(null); setLatency(null); setMuted(false) }, help: (text) => showHelp(text, place.current) })
       callRef.current = c
       setCall({ agentId, startedAt: c.startedAt })
     } catch (e) {
@@ -290,7 +298,6 @@ export function TalkProvider({ children }: { children: ReactNode }) {
   const toggle = useCallback((id: string) => { if (callRef.current) end(); else void start(id) }, [start, end])
 
   // The call shows in the dock for as long as it is open.
-  const { agents } = useApp()
   const name = agents.find((a) => a.id === call?.agentId)?.name ?? 'your Bot'
   const startedAt = call?.startedAt ?? 0
   const open = !!call

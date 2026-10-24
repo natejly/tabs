@@ -34,13 +34,36 @@ export function visibleEntry(e: Entry, tweaker: boolean): boolean {
   return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise
 }
 
+export const PLAIN_ERROR = 'Something went wrong. Try again.'
+
+const technicalError = (raw: string) => /^[{[]/.test(raw) || raw.length > 160 || /\b(ECONN|ETIMEDOUT|ENOTFOUND|stack|TypeError|HTTP \d{3}|status \d{3})\b/.test(raw)
+
 /** Error as shown: a plain sentence always; the raw message and code only in Tweaker mode. */
-export function errorView(b: Extract<EntryBody, { kind: 'error' }>, tweaker: boolean): { text: string; detail?: string } {
+export function errorView(b: Extract<EntryBody, { kind: 'error' }>, tweaker: boolean): { text: string; detail?: string; retry: boolean } {
   const raw = b.message.trim()
-  const plain = /^[{[]/.test(raw) || raw.length > 160 || /\b(ECONN|ETIMEDOUT|ENOTFOUND|stack|TypeError|HTTP \d{3}|status \d{3})\b/.test(raw)
-    ? 'Something went wrong. Try again, or turn on Tweaker mode in Settings for details.'
-    : raw.split('\n')[0]!
-  return tweaker ? { text: plain, detail: b.code ? `${raw}\n(${b.code})` : raw } : { text: plain }
+  const generic = technicalError(raw)
+  const text = generic ? PLAIN_ERROR : raw.split('\n')[0]!
+  return tweaker ? { text, detail: b.code ? `${raw}\n(${b.code})` : raw, retry: false } : { text, retry: generic }
+}
+
+/** What a normal-mode banner shows. Tweaker mode keeps the raw message. */
+export function shownError(raw: string, tweaker: boolean): string {
+  return tweaker ? raw : errorView({ kind: 'error', message: raw }, false).text
+}
+
+/** The owner's last message, for a Try again button. */
+export function retryText(entries: { body: EntryBody }[]): string | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const b = entries[i]!.body
+    if (b.kind === 'user_message' && b.initiator === 'user' && b.text.trim()) return b.text
+  }
+  return null
+}
+
+/** Shimmer line under the boat. Blank activity stays blank so the boat shows alone. */
+export function presenceLine(busy: boolean, activity?: string): string | null {
+  if (!busy) return null
+  return activity?.trim() || null
 }
 
 export const formatMs = (ms: number): string => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`)

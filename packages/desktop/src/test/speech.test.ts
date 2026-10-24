@@ -5,7 +5,7 @@ import { clearOwnSend, peekOwnSend, recordOwnSend, setOwnSendClock, takeOwnSend 
 
 test('cleanForSpeech strips markdown noise', () => {
   const s = cleanForSpeech('# Title\n\nSee [the docs](https://x.io/a) or https://y.io now.\n\n```ts\nconst a = 1\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n![pic](p.png) **Bold** and `code` \u{1F389} done')
-  assert.equal(s, 'Title See the docs or link now. code omitted. Bold and code done')
+  assert.equal(s, "Title. See the docs or link now. there's a code block in the chat. Bold and code done")
 })
 
 test('cleanForSpeech truncates at a sentence boundary', () => {
