@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopApi, OverlaySettings } from '@boathouse/protocol'
+import type { DesktopApi, OverlaySettings, VoiceOverlayState } from '@boathouse/protocol'
 
 const sub = <T>(ch: string, fn: (v: T) => void) => {
   const l = (_e: unknown, v: T) => fn(v)
@@ -84,6 +84,14 @@ const api: DesktopApi = {
     openInputSettings: () => ipcRenderer.invoke('voice:openInputSettings'),
     onWake: (cb) => sub('voice:wake', () => cb()),
     onWakeState: (cb) => sub('voice:wake-state', (s: { armed: boolean; reason?: string }) => cb(s)),
+    overlay: {
+      sync: (state) => ipcRenderer.invoke('voice-overlay:sync', state),
+      onCommand: (cb) => sub('voice-overlay:cmd', (c: 'mute' | 'end') => { if (c === 'mute' || c === 'end') cb(c) }),
+    },
+    overlayWindow: {
+      onState: (cb) => sub('voice-overlay:state', (s: VoiceOverlayState) => cb(s)),
+      command: (cmd) => ipcRenderer.invoke('voice-overlay:cmd', cmd),
+    },
     quickEntry: {
       hide: () => ipcRenderer.invoke('quick:hide'),
       openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),

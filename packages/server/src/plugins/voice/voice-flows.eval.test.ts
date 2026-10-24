@@ -1,31 +1,15 @@
-// Evals for dictation engines and the hands-free Realtime relay. Fetch and the upstream socket are mocks.
+// Evals for dictation engines. Fetch is mocked. A voice turn is one pipeline send, not a second speech model.
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
-import http from 'node:http'
-import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { test } from 'node:test'
-import WebSocket from 'ws'
-import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { storeKey, removeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { sessionUpdate, realtimeUpgrades, type Sock } from './realtime.js'
 import { setTools } from './whisper.js'
 
 const KEY = 'sk-test-SECRETKEY1234'
 const wav = new Uint8Array([1, 2, 3, 4])
-
-class Fake extends EventEmitter implements Sock {
-  readyState = 1
-  sent: any[] = []
-  closed?: number
-  send(d: string) { this.sent.push(JSON.parse(d)) }
-  close(code?: number) { this.closed ??= code ?? 1000; this.readyState = 3; this.emit('close') }
-  ping() {}
-  terminate() { this.close() }
-}
 
 test('fn dictation: a key uses the Whisper API, no key uses whisper.cpp, and neither dials a live host', async () => {
   const real = globalThis.fetch
@@ -75,59 +59,17 @@ test('fn dictation: a key uses the Whisper API, no key uses whisper.cpp, and nei
   }
 })
 
-test('hands-free realtime relays a mock socket and the model only reads aloud', async () => {
-  delete process.env.OPENAI_API_KEY
-  delete process.env.BOATHOUSE_VOICE_MOCK
+test('one utterance is one pipeline turn: goodbye ends the call, and there is no realtime session', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  storeKey(ctx, 'openai', KEY)
-  const upstreams: Fake[] = []
-  let dialed: { url: string; headers: Record<string, string> } | null = null
-  const routes = realtimeUpgrades(ctx, {
-    connect: (url, headers) => {
-      dialed = { url, headers }
-      const u = new Fake()
-      upstreams.push(u)
-      return u
-    },
-  })
-  const srv = http.createServer()
-  srv.on('upgrade', (req, socket, head) => routes[0]!.handle(req, socket, head))
-  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
-  const port = (srv.address() as AddressInfo).port
-  const url = `ws://127.0.0.1:${port}/api/voice/realtime?voice=alloy&silence=700`
   try {
-    const client = new WebSocket(url, [`bearer.${ensureToken(ctx.cfg.dataRoot)}`])
-    await new Promise<void>((res, rej) => { client.on('open', () => res()); client.on('error', rej) })
-    const up = upstreams[0]!
-    assert.equal(dialed!.url, 'wss://api.openai.com/v1/realtime?model=gpt-realtime')
-    assert.equal(dialed!.headers.authorization, `Bearer ${KEY}`)
-    assert.equal(up.sent[0].session.audio.input.turn_detection.create_response, false)
-    assert.deepEqual(up.sent[0], sessionUpdate('alloy', 700))
-    up.emit('message', Buffer.from(JSON.stringify({ type: 'session.updated' })))
-    client.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: 'AAA=', junk: 1 }))
-    client.send(JSON.stringify({ type: 'speak', text: 'On it.' }))
-    client.send(JSON.stringify({ type: 'response.create', response: { instructions: 'answer the owner' } }))
-    const deadline = Date.now() + 1000
-    while (!up.sent.some((m) => m.type === 'response.create')) {
-      if (Date.now() > deadline) break
-      await new Promise((r) => setTimeout(r, 10))
-    }
-    const types = up.sent.map((m) => m.type)
-    assert.ok(types.includes('input_audio_buffer.append'))
-    assert.equal(types.includes('response.create'), true)
-    const speak = up.sent.find((m) => m.type === 'response.create')
-    assert.equal(speak.response.conversation, 'none')
-    assert.equal(speak.response.instructions.includes('Read the user message aloud'), true)
-    assert.equal(JSON.stringify(speak).includes('answer the owner'), false)
-    assert.equal(up.sent.filter((m) => m.type === 'response.create').length, 1)
-    client.close()
-    await new Promise((r) => client.once('close', r))
-    await new Promise((r) => setTimeout(r, 50))
-  } finally {
-    srv.close()
-    srv.closeAllConnections?.()
-    cleanup()
-  }
+    const app = createApp(ctx, 'tok')
+    const headers = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+    const post = (text: string) => app.request('/api/voice/end-check', { method: 'POST', headers, body: JSON.stringify({ text }) })
+    assert.equal(((await (await post('goodbye')).json()) as { end: boolean }).end, true)
+    assert.equal(((await (await post('ok')).json()) as { end: boolean }).end, false)
+    assert.equal(((await (await post('say bye to Sam for me')).json()) as { end: boolean }).end, false)
+    assert.equal((await app.request('/api/voice/realtime/session', { method: 'POST', headers, body: '{}' })).status, 404)
+  } finally { cleanup() }
 })
 
 test('a pinned transcriber survives a key being added and removed', async () => {

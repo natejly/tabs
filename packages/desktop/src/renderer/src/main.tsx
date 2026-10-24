@@ -15,6 +15,7 @@ const BotIdGallery = lazy(() => import('./components/BotIdGallery').then((m) => 
 const MarkGallery = lazy(() => import('./components/MarkGallery').then((m) => ({ default: m.MarkGallery })))
 const QuickEntry = lazy(() => import('./components/QuickEntry').then((m) => ({ default: m.QuickEntry })))
 const Overlay = lazy(() => import('./components/overlay/Overlay').then((m) => ({ default: m.Overlay })))
+const VoiceOverlay = lazy(() => import('./components/VoiceOverlay').then((m) => ({ default: m.VoiceOverlay })))
 
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 
@@ -36,5 +37,7 @@ const quick = location.hash === '#/quick'
 
 /** `#/overlay` is the assist overlay window: same rule, no App. */
 const overlay = location.hash === '#/overlay'
+/** `#/voice` is the floating voice panel. The main window owns the microphone. */
+const voice = location.hash === '#/voice'
 
-createRoot(document.getElementById('root')!).render(<Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : <Root />}</Suspense>)
+createRoot(document.getElementById('root')!).render(<Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : voice ? <VoiceOverlay /> : <Root />}</Suspense>)

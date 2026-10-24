@@ -130,13 +130,6 @@ public struct SpeakRequest: Codable, Equatable, Sendable {
     public init(text: String, voice: String) { self.text = text; self.voice = voice }
 }
 
-public struct RealtimeTicket: Codable, Equatable, Sendable {
-    public var token: String
-    public var expiresAt: Int
-    public var url: String
-    public var voice: String
-}
-
 public struct ChoiceOption: Equatable, Sendable, Identifiable { public var id: String; public var label: String }
 
 public struct ChoiceCard: Equatable, Sendable {
