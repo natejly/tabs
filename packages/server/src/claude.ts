@@ -1,6 +1,7 @@
 import { log } from './log.js';
 import Anthropic from '@anthropic-ai/sdk'
-import type { Effort, Initiator, Settings } from '@boathouse/protocol'
+import type { BillingSource, Effort, Initiator, Settings } from '@boathouse/protocol'
+import { PlanStop } from './plugins/chatgpt/pay.js'
 import { ProviderError } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
 
@@ -33,6 +34,8 @@ export interface TurnRequest {
   clear?: { trigger: number; keep: number; atLeast: number }
   /** Tool names whose partial input JSON is forwarded to `StreamHandlers.toolInput`. */
   streamTools?: string[]
+  /** Set by the provider client: which connection paid, and a chat notice if it switched. */
+  paid?: { billing: BillingSource; notice?: string }
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -51,6 +54,8 @@ export interface ReviewRequest {
   source?: string
   /** Set by the budget wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
+  /** Set by the provider client: which connection paid, and a chat notice if it switched. */
+  paid?: { billing: BillingSource; notice?: string }
 }
 
 /** Everything the server needs from Claude. Tests inject a fake. */
@@ -262,13 +267,15 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     }
     throw new Error(over.message)
   }
-  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false, ttftMs?: number) => {
+  const billingOf = (model: string, paid?: { billing: BillingSource }): BillingSource => paid?.billing ?? (model.startsWith('local:') ? 'local' : 'api_key')
+  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false, ttftMs?: number, billing?: BillingSource) => {
     const tokens = tokensOf(m)
-    g.usage.record({ agentId, source, model, tokens })
+    const paid = billing ?? billingOf(model)
+    g.usage.record({ agentId, source, model, tokens, billing: paid })
     g.trace?.({
-      type: 'model', model, agentId, source, latencyMs, child,
+      type: 'model', model, agentId, source, latencyMs, child, billing: paid,
       ...(ttftMs !== undefined ? { ttftMs } : {}),
-      cacheHit: tokens.cacheRead > 0, costUsd: estimateUsd(model, tokens),
+      cacheHit: tokens.cacheRead > 0, costUsd: paid === 'subscription' ? 0 : estimateUsd(model, tokens),
       input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
     })
   }
@@ -286,7 +293,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       })
       const latencyMs = Date.now() - t0
       // A tool block that arrives whole has no streamed token; the reply itself is the first byte.
-      record(req.agentId, source, req.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs)
+      record(req.agentId, source, req.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(req.model, req.paid))
       return m
     },
     async review(req) {
@@ -294,12 +301,15 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       before(req.agentId, source, req.model)
       const t0 = Date.now()
       let tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
-      const out = await inner.review({ ...req, onUsage: (t) => { tokens = t; g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: t }) } })
+      const sent: ReviewRequest = { ...req }
+      sent.onUsage = (t) => { tokens = t; g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: t, billing: billingOf(req.model, sent.paid) }) }
+      const out = await inner.review(sent)
       const latencyMs = Date.now() - t0
+      const billing = billingOf(req.model, sent.paid)
       g.trace?.({
-        type: 'model', model: req.model, agentId: req.agentId, source, latencyMs, ttftMs: latencyMs, child: false,
+        type: 'model', model: req.model, agentId: req.agentId, source, latencyMs, ttftMs: latencyMs, child: false, billing,
         input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
-        cacheHit: tokens.cacheRead > 0, costUsd: estimateUsd(req.model, tokens),
+        cacheHit: tokens.cacheRead > 0, costUsd: billing === 'subscription' ? 0 : estimateUsd(req.model, tokens),
       })
       return out
     },
@@ -308,7 +318,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
         before(req.agentId, 'prewarm', req.model)
         const t0 = Date.now()
         const m = await inner.prewarm!(req)
-        record(req.agentId, 'prewarm', req.model, m, Date.now() - t0)
+        record(req.agentId, 'prewarm', req.model, m, Date.now() - t0, false, undefined, billingOf(req.model, req.paid))
         return m
       },
     }),
@@ -324,6 +334,7 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     if (e.status === 401) return { message: 'The Claude API key was rejected', code: 'auth' }
     return { message: `Model error (${e.status ?? 'network'}): ${e.message}`, code: 'api_error' }
   }
+  if (e instanceof PlanStop) return { message: e.message, code: e.code }
   if (e instanceof ProviderError) {
     if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
     if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
