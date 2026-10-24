@@ -16,6 +16,7 @@ final class VisibilityTests: XCTestCase {
             .assistantText(AssistantTextBody(text: "t")), .notice(NoticeBody(text: "n")), .error(ErrorBody(message: "m")),
             .document(DocumentBody(documentId: "d", title: "t")), .artifact(ArtifactBody(type: "doc", id: "i", title: "t")),
             .digest(DigestBody(items: [])), .routineReport(RoutineReportBody(routineId: "r", name: "n", text: "t")),
+            .eventLine(EventLineBody(text: "New routine")),
             tool("message_bot"), tool("ask_bot"), tool("task", input: .object(["agent": .string("b")])), .unknown(kind: "future"),
         ]
         for b in shown { XCTAssertTrue(Visibility.isShown(entry(b)), b.kind) }

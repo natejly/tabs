@@ -8,6 +8,7 @@ import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
+import { openEventLine } from '../../lib/eventline'
 import { costLabel, decisionWidget, errorView, formatMs, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
@@ -143,7 +144,7 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
 }
 
 export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
-  const { agents, openBeside, advancedMode } = useApp()
+  const { agents, openBeside, advancedMode, navigate } = useApp()
   const { entries, stopIds } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
@@ -258,6 +259,10 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       )
     case 'artifact':
       return <ArtifactCard entry={entry} body={b} />
+    case 'event_line':
+      return b.open
+        ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate)}>{b.text}</button>
+        : <div className="sysline">{b.text}</div>
     case 'notice':
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
     case 'error': {
