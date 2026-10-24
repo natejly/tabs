@@ -70,6 +70,7 @@ const api: DesktopApi = {
       onSettings: (cb) => sub('meetings:overlay:settings', (s: OverlaySettings) => cb(s)),
     },
   },
+  pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
   voice: {
     getSettings: () => ipcRenderer.invoke('voice:getSettings'),
     setSettings: (patch) => ipcRenderer.invoke('voice:setSettings', patch),

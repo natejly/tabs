@@ -7,6 +7,7 @@ import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import type { PanelItem } from '../lib/panel'
 import { moreEntries } from '../lib/plugins'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { BOT_TEMPLATES } from '../lib/templates'
 import { openAppNext } from '../lib/tour'
 import { Avatar } from '../ui'
@@ -57,6 +58,8 @@ export function Switcher() {
     return [...cs.map((x): Row => ({ crew: x.c })), ...rankAgents(query, q ? pool : pool.filter((a) => !a.archived)).map((a): Row => ({ bot: a }))]
   }, [query, agents, crews.crews, advancedMode])
   const q = query.trim()
+  const plugins = useDesktopPlugins()
+  const voiceOn = plugins.enabled.includes('voice')
   const cmds = useMemo(() => {
     const phrase = /\s/.test(query.trim())
     const start = phrase || fuzzyMatch(query, 'Start a task') >= 0
@@ -65,10 +68,11 @@ export function Switcher() {
     const resume = resumeSetup ? [{ id: 'resume-setup', label: 'Resume setup', icon: 'sparkle' as IconName, run: 'resume-setup' }] : []
     const all = [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS]
     return (advancedMode ? all : all.filter((c) => c.run === 'talk'))
+      .filter((c) => voiceOn || c.run !== 'talk')
       .filter((c) => !q || c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0)
-  }, [query, q, selected, resumeSetup, advancedMode])
+  }, [query, q, selected, resumeSetup, advancedMode, voiceOn])
   const shown = (hits.q === q ? hits.hits : []).filter((h) => advancedMode || h.kind === 'chat' || h.kind === 'file')
-  const more = useMemo(() => moreEntries(pluginRows, query, advancedMode), [pluginRows, query, advancedMode])
+  const more = useMemo(() => moreEntries(pluginRows, query, advancedMode, plugins.more), [pluginRows, query, advancedMode, plugins.more])
   const loading = !!q && hits.q !== q
   const total = shown.length + ranked.length + cmds.length + more.length
 
@@ -127,7 +131,8 @@ export function Switcher() {
     const c = cmds[j - ranked.length]
     if (!c) {
       const m = more[j - ranked.length - cmds.length]
-      if (m?.pluginId) { openAppNext(m.pluginId); emit('apps:open'); navigate('apps') }
+      if (m?.to) navigate(m.to)
+      else if (m?.pluginId) { openAppNext(m.pluginId); emit('apps:open'); navigate('apps') }
       else if (m?.id === 'new-bot') setEditor({})
       else if (m?.id === 'new-crew') emit('new-crew')
       return

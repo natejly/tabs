@@ -270,7 +270,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
 }
 type Call = Awaited<ReturnType<typeof openCall>>
 
-export function TalkProvider({ children }: { children: ReactNode }) {
+export function TalkProvider({ children, live = true }: { children: ReactNode; live?: boolean }) {
   const [call, setCall] = useState<{ agentId: string; startedAt: number } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const callRef = useRef<Call | null>(null)
@@ -287,8 +287,10 @@ export function TalkProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
 
+  const liveRef = useRef(live)
+  liveRef.current = live
   const start = useCallback(async (agentId: string) => {
-    if (callRef.current || opening.current) return
+    if (!liveRef.current || callRef.current || opening.current) return
     const v = window.desktop?.voice
     if (!v) return setToast('Talk mode needs the Boathouse desktop app')
     opening.current = true
@@ -323,12 +325,13 @@ export function TalkProvider({ children }: { children: ReactNode }) {
   const hold = useCallback((on: boolean) => { heldRef.current = on }, [])
   const toggle = useCallback((id: string) => { if (callRef.current) end(); else void start(id) }, [start, end])
 
+  useEffect(() => { if (!live) end('disabled') }, [live, end])
   // The call shows in the dock for as long as it is open.
   const name = agents.find((a) => a.id === call?.agentId)?.name ?? 'your Bot'
   const startedAt = call?.startedAt ?? 0
   const open = !!call
   useEffect(() => {
-    if (!open) return
+    if (!live || !open) return
     let dead = false
     void import('../pages/SettingsVoice').then(({ VoiceSection }) => {
       if (dead) return
@@ -338,9 +341,9 @@ export function TalkProvider({ children }: { children: ReactNode }) {
       })
     })
     return () => { dead = true; clearSession('talk') }
-  }, [open])
+  }, [live, open])
   useEffect(() => {
-    if (!open) return
+    if (!live || !open) return
     updateSession('talk', {
       label: `Talking with ${name}`,
       status: (now) => formatElapsed(now - startedAt) + (muted ? ' · muted' : ''),
@@ -349,7 +352,7 @@ export function TalkProvider({ children }: { children: ReactNode }) {
         { id: 'end', label: 'End', danger: true, run: () => end('owner') },
       ],
     })
-  }, [open, name, startedAt, muted, mute, end])
+  }, [live, open, name, startedAt, muted, mute, end])
 
   // #mock only: the screenshot hook shows the in-call dock icon without a mic
   useEffect(() => {
@@ -357,6 +360,7 @@ export function TalkProvider({ children }: { children: ReactNode }) {
     const h = (e: Event) => {
       const d = (e as CustomEvent).detail as { kind?: string; agentId?: string } | undefined
       level.current = 0.06
+      if (!liveRef.current) return
       setCall(d?.kind === 'talk' ? { agentId: d.agentId ?? '', startedAt: Date.now() - 192_000 } : null)
     }
     window.addEventListener('mock-voice', h)
@@ -365,16 +369,19 @@ export function TalkProvider({ children }: { children: ReactNode }) {
   // The mic never outlives the window: closing it to the tray, or unmounting the provider, ends the call at once.
   useEffect(() => window.desktop?.onWindowHidden?.(() => callRef.current?.close('window')), [])
   useEffect(() => () => callRef.current?.close('unmount'), [])
-  useEffect(() => on('talk:toggle', (d) => { if (typeof d === 'string') toggle(d) }), [toggle])
+  useEffect(() => on('talk:toggle', (d) => { if (liveRef.current && typeof d === 'string') toggle(d) }), [toggle])
   useEffect(() => {
     if (!call) return
     return window.desktop?.voice.onPtt?.((phase) => hold(phase === 'down'))
   }, [call, hold])
-  useEffect(() => window.desktop?.voice.overlay?.onCommand((cmd) => {
-    if (cmd === 'mute') mute(!mutedRef.current)
-    if (cmd === 'end') end('owner')
-    if (cmd === 'settings') window.dispatchEvent(new Event('voice-live-settings'))
-  }) ?? (() => {}), [mute, end])
+  useEffect(() => {
+    if (!live) return
+    return window.desktop?.voice.overlay?.onCommand((cmd) => {
+      if (cmd === 'mute') mute(!mutedRef.current)
+      if (cmd === 'end') end('owner')
+      if (cmd === 'settings') window.dispatchEvent(new Event('voice-live-settings'))
+    }) ?? (() => {})
+  }, [live, mute, end])
   useEffect(() => {
     if (!call) return
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') end('esc') }
