@@ -29,10 +29,10 @@ export function Viewer(props: Props) {
   return <Suspense fallback={loading}><DocCanvasView {...props} /></Suspense>
 }
 
-/** Old `{ type: 'code', id: 'home' }` links open the Coding sessions tab. */
+/** Old `{ type: 'code', id: 'home' }` links open the Coding tab. */
 function CodeHome({ onClose }: { onClose?: () => void }) {
-  useEffect(() => { requestPane('Coding sessions'); onClose?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  return <p className="hint">Opening Coding sessions…</p>
+  useEffect(() => { requestPane('Coding'); onClose?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return <p className="hint">Opening Coding…</p>
 }
 
 /** A file tab may not know its kind yet (artifact cards carry no kind): ask the server once. */

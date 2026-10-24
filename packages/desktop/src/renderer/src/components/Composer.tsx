@@ -17,6 +17,8 @@ import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
 import { meetingsOn } from '../lib/meetings/prefs'
+import { handsFreeButton, markTurn, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
+import { useTalk } from './TalkProvider'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -244,6 +246,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const t = text.trim()
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
     onPending?.(true)
+    markTurn(agentId, 'typed', t)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId }
     setReply(null)
     setText('')
@@ -258,6 +261,10 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   const stop = () => api.interrupt(agentId).catch((e) => setError(errText(e)))
 
+  const talk = useTalk()
+  const hands = handsFreeButton(talk.active && talk.agentId === agentId)
+  const recording = usePttRecording()
+  const wakeArmed = useWakeArmed()
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
   const showStop = busy && !hasContent
   const stoppedMsg = error && /stopped/i.test(error)
@@ -280,6 +287,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </Banner>
       )}
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
+      {recording && <div className="ptt-bar" role="status" aria-label="Recording"><span className="ptt-boat" aria-hidden="true"><i /><i /><i /><i /><i /></span><span>Listening</span></div>}
+      {wakeArmed && !recording && <div className="wake-arm hint" role="status">Listening for Hey Boathouse</div>}
       {popup && (
         <ul id={listId} className="slash-pop" role="listbox" aria-label={mq ? 'Mention a Bot or crew' : 'Commands'}>
           {items.map((it, i) => (
@@ -353,6 +362,12 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           <Tip label="Attach files" side="top"><button type="button" className="btn ghost icon" aria-label="Attach files" disabled={halted} onClick={() => fileInput.current?.click()}>
             <Icon name="plus" />
           </button></Tip>
+          {!isCrew && (
+            <Tip label={hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label="Hands-free voice" aria-pressed={hands.pressed} title={hands.label} disabled={halted} onClick={() => emit('talk:toggle', agentId)}>
+              <Icon name="mic" />
+              {hands.live && <span className="boat-live" aria-hidden="true" />}
+            </button></Tip>
+          )}
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <span className="spacer" />

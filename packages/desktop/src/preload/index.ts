@@ -77,6 +77,11 @@ const api: DesktopApi = {
     say: (text) => ipcRenderer.invoke('voice:say', text),
     stopSaying: () => ipcRenderer.invoke('voice:stopSaying'),
     listVoices: () => ipcRenderer.invoke('voice:listVoices'),
+    onPtt: (cb) => sub('voice:ptt', (p: 'down' | 'up') => cb(p === 'up' ? 'up' : 'down')),
+    pttMode: () => ipcRenderer.invoke('voice:pttMode'),
+    openInputSettings: () => ipcRenderer.invoke('voice:openInputSettings'),
+    onWake: (cb) => sub('voice:wake', () => cb()),
+    onWakeState: (cb) => sub('voice:wake-state', (s: { armed: boolean; reason?: string }) => cb(s)),
     quickEntry: {
       hide: () => ipcRenderer.invoke('quick:hide'),
       openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),

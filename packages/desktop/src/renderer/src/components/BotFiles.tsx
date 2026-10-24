@@ -15,7 +15,7 @@ const DAY = 86_400_000
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
 /** The Bot's (or, with `section`, the crew's shared) files as a folder tree: upload (button or drop), drag to move, Reveal in Finder, Trash. Needs the Files plugin. */
-export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: Crew; onOpen?(): void }) {
+export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; section?: Crew; onOpen?(): void; viewOnly?: boolean }) {
   const owner = (section ?? agent)!
   const ownerKind = section ? ('crew' as const) : undefined
   const forWhom = section ? `every Bot in ${section.name}` : owner.name
@@ -71,8 +71,8 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
       const local = files?.find((x) => x.id === drag.id)
       const same = !!local && (!drag.agentId || (drag.agentId === owner.id && drag.ownerKind === ownerKind))
       if (same && local) void move(local, folder)
-      else void api.transferFile(drag.id, owner.id, ownerKind, folder).then(() => load()).catch(fail)
-    } else void upload(e.dataTransfer.files, folder)
+      else if (!viewOnly) void api.transferFile(drag.id, owner.id, ownerKind, folder).then(() => load()).catch(fail)
+    } else if (!viewOnly) void upload(e.dataTransfer.files, folder)
   }
   const dragOver = (e: React.DragEvent, folder: string) => { e.preventDefault(); e.stopPropagation(); setOver(folder) }
   const place = async (id?: string) => {
@@ -188,8 +188,8 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
       <span className="hint">Always available to {forWhom}.</span>
       <div className="row gap ftree-bar">
         {canReveal() && !showTrash && <Tip label="Show the folder in Finder"><button type="button" className="btn sm" onClick={() => void reveal()}>Reveal in Finder</button></Tip>}
-        {!showTrash && <button type="button" className="btn sm" onClick={() => setNaming('')}>New folder</button>}
-        {!showTrash && <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>}
+        {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => setNaming('')}>New folder</button>}
+        {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>}
         <span className="grow" />
         <button type="button" className="btn sm" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)}>{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</button>
         <input ref={pick} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
@@ -205,7 +205,7 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
             </form>
           )}
           {files === null ? <Skeleton lines={2} /> : files.length === 0 && folders.length === 0 ? (
-            <EmptyState title={`No files. Upload or drop ${SUPPORTED.toLowerCase()}.`} />
+            viewOnly ? null : <EmptyState title={`No files. Upload or drop ${SUPPORTED.toLowerCase()}.`} />
           ) : (
             <ul className="ftree" role="tree">
               {rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth) : fileRow(node, depth)))}
