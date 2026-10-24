@@ -53,7 +53,7 @@ test('sidebar: generated agent icons are gone', async ({ page }) => {
   await expect(page.locator('.rail').getByRole('button', { name: 'Bot 01' })).toBeVisible()
 })
 
-type Sample = { working: boolean; boat: boolean; anim: string; reply: boolean }
+type Sample = { working: boolean; boat: boolean; rowing: boolean; reply: boolean }
 
 /** Polls until the fake model echoes `token`, so a short busy state is caught. */
 async function watch(page: Page, token: string): Promise<Sample[]> {
@@ -62,12 +62,11 @@ async function watch(page: Page, token: string): Promise<Sample[]> {
   while (Date.now() < deadline) {
     const s = await page.evaluate((token) => {
       const hit = (sel: string) => [...document.querySelectorAll(sel)].some((el) => (el.textContent ?? '').includes('working…'))
-      const boat = document.querySelector('svg.rower')
-      const blade = boat?.querySelector('.boat')
+      const mark = document.querySelector('.working-mark')
       return {
         working: hit('.activity-line') || hit('.crew-thinking'),
-        boat: !!boat,
-        anim: blade ? getComputedStyle(blade).animationName : '',
+        boat: !!mark,
+        rowing: !!mark?.classList.contains('rowing'),
         reply: [...document.querySelectorAll('.assistant .md')].some((el) => (el.textContent ?? '').includes(token)),
       }
     }, token)
@@ -82,35 +81,20 @@ test('rowing: a busy chat shows the boat instead of working…', async ({ page }
   await openBot(page, 'Bot 01')
   await send(page, 'boat-probe-status')
   const samples = await watch(page, 'boat-probe-status')
-  const flags = samples.map((s) => `${s.working ? 'W' : '.'}${s.boat ? 'B' : '.'}`).join('')
+  const flags = samples.map((s) => `${s.working ? 'W' : '.'}${s.boat ? 'B' : '.'}${s.rowing ? 'R' : '.'}`).join('')
   expect(samples.some((s) => s.reply), 'the reply arrived').toBe(true)
-  expect.soft(samples.some((s) => s.boat), `rower missing (${flags})`).toBe(true)
+  expect.soft(samples.some((s) => s.boat), `boat missing (${flags})`).toBe(true)
   expect.soft(samples.some((s) => s.working), `working… still shown (${flags})`).toBe(false)
 })
 
 test('rowing: Settings Rowing animation toggle', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.locator('.settings')).toBeVisible()
-  const tabs = page.locator('.set-nav [role=tab]')
-  const names = (await tabs.count())
-    ? (await tabs.allInnerTexts()).map((s) => s.trim()).filter(Boolean)
-    : await page.locator('.set-select option').allTextContents()
-  const seen: string[] = []
-  let home = ''
-  for (const name of names) {
-    if (await tabs.count()) await page.getByRole('tab', { name, exact: true }).click()
-    else await page.locator('.set-select').selectOption({ label: name })
-    const labels = await page.getByRole('switch').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))
-    seen.push(...labels)
-    if (labels.includes('Rowing animation')) home = name
-  }
-  expect(seen, 'switches found while walking Settings').toContain('Rowing animation')
-  const reduce = await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
   const toggle = page.getByRole('switch', { name: 'Rowing animation' })
+  await expect(toggle).toBeVisible()
   const show = async () => {
     if (!(await page.locator('.settings').isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    if (await tabs.count()) await page.getByRole('tab', { name: home, exact: true }).click()
-    else await page.locator('.set-select').selectOption({ label: home })
+    await expect(toggle).toBeVisible()
   }
 
   const check = async (on: boolean, token: string) => {
@@ -120,10 +104,11 @@ test('rowing: Settings Rowing animation toggle', async ({ page }) => {
     await openBot(page, 'Bot 01')
     await send(page, token)
     const samples = await watch(page, token)
+    const flags = samples.map((s) => `${s.working ? 'W' : '.'}${s.boat ? 'B' : '.'}${s.rowing ? 'R' : '.'}`).join('')
     expect(samples.some((s) => s.reply), token).toBe(true)
-    expect(samples.some((s) => s.working), `${token} still says working…`).toBe(false)
-    if (on && !reduce) expect(samples.some((s) => s.boat && s.anim && s.anim !== 'none'), `${token} boat is rowing`).toBe(true)
-    if (!on) expect(samples.some((s) => s.boat && s.anim && s.anim !== 'none'), `${token} boat keeps rowing while the switch is off`).toBe(false)
+    expect(samples.some((s) => s.working), `${token} still says working… (${flags})`).toBe(false)
+    expect(samples.some((s) => s.boat), `${token} boat missing (${flags})`).toBe(true)
+    expect(samples.some((s) => s.rowing), `${token} rowing class (${flags})`).toBe(on)
   }
   await check(true, 'boat-probe-on')
   await check(false, 'boat-probe-off')
@@ -204,7 +189,7 @@ test('details: no memories or add buttons; todo list and subagents stay', async 
 
 test('composer: chat mic button', async ({ page }) => {
   await openBot(page, 'Bot 01')
-  const mic = page.locator('.composer').getByRole('button', { name: /microphone|dictate|\bmic\b/i })
+  const mic = page.locator('.composer').getByRole('button', { name: /hands-free voice|microphone|dictate|\bmic\b/i })
   await expect(mic).toHaveCount(1)
   await expect(mic).toBeVisible()
   await expectInside(mic, page, 'mic button inside the window')
