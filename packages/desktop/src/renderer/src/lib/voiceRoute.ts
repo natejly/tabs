@@ -1,4 +1,4 @@
-import type { VoiceEngineChoice } from '@boathouse/protocol'
+import { wantsSpokenReply, type VoiceEngineChoice } from '@boathouse/protocol'
 import { useSyncExternalStore } from 'react'
 
 export type VoiceOrigin = 'typed' | 'ptt' | 'wake' | 'handsfree'
@@ -21,9 +21,12 @@ export function dictationEngine(choice: VoiceEngineChoice, hasKey: boolean, loca
   return localReady ? 'local' : null
 }
 
-const HEAR = /\b(say it|say that|read (that|this|it) out loud|read aloud|out loud|speak (that|this|it))\b/i
+export const wantsSpoken = wantsSpokenReply
 
-export const wantsSpoken = (text: string): boolean => HEAR.test(text)
+/** A send whose reply will be spoken. `same` keeps the Bot's model; talk mode passes its own voice model. */
+export function spokenVoice(origin: VoiceOrigin, text: string): { model: 'same' } | undefined {
+  return replyRoute(origin, text).speak ? { model: 'same' } : undefined
+}
 
 /** Push-to-talk, the wake word, and a hands-free session are spoken and written. Typing is text unless the owner asked to hear it. */
 export function replyRoute(origin: VoiceOrigin, userText: string): { text: true; speak: boolean } {

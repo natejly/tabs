@@ -1,3 +1,4 @@
+import { toSpeakable } from '@boathouse/protocol'
 import { EventEmitter } from 'node:events'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -92,9 +93,11 @@ export function relay(o: { client: Sock; upstream: Sock; voice: string; silence:
     if (PASS.has(m.type)) return toUp(m.type === 'input_audio_buffer.append' ? { type: m.type, audio: m.audio } : { type: m.type })
     if (m.type !== 'speak') return
     if (typeof m.text !== 'string' || !m.text.trim() || m.text.length > MAX_CHARS) return toClient({ type: 'relay.error', message: 'That text cannot be read aloud.' })
+    const spoken = toSpeakable(m.text)
+    if (!spoken) return toClient({ type: 'relay.error', message: 'That text cannot be read aloud.' })
     if (!o.allowSpeak()) return toClient({ type: 'relay.error', message: 'Too many voice requests. Try again in a minute.' })
     speaks++
-    toUp(speakEvent(m.text))
+    toUp(speakEvent(spoken))
   })
   upstream.on('message', (data: Buffer | string) => {
     const s = String(data)

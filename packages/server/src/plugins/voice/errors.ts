@@ -1,6 +1,6 @@
 /** A plain-sentence failure the routes can show. Never carries the key or an upstream body. */
 export class VoiceError extends Error {
-  constructor(public status: number, public code: 'no_key' | 'provider', message: string) {
+  constructor(public status: number, public code: 'no_key' | 'provider' | 'empty', message: string) {
     super(message)
   }
 }

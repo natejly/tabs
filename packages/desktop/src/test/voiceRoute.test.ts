@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { handsFreeButton } from '../renderer/src/lib/voiceRoute'
-import { clearTurns, dictationEngine, enginesFor, markTurn, replyRoute, shouldPlayTts, takeTurn, wantsSpoken } from '../renderer/src/lib/voiceRoute'
+import { clearTurns, dictationEngine, enginesFor, handsFreeButton, markTurn, replyRoute, shouldPlayTts, spokenVoice, takeTurn, wantsSpoken } from '../renderer/src/lib/voiceRoute'
 
 const auto = { stt: 'auto' as const, tts: 'auto' as const }
 
@@ -46,6 +45,14 @@ test('hands-free button state', () => {
   assert.equal(on.pressed, true)
   assert.equal(on.live, true)
   assert.match(on.label, /Turn off/)
+})
+
+test('a spoken send is marked and a typed chat is not', () => {
+  assert.deepEqual(spokenVoice('ptt', 'what time is it'), { model: 'same' })
+  assert.deepEqual(spokenVoice('wake', 'hi'), { model: 'same' })
+  assert.deepEqual(spokenVoice('handsfree', 'hi'), { model: 'same' })
+  assert.equal(spokenVoice('typed', 'what time is it'), undefined)
+  assert.deepEqual(spokenVoice('typed', 'read that out loud'), { model: 'same' })
 })
 
 test('a turn remembers why it should be spoken, once', () => {
