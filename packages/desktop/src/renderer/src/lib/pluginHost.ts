@@ -146,6 +146,24 @@ export const meetingsDesktop: DesktopPlugin = {
   more: { id: 'meetings', label: 'Meetings' },
 }
 
+/** Server plugins whose enabled state owns the coding desktop contributions. */
+export const CODING_SERVER_IDS = ['coding', 'claude-code', 'cursor', 'code'] as const
+
+/** Coding sessions. The main process adds `ipc` and does not stop sessions when this turns off. */
+export const codingDesktop: DesktopPlugin = {
+  id: 'coding',
+  screens: [{ id: 'host', kind: 'panel', slot: 'shell' }],
+  settings: [{ id: 'view', title: 'Coding session view', place: 'general' }],
+  more: { id: 'coding', label: 'Coding', to: 'settings:general' },
+}
+
+/** Desktop plugin ids to mount. Coding is on only while every coding server plugin is on. */
+export function enabledDesktopIds(registered: readonly string[], disabled: readonly string[]): string[] {
+  const off = new Set(disabled)
+  const codingOn = CODING_SERVER_IDS.every((id) => !off.has(id))
+  return registered.filter((id) => (id === 'coding' ? codingOn : !off.has(id)))
+}
+
 export const VOICE_THREAD_KEY = 'boathouse.voice.thread'
 /** Collapsed until the owner opens it. `1` is the session value for open. */
 export const voiceThreadOpen = (stored: string | null): boolean => stored === '1'
