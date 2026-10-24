@@ -1,3 +1,4 @@
+import { eventLine, quoted } from '../eventline.js'
 import { scheduleCheckin } from '../feel.js'
 import { presentAsk, presentTask } from '../plugins/agents/present.js'
 import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
@@ -67,6 +68,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   }
   if (asked) ctx.agents.touch(persona.id)
   const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId })
+  if (!workerId) eventLine(ctx, t.tAgentId, t.tSessionId || t.agent.currentSessionId, `Started subagent ${quoted(task.title)}`, { kind: 'subagent', id: task.worker ?? task.id })
   if (i.background) scheduleCheckin(ctx, t.agent.id, task.id, asked ? `Asked ${persona.name}` : i.description)
   if (c.toolEntryId) ctx.tx.update(c.toolEntryId, { taskId: task.worker ?? task.id })
   const id = task.worker ?? task.id

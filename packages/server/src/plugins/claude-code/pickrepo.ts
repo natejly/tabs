@@ -1,3 +1,4 @@
+import { eventLine, quoted } from '../../eventline.js'
 import type { WidgetType } from '../types.js'
 import { HttpError } from '../../util.js'
 import { addRepo, type PickChoice } from './repos.js'
@@ -35,6 +36,7 @@ export const pickRepoWidget: WidgetType = {
         const brief = Object.fromEntries(Object.entries(d.brief).filter(([, v]) => v !== undefined)) as unknown as Brief
         const s = await create(ctx, { ...brief, agentId: w.agentId, source: 'user', origin: 'agent', repoId: repo.id })
         if ('needsConfirmation' in s) throw new HttpError(409, `Free memory is ${s.freeMemoryPct}%, below 20%. Start it from the Claude Code panel to confirm.`)
+        eventLine(ctx, w.agentId, w.sessionId, `Started coding ${quoted(s.title)}`, { kind: 'code', id: s.id })
         return { data: { ...d, result: { sessionId: s.id, repo: repo.label, title: s.title } }, state: 'done', note: `Started in ${repo.label}` }
       },
     },
