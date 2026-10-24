@@ -11,7 +11,7 @@ import type { Embedder } from './embedder.js'
 import { FireworksEmbedder, NO_KEY } from './fireworks.js'
 import { localEmbedCold, runtimeFor } from '../local/index.js'
 import { DIMS, truncateNormalize } from './embedder.js'
-import { embedServer, MODEL, llamaInfo } from './llama.js'
+import { embedServer, MODEL, llamaInfo, llamaRerank } from './llama.js'
 import { NO_KEY as NO_OPENAI_KEY, OpenAIEmbedder } from './openai.js'
 import { notes } from './notes.js'
 import { PowerWatch } from './power.js'
@@ -75,7 +75,10 @@ function state(ctx: Ctx): State {
 function store(ctx: Ctx, id: Engine): RagStore {
   const s = state(ctx)
   let st = s.stores.get(id)
-  if (!st) { st = new RagStore(ctx.db, embedderFor(ctx, id, s), () => chosen(ctx) === id); s.stores.set(id, st) }
+  if (!st) {
+    st = new RagStore(ctx.db, embedderFor(ctx, id, s), () => chosen(ctx) === id, (q, docs, signal) => (ctx.settings.get().rerank ? llamaRerank(q, docs, signal) : Promise.resolve(null)))
+    s.stores.set(id, st)
+  }
   if (s.last !== id && chosen(ctx) === id) { s.last = id; if (st.reembed()) s.queue.kick() }
   return st
 }
