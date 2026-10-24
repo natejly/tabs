@@ -15,7 +15,7 @@ test('/code is a listed owner command wired to env.code', () => {
   const c = COMMANDS.find((x) => x.name === 'code')!
   assert.equal(c.args, undefined)
   assert.equal(c.description, 'Open Coding')
-  assert.equal(c.advancedOnly, undefined)
+  assert.equal(c.advancedOnly, true)
   let got = ''
   void c.run('hi', { code: (a: string) => { got = a } } as never)
   assert.equal(got, 'hi')
