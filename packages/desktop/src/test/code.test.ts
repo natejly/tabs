@@ -7,21 +7,14 @@ import { createCodeStore, pollMs } from '../renderer/src/lib/code/store'
 import { slugBranch, stateLabel } from '../renderer/src/lib/code/text'
 import { COMMANDS } from '../renderer/src/lib/commands'
 
-test('/code decisions', () => {
-  const idle = { hasLive: false }
-  const pane = { kind: 'pane' }
-  assert.deepEqual(codeCommand('', idle), pane)
-  assert.deepEqual(codeCommand('   ', { hasLive: true }), pane)
-  assert.deepEqual(codeCommand('  add a hello route ', idle), pane)
-  assert.equal(codeCommand('stop', { hasLive: true }), 'stop')
-  assert.equal(codeCommand('STOP', { hasLive: true }), 'stop')
-  assert.deepEqual(codeCommand('stop', idle), { kind: 'hint', text: 'No coding session is running' })
-  assert.deepEqual(codeCommand('stop the server crash', idle), pane)
+test('/code opens Coding sessions and never stops a session', () => {
+  assert.deepEqual(codeCommand(), { kind: 'pane' })
 })
 
 test('/code is a listed owner command wired to env.code', () => {
   const c = COMMANDS.find((x) => x.name === 'code')!
-  assert.equal(c.args, '[stop]')
+  assert.equal(c.args, undefined)
+  assert.equal(c.description, 'Open Coding sessions')
   assert.equal(c.advancedOnly, undefined)
   let got = ''
   void c.run('hi', { code: (a: string) => { got = a } } as never)

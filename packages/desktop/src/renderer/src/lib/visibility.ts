@@ -26,7 +26,7 @@ export function visibleEntry(e: Entry, tweaker: boolean): boolean {
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || tweaker // Bot-to-Bot cards are part of the chat in every mode
   if (b.kind === 'tool_call' && isReadTool(b.name)) return !b.via || tweaker // one collapsed line, even in normal mode
-  if (b.kind === 'widget' && b.type === 'claude-code.session') return false // the Code rail lists it; the side panel opens it
+  if (b.kind === 'widget' && b.type === 'claude-code.session') return false // the Coding sessions tab lists it; the side panel opens it
   if (!tweaker && b.kind === 'assistant_text' && b.streaming) return false // simple mode shows the bubble once it is finished
   if (tweaker) return true
   if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, routine/task events

@@ -27,7 +27,7 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export const ALL_TABS = ['Details', 'Subagents', 'Coding sessions', 'Library', 'Computer', 'Context'] as const
+export const ALL_TABS = ['Details', 'Coding sessions', 'Library', 'Computer', 'Context'] as const
 export type Tab = (typeof ALL_TABS)[number]
 /** Context (what is in the prompt) is Tweaker mode only. Tool runs use the live side panel, not a tab. */
 export const tabsFor = (tweaker: boolean): readonly Tab[] => ALL_TABS.filter((t) => t !== 'Context' || tweaker)
@@ -74,7 +74,6 @@ export function RightPane({ agent, request, plan, onClose }: { agent: Agent; req
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && <Details agent={agent} plan={plan} />}
-        {tab === 'Subagents' && <Subagents agent={agent} />}
         {tab === 'Coding sessions' && <CodingSessions agentId={agent.id} focus={focus} />}
         {tab === 'Library' && <Library agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
@@ -112,6 +111,7 @@ function Activity({ agent }: { agent: Agent }) {
 
 function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
   const { tasks, routines, advancedMode } = useApp()
+  const now = useNow(1000)
   const work = tasks.filter((t) => t.agentId === agent.id)
   const [mine, setMine] = useState<MemoryLine[] | null>(null)
   const [shared, setShared] = useState<MemoryLine[] | null>(null)
@@ -159,6 +159,10 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
         </section>
       )}
       <section className="pane-section">
+        <h3 className="pane-title">Subagents</h3>
+        <SubagentList tasks={work} tweaker={advancedMode} now={now} />
+      </section>
+      <section className="pane-section">
         <h3 className="pane-title">Tasks</h3>
         <TaskList tasks={work.filter((t) => t.kind !== 'subagent')} />
       </section>
@@ -176,16 +180,6 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
         {list(`${agent.name}'s memory`, mine, setMine, 'No memories')}
       </section>
     </>
-  )
-}
-
-function Subagents({ agent }: { agent: Agent }) {
-  const { tasks, advancedMode } = useApp()
-  const now = useNow(1000)
-  return (
-    <section className="pane-section">
-      <SubagentList tasks={tasks.filter((t) => t.agentId === agent.id)} tweaker={advancedMode} now={now} />
-    </section>
   )
 }
 

@@ -5,38 +5,30 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { CodeEvent, CodeSession, Task } from '@boathouse/protocol'
 import { SubagentList } from '../renderer/src/components/Lists'
 import { tabsFor } from '../renderer/src/components/RightPane'
+import { ActivityStream } from '../renderer/src/components/code/ActivityStream'
 import { CodingSessionList } from '../renderer/src/components/code/BotCoding'
 import { codingRows, confirmedStatus } from '../renderer/src/lib/code/rows'
-import { eventsToLines } from '../renderer/src/lib/code/terminal'
 import { subagentRows } from '../renderer/src/lib/subagents'
 
-test('tabsFor: Details, Subagents, Coding sessions, Library, Computer; Context only in Tweaker mode', () => {
-  assert.deepEqual([...tabsFor(false)], ['Details', 'Subagents', 'Coding sessions', 'Library', 'Computer'])
+test('tabsFor: Details, Coding sessions, Library, Computer; Context only in Tweaker mode', () => {
+  assert.deepEqual([...tabsFor(false)], ['Details', 'Coding sessions', 'Library', 'Computer'])
   assert.ok(tabsFor(true).includes('Context'))
   assert.ok(!tabsFor(false).includes('Context'))
 })
 
-test('eventsToLines renders text, tool calls, results, notes and the finish line', () => {
-  const b = { id: 's', at: 0 }
-  const ev = [
-    { ...b, seq: 1, kind: 'text', text: 'Hello' },
-    { ...b, seq: 2, kind: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls   -la' } },
-    { ...b, seq: 3, kind: 'tool_result', toolUseId: 't1', tail: 'a\nb\n', isError: false },
-    { ...b, seq: 4, kind: 'tool_result', toolUseId: 't1', tail: 'boom', isError: true },
-    { ...b, seq: 5, kind: 'tool_result', toolUseId: 't1', tail: '  ', isError: false },
-    { ...b, seq: 6, kind: 'note', text: 'n' },
-    { ...b, seq: 7, kind: 'status', state: 'idle' },
-    { ...b, seq: 8, kind: 'result', costUsd: 0.5, turns: 1, durationMs: 1, subtype: 'success' },
-  ] as unknown as CodeEvent[]
-  assert.deepEqual(eventsToLines(ev), [
-    { kind: 'text', text: 'Hello' },
-    { kind: 'cmd', text: '$ Bash ls -la' },
-    { kind: 'out', text: 'a\nb' },
-    { kind: 'err', text: 'boom' },
-    { kind: 'note', text: 'n' },
-    { kind: 'note', text: '[idle]' },
-    { kind: 'done', text: 'Finished · $0.50 · 1 turn' },
-  ])
+test('session transcript is read-only; a finished tool call is muted text', () => {
+  const events = [
+    { seq: 1, at: 1, kind: 'text', text: 'Hello' },
+    { seq: 2, at: 2, kind: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } },
+    { seq: 3, at: 3, kind: 'tool_result', toolUseId: 't1', tail: 'a', isError: false },
+    { seq: 4, at: 4, kind: 'tool_use', id: 't2', name: 'Read', input: { file_path: 'a.ts' } },
+  ] as CodeEvent[]
+  const html = renderToStaticMarkup(createElement(ActivityStream, { events, agentId: 'a', sessionId: 's', live: true }))
+  assert.match(html, /Hello/)
+  assert.match(html, /code-tool muted/)
+  assert.match(html, /\$ ls/)
+  assert.match(html, /a\.ts/)
+  assert.doesNotMatch(html, /<button|Steer|Resume|Queue merge|Approve|Deny/)
 })
 
 const session = (over: Partial<CodeSession> = {}): CodeSession => ({
