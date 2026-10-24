@@ -147,6 +147,15 @@ const memory: PluginManifest = {
       if (!(await provider().remove(c.req.param('id')))) throw new HttpError(404, 'No such memory')
       return c.json({ ok: true })
     })
+    app.patch('/api/memories/:id', async (c) => {
+      const { text } = z.object({ text: z.string() }).parse(await c.req.json())
+      const m = provider()
+      if (!m.edit) throw new HttpError(400, 'Not available yet')
+      try {
+        if (!(await m.edit(c.req.param('id'), text))) throw new HttpError(404, 'No such memory')
+      } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, errMsg(e)) }
+      return c.json({ ok: true })
+    })
     // JSON lines {scope, agentId, text, createdAt, source?}: the owner-driven way to move memory between providers.
     app.get('/api/memories/export', async (c) => {
       const agentId = c.req.query('agentId') || undefined, scope = scopeQ(c.req.query('scope'))
