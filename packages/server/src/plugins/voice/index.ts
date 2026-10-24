@@ -85,7 +85,9 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
       const fail = (e: unknown) => {
         if (e instanceof SlotError) return { status: 503 as const, body: { error: 'no_key', message: e.message } } // the chosen engine is not ready; its message says why
         const v = e instanceof VoiceError ? e : new VoiceError(502, 'provider', 'Voice failed. Try again.')
-        return v.code === 'no_key' ? { status: 503 as const, body: { error: 'no_key', message: v.message } } : { status: 502 as const, body: { error: 'provider', message: v.message } }
+        if (v.code === 'no_key') return { status: 503 as const, body: { error: 'no_key', message: v.message } }
+        if (v.code === 'empty') return { status: 400 as const, body: { error: 'empty', message: v.message } }
+        return { status: 502 as const, body: { error: 'provider', message: v.message } }
       }
 
       app.get('/api/voice', (c) => {
