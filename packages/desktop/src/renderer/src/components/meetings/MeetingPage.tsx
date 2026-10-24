@@ -42,7 +42,7 @@ function Live() {
             placeholder="Rough notes"
             onChange={(e) => recorder.setNotes(e.target.value)}
           />
-          <Expanded text={r.expanded} busy={r.expanding} action={recording ? <button className="btn sm" disabled={r.expanding} onClick={() => void recorder.expandNow()}>Expand now</button> : null} />
+          <Expanded text={r.expanded} busy={r.expanding} />
         </div>
         <div className="mt-col">
           {r.prefs.liveAnswers && hints.length > 0 && (
@@ -57,6 +57,7 @@ function Live() {
         {recording
           ? <button className="btn danger" onClick={() => void recorder.stop()}>Stop</button>
           : <span className="row gap-2"><Spinner label="Writing your notes" /><span>{writingLabel(m.pending)}</span></span>}
+        {recording && <More><button type="button" className="btn sm" role="menuitem" disabled={r.expanding} onClick={() => void recorder.expandNow()}>Expand</button></More>}
       </footer>
     </div>
   )
@@ -93,25 +94,38 @@ function Past({ id, title }: { id: string; title: string }) {
       <div className="mt-cols">
         <div className="mt-col">
           <textarea className="mt-notes" aria-label="Meeting notes" readOnly value={m?.notes ?? ''} />
-          <Expanded text={m?.expanded ?? ''} busy={expanding} action={m && m.state !== 'recording' ? <button className="btn sm" disabled={expanding} onClick={() => void expand()}>{m.expanded ? 'Expand again' : 'Expand'}</button> : null} />
+          <Expanded text={m?.expanded ?? ''} busy={expanding} />
         </div>
         <div className="mt-col">
           <Transcript meetingId={id} segments={segments} speakers={speakers} onRenamed={loadSpeakers} />
         </div>
       </div>
       <footer className="mt-foot">
-        {m?.fileId && <button className="btn" onClick={() => openBeside({ type: 'file', id: m.fileId!, title: m.title, kind: 'md' }, m.agentId)}>Open notes</button>}
-        {m && m.state !== 'recording' && <button className="btn" disabled={busy} aria-busy={busy} onClick={() => void regenerate()}>Regenerate</button>}
+        {m?.fileId && <button className="btn" onClick={() => openBeside({ type: 'file', id: m.fileId!, title: `${m.title}.md`, kind: 'md' }, m.agentId)}>Open notes</button>}
+        {m && m.state !== 'recording' && <More>
+          <button type="button" className="btn sm" role="menuitem" disabled={expanding} onClick={() => void expand()}>Expand</button>
+          <button type="button" className="btn sm" role="menuitem" disabled={busy} aria-busy={busy} onClick={() => void regenerate()}>Regenerate</button>
+        </More>}
       </footer>
     </div>
   )
 }
 
-function Expanded({ text, busy, action }: { text: string; busy: boolean; action: ReactNode }) {
-  if (!text && !action && !busy) return null
+function More({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className="btn sm ghost" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}>More</button>
+      {open && <span className="row gap" role="menu">{children}</span>}
+    </>
+  )
+}
+
+function Expanded({ text, busy }: { text: string; busy: boolean }) {
+  if (!text && !busy) return null
   return (
     <section className="mt-expanded" aria-label="Expanded notes">
-      <div className="row gap-2"><strong className="grow">Expanded notes</strong>{busy && <span className="hint">Expanding…</span>}{action}</div>
+      <div className="row gap-2"><strong className="grow">Expanded notes</strong>{busy && <span className="hint">Expanding…</span>}</div>
       {text && <Markdown text={text} />}
     </section>
   )

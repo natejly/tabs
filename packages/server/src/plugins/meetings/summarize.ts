@@ -1,6 +1,8 @@
+import type { BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
-import { createFile, files, freePath, saveFile } from '../files/tools.js'
+import { baseName } from '../files/paths.js'
+import { createFile, files, freePath, writeFile } from '../files/tools.js'
 import { lineOf, linkTimes, mergeSegments, tlink } from './merge.js'
 import { askMarkdown as ask, data } from './model.js'
 import { meetingPrefs } from './prefs.js'
@@ -41,39 +43,152 @@ async function condense(ctx: Ctx, agentId: string, lines: string[]): Promise<str
 }
 
 export const day = (ctx: Ctx, t: number) => new Date(t).toLocaleDateString('en-CA', { timeZone: ctx.settings.timezone() })
-const fileName = (ctx: Ctx, m: Rec) => `Meeting - ${m.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled'} - ${day(ctx, m.startedAt)}.md`
+/** `Meeting - Title - date.md`. A title that already starts with "Meeting" is not prefixed again (`Meeting` was becoming `Meeting - Meeting`). */
+export function meetingFileName(title: string, date: string): string {
+  const t = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled'
+  const stem = /^meeting\b/i.test(t) ? t : `Meeting - ${t}`
+  return `${stem} - ${date}.md`
+}
+const fileName = (ctx: Ctx, m: Rec) => meetingFileName(m.title, day(ctx, m.startedAt))
+
+/** Owner notes, expanded notes, and the linked transcript. This is the file while a meeting is still going. */
+export function liveMarkdown(ctx: Ctx, m: Rec): string {
+  const names = speakerNames(ctx, m.id), segs = mergeSegments(segsOf(ctx, m.id))
+  return `# ${m.title}\n\n## Notes\n${m.notes || '(none)'}${m.expanded ? `\n\n## Expanded notes\n${m.expanded}` : ''}\n\n## Transcript\n${segs.map((s) => lineOf(s, names).replace(/^\[[^\]]*\]/, tlink(m.id, s.t0))).join('\n')}`
+}
+
+const missingLines = (md: string, notes: string) => notes.split('\n').map((l) => l.trim()).filter((l) => l && !md.includes(l))
+/** Guard in code, not prompt: the owner's lines are never dropped or rewritten. */
+const withNotes = (md: string, notes: string): string => {
+  const missing = missingLines(md, notes)
+  if (!missing.length) return md
+  return md.includes('## Your original notes') ? `${md}\n${missing.join('\n')}` : `${md}\n\n## Your original notes\n${missing.join('\n')}`
+}
+
+/** One chain per meeting: an older save cannot land after a newer one. */
+const tails = new Map<string, Promise<unknown>>()
+export function queueMeeting<T>(id: string, fn: () => Promise<T> | T): Promise<T> {
+  const prev = tails.get(id) ?? Promise.resolve()
+  const run = prev.then(fn, fn) as Promise<T>
+  tails.set(id, run.then(() => {}, () => {}))
+  return run
+}
+
+const gen = new Map<string, number>()
+const timers = new Map<string, ReturnType<typeof setTimeout>>()
+/** Tests stretch this so a timer cannot write between assertions. */
+export const notesFileEnv = { debounceMs: 800 }
+const bump = (id: string): number => gen.set(id, (gen.get(id) ?? 0) + 1).get(id)!
+
+function remember(ctx: Ctx, id: string, fileId: string): void {
+  const cur = meetings(ctx).get(id)
+  if (!cur || cur.fileId === fileId) return
+  meetings(ctx).put({ ...cur, fileId })
+}
+
+/**
+ * Write `md` onto this meeting's file. Same id every time: an editor save is snapshotted, then this write wins.
+ * A stale version does not open a second file. Disk write is atomic (temp file, then rename).
+ */
+export function writeMeetingFile(ctx: Ctx, m: Rec, md: string): BotFile {
+  const name = fileName(ctx, m)
+  const ref = { id: m.agentId, shared: false as const }
+  files(ctx).reconcile(ref)
+  const old = (m.fileId && files(ctx).get(m.fileId)) || files(ctx).byPath(ref, name)
+  if (old && !old.blobId && old.kind !== 'other') {
+    const cur = old.path ?? old.name
+    const path = !cur.includes('/') && /^Meeting - Meeting - /i.test(cur) && cur !== name ? name : cur
+    if (old.text === md && cur === path) return old
+    return writeFile(ctx, { ...old, text: md, name: baseName(path), path }, 'agent')
+  }
+  return createFile(ctx, m.agentId, freePath(ctx, m.agentId, name), md, 'agent', 'plugin:meetings')
+}
+
+function commitNotes(ctx: Ctx, id: string, n: number): void {
+  if (gen.get(id) !== n) return
+  const m = meetings(ctx).get(id)
+  if (!m || m.state === 'ended' || m.state === 'failed') return
+  const f = writeMeetingFile(ctx, m, liveMarkdown(ctx, m))
+  if (gen.get(id) !== n) return
+  const cur = meetings(ctx).get(id)
+  if (!cur || cur.state === 'ended' || cur.state === 'failed') return
+  remember(ctx, id, f.id)
+}
+
+/** Debounced live notes and transcript onto the meeting's markdown file. */
+export function scheduleNotesFile(ctx: Ctx, id: string): void {
+  const n = bump(id)
+  const prev = timers.get(id)
+  if (prev) clearTimeout(prev)
+  const t = setTimeout(() => { timers.delete(id); void queueMeeting(id, () => commitNotes(ctx, id, n)) }, notesFileEnv.debounceMs)
+  t.unref()
+  timers.set(id, t)
+}
+
+export function cancelNotesFile(id: string): void {
+  const prev = timers.get(id)
+  if (prev) clearTimeout(prev)
+  timers.delete(id)
+  bump(id)
+}
+
+/** Run the pending debounced write now. No-op when nothing was scheduled. */
+export function flushNotesFile(ctx: Ctx, id: string): Promise<void> {
+  const prev = timers.get(id)
+  if (prev) clearTimeout(prev)
+  timers.delete(id)
+  const n = gen.get(id)
+  if (n === undefined) return Promise.resolve()
+  return queueMeeting(id, () => commitNotes(ctx, id, n))
+}
+
+/** Drop timers. Tests call this so a pending debounce cannot touch a closed database. */
+export function resetNotesFiles(): void {
+  for (const t of timers.values()) clearTimeout(t)
+  timers.clear(); gen.clear(); tails.clear()
+}
 
 /** Build the notes, guard the owner's lines, write (or re-version) the file. Sets state ended/failed; never throws. */
 export async function summarize(ctx: Ctx, id: string): Promise<void> {
+  cancelNotesFile(id)
   let m = meetings(ctx).get(id)
   if (!m) return
   try {
-    const names = speakerNames(ctx, id), segs = mergeSegments(segsOf(ctx, id))
-    let md: string
-    if (!meetingPrefs(ctx).summary) {
-      // No model call: the owner's notes, the last expanded notes, then the transcript with linked times.
-      md = `# ${m.title}\n\n## Notes\n${m.notes || '(none)'}${m.expanded ? `\n\n## Expanded notes\n${m.expanded}` : ''}\n\n## Transcript\n${segs.map((s) => lineOf(s, names).replace(/^\[[^\]]*\]/, tlink(id, s.t0))).join('\n')}`
-    } else {
+    m = meetings(ctx).get(id) ?? m
+    let md = ''
+    if (meetingPrefs(ctx).summary) {
+      const names = speakerNames(ctx, id), segs = mergeSegments(segsOf(ctx, id))
       const lines = segs.map((s) => lineOf(s, names))
       let transcript = lines.join('\n')
       if (transcript.length > limits.slice) transcript = await condense(ctx, m.agentId, lines)
       const user = [`Title: ${m.title}`, `Date: ${day(ctx, m.startedAt)}`, m.attendees?.length ? `Attendees: ${m.attendees.join(', ')}` : '', `\nOwner's notes:\n${m.notes || '(none)'}`, `\nTranscript:\n${data(transcript || '(empty)')}`].filter(Boolean).join('\n')
-      md = linkTimes(await ask(ctx, m.agentId, m.tracks.them === 'none' ? `${system(id)}\n${MIC_ONLY}` : system(id), user), id)
-      // Guard in code, not prompt: the owner's lines are never dropped or rewritten.
-      const missing = m.notes.split('\n').map((l) => l.trim()).filter((l) => l && !md.includes(l))
-      if (missing.length) md += `\n\n## Your original notes\n${missing.join('\n')}`
+      const raw = linkTimes(await ask(ctx, m.agentId, m.tracks.them === 'none' ? `${system(id)}\n${MIC_ONLY}` : system(id), user), id)
+      const after = meetings(ctx).get(id)
+      if (!after) return // deleted while the model was working: write nothing back
+      m = after
+      md = withNotes(raw, m.notes)
     }
-    if (!meetings(ctx).get(id)) return // deleted while the model was working: write nothing back
-    const name = fileName(ctx, m)
-    const old = m.fileId ? files(ctx).get(m.fileId) : undefined
-    const f = (old && saveFile(ctx, { ...old, name }, old.version, md)) || createFile(ctx, m.agentId, freePath(ctx, m.agentId, name), md, 'agent', 'plugin:meetings')
-    const fresh = meetings(ctx).get(id) ?? m
-    m = { ...fresh, state: 'ended', fileId: f.id, endedAt: fresh.endedAt ?? env.now() }
-    delete m.error
-  } catch (e) {
     if (!meetings(ctx).get(id)) return
-    m = { ...meetings(ctx).get(id)!, state: 'failed', error: `Could not write the notes: ${errMsg(e).slice(0, 200)}` }
+    await queueMeeting(id, () => {
+      const cur = meetings(ctx).get(id)
+      if (!cur) return
+      const text = meetingPrefs(ctx).summary ? withNotes(md, cur.notes) : liveMarkdown(ctx, cur)
+      const f = writeMeetingFile(ctx, cur, text)
+      const now = meetings(ctx).get(id)
+      if (!now) return
+      const next: Rec = { ...now, state: 'ended', fileId: f.id, endedAt: now.endedAt ?? env.now() }
+      delete next.error
+      meetings(ctx).put(next)
+    })
+  } catch (e) {
+    const cur = meetings(ctx).get(id)
+    if (!cur) return
+    // The model failed: keep the notes and transcript on the same file instead of dropping them.
+    let fileId = cur.fileId
+    try { fileId = writeMeetingFile(ctx, cur, liveMarkdown(ctx, cur)).id } catch { /* the error below is the one the owner sees */ }
+    m = { ...meetings(ctx).get(id)!, state: 'failed', fileId, error: `Could not write the notes: ${errMsg(e).slice(0, 200)}` }
+    meetings(ctx).put(m)
   }
-  meetings(ctx).put(m)
-  syncCard(ctx, m)
+  const done = meetings(ctx).get(id)
+  if (done) syncCard(ctx, done)
 }
