@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
 import { speak, stopSpeaking } from '../lib/speaker'
+import { resolveHandsFree } from '../lib/talk/engine'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
 import { TranscriberFields } from '../components/TranscriberFields'
 import { Field } from '../ui'
@@ -56,6 +57,7 @@ export function VoiceSection() {
   if (!vs) return null
 
   const hasKey = !!info?.openaiVoices.length
+  const handsFree = resolveHandsFree(vs.handsFree, hasKey)
   const natural = vs.engine === 'openai' && hasKey
   const value = natural ? OPENAI + vs.openaiVoice : vs.sayVoice ?? ''
   const pick = (v: string) => (v.startsWith(OPENAI) ? save({ engine: 'openai', tts: 'openai', openaiVoice: v.slice(OPENAI.length) }) : save({ engine: 'local', tts: 'local', sayVoice: v }))
@@ -113,6 +115,19 @@ export function VoiceSection() {
           </>
         )}
       </Field>
+      <Field label="Hands-free mode">
+        {(id) => (
+          <>
+            <select id={id} value={handsFree} onChange={(e) => void save({ handsFree: e.target.value as 's2s' | 'pipeline' })}>
+              <option value="s2s" disabled={!!info && !hasKey}>Speech-to-speech</option>
+              <option value="pipeline">Pipeline</option>
+            </select>
+            <span className="hint">Lower latency, most natural. Needs an OpenAI key; audio is sent to OpenAI.</span>
+            {info && !hasKey && <span className="hint">Speech-to-speech needs an OpenAI key, so this uses Pipeline.</span>}
+            <span className="hint">Can run more locally, and every step is visible as text. Higher latency.</span>
+          </>
+        )}
+      </Field>
       <label className="check"><input type="checkbox" checked={vs.wake} onChange={(e) => void save({ wake: e.target.checked })} /> Wake word</label>
       <span className="hint">“Hey Boathouse” starts a hands-free session. Listening stays on this Mac and is off until you turn it on. macOS will ask for the microphone and on-device speech recognition. To use a different keyword, train an openWakeWord model or a Porcupine keyword and swap the phrase in the wake helper.</span>
       {wakeNote && <span className="hint" role="status">{wakeNote}</span>}
@@ -162,18 +177,7 @@ export function VoiceAdvanced() {
     <div className="stack gap-3" role="group" aria-label="Voice engines">
       <span className="item-title">Voice</span>
       <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
-      <Field label="Talk mode engine" error={err}>
-        {(id) => (
-          <>
-            <select id={id} value={vs.talkMode} onChange={(e) => void save({ talkMode: e.target.value as VoiceSettings['talkMode'] })}>
-              <option value="standard">Standard</option>
-              <option value="realtime" disabled={!info?.realtime.available && vs.talkMode !== 'realtime'}>OpenAI Realtime{info?.realtime.available ? '' : ' - needs an OpenAI key'}</option>
-            </select>
-            {vs.talkMode === 'realtime' && <span className="hint">Audio streams to OpenAI both ways. Lower latency. Tool calls still ask on screen.</span>}
-          </>
-        )}
-      </Field>
-      <Field label="Model for spoken turns">
+      <Field label="Model for spoken turns" error={err}>
         {(id) => (
           <>
             <select id={id} value={vs.voiceModel} onChange={(e) => void save({ voiceModel: e.target.value as VoiceModelMode })}>
