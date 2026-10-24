@@ -4,8 +4,8 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, report, resume, startSession, steer, stepOf, stop, tick } from './runner.js'
-import { config, env as clock, events, sessions, type Rec } from './store.js'
+import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, report, resume, startSession, steer, stepOf, stop, termSize, tick } from './runner.js'
+import { config, env as clock, events, originOf, sessions, type Rec } from './store.js'
 
 interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
 
@@ -150,6 +150,22 @@ t('lastText is capped at 2 KB', [[init(), say('y'.repeat(5000)), done()]], async
   const id = await x.start()
   await idle(x, id)
   assert.equal(x.get(id).lastText!.length, 2048)
+})
+
+t('owner input during a running turn is delivered on the same process', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  assert.equal(originOf(x.get(id)), 'agent')
+  assert.equal(x.fakes.length, 1)
+  await steer(x.ctx, id, 'look at the tests')
+  assert.equal(x.fakes.length, 1)
+  assert.equal(x.get(id).live, true)
+  assert.equal(x.get(id).state, 'running')
+  await waitFor(() => x.fakes[0]!.pushed.some((p) => p.message.content === 'look at the tests'))
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Owner: look at the tests'))
+  await steer(x.ctx, id, '', 'now', { cols: 80, rows: 24 })
+  assert.deepEqual(termSize(x.ctx, id), { cols: 80, rows: 24 })
+  assert.equal(events(x.ctx, id).filter((e) => e.kind === 'note' && e.text.startsWith('Owner:')).length, 1)
 })
 
 t('steer pushes a user message with priority; steering an idle session runs it again', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
