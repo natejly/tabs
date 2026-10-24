@@ -43,14 +43,14 @@ test('palette: no Settings, Activity, or Usage; has New crew and New agent', asy
   expect(labels, `palette labels: ${labels.join(' | ')}`).toContain('New agent')
 })
 
-test('sidebar: generated agent icons are gone', async ({ page }) => {
-  const pebbles = () => page.locator('.rail .pb')
-  await expect(pebbles(), 'icon rail shows generated pebbles').toHaveCount(0)
+test('sidebar: each agent row shows its icon', async ({ page }) => {
+  await expect(page.locator('.rail .rail-bot .pb').first()).toBeVisible()
   await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
   await page.reload()
   await page.locator('.rail.wide').waitFor()
-  await expect(pebbles(), 'wide sidebar shows generated pebbles').toHaveCount(0)
-  await expect(page.locator('.rail').getByRole('button', { name: 'Bot 01' })).toBeVisible()
+  const row = page.locator('.rail-rows .rail-row', { has: page.locator('b', { hasText: /^Bot 01$/ }) })
+  await expect(row).toBeVisible()
+  await expect(row.locator('.pb')).toBeVisible()
 })
 
 type Sample = { working: boolean; boat: boolean; rowing: boolean; reply: boolean }
