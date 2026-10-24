@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { Routine, Task } from '@boathouse/protocol'
 import { proactivityOf } from '../../agents.js'
 import type { Ctx } from '../../ctx.js'
@@ -144,7 +145,7 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
         })
         onRoutine(ctx, r)
         ctx.suggestions.addNotice(e.agentId, `Scheduled a follow-up for ${p.what}.`)
-      } catch (err) { console.error(`[proactive] promise: ${errMsg(err)}`) }
+      } catch (err) { log.error('proactive', `[proactive] promise: ${errMsg(err)}`) }
     }
     return
   }
@@ -183,7 +184,7 @@ const proactive: PluginManifest = {
     })
     if (process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))) return off
     const timer = setInterval(() => {
-      try { sweep(ctx); postMorning(ctx) } catch (e) { console.error(`[proactive] ${errMsg(e)}`) }
+      try { sweep(ctx); postMorning(ctx) } catch (e) { log.error('proactive', `[proactive] ${errMsg(e)}`) }
     }, 60_000)
     timer.unref()
     return () => { off(); clearInterval(timer) }

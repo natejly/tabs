@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { Meeting, MeetingSegment, MeetingSpeaker, UpcomingMeeting } from '@boathouse/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
@@ -71,7 +72,7 @@ export function finish(ctx: Ctx, id: string, wait = true): Promise<void> {
       await Promise.race([Promise.allSettled(pending), new Promise((r) => (t = setTimeout(r, env.endWaitMs)))]).finally(() => clearTimeout(t))
     }
     await summarize(ctx, id)
-  })().catch((e) => console.error('[meetings] summary job failed:', errMsg(e))).finally(() => { jobs.delete(id); clearSpeakers(id); clearHints(id); clearAssist(id) })
+  })().catch((e) => log.error('meetings', '[meetings] summary job failed:', { extra: errMsg(e) })).finally(() => { jobs.delete(id); clearSpeakers(id); clearHints(id); clearAssist(id) })
   jobs.set(id, job)
   return job
 }

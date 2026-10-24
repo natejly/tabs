@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { PluginManifest } from '../types.js'
 import { collectHealth, probeBins, publishHealth } from './check.js'
 
@@ -17,7 +18,7 @@ const health: PluginManifest = {
   suggestable: false,
   start: (ctx) => {
     if (process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))) return () => {}
-    const run = () => { try { publishHealth(ctx, collectHealth(ctx, probeBins())) } catch (e) { console.error('[health]', e instanceof Error ? e.message : e) } }
+    const run = () => { try { publishHealth(ctx, collectHealth(ctx, probeBins())) } catch (e) { log.error('health', '[health]', { extra: e instanceof Error ? e.message : e }) } }
     const first = setTimeout(run, 15_000)
     const daily = setInterval(run, DAY)
     first.unref()

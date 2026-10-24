@@ -19,6 +19,8 @@ import { Slots } from './slots.js'
 import type { SlotId } from '@boathouse/protocol'
 import { Skills } from './skills.js'
 import { Suggestions } from './suggestions.js'
+import { initErrors } from './errors.js'
+import { initLog, log } from './log.js'
 import { Trace } from './trace.js'
 import { Triggers } from './plugins/routines/triggers.js'
 import { Scheduler } from './scheduler.js'
@@ -62,6 +64,8 @@ export interface Ctx {
 
 export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>> }): Ctx {
   const cfg = o.cfg ?? loadConfig()
+  initLog(cfg.dataRoot)
+  initErrors(cfg.dataRoot)
   const manifests = [...BUILTIN, ...(o.plugins ?? [])]
   const decl = checkDeclarations(manifests)
   const db = openDb(cfg.dataRoot, decl)
@@ -126,14 +130,14 @@ export async function recover(ctx: Ctx): Promise<void> {
     try {
       await p.migrate?.(ctx)
     } catch (e) {
-      console.error(`[migrate] ${p.id}:`, errMsg(e))
+      log.error('migrate', `[migrate] ${p.id}:`, { extra: errMsg(e) })
     }
   }
   ctx.plugins.start()
   ctx.inbox.reconcile() // after start: sources have settled, re-publish what still waits and drop the stale
   ctx.agents.ensureMain()
   for (const p of ctx.plugins.list()) {
-    try { p.booted?.(ctx) } catch (e) { console.error(`[booted] ${p.id}:`, errMsg(e)) }
+    try { p.booted?.(ctx) } catch (e) { log.error('booted', `[booted] ${p.id}:`, { extra: errMsg(e) }) }
   }
   ctx.outputs.sweep() // L3: 7-day expiry
   ctx.scheduler.start()

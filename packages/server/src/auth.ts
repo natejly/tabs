@@ -1,3 +1,4 @@
+import { log } from './log.js';
 import crypto from 'node:crypto'
 import type { MiddlewareHandler } from 'hono'
 import { isTailnetIpv4, type Principal } from '@boathouse/protocol'
@@ -43,7 +44,7 @@ export function makeAuthenticate(ctx: Ctx, ownerToken: string): (token?: string)
       try {
         const hit = p.principal(ctx, token)
         if (hit) return hit
-      } catch (e) { console.error(`[auth] ${p.id}.principal`, e) }
+      } catch (e) { log.error('auth', `[auth] ${p.id}.principal`, { extra: e }) }
     }
     return null
   }
