@@ -118,6 +118,13 @@ export function ContextPage({ save }: { save: Save }) {
   return (
     <Sec title="Context">
       <p className="hint">How much goes into every prompt. Bots can override these in their own settings.</p>
+      <div className="row gap-3">
+        <div className="grow stack">
+          <span className="item-title">Conversation tree</span>
+          <span className="hint">Older messages fold into summaries the Bot writes. The conversation is kept.</span>
+        </div>
+        <Switch checked={settings.loop.ctxtree} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
+      </div>
       <ContextFields value={global} onChange={(v) => save(toPatch(settings, v))} />
       <div className="row gap-3">
         <div className="grow stack">
