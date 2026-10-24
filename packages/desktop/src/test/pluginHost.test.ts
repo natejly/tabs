@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppRow } from '@boathouse/protocol'
 import { moreEntries, rowsForMore } from '../renderer/src/lib/plugins'
-import { createPluginHost, meetingsDesktop, panelsIn, voiceDesktop, voiceThreadOpen, voiceThreadStored } from '../renderer/src/lib/pluginHost'
+import { codingDesktop, createPluginHost, enabledDesktopIds, meetingsDesktop, panelsIn, voiceDesktop, voiceThreadOpen, voiceThreadStored } from '../renderer/src/lib/pluginHost'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
 
@@ -101,6 +101,44 @@ test('disabling meetings removes its UI, IPC, shortcuts and More entry; enabling
   assert.equal(hotkey && overlay && ipc, true)
   assert.ok(h.snapshot().screens.some((s) => s.pluginId === 'meetings' && s.id === 'host'))
   assert.deepEqual(labels(), ['Meetings', 'New bot', 'New crew'])
+})
+
+test('disabling coding removes its UI, settings, IPC and More entry and does not stop sessions', () => {
+  const h = createPluginHost()
+  const sessions = ['s1']
+  const stopped: string[] = []
+  let ipc = false
+  h.add({
+    ...codingDesktop,
+    ipc: () => { ipc = true; return () => { ipc = false } },
+  })
+  const rows = [row({ id: 'claude-code', name: 'Claude Code', app: true }), row({ id: 'cursor', name: 'Cursor', app: true })]
+  const labels = () => moreEntries(rowsForMore(rows, ['coding'], h.snapshot().enabled), '', false, h.snapshot().more).map((e) => e.label)
+  h.sync(enabledDesktopIds(['coding'], []))
+  const on = h.snapshot()
+  assert.equal(ipc, true)
+  assert.ok(on.screens.some((s) => s.pluginId === 'coding' && s.id === 'host' && s.slot === 'shell'))
+  assert.ok(on.settings.some((s) => s.pluginId === 'coding' && s.title === 'Coding session view' && s.place === 'general'))
+  assert.ok(on.more.some((s) => s.label === 'Coding'))
+  assert.deepEqual(on.main, [{ pluginId: 'coding', ipc: true, shortcuts: false, windows: false }])
+  assert.deepEqual(labels(), ['Coding', 'New bot', 'New crew'])
+  for (const id of ['coding', 'claude-code', 'cursor', 'code']) {
+    h.sync(enabledDesktopIds(['coding'], [id]))
+    assert.equal(ipc, false, id)
+    assert.equal(h.snapshot().screens.some((s) => s.pluginId === 'coding'), false, id)
+    assert.equal(h.snapshot().settings.some((s) => s.pluginId === 'coding'), false, id)
+    assert.equal(h.snapshot().more.some((s) => s.label === 'Coding'), false, id)
+    assert.deepEqual(h.snapshot().main, [], id)
+    assert.deepEqual(labels(), ['New bot', 'New crew'], id)
+    assert.deepEqual(sessions, ['s1'])
+    assert.deepEqual(stopped, [])
+  }
+  h.sync(enabledDesktopIds(['voice', 'coding'], []))
+  assert.equal(ipc, true)
+  assert.ok(h.snapshot().screens.some((s) => s.pluginId === 'coding' && s.id === 'host'))
+  assert.deepEqual(labels(), ['Coding', 'New bot', 'New crew'])
+  assert.deepEqual(enabledDesktopIds(['voice', 'meetings', 'coding'], ['voice']), ['meetings', 'coding'])
+  assert.deepEqual(sessions, ['s1'])
 })
 
 test('More menu lists a plugin contribution only while it is enabled', () => {
