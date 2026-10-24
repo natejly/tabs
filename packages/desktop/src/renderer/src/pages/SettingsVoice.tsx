@@ -1,11 +1,14 @@
-import { DEFAULT_VOICE_SETTINGS, type LocalWhisperStatus, type MicStatus, type VoiceEngineChoice, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_QUICK_CHECKS, DEFAULT_VOICE_SETTINGS, QUICK_CHECK_MODELS, type LocalWhisperStatus, type MicStatus, type VoiceEngineChoice, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
 import { speak, stopSpeaking } from '../lib/speaker'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
+import { ModelPicker } from '../components/ModelPicker'
 import { TranscriberFields } from '../components/TranscriberFields'
-import { Field } from '../ui'
+import { Field, Switch } from '../ui'
+import { useApp } from '../context'
+import type { Save } from './common'
 
 const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not allowed', 'not-determined': 'Not asked', restricted: 'Blocked by your Mac' }
 const PAUSES = [500, 700, 1000, 1500]
@@ -16,6 +19,27 @@ const MODEL_HINT: Record<VoiceModelMode, string> = {
   auto: 'Short, casual turns that need no tools get a quick answer from a small fast model; everything else uses the Bot\'s own model.',
   same: 'Every spoken turn uses the Bot\'s own model.',
   fast: 'Every spoken turn uses a small fast model of the same provider. Fastest, but it may think less on hard questions.',
+}
+
+/** Cheap yes/no helper. Shown in normal settings; risky actions still ask the owner. */
+export function QuickChecks({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const q = settings.quickChecks ?? DEFAULT_QUICK_CHECKS
+  const options = QUICK_CHECK_MODELS.map((m) => ({ id: m.id, label: m.label, disabled: !!m.unavailable, reason: m.unavailable }))
+  return (
+    <div className="field">
+      <div className="row gap-3">
+        <div className="grow stack">
+          <span className="item-title">Quick checks</span>
+          <span className="hint">Uses a fast, low-cost helper for simple yes-or-no decisions. Anything risky still asks you.</span>
+        </div>
+        <Switch checked={q.enabled} label="Quick checks" onChange={(v) => void save({ quickChecks: { ...q, enabled: v } })} />
+      </div>
+      <Field label="Quick check model">
+        {(id) => <ModelPicker id={id} label="Quick check model" value={q.model} options={options} onChange={(model) => void save({ quickChecks: { ...q, model } })} />}
+      </Field>
+    </div>
+  )
 }
 
 /** General > Voice: talk-mode status, quick-entry shortcut, voice, microphone. Engine choices live in Settings > Models. */
