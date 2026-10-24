@@ -47,12 +47,13 @@ test('research: starters and the Files help line', () => {
   assert.match(helpLine({ view: 'library' }), /notes and documents/)
 })
 
-test('creative: bye is a message, silence ends the call, a pending card swallows speech', () => {
+test('creative: bye hangs up, silence ends the call, a pending card swallows speech', async () => {
+  const { voiceTurn } = await import('../renderer/src/lib/talk/endCall')
+  assert.equal(await voiceTurn('bye', async () => null), 'end')
+  assert.equal(await voiceTurn('what time is it', async () => null), 'send')
   const s = createTalkState(0)
-  const bye = talkReduce(s, { type: 'utterance', text: 'bye' })
-  assert.equal(bye.state.phase, 'thinking')
-  assert.deepEqual(bye.actions.map((a) => a.type), ['send'])
-  assert.equal(bye.actions[0]?.type === 'send' && bye.actions[0].text, 'bye')
+  const said = talkReduce(s, { type: 'utterance', text: 'what time is it' })
+  assert.equal(said.actions.filter((a) => a.type === 'send').length, 1)
   const ended = talkReduce(s, { type: 'end', reason: 'button' })
   assert.equal(ended.state.phase, 'ending')
   assert.ok(ended.actions.some((a) => a.type === 'end' && a.reason === 'button'))

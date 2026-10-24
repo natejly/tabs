@@ -69,6 +69,18 @@ async function rawOk(res: Response): Promise<Response> {
 }
 
 export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
+/** Server runs the parting-greeting check. If it cannot be reached, the strict phrase list decides. */
+export async function voiceEnding(text: string): Promise<boolean> {
+  try {
+    const res = await rawFetch('/api/voice/end-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
+    if (res.ok) {
+      const j = (await res.json()) as { end?: boolean }
+      if (typeof j.end === 'boolean') return j.end
+    }
+  } catch { /* offline */ }
+  const { shouldEndCall } = await import('./lib/talk/endCall')
+  return shouldEndCall(text, async () => null)
+}
 export const voiceLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local'))).json()
 export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/voice/local/install', { method: 'POST' })) }
 export const setWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }))).json()

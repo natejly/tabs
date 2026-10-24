@@ -21,6 +21,7 @@ import { showHelp } from '../lib/helpme'
 import { holdFnHint } from '../lib/micHint'
 import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
+import { useVoiceSettings } from '../lib/voiceApi'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
@@ -225,6 +226,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
 
   const talk = useTalk()
+  const [vs] = useVoiceSettings()
+  const push = vs?.handsFree === 'ptt'
   const voiceFor = (t: string) => spokenVoice(talk.active && talk.agentId === agentId ? 'handsfree' : 'typed', t)
   const submit = async (payload: Payload, queue = false) => {
     setSending(true)
@@ -374,7 +377,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           {!isCrew && (
             <>
               {!advancedMode && holdFnHint(micSeen) && <span className="mic-hint">{holdFnHint(micSeen)}</span>}
-              <Tip label={advancedMode ? hands.label : hands.live ? PLAIN.handsOff : 'Hold fn to talk. Click to keep talking.'} side="top"><button type="button" className={`btn ghost icon voice-mic${advancedMode ? '' : ' prominent'}${hands.live ? ' on' : ''}`} aria-label={advancedMode ? 'Hands-free voice' : hands.live ? PLAIN.handsOff : PLAIN.micLabel} aria-pressed={hands.pressed} title={hands.label} disabled={halted} onClick={() => { seeMic(); emit('talk:toggle', agentId) }}>
+              <Tip label={push ? 'Hold the mic or the fn key to talk.' : advancedMode ? hands.label : hands.live ? PLAIN.handsOff : 'Hold fn to talk. Click to keep talking.'} side="top"><button type="button" className={`btn ghost icon voice-mic${advancedMode ? '' : ' prominent'}${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : advancedMode ? 'Hands-free voice' : hands.live ? PLAIN.handsOff : PLAIN.micLabel} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
+                onPointerDown={() => { if (!push) return; seeMic(); talk.hold(true); if (!talk.active) void talk.start(agentId) }}
+                onPointerUp={() => { if (push) talk.hold(false) }}
+                onPointerLeave={() => { if (push) talk.hold(false) }}
+                onClick={() => { if (push) return; seeMic(); emit('talk:toggle', agentId) }}>
                 <Icon name="mic" size={advancedMode ? 16 : 28} />
                 {hands.live && <span className="boat-live" aria-hidden="true" />}
               </button></Tip>

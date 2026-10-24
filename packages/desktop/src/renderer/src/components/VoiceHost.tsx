@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react'
-import { api, transcribe, voiceInfo } from '../api'
+import { api, transcribe, voiceEnding, voiceInfo } from '../api'
 import { useApp } from '../context'
 import { showHelp } from '../lib/helpme'
 import { useEvents } from '../useEvents'
 import { cleanForSpeech } from '../lib/speech'
 import { speak } from '../lib/speaker'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
+import { getPanel, patchPanel, pushLine } from '../lib/talk/panel'
 import { dictationEngine, markTurn, setPttRecording, setWakeArmed, shouldPlayTts, spokenVoice, takeTurn } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
@@ -28,7 +29,7 @@ export function VoiceHost() {
   settingsRef.current = settings
 
   const begin = async () => {
-    if (rec.current) return
+    if (talkOn.current || rec.current || getPanel().muted) return
     const id = agentId.current
     if (!id) return
     const mock = (window as Win).__voiceMockAudio
@@ -66,6 +67,14 @@ export function VoiceHost() {
     let text = ''
     try { text = (await transcribe(blob, { engine })).trim() } catch { return }
     if (!text) return
+    const fresh = !getPanel().active
+    patchPanel({ active: true, agentId: id, listen: 'ptt', phase: 'thinking', ...(fresh ? { lines: [] } : {}) })
+    pushLine('user', text)
+    if (await voiceEnding(text)) {
+      if (settingsRef.current && !getPanel().muted) await speak('Bye!', settingsRef.current)
+      patchPanel({ active: false, phase: 'listening', lines: [] })
+      return
+    }
     const line = showHelp(text, place.current)
     if (line) { if (settingsRef.current) void speak(line, settingsRef.current); return }
     markTurn(id, 'ptt', text)
@@ -100,7 +109,10 @@ export function VoiceHost() {
       if (b.kind !== 'assistant_text' || b.streaming) return
       const turn = takeTurn(selected.id)
       if (!turn || !settingsRef.current) return
-      if (shouldPlayTts(turn.origin, turn.text, talkOn.current)) void speak(cleanForSpeech(b.text), settingsRef.current)
+      const said = cleanForSpeech(b.text)
+      if (said) pushLine('assistant', said)
+      if (!talkOn.current) patchPanel({ active: false, phase: 'listening' })
+      if (shouldPlayTts(turn.origin, turn.text, talkOn.current) && !getPanel().muted) void speak(said, settingsRef.current)
     },
   }, [selected?.id])
   return null
