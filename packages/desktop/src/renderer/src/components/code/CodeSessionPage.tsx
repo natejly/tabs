@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import type { Entry } from '@boathouse/protocol'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { errText } from '../../api'
+import { requestPane } from '../../lib/bus'
 import { useApp } from '../../context'
 import { codeApi, cursorApi } from '../../lib/code/api'
 import { stateBadge, stateLabel } from '../../lib/code/text'
-import { Banner } from '../../ui'
-import { ActivityStream } from './ActivityStream'
+import { sessionView, setSessionView, subscribeCodingView, type CodeView } from '../../lib/code/view'
+import { Banner, Segmented } from '../../ui'
+import { Icon } from '../icons'
+import { ActivityStream, SummaryBubbles } from './ActivityStream'
 import { usePanelOpen, usePoll, useSessionEvents } from './hooks'
+import { TermView } from './TermView'
 
 /** The input line. No buttons: Enter sends, Shift+Enter adds a line. Paste is the textarea's own. `origin` 'user' opens focused; either origin accepts input. */
 export function SessionInput({ origin, live, value, onChange, onSubmit }: {
@@ -20,6 +25,40 @@ export function SessionInput({ origin, live, value, onChange, onSubmit }: {
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); onSubmit() } }} />
   )
+}
+
+/** Title, view toggle, and close. Close only detaches the viewer. */
+export function SessionChrome({ title, badge, badgeClass, view, onView, onClose }: {
+  title: string
+  badge: string
+  badgeClass?: string
+  view: CodeView
+  onView(v: CodeView): void
+  onClose?(): void
+}) {
+  return (
+    <header className="mt-head">
+      <h2 className="truncate">{title}</h2>
+      <span className={`badge ${badgeClass ?? ''}`}>{badge}</span>
+      <Segmented<CodeView> label="Coding session view" value={view} onChange={onView} options={[{ value: 'summary', label: 'Summary' }, { value: 'terminal', label: 'Terminal' }]} />
+      {onClose && <button type="button" className="btn ghost icon sm" aria-label="Close" onClick={onClose}><Icon name="x" size={14} /></button>}
+    </header>
+  )
+}
+
+function useCodeView(id: string): [CodeView, (v: CodeView) => void] {
+  const view = useSyncExternalStore(subscribeCodingView, () => sessionView(id), () => 'summary' as const)
+  return [view, (v) => setSessionView(id, v)]
+}
+
+/** Escape leaves the terminal view. It does not stop the session. */
+function useDetach(on: boolean, onClose?: () => void) {
+  useEffect(() => {
+    if (!on || !onClose) return
+    const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }
+    window.addEventListener('keydown', f, true)
+    return () => window.removeEventListener('keydown', f, true)
+  }, [on, onClose])
 }
 
 /** Panel resize becomes a viewport size for the live session. There is no pty; the server records it for the next process. */
@@ -46,12 +85,16 @@ function useTermSize(live: boolean, frame: RefObject<HTMLElement | null>, send: 
 }
 
 /** One coding session. Claude Code and Cursor both take owner text on the live run. */
-export function CodeSessionPage({ id, kind }: { id: string; kind?: string }) {
-  return kind === 'cursor' ? <CursorSession id={id} /> : <ClaudeSession id={id} />
+export function CodeSessionPage({ id, kind, onClose }: { id: string; kind?: string; onClose?: () => void }) {
+  return kind === 'cursor' ? <CursorSession id={id} onClose={onClose} /> : <ClaudeSession id={id} onClose={onClose} />
 }
 
-function ClaudeSession({ id }: { id: string }) {
+function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
   usePanelOpen()
+  const { advancedMode } = useApp()
+  const [view, setView] = useCodeView(id)
+  const leave = useCallback(() => { requestPane('Coding'); onClose?.() }, [onClose])
+  useDetach(view === 'terminal', leave)
   const [active, setActive] = useState(true)
   const [text, setText] = useState('')
   const [actErr, setActErr] = useState<string | null>(null)
@@ -61,7 +104,8 @@ function ClaudeSession({ id }: { id: string }) {
   if (active !== canChange) setActive(canChange)
   const events = useSessionEvents(id, active)
   const sendSize = useCallback((cols: number, rows: number) => { void codeApi.input(id, { cols, rows }).catch(() => {}) }, [id])
-  useTermSize(!!s?.live, frame, sendSize)
+  useTermSize(view === 'summary' && !!s?.live, frame, sendSize)
+  const loadTerm = useCallback((after: number) => codeApi.term(id, after), [id])
   const send = () => {
     const t = text.trim()
     if (!t || !s?.live) return
@@ -72,33 +116,38 @@ function ClaudeSession({ id }: { id: string }) {
   if (!s) return <div className="code-page">{err ? <Banner kind="error" onRetry={() => void reload()}>{err}</Banner> : <p className="hint">Loading…</p>}</div>
   return (
     <div className="code-page">
-      <header className="mt-head">
-        <h2 className="truncate">{s.title}</h2>
-        <span className={`badge ${stateBadge(s.state)}`}>{stateLabel(s)}</span>
-      </header>
+      <SessionChrome title={s.title} badge={stateLabel(s)} badgeClass={stateBadge(s.state)} view={view} onView={setView} onClose={leave} />
       {s.error && <p className="error-text" role="alert">{s.error}</p>}
       {actErr && <p className="error-text" role="alert">{actErr}</p>}
-      <div ref={frame} className="code-activity-wrap">
-        <ActivityStream events={events} agentId={s.agentId} sessionId={id} live={s.live} />
-      </div>
-      <footer className="code-steer">
-        <SessionInput origin={s.origin} live={s.live} value={text} onChange={setText} onSubmit={send} />
-      </footer>
+      {view === 'terminal'
+        ? <TermView load={loadTerm} />
+        : <>
+          <div ref={frame} className="code-activity-wrap">
+            <ActivityStream events={events} agentId={s.agentId} sessionId={id} live={s.live} tweaker={advancedMode} />
+          </div>
+          <footer className="code-steer">
+            <SessionInput origin={s.origin} live={s.live} value={text} onChange={setText} onSubmit={send} />
+          </footer>
+        </>}
     </div>
   )
 }
 
-function CursorSession({ id }: { id: string }) {
+function CursorSession({ id, onClose }: { id: string; onClose?: () => void }) {
   usePanelOpen()
-  const { tasks } = useApp()
+  const { tasks, advancedMode } = useApp()
   const task = tasks.find((t) => t.id === id)
+  const [view, setView] = useCodeView(id)
+  const leave = useCallback(() => { requestPane('Coding'); onClose?.() }, [onClose])
+  useDetach(view === 'terminal', leave)
   const [text, setText] = useState('')
   const [actErr, setActErr] = useState<string | null>(null)
   const frame = useRef<HTMLDivElement>(null)
   const { data, err, reload } = usePoll(() => cursorApi.run(id), 1500, id)
   const live = !!data?.live
   const sendSize = useCallback((cols: number, rows: number) => { void cursorApi.input(id, { cols, rows }).catch(() => {}) }, [id])
-  useTermSize(live, frame, sendSize)
+  useTermSize(view === 'summary' && live, frame, sendSize)
+  const loadTerm = useCallback((after: number) => cursorApi.term(id, after), [id])
   const send = () => {
     const t = text.trim()
     if (!t || !live) return
@@ -106,21 +155,27 @@ function CursorSession({ id }: { id: string }) {
     setActErr(null)
     void cursorApi.input(id, { text: t }).then(() => reload()).catch((e) => { setText(t); setActErr(errText(e)) })
   }
+  const entries: Entry[] = (data?.lines ?? []).map((line, i) => ({
+    seq: i, updatedSeq: i, entryId: `cursor:${id}:${i}`, agentId: task?.agentId ?? '', sessionId: id, createdAt: i,
+    body: { kind: 'user_message', text: line, initiator: 'user' },
+  }))
   return (
     <div className="code-page">
-      <header className="mt-head">
-        <h2 className="truncate">{task?.title || 'Cursor'}</h2>
-        <span className={`badge ${live ? 'info' : ''}`}>{live ? 'Running' : 'Not running'}</span>
-      </header>
+      <SessionChrome title={task?.title || 'Cursor'} badge={live ? 'Running' : 'Not running'} badgeClass={live ? 'info' : ''} view={view} onView={setView} onClose={leave} />
       {err && <Banner kind="error" onRetry={() => void reload()}>{err}</Banner>}
       {actErr && <p className="error-text" role="alert">{actErr}</p>}
-      <div ref={frame} className="code-activity">
-        {(data?.lines ?? []).map((line, i) => <div key={i} className="notice"><span>Owner: {line}</span></div>)}
-        {!data?.lines.length && <p className="hint">{live ? 'Waiting for the first message…' : 'Not running'}</p>}
-      </div>
-      <footer className="code-steer">
-        <SessionInput origin="agent" live={live} value={text} onChange={setText} onSubmit={send} />
-      </footer>
+      {view === 'terminal'
+        ? <TermView load={loadTerm} />
+        : <>
+          <div ref={frame} className="code-activity-wrap">
+            {entries.length === 0
+              ? <div className="code-activity"><p className="hint">{live ? 'Waiting for the first message…' : 'Not running'}</p></div>
+              : <SummaryBubbles entries={entries} tweaker={advancedMode} live={live} />}
+          </div>
+          <footer className="code-steer">
+            <SessionInput origin="agent" live={live} value={text} onChange={setText} onSubmit={send} />
+          </footer>
+        </>}
     </div>
   )
 }

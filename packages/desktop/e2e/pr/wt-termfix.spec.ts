@@ -61,9 +61,10 @@ test('an agent-started coding session takes owner text and adds no controls', as
     }
     await box.fill('hello from me')
     await box.press('Enter')
-    await expect(panel.getByText('Owner: hello from me', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(panel.locator('.bub-user', { hasText: 'hello from me' })).toBeVisible({ timeout: 10_000 })
+    await expect(panel.getByText(/^Owner:/)).toHaveCount(0)
     await box.fill('pasted line')
     await box.press('Enter')
-    await expect(panel.getByText('Owner: pasted line', { exact: true })).toBeVisible()
+    await expect(panel.locator('.bub-user', { hasText: 'pasted line' })).toBeVisible()
   } finally { restore() }
 })
