@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { TriggerDef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
@@ -124,7 +125,7 @@ export function startGmailTrigger(ctx: Ctx): () => void {
     for (const c of cursors(ctx).list()) if (!w.has(c.id)) cursors(ctx).del(c.id)
     if (!w.size) return
     busy = true
-    pollGmail(ctx, w).catch((e) => console.error('[google] gmail trigger poll failed:', errMsg(e))).finally(() => (busy = false))
+    pollGmail(ctx, w).catch((e) => log.error('google', '[google] gmail trigger poll failed:', { extra: errMsg(e) })).finally(() => (busy = false))
   }, POLL_MS)
   t.unref()
   return () => clearInterval(t)

@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import { AsyncLocalStorage } from 'node:async_hooks'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -84,7 +85,7 @@ function queue(ctx: Ctx, agent: Agent, it: IndexItem): void {
     } catch (e) {
       st.failedUntil.set(`${key}:${h}`, now + RETRY_MS)
       if (st.failedUntil.size > 500) for (const [k, t] of st.failedUntil) if (t < now) st.failedUntil.delete(k)
-      if (!/closed|not open/i.test(errMsg(e))) console.error(`[ctxindex] summary failed: ${errMsg(e)}`)
+      if (!/closed|not open/i.test(errMsg(e))) log.error('ctxindex', `[ctxindex] summary failed: ${errMsg(e)}`)
     }
   })().finally(() => st.running.delete(key))
   st.running.set(key, job)
@@ -112,7 +113,7 @@ export function forgetSummaries(ctx: Ctx, agentId: string, keep?: Set<string>): 
 export function sweepSummaries(ctx: Ctx): void {
   for (const a of ctx.agents.list()) {
     if (a.kind !== 'bot') continue
-    try { forgetSummaries(ctx, a.id, on(ctx, a) ? new Set(collect(ctx, a).map((it) => keyOf(a, it))) : undefined) } catch (e) { console.error(`[ctxindex] sweep failed: ${errMsg(e)}`) }
+    try { forgetSummaries(ctx, a.id, on(ctx, a) ? new Set(collect(ctx, a).map((it) => keyOf(a, it))) : undefined) } catch (e) { log.error('ctxindex', `[ctxindex] sweep failed: ${errMsg(e)}`) }
   }
 }
 
@@ -121,7 +122,7 @@ export function sweepSummaries(ctx: Ctx): void {
 /** Everything the Bot's active plugins offer, plus (via the core plugin) skills, past chats and outputs. */
 export function collect(ctx: Ctx, agent: Agent): IndexItem[] {
   return ctx.plugins.activeFor(agent).flatMap((m) => {
-    try { return m.index?.(ctx, agent) ?? [] } catch (e) { console.error(`[plugin ${m.id}] index failed: ${errMsg(e)}`); return [] }
+    try { return m.index?.(ctx, agent) ?? [] } catch (e) { log.error('plugin', `[plugin ${m.id}] index failed: ${errMsg(e)}`); return [] }
   })
 }
 

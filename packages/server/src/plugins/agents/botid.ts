@@ -3,6 +3,7 @@ import { BLADE_PATTERNS, clampRole, fallbackRole, lookDistance, migrateLooks, ov
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { log } from '../../log.js'
 import { errMsg, HttpError } from '../../util.js'
 
 const RETRY_MS = 600_000, MAX_PARALLEL = 4, SOURCE = 'botid'
@@ -69,7 +70,7 @@ function refine(ctx: Ctx, a: Agent): void {
       if (cur.role !== role) ctx.agents.update(a.id, { role })
     } catch (e) {
       fails(ctx).set(`${key}:${fp}`, now + RETRY_MS)
-      if (!/closed|not open/i.test(errMsg(e))) console.error(`[botid] role failed: ${errMsg(e)}`)
+      if (!/closed|not open/i.test(errMsg(e))) log.error('botid', `[botid] role failed: ${errMsg(e)}`)
     }
   })().finally(() => jobs(ctx).delete(key))
   jobs(ctx).set(key, job)
@@ -88,7 +89,7 @@ export function migrateIdentity(ctx: Ctx): void {
 export function watchIdentity(ctx: Ctx): () => void {
   return ctx.hub.subscribe((ch, payload) => {
     if (ch !== 'agent') return
-    try { ensureIdentity(ctx, (payload as Agent).id) } catch (e) { console.error(`[botid] ${errMsg(e)}`) }
+    try { ensureIdentity(ctx, (payload as Agent).id) } catch (e) { log.error('botid', `[botid] ${errMsg(e)}`) }
   })
 }
 
@@ -115,7 +116,7 @@ export function botidRoutes(app: Hono, ctx: Ctx): void {
       if (ro) role = ro
       overlap = typeof r?.overlapAgentId === 'string' ? cands.find((x) => x.id === r.overlapAgentId) : undefined
     } catch (e) {
-      if (!/closed|not open/i.test(errMsg(e))) console.error(`[botid] suggest fell back: ${errMsg(e)}`)
+      if (!/closed|not open/i.test(errMsg(e))) log.error('botid', `[botid] suggest fell back: ${errMsg(e)}`)
     }
     return c.json({ name, role, ...look, ...(overlap ? { overlap: { agentId: overlap.id, name: overlap.bot.name, role: overlap.bot.role ?? '', score: overlap.score } } : {}) })
   })

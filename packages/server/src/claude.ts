@@ -1,3 +1,4 @@
+import { log } from './log.js';
 import Anthropic from '@anthropic-ai/sdk'
 import type { Effort, Initiator, Settings } from '@boathouse/protocol'
 import { ProviderError } from './providers/wire.js'
@@ -164,36 +165,36 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           }
         }
         const fin = await s.finalMessage()
-        if (process.env.BOATHOUSE_DEBUG_API) console.log('[claude] betas', betas.join(','), 'usage', JSON.stringify(fin.usage))
+        if (process.env.BOATHOUSE_DEBUG_API) log.info('claude', '[claude] betas', { extra: [betas.join(','), 'usage', JSON.stringify(fin.usage)] })
         return fin
       } catch (e) {
         if (e instanceof Anthropic.BadRequestError) {
           const m = e.message.toLowerCase()
           if (fallbackOn && /fallback/.test(m)) {
             fallbackOn = false
-            console.warn('[claude] server-side fallback beta rejected (400); continuing without it')
+            log.warn('claude', '[claude] server-side fallback beta rejected (400); continuing without it')
             continue
           }
           if (strictOn && /strict|additionalproperties|tools\.\d+/.test(m)) {
             strictOn = false
-            console.warn(`[claude] strict tools rejected (400: ${e.message}); continuing without strict`)
+            log.warn('claude', `[claude] strict tools rejected (400: ${e.message}); continuing without strict`)
             continue
           }
           if (searchOn && /defer_loading|tool_search|tool search/.test(m)) {
             searchOn = false
-            console.warn('[claude] tool search / defer_loading rejected (400); continuing without it')
+            log.warn('claude', '[claude] tool search / defer_loading rejected (400); continuing without it')
             continue
           }
           // A 400 may name just one of the two context features; if it only says "context_management", drop editing first, then compaction.
           const names = { edit: /clear_tool_uses|clear_at_least|exclude_tools|context-management-2025/.test(m), compact: /compact/.test(m), generic: /context_management|context management/.test(m) }
           if (contextEditOn && (names.edit || (names.generic && !names.compact))) {
             contextEditOn = false
-            console.warn('[claude] context editing beta rejected (400); continuing without it')
+            log.warn('claude', '[claude] context editing beta rejected (400); continuing without it')
             continue
           }
           if (compactOn && (names.compact || names.generic)) {
             compactOn = false
-            console.warn('[claude] compaction beta rejected (400); continuing without it')
+            log.warn('claude', '[claude] compaction beta rejected (400); continuing without it')
             continue
           }
         }
