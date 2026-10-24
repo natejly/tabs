@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 
-test('memory and phone pairing work without Tweaker mode; Chrome import is on the Computer tab', async ({ page, env }) => {
+test('phone pairing works without Tweaker mode; memory and Chrome import need it', async ({ page, env }) => {
   const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const agents = (await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; name: string }[]
   const bot = agents.find((a) => a.name === 'Bot 01')
@@ -9,6 +9,16 @@ test('memory and phone pairing work without Tweaker mode; Chrome import is on th
   expect(posted.ok, await posted.text()).toBe(true)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Memory', exact: true })).toHaveCount(0)
+
+  await page.locator('.set-nav').getByRole('tab', { name: 'Devices', exact: true }).click()
+  const settings = page.locator('.settings-page')
+  await expect(settings.getByRole('heading', { name: 'Pair a phone' })).toBeVisible()
+  await expect(settings).not.toContainText(/tailscale/i)
+  await expect(settings).not.toContainText(/terminal/i)
+
+  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
   await page.locator('.set-nav').getByRole('tab', { name: 'Memory', exact: true }).click()
   await page.locator('.settings-page').getByLabel('Bot', { exact: true }).selectOption({ label: 'Bot 01' })
   await expect(page.getByText('likes tea')).toBeVisible()
@@ -20,14 +30,6 @@ test('memory and phone pairing work without Tweaker mode; Chrome import is on th
   await page.getByRole('button', { name: 'Delete likes coffee' }).click()
   await expect(page.getByText('likes coffee')).toHaveCount(0)
 
-  await page.locator('.set-nav').getByRole('tab', { name: 'Devices', exact: true }).click()
-  const settings = page.locator('.settings-page')
-  await expect(settings.getByRole('heading', { name: 'Pair a phone' })).toBeVisible()
-  await expect(settings).not.toContainText(/tailscale/i)
-  await expect(settings).not.toContainText(/terminal/i)
-
-  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
-  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await page.getByRole('button', { name: 'Show side panel' }).click()
   await page.getByRole('tab', { name: 'Computer' }).click()

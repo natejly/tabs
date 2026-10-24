@@ -26,9 +26,10 @@ test('retired page ids alias to their new home', () => {
   }
   assert.equal(resolvePage('apps'), 'apps')
   assert.deepEqual([...ADVANCED_PAGES], ['models', 'context', 'approvals', 'limits', 'system', 'loop'])
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'memory', 'devices'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'apps', 'devices'])
   assert.ok(visibleSettingsPages(true).includes('computer'))
-  assert.ok(visibleSettingsPages(true).includes('apps'))
+  assert.ok(visibleSettingsPages(true).includes('memory'))
+  assert.ok(visibleSettingsPages(true).includes('appearance'))
 })
 
 test('autonomy is one mode, or mixed when surfaces disagree', () => {
