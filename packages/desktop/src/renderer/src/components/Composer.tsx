@@ -17,7 +17,7 @@ import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
 import { meetingsOn } from '../lib/meetings/prefs'
-import { handsFreeButton, markTurn, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
+import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -220,12 +220,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     else dropped.current.add(d.key)
   }
 
+  const talk = useTalk()
+  const voiceFor = (t: string) => spokenVoice(talk.active && talk.agentId === agentId ? 'handsfree' : 'typed', t)
   const submit = async (payload: Payload, queue = false) => {
     setSending(true)
     setError(null)
     last.current = { ...payload, queue }
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue, undefined, payload.replyTo)
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue, voiceFor(payload.text), payload.replyTo)
       last.current = null
     } catch (e) {
       setError(errText(e))
@@ -261,7 +263,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   const stop = () => api.interrupt(agentId).catch((e) => setError(errText(e)))
 
-  const talk = useTalk()
   const hands = handsFreeButton(talk.active && talk.agentId === agentId)
   const recording = usePttRecording()
   const wakeArmed = useWakeArmed()
