@@ -8,6 +8,7 @@ import { parseConnectLink } from '../lib/connect'
 import { parseMeetingLink } from '../lib/meetings/text'
 import { tokenizeMentions } from '../lib/mentions'
 import { Icon } from './icons'
+import { LinkIcon } from './LinkIcon'
 import { MermaidBlock } from './MermaidBlock'
 
 // KaTeX and its plugins load the first time a reply has math in it.
@@ -102,6 +103,7 @@ export function Markdown({ text, streaming, saveTo, mentions }: { text: string; 
                 if (href) void window.desktop.openExternal(href).catch(() => {})
               }}
             >
+              <LinkIcon href={href} />
               {children}
             </a>
           ),
