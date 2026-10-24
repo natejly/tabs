@@ -124,6 +124,25 @@ public final class BoathouseAPI: @unchecked Sendable {
     @discardableResult
     public func sendPrompt(_ body: SendPromptRequest) async throws -> SendPromptResponse { try await call("POST", "/api/sendPrompt", body: body) }
     public func interrupt(agentId: String) async throws -> InterruptResponse { try await call("POST", "/api/interrupt", body: ["agentId": agentId]) }
+
+    // MARK: the Bot's screen (JPEG frames, not VNC)
+
+    public func display(_ id: String) async throws -> DisplayInfo { try await call("GET", "/api/agents/\(id)/display") }
+    public func wakeDisplay(_ id: String) async throws -> DisplayInfo { try await call("POST", "/api/agents/\(id)/display/wake") }
+    public func setDisplayControl(_ id: String, on: Bool, note: String? = nil) async throws -> DisplayControlResult {
+        try await call("POST", "/api/agents/\(id)/display/control", body: DisplayControlBody(on: on, note: note))
+    }
+    public func displayInput(_ id: String, _ body: DisplayInputBody) async throws {
+        let _: Empty = try await call("POST", "/api/agents/\(id)/display/input", body: body)
+    }
+    /// One chunk of the JPEG frame stream. `slow` is for a backgrounded phone.
+    public func displayFrame(_ id: String, slow: Bool) async throws -> Data {
+        try await perform(request("GET", "/api/agents/\(id)/display/frames", query: ["n": "1", "pace": ScreenPace.pace(foreground: !slow)]))
+    }
+    public func widgetAction(_ entryId: String, _ action: String) async throws {
+        struct Body: Encodable { var action: String }
+        let _: JSONValue = try await call("POST", "/api/widgets/\(entryId)/action", body: Body(action: action))
+    }
     /// Kill switch. There is deliberately no resume call in the app.
     public func stopAll() async throws -> StopAllResponse { try await call("POST", "/api/stop-all") }
 

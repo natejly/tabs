@@ -40,6 +40,7 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
   assert.equal(decisionWidget('shop.purchase'), true)
   assert.equal(decisionWidget('claude-code.pick_repo'), true)
   assert.equal(decisionWidget('claude-code.session'), false)
+  assert.equal(decisionWidget('computer.handoff'), true)
   const session = e({ kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', data: {}, fallback: 'Coding', state: 'active' })
   assert.equal(visibleEntry(session, false), false)
   assert.equal(visibleEntry(session, true), false)

@@ -11,6 +11,8 @@ struct PendingFile: Identifiable, Equatable {
     var url: URL
 }
 
+struct ScreenRoute: Identifiable, Equatable { var id: String }
+
 @MainActor
 @Observable
 final class AppState {
@@ -32,6 +34,10 @@ final class AppState {
     var toast: String?
     var locked = false
     var path: [NavDestination] = []
+    /// The Bot whose screen is open. A handoff push sets this.
+    var screen: ScreenRoute?
+    /// Open the screen already holding control (the handoff card's Take control).
+    var takeScreen = false
     /// Set by a deep link; the chat scrolls to this entry once it is on screen.
     var focusEntry: String?
     var loadingOlder = Set<String>()
@@ -196,6 +202,9 @@ final class AppState {
         guard let link = DeepLink.parse(url) else { return }
         switch link {
         case .chat(let id, let entry): open(agentId: id, entry: entry)
+        case .screen(let id):
+            open(agentId: id)
+            screen = ScreenRoute(id: id)
         case .pair(let u, let code):
             if phase == .unpaired { pendingPair = (u, code) }
         }
