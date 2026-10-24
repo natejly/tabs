@@ -40,6 +40,7 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'appearance', label: 'Appearance', icon: 'image' },
   { id: 'memory', label: 'Memory', icon: 'brain' },
   { id: 'computer', label: 'Computer', icon: 'terminal' },
   { id: 'apps', label: 'Apps', icon: 'apps' },
@@ -83,13 +84,24 @@ export function Settings() {
     t[t.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
     e.preventDefault()
   }
-  const tab = (p: (typeof PAGES)[number]) => (
-    <button key={p.id} role="tab" aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
-      <Icon name={p.icon} size={15} />
-      <span className="grow">{p.label}</span>
-      {p.id === 'activity' && waitingCount > 0 && <span className="rail-dot set-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
-    </button>
-  )
+  const hintFor = (id: SettingsPage) => {
+    if (advancedMode) return undefined
+    const hints = PLAIN.sectionHint
+    return id in hints ? hints[id as keyof typeof hints] : undefined
+  }
+  const tab = (p: (typeof PAGES)[number]) => {
+    const hint = hintFor(p.id)
+    return (
+      <button key={p.id} role="tab" aria-label={p.label} aria-describedby={hint ? `set-hint-${p.id}` : undefined} aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
+        <Icon name={p.icon} size={15} />
+        <span className="grow stack">
+          <span>{p.label}</span>
+          {hint && <span className="hint" id={`set-hint-${p.id}`}>{hint}</span>}
+        </span>
+        {p.id === 'activity' && waitingCount > 0 && <span className="rail-dot set-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
+      </button>
+    )
+  }
   const main = pages.filter((p) => !ADVANCED_PAGES.includes(p.id))
   const adv = pages.filter((p) => ADVANCED_PAGES.includes(p.id))
 
@@ -97,7 +109,7 @@ export function Settings() {
     <div className="settings">
       <div className="set-nav-wrap" style={{ width: nav.size }}>
       <Splitter pane={nav} edge="right" label="Resize settings sidebar" />
-      <div className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Settings pages" onKeyDown={arrows}>
+      <div className={advancedMode ? 'set-nav' : 'set-nav plain'} role="tablist" aria-orientation="vertical" aria-label="Settings pages" onKeyDown={arrows}>
         {main.map(tab)}
         {adv.length > 0 && <div className="set-group" role="presentation">Tweaker</div>}
         {adv.map(tab)}
@@ -109,12 +121,11 @@ export function Settings() {
             {main.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             {adv.length > 0 && <optgroup label="Tweaker">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
           </select>
+          {!advancedMode && hintFor(cur) && <p className="hint set-page-hint">{hintFor(cur)}</p>}
           {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, advancedMode)}</Banner>}
           {cur === 'general' && !advancedMode && (
-            <Sec title="Settings">
+            <Sec title="General">
               <Notifications save={save} />
-              <QuickChecks save={save} />
-              <MorningNote />
               <h2 className="sec-title">{PLAIN.tweakerSection}</h2>
               <LocalSwitch label={PLAIN.tweakerLabel} hint={PLAIN.tweakerHint} checked={advancedMode} set={setAdvancedMode} />
             </Sec>
@@ -126,28 +137,11 @@ export function Settings() {
               <Autonomy save={save} />
               <Notifications save={save} />
               <QuickChecks save={save} />
+              <MorningNote />
               <LocalSwitch label="Tweaker mode" hint="Show the rest of Settings, and full chat details" checked={advancedMode} set={setAdvancedMode} />
               <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
               {advancedMode && (
                 <>
-                  <Field label="Theme">
-                    {(id) => (
-                      <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
-                        <option value="dark">Dark</option>
-                        <option value="light">Light</option>
-                        <option value="system">System</option>
-                      </select>
-                    )}
-                  </Field>
-                  <Field label="Message bubbles">
-                    {(id) => (
-                      <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
-                        <option value="auto">Auto (on unless Tweaker mode)</option>
-                        <option value="on">On</option>
-                        <option value="off">Off</option>
-                      </select>
-                    )}
-                  </Field>
                   <TimezoneSection save={save} />
                   <VoiceSection />
                   <div className="field">
@@ -165,6 +159,7 @@ export function Settings() {
             </Sec>
             </>
           )}
+          {cur === 'appearance' && <Appearance save={save} />}
           {cur === 'memory' && <MemoryPage />}
           {cur === 'computer' && <ComputerSettings />}
           {cur === 'apps' && <Apps />}
@@ -182,6 +177,32 @@ export function Settings() {
         </div>
       </div>
     </div>
+  )
+}
+
+function Appearance({ save }: { save: Save }) {
+  const { settings } = useApp()
+  return (
+    <Sec title="Appearance">
+      <Field label="Theme">
+        {(id) => (
+          <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="system">Same as this computer</option>
+          </select>
+        )}
+      </Field>
+      <Field label="Message bubbles">
+        {(id) => (
+          <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
+            <option value="auto">Auto (on unless Tweaker mode)</option>
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </select>
+        )}
+      </Field>
+    </Sec>
   )
 }
 
@@ -217,7 +238,7 @@ function Autonomy({ save }: { save: Save }) {
 const QUARTER_HOURS = Array.from({ length: 96 }, (_, i) => `${String(i >> 2).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
 const clock = (t: string) => new Date(2000, 0, 1, +t.slice(0, 2), +t.slice(3)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
-/** Everyday morning note: on, time only. The full briefing page stays in Tweaker mode. */
+/** Morning note time. Shown on General only while Tweaker mode is on. */
 function MorningNote() {
   type Cfg = { agentId: string | null; morning: { enabled: boolean; time: string; weekdaysOnly: boolean; notify: boolean; sections: Record<string, boolean> }; meetings: { enabled: boolean; leadMinutes: number; notify: boolean; related: boolean } }
   const [cfg, setCfg] = useState<Cfg | null>(null)
