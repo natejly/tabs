@@ -147,7 +147,7 @@ Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding,
 1. Writing is the same `write_document` / `file_create` path as research, or a canvas (`canvas_create` in `plugins/canvas/tools.ts`) that opens beside the chat.
 2. Images the person already has: paste or drop onto the composer (`Composer.tsx`). The server accepts jpeg and png and rejects a file the provider would refuse (`server/src/image.ts`). There is no tool that generates an image. Canvas and documents are text or tsx.
 3. Voice. The mic toggles Talk (`/talk` or the button, `lib/commands.ts`). Speech becomes a normal chat message (`talkReduce` on `utterance` in `lib/talk/machine.ts`). A finished sentence is sent after a short pause (`lib/talk/endpoint.ts`). Approvals are spoken as "I need your OK on screen" and are not approved by voice.
-4. The call ends on an `end` event (the button, `/talk` again, or Escape — Escape is also claimed by split screen; audit #12). It also ends after five minutes of silence (`DEFAULT_TALK_CFG.idleEndMs`). The word "bye" is an utterance: it is sent to the Bot and the call stays up. The iPhone hands-free path (`ios/Boathouse/App/HandsFree.swift`) stops when `stop()` runs. Nothing there treats the word "bye" as a hang-up.
+4. The call ends on an `end` event (the button, `/talk` again, or Escape — Escape is also claimed by split screen; audit #12). It also ends after five minutes of silence (`DEFAULT_TALK_CFG.idleEndMs`). A finished "bye" / "goodbye" / "hang up" hangs up (`lib/talk/endCall.ts`) and is not sent. "ok" and "say bye to Sam" stay on the call. The iPhone uses the same check (`/api/voice/end-check`).
 
 ### What works
 
@@ -157,16 +157,16 @@ Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding,
 
 ### Where it falls short
 
-- Saying "bye" does not hang up. Confirmed: `talkReduce` has no farewell check.
+- A finished "bye" hangs up before it is sent (`endCall.ts`). "ok" does not.
 - No image generator. Confirmed by the tool lists on canvas, docs, files, and web. **Guess:** a model can still describe a picture in prose.
 - Voice setup copy is still whisper.cpp, Homebrew, and wake-word training when the person can see it (audit #21, `TranscriberFields.tsx`, `SettingsVoice.tsx`). That block is Tweaker-only, and the Talk toast still names it.
 - The composer can attach an image. It cannot start from "draw me …" as a tool call.
 
 ### Scenario checks
 
-1. **[auto]** An utterance "bye" sends that text and does not move the call to `ending`. An `end` event does. Five minutes idle ends the call with reason `idle`.
+1. **[auto]** A finished "bye" is an end, not a send (`voiceTurn`). An `end` event moves the call to `ending`. Five minutes idle ends the call with reason `idle`.
 2. **[auto]** While an approval is pending, "yes" and "bye" send nothing.
 3. **[auto]** "Bye." is a complete spoken sentence (short hold). "and then" holds for the full pause.
 4. **[auto]** `canvas_create` and `write_document` exist. None of canvas, document, or file tools are an image generator (`image_generate` / `imagine`).
 5. Paste a png into the composer and send it. Not automated. `Composer.tsx` accepts clipboard files; `image.ts` checks the bytes. A full send needs a server.
-6. Start Talk, say "bye", and see the pill go away. Not automated as a pass. Today the call stays up; check 1 locks that so a later hang-up on "bye" has to change the test on purpose.
+6. Start Talk, say "bye", and see the call end. The check is `endCall.ts` (check 1).
