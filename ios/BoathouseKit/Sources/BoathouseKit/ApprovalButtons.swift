@@ -18,7 +18,7 @@ public enum ApprovalRules {
         if status == .pending, let exp = a.expiresAt, (a.unattended == true || touchid), exp - nowMs <= 0 { status = .expired }
         switch status {
         case .pending:
-            if touchid { return ApprovalUI(buttons: [], note: "Needs Touch ID on your Mac", status: status) }
+            if touchid { return ApprovalUI(buttons: [], note: "Needs your Mac", status: status) }
             if a.vault?.request != nil { return ApprovalUI(buttons: [], note: "Open Boathouse on your Mac to answer", status: status) }
             var b: [ApprovalButton] = [.approve, .deny]
             if canAlways(a) { b.append(.alwaysAllow) }

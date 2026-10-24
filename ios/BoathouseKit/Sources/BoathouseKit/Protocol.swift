@@ -43,6 +43,7 @@ public enum JSONValue: Codable, Equatable, Hashable, Sendable {
     public var stringValue: String? { if case .string(let s) = self { return s }; return nil }
     public var boolValue: Bool? { if case .bool(let b) = self { return b }; return nil }
     public var numberValue: Double? { if case .number(let n) = self { return n }; return nil }
+    public var arrayValue: [JSONValue]? { if case .array(let a) = self { return a }; return nil }
 }
 
 // MARK: - Small shared shapes
@@ -137,6 +138,8 @@ public struct UserMessageBody: Codable, Equatable, Hashable, Sendable {
     public var mentions: [MentionChip]?
     public var from: BotFrom?
     public var steering: Bool?
+    public var reactions: [Reaction]? = nil
+    public var replyTo: String? = nil
 }
 
 public struct AssistantTextBody: Codable, Equatable, Hashable, Sendable {
@@ -147,6 +150,8 @@ public struct AssistantTextBody: Codable, Equatable, Hashable, Sendable {
     public var plain: Bool?
     public var proactive: Proactive?
     public var held: Bool?
+    public var reactions: [Reaction]? = nil
+    public var replyTo: String? = nil
 }
 
 public struct ThinkingBody: Codable, Equatable, Hashable, Sendable { public var summary: String?; public var streaming: Bool? }
@@ -685,11 +690,13 @@ public struct SendPromptRequest: Codable, Equatable, Sendable {
     public var images: [ImageInput]?
     public var attachments: [String]?
     public var queue: Bool?
+    public var replyTo: String?
 
-    public init(agentId: String, messageId: String = UUID().uuidString, text: String, images: [ImageInput] = [], attachments: [String] = [], mode: Mode = .send) {
+    public init(agentId: String, messageId: String = UUID().uuidString, text: String, images: [ImageInput] = [], attachments: [String] = [], replyTo: String? = nil, mode: Mode = .send) {
         self.agentId = agentId; self.messageId = messageId; self.text = text
         self.images = images.isEmpty ? nil : images
         self.attachments = attachments.isEmpty ? nil : attachments
+        self.replyTo = replyTo
         switch mode { case .send: queue = nil; case .steer: queue = false; case .queue: queue = true }
     }
 }

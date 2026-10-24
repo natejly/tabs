@@ -123,7 +123,11 @@ public final class BoathouseAPI: @unchecked Sendable {
 
     @discardableResult
     public func sendPrompt(_ body: SendPromptRequest) async throws -> SendPromptResponse { try await call("POST", "/api/sendPrompt", body: body) }
-    public func interrupt(agentId: String) async throws -> InterruptResponse { try await call("POST", "/api/interrupt", body: ["agentId": agentId]) }
+    public func interrupt(agentId: String, messageId: String? = nil) async throws -> InterruptResponse {
+        var body = ["agentId": agentId]
+        if let messageId { body["messageId"] = messageId }
+        return try await call("POST", "/api/interrupt", body: body)
+    }
 
     // MARK: the Bot's screen (JPEG frames, not VNC)
 
@@ -138,10 +142,6 @@ public final class BoathouseAPI: @unchecked Sendable {
     /// One chunk of the JPEG frame stream. `slow` is for a backgrounded phone.
     public func displayFrame(_ id: String, slow: Bool) async throws -> Data {
         try await perform(request("GET", "/api/agents/\(id)/display/frames", query: ["n": "1", "pace": ScreenPace.pace(foreground: !slow)]))
-    }
-    public func widgetAction(_ entryId: String, _ action: String) async throws {
-        struct Body: Encodable { var action: String }
-        let _: JSONValue = try await call("POST", "/api/widgets/\(entryId)/action", body: Body(action: action))
     }
     /// Kill switch. There is deliberately no resume call in the app.
     public func stopAll() async throws -> StopAllResponse { try await call("POST", "/api/stop-all") }
@@ -197,8 +197,28 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func attachment(_ id: String) async throws -> StoredFile { try await call("GET", "/api/attachments/\(id)") }
     /// GET /api/files/:id -> BotFile (`text`, `blobId`, `kind`, `name`).
     public func file(_ id: String) async throws -> StoredFile { try await call("GET", "/api/files/\(id)") }
+    public func fileTree(agentId: String) async throws -> FileTree { try await call("GET", "/api/files/tree", query: ["agentId": agentId]) }
+    public func saveFile(_ id: String, baseVersion: Int, text: String) async throws -> StoredFile {
+        try await call("PUT", "/api/files/\(id)", body: FileSaveBody(baseVersion: baseVersion, text: text))
+    }
     /// GET /api/canvases/:id -> Canvas {title, html, version}.
     public func canvas(_ id: String) async throws -> CanvasDoc { try await call("GET", "/api/canvases/\(id)") }
+    public func react(_ entryId: String, emoji: String, on: Bool) async throws {
+        let _: JSONValue = try await call("POST", "/api/entries/\(entryId)/reactions", body: ReactionRequest(emoji: emoji, on: on))
+    }
+    public func widgetAction(_ entryId: String, action: String, input: [String: String] = [:]) async throws {
+        let _: JSONValue = try await call("POST", "/api/widgets/\(entryId)/action", body: WidgetActionBody(action: action, input: input.isEmpty ? nil : input))
+    }
+    public func voiceInfo() async throws -> VoiceInfo { try await call("GET", "/api/voice") }
+    public func transcribe(_ audio: Data, mime: String = "audio/mp4") async throws -> String {
+        var r = try request("POST", "/api/voice/transcribe", timeout: 60)
+        r.httpBody = audio
+        r.setValue(mime, forHTTPHeaderField: "Content-Type")
+        return try decoder.decode(TranscribeResult.self, from: try await perform(r)).text
+    }
+    public func speak(text: String, voice: String) async throws -> Data {
+        try await perform(request("POST", "/api/voice/speak", body: encoder.encode(SpeakRequest(text: text, voice: voice)), timeout: 60))
+    }
     /// GET /api/documents/:id -> {title, format: markdown|html, content}.
     public func document(_ id: String) async throws -> DocumentDoc { try await call("GET", "/api/documents/\(id)") }
     /// GET /api/blobs/:id (the app fetches this itself, so the bearer header never rides a redirect).
@@ -214,6 +234,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func tasks(agentId: String? = nil) async throws -> [TaskItem] { try await call("GET", "/api/tasks", query: ["agentId": agentId]) }
     public func cancelTask(_ id: String) async throws { let _: Empty = try await call("POST", "/api/tasks/\(id)/cancel") }
     public func routines(agentId: String? = nil) async throws -> [Routine] { try await call("GET", "/api/routines", query: ["agentId": agentId]) }
+    public func runRoutine(_ id: String) async throws { let _: Empty = try await call("POST", "/api/routines/\(id)/run") }
     public func library(kind: String? = nil, author: String? = nil, agentId: String? = nil, q: String? = nil, limit: Int = 100) async throws -> LibraryPage {
         try await call("GET", "/api/library", query: ["kind": kind, "author": author, "agentId": agentId, "q": q, "limit": String(limit)])
     }
@@ -255,6 +276,7 @@ public struct StoredFile: Codable, Equatable, Sendable {
     public var blobId: String?
     public var text: String?
     public var size: Int?
+    public var version: Int?
 }
 public struct DocumentDoc: Codable, Equatable, Sendable { public var id: String?; public var title: String; public var format: String?; public var content: String }
 public struct CanvasDoc: Codable, Equatable, Sendable { public var id: String?; public var title: String?; public var html: String; public var version: Int? }
