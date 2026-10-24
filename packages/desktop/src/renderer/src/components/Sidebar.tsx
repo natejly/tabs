@@ -227,7 +227,7 @@ export function Sidebar() {
     const active = view === 'chat' && selectedId === c.id
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
-        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)}>
+        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={advancedMode ? crewCtx(c) : undefined} drag={dragFor(c.id)}>
           <span className="folder-ico"><Icon name="folder" size={22} /></span>
           {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         </Tile>
@@ -272,9 +272,10 @@ export function Sidebar() {
       m.confirm
         ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(a.id).catch(() => {}) } }
         : { label: 'New chat', icon: 'newchat', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: true }) },
-      { label: `Edit ${a.name}`, icon: 'edit', onSelect: () => setEditor({ agent: a }) },
+      ...(advancedMode ? [{ label: `Edit ${a.name}`, icon: 'edit' as const, onSelect: () => setEditor({ agent: a }) }] : []),
     ]
-    const tail: MenuItem[] = [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }]
+    const tail: MenuItem[] = advancedMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
+    if (!advancedMode) return [...base, { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } }]
     if (isHome) return [...base, ...tail]
     const pinned = layout.pins.includes(a.id)
     const mine = a.homeCrewId && crewIds.includes(a.homeCrewId) ? a.homeCrewId : undefined
@@ -367,8 +368,8 @@ export function Sidebar() {
           {sections.map((sec) => (
             <section key={sec.crew?.id ?? 'unassigned'} className="rail-sec">
               {sec.crew
-                ? <Tip label={sec.crew.name} side="right"><button className="rail-sec-head" onClick={() => select(sec.crew!.id)} onContextMenu={crewCtx(sec.crew)}>{sec.crew.name}</button></Tip>
-                : <Tip label="Unassigned" side="right"><span className="rail-sec-head">Unassigned</span></Tip>}
+                ? <Tip label={sec.crew.name} side="right"><button className="rail-sec-head" onClick={() => select(sec.crew!.id)} onContextMenu={advancedMode ? crewCtx(sec.crew) : undefined}>{sec.crew.name}</button></Tip>
+                : <Tip label={advancedMode ? 'Unassigned' : 'Chats'} side="right"><span className="rail-sec-head">{advancedMode ? 'Unassigned' : 'Chats'}</span></Tip>}
               {sec.ids.map(row)}
             </section>
           ))}
@@ -385,8 +386,8 @@ export function Sidebar() {
         {isOpen('crews') && model.crews.map((t) => crewTile(t.crew, t.memberIds))}
         {recentIds.length > 0 && head('recent', recentIds.length)}
         {isOpen('recent') && recentIds.map((id) => item(id, 'rail'))}
-        {benchAgents.length > 0 && head('bench', benchAgents.length)}
-        {benchAgents.length > 0 && isOpen('bench') && (
+        {advancedMode && benchAgents.length > 0 && head('bench', benchAgents.length)}
+        {advancedMode && benchAgents.length > 0 && isOpen('bench') && (
           <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
             <span className="bench-n tnum">{benchAgents.length}</span>
           </Tile>
