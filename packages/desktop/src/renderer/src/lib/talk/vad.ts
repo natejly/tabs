@@ -13,6 +13,8 @@ export interface SegmenterOpts {
   onLevel?(rms: number): void
   onSpeechStart?(): void
   onQuiet?(pcm: Float32Array, i: { tailDrop: boolean }): void
+  /** Silence after speech broke: the speculative turn for this utterance is stale. */
+  onResume?(): void
   onProgress?(pcm: Float32Array): void
   onUtterance(pcm: Float32Array, ms: number, i: UtteranceInfo): void
   onDiscard?(): void
@@ -86,7 +88,7 @@ export function createSegmenter(o: SegmenterOpts) {
         o.onSpeechStart?.()
       } else {
         buf.push(frame); speechN += frame.length; rec.push({ l: level, n: frame.length })
-        if (level >= off) { silentN = 0; quietLen = null } else silentN += frame.length
+        if (level >= off) { if (silentN > 0) o.onResume?.(); silentN = 0; quietLen = null } else silentN += frame.length
       }
       if (silentN === 0 && o.onProgress && ms(speechN - progressN) >= (o.progressMs ?? 1500)) { progressN = speechN; o.onProgress(concat(buf)) }
       if (o.quietMs && quietLen === null && silentN > 0 && ms(silentN) >= o.quietMs && ms(speechN - silentN) >= minSpeechMs) {

@@ -1,4 +1,4 @@
-import type { Agent } from '@boathouse/protocol'
+import { takeSpoken, type Agent } from '@boathouse/protocol'
 import type { Msg, ToolParam } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -23,7 +23,7 @@ const TOOL = {
   input_schema: { type: 'object', properties: { task: { type: 'string', description: 'What the main chat should do' } }, required: ['task'] },
 } as ToolParam
 
-const PREFACE = 'Voice thread: you are speaking with the owner. Answer quick questions in one or two short sentences. For real work, say a brief acknowledgement and call voice_task. Do not do the work in this thread.'
+const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person. One idea, in one or two short sentences, then a quick follow-up question when it fits. Plain spoken words only: no markdown, lists, headings, or symbols. For real work, give a brief acknowledgement and call voice_task. Do not do the work in this thread.'
 
 export function voiceHistory(ctx: Ctx, agentId: string): VoiceLine[] {
   try {
@@ -63,7 +63,7 @@ export function noteVoiceSummary(ctx: Ctx, messageId: string, text: string): { a
 }
 
 /** One spoken turn. History stays on the voice thread. A handoff is one line in the main chat, then the main agent runs the task. */
-export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void): Promise<{ said: string; handoff: boolean }> {
+export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal): Promise<{ said: string; handoff: boolean }> {
   const hist = voiceHistory(ctx, agent.id)
   hist.push({ role: 'user', text })
   const snap = buildSnapshot(ctx, agent)
@@ -80,10 +80,12 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
     effort: ctx.settings.get().effort,
     agentId: agent.id,
     source: 'user',
+    signal,
   }, {
     start() {},
-    delta(kind, d) { if (kind === 'text') { said += d; onDelta(d) } },
+    delta(kind, d) { if (kind === 'text' && !signal?.aborted) { said += d; onDelta(d) } },
   })
+  if (signal?.aborted) return { said: '', handoff: false }
   const use = msg.content.find((b) => b.type === 'tool_use' && b.name === HANDOFF_TOOL)
   let handoff = false
   let task = ''
@@ -93,6 +95,7 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
     handoff = true
     if (!said.trim()) { said = 'On it.'; onDelta(said) }
   }
+  said = takeSpoken(said)
   hist.push({ role: 'assistant', text: said.trim() })
   saveVoiceHistory(ctx, agent.id, hist)
   if (handoff) {

@@ -171,7 +171,8 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
           async start(controller) {
             const send = (o: unknown) => controller.enqueue(enc.encode(JSON.stringify(o) + '\n'))
             try {
-              const r = await runVoiceTurn(ctx, agent, text, (d) => send({ t: d }))
+              const r = await runVoiceTurn(ctx, agent, text, (d) => { if (!c.req.raw.signal.aborted) send({ t: d }) }, c.req.raw.signal)
+              if (c.req.raw.signal.aborted) return
               send({ done: true, said: r.said, handoff: r.handoff })
             } catch (e) {
               send({ error: e instanceof Error ? e.message : 'Voice failed.' })
