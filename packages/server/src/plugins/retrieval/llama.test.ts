@@ -4,9 +4,15 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { LlamaEmbedder, LlamaServer, TOO_OLD, llamaCandidates, llamaInfo, llamaPath, noLlamaHint, setLlamaPath, embedServer } from './llama.js'
+import { LlamaEmbedder, LlamaServer, TOO_OLD, llamaCandidates, llamaInfo, llamaPath, llamaRerank, noLlamaHint, setLlamaPath, embedServer } from './llama.js'
 import retrieval from './index.js'
 import { makeCtx, FakeClaude } from '../../testutil.js'
+
+test('llamaRerank returns null when no model is configured', async () => {
+  const prev = process.env.BOATHOUSE_LLAMA_RERANKER
+  delete process.env.BOATHOUSE_LLAMA_RERANKER
+  try { assert.equal(await llamaRerank('q', ['a', 'b']), null) } finally { if (prev === undefined) delete process.env.BOATHOUSE_LLAMA_RERANKER; else process.env.BOATHOUSE_LLAMA_RERANKER = prev }
+})
 
 test('missing llama-server explains how to install it', async () => {
   setLlamaPath(null)
