@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
 import { speak, stopSpeaking } from '../lib/speaker'
-import { resolveHandsFree } from '../lib/talk/engine'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
 import { ModelPicker } from '../components/ModelPicker'
 import { TranscriberFields } from '../components/TranscriberFields'
@@ -81,7 +80,6 @@ export function VoiceSection() {
   if (!vs) return null
 
   const hasKey = !!info?.openaiVoices.length
-  const handsFree = resolveHandsFree(vs.handsFree, hasKey)
   const natural = vs.engine === 'openai' && hasKey
   const value = natural ? OPENAI + vs.openaiVoice : vs.sayVoice ?? ''
   const pick = (v: string) => (v.startsWith(OPENAI) ? save({ engine: 'openai', tts: 'openai', openaiVoice: v.slice(OPENAI.length) }) : save({ engine: 'local', tts: 'local', sayVoice: v }))
@@ -142,13 +140,12 @@ export function VoiceSection() {
       <Field label="Hands-free mode">
         {(id) => (
           <>
-            <select id={id} value={handsFree} onChange={(e) => void save({ handsFree: e.target.value as 's2s' | 'pipeline' })}>
-              <option value="s2s" disabled={!!info && !hasKey}>Speech-to-speech</option>
-              <option value="pipeline">Pipeline</option>
+            <select id={id} value={vs.handsFree === 'ptt' ? 'ptt' : 'always'} onChange={(e) => void save({ handsFree: e.target.value === 'ptt' ? 'ptt' : 'always' })}>
+              <option value="always">Always listening</option>
+              <option value="ptt">Push to talk</option>
             </select>
-            <span className="hint">Lower latency, most natural. Needs an OpenAI key; audio is sent to OpenAI.</span>
-            {info && !hasKey && <span className="hint">Speech-to-speech needs an OpenAI key, so this uses Pipeline.</span>}
-            <span className="hint">Can run more locally, and every step is visible as text. Higher latency.</span>
+            <span className="hint">Always listening keeps the mic open. Hey Boathouse, if you turned it on, starts a call.</span>
+            <span className="hint">Push to talk listens while you hold the fn key or press the mic.</span>
           </>
         )}
       </Field>

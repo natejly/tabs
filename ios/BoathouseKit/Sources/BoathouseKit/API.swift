@@ -143,9 +143,19 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func displayFrame(_ id: String, pace: String) async throws -> Data {
         try await perform(request("GET", "/api/agents/\(id)/display/frames", query: ["n": "1", "pace": pace]))
     }
-    /// A short-lived OpenAI Realtime token. The API key stays on the Mac; the phone dials `url` itself.
-    public func realtimeSession(voice: String) async throws -> RealtimeTicket {
-        try await call("POST", "/api/voice/realtime/session", body: ["voice": voice])
+    /// True when this finished sentence is the owner hanging up.
+    public func voiceEnding(_ text: String) async -> Bool {
+        struct Body: Encodable { var text: String }
+        struct Out: Decodable { var end: Bool? }
+        if let out: Out = try? await call("POST", "/api/voice/end-check", body: Body(text: text)), let end = out.end { return end }
+        return Self.strictBye(text)
+    }
+
+    /// Exact parting lines, used only when the Mac did not answer.
+    private static func strictBye(_ text: String) -> Bool {
+        let n = text.lowercased().replacingOccurrences(of: "[^a-z0-9' ]", with: " ", options: .regularExpression).replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        let exact: Set<String> = ["bye", "bye bye", "goodbye", "good bye", "hang up", "end the call", "end this call", "that's all", "thats all", "that's all bye", "thats all bye", "talk later", "talk to you later", "good night", "goodnight"]
+        return exact.contains(n)
     }
     /// Kill switch. There is deliberately no resume call in the app.
     public func stopAll() async throws -> StopAllResponse { try await call("POST", "/api/stop-all") }
