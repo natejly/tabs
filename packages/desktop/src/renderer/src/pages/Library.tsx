@@ -7,7 +7,8 @@ import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
 import { AUTHOR_OPTIONS, deletable, KIND_LABEL, KIND_OPTIONS, panelItemOf } from '../lib/library'
 import { fmtSize } from '../lib/uploads'
-import { Avatar, EmptyState, MarkOnWater, SkeletonList, useNow } from '../ui'
+import { Avatar, EmptyState, MarkOnWater, Segmented, SkeletonList, useNow } from '../ui'
+import { FilesBrowse } from './FilesBrowse'
 import { ErrorBanner } from './common'
 
 const key = (i: LibraryItem) => `${i.pluginId}:${i.id}`
@@ -26,6 +27,7 @@ export function Library() {
   const [confirming, setConfirming] = useState<string | null>(null)
   const [autoSave, setAutoSave] = useState<boolean | null>(null)
   const [err, setErr] = useState<unknown>(null)
+  const [tab, setTab] = useState<'browse' | 'recent'>('browse')
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const now = useNow(60_000)
 
@@ -84,9 +86,14 @@ export function Library() {
   }
 
   return (
-    <div className="page">
-      <div className="stack gap">
-        <div className="page-head"><div><h1 className="page-title">Files</h1></div></div>
+    <div className="page files-page">
+      <div className="files-wrap">
+        <div className="page-head">
+          <div><h1 className="page-title">Files</h1></div>
+          <Segmented<'browse' | 'recent'> label="Files view" value={tab} onChange={setTab} options={[{ value: 'browse', label: 'Browse' }, { value: 'recent', label: 'Recent' }]} />
+        </div>
+        {tab === 'browse' ? <FilesBrowse /> : (
+        <div className="files-recent stack gap">
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         <div className="row gap">
           <select className="select" aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)}>{KIND_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
@@ -101,6 +108,8 @@ export function Library() {
           !err && <EmptyState icon={<MarkOnWater size={44} />} title="Nothing here" />
         ) : <ul className="list doc-list">{page.items.map(row)}</ul>}
         {page && page.total > page.items.length && <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
+        </div>
+        )}
         {autoSave !== null && (
           <label className="check">
             <input type="checkbox" checked={autoSave} onChange={(e) => toggleAuto(e.target.checked)} />

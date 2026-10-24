@@ -13,11 +13,13 @@ import { FileEditor } from './FileEditor'
 type Versions = Pick<CanvasVersion, 'version' | 'createdAt' | 'author'>[]
 
 /** Canvas frame, doc or text file with versions, edit and header actions (the original Viewer, unchanged). */
-export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onClose?: () => void; actions?: ReactNode }) {
+const who = (a: string) => (a === 'owner' ? 'You' : a === 'agent' || a === 'bot' ? 'The Bot' : a)
+
+export function DocCanvasView({ item, onClose, actions, startEditing = false }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean }) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(startEditing)
   const { panelDispatch, selectedId } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
@@ -38,7 +40,7 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
     return (isCanvas ? api.canvas(item.id).then(setCanvas) : isFile ? api.file(item.id).then(setFile) : (item.id === 'guide' ? api.guide() : api.document(item.id)).then(setDoc)).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
   }, [isCanvas, isFile, item.id])
   useEffect(() => { void load() }, [load, item.version])
-  useEffect(() => { setMode('view'); setCanvas(null); setDoc(null); setFile(null); setEditing(false) }, [item.id])
+  useEffect(() => { setMode('view'); setCanvas(null); setDoc(null); setFile(null); setEditing(startEditing) }, [item.id, startEditing])
   useEffect(() => {
     if (mode === 'history' && (isCanvas || isFile)) (isFile ? api.fileVersions : api.canvasVersions)(item.id).then(setVersions).catch((e) => setErr(errText(e)))
   }, [mode, isCanvas, isFile, item.id, canvas?.version, file?.version])
@@ -93,7 +95,7 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
               {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => (
                 <li key={v.version} className="row gap">
                   <span className="tnum">v{v.version}</span>
-                  <span className="hint grow truncate">{v.author} · {formatRelative(v.createdAt, now)}</span>
+                  <span className="hint grow truncate">{who(v.author)} · {formatRelative(v.createdAt, now)}</span>
                   {v.version === curVersion
                     ? <span className="hint">Current</span>
                     : <button className="btn sm ghost" onClick={() => restore(v.version)}>Restore</button>}

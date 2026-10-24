@@ -179,6 +179,49 @@ test('file_search: a paraphrase finds the file by meaning; exact: true and a mis
   } finally { cleanup() }
 })
 
+test('owner save: the next turn reads the new text, the cached summary is dropped, and a note says the owner edited it', () => withCtx(async ({ ctx, a }) => {
+  const { saveFile } = await import('./plugins/files/tools.js')
+  const { kvGet, kvSet } = await import('./db.js')
+  const id = await mk(ctx, a, 'old line', 'plan.md')
+  kvSet(ctx.db, `ctxsum:${a}:file:${id}`, JSON.stringify({ h: 'stale', s: 'OLD SUMMARY', o: 'later' }))
+  const next = saveFile(ctx, diskFiles(ctx).get(id)!, 1, 'Brand new line\nrest')
+  assert.ok(next)
+  assert.equal(kvGet(ctx.db, `ctxsum:${a}:file:${id}`), undefined)
+  assert.match(await sys(ctx, a), /Brand new line/)
+  const notes = ctx.plugins.get('files')!.notes!
+  const n = await notes(ctx, ctx.agents.get(a)!, { text: 'what changed' }, () => true)
+  assert.match(n?.text ?? '', /The owner edited plan\.md \(now v2\)/)
+  assert.equal(await notes(ctx, ctx.agents.get(a)!, { text: 'again' }, () => false), undefined)
+  ctx.agents.update(a, { context: { contextIndex: true } })
+  kvSet(ctx.db, `ctxsum:${a}:file:${id}`, JSON.stringify({ h: 'stale', s: 'OLD SUMMARY', o: 'later' }))
+  saveFile(ctx, diskFiles(ctx).get(id)!, 2, 'Second edit line')
+  const indexed = await sys(ctx, a)
+  assert.doesNotMatch(indexed, /OLD SUMMARY/)
+  assert.match(indexed, /Second edit line/)
+}))
+
+test('transfer: a file moves from a Bot into a crew folder and back', () => withCtx(async ({ ctx, a }) => {
+  const { createCrew } = await import('./plugins/crew/store.js')
+  const { transferFile } = await import('./plugins/files/tools.js')
+  const crew = createCrew(ctx, { name: 'Plan', memberIds: [a] })
+  const id = await mk(ctx, a, 'hello', 'plan.md')
+  const app = createApp(ctx, 'tok')
+  const res = await app.request('/api/files/transfer', { method: 'POST', headers: H, body: JSON.stringify({ id, agentId: crew.id, ownerKind: 'crew', to: 'shared' }) })
+  assert.equal(res.status, 200)
+  const now = diskFiles(ctx).get(id)!
+  assert.equal(now.agentId, crew.id)
+  assert.equal(now.ownerKind, 'crew')
+  assert.equal(now.path, 'shared/plan.md')
+  assert.equal(now.text, 'hello')
+  const missing = await app.request('/api/files/transfer', { method: 'POST', headers: H, body: JSON.stringify({ id, agentId: 'no-such', to: '' }) })
+  assert.equal(missing.status, 404)
+  const back = transferFile(ctx, id, { id: a, shared: false }, 'notes')
+  assert.equal(back.agentId, a)
+  assert.equal(back.ownerKind, undefined)
+  assert.equal(back.path, 'notes/plan.md')
+  assert.equal(back.text, 'hello')
+}))
+
 test('file_search: without a retrieval provider the literal search still works', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'none' })
   const a = ctx.agents.ensureMain().id
