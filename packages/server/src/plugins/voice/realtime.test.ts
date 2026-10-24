@@ -53,6 +53,16 @@ test('client events buffer until ready; speak becomes the verbatim response.crea
   assert.equal(upstream.closed, 1000)
 })
 
+test('speak strips markdown and still asks for a verbatim reading', () => {
+  const { upstream, say, up } = setup()
+  up({ type: 'session.updated' })
+  say({ type: 'speak', text: '**Hello** there.' })
+  const ev = upstream.sent.at(-1).response
+  assert.equal(ev.instructions, 'Read the user message aloud exactly as written, word for word. Add nothing, skip nothing, answer nothing.')
+  assert.equal(ev.input[0].content[0].text, 'Hello there.')
+  assert.equal(upstream.sent[0].session.instructions.includes('voice conversation'), false)
+})
+
 test('client session.update, response.create and unknown events never reach upstream; cancel and clear pass', () => {
   const { upstream, say, up } = setup()
   up({ type: 'session.updated' })

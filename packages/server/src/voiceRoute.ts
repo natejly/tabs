@@ -1,4 +1,4 @@
-import { REVIEWER_MODEL, type VoiceModelMode } from '@boathouse/protocol'
+import { REVIEWER_MODEL, VOICE_PROSE_INSTRUCTION, wantsSpokenReply, type VoiceModelMode } from '@boathouse/protocol'
 import { OPENAI_CHEAP, providerOf } from './providers/models.js'
 
 /** The small model of each provider. Never another provider's: that would reset the Bot's session. */
@@ -18,6 +18,11 @@ export function routeVoiceModel(o: { mode: VoiceModelMode; text: string; botMode
   if (!t || (o.mode === 'auto' && (words > 14 || t.length > 120))) return same
   if (/https?:\/\/|www\.|\w+\.\w{2,}\/|[\\/~]\w/.test(t) || (t.match(/\d/g)?.length ?? 0) > 3 || NEEDS_TOOLS.test(t)) return same
   return { model: fast, fast: true }
+}
+
+/** Prose rule for a turn whose reply will be spoken. Absent on an ordinary typed turn. */
+export function spokenPreface(voice: boolean, text: string): string | undefined {
+  return voice || wantsSpokenReply(text) ? VOICE_PROSE_INSTRUCTION : undefined
 }
 
 /** The per-turn note after the owner cut a spoken reply short: only what was actually played, so the Bot does not assume the rest was heard. */

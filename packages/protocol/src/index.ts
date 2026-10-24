@@ -1720,4 +1720,5 @@ export interface SearchHit {
 }
 
 export { isPublicSuffix, registrableDomain } from './psl.js'
+export { SPOKEN_CODE, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
 export * from './bui/index.js'
