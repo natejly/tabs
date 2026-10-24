@@ -36,11 +36,14 @@ public struct TapPoint: Equatable, Sendable {
     public var y: Int
     public init(x: Int, y: Int) { self.x = x; self.y = y }
 
-    /// View coordinates onto the Bot's screen. Nil when the tap falls outside.
+    /// View coordinates onto the Bot's screen, matching `scaledToFit` (letterbox included). Nil when the tap falls outside the picture.
     public static func map(viewX: Double, viewY: Double, viewW: Double, viewH: Double, screenW: Int, screenH: Int) -> TapPoint? {
         guard viewW > 0, viewH > 0, screenW > 0, screenH > 0 else { return nil }
-        let x = Int((viewX / viewW) * Double(screenW))
-        let y = Int((viewY / viewH) * Double(screenH))
+        let scale = min(viewW / Double(screenW), viewH / Double(screenH))
+        let ox = (viewW - Double(screenW) * scale) / 2
+        let oy = (viewH - Double(screenH) * scale) / 2
+        let x = Int((viewX - ox) / scale)
+        let y = Int((viewY - oy) / scale)
         guard x >= 0, y >= 0, x < screenW, y < screenH else { return nil }
         return TapPoint(x: x, y: y)
     }
