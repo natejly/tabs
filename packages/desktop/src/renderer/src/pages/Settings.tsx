@@ -22,6 +22,7 @@ import { Apps } from './Apps'
 import { Usage } from './Usage'
 import { DevicesPage } from './SettingsDevices'
 import { Routines } from './Routines'
+import { ComputerSettings } from './SettingsComputer'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -33,6 +34,7 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'computer', label: 'Computer', icon: 'terminal' },
   { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'devices', label: 'Devices', icon: 'computer' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
@@ -143,6 +145,7 @@ export function Settings() {
             </Sec>
             </>
           )}
+          {cur === 'computer' && <ComputerSettings />}
           {cur === 'apps' && <Apps />}
           {cur === 'devices' && <DevicesPage />}
           

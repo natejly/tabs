@@ -22,6 +22,7 @@ const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | st
 
 const SETTING_JUMPS: { id: SettingsPage; label: string }[] = [
   { id: 'general', label: 'General' },
+  { id: 'computer', label: 'Computer' },
   { id: 'apps', label: 'Apps' },
   { id: 'devices', label: 'Devices' },
   { id: 'usage', label: 'Usage' },

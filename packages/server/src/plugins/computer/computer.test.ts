@@ -360,7 +360,7 @@ test('deleting a Bot calls the provider reset; /box and /box/reset answer from t
 test('the docker provider labels with boxName and the plugin consumes only the sandbox', () => {
   assert.equal(createDockerBox('img').label('a1'), boxName('a1'))
   assert.deepEqual(computer.consumes, ['sandbox'])
-  assert.deepEqual(computer.provides?.map((p) => `${p.slot}:${p.id}`), ['sandbox:docker', 'browser:box'])
+  assert.deepEqual(computer.provides?.map((p) => `${p.slot}:${p.id}`), ['sandbox:docker', 'sandbox:apple-container', 'browser:box'])
 })
 
 test('sandbox engine: Docker is only ready when the docker CLI is on PATH', () => {
@@ -374,6 +374,22 @@ test('sandbox engine: Docker is only ready when the docker CLI is on PATH', () =
     assert.equal(dockerInstalled(), true)
   } finally {
     process.env.PATH = saved
+  }
+})
+
+test('live view: without the container CLI the display route names Apple containers', async () => {
+  const saved = process.env.PATH
+  const m = makeCtx(new FakeClaude([]), undefined, undefined, { sandbox: 'apple-container' })
+  try {
+    process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'nocontainer-'))
+    const main = m.ctx.agents.ensureMain()
+    const r = await createApp(m.ctx, 'tok').request(`/api/agents/${main.id}/display`, { headers: { authorization: 'Bearer tok' } })
+    assert.equal(r.status, 200)
+    const body = (await r.json()) as { imageHint?: string }
+    assert.match(body.imageHint ?? '', /Apple containers/)
+  } finally {
+    process.env.PATH = saved
+    m.cleanup()
   }
 })
 
