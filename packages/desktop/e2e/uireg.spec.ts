@@ -33,14 +33,14 @@ test.beforeEach(async ({ page, size }) => {
   expect(got, 'window content size').toEqual(size)
 })
 
-test('palette: no Settings, Activity, or Usage; has New crew and New agent', async ({ page }) => {
+test('palette: no Settings, Activity, or Usage; has New crew and New bot', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette-list').waitFor()
   const labels = (await page.locator('.palette-list li[role=option] .truncate').allTextContents()).map((s) => s.trim())
   const banned = labels.filter((l) => l === 'Settings' || l === 'Activity' || l === 'Usage' || l.startsWith('Settings:'))
   expect(banned, `palette labels: ${labels.join(' | ')}`).toEqual([])
   expect(labels, `palette labels: ${labels.join(' | ')}`).toContain('New crew')
-  expect(labels, `palette labels: ${labels.join(' | ')}`).toContain('New agent')
+  expect(labels, `palette labels: ${labels.join(' | ')}`).toContain('New bot')
 })
 
 test('sidebar: each agent row shows its icon', async ({ page }) => {

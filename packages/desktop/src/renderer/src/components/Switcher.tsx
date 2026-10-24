@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { Agent, Crew, SearchHit } from '@boathouse/protocol'
+import type { Agent, AppRow, Crew, SearchHit } from '@boathouse/protocol'
 import { api } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import type { PanelItem } from '../lib/panel'
+import { moreEntries } from '../lib/plugins'
 import { BOT_TEMPLATES } from '../lib/templates'
+import { openAppNext } from '../lib/tour'
 import { Avatar } from '../ui'
 import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
@@ -14,8 +16,6 @@ import { Icon, type IconName } from './icons'
 const COMMANDS: { id: string; label: string; icon: IconName; run: string }[] = [
   { id: 'voice', label: 'Hands-free voice', icon: 'mic', run: 'talk' },
   ...BOT_TEMPLATES.map((t) => ({ id: `tpl-${t.id}`, label: `Template: ${t.label}`, icon: 'sparkle' as IconName, run: `template:${t.id}` })),
-  { id: 'new-crew', label: 'New crew', icon: 'folder', run: 'new-crew' },
-  { id: 'new-agent', label: 'New agent', icon: 'plus', run: 'new-agent' },
 ]
 
 type Row = { crew: Crew; bot?: undefined } | { bot: Agent; crew?: undefined }
@@ -45,6 +45,7 @@ export function Switcher() {
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
   const [resumeSetup, setResumeSetup] = useState(false)
+  const [pluginRows, setPluginRows] = useState<AppRow[]>([])
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
 
@@ -67,14 +68,16 @@ export function Switcher() {
       .filter((c) => !q || c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0)
   }, [query, q, selected, resumeSetup, advancedMode])
   const shown = (hits.q === q ? hits.hits : []).filter((h) => advancedMode || h.kind === 'chat' || h.kind === 'file')
+  const more = useMemo(() => moreEntries(pluginRows, query, advancedMode), [pluginRows, query, advancedMode])
   const loading = !!q && hits.q !== q
-  const total = shown.length + ranked.length + cmds.length
+  const total = shown.length + ranked.length + cmds.length + more.length
 
   useEffect(() => {
     if (!switcherOpen) return
     setResumeSetup(false)
     let dead = false
     api.onboarding().then((s) => { if (!dead) setResumeSetup(!s.done) }).catch(() => {})
+    api.apps().then((rows) => { if (!dead) setPluginRows(rows) }).catch(() => {})
     return () => { dead = true }
   }, [switcherOpen])
   useEffect(() => {
@@ -122,18 +125,22 @@ export function Switcher() {
     const j = i - shown.length
     if (j < ranked.length) return select((ranked[j]!.crew ?? ranked[j]!.bot!).id)
     const c = cmds[j - ranked.length]
-    if (!c) return
+    if (!c) {
+      const m = more[j - ranked.length - cmds.length]
+      if (m?.pluginId) { openAppNext(m.pluginId); emit('apps:open'); navigate('apps') }
+      else if (m?.id === 'new-bot') setEditor({})
+      else if (m?.id === 'new-crew') emit('new-crew')
+      return
+    }
     if (c.run === 'resume-setup') emit('resume-setup')
     else if (c.run === 'talk') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id
       if (id) { select(id); navigate('chat'); emit('talk:toggle', id) }
     }
-    else if (c.run === 'new-agent') setEditor({})
     else if (c.run.startsWith('template:')) {
       const t = BOT_TEMPLATES.find((x) => x.id === c.run.slice('template:'.length))
       if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) })
     }
-    else if (c.run === 'new-crew') emit('new-crew')
     else if (c.run === 'edit' && selected) setEditor({ agent: selected })
     else if (c.run === 'start-task') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id
@@ -211,6 +218,15 @@ export function Switcher() {
                 onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
                 <span className="palette-icon"><Icon name={c.icon} /></span>
                 <span className="truncate">{c.label}</span>
+              </li>
+            )
+          })}
+          {more.map((m, j) => {
+            const i = shown.length + ranked.length + cmds.length + j
+            return (
+              <li key={`more-${m.id}`} id={optId(i)} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
+                onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
+                <span className="truncate">{m.label}</span>
               </li>
             )
           })}
