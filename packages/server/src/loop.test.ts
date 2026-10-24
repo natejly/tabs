@@ -22,9 +22,10 @@ test('loop: memory_note tool round trip produces the expected entries and histor
     await ctx.loop.idle(main.id)
 
     const entries = ctx.tx.page(main.id)
-    assert.deepEqual(kinds(entries), ['user_message', 'assistant_text', 'tool_call', 'assistant_text'])
+    assert.deepEqual(kinds(entries), ['user_message', 'assistant_text', 'tool_call', 'event_line', 'assistant_text'])
     assert.equal(entries[0].entryId, 'm1')
-    const [, a1, tool, a2] = entries.map((e) => e.body)
+    const bodies = entries.map((e) => e.body)
+    const a1 = bodies[1], tool = bodies[2], a2 = bodies[4]
     assert.deepEqual(a1, { kind: 'assistant_text', text: 'Sure, saving that.', streaming: false, replyTo: 'm1' })
     assert.equal(tool.kind === 'tool_call' && tool.name, 'memory_note')
     assert.equal(tool.kind === 'tool_call' && tool.status, 'done')
@@ -51,7 +52,7 @@ test('loop: memory_note tool round trip produces the expected entries and histor
 
     // idempotent per messageId
     assert.equal((await send(ctx, main.id, 'm1', 'again')).mode, 'queued')
-    assert.equal(ctx.tx.page(main.id).length, 4)
+    assert.equal(ctx.tx.page(main.id).length, 5)
   } finally {
     cleanup()
   }
