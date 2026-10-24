@@ -1,3 +1,5 @@
+import AVFoundation
+import BoathouseKit
 import SwiftUI
 
 /// The app's own settings (not the server's Settings pages).
@@ -20,6 +22,8 @@ struct AppSettingsSheet: View {
                     if let m = state.banner.message { Text(m).foregroundStyle(Theme.warn) } else { Text("Connected").foregroundStyle(Theme.ok) }
                 }
 
+                VoiceSettingsSection()
+
                 Section {
                     Button("Stop everything", role: .destructive) { confirmStop = true }
                 } footer: { Text("Stops every Bot, denies pending approvals and pauses routines. Resume on your Mac.") }
@@ -37,7 +41,35 @@ struct AppSettingsSheet: View {
             .confirmationDialog("Unpair this phone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
                 Button("Unpair", role: .destructive) { dismiss(); state.unpair() }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("The token is removed from this phone. Revoke it on your Mac too if the phone is lost.") }
+            }             message: { Text("The token is removed from this phone. Revoke it on your Mac too if the phone is lost.") }
         }
+    }
+}
+
+/// Choose a voice and see which engine the Mac is using. The engine itself is changed on the Mac.
+struct VoiceSettingsSection: View {
+    @Environment(AppState.self) private var state
+    @State private var info: VoiceInfo?
+    @State private var picked = VoiceStore.picked
+
+    private var deviceVoices: [AVSpeechSynthesisVoice] {
+        let lang = AVSpeechSynthesisVoice.currentLanguageCode()
+        let all = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == lang }
+        return Array((all.isEmpty ? AVSpeechSynthesisVoice.speechVoices() : all).prefix(12))
+    }
+
+    var body: some View {
+        Section {
+            LabeledContent("Engine", value: VoicePick.engine(info))
+            Picker("Voice", selection: $picked) {
+                Text("System").tag("device:")
+                ForEach(deviceVoices, id: \.identifier) { v in Text(v.name).tag("device:\(v.identifier)") }
+                if let voices = info?.openaiVoices, !voices.isEmpty {
+                    ForEach(voices, id: \.self) { v in Text(v).tag("openai:\(v)") }
+                }
+            }
+        } header: { Text("Voice") }
+        .onChange(of: picked) { _, v in VoiceStore.picked = v }
+        .task { info = try? await state.api?.voiceInfo() }
     }
 }
