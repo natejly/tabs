@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, sideReveal, sideView, tabKey, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
+import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, restorePaneTab, sideReveal, sideView, tabKey, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
 
 const it = (id: string, version?: number, type: PanelItem['type'] = 'canvas'): PanelItem => ({ type, id, title: id, version })
 const ids = (s: PanelState) => s.tabs.map((t) => t.id)
@@ -14,6 +14,12 @@ test('side panel stays shut until opened, then shows code, a file, or live activ
   assert.equal(sideView(true, [file], tabKey(file)), 'file')
   assert.equal(sideView(true, [code, file], tabKey(code)), 'code')
   assert.equal(sideView(true, [code, file], tabKey(file)), 'file')
+})
+
+test('closing a file that covered the Bot panel returns to that tab, not the live tool view', () => {
+  assert.equal(restorePaneTab(true, 'Library'), 'Library')
+  assert.equal(restorePaneTab(true, null), 'Library')
+  assert.equal(restorePaneTab(false, 'Library'), null)
 })
 
 test('side viewer opens when a tab is added or replaced, not on the first snapshot or a close', () => {
