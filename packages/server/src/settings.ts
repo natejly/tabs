@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, DANGER_IDS, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@boathouse/protocol'
+import { AUTO_REVIEW_LIMITS, DANGER_IDS, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import type { Agent, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
@@ -29,6 +29,7 @@ const patchSchema = z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
     taskLocation: z.enum(['host', 'box']),
+    webPages: z.enum(['screenshots', 'map']),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
     disabledPlugins: z.array(z.string().max(200)).max(500),
     pluginCatalog: z.string().max(300),
@@ -48,6 +49,7 @@ const patchSchema = z
       .strict(),
     activity: z.object({ enabled: z.boolean(), model: z.string().max(200) }).partial().strict(),
     assistant: z.object({ decide: z.boolean(), danger: z.array(z.enum(DANGER_IDS as unknown as [DangerId, ...DangerId[]])).max(DANGER_IDS.length) }).partial().strict(),
+    quickChecks: z.object({ enabled: z.boolean(), model: z.string().min(1).max(200) }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -72,6 +74,13 @@ const patchSchema = z
   .partial()
   .strict()
 
+const quickIds = new Set(QUICK_CHECK_MODELS.map((m) => m.id))
+const quickOf = (q?: { enabled?: boolean; model?: string }) => ({
+  ...DEFAULT_QUICK_CHECKS,
+  ...q,
+  model: q?.model && quickIds.has(q.model) ? q.model : DEFAULT_QUICK_CHECKS.model,
+})
+
 export class SettingsStore {
   constructor(private db: DB) {
     // 'UTC' was the stuck legacy default (computed once, then persisted by whole-object PUTs), never a choice: reset it once so the system zone is followed.
@@ -95,6 +104,7 @@ export class SettingsStore {
     return {
       ...DEFAULT_SETTINGS,
       ...s,
+      webPages: s.webPages === 'map' ? 'map' : 'screenshots',
       model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
       reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
@@ -106,6 +116,7 @@ export class SettingsStore {
       crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
       activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
+      quickChecks: quickOf(s.quickChecks),
     }
   }
 
@@ -143,6 +154,7 @@ export class SettingsStore {
       crew: { ...cur.crew, ...p.crew },
       activity: { ...cur.activity, ...p.activity },
       assistant: { ...cur.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
+      quickChecks: quickOf({ ...cur.quickChecks, ...p.quickChecks }),
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return this.get()
@@ -161,10 +173,12 @@ export class SettingsStore {
     return m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
   }
 
-  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider. */
+  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider. A local Bot stays on its own model. */
   lowModel(agent?: Agent): string {
     const r = this.get().reviewerModel
-    return r !== REVIEWER_MODEL ? r : tierModel(providerOf(agent ? this.modelFor(agent) : this.globalModel()), 'low')
+    if (r !== REVIEWER_MODEL) return r
+    const m = agent ? this.modelFor(agent) : this.globalModel()
+    return providerOf(m) === 'local' ? m : tierModel(providerOf(m), 'low')
   }
 
   /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */

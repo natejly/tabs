@@ -20,7 +20,7 @@ import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
-import { VoiceSection } from './SettingsVoice'
+import { QuickChecks, VoiceSection } from './SettingsVoice'
 import { Apps } from './Apps'
 import { MemoryPage } from './SettingsMemory'
 import { Usage } from './Usage'
@@ -28,6 +28,7 @@ import { PhoneAccess } from '../components/onboarding/PhoneAccess'
 import { DevicesPage } from './SettingsDevices'
 import { Routines } from './Routines'
 import { ComputerSettings } from './SettingsComputer'
+import { RecentErrors } from './RecentErrors'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -112,6 +113,7 @@ export function Settings() {
           {cur === 'general' && !advancedMode && (
             <Sec title="Settings">
               <Notifications save={save} />
+              <QuickChecks save={save} />
               <MorningNote />
               <h2 className="sec-title">{PLAIN.tweakerSection}</h2>
               <LocalSwitch label={PLAIN.tweakerLabel} hint={PLAIN.tweakerHint} checked={advancedMode} set={setAdvancedMode} />
@@ -123,6 +125,7 @@ export function Settings() {
               <DefaultModel save={save} />
               <Autonomy save={save} />
               <Notifications save={save} />
+              <QuickChecks save={save} />
               <LocalSwitch label="Tweaker mode" hint="Show the rest of Settings, and full chat details" checked={advancedMode} set={setAdvancedMode} />
               <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
               {advancedMode && (
@@ -298,15 +301,25 @@ function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: stri
 
 function LoopLog() {
   const [lines, setLines] = useState<string[] | null>(null)
+  const [errors, setErrors] = useState<{ ts: string; scope: string; msg: string; botId?: string }[] | null>(null)
   const [err, setErr] = useState<unknown>(null)
-  const load = useCallback(() => { setErr(null); api.loopLog().then(setLines).catch((e) => { setErr(e); setLines([]) }) }, [])
+  const load = useCallback(() => {
+    setErr(null)
+    api.loopLog().then(setLines).catch((e) => { setErr(e); setLines([]) })
+    api.recentErrors().then(setErrors).catch((e) => { setErr(e); setErrors([]) })
+  }, [])
   useEffect(() => { load() }, [load])
   return (
-    <Sec title="Loop log">
-      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <div><button className="btn sm" onClick={load}>Refresh</button></div>
-      <pre className="pane-instructions">{lines?.length ? lines.join('\n') : lines ? 'Empty' : ''}</pre>
-    </Sec>
+    <>
+      <Sec title="Loop log">
+        <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+        <div><button className="btn sm" onClick={load}>Refresh</button></div>
+        <pre className="pane-instructions">{lines?.length ? lines.join('\n') : lines ? 'Empty' : ''}</pre>
+      </Sec>
+      <Sec title="Recent errors">
+        {errors ? <RecentErrors rows={errors} /> : null}
+      </Sec>
+    </>
   )
 }
 

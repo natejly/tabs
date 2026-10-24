@@ -17,6 +17,7 @@ import ctxpanel from './ctxpanel/index.js'
 import devices from './devices/index.js'
 import docs from './docs/index.js'
 import genui from './genui/index.js'
+import favicon from './favicon/index.js'
 import files from './files/index.js'
 import google from './google/index.js'
 import imessage from './imessage/index.js'
@@ -30,6 +31,7 @@ import packages from './packages/index.js'
 import briefings from './briefings/index.js'
 import notify from './notify/index.js'
 import onboarding from './onboarding/index.js'
+import local from './local/index.js'
 import providers from './providers/index.js'
 import crew from './crew/index.js'
 import routines from './routines/index.js'
@@ -39,11 +41,13 @@ import voice from './voice/index.js'
 import web from './web/index.js'
 import type { SlotId } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
+import { pickRuntime } from './local/runtime.js'
+import { runtimeRows } from './local/index.js'
 import { resolveKey } from '../providers/keys.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, code, google, imessage, notify, mcp, packages, voice, providers, vault, onboarding, secrets, devices, meetings, activity, crew, ctxpanel, chromeimport, claudeCode, cursor, briefings, capture, backup, botintro, coding, health, proactive]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, imessage, notify, mcp, packages, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, crew, ctxpanel, chromeimport, claudeCode, cursor, briefings, capture, backup, botintro, coding, health, proactive]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
@@ -51,9 +55,13 @@ export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'rout
 /** Which provider each slot uses until the owner picks another (`Settings.capabilities`, Bot override). */
 export const SLOT_DEFAULTS: Record<SlotId, string | 'auto'> = {
   sandbox: 'docker', browser: 'box', memory: 'optmem', search: 'model', transcriber: 'openai', notify: 'ntfy',
-  'credential-store': 'file', retrieval: 'openai', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
+  'credential-store': 'file', retrieval: 'openai', 'local-runtime': 'openai-compat', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
 }
 
 /** Provider by default, local when there is no OpenAI key, so a fresh install without one still works. */
 const openaiElseLocal = (ctx: Ctx): string => (resolveKey(ctx, 'openai') ? 'openai' : 'local')
-export const SLOT_DYNAMIC: Partial<Record<SlotId, (ctx: Ctx) => string>> = { transcriber: openaiElseLocal, retrieval: openaiElseLocal }
+export const SLOT_DYNAMIC: Partial<Record<SlotId, (ctx: Ctx) => string>> = {
+  transcriber: openaiElseLocal,
+  retrieval: openaiElseLocal,
+  'local-runtime': (ctx) => pickRuntime(runtimeRows(ctx)) ?? 'openai-compat',
+}

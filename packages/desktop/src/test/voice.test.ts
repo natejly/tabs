@@ -10,10 +10,20 @@ test('voice: voiceModel accepts auto/same/fast only', () => {
   for (const m of ['slow', '', 1, null]) assert.ok('error' in (validateVoicePatch({ voiceModel: m }) as object))
 })
 
-test('voice: talkMode accepts standard/realtime only', () => {
-  for (const m of ['standard', 'realtime']) assert.deepEqual(validateVoicePatch({ talkMode: m }), { patch: { talkMode: m } })
+test('voice: handsFree is how the mic listens; old speech-to-speech values become always listening', () => {
+  assert.deepEqual(validateVoicePatch({ handsFree: 'always' }), { patch: { handsFree: 'always' } })
+  assert.deepEqual(validateVoicePatch({ handsFree: 'ptt' }), { patch: { handsFree: 'ptt' } })
+  for (const m of ['auto', 's2s', 'pipeline', 'speech-to-speech']) assert.deepEqual(validateVoicePatch({ handsFree: m }), { patch: { handsFree: 'always' } })
+  for (const m of ['realtime', '', 1, null]) assert.ok('error' in (validateVoicePatch({ handsFree: m }) as object))
+  assert.equal(voiceWithDefaults({ handsFree: 's2s' }).handsFree, 'always')
+  assert.equal(voiceWithDefaults({}).handsFree, 'always')
+})
+
+test('voice: talkMode is the pipeline; a stored realtime value is read as standard', () => {
+  assert.deepEqual(validateVoicePatch({ talkMode: 'standard' }), { patch: { talkMode: 'standard' } })
+  assert.deepEqual(validateVoicePatch({ talkMode: 'realtime' }), { patch: { talkMode: 'standard' } })
   for (const m of ['fast', '', 1, null]) assert.ok('error' in (validateVoicePatch({ talkMode: m }) as object))
-  assert.equal(voiceWithDefaults({}).talkMode, 'realtime')
+  assert.equal(voiceWithDefaults({ talkMode: 'realtime' }).talkMode, 'standard')
 })
 
 test('validateAccelerator', () => {
@@ -176,7 +186,7 @@ test('say: stopSaying while the voice list is still loading means it never start
 })
 
 test('voice patch validation', () => {
-  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'realtime', stt: 'auto', tts: 'auto', wake: false })
+  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always' })
   assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 700)
   assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300, talk: true }), { patch: { vadSilenceMs: 300, talk: true } })
   for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: 1 }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])

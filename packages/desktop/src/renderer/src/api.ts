@@ -69,6 +69,18 @@ async function rawOk(res: Response): Promise<Response> {
 }
 
 export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
+/** Server runs the parting-greeting check. If it cannot be reached, the strict phrase list decides. */
+export async function voiceEnding(text: string): Promise<boolean> {
+  try {
+    const res = await rawFetch('/api/voice/end-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
+    if (res.ok) {
+      const j = (await res.json()) as { end?: boolean }
+      if (typeof j.end === 'boolean') return j.end
+    }
+  } catch { /* offline */ }
+  const { shouldEndCall } = await import('./lib/talk/endCall')
+  return shouldEndCall(text, async () => null)
+}
 export const voiceLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local'))).json()
 export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/voice/local/install', { method: 'POST' })) }
 export const setWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }))).json()
@@ -193,6 +205,7 @@ export const api = {
   audit: async (opts: { agentId?: string; limit?: number; before?: number | string } = {}) =>
     list<AuditEvent>(await req('GET', `/api/audit${q(opts)}`), 'events'),
   loopLog: async (n = 400) => (await req<{ lines: string[] }>('GET', `/api/loop-log${q({ n })}`)).lines ?? [],
+  recentErrors: async () => (await req<{ errors: { ts: string; scope: string; msg: string; botId?: string }[] }>('GET', '/api/errors')).errors ?? [],
   search: async (query: string) => (await req<{ hits: SearchHit[] }>('GET', `/api/search${q({ q: query })}`)).hits ?? [],
   usage: async (days = 7): Promise<UsageResponse> => {
     const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
@@ -388,6 +401,8 @@ export const api = {
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
+  localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
+  saveLocalEndpoint: (url: string, key?: string) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}) }),
   setProviderKey: (id: ProviderId, key: string) => req<ProviderInfo>('PUT', `/api/providers/${id}`, { key }),
   removeProvider: (id: ProviderId) => req<ProviderInfo>('DELETE', `/api/providers/${id}`),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),

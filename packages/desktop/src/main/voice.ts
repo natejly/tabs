@@ -1,5 +1,5 @@
 // Pure voice helpers (no electron imports) so they can be unit-tested with fakes.
-import { DEFAULT_VOICE_SETTINGS, toSpeakable, VOICE_MODEL_MODES, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_VOICE_SETTINGS, toSpeakable, VOICE_MODEL_MODES, type ListenMode, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
 import { permissionAllowed, type PermDetails } from './permissions'
 
 // ---- settings ----
@@ -7,6 +7,13 @@ const SHORTCUT_MAX = 64
 const NAME_RE = /^[\w .()'-]{1,80}$/
 const ENGINES: VoiceEngineChoice[] = ['auto', 'local', 'openai']
 const engine = (v: unknown): v is VoiceEngineChoice => (ENGINES as unknown[]).includes(v)
+
+/** Old engine picks (`auto`, `s2s`, `pipeline`, `speech-to-speech`) are the pipeline, which listens continuously. */
+export function migrateHandsFree(val: unknown): ListenMode | null {
+  if (val === 'always' || val === 'ptt') return val
+  if (val === 'auto' || val === 's2s' || val === 'pipeline' || val === 'speech-to-speech') return 'always'
+  return null
+}
 
 export function voiceWithDefaults(raw: unknown): VoiceSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<VoiceSettings>
@@ -42,7 +49,13 @@ export function validateVoicePatch(p: unknown): { patch: Partial<VoiceSettings> 
         out.vadSilenceMs = val
         break
       case 'voiceModel': if (!(VOICE_MODEL_MODES as unknown[]).includes(val)) return { error: 'Invalid voice model' }; out.voiceModel = val as VoiceSettings['voiceModel']; break
-      case 'talkMode': if (val !== 'standard' && val !== 'realtime') return { error: 'Invalid talk mode' }; out.talkMode = val; break
+      case 'talkMode': if (val !== 'standard' && val !== 'realtime') return { error: 'Invalid talk mode' }; out.talkMode = 'standard'; break
+      case 'handsFree': {
+        const m = migrateHandsFree(val)
+        if (!m) return { error: 'Invalid hands-free mode' }
+        out.handsFree = m
+        break
+      }
       default: return { error: `Unknown setting ${k}` }
     }
   }

@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import { z } from 'zod'
 import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -86,7 +87,7 @@ const IMPORT_MAX = 5_000_000
 
 /** Run a provider cleanup; a missing provider is logged, not thrown. */
 async function viaProvider<T>(ctx: Ctx, what: string, fallback: T, fn: (m: MemoryStore) => Promise<T>): Promise<T> {
-  try { return await fn(ctx.slots.get('memory')) } catch (e) { console.error(`[plugin memory] ${what} failed: ${errMsg(e)}`); return fallback }
+  try { return await fn(ctx.slots.get('memory')) } catch (e) { log.error('plugin', `[plugin memory] ${what} failed: ${errMsg(e)}`); return fallback }
 }
 
 const memory: PluginManifest = {

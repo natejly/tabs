@@ -6,7 +6,7 @@ import { errMsg } from '../../util.js'
 import { lineOf, mergeSegments } from './merge.js'
 import { data, lastChars } from './model.js'
 import { assistModel, meetingPrefs } from './prefs.js'
-import { hasOpenAIKey, predicate } from '../../decisions.js'
+import { quickChecksActive, triage } from '../../decisions.js'
 import { VETO, classify } from './qcheck.js'
 import { logLatency } from '../../overlayLatency.js'
 import { segsOf, speakerNames, type Rec } from './store.js'
@@ -28,7 +28,7 @@ async function vetoes(ctx: Ctx, q: string, signal: AbortSignal): Promise<boolean
   try {
     const mode = meetingPrefs(ctx).questionCheck
     if (mode === 'local') { const s = await classify(q, { signal }); return s !== null && s < VETO }
-    if (mode === 'openai' && hasOpenAIKey(ctx)) { const p = await predicate(ctx, q, ASK, { signal }); return p !== null && p < OPENAI_MIN }
+    if (mode === 'openai' && quickChecksActive(ctx)) { const p = await triage(ctx, ASK, q, { signal, source: 'triage' }); return p !== null && p < OPENAI_MIN }
   } catch { /* no veto */ }
   return false
 }

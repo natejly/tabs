@@ -1,7 +1,10 @@
+import { log } from './log.js';
 import { serve } from '@hono/node-server'
+import { installProcessHandlers } from './errors.js'
 import { rememberEnvSecrets } from './redact.js'
 import { ensureToken, envPaths, loadConfig, loadEnvFiles } from './config.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
+import { activeBase, localKey } from './plugins/local/index.js'
 import { resolveKey } from './providers/keys.js'
 import { createRouter } from './providers/router.js'
 import { createApp } from './http.js'
@@ -9,25 +12,26 @@ import { upgradeListener } from './upgrade.js'
 import { createFakeClaude } from './providers/fake.js'
 import { attachBind, closeExtra, listenExtra, readExtraBind } from './bind.js'
 
+installProcessHandlers()
 loadEnvFiles()
 rememberEnvSecrets()
 const cfg = loadConfig()
 // Keys come from Settings (encrypted) or the server's .env, looked up per call.
 let ctx!: Ctx
-ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p) => resolveKey(ctx, p)?.key) })
-if (!resolveKey(ctx, 'anthropic')) console.warn(`[server] No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY in .env, or add a key in Settings. Checked .env files:\n  ${envPaths().join('\n  ')}`)
+ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p) => (p === 'local' ? localKey(ctx) : resolveKey(ctx, p)?.key), undefined, () => activeBase(ctx)) })
+if (!resolveKey(ctx, 'anthropic')) log.warn('server', `[server] No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY in .env, or add a key in Settings. Checked .env files:\n  ${envPaths().join('\n  ')}`)
 await recover(ctx)
 const token = ensureToken(cfg.dataRoot)
 const app = createApp(ctx, token)
 const onUp = upgradeListener(ctx)
 const server = serve({ fetch: app.fetch, port: cfg.port, hostname: '127.0.0.1' }, (info) => {
-  console.log(`[server] listening on http://127.0.0.1:${info.port} (data: ${cfg.dataRoot})`)
+  log.info('server', `[server] listening on http://127.0.0.1:${info.port} (data: ${cfg.dataRoot})`)
   attachBind(info.port, app.fetch, onUp)
   const host = readExtraBind(ctx)
   if (!host) return
   void listenExtra(host).then((r) => {
-    if (r.restartRequired) console.error(`[server] extra bind ${host} failed; restart required`)
-    else console.log(`[server] also listening on http://${host}:${info.port}`)
+    if (r.restartRequired) log.error('server', `[server] extra bind ${host} failed; restart required`)
+    else log.info('server', `[server] also listening on http://${host}:${info.port}`)
   })
 })
 server.on('upgrade', onUp)

@@ -1,3 +1,4 @@
+import { log } from './log.js';
 import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers, SystemBlock, TurnRequest } from './claude.js'
 import { describeApiError, isImageError } from './claude.js'
@@ -11,6 +12,7 @@ import { contextLine, stampHistoryCache } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { cachedModels } from './providers/keys.js'
+import { QUICK_SURE, quickChecksActive, triageChoice } from './decisions.js'
 import { FAST, heardNote, routeVoiceModel, spokenPreface } from './voiceRoute.js'
 import { providerOf } from './providers/models.js'
 import { pruneImages } from './transcript.js'
@@ -372,7 +374,7 @@ export class Loop {
 
   private onSteer(agent: Agent, since: number): void {
     for (const m of this.ctx.plugins.list()) {
-      try { m.onSteer?.(this.ctx, { agentId: agent.id, sessionId: agent.currentSessionId, since }) } catch (e) { console.error(`[plugin ${m.id}] onSteer failed: ${errMsg(e)}`) }
+      try { m.onSteer?.(this.ctx, { agentId: agent.id, sessionId: agent.currentSessionId, since }) } catch (e) { log.error('plugin', `[plugin ${m.id}] onSteer failed: ${errMsg(e)}`) }
     }
   }
 
@@ -454,6 +456,14 @@ export class Loop {
     const hit = i.replyTo ? i.live.find((l) => l.messageId === i.replyTo || l.replyEntryIds?.includes(i.replyTo!)) : undefined
     if (hit) return { verdict: 'steer', target: hit.messageId }
     if (i.live.length === 1 && CORRECTION.test(i.text)) return { verdict: 'steer', target: newest }
+    if (quickChecksActive(this.ctx)) {
+      const prompt = `Requests in progress:\n${i.live.map((l) => `[${l.messageId}] ${l.text.slice(0, 300)}`).join('\n')}\n\nNew message: ${i.text.slice(0, 600)}`
+      const c = await triageChoice(this.ctx, 'Is the new message a steer (a follow-up or correction to one request), parallel (an independent new request), or both (a correction and a new request)?', ['steer', 'parallel', 'both'], prompt, { agentId: i.agentId, signal: AbortSignal.timeout(TRIAGE_MS) })
+      if (c && c.probability >= QUICK_SURE) {
+        if (c.option === 'parallel') return { verdict: 'parallel', asked: true }
+        if ((c.option === 'steer' || c.option === 'both') && i.live.length === 1) return { verdict: c.option, target: newest, asked: true }
+      }
+    }
     const agent = i.agentId ? this.ctx.agents.get(i.agentId) : undefined
     const model = agent && FAST[providerOf(this.ctx.settings.modelFor(agent))]
     if (!model) return { verdict: 'steer', target: newest }
@@ -792,7 +802,7 @@ export class Loop {
   /** Plugins hear that a Bot finished a turn in its own chat (replies to Bot-to-Bot messages, @mention invites). */
   private afterTurn(agent: Agent, m: Queued, text: string, sources: string[]): void {
     for (const p of this.ctx.plugins.list()) {
-      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}) }) } catch (e) { console.error(`[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
+      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
     }
   }
 
@@ -837,7 +847,7 @@ export class Loop {
         // Plugin `notes` (owner-started turns only) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
         const notesP = source === 'user' && m.text.trim()
           ? Promise.all(ctx.plugins.activeFor(t.agent).map(async (p) => {
-            try { return await p.notes?.(ctx, t.agent, { text: m.text }, () => true) } catch (e) { console.error(`[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
+            try { return await p.notes?.(ctx, t.agent, { text: m.text }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
           }))
           : Promise.resolve([])
         hint = m.text
@@ -931,7 +941,7 @@ export class Loop {
     try {
       return await owner.attachments!(this.ctx, refs!, { documents: providerOf(this.ctx.settings.modelFor(t.agent)) === 'anthropic' })
     } catch (e) {
-      console.error(`[plugin ${owner.id}] attachments failed: ${errMsg(e)}`)
+      log.error('plugin', `[plugin ${owner.id}] attachments failed: ${errMsg(e)}`)
       const note: Content = [{ type: 'text', text: `(Attachments could not be read: ${refs!.map((r) => r.name).join(', ')})` }]
       return { native: note, history: note }
     }
@@ -984,9 +994,9 @@ export class Loop {
   private async turnEnd(o: ConversationOpts, turn: TurnState, finalText: string, startedAt: number): Promise<void> {
     try {
       for (const m of this.ctx.plugins.activeFor(o.t.agent)) {
-        try { await m.turnEnd?.(this.ctx, o.t, turn, { finalText, startedAt, signal: o.signal }) } catch (e) { console.error(`[plugin ${m.id}] turnEnd failed: ${errMsg(e)}`) }
+        try { await m.turnEnd?.(this.ctx, o.t, turn, { finalText, startedAt, signal: o.signal }) } catch (e) { log.error('plugin', `[plugin ${m.id}] turnEnd failed: ${errMsg(e)}`) }
       }
-    } catch (e) { console.error(`[turnEnd] skipped: ${errMsg(e)}`) } // a closing database (shutdown) must not fail a finished turn
+    } catch (e) { log.error('turnEnd', `[turnEnd] skipped: ${errMsg(e)}`) } // a closing database (shutdown) must not fail a finished turn
   }
 
   private async converse(o: ConversationOpts, seen: { turn?: TurnState }): Promise<string> {
