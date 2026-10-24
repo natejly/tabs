@@ -34,9 +34,9 @@ const SCHEMA = { type: 'object', properties: { summary: { type: 'string' }, open
 const PREFIX = 'ctxsum:'
 const keyOf = (agent: Agent, it: IndexItem): string => `${PREFIX}${agent.id}:${it.kind}:${it.id}`
 
-interface Pending { running: Map<string, Promise<void>>; failedUntil: Map<string, number>; startedAt: Map<string, number>; hour: number[] }
+interface Pending { running: Map<string, Promise<void>>; failedUntil: Map<string, number>; startedAt: Map<string, number>; hour: number[]; forgetAt: Map<string, number> }
 const pending = new WeakMap<Ctx, Pending>()
-const state = (ctx: Ctx): Pending => pending.get(ctx) ?? (pending.set(ctx, { running: new Map(), failedUntil: new Map(), startedAt: new Map(), hour: [] }), pending.get(ctx)!)
+const state = (ctx: Ctx): Pending => pending.get(ctx) ?? (pending.set(ctx, { running: new Map(), failedUntil: new Map(), startedAt: new Map(), hour: [], forgetAt: new Map() }), pending.get(ctx)!)
 /** Cost bounds: 4 in flight, a failed content waits 10 min, an edited item is re-summarized at most every 10 min, 60 calls an hour. */
 const RETRY_MS = 600_000, MAX_PARALLEL = 4, HOURLY_CAP = 60
 
@@ -73,11 +73,13 @@ function queue(ctx: Ctx, agent: Agent, it: IndexItem): void {
   if ((st.failedUntil.get(`${key}:${h}`) ?? 0) > now || (have && now - (st.startedAt.get(key) ?? 0) < RETRY_MS)) return
   st.hour.push(now)
   st.startedAt.set(key, now)
+  const started = Date.now()
   const job = (async () => {
     try {
       const r = (await ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user: clean(ctx, `Kind: ${it.kind}\nTitle: ${it.title}\n\n${it.text.slice(0, 12_000)}`), schema: SCHEMA, agentId: agent.id })) as { summary?: unknown; openWhen?: unknown }
       if (typeof r?.summary !== 'string' || !r.summary.trim()) throw new Error('no summary in reply')
       if (!ctx.agents.get(agent.id) || !on(ctx, ctx.agents.get(agent.id)!)) return // the Bot or the switch went away meanwhile: store nothing
+      if ((st.forgetAt.get(key) ?? 0) > started) return // the owner edited it while this summary was in flight: keep the stale line off
       kvSet(ctx.db, key, JSON.stringify({ h, s: oneLine(clean(ctx, r.summary), 120), o: oneLine(clean(ctx, typeof r.openWhen === 'string' && r.openWhen.trim() ? r.openWhen : `you need what "${it.title}" says`), 80) }))
     } catch (e) {
       st.failedUntil.set(`${key}:${h}`, now + RETRY_MS)
@@ -92,6 +94,12 @@ export async function summariesIdle(ctx: Ctx): Promise<void> {
   while (state(ctx).running.size) await Promise.all([...state(ctx).running.values()])
 }
 
+/** Drop one item's stored summary so the next turn cannot quote a copy from before the owner edited it. */
+export function forgetItem(ctx: Ctx, agentId: string, kind: string, id: string): void {
+  const key = `${PREFIX}${agentId}:${kind}:${id}`
+  state(ctx).forgetAt.set(key, Date.now())
+  ctx.db.prepare('DELETE FROM settings WHERE key=?').run(key)
+}
 /** Drop stored summaries: all of a Bot's (`keep` omitted), or those of items no longer in `keep`. Returns how many. */
 export function forgetSummaries(ctx: Ctx, agentId: string, keep?: Set<string>): number {
   const pre = `${PREFIX}${agentId}:`

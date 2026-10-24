@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildTree, dropFolder, folderChoices, visible } from '../renderer/src/lib/filetree'
+import { buildTree, dropFolder, folderChoices, packDrag, unpackDrag, visible } from '../renderer/src/lib/filetree'
 
 const f = (id: string, path: string) => ({ id, name: path.slice(path.lastIndexOf('/') + 1), path })
 
@@ -22,6 +22,14 @@ test('visible: a closed folder hides its children, depth grows with nesting', ()
   assert.deepEqual(visible(t, new Set()).map((r) => r.node.path), ['a'])
   assert.deepEqual(visible(t, new Set(['a'])).map((r) => [r.node.path, r.depth]), [['a', 0], ['a/b', 1], ['a/d.md', 1]])
   assert.equal(visible(t, new Set(['a', 'a/b'])).length, 4)
+})
+
+test('drag payload: json round-trips, and a bare id still reads', () => {
+  assert.deepEqual(unpackDrag(packDrag({ id: 'f1', agentId: 'b1' })), { id: 'f1', agentId: 'b1' })
+  assert.deepEqual(unpackDrag(packDrag({ id: 'f2', agentId: 'c1', ownerKind: 'crew' })), { id: 'f2', agentId: 'c1', ownerKind: 'crew' })
+  assert.deepEqual(unpackDrag('legacy'), { id: 'legacy', agentId: '' })
+  assert.equal(unpackDrag(''), null)
+  assert.equal(unpackDrag('{'), null)
 })
 
 test('folderChoices and dropFolder', () => {
