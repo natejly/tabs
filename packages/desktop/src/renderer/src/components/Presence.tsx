@@ -1,6 +1,7 @@
 import type { AgentStatus } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../context'
+import { presenceLine } from '../lib/visibility'
 import { BeanRower } from './BeanRower'
 import { WorkingMark } from './WorkingMark'
 
@@ -31,11 +32,12 @@ export function PresenceView({ agent, advancedMode, line, live, out }: {
   const busy = agent.status === 'thinking' || agent.status === 'working'
   if (!advancedMode) {
     if (!busy) return null
-    if (!line) return <WorkingMark />
+    const shown = presenceLine(true, line)
+    if (!shown) return <WorkingMark />
     return (
       <div className="presence">
         <WorkingMark />
-        <div className="activity-line shimmer" role="status">{line}</div>
+        <div className="activity-line shimmer" role="status">{shown}</div>
       </div>
     )
   }

@@ -30,7 +30,7 @@ const NARR = /^(let me|i'll|i will|i'm going to|i am going to|now i|looking|chec
 const MILE = /\b(blocked|waiting on|failed|decided|instead|can't|cannot|found|result|plan|because|error)\b/i
 
 const STOCK_OPENERS = new Set([
-  'on it', 'on it, checking now', 'checking now', 'checking', 'let me check', "i'll check", "i will check",
+  'on it', 'on it, checking now', 'working on it', 'checking now', 'checking', 'let me check', "i'll check", "i will check",
   'looking into it', 'looking into this', 'sure', 'got it', 'one moment', 'hang on',
 ])
 

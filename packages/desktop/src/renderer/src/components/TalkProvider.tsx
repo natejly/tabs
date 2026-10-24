@@ -24,6 +24,7 @@ import { useEvents } from '../useEvents'
 import { clearSession, registerSession, updateSession } from '../lib/dock'
 import { fmtLatency } from '../lib/talk/latency'
 import { formatElapsed } from '../lib/talk/pill'
+import { statusLine } from '../lib/visibility'
 import { useApp } from '../context'
 import { showHelp } from '../lib/helpme'
 
@@ -52,7 +53,7 @@ const Ctx = createContext<TalkCtx>({ active: false, agentId: null, startedAt: 0,
 export const useTalk = (): TalkCtx => useContext(Ctx)
 
 /** One call: mic -> VAD -> transcribe -> send, and the Bot's reply -> sentences -> speech. Everything is decided by talkReduce. */
-async function openCall(agentId: string, h: { level: { current: number }; held: { current: boolean }; onLatency(l: TurnLatency): void; onEnd(reason: string): void; onPhase?(p: 'listening' | 'speaking' | 'thinking'): void; toast(t: string): void; help?(text: string): string | null }) {
+async function openCall(agentId: string, h: { level: { current: number }; held: { current: boolean }; tweaker: { current: boolean }; onLatency(l: TurnLatency): void; onEnd(reason: string): void; onPhase?(p: 'listening' | 'speaking' | 'thinking'): void; toast(t: string): void; help?(text: string): string | null }) {
   const settings = await window.desktop!.voice.getSettings()
   const info = await voiceInfo().catch(() => null)
   const pttMode = settings.handsFree === 'ptt'
@@ -151,7 +152,8 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         muteReply = false; cutOff = null; played.length = 0; filler.turnSent(); h.onPhase?.('thinking')
         voiceTurn(agentId, a.text, (d) => { markLat('token'); speakDelta(d, false) }).then((r) => {
           speakDelta('', true)
-          if (r.handoff) pushLine('status', 'Working on it in the main chat')
+          const wait = statusLine('Working on it in the main chat', h.tweaker.current)
+          if (r.handoff && wait) pushLine('status', wait)
         }).catch((e) => { h.toast(e instanceof Error ? e.message : 'Could not send'); dispatch({ type: 'botBusy', busy: false }) })
         break
       case 'say': queue.enqueue(a.text); break
@@ -245,7 +247,11 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       for (const ev of r.events) {
         if (ev.type === 'toolStart') {
           filler.toolStarted(ev.name, ev.input)
-          if (!working) { working = true; pushLine('status', 'Working on it in the main chat') }
+          if (!working) {
+            working = true
+            const wait = statusLine('Working on it in the main chat', h.tweaker.current)
+            if (wait) pushLine('status', wait)
+          }
         }
         else if (ev.type === 'approvalPending') filler.audio()
         dispatch(ev)
@@ -273,7 +279,9 @@ export function TalkProvider({ children }: { children: ReactNode }) {
   const heldRef = useRef(false)
   const [muted, setMuted] = useState(false)
   const [latency, setLatency] = useState<TurnLatency | null>(null)
-  const { agents, view, page } = useApp()
+  const { agents, view, page, advancedMode } = useApp()
+  const tweaker = useRef(advancedMode)
+  tweaker.current = advancedMode
   const place = useRef({ view, page })
   place.current = { view, page }
 
@@ -294,7 +302,7 @@ export function TalkProvider({ children }: { children: ReactNode }) {
       if (hint && mic !== 'granted') return setToast(hint.text)
       if (info && !info.dictation.available) return setToast('Talk mode needs whisper.cpp or an OpenAI key. Set one up in Settings > Voice')
       const c = await openCall(agentId, {
-        level, held: heldRef, toast: setToast, onLatency: setLatency, onPhase: (p) => patchPanel({ phase: p }),
+        level, held: heldRef, tweaker, toast: setToast, onLatency: setLatency, onPhase: (p) => patchPanel({ phase: p }),
         onEnd: () => { callRef.current = null; setCall(null); setLatency(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, lines: [] }) },
         help: (text) => showHelp(text, place.current),
       })
