@@ -37,7 +37,7 @@ async function watch(page: Page, done: (s: Sample) => boolean, ms = 25_000): Pro
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
     const s = await page.evaluate(() => ({
-      working: [...document.querySelectorAll('.activity-line')].some((el) => (el.textContent ?? '').includes('working…')),
+      working: document.querySelectorAll('.working-mark').length > 0,
       cursor: document.querySelectorAll('.md.streaming').length,
       texts: [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean),
     }))
@@ -74,7 +74,7 @@ test('Claude Code sessions open as a read-only transcript, not under Code', asyn
     await send(page, 'please start a coding session')
     await expect(page.getByRole('group', { name: 'Code' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Show side panel' }).click()
-    await page.getByRole('tab', { name: 'Coding sessions' }).click()
+    await page.getByRole('tab', { name: 'Coding' }).click()
     const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
     await expect(row).toBeVisible({ timeout: 30_000 })
     await row.click()
@@ -107,11 +107,12 @@ function grew(samples: Sample[], prior: Set<string>): string[] {
   return [...new Set(bad)]
 }
 
-test('simple mode shows working… and each bubble arrives complete, one at a time', async ({ page }) => {
+test('simple mode shows the working mark and each bubble arrives complete, one at a time', async ({ page }) => {
   await simple(page)
   await openBot(page, 'Bot 01')
-  await expect(page.locator('.assistant')).toContainText('You were just created', { timeout: 20_000 })
-  await expect(page.locator('.activity-line')).toHaveCount(0)
+  await expect(page.locator('.assistant')).toContainText('You were just', { timeout: 20_000 })
+  await expect(page.locator('.working-mark')).toHaveCount(0)
+  await expect(page.locator('.tool-line')).toHaveCount(0)
   const prior = new Set(await page.evaluate(() => [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)))
   const a = 'bubble-alpha-end'
   const b = 'bubble-beta-end'
@@ -119,7 +120,7 @@ test('simple mode shows working… and each bubble arrives complete, one at a ti
   const first = await watch(page, (s) => s.texts.some((t) => t.includes(a)))
   const seenA = first.findIndex((s) => s.texts.some((t) => t.includes(a)))
   expect(seenA, 'the reply shows up').toBeGreaterThanOrEqual(0)
-  expect(first.slice(0, seenA).some((s) => s.working), 'working… shows before the bubble').toBe(true)
+  expect(first.slice(0, seenA).some((s) => s.working), 'the working mark shows before the bubble').toBe(true)
   expect(first.every((s) => s.cursor === 0), 'no streaming cursor').toBe(true)
   expect(grew(first, prior), 'the first bubble is never a partial').toEqual([])
   await send(page, b)
@@ -133,30 +134,15 @@ test('simple mode shows working… and each bubble arrives complete, one at a ti
   await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
 })
 
-test('thumbs up and down save feedback to memory', async ({ page, env }) => {
+test('replies have no thumbs bar', async ({ page }) => {
   await simple(page)
-  const bot = await call(env, 'POST', '/api/agents', { name: 'Feedback Bot' })
-  await page.reload()
-  await page.locator('.rail').waitFor()
-  await openBot(page, 'Feedback Bot')
+  await openBot(page, 'Bot 04')
   await send(page, 'remember this reply')
   const reply = page.locator('.assistant.msg').first()
-  const fb = reply.getByRole('group', { name: 'Reply feedback' })
-  await expect(fb).toBeVisible({ timeout: 20_000 })
-  await fb.getByRole('button', { name: 'Thumbs down' }).click()
-  await fb.getByLabel('What was wrong').fill('use short replies')
-  await fb.getByRole('button', { name: 'Save' }).click()
-  await expect.poll(async () => {
-    const rows = await call(env, 'GET', `/api/memories?agentId=${bot.id}`) as { text: string }[]
-    return rows.map((r) => r.text)
-  }, { timeout: 15_000 }).toContain('Correction: use short replies')
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  await expect(page.locator('.pane-body')).toContainText('Correction: use short replies')
-  await fb.getByRole('button', { name: 'Thumbs up' }).click()
-  await expect.poll(async () => {
-    const rows = await call(env, 'GET', `/api/memories?agentId=${bot.id}`) as { text: string }[]
-    return rows.some((r) => r.text.startsWith('Confirmed:'))
-  }).toBe(true)
+  await expect(reply).toBeVisible({ timeout: 20_000 })
+  await expect(reply.getByRole('group', { name: 'Reply feedback' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Thumbs up' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Thumbs down' })).toHaveCount(0)
 })
 
 test('Tweaker mode shows the danger list, and a dangerous action still asks first', async ({ page, env }) => {
@@ -198,7 +184,7 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await expect(page.locator('.chat-head').getByRole('button', { name: /more/i })).toHaveCount(0)
   await expect(page.locator('.chat-head [aria-haspopup="menu"]')).toHaveCount(0)
   await send(page, `${'Save this reply to the library. '.repeat(12)}`)
-  const reply = page.locator('.assistant.msg').first()
+  const reply = page.locator('.assistant.msg').last()
   await expect(reply).toContainText('Mock reply:', { timeout: 20_000 })
   await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
   await reply.hover()
@@ -209,13 +195,13 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await expect(reply.locator('.reaction-pill.mine')).toHaveCount(1)
   await reply.hover()
   await bar.getByRole('button', { name: 'More actions' }).click()
-  await page.getByRole('menuitem', { name: 'Save to Files' }).click()
+  await bar.getByRole('menuitem', { name: 'Save to Files' }).click()
   await expect(page.getByRole('menuitem', { name: 'Saved' })).toBeVisible()
   await page.getByRole('button', { name: 'Show side panel' }).click()
   const pane = page.getByRole('complementary', { name: 'Bot panel' })
   await expect(pane.getByRole('tab', { name: 'Details' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
-  await expect(pane.getByRole('tab', { name: 'Coding sessions' })).toBeVisible()
+  await expect(pane.getByRole('tab', { name: 'Coding' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Library' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Computer' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Context' })).toHaveCount(0)
@@ -224,5 +210,10 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await pane.getByRole('tab', { name: 'Computer' }).click()
   await expect(pane.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
   await pane.getByRole('tab', { name: 'Details' }).click()
-  await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toBeVisible()
+  await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'New folder' })).toHaveCount(0)
+  await pane.getByRole('tab', { name: 'Library' }).click()
+  await expect(pane.getByRole('button', { name: 'New folder' })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'Upload' })).toHaveCount(0)
 })

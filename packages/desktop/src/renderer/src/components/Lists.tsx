@@ -36,37 +36,28 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
   )
 }
 
-/** Status, the task, and elapsed time. Recent activity opens only in Tweaker mode. */
-export function SubagentList({ tasks, tweaker, now }: { tasks: Task[]; tweaker: boolean; now: number }) {
+/** Status, the task, and elapsed time. A click opens the read-only conversation. Hidden when empty. */
+export function SubagentList({ tasks, now, onOpen }: { tasks: Task[]; now: number; onOpen(t: Task): void }) {
   const rows = subagentRows(tasks)
-  const [open, setOpen] = useState<string | null>(null)
-  if (rows.length === 0) return <EmptyState title="No subagents" />
+  if (rows.length === 0) return null
   return (
-    <ul className="list compact task-list">
-      {rows.map((t) => {
-        const shown = tweaker && open === t.id
-        const end = t.status === 'running' ? now : (t.endedAt ?? now)
-        return (
-          <li key={t.id} className="item-col task-row">
-            {tweaker ? (
-              <button type="button" className="task-head row gap" aria-expanded={shown} onClick={() => setOpen(shown ? null : t.id)}>
-                <span className="task-caret" aria-hidden>{shown ? '▾' : '▸'}</span>
+    <section className="pane-section">
+      <h3 className="pane-title">Subagents</h3>
+      <ul className="list compact task-list">
+        {rows.map((t) => {
+          const end = t.status === 'running' ? now : (t.endedAt ?? now)
+          return (
+            <li key={t.id} className="item-col task-row">
+              <button type="button" className="task-head row gap" onClick={() => onOpen(t)}>
                 <span className="grow truncate item-title" title={t.title}>{t.title}</span>
                 <span className={`badge ${t.status}`}>{t.status}</span>
                 <span className="hint tnum">{elapsed(t.startedAt, end)}</span>
               </button>
-            ) : (
-              <div className="task-head row gap">
-                <span className="grow truncate item-title" title={t.title}>{t.title}</span>
-                <span className={`badge ${t.status}`}>{t.status}</span>
-                <span className="hint tnum">{elapsed(t.startedAt, end)}</span>
-              </div>
-            )}
-            {shown && (t.result ? <div className="task-result"><Markdown text={t.result} /></div> : <p className="hint">No activity yet</p>)}
-          </li>
-        )
-      })}
-    </ul>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 

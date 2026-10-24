@@ -5,35 +5,16 @@ import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
-import { ADVANCED_PAGES, type SettingsPage } from '../lib/nav'
 import type { PanelItem } from '../lib/panel'
+import { BOT_TEMPLATES } from '../lib/templates'
 import { Avatar } from '../ui'
 import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
 
-const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | string }[] = [
-  { id: 'settings', label: 'Settings', icon: 'settings', run: 'settings' },
-  { id: 'routines', label: 'Routines', icon: 'routines', run: 'settings:routines' },
-  { id: 'activity', label: 'Activity', icon: 'activity', run: 'activity' },
-  { id: 'usage', label: 'Usage', icon: 'usage', run: 'usage' },
+const COMMANDS: { id: string; label: string; icon: IconName; run: string }[] = [
+  ...BOT_TEMPLATES.map((t) => ({ id: `tpl-${t.id}`, label: `Template: ${t.label}`, icon: 'sparkle' as IconName, run: `template:${t.id}` })),
   { id: 'new-crew', label: 'New crew', icon: 'folder', run: 'new-crew' },
-  { id: 'new-bot', label: 'New bot', icon: 'plus', run: 'new-bot' },
-]
-
-const SETTING_JUMPS: { id: SettingsPage; label: string }[] = [
-  { id: 'general', label: 'General' },
-  { id: 'computer', label: 'Computer' },
-  { id: 'apps', label: 'Apps' },
-  { id: 'devices', label: 'Devices' },
-  { id: 'usage', label: 'Usage' },
-  { id: 'activity', label: 'Activity' },
-  { id: 'routines', label: 'Routines' },
-  { id: 'models', label: 'Models' },
-  { id: 'context', label: 'Context' },
-  { id: 'approvals', label: 'Approvals' },
-  { id: 'limits', label: 'Limits' },
-  { id: 'system', label: 'System' },
-  { id: 'loop', label: 'Loop log' },
+  { id: 'new-agent', label: 'New agent', icon: 'plus', run: 'new-agent' },
 ]
 
 type Row = { crew: Crew; bot?: undefined } | { bot: Agent; crew?: undefined }
@@ -58,7 +39,7 @@ function reveal(id: string) {
 
 /** ⌘K palette: crews and Bots, or a typed search across chats, files, tasks and routines. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, openBeside, selected, advancedMode } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, openBeside, selected, advancedMode, refreshAgents } = useApp()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
@@ -74,17 +55,14 @@ export function Switcher() {
   }, [query, agents, crews.crews])
   const q = query.trim()
   const cmds = useMemo(() => {
-    const pages = SETTING_JUMPS.filter((p) => advancedMode || !ADVANCED_PAGES.includes(p.id)).map((p) => ({ id: `set-${p.id}`, label: `Settings: ${p.label}`, icon: 'settings' as IconName, run: `settings:${p.id}` }))
     const phrase = /\s/.test(query.trim())
     const start = phrase || fuzzyMatch(query, 'Start a task') >= 0
       ? [{ id: 'start-task', label: 'Start a task', icon: 'sparkle' as IconName, run: 'start-task' }]
       : []
     const resume = resumeSetup ? [{ id: 'resume-setup', label: 'Resume setup', icon: 'sparkle' as IconName, run: 'resume-setup' }] : []
-    const head = COMMANDS.slice(0, -2)
-    const tail = COMMANDS.slice(-2)
-    return [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...head, ...pages, ...start, ...tail]
+    return [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS]
       .filter((c) => !q || c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0)
-  }, [query, q, selected, advancedMode, resumeSetup])
+  }, [query, q, selected, resumeSetup])
   const shown = hits.q === q ? hits.hits : []
   const loading = !!q && hits.q !== q
   const total = shown.length + ranked.length + cmds.length
@@ -143,7 +121,11 @@ export function Switcher() {
     const c = cmds[j - ranked.length]
     if (!c) return
     if (c.run === 'resume-setup') emit('resume-setup')
-    else if (c.run === 'new-bot') setEditor({})
+    else if (c.run === 'new-agent') setEditor({})
+    else if (c.run.startsWith('template:')) {
+      const t = BOT_TEMPLATES.find((x) => x.id === c.run.slice('template:'.length))
+      if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) })
+    }
     else if (c.run === 'new-crew') emit('new-crew')
     else if (c.run === 'edit' && selected) setEditor({ agent: selected })
     else if (c.run === 'start-task') {
