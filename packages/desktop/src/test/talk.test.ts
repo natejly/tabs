@@ -93,12 +93,12 @@ test('chunker: streams token by token and flushes the tail', () => {
   assert.deepEqual(c.flush(), ['This is the tail'])
 })
 
-test('chunker: code fences skipped, even split across deltas', () => {
+test('chunker: a code fence, even split across deltas, is one spoken phrase', () => {
   const c = createSentenceChunker()
   const out: string[] = []
   for (const d of ['Here you go. ', '``', '`js\nconst a = 1. b\n``', '`\nThat is all, thanks. ']) out.push(...c.push(d))
   out.push(...c.flush())
-  assert.deepEqual(out, ['Here you go.', 'That is all, thanks.'])
+  assert.deepEqual(out, ['Here you go.', "there's a code block in the chat.", 'That is all, thanks.'])
 })
 
 test('chunker: newline boundaries, overlong split, clean option', () => {
@@ -108,11 +108,19 @@ test('chunker: newline boundaries, overlong split, clean option', () => {
   assert.ok(parts.length >= 2 && parts.every((p) => p.length <= 200))
   assert.equal(parts.join(' ').replace(/\s+/g, ' '), long)
   assert.deepEqual(chunkSentences('**Hello there, friend.** Next: `x`.', { clean: (s) => s.replace(/[*`]/g, '') }), ['Hello there, friend.', 'Next: x.'])
-  assert.deepEqual(chunkSentences('Real words here, ok. ```\ncode\n```', { clean: (s) => s.replace(/code/g, '') }), ['Real words here,', 'ok.'])
+  assert.deepEqual(chunkSentences('Real words here, ok. ```\ncode\n```', { clean: (s) => s.replace(/code/g, '') }), ['Real words here,', 'ok.', "there's a code block in the chat."])
 })
 
 const deferred = () => { let res!: () => void, rej!: (e: unknown) => void; const p = new Promise<void>((a, b) => { res = a; rej = b }); return { p, res, rej } }
 const tick = () => new Promise((r) => setImmediate(r))
+
+test('queue speaks prose, not markdown', async () => {
+  const spoken: string[] = []
+  const q = createSpeechQueue({ speak: async (t) => { spoken.push(t) } })
+  q.enqueue('**Hello** there')
+  await q.idle()
+  assert.deepEqual(spoken, ['Hello there'])
+})
 
 test('queue: ordered, one at a time, prefetches next', async () => {
   const log: string[] = []

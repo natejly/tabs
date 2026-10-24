@@ -5,7 +5,7 @@ import { useEvents } from '../useEvents'
 import { cleanForSpeech } from '../lib/speech'
 import { speak } from '../lib/speaker'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
-import { dictationEngine, markTurn, setPttRecording, setWakeArmed, shouldPlayTts, takeTurn } from '../lib/voiceRoute'
+import { dictationEngine, markTurn, setPttRecording, setWakeArmed, shouldPlayTts, spokenVoice, takeTurn } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
 type Win = Window & { __voice?: { down(): void; up(): void }; __voiceMockAudio?: boolean }
@@ -64,7 +64,7 @@ export function VoiceHost() {
     try { text = (await transcribe(blob, { engine })).trim() } catch { return }
     if (!text) return
     markTurn(id, 'ptt', text)
-    await api.sendPrompt(id, text).catch(() => {})
+    await api.sendPrompt(id, text, undefined, undefined, undefined, undefined, undefined, spokenVoice('ptt', text)).catch(() => {})
   }
 
   useEffect(() => {

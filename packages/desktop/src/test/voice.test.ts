@@ -124,6 +124,16 @@ test('say: text on stdin, never argv; allowlisted voice only', async () => {
   await p2
 })
 
+test('say: markdown is spoken as prose', async () => {
+  const calls: Call[] = []
+  const s = speaker(calls)
+  const p = s.say('**hello** `there`')
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(calls[0].stdin, 'hello there')
+  calls[0].finish()
+  await p
+})
+
 test('say: a second call kills the first; stopSaying kills and resolves', async () => {
   const calls: Call[] = []
   const s = speaker(calls)
