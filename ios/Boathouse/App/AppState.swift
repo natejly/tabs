@@ -12,6 +12,7 @@ struct PendingFile: Identifiable, Equatable {
 }
 
 struct ScreenRoute: Identifiable, Equatable { var id: String }
+struct TalkRoute: Identifiable, Equatable { var id: String }
 
 @MainActor
 @Observable
@@ -36,10 +37,15 @@ final class AppState {
     var path: [NavDestination] = []
     /// The Bot whose screen is open. A handoff push sets this.
     var screen: ScreenRoute?
+    /// Hands-free talk with this Bot. A Siri Shortcut or `boathouse://talk` sets it.
+    var talk: TalkRoute?
     /// Open the screen already holding control (the handoff card's Take control).
     var takeScreen = false
     /// Set by a deep link; the chat scrolls to this entry once it is on screen.
     var focusEntry: String?
+    /// Cellular uses the smaller, slower screen stream.
+    var cellular = false
+    private var pendingTalk = false
     var loadingOlder = Set<String>()
 
     var lockEnabled: Bool {
@@ -67,6 +73,10 @@ final class AppState {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Boathouse", isDirectory: true)
         cache = Cache(directory: base.appendingPathComponent("cache"))
         outboxStore = Outbox(directory: base.appendingPathComponent("outbox"))
+        NotificationCenter.default.addObserver(forName: .boathouseTalk, object: nil, queue: .main) { [weak self] note in
+            let id = note.userInfo?["agentId"] as? String
+            Task { @MainActor in self?.beginTalk(agentId: id) }
+        }
         if let c = Keychain.load() {
             creds = c
             phase = .ready
@@ -84,6 +94,7 @@ final class AppState {
                 let ok = p.status == .satisfied
                 let was = self.pathOK
                 self.pathOK = ok
+                self.cellular = p.usesInterfaceType(.cellular)
                 self.recomputeBanner()
                 if ok && !was { self.foreground() }
             }
@@ -106,7 +117,7 @@ final class AppState {
             catch APIError.unauthorized { unauthorized = true }
             catch { noteFailure(error) }
             recomputeBanner()
-            if !unauthorized { await refresh(); startStream(); await replayOutbox() }
+            if !unauthorized { await refresh(); startStream(); await replayOutbox(); openPendingTalk() }
         }
         startHealthLoop()
     }
@@ -205,6 +216,8 @@ final class AppState {
         case .screen(let id):
             open(agentId: id)
             screen = ScreenRoute(id: id)
+        case .talk(let id):
+            beginTalk(agentId: id)
         case .inbox(let id): Task { await openInbox(id) }
         case .pair(let u, let code):
             if phase == .unpaired { pendingPair = (u, code) }
@@ -216,6 +229,20 @@ final class AppState {
     func open(agentId: String, entry: String? = nil) {
         focusEntry = entry
         path = [.chat(agentId)]
+    }
+
+    /// Siri and `boathouse://talk` land here. If the Bot list is not in yet, it waits for the next refresh.
+    func beginTalk(agentId: String? = nil) {
+        let id = agentId ?? agents.first?.id
+        guard let id else { pendingTalk = true; return }
+        pendingTalk = false
+        open(agentId: id)
+        talk = TalkRoute(id: id)
+    }
+
+    private func openPendingTalk() {
+        guard pendingTalk else { return }
+        beginTalk()
     }
 
     /// `boathouse://inbox/<id>`: open the chat the row points at when it has one.

@@ -193,6 +193,7 @@ export const api = {
   audit: async (opts: { agentId?: string; limit?: number; before?: number | string } = {}) =>
     list<AuditEvent>(await req('GET', `/api/audit${q(opts)}`), 'events'),
   loopLog: async (n = 400) => (await req<{ lines: string[] }>('GET', `/api/loop-log${q({ n })}`)).lines ?? [],
+  recentErrors: async () => (await req<{ errors: { ts: string; scope: string; msg: string; botId?: string }[] }>('GET', '/api/errors')).errors ?? [],
   search: async (query: string) => (await req<{ hits: SearchHit[] }>('GET', `/api/search${q({ q: query })}`)).hits ?? [],
   usage: async (days = 7): Promise<UsageResponse> => {
     const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
@@ -387,6 +388,8 @@ export const api = {
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
+  localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
+  saveLocalEndpoint: (url: string, key?: string) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}) }),
   setProviderKey: (id: ProviderId, key: string) => req<ProviderInfo>('PUT', `/api/providers/${id}`, { key }),
   removeProvider: (id: ProviderId) => req<ProviderInfo>('DELETE', `/api/providers/${id}`),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),

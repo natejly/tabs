@@ -1,3 +1,4 @@
+import { log } from './log.js';
 import type { Agent, ProviderId } from '@boathouse/protocol'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
@@ -99,7 +100,7 @@ export function closeObjects(node: unknown, st = { bad: false }): { schema: unkn
 /** A tool whose description depends on the Bot (`describe`) gets it filled in once per snapshot. */
 const described = (ctx: Ctx, agent: Agent, def: ToolDef, session?: string): ToolDef => {
   if (!def.describe) return def
-  try { return { ...def, description: def.describe(ctx, agent, { session }) } } catch (e) { console.error(`[tool ${def.name}] describe failed: ${errMsg(e)}`); return def }
+  try { return { ...def, description: def.describe(ctx, agent, { session }) } } catch (e) { log.error('tool', `[tool ${def.name}] describe failed: ${errMsg(e)}`); return def }
 }
 
 interface Entry { plugin: string; name: string; hot: boolean; def?: ToolDef; param?: ToolParam }
@@ -217,7 +218,7 @@ export async function contextParts(ctx: Ctx, agent: Agent, snap: Snapshot, threa
   const parts: ContextPart[] = []
   for (const m of ctx.plugins.list().filter((m) => owners.has(m.id) || m.ambient).sort((a, b) => (a.contextOrder ?? 0) - (b.contextOrder ?? 0))) {
     let blocks: string[] = []
-    try { blocks = [(await m.context?.(ctx, agent, (t) => snap.owner.has(t), thread)) ?? []].flat() } catch (e) { console.error(`[plugin ${m.id}] context failed: ${errMsg(e)}`) }
+    try { blocks = [(await m.context?.(ctx, agent, (t) => snap.owner.has(t), thread)) ?? []].flat() } catch (e) { log.error('plugin', `[plugin ${m.id}] context failed: ${errMsg(e)}`) }
     for (const text of blocks) parts.push({ plugin: m.id, ...(m.contextInfo?.(text) ?? { label: m.name, group: 'plugin' as const }), text })
   }
   return parts

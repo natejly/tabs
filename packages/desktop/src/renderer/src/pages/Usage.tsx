@@ -210,7 +210,7 @@ function BudgetEditor() {
         </div>
         <span className="hint">Per provider, USD per day (0 = off)</span>
         <div className="budget-grid cols-4">
-          {PROVIDER_IDS.map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v }))))}
+          {PROVIDER_IDS.filter((id) => id !== 'local').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v }))))}
         </div>
         <span className="hint">Per feature, USD per day (0 = off)</span>
         <div className="budget-grid cols-4">

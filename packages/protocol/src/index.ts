@@ -37,8 +37,8 @@ export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
 export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
-export type ProviderId = 'anthropic' | 'openai' | 'fireworks'
-export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks']
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
 export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Tweaker mode). */ price?: string }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
@@ -70,6 +70,8 @@ export interface Settings {
   theme: 'dark' | 'light' | 'system'
   /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
   taskLocation: 'host' | 'box'
+  /** How the Bot sees web pages on its computer. `screenshots` is pixels only; `map` adds a numbered page map. */
+  webPages: 'screenshots' | 'map'
   /** Chat message bubbles: auto = on unless Tweaker mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   autoReview: AutoReviewSettings
@@ -118,13 +120,13 @@ export interface AssistantSettings {
 }
 export const DEFAULT_ASSISTANT: AssistantSettings = { decide: true, danger: [...DANGER_IDS] }
 
-/** Cheap yes/no helper. Local rows stay unavailable until llama.cpp can run them. */
+/** Cheap yes/no helper. Local rows run on whatever local backend is active. */
 export interface QuickCheckModel { id: string; label: string; unavailable?: string }
 export const QUICK_CHECK_MODELS: readonly QuickCheckModel[] = [
   { id: 'decisions:gpt-6-luna', label: 'OpenAI Decisions (GPT-6 Luna)' },
   { id: 'openai:gpt-5-nano', label: 'GPT-5 nano' },
-  { id: 'local:qwen3-1.7b', label: 'Qwen3 1.7B', unavailable: 'Needs a newer llama.cpp' },
-  { id: 'local:gemma-3-1b', label: 'Gemma 3 1B', unavailable: 'Needs a newer llama.cpp' },
+  { id: 'local:qwen3-1.7b', label: 'Local model (Qwen3 1.7B)' },
+  { id: 'local:gemma-3-1b', label: 'Local model (Gemma 3 1B)' },
 ]
 export const DEFAULT_QUICK_CHECK_MODEL = 'decisions:gpt-6-luna'
 export interface QuickCheckSettings { enabled: boolean; model: string }
@@ -256,6 +258,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timezone: '',
   theme: 'dark',
   taskLocation: 'box',
+  webPages: 'screenshots',
   messageBubbles: 'auto',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
@@ -1149,6 +1152,8 @@ export interface VoiceInfo {
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 /** `auto` follows whether an OpenAI key is saved. `local` or `openai` is a manual pick that stays when the key changes. */
 export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
+/** `auto` is speech-to-speech when an OpenAI key is saved, otherwise the pipeline. An explicit pick stays. */
+export type HandsFreeChoice = 'auto' | 's2s' | 'pipeline'
 export interface VoiceSettings {
   /** Electron accelerator for the global quick-entry window. */
   shortcut: string
@@ -1172,6 +1177,8 @@ export interface VoiceSettings {
   tts: VoiceEngineChoice
   /** Local "Hey Boathouse" wake word. Off until the owner turns it on. */
   wake: boolean
+  /** Hands-free call: speech-to-speech, the pipeline, or auto from the OpenAI key. */
+  handsFree: HandsFreeChoice
 }
 /** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
@@ -1179,7 +1186,7 @@ export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hi
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'realtime', stt: 'auto', tts: 'auto', wake: false }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'realtime', stt: 'auto', tts: 'auto', wake: false, handsFree: 'auto' }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -1274,7 +1281,7 @@ export interface DesktopApi {
 
 // ---- v3: plugins (P1-P3) ----
 // ---- capability slots ----
-export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'retrieval', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture'] as const
+export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'retrieval', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture', 'local-runtime'] as const
 export type SlotId = (typeof SLOT_IDS)[number]
 /** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
 export type Side = 'server' | 'agent' | 'client'

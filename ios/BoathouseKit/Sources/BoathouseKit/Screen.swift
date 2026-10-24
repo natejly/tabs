@@ -27,8 +27,28 @@ public enum JpegFrames {
 }
 
 public enum ScreenPace {
-    /// Slow when the phone is backgrounded. The panel in front uses the faster stream.
-    public static func pace(foreground: Bool) -> String { foreground ? "full" : "slow" }
+    /// Nil while the app is backgrounded: the stream stays paused. Cellular uses the smaller frames.
+    public static func pace(foreground: Bool, cellular: Bool) -> String? {
+        guard foreground else { return nil }
+        return cellular ? "slow" : "full"
+    }
+    /// About 5 fps on Wi-Fi, 2 fps on cellular.
+    public static func intervalNs(cellular: Bool) -> UInt64 { cellular ? 500_000_000 : 200_000_000 }
+}
+
+public enum ScreenScroll {
+    /// Finger movement in the view. A short move is a tap. Dragging up scrolls the page down.
+    public static func direction(dx: Double, dy: Double) -> String? {
+        guard max(abs(dx), abs(dy)) >= 24 else { return nil }
+        if abs(dy) >= abs(dx) { return dy < 0 ? "down" : "up" }
+        return dx < 0 ? "left" : "right"
+    }
+    public static func amount(dx: Double, dy: Double) -> Int { min(12, max(1, Int(max(abs(dx), abs(dy)) / 48))) }
+}
+
+public enum PasswordType {
+    public static let refusal = "A password field is focused. Type it on your Mac."
+    public static func blocked(_ message: String) -> Bool { message.localizedCaseInsensitiveContains("password field") }
 }
 
 public struct TapPoint: Equatable, Sendable {
@@ -83,7 +103,9 @@ public struct DisplayInputBody: Encodable, Sendable {
     public var x: Int?
     public var y: Int?
     public var text: String?
-    public init(type: String, x: Int? = nil, y: Int? = nil, text: String? = nil) {
-        self.type = type; self.x = x; self.y = y; self.text = text
+    public var dir: String?
+    public var amount: Int?
+    public init(type: String, x: Int? = nil, y: Int? = nil, text: String? = nil, dir: String? = nil, amount: Int? = nil) {
+        self.type = type; self.x = x; self.y = y; self.text = text; self.dir = dir; self.amount = amount
     }
 }

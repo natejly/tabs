@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -29,7 +30,7 @@ const briefings: PluginManifest = {
     const t = setInterval(() => {
       if (busy) return
       busy = true
-      tick(ctx, Date.now(), st).catch((e) => console.error(`[briefings] ${e instanceof Error ? e.message : e}`)).finally(() => { busy = false })
+      tick(ctx, Date.now(), st).catch((e) => log.error('briefings', `[briefings] ${e instanceof Error ? e.message : e}`)).finally(() => { busy = false })
     }, 60_000)
     t.unref()
     return () => clearInterval(t)

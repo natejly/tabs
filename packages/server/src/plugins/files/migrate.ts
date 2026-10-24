@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import fs from 'node:fs'
 import path from 'node:path'
 import type { BotFile, BotFileVersion } from '@boathouse/protocol'
@@ -70,7 +71,7 @@ export function migrateToDisk(ctx: Ctx): Journal | undefined {
   for (const r of pending) {
     try { importRow(ctx, r, versionsOf.get(r.id)!); j.imported++ } catch (e) {
       j.failed.push(r.id)
-      console.error(`[files] could not move "${r.name}" (${r.id}) to disk, the old copy is kept: ${(e as Error).message}`)
+      log.error('files', `[files] could not move "${r.name}" (${r.id}) to disk, the old copy is kept: ${(e as Error).message}`)
     }
   }
   j.phase = 'verifying'
@@ -80,7 +81,7 @@ export function migrateToDisk(ctx: Ctx): Journal | undefined {
   j.failed = [...bad]
   const now = Date.now()
   for (const r of pending) if (!bad.has(r.id)) rows.put({ ...r, migratedAt: now }) // verified: keep the old row one release, but out of use
-  if (!bad.size) { j.phase = 'done'; j.verifiedAt = now } else console.error(`[files] ${bad.size} file(s) did not verify after moving to disk; their old rows are kept and it will be retried at the next start`)
+  if (!bad.size) { j.phase = 'done'; j.verifiedAt = now } else log.error('files', `[files] ${bad.size} file(s) did not verify after moving to disk; their old rows are kept and it will be retried at the next start`)
   writeJournal(ctx, j)
   return j
 }
