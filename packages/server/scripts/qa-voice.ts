@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_VOICE_SETTINGS } from '@boathouse/protocol'
+import { DEFAULT_VOICE_SETTINGS, NATURAL_WPM, OPENAI_WPM_AT_1, speechSpeed } from '@boathouse/protocol'
 import { createTalkState, talkReduce } from '../../../packages/desktop/src/renderer/src/lib/talk/machine.ts'
 import { holdFor, QUIET_MS } from '../../../packages/desktop/src/renderer/src/lib/talk/endpoint.ts'
 import { createSentenceChunker } from '../../../packages/desktop/src/renderer/src/lib/talk/chunk.ts'
@@ -16,7 +16,9 @@ import { createSpeechQueue } from '../../../packages/desktop/src/renderer/src/li
 import { shouldPlayTts } from '../../../packages/desktop/src/renderer/src/lib/voiceRoute.ts'
 import { createSpeaker, type ExecFileFn } from '../../../packages/desktop/src/main/voice.ts'
 import { openAiSpeech } from '../src/plugins/voice/speech.ts'
-import { FakeClaude, makeCtx, text, toolUse } from '../src/testutil.ts'
+import { paceChunks, type PaceChunk } from '../../../packages/desktop/src/renderer/src/lib/talk/pace.ts'
+import { runVoiceTurn, voiceHistory } from '../src/plugins/voice/thread.ts'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../src/testutil.ts'
 import type { TurnRequest } from '../src/claude.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
@@ -27,7 +29,8 @@ const STT_MS = 180
 const TTFT_MS = 220
 const TTS_FIRST_BYTE_MS = 140
 
-const UTTERANCES = ['hey how are you', 'what time is it', 'sounds good']
+const UTTERANCES = ['hey how are you', 'what time is it', 'sounds good', 'check the calendar']
+const voiceCall = (req: TurnRequest) => req.tools.length === 1 && (req.tools[0] as { name?: string }).name === 'voice_task'
 
 function clientSends(utterance: string): number {
   return talkReduce(createTalkState(0), { type: 'utterance', text: utterance }).actions.filter((a) => a.type === 'send').length
@@ -85,28 +88,53 @@ async function speechRate(): Promise<{ openaiSpeed: number | null; sayWpm: numbe
   return { openaiSpeed: typeof speed === 'number' ? speed : null, sayWpm }
 }
 
-/** A voice turn whose model writes the answer and also calls voice_speak, then would write it again. */
-async function repliesPerUtterance(): Promise<number[]> {
+/** Voice turns stay off the main chat. One utterance is one voice reply. Real work is one handoff. */
+async function voiceThread(): Promise<{ replies: number[]; mainUser: number; handoffs: number; mainCalls: number; voiceCalls: number; summary: boolean }> {
   const round = (req: TurnRequest) => {
-    const last = JSON.stringify(req.messages.at(-1) ?? '')
-    if (last.includes('tool_result')) return [text('And I will say that again.')]
-    return [text('Hello there.'), toolUse(`tu-${req.messages.length}`, 'voice_speak', { text: 'Hello there.' })]
+    if (voiceCall(req)) {
+      const last = JSON.stringify(req.messages.at(-1) ?? '')
+      if (/calendar/i.test(last)) return [text('On it.'), toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
+      return [text('Hello there.')]
+    }
+    return [text('Nothing tomorrow.')]
   }
-  const claude = new FakeClaude(Array.from({ length: 12 }, () => round))
+  const claude = new FakeClaude(Array.from({ length: 8 }, () => round))
   const { ctx, cleanup } = makeCtx(claude)
   try {
-    const id = ctx.agents.ensureMain().id
+    const agent = ctx.agents.ensureMain()
     const counts: number[] = []
-    for (const [i, u] of UTTERANCES.entries()) {
-      const visible = () => ctx.tx.page(id).filter((e) => e.body.kind === 'assistant_text' && !e.body.proactive && e.body.text.trim()).length
-      const before = visible()
-      await ctx.loop.sendPrompt({ agentId: id, messageId: `u${i}`, text: u, voice: { model: 'fast' } })
-      await ctx.loop.idle(id)
-      const after = visible()
-      counts.push(after - before)
+    for (const u of UTTERANCES) {
+      const r = await runVoiceTurn(ctx, agent, u, () => {})
+      counts.push(r.said.trim() ? 1 : 0)
     }
-    return counts
+    await ctx.loop.idle(agent.id)
+    await waitFor(() => voiceHistory(ctx, agent.id).some((l) => l.text === 'Nothing tomorrow.'), 2000).catch(() => {})
+    const page = ctx.tx.page(agent.id, undefined, 50, agent.currentSessionId)
+    return {
+      replies: counts,
+      mainUser: page.filter((e) => e.body.kind === 'user_message').length,
+      handoffs: page.filter((e) => e.body.kind === 'event_line' && e.body.text.startsWith('Task from voice:')).length,
+      mainCalls: claude.calls.filter((c) => !voiceCall(c)).length,
+      voiceCalls: claude.calls.filter(voiceCall).length,
+      summary: voiceHistory(ctx, agent.id).some((l) => l.text === 'Nothing tomorrow.'),
+    }
   } finally { cleanup() }
+}
+
+function spokenChunks(): { chunks: PaceChunk[]; firstTokenAt: number } {
+  const full = 'Sure, it is three. I can check the calendar after that if you want.'
+  const c = createSentenceChunker()
+  let t = 0
+  let firstTokenAt = 0
+  const chunks: PaceChunk[] = []
+  const take = (ss: string[]) => { for (const s of ss) chunks.push({ at: t, words: s.split(/\s+/).filter(Boolean).length }) }
+  for (const [i, tok] of full.match(/\S+\s*/g)!.entries()) {
+    t += 15
+    if (i === 0) firstTokenAt = t
+    take(c.push(tok))
+  }
+  take(c.flush())
+  return { chunks, firstTokenAt }
 }
 
 function overlayLines(): number {
@@ -118,33 +146,63 @@ function overlayLines(): number {
   return 1 + (echoes ? 1 : 0)
 }
 
-const playbackMs = (words: number, wpm: number | null, speed: number | null) => ({
-  local: Math.round((words / (wpm ?? 150)) * 60_000),
-  openai: Math.round((words / 150) * 60_000 / (speed ?? 1)),
-})
+const spoken = spokenChunks()
+const pace = {
+  before: paceChunks(spoken.chunks, { wpm: 200, synthMs: TTS_FIRST_BYTE_MS, prefetch: false }),
+  after: paceChunks(spoken.chunks, { wpm: NATURAL_WPM, synthMs: TTS_FIRST_BYTE_MS, prefetch: true }),
+}
+const fromFirstToken = (p: { firstTokenToAudio: number }) => p.firstTokenToAudio - spoken.firstTokenAt
+const panelInChat = /VoicePanel/.test(read('packages/desktop/src/renderer/src/components/Chat.tsx'))
+  && /className="chat"/.test(read('packages/desktop/src/renderer/src/components/Chat.tsx'))
+const settings = read('packages/desktop/src/renderer/src/components/VoicePanel.tsx')
+const settingsPopover = /aria-label="Voice settings"/.test(settings) && /speechWpm/.test(settings)
+const notAppSettings = !/settings:general/.test(read('packages/desktop/src/main/voiceOverlay.ts'))
 
-const report = {
+const thread = await voiceThread()
+const rate = await speechRate()
+const tts = await ttsStartMs()
+const stages = stageMs('what time is it')
+const ttfa = stages.endpoint + stages.stt + stages.endCheck + TTFT_MS + TTS_FIRST_BYTE_MS
+const openaiWpm = Math.round(OPENAI_WPM_AT_1 * (rate.openaiSpeed ?? 1))
+const out = {
   utterances: UTTERANCES.length,
   clientSends: UTTERANCES.map(clientSends),
-  replies: await repliesPerUtterance(),
+  replies: thread.replies,
+  mainUser: thread.mainUser,
+  handoffs: thread.handoffs,
+  mainCalls: thread.mainCalls,
+  voiceCalls: thread.voiceCalls,
+  summary: thread.summary,
+  panelInChat,
+  settingsPopover,
+  notAppSettings,
   overlayLines: overlayLines(),
-  stages: stageMs('what time is it'),
-  tts: await ttsStartMs(),
-  rate: await speechRate(),
-}
-const ttfa = report.stages.endpoint + report.stages.stt + report.stages.endCheck + TTFT_MS + TTS_FIRST_BYTE_MS
-const out = {
-  ...report,
+  stages,
+  tts,
+  rate,
   ttftMs: TTFT_MS,
   ttsFirstByteMs: TTS_FIRST_BYTE_MS,
   ttfaMs: ttfa,
-  playbackMs: playbackMs(24, report.rate.sayWpm, report.rate.openaiSpeed),
+  wpm: {
+    before: { say: 200, openaiSpeed: 1.1, effective: pace.before.wpm, gapMs: pace.before.gapMs,       firstTokenToAudio: fromFirstToken(pace.before) },
+    after: { say: rate.sayWpm, openaiSpeed: rate.openaiSpeed, openaiWpm, effective: pace.after.wpm, gapMs: pace.after.gapMs, firstTokenToAudio: fromFirstToken(pace.after) },
+  },
 }
 console.log(JSON.stringify(out, null, 2))
 
 for (const [i, n] of out.replies.entries()) assert.equal(n, 1, `utterance ${i} produced ${n} replies`)
 for (const n of out.clientSends) assert.equal(n, 1)
+assert.equal(out.mainUser, 0, 'voice turns landed in the main chat')
+assert.equal(out.handoffs, 1, 'delegation should be one main-chat request')
+assert.equal(out.mainCalls, 1)
+assert.equal(out.summary, true)
+assert.equal(out.panelInChat, true, 'panel missing from the chat')
+assert.equal(out.settingsPopover, true, 'settings button does not open live voice settings')
+assert.equal(out.notAppSettings, true, 'settings opens the app Settings')
 assert.equal(out.overlayLines, 1, 'hands-free reply drawn twice')
-assert.ok(out.rate.openaiSpeed && out.rate.openaiSpeed >= 1 && out.rate.openaiSpeed <= 1.25, 'openai speed applied')
-assert.ok(out.rate.sayWpm && out.rate.sayWpm >= 175 && out.rate.sayWpm <= 220, 'say rate applied')
+assert.equal(out.rate.sayWpm, NATURAL_WPM)
+assert.ok(out.rate.openaiSpeed && Math.abs(out.rate.openaiSpeed - speechSpeed(NATURAL_WPM)) < 0.001, 'openai speed applied')
+assert.ok(out.wpm.after.effective >= 150 && out.wpm.after.effective <= 170, `effective wpm ${out.wpm.after.effective}`)
+assert.equal(out.wpm.after.gapMs, 0, 'gaps between chunks')
+assert.ok(out.wpm.after.firstTokenToAudio < 500, `first token to audio ${out.wpm.after.firstTokenToAudio}`)
 assert.ok(out.tts.firstSentence < out.tts.fullReply, 'tts starts before the full reply')

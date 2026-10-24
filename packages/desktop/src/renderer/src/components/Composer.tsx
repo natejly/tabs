@@ -226,7 +226,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const talk = useTalk()
   const [vs] = useVoiceSettings()
   const push = vs?.handsFree === 'ptt'
-  const voiceFor = (t: string) => spokenVoice(talk.active && talk.agentId === agentId ? 'handsfree' : 'typed', t)
+  const voiceFor = (t: string) => spokenVoice('typed', t)
   const submit = async (payload: Payload) => {
     setSending(true)
     setError(null)

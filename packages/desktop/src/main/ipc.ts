@@ -166,6 +166,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   const speaker = createSpeaker({
     execFile: execFile as unknown as ExecFileFn,
     getVoice: () => getVoice().sayVoice,
+    getWpm: () => getVoice().speechWpm,
     locale: app.getLocale(),
   })
   handle('voice:getSettings', () => getVoice())
