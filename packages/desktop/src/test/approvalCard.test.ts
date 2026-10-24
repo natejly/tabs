@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { EntryBody, Presentation } from '@boathouse/protocol'
 import { createElement, type FC } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ApprovalCardView } from '../renderer/src/components/entries/ApprovalCardView'
+import { ApprovalCardView, shotCaption } from '../renderer/src/components/entries/ApprovalCardView'
 import { asPresentation, presentationLine } from '../renderer/src/lib/presentation'
 
 type A = Extract<EntryBody, { kind: 'approval' }>
@@ -76,4 +76,10 @@ test('one card: the plugin review wins, the presentation gives the title and sum
   assert.ok(!h.includes('should not render'))
   const none = html(a, false, { reviews: {} }) // an unknown review type falls back to the presentation
   assert.ok(none.includes('should not render') && !none.includes('REVIEW UI'))
+})
+
+test('a click picture says when it is loading and when it failed', () => {
+  assert.equal(shotCaption(false, false), 'Loading the picture…')
+  assert.equal(shotCaption(true, false), "Couldn't load the picture.")
+  assert.equal(shotCaption(false, true), null)
 })

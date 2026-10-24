@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { EntryBody } from '@boathouse/protocol'
-import { approvalOf, askBadge, parseSites, showFor } from '../renderer/src/lib/vault'
+import { approvalOf, askBadge, keptSecret, parseSites, SECRET_SAVE_FAILED, showFor } from '../renderer/src/lib/vault'
 
 type Ap = Extract<EntryBody, { kind: 'approval' }>
 const ap = (o: Partial<Ap>): Ap => ({ kind: 'approval', approvalId: 'a', toolUseId: 't', surface: 'outbound', title: 'x', summary: '', detail: '', status: 'pending', ...o })
+
+test('a failed save keeps the typed secret', () => {
+  assert.equal(keptSecret(false, 's3cret'), 's3cret')
+  assert.equal(keptSecret(true, 's3cret'), '')
+  assert.match(SECRET_SAVE_FAILED, /Try again/)
+})
 
 test('parseSites: hostnames only, deduped', () => {
   assert.deepEqual(parseSites('https://API.github.com/v3, *.example.com  api.github.com'), ['api.github.com', '*.example.com'])
