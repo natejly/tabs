@@ -3,7 +3,7 @@ import { SURFACES, type Mode, type Surface } from '@boathouse/protocol'
 export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-export const SETTINGS_PAGES = ['general', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'approvals', 'limits', 'system', 'loop'] as const
+export const SETTINGS_PAGES = ['general', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'approvals', 'limits', 'system', 'loop'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Tweaker mode is on. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['devices', 'models', 'context', 'approvals', 'limits', 'system', 'loop']

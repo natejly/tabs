@@ -7,14 +7,14 @@ import { createCodeStore, pollMs } from '../renderer/src/lib/code/store'
 import { slugBranch, stateLabel } from '../renderer/src/lib/code/text'
 import { COMMANDS } from '../renderer/src/lib/commands'
 
-test('/code opens Coding sessions and never stops a session', () => {
+test('/code opens Coding and never stops a session', () => {
   assert.deepEqual(codeCommand(), { kind: 'pane' })
 })
 
 test('/code is a listed owner command wired to env.code', () => {
   const c = COMMANDS.find((x) => x.name === 'code')!
   assert.equal(c.args, undefined)
-  assert.equal(c.description, 'Open Coding sessions')
+  assert.equal(c.description, 'Open Coding')
   assert.equal(c.advancedOnly, undefined)
   let got = ''
   void c.run('hi', { code: (a: string) => { got = a } } as never)

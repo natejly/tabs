@@ -58,7 +58,7 @@ test('journey 1: new bot, intro interview, saved profile', async ({ page, env },
   try {
     await shot('start')
     await page.getByRole('button', { name: 'More', exact: true }).click()
-    await page.getByRole('option', { name: 'New bot', exact: true }).click()
+    await page.getByRole('option', { name: 'New agent', exact: true }).click()
     const dlg = page.getByRole('dialog')
     await expect(dlg).toBeVisible()
     await expect(dlg.locator('textarea')).toBeFocused() // autofocus lands in the description
@@ -115,12 +115,12 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await page.keyboard.press('Escape')
   await expect(page.locator('.palette')).toHaveCount(0)
   await page.getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  await page.getByRole('option', { name: 'New agent', exact: true }).click()
   await expect(page.getByRole('dialog').locator('textarea')).toBeFocused()
   await shot('newbot-collapsed')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  // Inbox, pinned, bots, then Files, More, Settings. New crew and New bot live in More.
+  // Inbox, pinned, bots, then Files, More, Settings. New crew and New agent live in More.
   const nav = () => sh(page).locator('.rail-nav')
   await expect(nav().getByRole('button', { name: 'Files', exact: true })).toBeVisible()
   await expect(nav().getByRole('button', { name: 'More', exact: true })).toBeVisible()
@@ -153,7 +153,7 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await shot('search-expanded')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  await page.getByRole('option', { name: 'New agent', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await shot('newbot-expanded')
   await page.keyboard.press('Escape')
@@ -212,7 +212,8 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await expect(page.locator('.quote-line').first()).toBeVisible({ timeout: 20_000 })
     await shot('reply-sent')
     // question card: multi-select
-    await send(page, 'quiz me multi')
+    await page.locator('.composer textarea').fill('quiz me multi')
+    await page.locator('.composer button.send').click()
     const t = page.locator('.transcript')
     await expect(t.getByText('Which days work?')).toBeVisible({ timeout: 20_000 })
     await expect(t.getByText('Which days work?')).toBeInViewport() // sending scrolls back to the newest even after scrolling up to react to an old message
@@ -224,7 +225,8 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await expect(t.getByText('Monday, Wednesday').first()).toBeVisible()
     await shot('question-multi-answered')
     // question card: single + Other free text
-    await send(page, 'quiz me single')
+    await page.locator('.composer textarea').fill('quiz me single')
+    await page.locator('.composer button.send').click()
     await expect(t.getByText('Pick a tone')).toBeVisible({ timeout: 20_000 })
     await shot('question-single')
     await t.getByLabel('Other answer').fill('Playful')
@@ -347,7 +349,7 @@ test('journey 7: settings apps tab, plugins section, tweaker gates voice engines
   await tweaker.click()
 })
 
-test('journey 6: subagents fold on Details, a coding session opens its transcript', async ({ page, env }, info) => {
+test('journey 6: a subagent opens its conversation, a coding session opens its transcript', async ({ page, env }, info) => {
   const shot = shooter(page, 'bot-details', info)
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -370,38 +372,32 @@ test('journey 6: subagents fold on Details, a coding session opens its transcrip
   await page.getByRole('button', { name: 'Show side panel' }).click()
   const pane = page.locator('.pane-body')
   await expect(pane).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Coding sessions' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Coding' })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Subagents', exact: true })).toBeVisible()
+  await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
+  await expect(pane.getByRole('heading', { name: 'Routines', exact: true })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
   await shot('subagents')
 
   const rowsL = page.locator('.task-list > li')
   await expect(rowsL).toHaveCount(2)
   const head = rowsL.nth(0).locator('button.task-head')
   await expect(head).toContainText('Long report')
-  await expect(head).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.locator('.task-result')).toHaveCount(0)
+  await expect(head).not.toHaveAttribute('aria-expanded', /.*/)
   await shot('tasks-folded')
   await head.click()
-  await expect(head).toHaveAttribute('aria-expanded', 'true')
-  const result = rowsL.nth(0).locator('.task-result')
-  await expect(result).toBeVisible()
-  await expect(result.locator('h1, h2').first()).toBeVisible()
-  await expect(result.locator('pre').first()).toBeVisible()
+  const log = pane.getByRole('log', { name: 'Subagent conversation' })
+  await expect(log).toBeVisible()
+  await expect(log.locator('h1, h2').first()).toBeVisible()
+  await expect(log.locator('pre').first()).toBeVisible()
+  await expect(log.getByRole('button', { name: /Approve|Deny|Allow|Run/ })).toHaveCount(0)
   await shot('task-expanded')
   const noHScroll = (sel: string) => page.locator(sel).first().evaluate((el) => el.scrollWidth <= el.clientWidth)
   expect(await noHScroll('.pane-body'), 'pane-body does not scroll sideways').toBe(true)
-  expect(await noHScroll('.task-list'), 'task list does not scroll sideways').toBe(true)
-  const b0 = await boxOf(rowsL.nth(0)), b1 = await boxOf(rowsL.nth(1))
-  expect(b1.y, 'next task row sits below the expanded one').toBeGreaterThanOrEqual(b0.y + b0.height - 1)
-  await head.click()
-  await expect(head).toHaveAttribute('aria-expanded', 'false')
-  await page.getByRole('tab', { name: 'Details' }).click()
-  for (const h of ['Routines', 'Memory']) {
-    const heading = page.getByRole('heading', { name: h, exact: true })
-    await heading.scrollIntoViewIfNeeded()
-    await expect(heading).toBeVisible()
-  }
+  expect(await noHScroll('.subagent-log'), 'the conversation does not scroll sideways').toBe(true)
+  await pane.getByRole('button', { name: 'Back' }).click()
+  await expect(pane.getByRole('heading', { name: 'Subagents', exact: true })).toBeVisible()
   await shot('routines-memory-reachable')
 
   // A real repo for Claude Code, then the Bot starts a session the way it does in chat.
@@ -417,7 +413,7 @@ test('journey 6: subagents fold on Details, a coding session opens its transcrip
     await send(page, 'please start a coding session')
     await expect(page.locator('.transcript').getByRole('group', { name: /Coding "Add greeting"/ })).toHaveCount(0)
     await expect(page.getByRole('group', { name: 'Code' })).toHaveCount(0)
-    await page.getByRole('tab', { name: 'Coding sessions' }).click()
+    await page.getByRole('tab', { name: 'Coding' }).click()
     const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
     await expect(row).toBeVisible({ timeout: 30_000 })
     await shot('coding-tab')

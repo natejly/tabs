@@ -55,15 +55,20 @@ const botOr404 = (ctx: Ctx, id: string) => {
   return a
 }
 
+const offlineHint = (ctx: Ctx, id: string): string =>
+  ctx.slots.chosen('sandbox', ctx.agents.get(id)) === 'apple-container'
+    ? 'Apple containers are not available. Install the container CLI and refresh.'
+    : 'Docker is not available. Start Docker and refresh.'
+
 async function describe(ctx: Ctx, id: string): Promise<DisplayResponse> {
-  // A provider that needs setup (no Docker) has no box to ask: answer with the hint instead of a 503 from the slot.
+  // A provider that needs setup (no Docker, or no `container` CLI) has no box to ask: answer with the hint instead of a 503 from the slot.
   const agent = ctx.agents.get(id)
-  if (!overridden(ctx) && ctx.slots.status('sandbox', agent ? { agent } : {}).state !== 'ready') return { state: 'unavailable', display: 'unavailable', width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id), imageHint: 'Docker is not available. Start Docker and refresh.' }
+  if (!overridden(ctx) && ctx.slots.status('sandbox', agent ? { agent } : {}).state !== 'ready') return { state: 'unavailable', display: 'unavailable', width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id), imageHint: offlineHint(ctx, id) }
   const sb = sandboxFor(ctx, id)
   const [state, display] = await Promise.all([sb.state(id), sb.display ? sb.display.status(id) : Promise.resolve('unavailable' as const)])
   return {
     state, display, width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id),
-    ...(display === 'unavailable' ? { imageHint: state === 'unavailable' ? 'Docker is not available. Start Docker and refresh.' : `Build the display image: ${BUILD_HINT}, then reset this Bot's computer.` } : {}),
+    ...(display === 'unavailable' ? { imageHint: state === 'unavailable' ? offlineHint(ctx, id) : `Build the display image: ${BUILD_HINT}, then reset this Bot's computer.` } : {}),
   }
 }
 
