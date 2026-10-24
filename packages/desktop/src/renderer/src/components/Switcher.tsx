@@ -51,9 +51,10 @@ export function Switcher() {
   // Crews first, then Bots. Archived Bots only show once the query matches them.
   const ranked = useMemo<Row[]>(() => {
     const q = query.trim()
+    const pool = advancedMode ? agents : agents.filter((a) => !a.archived && !a.hidden)
     const cs = crews.crews.map((c) => ({ c, s: fuzzyMatch(query, c.name) })).filter((x) => x.s >= 0).sort((x, y) => (q ? y.s - x.s : 0))
-    return [...cs.map((x): Row => ({ crew: x.c })), ...rankAgents(query, q ? agents : agents.filter((a) => !a.archived)).map((a): Row => ({ bot: a }))]
-  }, [query, agents, crews.crews])
+    return [...cs.map((x): Row => ({ crew: x.c })), ...rankAgents(query, q ? pool : pool.filter((a) => !a.archived)).map((a): Row => ({ bot: a }))]
+  }, [query, agents, crews.crews, advancedMode])
   const q = query.trim()
   const cmds = useMemo(() => {
     const phrase = /\s/.test(query.trim())
@@ -61,10 +62,11 @@ export function Switcher() {
       ? [{ id: 'start-task', label: 'Start a task', icon: 'sparkle' as IconName, run: 'start-task' }]
       : []
     const resume = resumeSetup ? [{ id: 'resume-setup', label: 'Resume setup', icon: 'sparkle' as IconName, run: 'resume-setup' }] : []
-    return [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS]
+    const all = [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS]
+    return (advancedMode ? all : all.filter((c) => c.run === 'talk'))
       .filter((c) => !q || c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0)
-  }, [query, q, selected, resumeSetup])
-  const shown = hits.q === q ? hits.hits : []
+  }, [query, q, selected, resumeSetup, advancedMode])
+  const shown = (hits.q === q ? hits.hits : []).filter((h) => advancedMode || h.kind === 'chat' || h.kind === 'file')
   const loading = !!q && hits.q !== q
   const total = shown.length + ranked.length + cmds.length
 
@@ -157,7 +159,7 @@ export function Switcher() {
           <Icon name="search" />
           <input
             ref={input} value={query} onChange={(e) => setQuery(e.target.value)}
-            placeholder={q ? 'Search chats, files, tasks…' : 'Switch Bot or jump to…'} role="combobox" aria-expanded="true" aria-controls={listId}
+            placeholder={advancedMode ? (q ? 'Search chats, files, tasks…' : 'Switch Bot or jump to…') : (q ? 'Search chats and files' : 'Search or jump to…')} role="combobox" aria-expanded="true" aria-controls={listId}
             aria-activedescendant={total ? optId(idx) : undefined} aria-autocomplete="list" autoComplete="off" spellCheck={false}
           />
         </div>

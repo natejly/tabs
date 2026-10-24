@@ -1,6 +1,8 @@
 import { useState, type FC } from 'react'
 import { PhoneAccess } from '../../components/onboarding/PhoneAccess'
 import { emit } from '../../lib/bus'
+import { PLAIN, TAILSCALE_STEP } from '../../lib/plain'
+import { useTweaker } from '../../lib/tweaker'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../kit'
 
 const PROVIDERS = [
@@ -9,7 +11,26 @@ const PROVIDERS = [
   { id: 'fireworks', label: 'Fireworks' },
 ] as const
 
-const Setup: FC<WidgetProps> = ({ data, state, act }) => {
+const Setup: FC<WidgetProps> = (props) => {
+  const tweaker = useTweaker()
+  // One screen for everyday use. The step UI below, including Tailscale, stays for Tweaker mode.
+  if (!tweaker) {
+    if (props.state !== 'active') return null
+    // Tailscale stays in SetupSteps for Tweaker mode. Everyday setup never shows that step.
+    return (
+      <Card>
+        <Row><strong className="wg-title">{PLAIN.welcomeTitle}</strong></Row>
+        <p className="wg-snippet">{PLAIN.welcomeBody}</p>
+        <Actions>
+          <ActionButton primary label={PLAIN.welcomeAction} onClick={() => void props.act('finish')} />
+        </Actions>
+      </Card>
+    )
+  }
+  return <SetupSteps {...props} />
+}
+
+const SetupSteps: FC<WidgetProps> = ({ data, state, act }) => {
   const paused = data?.paused === true
   const check = data?.check === 'pass' || data?.check === 'fail' ? data.check : undefined
   const provider0 = PROVIDERS.some((p) => p.id === data?.provider) ? String(data.provider) : 'anthropic'
@@ -18,10 +39,11 @@ const Setup: FC<WidgetProps> = ({ data, state, act }) => {
   const live = state === 'active'
   const tasks: string[] = Array.isArray(data?.tasks) ? data.tasks.filter((t: unknown): t is string => typeof t === 'string') : []
   const templates: { id: string; label: string; description: string }[] = Array.isArray(data?.templates) ? data.templates : []
+  const title = data?.step === TAILSCALE_STEP ? String(data.title ?? 'Other computers') : String(data?.title ?? 'Setup')
   return (
     <Card>
       <Row>
-        <strong className="wg-title">{String(data?.title ?? 'Setup')}</strong>
+        <strong className="wg-title">{title}</strong>
         {data?.progress ? <><span className="spacer" /><Meta>{String(data.progress)}</Meta></> : null}
       </Row>
       {data?.step !== 'phone' && data?.body ? <p className="wg-snippet">{String(data.body)}</p> : null}

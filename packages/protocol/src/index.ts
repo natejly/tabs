@@ -96,6 +96,8 @@ export interface Settings {
   activity: ActivitySettings
   /** Tweaker › Approvals: the Bot approves its own tool calls except the danger list. */
   assistant: AssistantSettings
+  /** Cheap yes/no helper for review, routing and gates. Off: those go straight to the regular reviewer or the owner. */
+  quickChecks: QuickCheckSettings
 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Tweaker mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
@@ -115,6 +117,18 @@ export interface AssistantSettings {
   danger: DangerId[]
 }
 export const DEFAULT_ASSISTANT: AssistantSettings = { decide: true, danger: [...DANGER_IDS] }
+
+/** Cheap yes/no helper. Local rows stay unavailable until llama.cpp can run them. */
+export interface QuickCheckModel { id: string; label: string; unavailable?: string }
+export const QUICK_CHECK_MODELS: readonly QuickCheckModel[] = [
+  { id: 'decisions:gpt-6-luna', label: 'OpenAI Decisions (GPT-6 Luna)' },
+  { id: 'openai:gpt-5-nano', label: 'GPT-5 nano' },
+  { id: 'local:qwen3-1.7b', label: 'Qwen3 1.7B', unavailable: 'Needs a newer llama.cpp' },
+  { id: 'local:gemma-3-1b', label: 'Gemma 3 1B', unavailable: 'Needs a newer llama.cpp' },
+]
+export const DEFAULT_QUICK_CHECK_MODEL = 'decisions:gpt-6-luna'
+export interface QuickCheckSettings { enabled: boolean; model: string }
+export const DEFAULT_QUICK_CHECKS: QuickCheckSettings = { enabled: true, model: DEFAULT_QUICK_CHECK_MODEL }
 export interface ActivitySettings {
   enabled: boolean
   /** '' = automatic: the cheap model of the Bot's provider. */
@@ -257,6 +271,7 @@ export const DEFAULT_SETTINGS: Settings = {
   crew: DEFAULT_CREW_SETTINGS,
   activity: { enabled: true, model: '' },
   assistant: DEFAULT_ASSISTANT,
+  quickChecks: DEFAULT_QUICK_CHECKS,
 }
 
 // ---- 1.1 Agents ----
@@ -949,7 +964,7 @@ export interface DisplayResponse { state: BoxState; display: DisplayStatus; widt
 export interface UsageRow {
   day: string
   agentId: string
-  source: Initiator | 'reviewer' | 'prewarm'
+  source: Initiator | 'reviewer' | 'prewarm' | 'triage'
   model: string
   inputTokens: number
   outputTokens: number
@@ -1134,6 +1149,8 @@ export interface VoiceInfo {
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 /** `auto` follows whether an OpenAI key is saved. `local` or `openai` is a manual pick that stays when the key changes. */
 export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
+/** `auto` is speech-to-speech when an OpenAI key is saved, otherwise the pipeline. An explicit pick stays. */
+export type HandsFreeChoice = 'auto' | 's2s' | 'pipeline'
 export interface VoiceSettings {
   /** Electron accelerator for the global quick-entry window. */
   shortcut: string
@@ -1157,6 +1174,8 @@ export interface VoiceSettings {
   tts: VoiceEngineChoice
   /** Local "Hey Boathouse" wake word. Off until the owner turns it on. */
   wake: boolean
+  /** Hands-free call: speech-to-speech, the pipeline, or auto from the OpenAI key. */
+  handsFree: HandsFreeChoice
 }
 /** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
@@ -1164,7 +1183,7 @@ export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hi
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'realtime', stt: 'auto', tts: 'auto', wake: false }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'realtime', stt: 'auto', tts: 'auto', wake: false, handsFree: 'auto' }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
