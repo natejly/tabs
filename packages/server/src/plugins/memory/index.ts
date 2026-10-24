@@ -8,10 +8,11 @@ import { errMsg, HttpError } from '../../util.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
-import { rememberFacts } from './facts.js'
+import { rememberLine } from './decide.js'
+import { captureTurn } from './facts.js'
 import { presentNote } from './present.js'
 
-const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know. memory_recall {query} searches every memory word for word when your memory block does not have the detail. Subagents have no memory tools.
+const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) whenever you learn something new or something worth keeping happens: a task that took real effort, a fact or insight the owner teaches you, anything about their life (even indirectly), any event of lasting effect. Do not note what you already know: a duplicate is skipped and a contradiction supersedes the old line. memory_recall {query} searches every memory word for word when your memory block does not have the detail. Subagents have no memory tools.
 - Two memories. Yours (default) is for your own work: tasks, what you learned doing them, project details. The shared owner memory ("What you know about the owner" block) is read by every Bot: put a lasting fact ABOUT THE OWNER there (name, location, family, work, stable preferences) with memory_note {text, scope: "owner"}, never task details or one-offs. It is only accepted in a chat with the owner after you read nothing untrusted; otherwise it is refused and you note it as your own memory instead. memory_recall {query, scope: "owner"} searches only the shared memory.`
 
 export const OWNER_REFUSAL = 'Shared memory can only be written from a normal chat with the owner, before reading untrusted content. Note it as your own memory instead, or ask the owner to repeat it in a fresh chat.'
@@ -49,7 +50,7 @@ async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | unde
 const tools: ToolDef[] = [
   {
     name: 'memory_note',
-    description: 'Record one permanent memory: one line, max 280 bytes. Use whenever you learn something new or something worth keeping happens. If the result asks for a compression, do it (memory_nap) before your next action.',
+    description: 'Record one permanent memory: one line, max 280 bytes. Use whenever you learn something new or something worth keeping happens. A duplicate is skipped; a contradiction supersedes the old line. If the result asks for a compression, do it (memory_nap) before your next action.',
     properties: { text: S('One line, max 280 bytes'), scope: SCOPE },
     required: ['text'],
     parentOnly: true,
@@ -59,7 +60,7 @@ const tools: ToolDef[] = [
       const scope = scopeOf(i.scope) ?? 'bot'
       if (scope === 'owner' && !cleanOwnerTurn(c)) return OWNER_REFUSAL
       const source = [...c.turn.sources][0] // ponytail: first untrusted source of the turn; a memory shaped by several is purged with the first
-      return store(c).note(c.t.agent.id, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })
+      return rememberLine(c.ctx, c.t.agent, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })
     },
   },
   {
@@ -119,8 +120,8 @@ const memory: PluginManifest = {
     }
   },
   opened: (_ctx, _agent, tool, i) => (tool === 'memory_recall' ? [opened('memory', 'search', `memory:${String(i.query ?? i.regex)}`, `memory_recall ${String(i.query ?? i.regex)}`)] : []),
-  // Owner-stated preferences and facts land in shared memory before the turn's wake block is built, so this chat and later ones see them.
-  notes: async (ctx, agent, m) => { await rememberFacts(ctx, agent.id, m.text); return undefined },
+  // After a clean owner turn, a cheap model proposes shared facts. The next turn's wake shows them.
+  turnEnd: async (ctx, t, turn, info) => { await captureTurn(ctx, t, turn, info) },
   // Once: this plugin used to be part of the always-on core. Existing installs (legacy import already done) are left as the owner set them.
   migrate: (ctx) => {
     for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })
