@@ -16,7 +16,7 @@ export interface Config {
 }
 export const DEFAULTS: Config = {
   agentId: null,
-  morning: { enabled: false, time: '07:30', weekdaysOnly: false, notify: false, sections: { calendar: true, email: true, tasks: true, routines: true, inbox: true } },
+  morning: { enabled: true, time: '08:00', weekdaysOnly: false, notify: false, sections: { calendar: true, email: true, tasks: true, routines: true, inbox: true } },
   meetings: { enabled: false, leadMinutes: 10, notify: false, related: true },
 }
 
@@ -89,7 +89,30 @@ const hm = (ms: number, tz: string): string => { const m = localMinutes(new Date
 const dateOf = (ms: number, tz: string): string => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms)
 const nextDate = (d: string): string => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + 1)).toISOString().slice(0, 10)
 const weekend = (ms: number, tz: string): boolean => /^S/.test(new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(ms))
-const section = (title: string, lines: string[]): string[] => (lines.length ? [title, ...lines.map((l) => `- ${l}`), ''] : [])
+export interface MorningBits {
+  events: { title: string; when: string }[]
+  mail?: { count: number; recent: { from: string; subject: string }[] }
+  waiting: number
+}
+
+/** One short morning text. Missing calendar or mail is left out. Nothing to say returns undefined. */
+export function morningNote(b: MorningBits): string | undefined {
+  const parts: string[] = []
+  const ev = b.events.filter((e) => e.title)
+  if (ev.length) {
+    const bit = (e: { title: string; when: string }) => e.when === 'all day' ? `${e.title} (all day)` : e.when ? `${e.title} at ${e.when}` : e.title
+    parts.push(ev.length <= 3 ? `Today: ${ev.map(bit).join(', ')}.` : `You have ${ev.length} things today, starting with ${bit(ev[0]!)}.`)
+  }
+  if (b.mail && b.mail.count > 0) {
+    const n = b.mail.count
+    const word = n === 1 ? 'email' : 'emails'
+    const top = b.mail.recent.find((m) => m.from || m.subject)
+    parts.push(top ? `You have ${n} unread ${word}${top.from ? `, including one from ${top.from}` : ''}${top.subject ? `: ${top.subject}` : ''}.` : `You have ${n} unread ${word}.`)
+  }
+  if (b.waiting > 0) parts.push(b.waiting === 1 ? 'One thing needs your attention.' : `${b.waiting} things need your attention.`)
+  if (!parts.length) return undefined
+  return `Good morning. ${parts.join(' ')}`
+}
 
 export interface Built { text: string; headline: string }
 
@@ -99,20 +122,14 @@ export async function buildMorning(ctx: Ctx, agent: Agent, cfg: Config, now: num
   const evs = (s.calendar ? await sources.events(ctx, agent.id, from, end).catch(() => []) : []).filter((e) => !e.declined)
   const mail = s.email ? await sources.mail(ctx, agent.id).catch(() => undefined) : undefined
   const waiting = s.inbox ? ctx.inbox.list().filter((i) => i.actionable).length : 0
-  const tasks = s.tasks ? ctx.tasks.list(agent.id).filter((t) => t.status === 'running') : []
-  const routines = s.routines ? ctx.scheduler.list(agent.id).filter((r) => !r.paused && r.nextRunAt != null && r.nextRunAt < end).sort((a, b) => a.nextRunAt! - b.nextRunAt!) : []
-  const lines = [
-    ...section('Calendar', evs.map((e) => `${e.allDay ? 'All day' : hm(e.start, tz)}  ${clean(e.title, 100)}${e.location ? ` (${clean(e.location, 60)})` : ''}`)),
-    ...section('Inbox', [
-      ...(mail?.count ? [`${mail.count} unread email${mail.count === 1 ? '' : 's'}`, ...mail.recent.map((m) => `${clean(m.from, 40)}: ${clean(m.subject, 80)}`)] : []),
-      ...(waiting ? [`${waiting} item${waiting === 1 ? '' : 's'} waiting on you`] : []),
-    ]),
-    ...section('Running tasks', tasks.slice(0, 5).map((t) => clean(t.title, 100))),
-    ...section('Routines today', routines.slice(0, 8).map((r) => `${hm(r.nextRunAt!, tz)}  ${clean(r.name, 100)}`)),
-  ]
-  if (!lines.length) return undefined
+  const text = morningNote({
+    events: evs.map((e) => ({ title: clean(e.title, 100), when: e.allDay ? 'all day' : hm(e.start, tz) })),
+    ...(mail?.count ? { mail: { count: mail.count, recent: mail.recent.map((m) => ({ from: clean(m.from, 40), subject: clean(m.subject, 80) })) } } : {}),
+    waiting,
+  })
+  if (!text) return undefined
   const bits = [evs.length ? `${evs.length} event${evs.length === 1 ? '' : 's'}` : '', mail?.count ? `${mail.count} unread` : ''].filter(Boolean)
-  return { text: ['Good morning. Here is your day.', '', ...lines].join('\n').trimEnd(), headline: `Morning briefing${bits.length ? `: ${bits.join(', ')}` : ''}` }
+  return { text, headline: `Morning briefing${bits.length ? `: ${bits.join(', ')}` : ''}` }
 }
 
 export async function buildMeeting(ctx: Ctx, agent: Agent, cfg: Config, e: Ev, now: number, retriever: Retriever = slotRetriever(ctx)): Promise<Built> {

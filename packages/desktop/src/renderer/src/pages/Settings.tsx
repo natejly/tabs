@@ -3,7 +3,7 @@ import {
   type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
-import { api, errText } from '../api'
+import { api, errText, req } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { rowingOn, setRowing, subscribeRowing } from '../lib/rowing'
@@ -12,7 +12,9 @@ import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
-import { ADVANCED_PAGES, AUTONOMY, autonomyOf, type SettingsPage } from '../lib/nav'
+import { ADVANCED_PAGES, AUTONOMY, autonomyOf, visibleSettingsPages, type SettingsPage } from '../lib/nav'
+import { PLAIN } from '../lib/plain'
+import { shownError } from '../lib/visibility'
 import { ModelSelect, useProviders } from '../components/ModelSelect'
 import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
@@ -57,7 +59,8 @@ export function Settings() {
   const { settings, patchSettings, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
   const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
   const [err, setErr] = useState<string | null>(null)
-  const pages = PAGES.filter((p) => advancedMode || !ADVANCED_PAGES.includes(p.id))
+  const allowed = visibleSettingsPages(advancedMode)
+  const pages = PAGES.filter((p) => allowed.includes(p.id))
   const cur = pages.some((p) => p.id === page) ? page : 'general'
 
   /** Optimistic save (context applies it immediately); on failure show the error and roll back. */
@@ -103,8 +106,16 @@ export function Settings() {
             {main.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             {adv.length > 0 && <optgroup label="Tweaker">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
           </select>
-          {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-          {cur === 'general' && (
+          {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, advancedMode)}</Banner>}
+          {cur === 'general' && !advancedMode && (
+            <Sec title="Settings">
+              <Notifications save={save} />
+              <MorningNote />
+              <h2 className="sec-title">{PLAIN.tweakerSection}</h2>
+              <LocalSwitch label={PLAIN.tweakerLabel} hint={PLAIN.tweakerHint} checked={advancedMode} set={setAdvancedMode} />
+            </Sec>
+          )}
+          {cur === 'general' && advancedMode && (
             <>
             <Sec title="General">
               <DefaultModel save={save} />
@@ -197,14 +208,48 @@ function Autonomy({ save }: { save: Save }) {
   )
 }
 
+const QUARTER_HOURS = Array.from({ length: 96 }, (_, i) => `${String(i >> 2).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
+const clock = (t: string) => new Date(2000, 0, 1, +t.slice(0, 2), +t.slice(3)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+
+/** Everyday morning note: on, time only. The full briefing page stays in Tweaker mode. */
+function MorningNote() {
+  type Cfg = { agentId: string | null; morning: { enabled: boolean; time: string; weekdaysOnly: boolean; notify: boolean; sections: Record<string, boolean> }; meetings: { enabled: boolean; leadMinutes: number; notify: boolean; related: boolean } }
+  const [cfg, setCfg] = useState<Cfg | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  const load = useCallback(() => { setErr(null); req<Cfg>('GET', '/api/briefings/config').then(setCfg).catch(setErr) }, [])
+  useEffect(() => { load() }, [load])
+  if (!cfg) return <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+  const saveTime = (time: string) => {
+    const prev = cfg
+    const next = { ...cfg, morning: { ...cfg.morning, enabled: true, time } }
+    setCfg(next); setErr(null)
+    req<Cfg>('PUT', '/api/briefings/config', next).then(setCfg).catch((e) => { setCfg(prev); setErr(e) })
+  }
+  const times = QUARTER_HOURS.includes(cfg.morning.time) ? QUARTER_HOURS : [cfg.morning.time, ...QUARTER_HOURS]
+  return (
+    <div className="field">
+      <ErrorBanner error={err} onRetry={() => saveTime(cfg.morning.time)} onDismiss={() => setErr(null)} />
+      <div className="row gap-3">
+        <div className="grow stack">
+          <span className="item-title">{PLAIN.morningLabel}</span>
+          <span className="hint">{PLAIN.morningHint}</span>
+        </div>
+        <select aria-label={PLAIN.morningLabel} value={cfg.morning.time} onChange={(e) => saveTime(e.target.value)}>
+          {times.map((t) => <option key={t} value={t}>{clock(t)}</option>)}
+        </select>
+      </div>
+    </div>
+  )
+}
+
 function Notifications({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, advancedMode } = useApp()
   return (
     <div className="field">
       <div className="row gap-3">
         <div className="grow stack">
           <span className="item-title">Notifications</span>
-          <span className="hint">Push budget and approval alerts to your phone. Set the phone up under Apps.</span>
+          <span className="hint">{advancedMode ? 'Push budget and approval alerts to your phone. Set the phone up under Apps.' : PLAIN.notifyHint}</span>
         </div>
         <Switch checked={settings.budget.ntfy} label="Notifications" onChange={(v) => void save({ budget: { ...settings.budget, ntfy: v } })} />
       </div>
