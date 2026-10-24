@@ -156,7 +156,7 @@ export interface SecureApproval {
 
 // ---- retrieval ----
 export type ChunkKind = 'text' | 'markdown' | 'pdf' | 'docx' | 'sheet' | 'code' | 'transcript' | 'memory'
-export interface RagDoc { id: string; owner: string; kind: 'file' | 'memory' | 'meeting'; ref: string; title: string; text: string; source?: string; updatedAt: number; chunker?: ChunkKind }
+export interface RagDoc { id: string; owner: string; kind: 'file' | 'memory' | 'meeting'; ref: string; title: string; text: string; source?: string; updatedAt: number; chunker?: ChunkKind; /** 0..1 preference. Missing leaves the stored value. */ importance?: number; /** Times this doc was returned. Missing leaves the stored count. */ uses?: number }
 export interface RagHit { docId: string; owner: string; kind: string; ref: string; title: string; chunk: string; meta: Record<string, unknown>; score: number; source?: string; /** Cosine, when the chunk came from the semantic list. */ sim?: number; /** Came from the keyword list. */ kw?: boolean; /** A keyword match or a clearly relevant semantic one (the bar for unprompted excerpts). */ strong?: boolean }
 /** A local model server. Chat and completion are required; logprobs and embeddings are optional. */
 export interface LocalRuntime {
