@@ -19,6 +19,7 @@ import { runCodeCommand } from '../lib/code/command'
 import { meetingsOn } from '../lib/meetings/prefs'
 import { showHelp } from '../lib/helpme'
 import { shownError } from '../lib/visibility'
+import { useVoiceSettings } from '../lib/voiceApi'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
@@ -223,6 +224,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
 
   const talk = useTalk()
+  const [vs] = useVoiceSettings()
+  const push = vs?.handsFree === 'ptt'
   const voiceFor = (t: string) => spokenVoice(talk.active && talk.agentId === agentId ? 'handsfree' : 'typed', t)
   const submit = async (payload: Payload, queue = false) => {
     setSending(true)
@@ -374,7 +377,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             </span>
           )}
           {!isCrew && (
-            <Tip label={hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={hands.label} aria-pressed={hands.pressed} title={hands.label} disabled={halted} onClick={() => emit('talk:toggle', agentId)}>
+            <Tip label={push ? 'Hold the mic or the fn key to talk.' : hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : hands.live ? hands.label : 'Hands-free voice'} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
+              onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
+              onPointerUp={() => { if (push) talk.hold(false) }}
+              onPointerLeave={() => { if (push) talk.hold(false) }}
+              onClick={() => { if (push) return; emit('talk:toggle', agentId) }}>
               <Icon name="mic" />
               {hands.live && <span className="boat-live" aria-hidden="true" />}
             </button></Tip>
