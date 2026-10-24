@@ -51,6 +51,7 @@ const patchSchema = z
     assistant: z.object({ decide: z.boolean(), danger: z.array(z.enum(DANGER_IDS as unknown as [DangerId, ...DangerId[]])).max(DANGER_IDS.length) }).partial().strict(),
     quickChecks: z.object({ enabled: z.boolean(), model: z.string().min(1).max(200) }).partial().strict(),
     planFallback: z.boolean(),
+    rerank: z.boolean(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -120,6 +121,7 @@ export class SettingsStore {
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
       quickChecks: quickOf(s.quickChecks),
       planFallback: s.planFallback === true,
+      rerank: s.rerank === true,
     }
   }
 
@@ -159,6 +161,7 @@ export class SettingsStore {
       assistant: { ...cur.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
       quickChecks: quickOf({ ...cur.quickChecks, ...p.quickChecks }),
       planFallback: p.planFallback ?? cur.planFallback,
+      rerank: p.rerank ?? cur.rerank,
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return this.get()
