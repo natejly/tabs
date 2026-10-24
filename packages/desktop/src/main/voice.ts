@@ -1,10 +1,12 @@
 // Pure voice helpers (no electron imports) so they can be unit-tested with fakes.
-import { DEFAULT_VOICE_SETTINGS, VOICE_MODEL_MODES, type VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_VOICE_SETTINGS, VOICE_MODEL_MODES, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
 import { permissionAllowed, type PermDetails } from './permissions'
 
 // ---- settings ----
 const SHORTCUT_MAX = 64
 const NAME_RE = /^[\w .()'-]{1,80}$/
+const ENGINES: VoiceEngineChoice[] = ['auto', 'local', 'openai']
+const engine = (v: unknown): v is VoiceEngineChoice => (ENGINES as unknown[]).includes(v)
 
 export function voiceWithDefaults(raw: unknown): VoiceSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<VoiceSettings>
@@ -20,15 +22,19 @@ export function validateVoicePatch(p: unknown): { patch: Partial<VoiceSettings> 
   for (const [k, val] of Object.entries(o)) {
     if (val === undefined) continue
     switch (k) {
-      case 'shortcut': {
+      case 'shortcut':
+      case 'pttShortcut': {
         if (typeof val !== 'string') return { error: 'Invalid shortcut' }
         const r = validateAccelerator(val)
         if (!r.ok) return { error: r.error }
-        out.shortcut = val.trim()
+        out[k] = val.trim()
         break
       }
       case 'talk': if (typeof val !== 'boolean') return { error: 'Invalid value for talk' }; out.talk = val; break
+      case 'wake': if (typeof val !== 'boolean') return { error: 'Invalid value for wake' }; out.wake = val; break
       case 'engine': if (val !== 'local' && val !== 'openai') return { error: 'Invalid engine' }; out.engine = val; break
+      case 'stt': if (!engine(val)) return { error: 'Invalid dictation engine' }; out.stt = val; break
+      case 'tts': if (!engine(val)) return { error: 'Invalid speech engine' }; out.tts = val; break
       case 'sayVoice': if (typeof val !== 'string' || (val !== '' && !NAME_RE.test(val))) return { error: 'Invalid voice' }; out.sayVoice = val || undefined; break
       case 'openaiVoice': if (typeof val !== 'string' || !NAME_RE.test(val)) return { error: 'Invalid voice' }; out.openaiVoice = val; break
       case 'vadSilenceMs':

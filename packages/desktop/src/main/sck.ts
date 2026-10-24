@@ -96,8 +96,13 @@ export interface BinDeps {
   compile: (src: string, dest: string) => Promise<void>
   rename: (from: string, to: string) => void
   mkdir: (dir: string) => void
+  /** Replaces the default "not built" sentence. */
+  missing?: string
+  /** Replaces the default compile-failure sentence. */
+  buildError?: string
 }
 const NOT_BUILT = 'System audio capture is not available: the helper is not built and swiftc was not found.'
+const BUILD_FAIL = 'Could not build the system audio helper.'
 
 /**
  * Finds the helper, or compiles the repo source ONCE into `out` (userData/bin). The compile goes to a temp name and is renamed,
@@ -107,10 +112,10 @@ export function createBinaryResolver(d: BinDeps) {
   let building: Promise<string> | null = null
   const built = () => d.shipped() ?? (d.exists(d.out) ? d.out : undefined)
   const build = async (): Promise<string> => {
-    if (!d.exists(d.src) || !(await d.hasSwiftc())) throw new Error(NOT_BUILT)
+    if (!d.exists(d.src) || !(await d.hasSwiftc())) throw new Error(d.missing ?? NOT_BUILT)
     d.mkdir(d.out.slice(0, d.out.lastIndexOf('/')))
     const tmp = `${d.out}.building`
-    try { await d.compile(d.src, tmp) } catch { throw new Error('Could not build the system audio helper.') }
+    try { await d.compile(d.src, tmp) } catch { throw new Error(d.buildError ?? BUILD_FAIL) }
     d.rename(tmp, d.out)
     return d.out
   }

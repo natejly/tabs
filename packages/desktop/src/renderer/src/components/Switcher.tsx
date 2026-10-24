@@ -12,6 +12,7 @@ import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
 
 const COMMANDS: { id: string; label: string; icon: IconName; run: 'new-bot' | string }[] = [
+  { id: 'voice', label: 'Hands-free voice', icon: 'mic', run: 'talk' },
   { id: 'settings', label: 'Settings', icon: 'settings', run: 'settings' },
   { id: 'routines', label: 'Routines', icon: 'routines', run: 'settings:routines' },
   { id: 'activity', label: 'Activity', icon: 'activity', run: 'activity' },
@@ -142,6 +143,10 @@ export function Switcher() {
     const c = cmds[j - ranked.length]
     if (!c) return
     if (c.run === 'resume-setup') emit('resume-setup')
+    else if (c.run === 'talk') {
+      const id = selected?.id ?? agents.find((a) => !a.archived)?.id
+      if (id) { select(id); navigate('chat'); emit('talk:toggle', id) }
+    }
     else if (c.run === 'new-bot') setEditor({})
     else if (c.run === 'new-crew') emit('new-crew')
     else if (c.run === 'edit' && selected) setEditor({ agent: selected })

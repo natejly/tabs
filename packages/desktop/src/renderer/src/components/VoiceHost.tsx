@@ -1,0 +1,102 @@
+import { useEffect, useRef } from 'react'
+import { api, transcribe, voiceInfo } from '../api'
+import { useApp } from '../context'
+import { useEvents } from '../useEvents'
+import { cleanForSpeech } from '../lib/speech'
+import { speak } from '../lib/speaker'
+import { useVoiceSettings, vd } from '../lib/voiceApi'
+import { dictationEngine, markTurn, setPttRecording, setWakeArmed, shouldPlayTts, takeTurn } from '../lib/voiceRoute'
+import { useTalk } from './TalkProvider'
+
+type Win = Window & { __voice?: { down(): void; up(): void }; __voiceMockAudio?: boolean }
+
+/** Push-to-talk, the wake word, and spoken replies for turns that are not already inside a hands-free call. */
+export function VoiceHost() {
+  const { selected } = useApp()
+  const talk = useTalk()
+  const [settings] = useVoiceSettings()
+  const agentId = useRef<string | null>(null)
+  agentId.current = selected?.id ?? null
+  const talkOn = useRef(false)
+  talkOn.current = talk.active
+  const rec = useRef<MediaRecorder | null>(null)
+  const chunks = useRef<Blob[]>([])
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
+
+  const begin = async () => {
+    if (rec.current) return
+    const id = agentId.current
+    if (!id) return
+    const mock = (window as Win).__voiceMockAudio
+    if (mock) { chunks.current = []; setPttRecording(true); return }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
+      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/mp4'
+      const mr = new MediaRecorder(stream, { mimeType: mime })
+      chunks.current = []
+      mr.ondataavailable = (e) => { if (e.data.size) chunks.current.push(e.data) }
+      mr.start()
+      rec.current = mr
+      setPttRecording(true)
+    } catch { setPttRecording(false) }
+  }
+  const finish = async () => {
+    const id = agentId.current
+    setPttRecording(false)
+    const mr = rec.current
+    rec.current = null
+    const mock = (window as Win).__voiceMockAudio
+    let blob: Blob | null = null
+    if (mock) blob = new Blob([new Uint8Array(16)], { type: 'audio/wav' })
+    else if (mr) {
+      blob = await new Promise<Blob>((resolve) => {
+        mr.onstop = () => { mr.stream.getTracks().forEach((t) => t.stop()); resolve(new Blob(chunks.current, { type: mr.mimeType || 'audio/webm' })) }
+        if (mr.state !== 'inactive') mr.stop(); else resolve(new Blob())
+      })
+    }
+    if (!id || !blob || !blob.size) return
+    const s = settingsRef.current
+    const info = await voiceInfo().catch(() => null)
+    const engine = dictationEngine(s?.stt ?? 'auto', !!info?.transcriber.openaiReady, !!info?.local.ready)
+    if (!engine) return
+    let text = ''
+    try { text = (await transcribe(blob, { engine })).trim() } catch { return }
+    if (!text) return
+    markTurn(id, 'ptt', text)
+    await api.sendPrompt(id, text).catch(() => {})
+  }
+
+  useEffect(() => {
+    const offPtt = vd().onPtt?.((phase) => { if (phase === 'down') void begin(); else void finish() })
+    const offWake = vd().onWake?.(() => {
+      const id = agentId.current
+      if (!id || talkOn.current) return
+      markTurn(id, 'wake', '')
+      void talk.start(id)
+    })
+    const offState = vd().onWakeState?.((s) => setWakeArmed(s.armed))
+    const w = window as Win
+    w.__voice = { down: () => void begin(), up: () => void finish() }
+    return () => { offPtt?.(); offWake?.(); offState?.(); delete w.__voice; rec.current?.stream.getTracks().forEach((t) => t.stop()); setPttRecording(false) }
+  }, [talk])
+
+  useEvents({
+    agentId: selected?.id,
+    onMessage: (m) => {
+      if (!selected || m.channel !== 'entry') return
+      const b = m.data.body
+      if (b.kind === 'tool_call' && b.name === 'voice_speak' && b.status === 'done' && !talkOn.current) {
+        const text = (b.input as { text?: string } | null)?.text
+        takeTurn(selected.id)
+        if (text?.trim() && settingsRef.current) void speak(cleanForSpeech(text), settingsRef.current)
+        return
+      }
+      if (b.kind !== 'assistant_text' || b.streaming) return
+      const turn = takeTurn(selected.id)
+      if (!turn || !settingsRef.current) return
+      if (shouldPlayTts(turn.origin, turn.text, talkOn.current)) void speak(cleanForSpeech(b.text), settingsRef.current)
+    },
+  }, [selected?.id])
+  return null
+}
