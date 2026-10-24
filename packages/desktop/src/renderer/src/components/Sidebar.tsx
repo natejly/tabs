@@ -6,7 +6,7 @@ import { on } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
 import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin, type DropTarget, type RailSection, type Zone } from '../lib/rail'
-import { Avatar, ContextMenu, Tip, type MenuItem } from '../ui'
+import { ContextMenu, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
@@ -91,11 +91,6 @@ function saveCollapsed(l: Group[]) { try { localStorage.setItem(COLLAPSE_KEY, JS
 const WIDE_W = 264
 /** Default width: the old expand toggle ('rail-expanded') seeds wide for users who never dragged. */
 function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
-
-/** Folder-grid cells: up to 4 avatars, or 3 and "+N" when there are more than 4 members. */
-function folderCells(memberIds: string[]): { ids: string[]; more: number } {
-  return memberIds.length > 4 ? { ids: memberIds.slice(0, 3), more: memberIds.length - 3 } : { ids: memberIds, more: 0 }
-}
 
 export function Sidebar() {
   const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen, advancedMode } = useApp()
@@ -198,7 +193,7 @@ export function Sidebar() {
     const isUnread = (unread.has(a.id) || a.markedUnread) && !active
     return (
       <Tile key={a.id} id={a.id} list={list} main={a.isMain} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden ? ' hidden-bot' : ''}`} onClick={() => select(a.id)} onContextMenu={ctx(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
-        <Avatar agent={a} size={38} />
+        <span className="rail-initial" aria-hidden="true">{[...a.name][0] ?? '•'}</span>
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
       </Tile>
@@ -214,33 +209,26 @@ export function Sidebar() {
       <Tip key={a.id} label={state(a)} side="right">
         <button data-id={a.id} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
           onClick={() => select(a.id)} onContextMenu={ctx(a)}>
-          <span className="rail-row-av">
-            <Avatar agent={a} size={38} />
-            {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
-            {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
-          </span>
           <span className="rail-row-txt">
             <b className="truncate">{a.name}</b>
             <span className="rail-row-prev truncate">{a.status === 'waiting' ? 'Needs your OK' : previewText(previews[a.id] ?? '')}</span>
           </span>
+          {(isUnread || (a.status === 'waiting' && !active)) && (
+            <span className="rail-marks">
+              {isUnread && <span className="unread-dot" role="img" aria-label="Unread messages" />}
+              {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
+            </span>
+          )}
         </button>
       </Tip>
     )
   }
   const crewTile = (c: Crew, memberIds: string[]) => {
     const active = view === 'chat' && selectedId === c.id
-    const cells = folderCells(memberIds)
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
         <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)}>
-          {memberIds.length === 0
-            ? <span className="folder-ico"><Icon name="folder" size={22} /></span>
-            : (
-              <span className="folder-grid" aria-hidden="true">
-                {cells.ids.map((id) => <Avatar key={id} agent={byId.get(id) ?? { id }} size={17} />)}
-                {cells.more > 0 && <span className="folder-more">+{cells.more}</span>}
-              </span>
-            )}
+          <span className="folder-ico"><Icon name="folder" size={22} /></span>
           {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         </Tile>
         <span className="rail-label truncate" aria-hidden="true">{c.name}</span>
@@ -400,10 +388,7 @@ export function Sidebar() {
         {benchAgents.length > 0 && head('bench', benchAgents.length)}
         {benchAgents.length > 0 && isOpen('bench') && (
           <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
-            <span className="bench-ico" aria-hidden="true">
-              <span className="bench-avs">{benchAgents.slice(0, 3).map(({ agent }) => <Avatar key={agent.id} agent={agent} size={16} />)}</span>
-              <span className="bench-n tnum">{benchAgents.length}</span>
-            </span>
+            <span className="bench-n tnum">{benchAgents.length}</span>
           </Tile>
         )}
       </div>

@@ -27,8 +27,8 @@ export function WorkerList({ tasks, now, tweaker, variant, tails, logId, onStop,
 }) {
   if (!tweaker) return null
   const rows = tasks.filter((t) => t.status === 'running')
-  if (variant === 'chat' && rows.length === 0) return null
-  const body = rows.length === 0 ? <p className="hint">No background workers</p> : (
+  if (rows.length === 0) return null
+  const body = (
     <ul className="list compact workers">
       {rows.map((t) => {
         const status = t.stalledAt ? 'stalled' : t.status
@@ -63,7 +63,7 @@ export function WorkerList({ tasks, now, tweaker, variant, tails, logId, onStop,
   )
 }
 
-/** Tweaker mode only. Normal mode renders nothing (the chat line stays "working…"). */
+/** Tweaker mode only. Normal mode renders nothing (the chat shows the working mark). */
 export function BackgroundWorkers({ agentId, variant }: { agentId: string; variant: 'pane' | 'chat' }) {
   const { tasks, advancedMode } = useApp()
   const now = useNow(1000, advancedMode)
