@@ -1,4 +1,4 @@
-import { toSpeakable } from '@boathouse/protocol'
+import { VOICE_PROSE_INSTRUCTION, toSpeakable } from '@boathouse/protocol'
 import { EventEmitter } from 'node:events'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -7,6 +7,7 @@ import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { makeAuthenticate } from '../../auth.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
+import { buildSnapshot } from '../../snapshot.js'
 import { getOpenAiKey } from './key.js'
 import { slidingLimiter } from './limit.js'
 import { OPENAI_VOICES } from './speech.js'
@@ -35,12 +36,32 @@ const OPEN = 1
 // ponytail: whitelist of client events forwarded; a new event the client needs must be added here by hand.
 const PASS = new Set(['input_audio_buffer.append', 'input_audio_buffer.clear', 'response.cancel'])
 
-export const sessionUpdate = (voice: string, silence: number) => ({
+export interface RealtimeTool { type: 'function'; name: string; description: string; parameters: { type: 'object'; properties: Record<string, object>; required: string[] } }
+/** Speech-to-speech: the model answers. Absent: it only transcribes and reads aloud. */
+export interface SpeechSession { instructions: string; tools?: RealtimeTool[] }
+
+/** The Bot's own instructions, then the spoken-prose rule. */
+export function speechInstructions(bot: string): string {
+  const own = bot.trim()
+  return own ? `${own}\n\n${VOICE_PROSE_INSTRUCTION}` : VOICE_PROSE_INSTRUCTION
+}
+
+// ponytail: first 32 tools. A call to any of them is handed to the Bot, which has the full list. Raise the cap if a needed tool is past it.
+const TOOL_CAP = 32
+export function realtimeTools(defs: { name: string; description: string; properties: Record<string, object>; required: string[] }[]): RealtimeTool[] {
+  return defs.filter((d) => d.name !== 'voice_speak').slice(0, TOOL_CAP).map((d) => ({
+    type: 'function', name: d.name, description: d.description.slice(0, 300),
+    parameters: { type: 'object', properties: d.properties, required: d.required },
+  }))
+}
+
+export const sessionUpdate = (voice: string, silence: number, speech?: SpeechSession) => ({
   type: 'session.update',
   session: {
-    type: 'realtime', output_modalities: ['audio'], instructions: SPEAK_INSTRUCTIONS,
+    type: 'realtime', output_modalities: ['audio'], instructions: speech?.instructions ?? SPEAK_INSTRUCTIONS,
+    ...(speech?.tools?.length ? { tools: speech.tools, tool_choice: 'auto' as const } : {}),
     audio: {
-      input: { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: { type: 'server_vad', create_response: false, interrupt_response: true, silence_duration_ms: silence } },
+      input: { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: { type: 'server_vad', create_response: !!speech, interrupt_response: true, silence_duration_ms: silence } },
       output: { format: { type: 'audio/pcm', rate: 24000 }, voice },
     },
   },
@@ -50,8 +71,8 @@ const speakEvent = (text: string) => ({
   response: { conversation: 'none', output_modalities: ['audio'], instructions: READ_ALOUD, input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }] },
 })
 
-/** Joins an authenticated client socket to an upstream Realtime socket. The model never answers: it transcribes and reads aloud what we send. */
-export function relay(o: { client: Sock; upstream: Sock; voice: string; silence: number; allowSpeak: () => boolean; audit: (a: { ms: number; speaks: number }) => void; idleMs?: number; pingMs?: number }): void {
+/** Joins an authenticated client socket to an upstream Realtime socket. Without `speech` the model only transcribes and reads aloud. With it, the model answers; a tool call is forwarded and the client hands that turn to the Bot. */
+export function relay(o: { client: Sock; upstream: Sock; voice: string; silence: number; allowSpeak: () => boolean; audit: (a: { ms: number; speaks: number }) => void; idleMs?: number; pingMs?: number; speech?: SpeechSession }): void {
   const { client, upstream } = o
   const t0 = Date.now()
   let speaks = 0, ready = false, done = false, alive = true
@@ -110,7 +131,7 @@ export function relay(o: { client: Sock; upstream: Sock; voice: string; silence:
     for (const q of queue.splice(0)) upstream.send(q)
     toClient({ type: 'relay.ready' })
   })
-  const hello = () => upstream.send(JSON.stringify(sessionUpdate(o.voice, o.silence)))
+  const hello = () => upstream.send(JSON.stringify(sessionUpdate(o.voice, o.silence, o.speech)))
   if (upstream.readyState === OPEN) hello()
   else upstream.once('open', hello)
 }
@@ -155,12 +176,20 @@ export function realtimeUpgrades(ctx: Ctx, deps: Deps = {}) {
       const voice = u.searchParams.get('voice') ?? 'alloy'
       const silence = Math.min(2000, Math.max(300, Math.round(Number(u.searchParams.get('silence') ?? 500)) || 500))
       if (!OPENAI_VOICES.includes(voice)) return refuse(400, 'Bad Request')
+      const answer = u.searchParams.get('mode') === 's2s'
+      const agent = answer ? ctx.agents.get(u.searchParams.get('agent') ?? '') : undefined
+      let speech: SpeechSession | undefined
+      if (answer) {
+        let tools: RealtimeTool[] = []
+        if (agent) { try { tools = realtimeTools(buildSnapshot(ctx, agent).defs) } catch { tools = [] } }
+        speech = { instructions: speechInstructions(agent?.instructions ?? ''), tools }
+      }
       wss.handleUpgrade(req, socket, head, (ws) => {
         const key = getOpenAiKey(ctx)
         if (!key) return void ws.close(1008, 'no key')
         const connect = deps.connect ?? (process.env.BOATHOUSE_VOICE_MOCK === '1' ? () => e2eUpstream() : (url: string, headers: Record<string, string>) => new WebSocket(url, { headers }))
         const upstream = connect(UPSTREAM, { authorization: `Bearer ${key}` })
-        relay({ client: ws, upstream, voice, silence, allowSpeak, audit: (a) => ctx.audit.log('voice.realtime', undefined, a) })
+        relay({ client: ws, upstream, voice, silence, allowSpeak, audit: (a) => ctx.audit.log('voice.realtime', undefined, a), ...(speech ? { speech } : {}) })
       })
     },
   }]

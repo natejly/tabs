@@ -1,7 +1,7 @@
 /** On-device phrase. The Swift helper uses the same two spellings. */
 export function heardWake(text: string): boolean {
   const n = text.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()
-  return n.includes('hey boathouse') || n.includes('hey boat house')
+  return /(?:^|\s)hey boathouse(?:\s|$)/.test(n) || /(?:^|\s)hey boat house(?:\s|$)/.test(n)
 }
 
 export type WakeLine =
