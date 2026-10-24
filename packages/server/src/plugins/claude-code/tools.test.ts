@@ -10,12 +10,19 @@ import { appRows } from '../../apps.js'
 import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import type { PluginManifest } from '../types.js'
 import { done, Gate, init, installFake, newRec } from './fakesdk.js'
 import { mem } from './memory.js'
 import { idle } from './merge.js'
 import { runWidgetAction } from '../core/widgets.js'
-import { stop } from './runner.js'
-import { addEvent, DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
+import { create, stop } from './runner.js'
+import { addEvent, DEFAULT_CONFIG, originOf, pub, saveConfig, sessions } from './store.js'
+
+const devPlugin: PluginManifest = {
+  id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal',
+  tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true,
+  principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined),
+}
 
 let gitOk = true
 try { execFileSync('git', ['--version']) } catch { gitOk = false }
@@ -25,11 +32,11 @@ const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encodin
 interface X {
   ctx: Ctx; repo: string; agentId: string; other: string; fakes: ReturnType<typeof installFake>['fakes']
   call(agentId: string, tool: string, input: Record<string, unknown>): Promise<string>
-  http(p: string, method?: string, body?: unknown): Promise<Response>
+  http(p: string, method?: string, body?: unknown, token?: string): Promise<Response>
 }
 function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (x: X) => Promise<void>): void {
   test(name, opts, async () => {
-    const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [devPlugin])
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-repo-')))
     g(repo, 'init', '-q', '-b', 'main')
     g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
@@ -45,7 +52,7 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
       await fn({
         ctx, repo, agentId, other, fakes: fake.fakes,
         call: (id, tool, input) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: 'user', widget: (type: string, data: unknown, fallback: string) => ctx.tx.add(id, ctx.agents.get(id)!.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type, data, fallback, state: 'active' }).entryId, t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const } } as never),
-        http: async (p, method = 'GET', body) => app.request(`/api/claude-code${p}`, { method, headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }),
+        http: async (p, method = 'GET', body, token = 'tok') => app.request(`/api/claude-code${p}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }),
       })
     } finally {
       for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {})
@@ -76,6 +83,8 @@ t('claude_code_start with worktree new creates the worktree and branch, starts t
   assert.equal(s.branch, 'hello-route')
   assert.equal(s.title, 'Add a hello route')
   assert.equal(s.agentId, x.agentId)
+  assert.equal(s.source, 'user')
+  assert.equal(s.origin, 'agent')
   assert.equal(s.state, 'running')
   assert.ok(s.cardId && x.ctx.tx.get(s.cardId))
   assert.equal(x.fakes[0]!.options.cwd, wt)
@@ -239,6 +248,8 @@ t('routes: session lifecycle, validation and errors', hold, async (x) => {
 
   assert.equal((await x.http(`/sessions/${s.id}/steer`, 'POST', { text: '' })).status, 400)
   assert.equal((await x.http('/sessions/nope/steer', 'POST', { text: 'hi' })).status, 404)
+  assert.equal((await x.http(`/sessions/${s.id}/steer`, 'POST', { text: 'nope' }, 'dev-tok')).status, 403)
+  assert.equal((await x.http(`/sessions/${s.id}/steer`, 'POST', { text: 'nope' }, '')).status, 401)
   assert.equal((await x.http(`/sessions/${s.id}/steer`, 'POST', { text: 'hi' })).status, 200)
   await waitFor(() => x.fakes[0]!.pushed.length === 2)
   assert.equal((await x.http(`/sessions/${s.id}/interrupt`, 'POST')).status, 200)
@@ -406,6 +417,18 @@ for (const [name, repo] of [['no repo', undefined], ['an unknown repo', 'nope'],
   })
 }
 
+t('a hand-opened session is origin user; a stored record without origin reads as agent', hold, async (x) => {
+  const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'user', repoId: 'r1', prompt: 'by hand', worktree: 'none' })
+  assert.ok(!('needsConfirmation' in s))
+  assert.equal(s.origin, 'user')
+  assert.equal(pub(s).origin, 'user')
+  const old = sessions(x.ctx).get(s.id)!
+  delete (old as { origin?: string }).origin
+  sessions(x.ctx).put(old)
+  assert.equal(originOf(sessions(x.ctx).get(s.id)!), 'agent')
+  assert.equal(pub(sessions(x.ctx).get(s.id)!).origin, 'agent')
+})
+
 t('claude_code_start matches a repo by label (any case) or path', hold, async (x) => {
   assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'rEPo', prompt: 'p', worktree: 'none' }), /Started session/)
   assert.match(await x.call(x.agentId, 'claude_code_start', { repo: x.repo, prompt: 'p', worktree: 'none' }), /Started session/)
@@ -428,7 +451,7 @@ t('pick action: adds the repo, starts the stored brief, a second pick is refused
     assert.ok(w.body.state === 'done' && w.body.note === `Started in ${path.basename(dir)}`)
     const ss = sessions(x.ctx).list()
     assert.equal(ss.length, 1)
-    assert.deepEqual([ss[0]!.title, ss[0]!.prompt, ss[0]!.cwd, ss[0]!.agentId, ss[0]!.source], ['Build', 'Build it', dir, x.agentId, 'user'])
+    assert.deepEqual([ss[0]!.title, ss[0]!.prompt, ss[0]!.cwd, ss[0]!.agentId, ss[0]!.source, ss[0]!.origin], ['Build', 'Build it', dir, x.agentId, 'user', 'agent'])
     assert.equal((w.body.data as { result: { sessionId: string } }).result.sessionId, ss[0]!.id)
     await assert.rejects(runWidgetAction(x.ctx, id, 'pick', { path: dir }), /Already done/)
     assert.equal(sessions(x.ctx).list().length, 1)

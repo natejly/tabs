@@ -1,3 +1,5 @@
+import { SPOKEN_CODE } from '@boathouse/protocol'
+
 export interface ChunkerOpts {
   minChars?: number
   maxChars?: number
@@ -55,7 +57,7 @@ function splitLong(s: string, max: number): string[] {
   return out
 }
 
-/** Streaming sentence chunker for TTS. Fenced code is skipped entirely. */
+/** Streaming sentence chunker for TTS. A fenced code block becomes one short spoken phrase. */
 export function createSentenceChunker(o: ChunkerOpts = {}) {
   const min = o.minChars ?? 24, max = o.maxChars ?? 280
   let buf = '', inFence = false, acc = '', first = true
@@ -100,6 +102,7 @@ export function createSentenceChunker(o: ChunkerOpts = {}) {
       for (let c; first && !acc && (c = clauseCut(rest)) >= 0;) { addSentence(out, rest.slice(0, c)); rest = rest.slice(c) }
       if (k >= 0) {
         addSentence(out, rest); flushAcc(out)
+        out.push(SPOKEN_CODE); first = false
         buf = buf.slice(k + 3); inFence = true
         continue
       }

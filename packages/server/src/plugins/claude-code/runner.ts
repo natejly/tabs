@@ -56,10 +56,18 @@ interface Live {
   interrupted?: boolean
   /** Step text without the " · 12s" progress suffix. */
   base?: string
+  /** Last viewport the owner reported. The SDK has no pty, so this is only recorded. */
+  cols?: number
+  rows?: number
 }
 const livesByCtx = new WeakMap<Ctx, Map<string, Live>>()
 /** The live session's shared record, if it is running. */
 export const liveRec = (ctx: Ctx, id: string): Rec | undefined => livesByCtx.get(ctx)?.get(id)?.rec
+/** Last owner-reported viewport for a live session. */
+export const termSize = (ctx: Ctx, id: string): { cols?: number; rows?: number } | undefined => {
+  const l = livesByCtx.get(ctx)?.get(id)
+  return l ? { cols: l.cols, rows: l.rows } : undefined
+}
 const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesByCtx.set(ctx, new Map()), livesByCtx.get(ctx)!)
 /** Cumulative modelUsage already recorded, per session. */
 const seen = new Map<string, Record<string, ModelUsage>>()
@@ -361,7 +369,7 @@ export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
 const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean }): Promise<Rec | CodeNeedsConfirm> {
   const ask = admit(ctx, o.confirm, o.agentId)
   if (ask) return ask
   const repo = repoOf(ctx, o.repoId)
@@ -388,7 +396,7 @@ export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; 
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source,
+    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent',
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(),
   }
   await startSession(ctx, rec)
@@ -401,11 +409,16 @@ const need = (ctx: Ctx, id: string): Rec => {
   return s
 }
 
-export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now'): Promise<void> {
+export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }): Promise<void> {
   const s = need(ctx, id)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running; resume it first')
-  if (!text.trim()) throw new HttpError(400, 'Nothing to send')
+  if (size) { l.cols = size.cols; l.rows = size.rows }
+  if (!text.trim()) {
+    if (size) return
+    throw new HttpError(400, 'Nothing to send')
+  }
+  // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   l.input.push(userMsg(text, priority))
   note(ctx, s, `Owner${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}`)
   if (s.state === 'idle') {

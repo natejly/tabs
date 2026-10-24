@@ -1,4 +1,5 @@
 import { useState, type FC } from 'react'
+import { PhoneAccess } from '../../components/onboarding/PhoneAccess'
 import { emit } from '../../lib/bus'
 import { PLAIN, TAILSCALE_STEP } from '../../lib/plain'
 import { useTweaker } from '../../lib/tweaker'
@@ -45,7 +46,7 @@ const SetupSteps: FC<WidgetProps> = ({ data, state, act }) => {
         <strong className="wg-title">{title}</strong>
         {data?.progress ? <><span className="spacer" /><Meta>{String(data.progress)}</Meta></> : null}
       </Row>
-      {data?.body ? <p className="wg-snippet">{String(data.body)}</p> : null}
+      {data?.step !== 'phone' && data?.body ? <p className="wg-snippet">{String(data.body)}</p> : null}
       {live && check && <div role="status">{check === 'pass' ? 'Passed' : 'Failed'}. {String(data?.detail ?? '')}</div>}
       {live && !paused && data?.step === 'model' && (
         <label className="wg-compose"><Meta>API key</Meta>
@@ -67,7 +68,9 @@ const SetupSteps: FC<WidgetProps> = ({ data, state, act }) => {
           <ActionButton primary label="Resume" onClick={() => void act('resume')} />
         </Actions>
       )}
-      {live && !paused && (
+      {live && !paused && data?.step === 'phone' ? (
+        <PhoneAccess kind="card" onSkip={() => void act('skip')} onNext={() => void act('continue')} />
+      ) : live && !paused && (
         <Actions>
           {data?.connect === 'google' && <ActionButton label="Connect" onClick={() => emit('navigate', 'connect:google')} />}
           {check !== 'pass' && data?.step !== 'defaults' && data?.step !== 'templates' && data?.step !== 'tasks' && (

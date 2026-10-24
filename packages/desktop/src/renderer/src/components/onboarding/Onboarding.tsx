@@ -13,10 +13,11 @@ import { CARD_COPY, connectedIds, imessageComingSoon, onboardingCards } from './
 import { chipsFor } from './examplePrompts'
 import { FIELD_MAX, newNotes, parseOwnerNotes, type About } from './profile'
 import { PLAIN } from '../../lib/plain'
-import { nextStep, prevStep, type Step } from './steps'
+import { PhoneAccess } from './PhoneAccess'
+import { nextStep, prevStep, skipPhoneStep, tourSteps, type Step } from './steps'
 
-const TITLES: Record<Step, string> = { 1: 'Welcome to Boathouse', 2: 'About you', 3: 'Meet another Bot', 4: 'Connect apps', 5: 'Try it' }
-const MOOD: Record<Step, AgentStatus> = { 1: 'working', 2: 'thinking', 3: 'idle', 4: 'waiting', 5: 'working' }
+const TITLES: Record<Step, string> = { 1: 'Welcome to Boathouse', 2: 'About you', 3: 'Meet another Bot', 4: 'Connect apps', 5: 'Phone access (Tailscale)', 6: 'Try it' }
+const MOOD: Record<Step, AgentStatus> = { 1: 'working', 2: 'thinking', 3: 'idle', 4: 'waiting', 5: 'waiting', 6: 'working' }
 const PALETTE = Object.entries(COLORS)
 
 /** First-run welcome tour (also replayed from Settings). Server decides when to show it; every step is skippable. */
@@ -32,10 +33,17 @@ export function Onboarding() {
   const [rows, setRows] = useState<AppRow[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [skipPhone, setSkipPhone] = useState(false)
 
   const start = useCallback(async () => {
     setStep(1); setErr(null); made.current = null; setBot({ name: '', color: PALETTE[0]![1], role: '' })
-    const [lines, apps] = await Promise.all([api.memories(undefined, 'owner').catch(() => []), api.apps().catch(() => [] as AppRow[])])
+    const [lines, apps, bind, ob] = await Promise.all([
+      api.memories(undefined, 'owner').catch(() => []),
+      api.apps().catch(() => [] as AppRow[]),
+      api.bind().catch(() => ({ hosts: [] as string[] })),
+      api.onboarding().catch(() => ({ phoneDone: false })),
+    ])
+    setSkipPhone(skipPhoneStep({ hosts: bind.hosts ?? [], done: ob.phoneDone === true }))
     const texts = lines.map((l) => l.text)
     setHave(texts); setAbout(parseOwnerNotes(texts)); setRows(apps)
     setMode('open')
@@ -68,7 +76,7 @@ export function Onboarding() {
 
   const run = async (f: () => Promise<void>) => {
     setBusy(true); setErr(null)
-    try { await f(); setStep((s) => nextStep(s, hasCards)) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+    try { await f(); setStep((s) => nextStep(s, hasCards, skipPhone)) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   const saveAbout = () => run(async () => {
     if (!main) return
@@ -107,7 +115,8 @@ export function Onboarding() {
     step === 1 ? ['Get started', () => setStep(2), false]
     : step === 2 ? [newNotes(about, have).length ? 'Save and continue' : 'Next', saveAbout, busy]
     : step === 3 ? [bot.name.trim() ? 'Create Bot' : 'Skip', saveBot, busy || nameBad]
-    : step === 4 ? ['Next', () => setStep(5), false]
+    : step === 4 ? ['Next', () => setStep(nextStep(4, hasCards, skipPhone)), false]
+    : step === 5 ? ['', () => {}, true]
     : ['Just start chatting', finish, busy]
   const avatar = step === 3 ? { id: 'new-bot', name: bot.name || 'New Bot', color: bot.color } : { id: main.id, name: main.name }
   const chips = chipsFor(connectedIds(rows))
@@ -117,9 +126,9 @@ export function Onboarding() {
     <Modal size="sm" title={TITLES[step]} label="Welcome tour" onClose={finish}
       footer={
         <>
-          <button className="btn ghost" onClick={() => setStep((s) => prevStep(s, hasCards))} disabled={step === 1 || busy}>Back</button>
-          <span className="ob-dots" role="img" aria-label={`Step ${step} of 5`}>{[1, 2, 3, 4, 5].map((n) => <i key={n} className={n === step ? 'on' : ''} />)}</span>
-          <button className="btn primary" onClick={primary[1]} disabled={primary[2]}>{primary[0]}</button>
+          <button className="btn ghost" onClick={() => setStep((s) => prevStep(s, hasCards, skipPhone))} disabled={step === 1 || busy}>Back</button>
+          <span className="ob-dots" role="img" aria-label={`Step ${tourSteps(hasCards, skipPhone).indexOf(step) + 1} of ${tourSteps(hasCards, skipPhone).length}`}>{tourSteps(hasCards, skipPhone).map((n) => <i key={n} className={n === step ? 'on' : ''} />)}</span>
+          {step !== 5 && <button className="btn primary" onClick={primary[1]} disabled={primary[2]}>{primary[0]}</button>}
         </>
       }>
       <div className="ob" onKeyDown={(e) => { if (e.key === 'Enter' && !primary[2] && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); primary[1]() } }}>
@@ -168,7 +177,8 @@ export function Onboarding() {
             {[...connected].map((id) => <div key={id} className="hint">✓ {rows.find((r) => r.id === id)?.name ?? id} connected</div>)}
           </>
         )}
-        {step === 5 && (
+        {step === 5 && <PhoneAccess kind="step" onSkip={() => setStep(6)} onNext={() => setStep(6)} />}
+        {step === 6 && (
           <>
             <p className="hint">Pick one to see {made.current?.name ?? main.name} work. These only read or draft.</p>
             <div className="ob-chips">{chips.map((c) => <button key={c} className="btn" disabled={busy} onClick={() => void tryPrompt(c)}>{c}</button>)}</div>
