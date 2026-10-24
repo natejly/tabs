@@ -44,5 +44,5 @@ function FileSwitch(props: Props) {
     if (!item.kind) api.file(item.id).then((f) => setKind(f.kind)).catch(() => setKind('md')) // a 404 or error shows in the text view
   }, [item.id, item.kind])
   if (!kind) return loading
-  return isBinaryFile(kind) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} /></Suspense>
+  return isBinaryFile(kind) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} startEditing={kind !== 'md'} /></Suspense>
 }

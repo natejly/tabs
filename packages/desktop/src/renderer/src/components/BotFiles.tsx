@@ -2,7 +2,7 @@ import type { Agent, BotFile, Crew, TrashItem } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { baseOf, buildTree, dirOf, dropFolder, folderChoices, join, pathOf, visible, type TreeNode } from '../lib/filetree'
+import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, folderChoices, join, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
 import { ACCEPT, checkUpload, displayName, SUPPORTED } from '../lib/uploads'
 import { EmptyState, Skeleton, Tip } from '../ui'
 import { Icon, type IconName } from './icons'
@@ -11,7 +11,6 @@ const ICON: Record<string, IconName> = { image: 'image', xlsx: 'sheet', csv: 'sh
 const BINARY = new Set(['pdf', 'docx', 'xlsx', 'image', 'other'])
 type FileRow = Omit<BotFile, 'text'> & { size: number }
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
-const MIME = 'application/x-boathouse-file'
 const DAY = 86_400_000
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
@@ -67,15 +66,26 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
     e.preventDefault(); e.stopPropagation()
     setOver(null)
     const folder = dropFolder(target)
-    const id = e.dataTransfer.getData(MIME)
-    if (id) { const f = files?.find((x) => x.id === id); if (f) void move(f, folder) }
-    else if (!viewOnly) void upload(e.dataTransfer.files, folder)
+    const drag = unpackDrag(e.dataTransfer.getData(FILE_MIME))
+    if (drag) {
+      const local = files?.find((x) => x.id === drag.id)
+      const same = !!local && (!drag.agentId || (drag.agentId === owner.id && drag.ownerKind === ownerKind))
+      if (same && local) void move(local, folder)
+      else if (!viewOnly) void api.transferFile(drag.id, owner.id, ownerKind, folder).then(() => load()).catch(fail)
+    } else if (!viewOnly) void upload(e.dataTransfer.files, folder)
   }
   const dragOver = (e: React.DragEvent, folder: string) => { e.preventDefault(); e.stopPropagation(); setOver(folder) }
+  const place = async (id?: string) => {
+    const loc: { dir: string; file?: string } = id ? await api.fileLocation(id) : await api.filesRoot(owner.id, ownerKind)
+    return loc.file ?? loc.dir
+  }
   const reveal = async (id?: string) => {
+    try { await window.desktop.revealPath(await place(id)) } catch (e) { fail(e) }
+  }
+  const openInApp = async (id: string) => {
     try {
-      const loc: { dir: string; file?: string } = id ? await api.fileLocation(id) : await api.filesRoot(owner.id, ownerKind)
-      await window.desktop.revealPath(loc.file ?? loc.dir)
+      const ok = await window.desktop.openPath(await place(id))
+      if (!ok) setToast('Could not open that file.')
     } catch (e) { fail(e) }
   }
   const trashFile = async (f: FileRow) => {
@@ -100,7 +110,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
     return (
       <li key={f.id} className={`ftree-item${more === f.id ? ' expanded' : ''}`}>
         <div className={`ftree-row${over === `file:${f.id}` ? ' drop-over' : ''}`} draggable
-          onDragStart={(e) => { e.dataTransfer.setData(MIME, f.id); e.dataTransfer.effectAllowed = 'move' }}
+          onDragStart={(e) => { e.dataTransfer.setData(FILE_MIME, packDrag({ id: f.id, agentId: owner.id, ownerKind })); e.dataTransfer.effectAllowed = 'copyMove' }}
           onDragOver={(e) => dragOver(e, `file:${f.id}`)} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
           <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }}
             onClick={() => { onOpen?.(); openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, agent?.id) }}>
@@ -119,6 +129,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
                 {choices.map((c) => <option key={c} value={c}>{c || 'Top level'}</option>)}
               </select>
             </label>
+            {canReveal() && <button type="button" className="btn sm" onClick={() => void openInApp(f.id)}>Open in default app</button>}
             {canReveal() && <button type="button" className="btn sm" onClick={() => void reveal(f.id)}>Reveal in Finder</button>}
             <button type="button" className="btn sm danger" onClick={() => void trashFile(f)}>Move to Trash</button>
           </div>

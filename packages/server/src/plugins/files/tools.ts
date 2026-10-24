@@ -1,7 +1,8 @@
 import type { Agent, BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { activeCrew, crewsOf } from '../crew/store.js'
+import { forgetItem } from '../core/ctxindex.js'
+import { activeCrew, crews, crewsOf } from '../crew/store.js'
 import { readRange, RANGE_PROPS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
@@ -87,13 +88,65 @@ export function uploadFile(ctx: Ctx, agentId: string, p: Prepared, ownerKind?: '
   return row
 }
 
+const EDIT_KEY = (id: string) => `files.ownerEdit:${id}`
+/** Bots whose next turn should hear that this file changed: its owner, or every member of a crew file. */
+const readersOf = (ctx: Ctx, f: BotFile): string[] => (f.ownerKind ? crews(ctx).get(f.agentId)?.memberIds ?? [] : [f.agentId])
+
+/** Drop cached context-index summaries and leave a one-line note for the next turn. */
+export function noteOwnerEdit(ctx: Ctx, f: BotFile): void {
+  const line = `The owner edited ${f.path ?? f.name} (now v${f.version}). Read it again before relying on an earlier copy.`
+  for (const id of readersOf(ctx, f)) {
+    forgetItem(ctx, id, 'file', f.id)
+    let prev: { id: string; text: string }[] = []
+    try { prev = JSON.parse(kvGet(ctx.db, EDIT_KEY(id)) ?? '[]') } catch { prev = [] }
+    kvSet(ctx.db, EDIT_KEY(id), JSON.stringify([...prev.filter((x) => x.id !== f.id), { id: f.id, text: line }].slice(-12)))
+  }
+}
+
+/** The pending owner-edit notes for this Bot, once. Empty after the first read. */
+export function takeOwnerEdits(ctx: Ctx, agentId: string): string | undefined {
+  const raw = kvGet(ctx.db, EDIT_KEY(agentId))
+  if (!raw) return
+  ctx.db.prepare('DELETE FROM settings WHERE key=?').run(EDIT_KEY(agentId))
+  let rows: { text?: string }[] = []
+  try { rows = JSON.parse(raw) } catch { return }
+  const text = rows.map((r) => r.text).filter((t): t is string => !!t).join('\n')
+  return text || undefined
+}
+
 /** Owner save from the Viewer. Returns undefined when the base is stale. */
 export function saveFile(ctx: Ctx, f: BotFile, baseVersion: number, text: string): BotFile | undefined {
   if (f.blobId || f.kind === 'other') throw new Error(READ_ONLY)
   files(ctx).reconcile(refOf(f)) // an edit made in an editor a moment ago counts: the base is stale then
   const cur = files(ctx).get(f.id)
   if (!cur || baseVersion !== cur.version) return undefined
-  return writeFile(ctx, { ...cur, text: textOk(text) }, 'owner')
+  const next = writeFile(ctx, { ...cur, text: textOk(text) }, 'owner')
+  noteOwnerEdit(ctx, next)
+  return next
+}
+
+/** Move a file to another Bot or crew (history comes along). `folder` is the destination folder, or '' for the top. */
+export function transferFile(ctx: Ctx, id: string, to: OwnerRef, folder = ''): BotFile {
+  const store = files(ctx)
+  const f = store.get(id)
+  if (!f) throw new Error('No such file')
+  const name = baseName(f.path ?? f.name)
+  const rel = cleanRel(folder ? `${folder.replace(/\/+$/, '')}/${name}` : name)
+  const same = f.agentId === to.id && !!f.ownerKind === to.shared
+  let next: BotFile
+  if (same) {
+    if ((f.path ?? f.name) === rel) return f
+    next = store.move(id, rel)
+  } else {
+    if (store.count(to) >= caps.files) throw new Error(`At most ${caps.files} files per ${to.shared ? 'crew' : 'Bot'}`)
+    const row: BotFile = { ...f, agentId: to.id }
+    if (to.shared) row.ownerKind = 'crew'
+    else delete row.ownerKind
+    const moved = store.put(row)
+    next = (moved.path ?? moved.name) === rel ? moved : store.move(moved.id, rel)
+  }
+  ctx.hub.publish('canvas', { type: 'updated', id: next.id, version: next.version })
+  return next
 }
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
