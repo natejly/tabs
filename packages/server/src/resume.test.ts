@@ -192,7 +192,7 @@ test('plan: a restart resumes the in-flight turn without repeating a finished st
 })
 
 test('memory: a stated preference is saved once and shown in a later chat', async () => {
-  const claude = new FakeClaude([[text('ok')], [text('ok')]], (r) => (
+  const claude = new FakeClaude([[text('ok')], [text('ok')], [text('ok')]], (r) => (
     r.source === 'memory-capture' && /oat milk/i.test(r.user) ? { facts: ['I prefer oat milk.'] } : { verdict: 'allow', reason: 'looks fine' }
   ))
   const { ctx, cleanup } = makeCtx(claude)
@@ -204,8 +204,14 @@ test('memory: a stated preference is saved once and shown in a later chat', asyn
     await ctx.loop.idle(main.id)
     const sys = (i: number) => JSON.stringify(claude.calls[i].system)
     assert.equal(sys(0).includes('oat milk'), false)
-    assert.match(sys(1), /oat milk/)
-    const lines = await ctx.slots.get('memory', { agent: ctx.agents.get(main.id) as Agent }).list({ scope: 'owner' })
-    assert.equal(lines.filter((l) => /oat milk/i.test(l.text)).length, 1)
+    // The wake is pinned for this chat, so the line stays out of the cached prefix.
+    assert.equal(sys(1).includes('oat milk'), false)
+    const lines = () => ctx.slots.get('memory', { agent: ctx.agents.get(main.id) as Agent }).list({ scope: 'owner' })
+    assert.equal((await lines()).filter((l) => /oat milk/i.test(l.text)).length, 1)
+    ctx.agents.fresh(main.id)
+    await send(ctx, main.id, 'u3', 'what do I drink?')
+    await ctx.loop.idle(main.id)
+    assert.match(sys(2), /oat milk/)
+    assert.equal((await lines()).filter((l) => /oat milk/i.test(l.text)).length, 1)
   } finally { cleanup() }
 })
