@@ -1,7 +1,8 @@
 import type { Agent, BoxResponse, ConciergeMode, BoxState, Effort, ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
-import { ModelSelect, useProviders } from '../components/ModelSelect'
+import { ModelPicker } from '../components/ModelPicker'
+import { ModelSelect, modelOptions, useProviders } from '../components/ModelSelect'
 import { useApp } from '../context'
 import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
 import { Sec, type Save } from './common'
@@ -35,19 +36,27 @@ export function ModelsPage({ save }: { save: Save }) {
       <div className="stack gap">
         <span className="item-title">Providers</span>
         <p className="hint">API keys are encrypted on the server and never shown again once saved.</p>
-        {!list ? <Skeleton lines={3} /> : list.map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
+        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
+        <LocalBackends reload={reload} />
       </div>
       {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {pick('Default model', 'Used by every Bot that has no override below.', 'model')}
-      {pick('Reviewer model', 'Checks risky actions before they run. If its provider has no key, those actions wait for you.', 'reviewerModel')}
+      <Field label="Reviewer model">
+        {(id) => (
+          <>
+            {list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={modelOptions(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />}
+            <span className="hint">Checks risky actions before they run. If its provider has no key, those actions wait for you.</span>
+          </>
+        )}
+      </Field>
       <Field label="Live activity line">
         {(id) => (
           <>
             <label className="check"><Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} /> Show what a Bot is doing while it works</label>
             <span className="hint">Simple chat only (Tweaker mode shows the Bot's thinking instead and makes no extra calls). A small fast model writes the line from tool names and the Bot's reasoning; without one, plain labels are used.</span>
             {settings.activity.enabled && (list
-              ? <ModelSelect id={id} list={list} value={settings.activity.model} none="Automatic (fastest model of the Bot's provider)" label="Activity line model" onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
+              ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }, ...modelOptions(list, true)]} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
               : <Skeleton lines={1} />)}
           </>
         )}
@@ -81,6 +90,47 @@ export function ModelsPage({ save }: { save: Save }) {
         )}
       </details>
     </Sec>
+  )
+}
+
+function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
+  const [rows, setRows] = useState<{ id: string; label: string; installed: boolean; running: boolean }[] | null>(null)
+  const [active, setActive] = useState('')
+  const [url, setUrl] = useState('')
+  const [key, setKey] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const load = useCallback(() => {
+    api.localRuntimes().then((r) => { setRows(r.runtimes); setActive(r.active); setUrl(r.endpoint); setErr(null); return reload() }).catch((e) => setErr(errText(e)))
+  }, [reload])
+  useEffect(() => { load() }, [load])
+  const pick = (id: string) => {
+    setActive(id)
+    api.setCapability('local-runtime', id).then(() => load()).catch((e) => setErr(errText(e)))
+  }
+  const saveUrl = () => {
+    api.saveLocalEndpoint(url.trim(), key.trim() || undefined).then(() => { setKey(''); return load() }).catch((e) => setErr(errText(e)))
+  }
+  const status = (r: { installed: boolean; running: boolean }) => r.running ? 'Running' : r.installed ? 'Installed' : 'Not installed'
+  return (
+    <Field label="Local backend">
+      {(id) => (
+        <>
+          <select id={id} aria-label="Local backend" value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
+            {!rows && <option value="">Checking…</option>}
+            {rows?.map((r) => <option key={r.id} value={r.id}>{r.label} — {status(r)}</option>)}
+          </select>
+          <span className="hint">The running server is used for local models. Other server is any OpenAI-compatible address.</span>
+          {active === 'openai-compat' && (
+            <div className="row gap">
+              <input aria-label="Server address" className="grow" placeholder="http://127.0.0.1:8000/v1" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <input aria-label="Server key" type="password" autoComplete="off" placeholder="Key, if it asks" value={key} onChange={(e) => setKey(e.target.value)} />
+              <button className="btn sm" onClick={saveUrl}>Save</button>
+            </div>
+          )}
+          {err && <div className="error-text" role="alert">{err}</div>}
+        </>
+      )}
+    </Field>
   )
 }
 

@@ -9,7 +9,9 @@ import type { PluginManifest, PluginStatus } from '../types.js'
 import { chunkKindOf } from './chunk.js'
 import type { Embedder } from './embedder.js'
 import { FireworksEmbedder, NO_KEY } from './fireworks.js'
-import { embedServer, LlamaEmbedder, llamaInfo, noLlamaHint } from './llama.js'
+import { localEmbedCold, runtimeFor } from '../local/index.js'
+import { DIMS, truncateNormalize } from './embedder.js'
+import { embedServer, MODEL, llamaInfo } from './llama.js'
 import { NO_KEY as NO_OPENAI_KEY, OpenAIEmbedder } from './openai.js'
 import { notes } from './notes.js'
 import { PowerWatch } from './power.js'
@@ -29,8 +31,8 @@ function statusOf(ctx: Ctx, id: Engine): PluginStatus {
   if (id === 'fireworks') return resolveKey(ctx, 'fireworks') ? { state: 'ready' } : { state: 'needs_connection', hint: NO_KEY }
   if (id === 'openai') return resolveKey(ctx, 'openai') ? { state: 'ready' } : { state: 'needs_connection', hint: NO_OPENAI_KEY }
   if (id === 'local') {
-    if (!llamaInfo()) return { state: 'needs_connection', hint: noLlamaHint() }
-    if (embedServer.state() === 'failed') return { state: 'error', error: embedServer.error ?? 'llama-server failed' }
+    if (!runtimeFor(ctx, 'embeddings')?.embed) return { state: 'needs_connection', hint: 'No local model is running' }
+    if (ctx.slots.chosen('local-runtime') === 'llama' && embedServer.state() === 'failed') return { state: 'error', error: embedServer.error ?? 'Local model failed' }
   }
   return { state: 'ready' }
 }
@@ -39,8 +41,18 @@ const embedderFor = (ctx: Ctx, id: Engine, s: State): Embedder | undefined => {
   if (id === 'fireworks') return new FireworksEmbedder(() => resolveKey(ctx, 'fireworks')?.key)
   if (id === 'openai') return new OpenAIEmbedder(() => resolveKey(ctx, 'openai')?.key)
   if (id !== 'local') return undefined
-  const e = new LlamaEmbedder()
-  return { id: e.id, dims: e.dims, minSim: e.minSim, ready: () => e.ready(), embed: (t, k, o) => { s.lastEmbed = Date.now(); return e.embed(t, k, o) } }
+  // ponytail: one EmbeddingGemma id for every runtime that can serve it, so an existing index is kept. A runtime whose vectors differ needs its own id.
+  return {
+    id: MODEL.id, dims: DIMS, minSim: 0.60,
+    ready: () => !localEmbedCold(ctx),
+    embed: async (t, k, o) => {
+      const rt = runtimeFor(ctx, 'embeddings')
+      if (!rt?.embed) throw new Error('No local model is running')
+      s.lastEmbed = Date.now()
+      const rows = await rt.embed(t, { model: 'embeddinggemma', kind: k, signal: o?.signal })
+      return rows.map((v) => truncateNormalize(v, DIMS))
+    },
+  }
 }
 
 function state(ctx: Ctx): State {
