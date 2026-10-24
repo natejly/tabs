@@ -579,6 +579,8 @@ export interface LibraryItem {
   delivered?: boolean
   /** Search only: the line of the text that matched, when the title did not. */
   match?: string
+  /** First bit of the text, for a row thumbnail. */
+  preview?: string
   /** Opens in the side-panel viewer. */
   open?: { type: 'canvas' | 'doc' | 'file'; id: string; version?: number; fileKind?: string }
   /** Opens outside the app (https on the Google web apps only). */
@@ -620,7 +622,7 @@ export interface BotFile {
   delivered?: number
 }
 /** GET /api/files/tree: every file and every folder (empty ones too) of a Bot or section. */
-export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number }> }
+export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number; preview?: string }> }
 /** A deleted file waiting in the Trash (30 days). */
 export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
 /** One search hit; `n` is the [n] citation. */

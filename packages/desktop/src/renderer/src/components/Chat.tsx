@@ -3,7 +3,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useM
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
-import { consumePane, consumeSide, emit, on, peekSide } from '../lib/bus'
+import { consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { bubblesOn, bubbleRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
@@ -11,7 +11,7 @@ import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../lib/screen'
 import { surfaceError } from '../lib/chatSend'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
-import { panelInit, sideReveal, sideView, type PanelAction } from '../lib/panel'
+import { panelInit, restorePaneTab, sideReveal, sideView, type PanelAction } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
@@ -52,6 +52,9 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const [ctxTick, setCtxTick] = useState(0)
   const [hasPrev, setHasPrev] = useState(false)
   const [paneOpen, setPaneOpen] = useState(false)
+  const paneOpenRef = useRef(false)
+  paneOpenRef.current = paneOpen
+  const paneWasOpen = useRef(false)
   const [sideOpen, setSideOpen] = useState(false)
   const [paneReq, setPaneReq] = useState<{ tab: PaneTab; focus?: string; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -168,6 +171,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (sideReveal({ n: prevTabs.current, active: prevActive.current }, { n: panel.tabs.length, active: panel.active }, !seenSide.current)) {
+      paneWasOpen.current = paneOpenRef.current
       setSideOpen(true); setPaneOpen(false)
     }
     snapSide()
@@ -261,6 +265,14 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   const [pending, setPending] = useState(false)
   useEffect(() => { if (agent && agent.status !== 'idle') setPending(false) }, [agent])
+  const backTab = panel.tabs.length === 0 ? restorePaneTab(paneWasOpen.current, currentPane()?.tab) : null
+  useEffect(() => {
+    if (!backTab) return
+    paneWasOpen.current = false
+    setSideOpen(false)
+    setPaneOpen(true)
+    setPaneReq((r) => ({ tab: backTab as PaneTab, focus: currentPane()?.focus, n: (r?.n ?? 0) + 1 }))
+  }, [backTab])
   if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : agent!.status !== 'idle'
   const drafting = !advancedMode && entries.some((e) => e.sessionId === sessionId && e.body.kind === 'assistant_text' && e.body.streaming)
@@ -354,7 +366,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
     </>
   )
-  const shownSide = sideView(sideOpen, panel.tabs, panel.active)
+  const shownSide = backTab ? null : sideView(sideOpen, panel.tabs, panel.active)
   if (embedded) return body
   return (
     <div className="chat-layout">
@@ -365,7 +377,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
       </section>
       {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => setSideOpen(false)} />}
       {(shownSide === 'file' || shownSide === 'code') && <Suspense fallback={null}><SidePanel state={panel} dispatch={dispatch} /></Suspense>}
-      {!shownSide && paneOpen && agent && <Suspense fallback={null}><RightPane agent={agent} request={paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
+      {!shownSide && (paneOpen || !!backTab) && agent && <Suspense fallback={null}><RightPane agent={agent} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
     </div>
   )
 }

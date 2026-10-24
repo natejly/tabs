@@ -126,6 +126,7 @@ export function Settings() {
           {cur === 'general' && !advancedMode && (
             <Sec title="General">
               <Notifications save={save} />
+              <SaveLongReplies />
               <h2 className="sec-title">{PLAIN.tweakerSection}</h2>
               <LocalSwitch label={PLAIN.tweakerLabel} hint={PLAIN.tweakerHint} checked={advancedMode} set={setAdvancedMode} />
             </Sec>
@@ -136,6 +137,7 @@ export function Settings() {
               <DefaultModel save={save} />
               <Autonomy save={save} />
               <Notifications save={save} />
+              <SaveLongReplies />
               <QuickChecks save={save} />
               <MorningNote />
               <LocalSwitch label="Tweaker mode" hint="Show the rest of Settings, and full chat details" checked={advancedMode} set={setAdvancedMode} />
@@ -265,6 +267,23 @@ function MorningNote() {
           {times.map((t) => <option key={t} value={t}>{clock(t)}</option>)}
         </select>
       </div>
+    </div>
+  )
+}
+
+/** Long replies kept as files. The switch lives in General, in plain words. */
+function SaveLongReplies() {
+  const [on, setOn] = useState<boolean | null>(null)
+  useEffect(() => { api.libraryAutoSave().then((s) => setOn(s.autoSave)).catch(() => setOn(null)) }, [])
+  if (on === null) return null
+  const set = (v: boolean) => { setOn(v); api.setLibraryAutoSave(v).catch(() => setOn(!v)) }
+  return (
+    <div className="field">
+      <label className="check">
+        <Switch checked={on} label="Save long replies as files" onChange={set} />
+        Save long replies as files
+      </label>
+      <span className="hint">Keeps a long reply, or a whole code file, in Files.</span>
     </div>
   )
 }
