@@ -126,6 +126,13 @@ export function ContextPage({ save }: { save: Save }) {
         <Switch checked={settings.loop.ctxtree} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
       </div>
       <ContextFields value={global} onChange={(v) => save(toPatch(settings, v))} />
+      <div className="row gap-3">
+        <div className="grow stack">
+          <span className="item-title">Rerank search results</span>
+          <span className="hint">Reorders the top hits with a local model. Skipped when no model is configured.</span>
+        </div>
+        <Switch checked={settings.rerank === true} label="Rerank search results" onChange={(v) => save({ rerank: v })} />
+      </div>
       {bots.length > 0 && (
         <>
           <Field label="Preview for">{(id) => <select id={id} value={botId} onChange={(e) => setBotId(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>
