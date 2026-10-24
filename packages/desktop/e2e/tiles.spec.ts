@@ -51,12 +51,14 @@ test('landing preview follows the nearest edge, drops build 2 then 3 tiles, each
   for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
     await dragOnto(page, 'Bot 02', await edgePoint(area(page), edge), false)
     await expect(preview(page)).toHaveAttribute('data-zone', edge)
+    await expect(page.locator('.chat-area.drop-target')).toBeVisible()
     const a = await boxOf(area(page)), p = await boxOf(preview(page))
     expect(edge === 'left' || edge === 'right' ? p.width : p.height).toBeCloseTo((edge === 'left' || edge === 'right' ? a.width : a.height) / 2, -1)
     await endDrag(page, 'Bot 02')
     await expect(preview(page)).toHaveCount(0)
   }
   await expect(page.locator('.tiles')).toHaveCount(0)
+  await expect(page.locator('.composer textarea')).toHaveCount(1)
   await drop(page, 'Bot 02', 'right')
   await expect(page.locator('.tile')).toHaveCount(2)
   const [l, r] = [await boxOf(tile(page, 'Bot 01')), await boxOf(tile(page, 'Bot 02'))]
@@ -64,9 +66,11 @@ test('landing preview follows the nearest edge, drops build 2 then 3 tiles, each
   expect(Math.abs(l.y - r.y)).toBeLessThan(2)
   await drop(page, 'Bot 05', 'bottom', 'Bot 02')
   await expect(page.locator('.tile')).toHaveCount(3)
-  const [t2, t5] = [await boxOf(tile(page, 'Bot 02')), await boxOf(tile(page, 'Bot 05'))]
-  expect(t5.y).toBeGreaterThan(t2.y)
-  expect(Math.abs(t5.x - t2.x)).toBeLessThan(2)
+  await expect(page.locator('.tile.drop-target')).toHaveCount(0)
+  await expect.poll(() => page.locator('.tile-stage').getAttribute('data-shape')).toMatch(/^[1-9]x[1-9]$/)
+  const shape = await page.locator('.tile-stage').getAttribute('data-shape')
+  const [cols, rows] = shape!.split('x').map(Number)
+  expect(cols! * rows!).toBeGreaterThanOrEqual(3)
   // each tile has its own composer; a message shows (echo reply) only in its own tile
   await expect(page.locator('.tile .composer textarea')).toHaveCount(3)
   await composer(page, 'Bot 02').fill('zebra-marker-42')
@@ -76,41 +80,72 @@ test('landing preview follows the nearest edge, drops build 2 then 3 tiles, each
   await expect(tile(page, 'Bot 05').getByText('zebra-marker-42')).toHaveCount(0)
 })
 
-test('at most 4 tiles: a 5th drop shows no preview and does nothing', async ({ page, env }) => {
-  // 4 tiles only stay side by side in a wide window (narrow ones collapse to tabs), so make sure it is
+test('six tiles rebalance, and every close button matches', async ({ page, env }) => {
   await env.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1600, 1000))
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1600)
   await drop(page, 'Bot 02', 'right')
-  await drop(page, 'Bot 05', 'bottom', 'Bot 02')
-  await drop(page, 'Bot 10', 'bottom', 'Bot 01')
-  await expect(page.locator('.tile')).toHaveCount(4)
-  await dragOnto(page, 'Bot 11', await edgePoint(tile(page, 'Bot 05'), 'right'), false)
-  await expect(preview(page)).toHaveCount(0)
-  await endDrag(page, 'Bot 11')
-  await expect(page.locator('.tile')).toHaveCount(4)
-  await expect(tile(page, 'Bot 11')).toHaveCount(0)
+  for (const name of ['Bot 05', 'Bot 06', 'Bot 07', 'Bot 08']) await drop(page, name, 'right', 'Bot 01')
+  await expect(page.locator('.tile')).toHaveCount(6)
+  await expect.poll(() => page.locator('.tile-stage').getAttribute('data-shape')).toMatch(/^[2-9]x[2-9]$/)
+  const sixth = await page.locator('.tile').nth(5).getAttribute('data-bot')
+  await page.keyboard.press('ControlOrMeta+Alt+6')
+  await expect(page.locator('.tile.focused')).toHaveAttribute('data-bot', sixth!)
+  const boxes = await page.locator('.tile-close').evaluateAll((els) => els.map((e) => {
+    const s = getComputedStyle(e)
+    return `${s.width} ${s.height} ${s.position} ${s.top} ${s.right}`
+  }))
+  expect(boxes).toHaveLength(6)
+  expect(new Set(boxes).size).toBe(1)
+  expect(boxes[0]).toBe('28px 28px absolute 8px 8px')
+  const first = page.locator('.tile-close').first()
+  const idle = await first.evaluate((e) => getComputedStyle(e).backgroundColor)
+  await first.hover()
+  await expect.poll(() => first.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(idle)
+  await expect(page.locator('.tip', { hasText: 'Close tile' })).toBeVisible()
+  await first.focus()
+  await first.evaluate((e) => { (e as HTMLElement).focus({ focusVisible: true } as FocusOptions) })
+  await expect.poll(() => first.evaluate((e) => e.matches(':focus-visible') && getComputedStyle(e).outlineStyle !== 'none')).toBe(true)
 })
 
-test('resize separator: drag and keyboard change the tile sizes', async ({ page }) => {
+test('minimize and restore collapse a tile to a chip and bring it back', async ({ page }) => {
   await drop(page, 'Bot 02', 'right')
-  const sep = page.getByRole('separator', { name: 'Resize tiles' })
-  await expect(sep).toBeVisible()
-  const w0 = (await boxOf(tile(page, 'Bot 01'))).width
-  const b = await boxOf(sep)
-  const x = b.x + b.width / 2, y = b.y + b.height / 2
-  await page.mouse.move(x, y)
-  await page.mouse.down()
-  for (let i = 1; i <= 6; i++) await page.mouse.move(x + (60 * i) / 6, y)
-  await page.mouse.up()
-  await expect.poll(async () => (await boxOf(tile(page, 'Bot 01'))).width).toBeGreaterThan(w0 + 30)
-  const w1 = (await boxOf(tile(page, 'Bot 01'))).width
-  await sep.focus()
-  await page.keyboard.press('ArrowLeft')
-  await page.keyboard.press('ArrowLeft')
-  await expect.poll(async () => (await boxOf(tile(page, 'Bot 01'))).width).toBeLessThan(w1 - 10)
+  await drop(page, 'Bot 05', 'bottom', 'Bot 02')
+  await tile(page, 'Bot 02').getByRole('button', { name: 'Minimize Bot 02' }).click()
+  await expect(tile(page, 'Bot 02')).toHaveCount(0)
+  await expect(page.locator('.tile')).toHaveCount(2)
+  const chip = page.getByRole('button', { name: 'Restore Bot 02' })
+  await expect(chip).toBeVisible()
+  await expect(page.locator('.tile-chip .tile-close')).toHaveCount(1)
+  await chip.click()
+  await expect(tile(page, 'Bot 02')).toBeVisible()
+  await expect(page.locator('.tile')).toHaveCount(3)
+  await expect(page.locator('.tile-chip')).toHaveCount(0)
 })
 
-test('close and pop out from the tile header', async ({ page }) => {
+test('exit split screen from the button and from Escape', async ({ page }) => {
+  await drop(page, 'Bot 02', 'right')
+  await page.getByRole('button', { name: 'Exit split screen' }).click()
+  await expect(page.locator('.tiles')).toHaveCount(0)
+  await expect(page.locator('.chat-title')).toBeVisible()
+  await expect(page.locator('.composer textarea')).toHaveCount(1)
+  await drop(page, 'Bot 05', 'right')
+  await expect(page.locator('.tile')).toHaveCount(2)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.tiles')).toHaveCount(0)
+  await expect(page.locator('.composer textarea')).toHaveCount(1)
+})
+
+test('adding a tile rebalances rows and columns', async ({ page }) => {
+  await drop(page, 'Bot 02', 'right')
+  await expect.poll(() => page.locator('.tile-stage').getAttribute('data-shape')).toMatch(/^[1-9]x[1-9]$/)
+  const shape2 = await page.locator('.tile-stage').getAttribute('data-shape')
+  await drop(page, 'Bot 05', 'bottom', 'Bot 02')
+  await expect(page.locator('.tile')).toHaveCount(3)
+  await expect(page.locator('.tile-stage')).not.toHaveAttribute('data-shape', shape2!)
+  await expect(page.getByRole('separator', { name: 'Resize tiles' })).toHaveCount(0)
+})
+
+test('close and pop out', async ({ page }) => {
   await drop(page, 'Bot 02', 'right')
   await drop(page, 'Bot 05', 'bottom', 'Bot 02')
   await tile(page, 'Bot 05').getByRole('button', { name: 'Close Bot 05' }).click()
@@ -121,21 +156,35 @@ test('close and pop out from the tile header', async ({ page }) => {
   await expect(page.locator('.composer textarea')).toHaveCount(1)
 })
 
-test('keyboard: Mod+Alt+Arrow / digit move focus to a tile and its composer, Mod+Alt+X closes', async ({ page }) => {
+test('keyboard: Mod+Alt+Arrow moves to the geometric neighbour, digits pick reading order, Mod+Alt+X closes', async ({ page }) => {
   await drop(page, 'Bot 02', 'right')
   await drop(page, 'Bot 05', 'bottom', 'Bot 02')
   const focused = page.locator('.tile.focused')
   await tile(page, 'Bot 01').locator('.composer textarea').click()
-  await expect(focused).toHaveAttribute('data-bot', /.+/)
   await expect(focused).toHaveCount(1)
   const is = async (name: string) => { await expect(tile(page, name)).toHaveClass(/focused/); await expect(composer(page, name)).toBeFocused() }
   await is('Bot 01')
-  await page.keyboard.press('ControlOrMeta+Alt+ArrowRight')
-  await is('Bot 02')
-  await page.keyboard.press('ControlOrMeta+Alt+ArrowDown')
-  await is('Bot 05')
-  await page.keyboard.press('ControlOrMeta+Alt+ArrowLeft')
-  await is('Bot 01')
+  const names = ['Bot 01', 'Bot 02', 'Bot 05'] as const
+  const rects = []
+  for (const name of names) rects.push({ name, ...(await boxOf(tile(page, name))) })
+  const nearest = (from: string, dir: 'left' | 'right' | 'top' | 'bottom') => {
+    const f = rects.find((r) => r.name === from)!
+    const cx = f.x + f.width / 2, cy = f.y + f.height / 2
+    let best: string | null = null, bestScore = Infinity
+    for (const r of rects) {
+      if (r.name === from) continue
+      const dx = r.x + r.width / 2 - cx, dy = r.y + r.height / 2 - cy
+      const [main, cross] = dir === 'left' || dir === 'right' ? [dx * (dir === 'left' ? -1 : 1), Math.abs(dy)] : [dy * (dir === 'top' ? -1 : 1), Math.abs(dx)]
+      if (main <= 0) continue
+      const score = main + cross * 2
+      if (score < bestScore) { bestScore = score; best = r.name }
+    }
+    return best
+  }
+  const right = nearest('Bot 01', 'right') ?? nearest('Bot 01', 'bottom')
+  expect(right).toBeTruthy()
+  await page.keyboard.press(`ControlOrMeta+Alt+${right === nearest('Bot 01', 'right') ? 'ArrowRight' : 'ArrowDown'}`)
+  await is(right!)
   await page.keyboard.press('ControlOrMeta+Alt+3')
   await is('Bot 05')
   await page.keyboard.press('ControlOrMeta+Alt+1')
@@ -158,22 +207,18 @@ test('the layout survives a restart and shows again without selecting a tiled bo
   await expect(tile(page, 'Bot 05')).toHaveClass(/focused/) // the focused tile's bot is reselected
 })
 
-test('narrow window: tiles collapse to a tab strip with one chat, and wide again restores the split', async ({ page, env }) => {
+test('narrow window keeps both tiles (scroll or compact) instead of a tab strip', async ({ page, env }) => {
   const win = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }))
   await drop(page, 'Bot 02', 'right')
-  const tabs = page.getByRole('tablist', { name: 'Tiled chats' })
   const resize = (w: number) => env.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [w, win.h])
   try {
     await resize(560)
-    await expect(tabs).toBeVisible()
-    await expect(page.locator('.tile')).toHaveCount(1)
-    const other = page.locator('[data-bot-tab]:not([aria-selected="true"])')
-    const name = (await other.textContent())!
-    await other.click()
-    await expect(tile(page, name)).toBeVisible()
-    await expect(page.locator('.tile')).toHaveCount(1)
+    await expect(page.getByRole('tablist', { name: 'Tiled chats' })).toHaveCount(0)
+    await expect(page.locator('.tile')).toHaveCount(2)
+    await expect(page.locator('.tile-stage')).toHaveAttribute('data-scroll', /0|1/)
   } finally {
     await resize(win.w)
   }
-  await expect(tabs).toHaveCount(win.w >= 1200 ? 0 : 1) // wide again: side by side (the small project is already tabbed)
+  await expect(page.locator('.tile')).toHaveCount(2)
+  await expect(page.getByRole('tablist', { name: 'Tiled chats' })).toHaveCount(0)
 })
