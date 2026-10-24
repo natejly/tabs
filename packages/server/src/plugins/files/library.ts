@@ -5,6 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { Target, TurnState } from '../../tools/types.js'
 import { CODE_EXT, cleanName, extOf } from '../../uploads/detect.js'
+import { log } from '../../log.js'
 import { HttpError } from '../../util.js'
 import { bytes, createFile, files, versions } from './tools.js'
 
@@ -74,7 +75,7 @@ export async function autoSaveTurn(ctx: Ctx, t: Target, turn: TurnState, finalTe
     const f = createFile(ctx, t.agent.id, name, plan.text, 'agent', [...turn.sources][0], undefined, { kind: kindFor(name), autoSaved: true })
     ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: `Auto-saved to the Library as ${f.name}. Turn this off in the Library.` }, t.author)
   } catch (e) {
-    console.warn('[files] auto-save skipped:', (e as Error).message)
+    log.warn('files', '[files] auto-save skipped:', { extra: (e as Error).message })
   }
 }
 const kindFor = (name: string): BotFile['kind'] => (['md', 'csv', 'json'].includes(extOf(name)) ? (extOf(name) as 'md' | 'csv' | 'json') : 'txt')

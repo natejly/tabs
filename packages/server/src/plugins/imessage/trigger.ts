@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { ImsgThread, TriggerDef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
@@ -45,7 +46,7 @@ export function startTrigger(ctx: Ctx): () => void {
     if (busy) return
     if (!subscribed(ctx)) return void cursors(ctx).del('main')
     busy = true
-    pollMessages(ctx).catch((e) => console.error('[imessage] new-text poll failed:', errMsg(e))).finally(() => (busy = false))
+    pollMessages(ctx).catch((e) => log.error('imessage', '[imessage] new-text poll failed:', { extra: errMsg(e) })).finally(() => (busy = false))
   }, POLL_MS)
   t.unref()
   return () => clearInterval(t)

@@ -1,3 +1,4 @@
+import { log } from './log.js';
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -21,7 +22,7 @@ export class Trace {
       fs.chmodSync(this.file, 0o600)
       return true
     } catch (e) {
-      console.warn('[trace] open failed:', e)
+      log.warn('trace', '[trace] open failed:', { extra: e })
       return false
     }
   }
@@ -35,7 +36,7 @@ export class Trace {
       if (size > 0 && size + line.length > this.maxBytes) this.rotate()
       fs.appendFileSync(this.file, line)
     } catch (e) {
-      console.warn('[trace] write failed:', e)
+      log.warn('trace', '[trace] write failed:', { extra: e })
     }
   }
 
