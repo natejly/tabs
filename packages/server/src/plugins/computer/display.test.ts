@@ -8,6 +8,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { upgradeListener } from '../../upgrade.js'
 import { controlFor } from './control.js'
+import { probes } from './tool.js'
 import type { PluginManifest } from '../types.js'
 import { limits } from './display.js'
 import { frameChunk } from './display.js'
@@ -218,6 +219,18 @@ test('frames and input: owner or paired device, JPEG parts, taps only while in c
     assert.ok(!JSON.stringify(s.ctx.audit.list()).includes('p@ssw0rd'))
     const row = s.ctx.audit.list().find((e) => e.kind === 'display_input')!
     assert.equal((row.data as { textLen: number }).textLen, 8)
+    const scroll = await s.app.request(`/api/agents/${id}/display/input`, { method: 'POST', headers: dev, body: JSON.stringify({ type: 'scroll', x: 10, y: 20, dir: 'up', amount: 2 }) })
+    assert.equal(scroll.status, 200)
+    assert.deepEqual(s.inputs.at(-1), { type: 'scroll', x: 10, y: 20, dir: 'up', amount: 2 })
+    const orig = probes.password
+    probes.password = async () => true
+    const blocked = await s.app.request(`/api/agents/${id}/display/input`, { method: 'POST', headers: dev, body: JSON.stringify({ type: 'type', text: 'hunter2' }) })
+    probes.password = orig
+    assert.equal(blocked.status, 409)
+    const blockedBody = await blocked.text()
+    assert.match(blockedBody, /password field/)
+    assert.ok(!blockedBody.includes('hunter2'))
+    assert.ok(!s.inputs.some((a) => a.type === 'type' && a.text === 'hunter2'))
     const frames = await s.app.request(`/api/agents/${id}/display/frames?n=1&pace=slow`, { headers: dev })
     assert.equal(frames.status, 200)
     assert.match(frames.headers.get('content-type') ?? '', /multipart\/x-mixed-replace/)
