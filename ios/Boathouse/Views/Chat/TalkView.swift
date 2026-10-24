@@ -1,7 +1,7 @@
 import BoathouseKit
 import SwiftUI
 
-/// Hands-free talk with this Bot. Audio goes to OpenAI on a short-lived token. Foreground only.
+/// Hands-free talk with this Bot. Words are transcribed on the phone, then this chat answers. Foreground only.
 struct TalkView: View {
     @Environment(AppState.self) private var state
     @Environment(\.scenePhase) private var scene
@@ -15,7 +15,7 @@ struct TalkView: View {
                 Image(systemName: hands.playing ? "speaker.wave.2.fill" : "waveform")
                     .font(.largeTitle).foregroundStyle(Theme.accent)
                 Text(hands.status).font(.subheadline).foregroundStyle(Theme.text2)
-                Text("Foreground only. The OpenAI key stays on your Mac.").font(.caption).foregroundStyle(Theme.text3)
+                Text("Foreground only. Your words go to this chat.").font(.caption).foregroundStyle(Theme.text3)
                     .multilineTextAlignment(.center)
                 Button("End") { end() }.buttonStyle(AccentButtonStyle())
             }
@@ -28,13 +28,21 @@ struct TalkView: View {
         .accessibilityIdentifier("talk-sheet")
         .onAppear {
             baseline = Set((state.entries[agentId] ?? []).map(\.entryId))
-            hands.onTranscript = { text in Task { await state.send(agentId: agentId, text: text, images: [], files: [], mode: .send) } }
-            hands.onBarge = { Task { await state.interrupt(agentId) } }
+            hands.onTranscript = { text in
+                Task {
+                    if await state.api?.voiceEnding(text) == true {
+                        hands.speak("Bye!")
+                        try? await Task.sleep(for: .seconds(1))
+                        end()
+                        return
+                    }
+                    await state.send(agentId: agentId, text: text, images: [], files: [], mode: .send)
+                }
+            }
         }
         .task {
-            guard scene == .active, let api = state.api else { hands.status = "Not connected"; return }
-            let voice = TalkVoice.realtime(VoiceStore.picked)
-            await hands.start(api: api, voice: voice)
+            guard scene == .active, state.api != nil else { hands.status = "Not connected"; return }
+            await hands.start()
         }
         .onChange(of: scene) { _, phase in if phase != .active { end() } }
         .onChange(of: reply) { _, text in if let text { hands.speak(text) } }
