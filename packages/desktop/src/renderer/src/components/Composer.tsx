@@ -4,7 +4,8 @@ import { api, errText } from '../api'
 import { useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { emit, on } from '../lib/bus'
-import { chipState, dropFiles, retrying } from '../lib/drop'
+import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
+import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
@@ -183,11 +184,31 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   // Files can be dropped anywhere in the window (Electron would otherwise just ignore a drop outside the composer). Other drop zones preventDefault first.
   const add = useRef(addFiles)
   add.current = addFiles
+  const attachLibrary = async (id: string) => {
+    const f = await api.file(id)
+    const body = f.blobId ? new Blob([await api.bytes(`/api/files/${id}/blob`)]) : new Blob([f.text], { type: 'text/plain' })
+    await add.current([new File([body], f.name, { type: body.type || 'application/octet-stream' })])
+  }
+  const attachRef = useRef(attachLibrary)
+  attachRef.current = attachLibrary
   useEffect(() => {
+    const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .chat-area')
     const has = (e: DragEvent) => active.current && !!dropFiles(e)
-    const over = (e: DragEvent) => { if (has(e)) { e.preventDefault(); setDragging(true) } }
+    const over = (e: DragEvent) => {
+      if (active.current && hasLibraryDrag(e) && inChat(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; setDragging(true); return }
+      if (has(e)) { e.preventDefault(); setDragging(true) }
+    }
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
-    const drop = (e: DragEvent) => { const fs = active.current ? dropFiles(e) : null; setDragging(false); if (fs) { e.preventDefault(); void add.current(fs) } }
+    const drop = (e: DragEvent) => {
+      setDragging(false)
+      if (active.current && hasLibraryDrag(e) && inChat(e)) {
+        const drag = unpackDrag(e.dataTransfer?.getData(FILE_MIME) ?? '')
+        if (drag) { e.preventDefault(); void attachRef.current(drag.id).catch((err) => setAttachErr(errText(err))) }
+        return
+      }
+      const fs = active.current ? dropFiles(e) : null
+      if (fs) { e.preventDefault(); void add.current(fs) }
+    }
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop) }
   }, [])
