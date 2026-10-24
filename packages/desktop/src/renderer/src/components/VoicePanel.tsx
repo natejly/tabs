@@ -5,9 +5,25 @@ import { useTalk } from './TalkProvider'
 import { Icon } from './icons'
 import { BoathouseMark } from '../ui'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
+import { VOICE_THREAD_KEY, voiceThreadOpen, voiceThreadStored } from '../lib/pluginHost'
 import { usePanel } from '../lib/talk/panel'
 
 const PAUSES = [300, 500, 700, 1000, 1500, 2000]
+
+/** Collapsed until the chat icon is pressed. The choice lasts for this window session. */
+export function useVoiceThread(): [boolean, () => void] {
+  const [open, setOpen] = useState(() => voiceThreadOpen(typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(VOICE_THREAD_KEY)))
+  const toggle = () => setOpen((v) => {
+    const n = !v
+    sessionStorage.setItem(VOICE_THREAD_KEY, voiceThreadStored(n))
+    return n
+  })
+  return [open, toggle]
+}
+
+export function VoiceThreadButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return <button type="button" className="btn ghost icon" aria-label="Voice thread" aria-pressed={open} onClick={onToggle}><Icon name="chat" size={18} /></button>
+}
 
 /** Hands-free call, drawn inside the chat. Settings here are the live voice, not the app Settings. */
 export function VoicePanel({ agentId }: { agentId: string }) {
@@ -15,6 +31,7 @@ export function VoicePanel({ agentId }: { agentId: string }) {
   const talk = useTalk()
   const [vs, update] = useVoiceSettings()
   const [open, setOpen] = useState(false)
+  const [thread, toggleThread] = useVoiceThread()
   const [voices, setVoices] = useState<{ name: string; lang: string }[]>([])
   const [openai, setOpenai] = useState<string[]>([])
   useEffect(() => {
@@ -37,6 +54,7 @@ export function VoicePanel({ agentId }: { agentId: string }) {
         <span className="vover-mode">{s.listen === 'ptt' ? 'Push to talk' : 'Always listening'}</span>
         <div className="vover-actions">
           <button type="button" className="btn ghost icon" aria-label="Settings" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Icon name="settings" size={18} /></button>
+          <VoiceThreadButton open={thread} onToggle={toggleThread} />
           <button type="button" className={`btn ghost icon${s.muted ? ' on' : ''}`} aria-label={s.muted ? 'Unmute' : 'Mute'} aria-pressed={s.muted} onClick={() => talk.mute(!s.muted)}><Icon name="mic" size={18} /></button>
           <button type="button" className="btn icon end-call" aria-label="End call" onClick={() => talk.end('owner')}><Icon name="x" size={18} /></button>
         </div>
@@ -65,11 +83,11 @@ export function VoicePanel({ agentId }: { agentId: string }) {
           </label>
         </form>
       )}
-      <div className="vover-log" aria-live="polite">
+      {thread && <div className="vover-log" aria-live="polite">
         {s.lines.map((l) => l.who === 'status'
           ? <p key={l.id} className="vover-status hint">{l.text}</p>
           : <div key={l.id} className={l.who === 'user' ? 'vover-user' : 'vover-bot'}><span className={l.who === 'user' ? 'bubble user' : 'bubble'}>{l.text}</span></div>)}
-      </div>
+      </div>}
     </div>
   )
 }

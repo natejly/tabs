@@ -21,7 +21,8 @@ import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
 import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
-import { QuickChecks, VoiceSection } from './SettingsVoice'
+import { PluginSettings } from '../components/PluginSurfaces'
+import { QuickChecks } from './SettingsVoice'
 import { Apps } from './Apps'
 import { MemoryPage } from './SettingsMemory'
 import { Usage } from './Usage'
@@ -155,7 +156,7 @@ export function Settings() {
               {advancedMode && (
                 <>
                   <TimezoneSection save={save} />
-                  <VoiceSection />
+                  <PluginSettings place="general" />
                   <div className="field">
                     <div className="row gap-3">
                       <div className="grow stack">
