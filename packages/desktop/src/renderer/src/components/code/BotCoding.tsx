@@ -9,9 +9,13 @@ import { useCodeConfig, usePoll, useVisible } from './hooks'
 const tone: Record<string, string> = { Running: 'info', Waiting: 'warn', Done: 'ok', Failed: 'bad' }
 
 /** This Bot's Claude Code sessions. Polls while the window is visible; null until the first answer. */
-export function useBotSessions(agentId: string): { sessions: CodeSession[] | null; reload: () => Promise<void> } {
+export function useBotSessions(agentId: string, on = true): { sessions: CodeSession[] | null; reload: () => Promise<void> } {
   const visible = useVisible()
-  const { data, reload } = usePoll(() => codeApi.sessions().catch(() => [] as CodeSession[]), visible ? 5000 : null)
+  const { data, reload } = usePoll(
+    () => (on ? codeApi.sessions().catch(() => [] as CodeSession[]) : Promise.resolve([] as CodeSession[])),
+    on && visible ? 5000 : null,
+    on,
+  )
   const sessions = useMemo(() => data && data.filter((s) => s.agentId === agentId).sort((a, b) => b.createdAt - a.createdAt), [data, agentId])
   return { sessions, reload }
 }
