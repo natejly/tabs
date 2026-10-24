@@ -8,6 +8,8 @@ import { createFillerGate, fillerFor } from '../renderer/src/lib/talk/filler'
 import { formatElapsed, pillLabel } from '../renderer/src/lib/talk/pill'
 import { createTalkState, talkReduce, type TalkEvent, type TalkState } from '../renderer/src/lib/talk/machine'
 import { findCommand, matchCommands, type CommandEnv } from '../renderer/src/lib/commands'
+import { createReplyAdapter } from '../renderer/src/lib/talk/replies'
+import type { Entry, EntryBody } from '@boathouse/protocol'
 
 const SR = 1000 // 1 sample = 1 ms keeps the arithmetic obvious
 const frame = (ms: number, amp: number) => new Float32Array(ms).fill(amp)
@@ -267,12 +269,18 @@ test('/talk command', () => {
   assert.ok(matchCommands('ta', false).some((c) => c.name === 'talk'))
 })
 
-import { createReplyAdapter } from '../renderer/src/lib/talk/replies'
-import type { Entry, EntryBody } from '@boathouse/protocol'
-
 const ent = (entryId: string, body: EntryBody, o: Partial<Entry> = {}): Entry =>
   ({ seq: 1, updatedSeq: 1, entryId, agentId: 'a', sessionId: 's', body, createdAt: 1000, ...o })
 const at = (text: string, streaming: boolean): EntryBody => ({ kind: 'assistant_text', text, streaming })
+
+test('replies: a wiped draft is a retract, not a second reading', () => {
+  const r = createReplyAdapter('a', 0)
+  assert.equal(r.feed(ent('e1', at('Hello there.', true), { seq: 2 })).delta, 'Hello there.')
+  const w = r.feed(ent('e1', at('', false), { seq: 2 }))
+  assert.equal(w.retract, true)
+  assert.equal(w.delta, '')
+  assert.equal(r.feed(ent('e2', at('The real reply.', false), { seq: 4 })).delta, 'The real reply.')
+})
 
 test('replies: growing assistant text is diffed into deltas, final flagged', () => {
   const r = createReplyAdapter('a', 0)
