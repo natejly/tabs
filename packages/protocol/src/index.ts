@@ -1075,9 +1075,11 @@ export interface SseChannelMap {
   activity: { agentId: string; line: string | null }
   /** Transient: a streaming tool call's input so far. */
   toolinput: ToolInputEvent
+  /** A finished voice handoff: the short line the call should read out. Not a chat entry. */
+  voice: { type: 'summary'; agentId: string; text: string }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
@@ -1222,6 +1224,8 @@ export interface VoiceSettings {
   wake: boolean
   /** How the mic listens during a voice call. */
   handsFree: ListenMode
+  /** Spoken pace in words per minute. The slider's default is a conversational rate. */
+  speechWpm: number
 }
 export interface VoiceOverlayLine { id: number; who: 'user' | 'assistant' | 'status'; text: string }
 export interface VoiceOverlayState {
@@ -1238,7 +1242,15 @@ export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hi
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always' }
+/** Conversational speech, about one person talking to another. */
+export const NATURAL_WPM = 160
+/**
+ * OpenAI `speed` 1.0 is the API default and lands slow of conversation.
+ * `speed` multiplies this baseline. macOS `say -r` is already words per minute, so it uses `speechWpm` directly.
+ */
+export const OPENAI_WPM_AT_1 = 145
+export const speechSpeed = (wpm: number): number => Math.min(4, Math.max(0.25, Math.round((wpm / OPENAI_WPM_AT_1) * 1000) / 1000))
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: NATURAL_WPM }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -1330,7 +1342,7 @@ export interface DesktopApi {
     /** Main window: show the floating voice panel while a call is up. */
     overlay?: {
       sync(state: VoiceOverlayState): Promise<void>
-      onCommand(cb: (cmd: 'mute' | 'end') => void): () => void
+      onCommand(cb: (cmd: 'settings' | 'mute' | 'end') => void): () => void
     }
     /** Voice overlay window only (`#/voice`). */
     overlayWindow?: {

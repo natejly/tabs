@@ -16,6 +16,7 @@ import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
+import { VoicePanel } from './VoicePanel'
 
 import { EntryView } from './entries/EntryView'
 import { BubbleWrap } from './entries/BubbleWrap'
@@ -360,6 +361,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
       <section className="chat" aria-label={`Chat with ${name}`}>
         {header}
         {body}
+        {agent && <VoicePanel agentId={agent.id} />}
       </section>
       {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => setSideOpen(false)} />}
       {(shownSide === 'file' || shownSide === 'code') && <Suspense fallback={null}><SidePanel state={panel} dispatch={dispatch} /></Suspense>}
