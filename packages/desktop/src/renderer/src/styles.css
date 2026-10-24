@@ -476,6 +476,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .msg-tag { color: var(--text-3); font-size: var(--fs-1); margin-bottom: var(--s-1); }
 .meta-row { color: var(--text-3); font-size: 12px; margin-bottom: var(--s-1); }
 .sysline { text-align: center; color: var(--text-3); font-size: var(--fs-1); }
+button.sysline { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none; }
+button.sysline:hover { color: var(--text-2); }
 .sysline details { display: inline; }
 .sysline details > summary { display: inline; list-style: none; cursor: pointer; }
 .sysline details[open] > div { margin-top: var(--s-1); text-align: left; padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
