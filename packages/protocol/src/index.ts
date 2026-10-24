@@ -70,6 +70,8 @@ export interface Settings {
   theme: 'dark' | 'light' | 'system'
   /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
   taskLocation: 'host' | 'box'
+  /** How the Bot sees web pages on its computer. `screenshots` is pixels only; `map` adds a numbered page map. */
+  webPages: 'screenshots' | 'map'
   /** Chat message bubbles: auto = on unless Tweaker mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   autoReview: AutoReviewSettings
@@ -242,6 +244,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timezone: '',
   theme: 'dark',
   taskLocation: 'box',
+  webPages: 'screenshots',
   messageBubbles: 'auto',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,

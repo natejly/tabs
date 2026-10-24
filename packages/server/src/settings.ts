@@ -29,6 +29,7 @@ const patchSchema = z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
     taskLocation: z.enum(['host', 'box']),
+    webPages: z.enum(['screenshots', 'map']),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
     disabledPlugins: z.array(z.string().max(200)).max(500),
     pluginCatalog: z.string().max(300),
@@ -95,6 +96,7 @@ export class SettingsStore {
     return {
       ...DEFAULT_SETTINGS,
       ...s,
+      webPages: s.webPages === 'map' ? 'map' : 'screenshots',
       model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
       reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
