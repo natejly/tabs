@@ -17,7 +17,7 @@ test('everyday: one welcome line, and settings is only General', () => {
   for (const hidden of ['apps', 'routines', 'devices', 'computer', 'usage', 'activity'] as const) {
     assert.equal(visibleSettingsPages(false).includes(hidden), false)
   }
-  assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Hold fn to talk, or tap the microphone to keep talking.')
+  assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Tap the microphone to keep talking.')
   const names = matchCommands('', false).map((c) => c.name)
   for (const on of ['talk', 'remember', 'guide', 'help']) assert.ok(names.includes(on), on)
   for (const off of ['code', 'computer', 'model', 'edit', 'context']) assert.equal(names.includes(off), false, off)

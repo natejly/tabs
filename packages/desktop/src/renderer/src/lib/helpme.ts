@@ -12,7 +12,7 @@ export function helpLine(where: { view: string; page?: string }): string {
   if (where.view === 'settings') return 'Settings is where you choose phone alerts and the time of your morning note. Advanced is at the bottom, if you ever need it.'
   if (where.view === 'library') return 'Files is where notes and documents you have saved show up.'
   if (where.view === 'inbox') return 'This is the list of things waiting for you.'
-  return 'This is your chat. Hold fn to talk, or tap the microphone to keep talking.'
+  return 'This is your chat. Tap the microphone to keep talking.'
 }
 
 let current: string | null = null
