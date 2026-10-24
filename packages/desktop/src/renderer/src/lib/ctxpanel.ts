@@ -1,13 +1,91 @@
-import type { ContextResponse, ContextSource, ManifestItem } from '@boathouse/protocol'
+import type { ContextKind, ContextResponse, ContextSource, ManifestItem } from '@boathouse/protocol'
 import type { PanelItem } from './panel'
 
-export interface Slice { id: string; label: string; group: ContextSource['group'] | 'free'; tokens: number; pct: number }
+export interface MapTile {
+  id: string
+  kind: ContextKind | 'free'
+  label: string
+  tokens: number
+  cachedTokens: number
+  blockId?: string
+  /** Source ids this tile selects in the list. */
+  rows: string[]
+  /** Percent of the map box. */
+  x: number
+  y: number
+  w: number
+  h: number
+}
 
-/** The stacked bar: every source, then free space, as shares of the window (the server did the counting). */
-export function slices(r: Pick<ContextResponse, 'sources' | 'window' | 'free'>): Slice[] {
-  const win = Math.max(r.window, 1)
-  const all = [...(r.sources ?? []).filter((s) => s.tokens > 0).map((s) => ({ id: s.id, label: s.label, group: s.group, tokens: s.tokens })), { id: 'free', label: 'Free space', group: 'free' as const, tokens: r.free ?? 0 }]
-  return all.map((s) => ({ ...s, pct: Math.min(100, (s.tokens / win) * 100) }))
+const KIND_LABEL: Record<ContextKind, string> = {
+  system: 'System', tools: 'Tools', memory: 'Memory', files: 'Files', chat: 'Chat', results: 'Results', summary: 'Summary',
+}
+
+interface Box { x: number; y: number; w: number; h: number }
+interface Item { v: number; i: number }
+
+/** Squarified treemap in a 100×100 box. Areas match the weights. */
+export function pack(weights: number[]): Box[] {
+  const out: Box[] = weights.map(() => ({ x: 0, y: 0, w: 0, h: 0 }))
+  const items = weights.map((v, i) => ({ v: Math.max(0, v), i })).filter((it) => it.v > 0)
+  const sum = items.reduce((n, it) => n + it.v, 0)
+  if (!sum) return out
+  for (const it of items) it.v = (it.v / sum) * 10_000
+  items.sort((a, b) => b.v - a.v)
+  const place = (row: Item[], x: number, y: number, w: number, h: number): number => {
+    const s = row.reduce((n, it) => n + it.v, 0)
+    if (w >= h) {
+      const rh = w ? s / w : 0
+      let cx = x
+      for (const it of row) { const rw = rh ? it.v / rh : 0; out[it.i] = { x: cx, y, w: rw, h: rh }; cx += rw }
+      return rh
+    }
+    const rw = h ? s / h : 0
+    let cy = y
+    for (const it of row) { const rh = rw ? it.v / rw : 0; out[it.i] = { x, y: cy, w: rw, h: rh }; cy += rh }
+    return rw
+  }
+  const worst = (row: Item[], side: number) => {
+    const s = row.reduce((n, it) => n + it.v, 0)
+    const max = Math.max(...row.map((it) => it.v)), min = Math.min(...row.map((it) => it.v))
+    const side2 = side * side
+    return Math.max((side2 * max) / (s * s), (s * s) / (side2 * min))
+  }
+  const walk = (rest: Item[], x: number, y: number, w: number, h: number) => {
+    if (!rest.length || w <= 0 || h <= 0) return
+    if (rest.length === 1) { place(rest, x, y, w, h); return }
+    const side = Math.min(w, h)
+    const row = [rest[0]!]
+    let i = 1
+    while (i < rest.length && worst(row, side) >= worst([...row, rest[i]!], side)) row.push(rest[i++]!)
+    const thick = place(row, x, y, w, h)
+    if (w >= h) walk(rest.slice(row.length), x, y + thick, w, h - thick)
+    else walk(rest.slice(row.length), x + thick, y, w - thick, h)
+  }
+  walk(items, 0, 0, 100, 100)
+  return out
+}
+
+/** One tile per kind, one per summary block, then free space (window - used). */
+export function contextTiles(r: Pick<ContextResponse, 'sources' | 'free'>): MapTile[] {
+  const grouped = new Map<string, MapTile>()
+  for (const s of r.sources ?? []) {
+    if (s.tokens <= 0) continue
+    const id = s.kind === 'summary' ? `summary:${s.blockId ?? s.id}` : s.kind
+    const g = grouped.get(id)
+    if (!g) grouped.set(id, { id, kind: s.kind, label: s.kind === 'summary' ? s.label : KIND_LABEL[s.kind], tokens: s.tokens, cachedTokens: s.cachedTokens, blockId: s.blockId, rows: [s.id], x: 0, y: 0, w: 0, h: 0 })
+    else { g.tokens += s.tokens; g.cachedTokens += s.cachedTokens; g.rows.push(s.id) }
+  }
+  const tiles = [...grouped.values()]
+  if ((r.free ?? 0) > 0) tiles.push({ id: 'free', kind: 'free', label: 'Free space', tokens: r.free ?? 0, cachedTokens: 0, rows: [], x: 0, y: 0, w: 0, h: 0 })
+  const boxes = pack(tiles.map((t) => t.tokens))
+  return tiles.map((t, i) => ({ ...t, ...boxes[i]! }))
+}
+
+export const rowId = (id: string) => `cp-src-${id}`
+/** The list row a tile click scrolls to, and the summary block it opens. */
+export function pickTile(t: MapTile): { row?: string; blockId?: string } {
+  return { ...(t.rows[0] ? { row: rowId(t.rows[0]) } : {}), ...(t.blockId ? { blockId: t.blockId } : {}) }
 }
 
 /** Share of the estimated request that sits in the cached prefix. */
