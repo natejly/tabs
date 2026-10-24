@@ -6,6 +6,7 @@ import { CodeDockHost } from './code/CodeDockHost'
 import { CodingViewSetting } from './code/CodingViewSetting'
 import { MeetingHost } from './meetings/MeetingHost'
 import { TalkProvider } from './TalkProvider'
+import { NotchHost, NotchSettings } from './Notch'
 import { VoiceHost } from './VoiceHost'
 import { VoicePanel } from './VoicePanel'
 
@@ -15,10 +16,12 @@ const PANEL: Record<string, Record<string, FC<{ agentId?: string }>>> = {
     widget: ({ agentId }) => (agentId ? <VoicePanel agentId={agentId} /> : null),
   },
   meetings: { host: MeetingHost },
+  notch: { host: NotchHost },
   coding: { host: CodeDockHost },
 }
 const SETTING: Record<string, Record<string, FC>> = {
   voice: { voice: VoiceSection, engines: VoiceAdvanced },
+  notch: { notch: NotchSettings },
   coding: { view: CodingViewSetting },
 }
 

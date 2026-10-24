@@ -128,6 +128,7 @@ export function Settings() {
             <Sec title="General">
               <Notifications save={save} />
               <SaveLongReplies />
+              <PluginSettings place="notch" />
               <h2 className="sec-title">{PLAIN.tweakerSection}</h2>
               <LocalSwitch label={PLAIN.tweakerLabel} hint={PLAIN.tweakerHint} checked={advancedMode} set={setAdvancedMode} />
             </Sec>
@@ -147,6 +148,7 @@ export function Settings() {
                 <>
                   <TimezoneSection save={save} />
                   <PluginSettings place="general" />
+                  <PluginSettings place="notch" />
                   <div className="field">
                     <div className="row gap-3">
                       <div className="grow stack">
