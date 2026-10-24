@@ -35,7 +35,7 @@ function Root() {
 /** `#/quick` is the floating quick-entry window: it never mounts App (no second SSE stream). */
 const quick = location.hash === '#/quick'
 
-/** `#/overlay` is the assist overlay window: same rule, no App. */
+/** `#/overlay` is the meetings assist window. The main process opens it only while meetings is enabled. */
 const overlay = location.hash === '#/overlay'
 /** `#/voice` is the voice plugin's overlay route. The main process opens this window only while voice is enabled. */
 const voice = location.hash === '#/voice'

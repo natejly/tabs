@@ -32,6 +32,13 @@ const MORE_ACTIONS = [{ id: 'new-bot', label: 'New bot' }, { id: 'new-crew', lab
 
 export type MoreRow = { id: string; label: string; pluginId?: string; to?: string }
 
+/** Drop a desktop plugin's apps-list row while that plugin is off. Other rows stay. */
+export function rowsForMore(rows: AppRow[], registered: readonly string[], enabled: readonly string[]): AppRow[] {
+  const desk = new Set(registered)
+  const on = new Set(enabled)
+  return rows.filter((r) => !desk.has(r.id) || on.has(r.id))
+}
+
 /** More menu rows: installed plugins (same list as Settings > Apps), then a desktop plugin's own row while it is enabled, then New bot and New crew. */
 export function moreEntries(rows: AppRow[], query = '', tweaker = false, extra: MoreRow[] = []): MoreRow[] {
   const q = query.trim().toLowerCase()
