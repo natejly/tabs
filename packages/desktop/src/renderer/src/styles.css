@@ -83,7 +83,7 @@
   --dur-spring: 480ms;
   --dur-hover: 160ms;
   --lift: -2px;
-  --rail-w: 72px;
+  --rail-w: 104px;
   --col-w: 760px;
   color-scheme: dark;
 }
@@ -394,7 +394,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* ===== sidebar rail (owned by shell agent) ===== */
 .rail { position: relative; z-index: 3; width: var(--rail-w); flex: none; border-right: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; align-items: center; min-height: 0; }
-.rail-drag { -webkit-app-region: drag; height: 40px; width: 100%; flex: none; }
+.rail-drag { -webkit-app-region: drag; height: var(--s-12); padding-left: var(--s-7); width: 100%; flex: none; }
 .rail-div { width: 32px; margin: var(--s-2) 0; flex: none; }
 .rail-scroll { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: 0 0 var(--s-2); scrollbar-width: none; }
 .rail-scroll::-webkit-scrollbar { display: none; }
@@ -461,7 +461,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .tool-line { margin: 2px 0 8px; }
 .live-panel { width: 280px; flex: none; border-left: 1px solid var(--border); background: var(--surface); padding: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); min-height: 0; overflow: auto; }
 .live-panel-out { margin: 0; white-space: pre-wrap; font-size: var(--fs-1); max-height: 50vh; overflow: auto; }
-.chat { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.chat { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .chat-head { -webkit-app-region: drag; display: flex; align-items: center; gap: var(--s-3); min-height: 52px; padding: var(--s-2) var(--s-5); border-bottom: 1px solid var(--border); flex: none; }
 .chat-head .btn { -webkit-app-region: no-drag; }
 .chat-head .btn.on { background: var(--surface-hover); color: var(--text); }
@@ -1795,6 +1795,10 @@ button.reaction-pill { cursor: pointer; }
 
 /* floating voice panel (#/voice) */
 .vover { height: 100vh; display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); overflow: hidden; }
+.vover-dock { position: absolute; z-index: 4; top: var(--s-3); right: var(--s-3); width: 320px; height: auto; max-height: calc(100% - var(--s-6)); }
+.vover-set { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); border-bottom: 1px solid var(--border); }
+.vover-set .field { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); font-size: var(--fs-2); }
+.vover-set input[type='range'] { width: 100%; accent-color: var(--text); }
 .vover-top { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); }
 .vover-mode { flex: 1; min-width: 0; color: var(--text-2); font-size: var(--fs-2); }
 .vover-actions { display: flex; gap: var(--s-2); }

@@ -28,6 +28,16 @@ export function groupPage(rows: AppRow[], query = '', tweaker = false): { apps: 
   return { apps: [...a.accounts, ...a.mcp], plugins: [...p.builtin, ...p.packages.filter((r) => tweaker || r.enabledGlobally)] }
 }
 
+const MORE_ACTIONS = [{ id: 'new-bot', label: 'New bot' }, { id: 'new-crew', label: 'New crew' }] as const
+
+/** More menu rows: installed plugins (same list as Settings > Apps), then New bot and New crew. */
+export function moreEntries(rows: AppRow[], query = '', tweaker = false): { id: string; label: string; pluginId?: string }[] {
+  const q = query.trim().toLowerCase()
+  const plugins = groupPage(rows, query, tweaker).plugins.map((r) => ({ id: r.id, label: r.name, pluginId: r.id }))
+  const actions = MORE_ACTIONS.filter((a) => !q || a.label.toLowerCase().includes(q)).map((a) => ({ id: a.id, label: a.label }))
+  return [...plugins, ...actions]
+}
+
 export const originLabel = (o: PackageOrigin): string =>
   o.kind === 'catalog' ? `the catalog (${o.value})` : o.kind === 'url' ? (() => { try { return new URL(o.value).host } catch { return o.value } })() : `your computer (${o.value})`
 
