@@ -28,7 +28,9 @@ export function mergeLibrary(ctx: Ctx, f: LibraryQuery): LibraryPage {
         if (f.agentId && !item.agentId) continue
         if (f.author && item.author !== f.author) continue
         if (q && !item.title.toLowerCase().includes(q) && !text?.toLowerCase().includes(q)) continue
-        all.push(q && !item.title.toLowerCase().includes(q) ? { ...item, match: snippet(text!, q) } : item)
+        const clip = text?.replace(/\s+/g, ' ').trim().slice(0, 160)
+        const row = clip ? { ...item, preview: clip } : item
+        all.push(q && text && !item.title.toLowerCase().includes(q) ? { ...row, match: snippet(text, q) } : row)
       }
     } catch (e) {
       log.error('plugin', `[plugin ${m.id}] library failed: ${errMsg(e)}`)

@@ -4,12 +4,15 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, folderChoices, join, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
 import { ACCEPT, checkUpload, displayName, SUPPORTED } from '../lib/uploads'
+import type { PanelItem } from '../lib/panel'
 import { EmptyState, Skeleton, Tip } from '../ui'
+import { FileThumb } from './FileThumb'
 import { Icon, type IconName } from './icons'
+import { Viewer } from './Viewer'
 
 const ICON: Record<string, IconName> = { image: 'image', xlsx: 'sheet', csv: 'sheet' }
 const BINARY = new Set(['pdf', 'docx', 'xlsx', 'image', 'other'])
-type FileRow = Omit<BotFile, 'text'> & { size: number }
+type FileRow = Omit<BotFile, 'text'> & { size: number; preview?: string }
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
 const DAY = 86_400_000
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
@@ -30,6 +33,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
   const [showTrash, setShowTrash] = useState(false)
   const [confirmEmpty, setConfirmEmpty] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [viewing, setViewing] = useState<PanelItem | null>(null)
   const pick = useRef<HTMLInputElement>(null)
   const on = section ? true : !!agent!.plugins?.includes('files')
   const load = useCallback(() => {
@@ -47,6 +51,11 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
   const rows = useMemo(() => visible(tree, open ?? new Set()), [tree, open])
   const choices = useMemo(() => folderChoices(files ?? [], folders), [files, folders])
   if (!on) return <p className="hint">Turn on the Files plugin to give {owner.name} files that are always available.</p>
+  if (viewOnly && viewing) return (
+    <div className="pane-file">
+      <Viewer item={viewing} onClose={() => setViewing(null)} actions={<button type="button" className="btn sm ghost" onClick={() => openBeside(viewing, agent?.id)}>Open in chat</button>} />
+    </div>
+  )
 
   const fail = (e: unknown) => setToast(errText(e))
   const upload = async (list: FileList | File[], folder = '') => {
@@ -113,12 +122,16 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
           onDragStart={(e) => { e.dataTransfer.setData(FILE_MIME, packDrag({ id: f.id, agentId: owner.id, ownerKind })); e.dataTransfer.effectAllowed = 'copyMove' }}
           onDragOver={(e) => dragOver(e, `file:${f.id}`)} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
           <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }}
-            onClick={() => { onOpen?.(); openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: /\.md$/i.test(f.name) ? 'md' : f.kind }, agent?.id) }}>
-            <Icon name={ICON[f.kind] ?? 'file'} size={13} />
+            onClick={() => {
+              const item: PanelItem = { type: 'file', id: f.id, title: f.name, version: f.version, kind: /\.md$/i.test(f.name) ? 'md' : f.kind }
+              if (viewOnly) setViewing(item)
+              else { onOpen?.(); openBeside(item, agent?.id) }
+            }}>
+            {viewOnly ? <FileThumb preview={f.preview} title={n.name} image={f.kind === 'image'} id={f.id} /> : <Icon name={ICON[f.kind] ?? 'file'} size={13} />}
             <span className="truncate item-title grow">{displayName(n.name)}</span>
-            {BINARY.has(f.kind) && <span className="badge">{f.kind}</span>}
-            {f.delivered && <span className="badge ok">Delivered</span>}
-            <span className="hint tnum">{kb(f.size)}{BINARY.has(f.kind) ? '' : ` · v${f.version}`}</span>
+            {!viewOnly && BINARY.has(f.kind) && <span className="badge">{f.kind}</span>}
+            {!viewOnly && f.delivered && <span className="badge ok">Delivered</span>}
+            {!viewOnly && <span className="hint tnum">{kb(f.size)}{BINARY.has(f.kind) ? '' : ` · v${f.version}`}</span>}
           </button>
           {(!viewOnly || canReveal()) && <Tip label="More"><button type="button" className="btn ghost sm icon" aria-label={`More for ${n.name}`} aria-expanded={more === f.id} aria-haspopup="menu" onClick={() => setMore(more === f.id ? null : f.id)}>⋯</button></Tip>}
         </div>
