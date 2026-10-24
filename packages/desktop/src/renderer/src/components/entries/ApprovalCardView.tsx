@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FC } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { coordFromDetail, markerPercent } from '../../lib/screen'
-import { approvalOf, parseSites } from '../../lib/vault'
+import { approvalOf, keptSecret, parseSites, SECRET_SAVE_FAILED } from '../../lib/vault'
 import { Banner, Field, Kbd, useNow } from '../../ui'
 import type { ReviewProps } from '../../widgets/kit'
 import { Icon } from '../icons'
@@ -24,17 +24,20 @@ function badgeText(a: Approval, status: Approval['status']): string {
 }
 
 /** The Bot asked to save a secret: the owner types the value here. It goes to the server only, is cleared on submit and on unmount, and never appears in chat. */
-function RequestForm({ approval, request, busy, setBusy, setErr }: { approval: Approval; request: NonNullable<ReturnType<typeof approvalOf>['request']>; busy: boolean; setBusy(b: boolean): void; setErr(e: string | null): void }) {
+function RequestForm({ approval, request, busy, setBusy, setErr, tweaker }: { approval: Approval; request: NonNullable<ReturnType<typeof approvalOf>['request']>; busy: boolean; setBusy(b: boolean): void; setErr(e: string | null): void; tweaker: boolean }) {
   const [value, setValue] = useState('')
   const [shown, setShown] = useState(false)
   const [sites, setSites] = useState(request.sites.join(', '))
   const [tools, setTools] = useState(new Set(request.tools))
   useEffect(() => () => setValue(''), [])
   const save = async () => {
-    const v = value
-    setValue('')
     setBusy(true); setErr(null)
-    try { await api.answerVaultRequest(approval.approvalId, { value: v, tools: [...tools], sites: parseSites(sites) }) } catch (e) { setErr(errText(e)); setBusy(false) }
+    let ok = false
+    try {
+      await api.answerVaultRequest(approval.approvalId, { value, tools: [...tools], sites: parseSites(sites) })
+      ok = true
+    } catch (e) { setErr(tweaker ? errText(e) : SECRET_SAVE_FAILED); setBusy(false) }
+    setValue(keptSecret(ok, value))
   }
   return (
     <div className="stack">
@@ -62,17 +65,25 @@ function RequestForm({ approval, request, busy, setBusy, setErr }: { approval: A
   )
 }
 
+/** Loading and failure copy for a click approval's picture. Null once the picture is here. */
+export function shotCaption(failed: boolean, ready: boolean): string | null {
+  if (failed) return "Couldn't load the picture."
+  if (!ready) return 'Loading the picture…'
+  return null
+}
+
 /** What the Bot is about to click: a current screenshot with a marker at the target. Fetched only while the card waits for the owner. */
 function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) {
   const [src, setSrc] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let url: string | undefined
     let live = true
-    api.displayShot(agentId).then((u) => (live ? setSrc((url = u)) : URL.revokeObjectURL(u))).catch(() => {})
+    api.displayShot(agentId).then((u) => (live ? setSrc((url = u)) : URL.revokeObjectURL(u))).catch(() => { if (live) setFailed(true) })
     return () => { live = false; if (url) URL.revokeObjectURL(url) }
   }, [agentId])
   const at = coordFromDetail(detail)
-  if (!src) return null
+  if (!src) return <p className="hint" role="status">{shotCaption(failed, false)}</p>
   return (
     <div className="approval-shot">
       <img src={src} alt="The Bot's screen right now" />
@@ -174,7 +185,7 @@ export function ApprovalCardView({ approval, tweaker, agents, reviews = {}, agen
       {pending && expiring && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}
-      {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} />}
+      {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} tweaker={tweaker} />}
       {(pending || canRule) && !(pending && request) && (
         <div className="approval-actions">
           {pending && (
