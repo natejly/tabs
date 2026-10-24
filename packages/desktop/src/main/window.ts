@@ -5,6 +5,7 @@ import { parseCanvasUrl } from './canvas'
 import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
+import { darwinFrame } from './frame'
 import { mediaAllowed } from './voice'
 
 export function openExternalSafe(raw: string): boolean {
@@ -86,7 +87,7 @@ export function createWindow(): BrowserWindow {
     backgroundColor: windowBg(),
     show: false,
     icon: join(__dirname, '../../build/icon.png'),
-    ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 14 } }),
+    ...darwinFrame(process.platform),
     webPreferences: webPreferences(),
   })
   const sync = () => win.setBackgroundColor(windowBg())
