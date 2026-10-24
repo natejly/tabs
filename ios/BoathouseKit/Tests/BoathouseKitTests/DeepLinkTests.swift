@@ -7,6 +7,23 @@ final class DeepLinkTests: XCTestCase {
         XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://chat/agent1")!), .chat(agentId: "agent1", entryId: nil))
         XCTAssertNil(DeepLink.parse(URL(string: "boathouse://chat")!))
     }
+    func testScreen() {
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://screen/agent1")!), .screen(agentId: "agent1"))
+        XCTAssertNil(DeepLink.parse(URL(string: "boathouse://screen")!))
+    }
+    func testFramesAndTaps() {
+        let jpeg = Data([0xff, 0xd8, 0xff, 0xd9])
+        var raw = Data("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: \(jpeg.count)\r\n\r\n".utf8)
+        raw.append(jpeg)
+        raw.append(Data("\r\n".utf8))
+        XCTAssertEqual(JpegFrames.split(raw), [jpeg])
+        XCTAssertEqual(JpegFrames.split(Data("nope".utf8)), [])
+        XCTAssertEqual(ScreenPace.pace(foreground: true), "full")
+        XCTAssertEqual(ScreenPace.pace(foreground: false), "slow")
+        XCTAssertEqual(TapPoint.map(viewX: 80, viewY: 40, viewW: 160, viewH: 100, screenW: 1280, screenH: 800), TapPoint(x: 640, y: 320))
+        XCTAssertNil(TapPoint.map(viewX: 200, viewY: 10, viewW: 160, viewH: 100, screenW: 1280, screenH: 800))
+        XCTAssertEqual(HandoffCopy.title("2fa"), "Verification code")
+    }
     func testPair() {
         let u = URL(string: "boathouse://pair?url=https%3A%2F%2Fmac.tail1234.ts.net&code=ABC123")!
         XCTAssertEqual(DeepLink.parse(u), .pair(url: URL(string: "https://mac.tail1234.ts.net")!, code: "ABC123"))

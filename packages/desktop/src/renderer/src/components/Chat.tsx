@@ -8,6 +8,7 @@ import { freshArrive, noteArrive } from '../lib/arrive'
 import { bubblesOn, bubbleRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
+import { botUsingScreen } from '../lib/screen'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
 import { panelInit, sideView, type PanelAction } from '../lib/panel'
 import { startersFor } from '../lib/starters'
@@ -23,6 +24,7 @@ import { stoppable } from '../lib/replies'
 import { describeTool } from './entries/ToolCard'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
+import { ScreenThumb } from './ScreenCard'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import type { PaneTab } from '../lib/commands'
@@ -306,6 +308,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             return wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
           })}
           {advancedMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
+          {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && <Presence agent={presence} />}
           {crew && (advancedMode ? !!thinking : busy || pending || drafting) && <div className="crew-thinking" role="status">{advancedMode && <span className="dot thinking" aria-hidden="true" />} {advancedMode ? thinking : 'working…'}</div>}

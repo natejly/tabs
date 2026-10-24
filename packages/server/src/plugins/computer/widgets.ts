@@ -1,4 +1,6 @@
 import type { WidgetType } from '../types.js'
+import { controlFor } from './control.js'
+import { HANDOFF_REASONS } from './handoff.js'
 
 const rec = (v: unknown): Record<string, unknown> => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('data must be an object')
@@ -22,6 +24,7 @@ export const plainName = (v: string): string => v.replace(/[\u0000-\u001f\u007f-
 
 export interface DeliveredData { files: { id: string; name: string; size: number; kind: string; version: number }[]; zipped?: boolean; note?: string }
 export interface NewFilesData { bot: string; files: { path: string; name: string; size: number }[]; source?: string }
+export interface HandoffData { agentId: string; reason: string; message: string }
 
 const parseDelivered = (v: unknown): DeliveredData => {
   const d = rec(v)
@@ -47,7 +50,21 @@ export function picked(d: NewFilesData, sel: unknown): string[] {
   return idx.map((i) => d.files[i]!.path)
 }
 
+const REASONS = new Set<string>(HANDOFF_REASONS)
+const parseHandoff = (v: unknown): HandoffData => {
+  const d = rec(v)
+  const reason = s(d.reason, 20, 'reason')
+  if (!REASONS.has(reason)) throw new Error('"reason" must be login, 2fa, captcha, payment or help')
+  return { agentId: s(d.agentId, 80, 'agentId'), reason, message: s(d.message, 500, 'message') }
+}
+
 export const computerWidgets: Record<string, WidgetType> = {
+  'computer.handoff': {
+    parse: parseHandoff,
+    actions: {
+      cancel: { run: async (ctx, w) => (controlFor(ctx).cancelHandoff((w.body.data as HandoffData).agentId), { state: 'done', note: 'Cancelled' }) },
+    },
+  },
   // Open / Save as / Reveal run in the app against the stored file rows; the server has nothing to do for them.
   'computer.delivered': { parse: parseDelivered, actions: {} },
   'computer.newfiles': {

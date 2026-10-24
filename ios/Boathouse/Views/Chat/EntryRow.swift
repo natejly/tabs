@@ -41,11 +41,39 @@ struct EntryRow: View {
                 Label(o.status.capitalized, systemImage: "paperplane").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
                 Text(o.summary).font(.subheadline)
             } }
-        case .widget(let w): Card { Text(w.fallback).font(.subheadline) }
+        case .widget(let w):
+            if w.type == "computer.handoff" { HandoffCard(widget: w, entryId: entry.entryId, agentId: agentId) }
+            else { Card { Text(w.fallback).font(.subheadline) } }
         case .suggestion(let s): SuggestionCard(s: s)
         case .toolCall(let t): BotCard(t: t)
         case .unknown: Text("Open on your Mac to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(10).card()
         case .thinking, .plan, .routineEvent, .taskEvent: EmptyView()
+        }
+    }
+}
+
+struct HandoffCard: View {
+    @Environment(AppState.self) private var state
+    let widget: WidgetBody
+    let entryId: String
+    let agentId: String
+
+    var body: some View {
+        let reason = widget.data?["reason"]?.stringValue ?? "help"
+        let message = widget.data?["message"]?.stringValue ?? widget.fallback
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(HandoffCopy.title(reason)).font(.subheadline.weight(.semibold))
+                Text(message).font(.subheadline)
+                if widget.state != "done" {
+                    HStack(spacing: 8) {
+                        Button("Open screen") { state.screen = ScreenRoute(id: agentId) }.buttonStyle(AccentButtonStyle())
+                        Button("Take control") { state.takeScreen = true; state.screen = ScreenRoute(id: agentId) }.buttonStyle(AccentButtonStyle(filled: false))
+                        Button("Cancel") { Task { try? await state.api?.widgetAction(entryId, "cancel"); await state.loadTranscript(agentId) } }
+                            .font(.subheadline).foregroundStyle(Theme.text2)
+                    }
+                }
+            }
         }
     }
 }

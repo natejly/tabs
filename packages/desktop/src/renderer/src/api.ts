@@ -402,7 +402,7 @@ export const api = {
   // live view (the `computer` plugin)
   display: (agentId: string) => req<DisplayResponse>('GET', `/api/agents/${agentId}/display`),
   wakeDisplay: (agentId: string) => req<DisplayResponse>('POST', `/api/agents/${agentId}/display/wake`),
-  setDisplayControl: (agentId: string, on: boolean) => req<{ control: boolean }>('POST', `/api/agents/${agentId}/display/control`, { on }),
+  setDisplayControl: (agentId: string, on: boolean, note?: string) => req<{ control: boolean }>('POST', `/api/agents/${agentId}/display/control`, { on, ...(note ? { note } : {}) }),
   /** A current screenshot as an object URL (revoke it when done). */
   displayShot: async (agentId: string): Promise<string> => {
     const conn = await getConnection()

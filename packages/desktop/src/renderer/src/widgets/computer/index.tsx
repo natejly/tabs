@@ -4,7 +4,11 @@ import { Icon } from '../../components/icons'
 import { useApp } from '../../context'
 import { KIND_ICON, reveal, saveAs } from '../../lib/delivered'
 import { displayName, fmtSize } from '../../lib/uploads'
+import { emit, requestPane } from '../../lib/bus'
+import { requestTakeover } from '../../lib/screen'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../kit'
+
+const HANDOFF: Record<string, string> = { login: 'Sign-in', '2fa': 'Verification code', captcha: 'Captcha', payment: 'Payment', help: 'Help' }
 
 interface DFile { id: string; name: string; size: number; kind: string; version: number }
 const ext = (n: string) => /\.([a-z0-9]{1,5})$/i.exec(n)?.[1]?.toUpperCase() ?? 'FILE'
@@ -72,4 +76,22 @@ function NewFiles({ data, state, act }: WidgetProps) {
   )
 }
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'computer.delivered': Delivered, 'computer.newfiles': NewFiles }
+function Handoff({ data, state, act }: WidgetProps) {
+  const id = String(data?.agentId ?? '')
+  const reason = HANDOFF[String(data?.reason ?? '')] ?? 'Help'
+  return (
+    <Card label="Needs you">
+      <Row><strong className="wg-title">{reason}</strong></Row>
+      <Row><span className="wg-meta-line">{String(data?.message ?? '')}</span></Row>
+      {state === 'active' && (
+        <Actions>
+          <ActionButton primary label="Open screen" onClick={() => requestPane('Computer')} />
+          <ActionButton label="Take control" onClick={() => { requestTakeover(id); requestPane('Computer'); emit('take-control', id) }} />
+          <ActionButton label="Cancel" onClick={() => void act('cancel')} />
+        </Actions>
+      )}
+    </Card>
+  )
+}
+
+export const renderers: Record<string, FC<WidgetProps>> = { 'computer.delivered': Delivered, 'computer.newfiles': NewFiles, 'computer.handoff': Handoff }
