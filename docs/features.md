@@ -15,3 +15,6 @@ All UI work must follow the [UI design rules](ui-rules.md).
   - Boathouse changes: point the notify server setting at the Mac's ntfy, and fix the hardcoded `ntfy://ntfy.sh` link in `packages/server/src/plugins/devices/index.ts`.
   - Unknown: whether the ntfy iOS app accepts a plain-HTTP server, since HTTPS certificates are off on Kyle's tailnet. If not, the fix is asking Kyle to enable tailnet HTTPS certificates.
   - Separately, later: Boathouse's own in-app push via APNs, which needs a paid Apple developer account (M to L).
+- **Recursive self-improvement**: a loop where the agent reviews its own performance, spots weaknesses, writes fixes or new skills, tests them against recorded runs, and merges the ones that pass into its own prompt or codebase.
+  - Guardrails: it cannot rewrite its safety rules or delete its own memory, and every self-change is logged and reversible.
+  - Hard problem: telling real improvement apart from overfitting to recent tasks.
