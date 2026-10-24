@@ -18,6 +18,7 @@ struct RootView: View {
                 }
                 .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
                 .sheet(item: $s.screen) { route in ScreenView(agentId: route.id) }
+                .sheet(item: $s.talk) { route in TalkView(agentId: route.id) }
             }
             if state.locked && state.phase == .ready { LockView() }
         }
