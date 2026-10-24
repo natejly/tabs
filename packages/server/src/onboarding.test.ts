@@ -27,7 +27,7 @@ test('Transcript.count is per agent', () => {
 test('a fresh install shows onboarding and the main Bot has no seeded entry', async () => {
   const { ctx, get, cleanup } = mk()
   assert.equal(ctx.tx.count(ctx.agents.ensureMain().id), 0)
-  assert.deepEqual(await get(), { show: true, done: false, step: 'gmail', paused: false, entryId: null })
+  assert.deepEqual(await get(), { show: true, done: false, step: 'gmail', paused: false, entryId: null, phoneDone: false })
   cleanup()
 })
 
@@ -50,7 +50,7 @@ test('each condition alone hides it; a room does not count as a Bot', async () =
   d.cleanup()
   const e = mk()
   await e.complete()
-  assert.deepEqual(await e.get(), { show: false, done: true, step: 'done', paused: false, entryId: null })
+  assert.deepEqual(await e.get(), { show: false, done: true, step: 'done', paused: false, entryId: null, phoneDone: false })
   e.cleanup()
 })
 
@@ -168,6 +168,8 @@ test('setup: check fails, skip, pause, resume, defaults, tasks stay in scope, fi
     assert.equal(ctx.settings.get().approvalModes.host_shell, 'needs-approval')
     assert.equal(ctx.settings.get().budget.ntfy, true)
     assert.equal(e.body.data.step, 'templates')
+    e = await act(a.entryId, 'skip')
+    assert.equal(e.body.data.step, 'phone')
     e = await act(a.entryId, 'skip')
     assert.ok((e.body.data.tasks ?? []).every((t) => !/email|calendar|bug/i.test(t)))
     assert.equal(e.body.data.tasks?.length, 3)

@@ -21,6 +21,7 @@ import { ContextPage } from './SettingsContext'
 import { VoiceSection } from './SettingsVoice'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
+import { PhoneAccess } from '../components/onboarding/PhoneAccess'
 import { DevicesPage } from './SettingsDevices'
 import { Routines } from './Routines'
 import { ComputerSettings } from './SettingsComputer'
@@ -150,7 +151,7 @@ export function Settings() {
           )}
           {cur === 'computer' && <ComputerSettings />}
           {cur === 'apps' && <Apps />}
-          {cur === 'devices' && <DevicesPage />}
+          {cur === 'devices' && <><PhoneAccess kind="row" /><DevicesPage /></>}
           
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
