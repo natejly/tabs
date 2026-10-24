@@ -6,11 +6,10 @@ import { WorkingMark } from './WorkingMark'
 
 const FADE_MS = 200
 
-/** In-chat presence: a small bare rower at the bottom of the transcript while the Bot isn't idle. */
+/** In-chat presence while the Bot isn't idle. Normal mode: the working mark and the one-line status. Tweaker: the rower. */
 export function Presence({ agent }: { agent: { id: string; name: string; status: AgentStatus } }) {
   const { activity, advancedMode } = useApp()
   const busy = agent.status === 'thinking' || agent.status === 'working'
-  const detail = advancedMode && busy ? activity[agent.id] : undefined
   const [live, setLive] = useState(busy)
   const [out, setOut] = useState(false)
   useEffect(() => {
@@ -19,15 +18,32 @@ export function Presence({ agent }: { agent: { id: string; name: string; status:
     const t = setTimeout(() => setLive(false), FADE_MS)
     return () => clearTimeout(t)
   }, [busy])
+  return <PresenceView agent={agent} advancedMode={advancedMode} line={busy ? activity[agent.id] : undefined} live={live} out={out} />
+}
+
+export function PresenceView({ agent, advancedMode, line, live, out }: {
+  agent: { id: string; name: string; status: AgentStatus }
+  advancedMode: boolean
+  line?: string
+  live: boolean
+  out: boolean
+}) {
+  const busy = agent.status === 'thinking' || agent.status === 'working'
   if (!advancedMode) {
     if (!busy) return null
-    return <WorkingMark />
+    if (!line) return <WorkingMark />
+    return (
+      <div className="presence">
+        <WorkingMark />
+        <div className="activity-line shimmer" role="status">{line}</div>
+      </div>
+    )
   }
   if (!live && !busy) return null
   return (
     <div className={`presence${out && !busy ? ' out' : ''}`}>
       <BeanRower agent={agent} status={agent.status} size={64} fx={false} live />
-      {detail && <div className="activity-line shimmer" role="status" aria-label={detail}>{detail}</div>}
+      {line && <div className="activity-line shimmer" role="status" aria-label={line}>{line}</div>}
     </div>
   )
 }
