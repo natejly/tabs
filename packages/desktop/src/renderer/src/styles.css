@@ -543,7 +543,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* working indicator */
 .presence { width: 64px; transition: opacity 0.2s var(--ease); }
-.presence:has(.activity-line) { width: auto; display: flex; align-items: center; gap: var(--s-2); }
+.presence:has(.activity-line) { width: auto; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--s-2); }
 .activity-line { font-size: var(--fs-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workers-fold { margin: var(--s-2) 0; }
 .workers-fold > summary { cursor: pointer; }
@@ -665,8 +665,12 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .composer.dragging { border-color: var(--accent); border-style: dashed; background: var(--accent-soft); }
 .composer-row { display: flex; gap: var(--s-1); align-items: center; }
 .voice-mic { position: relative; }
+.voice-mic.prominent { width: 64px; height: 64px; border-radius: var(--radius-full); }
 .voice-mic.on { color: var(--st-working); }
 .voice-mic.on svg { fill: currentColor; }
+.mic-hint { color: var(--text-2); font-size: var(--fs-1); }
+.help-line { margin: var(--s-3) auto; max-width: var(--col-w); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.help-line p { margin: 0; }
 .boat-live { position: absolute; width: 12px; height: 4px; left: 10px; bottom: 5px; border-radius: 40% 40% 2px 2px; background: currentColor; pointer-events: none; animation: boat-rock 0.7s ease-in-out infinite; }
 @keyframes boat-rock { 50% { transform: translateY(1px) rotate(-8deg); } }
 .ptt-bar { display: flex; align-items: center; gap: 8px; padding: 2px 2px 6px; color: var(--st-working); font-size: var(--fs-1); }
