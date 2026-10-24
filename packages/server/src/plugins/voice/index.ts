@@ -1,5 +1,6 @@
 import { bodyLimit } from 'hono/body-limit'
 import type { PluginManifest } from '../types.js'
+import { S, str, type ToolDef } from '../../tools/types.js'
 import { SlotError } from '../../slots.js'
 import { VoiceError } from './errors.js'
 import { getOpenAiKey } from './key.js'
@@ -7,7 +8,7 @@ import { slidingLimiter } from './limit.js'
 import { realtimeUpgrades } from './realtime.js'
 import { OPENAI_VOICES, speechFor } from './speech.js'
 import { openAiFor, type Deps } from './transcriber.js'
-import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, type WhisperDeps } from './whisper.js'
+import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, whisperTranscriber, type WhisperDeps } from './whisper.js'
 import type { Ctx } from '../../ctx.js'
 
 export { openAiFor }
@@ -23,6 +24,33 @@ export function transcriberFor(ctx: Ctx, deps: Deps = {}) {
 const TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav']
 const MAX_BYTES = 10 * 1024 * 1024
 const MAX_CHARS = 4000
+const GUIDE = `Voice: when the owner asks to hear an answer ("say it", "read that out loud") or just sent a voice message, call voice_speak with the plain words to say, and also write the answer in the chat.`
+
+const speakTool: ToolDef = {
+  name: 'voice_speak',
+  description: 'Speak this reply aloud in the app. Use when the owner asks to hear an answer, or just sent a voice message. Pass the plain words to say, with no markdown.',
+  properties: { text: S('The words to speak, plain text, 4000 characters max') },
+  required: ['text'],
+  auditRedact: ['text'],
+  summary: () => 'Speak the reply',
+  async run(i) {
+    const text = str(i.text, 'text').trim()
+    if (!text) throw new Error('Nothing to say.')
+    return 'The app will speak that aloud.'
+  },
+}
+
+/** A short silent WAV so e2e can play a speak response without calling OpenAI. */
+function tinyWav(): Buffer {
+  const samples = 16
+  const data = samples * 2
+  const b = Buffer.alloc(44 + data)
+  b.write('RIFF', 0); b.writeUInt32LE(36 + data, 4); b.write('WAVE', 8)
+  b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22)
+  b.writeUInt32LE(16000, 24); b.writeUInt32LE(32000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34)
+  b.write('data', 36); b.writeUInt32LE(data, 40)
+  return b
+}
 
 /** The voice plugin. Dictation and speech only: no Bot tools, so nothing here is policy-gated or suggested. */
 export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}): PluginManifest {
@@ -32,7 +60,8 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     icon: 'mic',
     version: '1.0.0',
     description: 'Dictation and voice calls',
-    tools: [],
+    tools: [speakTool],
+    guide: GUIDE,
     hot: [],
     outbound: [],
     suggestable: false,
@@ -87,17 +116,23 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
       // `use`, not an inline middleware: the app rejects two routes with the same method and path.
       app.use('/api/voice/transcribe', bodyLimit({ maxSize: MAX_BYTES, onError: (c) => c.json({ error: 'too_large', message: 'That recording is too long.' }, 413) }))
       app.post('/api/voice/transcribe', async (c) => {
+        if (process.env.BOATHOUSE_VOICE_MOCK === '1') {
+          ctx.audit.log('voice.transcribe', undefined, { bytes: 1, ms: 0, ok: true })
+          return c.json({ text: 'mocked transcript' })
+        }
         const mime = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
         if (!TYPES.includes(mime)) return c.json({ error: 'unsupported', message: 'Unsupported audio type.' }, 415)
         const partial = c.req.query('partial') === '1'
         if (!(partial || c.req.query('spec') === '1' ? allowPartial() : allow())) return c.json({ error: 'rate_limited', message: 'Too many voice requests. Try again in a minute.' }, 429)
         const bytes = Buffer.from(await c.req.arrayBuffer())
         if (!bytes.length) return c.json({ error: 'empty', message: 'No audio received.' }, 400)
+        const requested = c.req.query('engine')
+        if (requested && requested !== 'local' && requested !== 'openai') return c.json({ error: 'bad_engine', message: 'Unknown dictation engine.' }, 400)
         const t0 = Date.now()
         try {
           const audio = { bytes, mime: c.req.header('content-type')! }
           const language = /^[a-z]{2,3}$/i.test(c.req.query('language') ?? '') ? c.req.query('language') : undefined
-          const slot = transcriberFor(ctx, deps)
+          const slot = requested === 'openai' ? openAiFor(ctx, deps) : requested === 'local' ? whisperTranscriber(ctx, deps) : transcriberFor(ctx, deps)
           const { text } = partial && slot.partial ? await slot.partial(audio, { language }) : await slot.transcribe(audio, { fast: partial || c.req.query('fast') === '1', language })
           ctx.audit.log(partial ? 'voice.transcribe_partial' : 'voice.transcribe', undefined, { bytes: bytes.length, ms: Date.now() - t0, ok: true })
           return c.json({ text })
@@ -110,6 +145,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
 
       app.use('/api/voice/speak', bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: 'too_large', message: 'That text is too long to read aloud.' }, 413) }))
       app.post('/api/voice/speak', async (c) => {
+        if (process.env.BOATHOUSE_VOICE_MOCK === '1') return new Response(new Uint8Array(tinyWav()), { headers: { 'content-type': 'audio/wav' } })
         const b = (await c.req.json().catch(() => ({}))) as { text?: unknown; voice?: unknown }
         if (typeof b.text !== 'string' || !b.text.trim()) return c.json({ error: 'empty', message: 'Nothing to say.' }, 400)
         if (b.text.length > MAX_CHARS) return c.json({ error: 'too_large', message: 'That text is too long to read aloud.' }, 413)

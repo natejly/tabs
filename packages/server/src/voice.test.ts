@@ -15,6 +15,7 @@ let calls: Call[] = []
 let reply: (c: Call) => Response | Promise<Response> = () => Response.json({ text: '  hello world \n' })
 beforeEach(() => {
   delete process.env.OPENAI_API_KEY
+  delete process.env.BOATHOUSE_VOICE_MOCK
   resetTranscriberFallback()
   calls = []
   reply = () => Response.json({ text: '  hello world \n' })
@@ -33,6 +34,26 @@ const mk = (key = true) => {
   return { ...m, app, auth, tr, sp }
 }
 const model = (c: Call) => (c.init.body as FormData).get('model')
+
+test('voice_speak tells the app to speak and does not keep the words in the audit shape', async () => {
+  const t = mk(false)
+  try {
+    const tool = t.ctx.plugins.get('voice')!.tools.find((x) => x.name === 'voice_speak')!
+    assert.deepEqual(tool.auditRedact, ['text'])
+    assert.match(await tool.run({ text: '  hello there  ' }, {} as never), /speak/i)
+    await assert.rejects(tool.run({ text: '   ' }, {} as never))
+  } finally { t.cleanup() }
+})
+
+test('transcribe ?engine= uses that engine and rejects an unknown one', async () => {
+  const t = mk(true)
+  try {
+    assert.equal((await t.tr(new Uint8Array([1, 2, 3]), 'audio/wav', '?engine=nope')).status, 400)
+    const ok = await t.tr(new Uint8Array([1, 2, 3]), 'audio/wav', '?engine=openai')
+    assert.equal(ok.status, 200)
+    assert.equal(model(calls.at(-1)!), 'gpt-4o-transcribe')
+  } finally { t.cleanup() }
+})
 
 test('status: no key needs_connection; env or stored key ready', () => {
   const t = mk(false)
