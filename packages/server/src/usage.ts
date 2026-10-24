@@ -1,8 +1,7 @@
 import { BUDGET_ALERT_PCTS, featureOf, resolveTimezone } from '@boathouse/protocol'
-import type { BudgetFeature, ProviderId, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
+import type { BillingSource, BudgetFeature, ProviderId, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { BetaMessage } from './claude.js'
 import { kvGet, kvSet, type DB } from './db.js'
-
 import { priceOf, providerOf } from './providers/models.js'
 
 const WEB_REQUEST_USD = 0.01 // server tool uses (web search/fetch), per request
@@ -52,7 +51,21 @@ export class Usage {
     db.exec(`CREATE TABLE IF NOT EXISTS usage(day TEXT NOT NULL, agent_id TEXT NOT NULL, source TEXT NOT NULL, model TEXT NOT NULL,
       input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0,
       cache_write INTEGER NOT NULL DEFAULT 0, server_tools INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0,
-      PRIMARY KEY(day, agent_id, source, model))`)
+      billing TEXT NOT NULL DEFAULT 'api_key',
+      PRIMARY KEY(day, agent_id, source, model, billing))`)
+    const cols = db.prepare('PRAGMA table_info(usage)').all() as { name: string }[]
+    if (!cols.some((c) => c.name === 'billing')) {
+      db.exec(`ALTER TABLE usage RENAME TO usage_old;
+        CREATE TABLE usage(day TEXT NOT NULL, agent_id TEXT NOT NULL, source TEXT NOT NULL, model TEXT NOT NULL,
+          input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0,
+          cache_write INTEGER NOT NULL DEFAULT 0, server_tools INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0,
+          billing TEXT NOT NULL DEFAULT 'api_key',
+          PRIMARY KEY(day, agent_id, source, model, billing));
+        INSERT INTO usage(day,agent_id,source,model,input,output,cache_read,cache_write,server_tools,usd,billing)
+          SELECT day,agent_id,source,model,input,output,cache_read,cache_write,server_tools,usd,
+            CASE WHEN model LIKE 'local:%' THEN 'local' ELSE 'api_key' END FROM usage_old;
+        DROP TABLE usage_old;`)
+    }
   }
 
   /** Called after every record (budget alerts). A throwing hook never breaks recording. */
@@ -60,17 +73,18 @@ export class Usage {
 
   today = (): string => dayOf(this.now(), resolveTimezone(this.settings().timezone))
 
-  record(o: { agentId?: string; source?: string; model: string; tokens: Tokens }): number {
-    const cost = estimateUsd(o.model, o.tokens)
+  record(o: { agentId?: string; source?: string; model: string; tokens: Tokens; billing?: BillingSource }): number {
+    const billing: BillingSource = o.billing ?? (o.model.startsWith('local:') ? 'local' : 'api_key')
+    const cost = billing === 'subscription' ? 0 : estimateUsd(o.model, o.tokens)
     const t = o.tokens
     this.db
       .prepare(
-        `INSERT INTO usage(day,agent_id,source,model,input,output,cache_read,cache_write,server_tools,usd) VALUES(?,?,?,?,?,?,?,?,?,?)
-         ON CONFLICT(day,agent_id,source,model) DO UPDATE SET input=input+excluded.input, output=output+excluded.output,
+        `INSERT INTO usage(day,agent_id,source,model,input,output,cache_read,cache_write,server_tools,usd,billing) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(day,agent_id,source,model,billing) DO UPDATE SET input=input+excluded.input, output=output+excluded.output,
          cache_read=cache_read+excluded.cache_read, cache_write=cache_write+excluded.cache_write,
          server_tools=server_tools+excluded.server_tools, usd=usd+excluded.usd`,
       )
-      .run(this.today(), o.agentId ?? '', o.source ?? 'user', o.model, t.input, t.output, t.cacheRead, t.cacheWrite, t.serverTools, cost)
+      .run(this.today(), o.agentId ?? '', o.source ?? 'user', o.model, t.input, t.output, t.cacheRead, t.cacheWrite, t.serverTools, cost, billing)
     try {
       this.onRecord?.(o.agentId)
     } catch {}
@@ -141,7 +155,9 @@ export class Usage {
       rows: rows.map(
         (r): UsageRow => ({
           day: r.day, agentId: r.agent_id, source: r.source, model: r.model, inputTokens: r.input, outputTokens: r.output,
-          cacheReadTokens: r.cache_read, cacheWriteTokens: r.cache_write, usd: r.usd, priced: isPriced(r.model),
+          cacheReadTokens: r.cache_read, cacheWriteTokens: r.cache_write, usd: r.usd,
+          priced: r.billing === 'subscription' ? false : isPriced(r.model),
+          billing: r.billing === 'subscription' || r.billing === 'local' ? r.billing : 'api_key',
         }),
       ),
       today: this.spentToday(),
