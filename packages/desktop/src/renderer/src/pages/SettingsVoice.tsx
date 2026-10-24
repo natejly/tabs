@@ -1,4 +1,4 @@
-import { DEFAULT_VOICE_SETTINGS, type LocalWhisperStatus, type MicStatus, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_VOICE_SETTINGS, type LocalWhisperStatus, type MicStatus, type VoiceEngineChoice, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
@@ -28,6 +28,8 @@ export function VoiceSection() {
   const [keying, setKeying] = useState(false)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pttMode, setPttMode] = useState<'fn' | 'shortcut' | null>(null)
+  const [wakeNote, setWakeNote] = useState<string | null>(null)
 
   const refresh = useCallback(() => {
     voiceInfo().then(setInfo).catch(() => setInfo({ dictation: { available: false }, openaiVoices: [], transcriber: { chosen: 'openai', openaiReady: false }, local: NO_LOCAL, realtime: { available: false } }))
@@ -36,8 +38,10 @@ export function VoiceSection() {
   useEffect(() => {
     refresh()
     vd().listVoices().then(setVoices).catch(() => {})
+    vd().pttMode?.().then(setPttMode).catch(() => {})
+    const off = vd().onWakeState?.((s) => setWakeNote(s.armed ? null : s.reason ?? null))
     window.addEventListener('focus', refresh)
-    return () => { window.removeEventListener('focus', refresh); stopSpeaking() }
+    return () => { window.removeEventListener('focus', refresh); off?.(); stopSpeaking() }
   }, [refresh])
 
   const save = async (p: Partial<VoiceSettings>) => {
@@ -54,7 +58,7 @@ export function VoiceSection() {
   const hasKey = !!info?.openaiVoices.length
   const natural = vs.engine === 'openai' && hasKey
   const value = natural ? OPENAI + vs.openaiVoice : vs.sayVoice ?? ''
-  const pick = (v: string) => (v.startsWith(OPENAI) ? save({ engine: 'openai', openaiVoice: v.slice(OPENAI.length) }) : save({ engine: 'local', sayVoice: v }))
+  const pick = (v: string) => (v.startsWith(OPENAI) ? save({ engine: 'openai', tts: 'openai', openaiVoice: v.slice(OPENAI.length) }) : save({ engine: 'local', tts: 'local', sayVoice: v }))
 
   return (
     <div className="stack gap-3" role="group" aria-label="Voice">
@@ -77,6 +81,41 @@ export function VoiceSection() {
       <Field label="Quick entry shortcut" error={err}>
         {(id) => <ShortcutField id={id} value={vs.shortcut} defaultValue={DEFAULT_VOICE_SETTINGS.shortcut} onChange={(s) => save({ shortcut: s })} />}
       </Field>
+      <Field label="Push-to-talk fallback">
+        {(id) => <ShortcutField id={id} ariaLabel="Push-to-talk shortcut" value={vs.pttShortcut} defaultValue={DEFAULT_VOICE_SETTINGS.pttShortcut} onChange={(s) => save({ pttShortcut: s })} />}
+      </Field>
+      <span className="hint">{pttMode === 'fn' ? 'Hold the fn (Globe) key to dictate into the open chat, then release to send.' : 'The fn key needs Input Monitoring. Press the shortcut to start, and press it again to send.'} {pttMode !== 'fn' && <button type="button" className="btn sm" onClick={() => void vd().openInputSettings?.()}>Input Monitoring</button>}</span>
+      <Field label="Dictation">
+        {(id) => (
+          <>
+            <select id={id} value={vs.stt} onChange={(e) => void save({ stt: e.target.value as VoiceEngineChoice })}>
+              <option value="auto">Auto</option>
+              <option value="local">whisper.cpp on this Mac</option>
+              <option value="openai">OpenAI Whisper</option>
+            </select>
+            <span className="hint">whisper.cpp stays on this Mac. Private, free, and a little slower. The small English model downloads the first time.</span>
+            <span className="hint">OpenAI Whisper sends the recording to OpenAI. Quicker, and billed to your key.</span>
+            <span className="hint">Auto uses OpenAI when a key is saved, and whisper.cpp when there isn’t one. A choice you make here stays put when the key changes.</span>
+          </>
+        )}
+      </Field>
+      <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />
+      <Field label="Spoken replies">
+        {(id) => (
+          <>
+            <select id={id} value={vs.tts} onChange={(e) => void save({ tts: e.target.value as VoiceEngineChoice })}>
+              <option value="auto">Auto</option>
+              <option value="openai">OpenAI</option>
+              <option value="local">macOS voice</option>
+            </select>
+            <span className="hint">OpenAI sends the reply text out to make a natural voice, billed to your key. Audio starts as it arrives.</span>
+            <span className="hint">The macOS voice stays on this Mac. Private, offline, and free.</span>
+          </>
+        )}
+      </Field>
+      <label className="check"><input type="checkbox" checked={vs.wake} onChange={(e) => void save({ wake: e.target.checked })} /> Wake word</label>
+      <span className="hint">“Hey Boathouse” starts a hands-free session. Listening stays on this Mac and is off until you turn it on. macOS will ask for the microphone and on-device speech recognition. To use a different keyword, train an openWakeWord model or a Porcupine keyword and swap the phrase in the wake helper.</span>
+      {wakeNote && <span className="hint" role="status">{wakeNote}</span>}
       <Field label="Voice">
         {(id) => (
           <>
