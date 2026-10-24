@@ -27,6 +27,7 @@ import { PhoneAccess } from '../components/onboarding/PhoneAccess'
 import { DevicesPage } from './SettingsDevices'
 import { Routines } from './Routines'
 import { ComputerSettings } from './SettingsComputer'
+import { RecentErrors } from './RecentErrors'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -297,15 +298,25 @@ function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: stri
 
 function LoopLog() {
   const [lines, setLines] = useState<string[] | null>(null)
+  const [errors, setErrors] = useState<{ ts: string; scope: string; msg: string; botId?: string }[] | null>(null)
   const [err, setErr] = useState<unknown>(null)
-  const load = useCallback(() => { setErr(null); api.loopLog().then(setLines).catch((e) => { setErr(e); setLines([]) }) }, [])
+  const load = useCallback(() => {
+    setErr(null)
+    api.loopLog().then(setLines).catch((e) => { setErr(e); setLines([]) })
+    api.recentErrors().then(setErrors).catch((e) => { setErr(e); setErrors([]) })
+  }, [])
   useEffect(() => { load() }, [load])
   return (
-    <Sec title="Loop log">
-      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <div><button className="btn sm" onClick={load}>Refresh</button></div>
-      <pre className="pane-instructions">{lines?.length ? lines.join('\n') : lines ? 'Empty' : ''}</pre>
-    </Sec>
+    <>
+      <Sec title="Loop log">
+        <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+        <div><button className="btn sm" onClick={load}>Refresh</button></div>
+        <pre className="pane-instructions">{lines?.length ? lines.join('\n') : lines ? 'Empty' : ''}</pre>
+      </Sec>
+      <Sec title="Recent errors">
+        {errors ? <RecentErrors rows={errors} /> : null}
+      </Sec>
+    </>
   )
 }
 

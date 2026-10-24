@@ -1,3 +1,4 @@
+import { log } from './log.js';
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Ctx } from './ctx.js'
@@ -15,7 +16,7 @@ export function logLatency(ctx: Ctx, segId: string, askAt: number, first: number
   if (!s) return
   stamps.delete(segId) // once per segment
   const row = { at: first, segId, engine: s.engine, ...(s.speechEnd ? { cutMs: s.received - s.speechEnd, totalMs: first - s.speechEnd } : {}), transcribeMs: s.transcribed, storedToAskMs: askAt - s.stored, askToFirstTokenMs: first - askAt }
-  console.log(`[overlay-latency] ${Object.entries(row).filter(([k]) => k !== 'at' && k !== 'segId').map(([k, v]) => `${k}=${v}`).join(' ')}`)
+  log.info('overlay-latency', `[overlay-latency] ${Object.entries(row).filter(([k]) => k !== 'at' && k !== 'segId').map(([k, v]) => `${k}=${v}`).join(' ')}`)
   const dir = path.join(ctx.cfg.dataRoot, 'logs')
   fs.promises.mkdir(dir, { recursive: true }).then(() => fs.promises.appendFile(path.join(dir, 'overlay-latency.jsonl'), `${JSON.stringify(row)}\n`)).catch(() => {})
 }

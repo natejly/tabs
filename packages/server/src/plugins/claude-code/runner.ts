@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import fs from 'node:fs'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -253,7 +254,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
 async function pump(ctx: Ctx, l: Live): Promise<void> {
   try {
     for await (const m of l.query) {
-      try { handle(ctx, l, m) } catch (e) { console.error('[claude-code] message failed:', errMsg(e)) }
+      try { handle(ctx, l, m) } catch (e) { log.error('claude-code', '[claude-code] message failed:', { extra: errMsg(e) }) }
     }
     finish(ctx, l, 'failed', 'The Claude Code process ended unexpectedly')
   } catch (e) {
@@ -356,7 +357,7 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
       handle: `claude-code:${s.id}`, sessionId: ctx.agents.get(s.agentId)?.currentSessionId, cwd: s.cwd,
       logPath: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.log`), watchPid: false,
     })
-  } catch (e) { console.error('[claude-code] job register failed:', errMsg(e)) }
+  } catch (e) { log.error('claude-code', '[claude-code] job register failed:', { extra: errMsg(e) }) }
   void pump(ctx, l)
 }
 

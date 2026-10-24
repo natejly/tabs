@@ -1,3 +1,4 @@
+import { log } from './log.js';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { getRequestListener } from '@hono/node-server'
@@ -60,14 +61,14 @@ export function listenExtra(host: string | null): Promise<{ restartRequired: boo
     const s = createServer(reqListener!)
     if (onUpgrade) s.on('upgrade', onUpgrade)
     const fail = (err: Error) => {
-      console.error('[server] extra bind', err.message)
+      log.error('server', '[server] extra bind', { extra: err.message })
       s.close()
       if (g === gen) resolve({ restartRequired: true })
     }
     s.once('error', fail)
     s.listen(port, host, () => {
       s.off('error', fail)
-      s.on('error', (err) => console.error('[server] extra bind', err.message))
+      s.on('error', (err) => log.error('server', '[server] extra bind', { extra: err.message }))
       if (g !== gen) { s.close(); return }
       extra = s
       hosts = ['127.0.0.1', host]

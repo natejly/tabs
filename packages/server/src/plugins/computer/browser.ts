@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 /**
  * The ONE place other code reaches the Bot's browser (this plugin, and Chrome import). Mirrors the `Browser` slot interface in
  * docs/superpowers/specs/2026-10-22-capability-slots-design.md; today it is Chromium inside the Bot's sandbox (`browser:box`).
@@ -37,7 +38,7 @@ export function createBoxBrowser(of: Sandbox | ((agentId: string) => Sandbox)): 
       if (await up(id)) return 'ready'
       const r = await sandbox.exec(id, 'box-browser', { timeoutSec: 40, as: 'screen' })
       if (r.exitCode !== 0) throw new Error(`The browser did not start: ${r.output.trim().slice(-300)}`)
-      for (const cb of [...(listeners.get(id) ?? [])]) try { cb() } catch (e) { console.error('[browser] onStart listener failed:', e) }
+      for (const cb of [...(listeners.get(id) ?? [])]) try { cb() } catch (e) { log.error('browser', '[browser] onStart listener failed:', { extra: e }) }
       return 'ready'
     },
     async cdp(id) {

@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import { DEFAULT_PROACTIVITY, type Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
@@ -57,7 +58,7 @@ function startInterview(ctx: Ctx, agentId: string): void {
   setState(ctx, agentId, 'asked')
   // hidden: the Bot speaks first, no owner message in the chat. The briefing is the `context` block below (while state is 'asked').
   void ctx.loop.sendPrompt({ agentId, messageId: uid(), text: '[Boathouse] You were just created. Begin the setup conversation now.', initiator: 'agent', hidden: true })
-    .catch((e) => console.error(`[botintro] start failed: ${e instanceof Error ? e.message : e}`))
+    .catch((e) => log.error('botintro', `[botintro] start failed: ${e instanceof Error ? e.message : e}`))
 }
 
 const interviewBrief = (ctx: Ctx, agent: Agent): string => {
