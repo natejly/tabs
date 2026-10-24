@@ -33,11 +33,10 @@ export function MeetingsView({ plugin }: { plugin: AppRow }) {
         {rows && rows.length === 0 && <p className="hint">No meetings yet.</p>}
         {rows && rows.length > 0 && (
           <ul className="list">{rows.map((m) => (
-            <li key={m.id} className="row gap" style={{ cursor: 'pointer' }} onClick={() => openBeside({ type: 'meeting', id: m.id, title: m.title }, m.agentId)}>
+            <li key={m.id} className="row gap" style={{ cursor: 'pointer' }} onClick={() => (m.fileId ? openBeside({ type: 'file', id: m.fileId, title: `${m.title}.md`, kind: 'md' }, m.agentId) : openBeside({ type: 'meeting', id: m.id, title: m.title }, m.agentId))}>
               <strong className="grow truncate">{m.title}</strong>
               <span className="hint">{new Date(m.startedAt).toLocaleDateString()}</span>
               <span className="badge">{STATE[m.state]}</span>
-              {m.fileId && <button className="btn sm" onClick={(e) => { e.stopPropagation(); openBeside({ type: 'file', id: m.fileId!, title: m.title, kind: 'md' }, m.agentId) }}>Open notes</button>}
             </li>
           ))}</ul>
         )}
