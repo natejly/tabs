@@ -2,9 +2,10 @@ import type { Agent, BoxResponse, ConciergeMode, BoxState, Effort, ProviderInfo 
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { ModelPicker } from '../components/ModelPicker'
-import { ModelSelect, modelOptions, useProviders } from '../components/ModelSelect'
+import { groupModels, ModelSelect, useProviders } from '../components/ModelSelect'
 import { useApp } from '../context'
 import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
+import { shownError } from '../lib/visibility'
 import { Sec, type Save } from './common'
 import { VoiceAdvanced } from './SettingsVoice'
 
@@ -36,6 +37,7 @@ export function ModelsPage({ save }: { save: Save }) {
       <div className="stack gap">
         <span className="item-title">Providers</span>
         <p className="hint">API keys are encrypted on the server and never shown again once saved.</p>
+        <ChatGptPlan />
         {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
         <LocalBackends reload={reload} />
       </div>
@@ -45,7 +47,7 @@ export function ModelsPage({ save }: { save: Save }) {
       <Field label="Reviewer model">
         {(id) => (
           <>
-            {list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={modelOptions(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />}
+            {list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />}
             <span className="hint">Checks risky actions before they run. If its provider has no key, those actions wait for you.</span>
           </>
         )}
@@ -56,7 +58,7 @@ export function ModelsPage({ save }: { save: Save }) {
             <label className="check"><Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} /> Show what a Bot is doing while it works</label>
             <span className="hint">Simple chat only (Tweaker mode shows the Bot's thinking instead and makes no extra calls). A small fast model writes the line from tool names and the Bot's reasoning; without one, plain labels are used.</span>
             {settings.activity.enabled && (list
-              ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }, ...modelOptions(list, true)]} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
+              ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, true)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
               : <Skeleton lines={1} />)}
           </>
         )}
@@ -90,6 +92,46 @@ export function ModelsPage({ save }: { save: Save }) {
         )}
       </details>
     </Sec>
+  )
+}
+
+const USAGE_URL = 'https://chatgpt.com/settings/usage'
+
+/** ChatGPT subscription. The token is not an API key. Remaining usage is shown only when the API provides it. */
+function ChatGptPlan() {
+  const { settings, patchSettings, advancedMode } = useApp()
+  const [row, setRow] = useState<{ status: string; sharing: boolean; email?: string; usage: number | null; usageNote: string; manageUrl: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const load = useCallback(() => api.chatgpt().then(setRow).catch(() => setRow(null)), [])
+  useEffect(() => { void load() }, [load])
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setNote(null)
+    try { await fn(); await load() } catch (e) { setNote(shownError(errText(e), advancedMode)) } finally { setBusy(false) }
+  }
+  const on = row?.status === 'connected' && row.sharing
+  const again = row?.status === 'reauth_required'
+  return (
+    <div className="card" role="group" aria-label="ChatGPT plan">
+      <div className="row gap">
+        <strong className="grow">ChatGPT plan</strong>
+        {on ? <span className="badge ok">Connected</span> : <span className="badge">{again ? 'Needs sign-in' : 'Not connected'}</span>}
+      </div>
+      {on && <p className="hint">Using ChatGPT plan{row?.email ? ` · ${row.email}` : ''}</p>}
+      {on && row?.usage == null && <p className="hint">{row.usageNote}</p>}
+      {on && typeof row?.usage === 'number' && <p className="hint">{row.usage} left this week</p>}
+      {on && <a href={row?.manageUrl || USAGE_URL} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(row?.manageUrl || USAGE_URL).catch(() => {}) }}>Manage usage</a>}
+      {again && <p className="hint">Sign in again to keep using your plan.</p>}
+      <div className="row gap">
+        {!on && <button className="btn sm primary" disabled={busy} aria-busy={busy} onClick={() => void run(() => api.connectApp('chatgpt', { step: 'start' }))}>Sign in with ChatGPT</button>}
+        {on && <button className="btn sm ghost danger" disabled={busy} onClick={() => void run(() => api.disconnectApp('chatgpt'))}>Sign out</button>}
+      </div>
+      <div className="row gap">
+        <Switch label="When my ChatGPT plan runs out, use my API key" checked={settings.planFallback === true} onChange={(v) => void patchSettings({ planFallback: v })} />
+        <span>When my ChatGPT plan runs out, use my API key</span>
+      </div>
+      {note && <div className="error-text" role="alert">{note}</div>}
+    </div>
   )
 }
 
@@ -148,11 +190,12 @@ function ProviderCard({ p, reload }: { p: ProviderInfo; reload(): Promise<unknow
     const fresh = (await api.providers()).find((x) => x.id === p.id)
     if (!fresh?.connected) throw new Error(fresh?.error ?? 'Not connected')
   }, 'Connection OK')
+  const title = p.id === 'openai' ? 'OpenAI (API key)' : p.name
   const pill = p.connected ? <span className="badge ok">Connected</span> : p.error ? <span className="badge bad">Not working</span> : <span className="badge">Not connected</span>
   return (
-    <div className="card" role="group" aria-label={p.name}>
+    <div className="card" role="group" aria-label={title}>
       <div className="row gap">
-        <strong className="grow">{p.name}</strong>
+        <strong className="grow">{title}</strong>
         {pill}
       </div>
       <div className="hint">

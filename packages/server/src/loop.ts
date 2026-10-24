@@ -1045,6 +1045,7 @@ export class Loop {
       const lastRound = round === maxRounds - 1 // L6: no tools on the last allowed round, so the turn ends with a summary
       const streams = new BlockStreams(ctx, t, quiet, pro, o.hold, () => turn.replyTo ?? answers)
       let msg: BetaMessage
+      let paid: TurnRequest['paid']
       try {
         const call = () => {
           const history = pruneImages(withNative(ctx.msgs.load(t.mSessionId), o.native))
@@ -1059,7 +1060,7 @@ export class Loop {
               ...(snap.defs.some((d) => d.streamInput) ? { streamTools: snap.defs.filter((d) => d.streamInput).map((d) => d.name) } : {}),
           }
           if (!quiet && !o.child) notifyRequest(ctx, { agentId: t.agent.id, sessionId: t.tSessionId, request })
-          return ctx.claude.stream(request, streams)
+          return ctx.claude.stream(request, streams).then((msg) => { paid = request.paid; return msg })
         }
         try {
           msg = await call()
@@ -1079,12 +1080,13 @@ export class Loop {
       const used = tokensOf(msg)
       if (used.input + used.output + used.cacheRead + used.cacheWrite > 0) {
         const model = o.model ?? ctx.settings.modelFor(t.agent)
+        const billing = paid?.billing ?? (model.startsWith('local:') ? 'local' as const : 'api_key' as const)
         acc.input += used.input; acc.output += used.output; acc.cacheRead += used.cacheRead; acc.cacheWrite += used.cacheWrite
-        const usd = estimateUsd(model, used)
+        const usd = billing === 'subscription' ? 0 : estimateUsd(model, used)
         acc.usd += usd
         o.onUsage?.(usd)
         acc.tools += msg.content.filter((b) => b.type === 'tool_use').length
-        streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: isPriced(model), ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
+        streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: billing === 'subscription' ? false : isPriced(model), billing, ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
       }
       streams.finish(msg.content)
       if (o.child) {

@@ -2,8 +2,11 @@ import type { Ctx } from './ctx.js'
 import { runtimeFor } from './plugins/local/index.js'
 import { completionRows, isQuickLocal } from './plugins/local/runtime.js'
 export { localQuickReady } from './plugins/local/runtime.js'
+import { payFor, PlanStop } from './plugins/chatgpt/pay.js'
+import { planFor, postNote } from './plugins/chatgpt/session.js'
 import { resolveKey } from './providers/keys.js'
 import { postJson } from './providers/wire.js'
+import type { BillingSource } from '@boathouse/protocol'
 
 export const DECISIONS_MODEL = 'gpt-6-luna'
 export const QUICK_SURE = 0.95
@@ -24,12 +27,12 @@ interface Opts { signal?: AbortSignal; fetch?: typeof fetch; timeoutMs?: number;
 interface UsageLike { input_tokens?: number; output_tokens?: number; prompt_tokens?: number; completion_tokens?: number; input_tokens_details?: { cached_tokens?: number } }
 interface RawA { type?: string; name?: string; probability?: number; option?: string; probabilities?: Record<string, number> }
 
-const meter = (ctx: Ctx, model: string, usage: UsageLike | undefined, chars: number, o: Opts) => {
+const meter = (ctx: Ctx, model: string, usage: UsageLike | undefined, chars: number, o: Opts, billing?: BillingSource) => {
   const cached = usage?.input_tokens_details?.cached_tokens ?? 0
   const input = usage?.input_tokens ?? usage?.prompt_tokens ?? Math.max(1, Math.ceil(chars / 4))
   const output = usage?.output_tokens ?? usage?.completion_tokens ?? 1
   ctx.usage.record({
-    model, agentId: o.agentId, source: o.source ?? 'triage',
+    model, agentId: o.agentId, source: o.source ?? 'triage', billing,
     tokens: { input: Math.max(0, input - cached), output, cacheRead: cached, cacheWrite: 0, serverTools: 0 },
   })
 }
@@ -94,15 +97,23 @@ function responseRows(j: { output?: { content?: { logprobs?: { token?: string; l
 }
 
 async function responsesChoice(ctx: Ctx, prompt: string, labels: string[], o: Opts): Promise<{ option: string; probability: number } | null> {
-  const key = resolveKey(ctx, 'openai')?.key
-  if (!key) return null
-  const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 3000), ...(o.signal ? [o.signal] : [])])
-  const res = await postJson('OpenAI', o.fetch ?? globalThis.fetch, 'https://api.openai.com/v1/responses', key, {
-    model: 'gpt-5-nano', input: prompt, store: false, max_output_tokens: 32, include: ['message.output_text.logprobs'],
-  }, signal)
-  const j = (await res.json()) as { usage?: UsageLike; output?: { content?: { logprobs?: { token?: string; logprob?: number; top_logprobs?: { token?: string; logprob?: number }[] }[] }[] }[] }
-  meter(ctx, 'openai:gpt-5-nano', j.usage, prompt.length, o)
-  return bestLabel(responseRows(j), labels)
+  try {
+    const { value: j, billing } = await payFor({
+      modelId: 'gpt-5-nano', images: false, agentId: o.agentId, plan: planFor(ctx), apiKey: () => resolveKey(ctx, 'openai')?.key, noKey: 'No OpenAI key',
+      run: async (token) => {
+        const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 3000), ...(o.signal ? [o.signal] : [])])
+        const res = await postJson('OpenAI', o.fetch ?? globalThis.fetch, 'https://api.openai.com/v1/responses', token, {
+          model: 'gpt-5-nano', input: prompt, store: false, max_output_tokens: 32, include: ['message.output_text.logprobs'],
+        }, signal)
+        return (await res.json()) as { usage?: UsageLike; output?: { content?: { logprobs?: { token?: string; logprob?: number; top_logprobs?: { token?: string; logprob?: number }[] }[] }[] }[] }
+      },
+    })
+    meter(ctx, 'openai:gpt-5-nano', j.usage, prompt.length, o, billing)
+    return bestLabel(responseRows(j), labels)
+  } catch (e) {
+    if (e instanceof PlanStop) postNote(ctx, o.agentId, e.message)
+    return null
+  }
 }
 
 /** llama-server `/completion` logprobs. `base` is `http://127.0.0.1:<port>`. */

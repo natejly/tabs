@@ -72,10 +72,12 @@ const KNOWN: [RegExp, string, string?][] = [
   [/^claude-haiku/, 'Claude Haiku', 'Fast'],
 ]
 const SKIP = /embed|whisper|tts|audio|realtime|transcribe|dall-e|image|moderation|davinci|babbage|computer-use|search-preview/i
+/** Voice, images, embeddings and moderation stay off the chat catalog. */
+export const isChatModel = (id: string): boolean => !SKIP.test(id)
 
 /** `id` is the bare provider id; the caller prefixes it. Returns undefined for models that are not chat models. */
 export function describeModel(provider: ProviderId, id: string, contextWindow?: number): ModelInfo | undefined {
-  if (SKIP.test(id)) return undefined
+  if (!isChatModel(id)) return undefined
   if (provider === 'openai') {
     const m = openAiModel(id)
     return m && { id: `openai:${id}`, label: m.label, ...(m.ctx ? { contextWindow: m.ctx } : {}), ...(m.hint ? { hint: m.hint } : {}), group: m.latest ? 'latest' : 'older', price: priceHint(m) }
