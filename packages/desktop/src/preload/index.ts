@@ -86,7 +86,7 @@ const api: DesktopApi = {
     onWakeState: (cb) => sub('voice:wake-state', (s: { armed: boolean; reason?: string }) => cb(s)),
     overlay: {
       sync: (state) => ipcRenderer.invoke('voice-overlay:sync', state),
-      onCommand: (cb) => sub('voice-overlay:cmd', (c: 'mute' | 'end') => { if (c === 'mute' || c === 'end') cb(c) }),
+      onCommand: (cb) => sub('voice-overlay:cmd', (c: 'settings' | 'mute' | 'end') => { if (c === 'settings' || c === 'mute' || c === 'end') cb(c) }),
     },
     overlayWindow: {
       onState: (cb) => sub('voice-overlay:state', (s: VoiceOverlayState) => cb(s)),
