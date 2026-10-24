@@ -39,7 +39,8 @@ export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
-export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Tweaker mode). */ price?: string }
+export type BillingSource = 'subscription' | 'api_key' | 'local'
+export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Tweaker mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local' }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
   id: ProviderId
@@ -100,6 +101,8 @@ export interface Settings {
   assistant: AssistantSettings
   /** Cheap yes/no helper for review, routing and gates. Off: those go straight to the regular reviewer or the owner. */
   quickChecks: QuickCheckSettings
+  /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default off. */
+  planFallback: boolean
 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Tweaker mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
@@ -275,6 +278,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activity: { enabled: true, model: '' },
   assistant: DEFAULT_ASSISTANT,
   quickChecks: DEFAULT_QUICK_CHECKS,
+  planFallback: false,
 }
 
 // ---- 1.1 Agents ----
@@ -752,6 +756,8 @@ export interface TurnStats {
   toolCalls: number
   /** What went into this turn (injected or opened). Metadata only; never prompt text. */
   manifest?: ManifestItem[]
+  /** Which connection paid for the last model call in this turn. */
+  billing?: BillingSource
 }
 
 /** One thing that went into a turn: injected into the prompt, or opened by the Bot. */
@@ -976,6 +982,8 @@ export interface UsageRow {
   usd: number
   /** false = no price known for this model: usd is 0 and the UI shows "—". */
   priced?: boolean
+  /** Which connection paid. Subscription rows are unpriced. */
+  billing?: BillingSource
 }
 export interface UsageResponse {
   rows: UsageRow[]

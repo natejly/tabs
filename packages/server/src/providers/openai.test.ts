@@ -118,7 +118,8 @@ test('stream: handlers fire, final message synthesized, request is authed and st
 test('errors: http error carries the provider message; missing key throws', async () => {
   const f = (async () => new Response(JSON.stringify({ error: { message: 'Incorrect API key' } }), { status: 401 })) as unknown as typeof fetch
   await assert.rejects(createOpenAI({ key: () => 'bad', fetch: f }).stream(req(), { start() {}, delta() {} }), (e: any) => e.status === 401 && /Incorrect API key/.test(e.message))
-  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req(), { start() {}, delta() {} }), /No OpenAI API key/)
+  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req(), { start() {}, delta() {} }), /This request includes an image/)
+  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req({ messages: [{ role: 'user', content: 'hi' }] as TurnRequest['messages'] }), { start() {}, delta() {} }), /No OpenAI API key/)
 })
 
 test('review: json_schema format, parsed, usage reported', async () => {
