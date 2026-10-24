@@ -12,7 +12,18 @@ struct BoathouseApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 .onOpenURL { state.handle($0) }
-                .task { state.launch() }
+                .task {
+                    state.launch()
+                    #if DEBUG
+                    let args = ProcessInfo.processInfo.arguments
+                    if args.contains("-screen-preview") || args.contains("-talk-preview") {
+                        state.phase = .ready
+                        state.locked = false
+                    }
+                    if args.contains("-screen-preview") { state.screen = ScreenRoute(id: "preview") }
+                    if args.contains("-talk-preview") { state.talk = TalkRoute(id: "preview") }
+                    #endif
+                }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:

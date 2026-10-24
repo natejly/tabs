@@ -1,7 +1,9 @@
+import { log } from '../../log.js';
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import type { BoxState } from '@boathouse/protocol'
 import type { ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
+import { recordError } from '../../errors.js'
 import { Capture, errMsg } from '../../util.js'
 import { dockerBackend, wrapBackend, type ComputerBackend } from './backend.js'
 
@@ -153,6 +155,14 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
   const backend = o.backend ?? dockerBackend
   const raw: DockerFn = o.docker ?? (backend.kind === 'apple-container' ? containerCli : dockerCli)
   const run: DockerFn = wrapBackend(backend, raw)
+  /** `docker exec` that failed to run (spawn error or no exit status). A command's own non-zero exit is not recorded. */
+  const execRun = (agentId: string, args: string[], o?: RunOpts): Promise<RunResult> => run(args, o).then((r) => {
+    if (r.code === null) recordError(new Error(r.stderr.trim() || 'container exec ended without a status'), { source: 'exec', scope: 'box', botId: agentId })
+    return r
+  }, (e) => {
+    recordError(e, { source: 'exec', scope: 'box', botId: agentId })
+    throw e
+  })
   const bin: DockerBinFn = o.dockerBin ?? ((args, bo) => {
     const spec = backend.prepare(args)
     if (spec.reply) return Promise.resolve({ stdout: Buffer.alloc(0), stderr: spec.reply.stderr, code: spec.reply.code, truncated: false })
@@ -297,7 +307,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
   async function start(agentId: string): Promise<void> {
     await start0(agentId)
     if (iso.has(agentId)) return
-    const r = await run(['exec', '-u', 'root', boxName(agentId), 'sh', '-c', 'command -v box-provision >/dev/null || exit 3; box-provision && echo isolated'])
+    const r = await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', 'command -v box-provision >/dev/null || exit 3; box-provision && echo isolated'])
     if (r.code !== 0 && r.code !== 3) throw new Error(`Could not prepare the computer: ${(r.stderr || r.stdout).trim().slice(-300)}`)
     iso.set(agentId, r.code === 0 && r.stdout.trim() === 'isolated')
   }
@@ -318,7 +328,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     await ensure(agentId)
     const sec = Math.max(1, Math.min(o.timeoutSec ?? 120, 3600))
     // `timeout` inside the container kills the command itself; the host-side kill is only a backstop.
-    const r = await run(['exec', ...who(agentId, o.as), boxName(agentId), 'timeout', '-k', '5', String(sec), 'bash', '-lc', command], {
+    const r = await execRun(agentId, ['exec', ...who(agentId, o.as), boxName(agentId), 'timeout', '-k', '5', String(sec), 'bash', '-lc', command], {
       signal: o.signal,
       killAfterMs: (sec + 15) * 1000,
       onChunk: o.onChunk,
@@ -331,7 +341,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
   const mustRun = (agentId: string, args: string[], input?: string): Promise<string> =>
     busy(agentId, async () => {
       await ensure(agentId)
-      const r = await run(['exec', '-i', ...who(agentId), boxName(agentId), ...args], { input })
+      const r = await execRun(agentId, ['exec', '-i', ...who(agentId), boxName(agentId), ...args], { input })
       if (r.code !== 0) throw new Error(r.stderr.trim() || `exit code ${r.code}`)
       return r.stdout
     })
@@ -373,7 +383,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
         const abs = boxPath(p)
         const max = co.maxBytes ?? COPY_FILE_MAX
         await ensure(agentId)
-        const probe = await run(['exec', ...who(agentId), boxName(agentId), 'sh', '-c', PROBE, 'sh', abs])
+        const probe = await execRun(agentId, ['exec', ...who(agentId), boxName(agentId), 'sh', '-c', PROBE, 'sh', abs])
         if (probe.code !== 0) throw new Error(probe.stderr.trim() || `Could not look at ${p}`)
         const [kind, size] = probe.stdout.trim().split(' ')
         if (kind === 'missing') throw new Error(`${p} does not exist in the box`)
@@ -399,7 +409,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       clearTimeout(idle.get(agentId))
       idle.delete(agentId)
       const prev = legacyBoxName(agentId)
-      await run(['rm', '-f', name, prev]).catch((e) => console.warn('[box] rm failed:', errMsg(e)))
+      await run(['rm', '-f', name, prev]).catch((e) => log.warn('box', '[box] rm failed:', { extra: errMsg(e) }))
       iso.delete(agentId)
       for (const v of [name, prev, chromeVolume(agentId), `${prev}-chrome`]) await run(['volume', 'rm', '-f', v]).catch(() => {})
     },

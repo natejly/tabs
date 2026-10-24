@@ -1,6 +1,7 @@
 /** The screen of a Docker box: the commands baked into the display image (`box-display`, `scrot`, `xdotool`, `socat`). The Docker half of the sandbox adapter. */
 import { spawn as nodeSpawn } from 'node:child_process'
 import type { DisplayAction, DisplayStream, Sandbox, SandboxDisplay } from '../../slots.js'
+import { recordError } from '../../errors.js'
 import { DEFAULT_BOX_IMAGE, resolveImage, type DockerFn } from './docker.js'
 
 export const SCREEN = { width: 1280, height: 800 }
@@ -62,7 +63,9 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
     const r = await run(['exec', ...asChrome, name(id), 'box-display'], { killAfterMs: START_BACKSTOP_MS })
     if (r.code === 0) return (noDisplay.delete(id), 'ready')
     if (r.code === 127 || /not found|executable file/i.test(r.stderr)) return (noDisplay.add(id), 'unavailable')
-    throw new Error(`The screen did not start: ${r.stderr.trim() || (r.code === null ? 'it took longer than 2.5 minutes' : `exit code ${r.code}`)}. Reset this Bot's computer in Settings if it keeps happening.`)
+    const err = new Error(`The screen did not start: ${r.stderr.trim() || (r.code === null ? 'it took longer than 2.5 minutes' : `exit code ${r.code}`)}. Reset this Bot's computer in Settings if it keeps happening.`)
+    recordError(err, { source: 'exec', scope: 'display', botId: id })
+    throw err
   }
 
   /** A raw byte pipe inside the box (one `docker exec socat` per pipe): to 127.0.0.1:<port>, or `'cdp'`, the browser's unix socket (only `chrome` can open it). Not wrapped in busy(): a watching window must not keep an idle box awake. */
@@ -83,7 +86,7 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
     set.add(stream)
     child.stdin?.on('error', () => {})
     child.on('close', fin)
-    child.on('error', fin)
+    child.on('error', (e) => { recordError(e, { source: 'exec', scope: target === 'cdp' ? 'cdp' : 'display', botId: id }); fin() })
     return stream
   }
 
@@ -113,14 +116,14 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
       await awake(id)
       const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'scrot -o /root/s.png && convert /root/s.png -resize "${1}x" -quality 70 jpg:- | base64 -w0', 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS })
       const b64 = r.stdout.trim()
-      if (r.code !== 0 || !b64) throw new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`)
+      if (r.code !== 0 || !b64) { const err = new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
       return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width) }
     },
     async input(id, a) {
       const args = xdotoolArgs(a)
       await awake(id)
       const r = await run(['exec', name(id), ...ENV, 'xdotool', ...args], { killAfterMs: INPUT_BACKSTOP_MS })
-      if (r.code !== 0) throw new Error(`Input failed: ${r.stderr.trim() || `exit code ${r.code}`}`)
+      if (r.code !== 0) { const err = new Error(`Input failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
     },
     openPipe,
     async view(id) {

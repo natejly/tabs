@@ -139,9 +139,23 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func displayInput(_ id: String, _ body: DisplayInputBody) async throws {
         let _: Empty = try await call("POST", "/api/agents/\(id)/display/input", body: body)
     }
-    /// One chunk of the JPEG frame stream. `slow` is for a backgrounded phone.
-    public func displayFrame(_ id: String, slow: Bool) async throws -> Data {
-        try await perform(request("GET", "/api/agents/\(id)/display/frames", query: ["n": "1", "pace": ScreenPace.pace(foreground: !slow)]))
+    /// One JPEG from the frame stream. `pace` is `full` or `slow` (smaller frames). The caller pauses instead of calling this in the background.
+    public func displayFrame(_ id: String, pace: String) async throws -> Data {
+        try await perform(request("GET", "/api/agents/\(id)/display/frames", query: ["n": "1", "pace": pace]))
+    }
+    /// True when this finished sentence is the owner hanging up.
+    public func voiceEnding(_ text: String) async -> Bool {
+        struct Body: Encodable { var text: String }
+        struct Out: Decodable { var end: Bool? }
+        if let out: Out = try? await call("POST", "/api/voice/end-check", body: Body(text: text)), let end = out.end { return end }
+        return Self.strictBye(text)
+    }
+
+    /// Exact parting lines, used only when the Mac did not answer.
+    private static func strictBye(_ text: String) -> Bool {
+        let n = text.lowercased().replacingOccurrences(of: "[^a-z0-9' ]", with: " ", options: .regularExpression).replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        let exact: Set<String> = ["bye", "bye bye", "goodbye", "good bye", "hang up", "end the call", "end this call", "that's all", "thats all", "that's all bye", "thats all bye", "talk later", "talk to you later", "good night", "goodnight"]
+        return exact.contains(n)
     }
     /// Kill switch. There is deliberately no resume call in the app.
     public func stopAll() async throws -> StopAllResponse { try await call("POST", "/api/stop-all") }

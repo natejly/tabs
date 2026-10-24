@@ -11,7 +11,7 @@ import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../lib/screen'
 import { surfaceError } from '../lib/chatSend'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
-import { panelInit, sideView, type PanelAction } from '../lib/panel'
+import { panelInit, sideReveal, sideView, type PanelAction } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
@@ -143,6 +143,10 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
   const prevTabs = useRef(0)
+  const prevActive = useRef<string | null>(null)
+  const seenSide = useRef(false)
+  const holdSide = useRef(false)
+  const snapSide = () => { prevTabs.current = panel.tabs.length; prevActive.current = panel.active; seenSide.current = true }
   const applyPane = () => {
     const p = consumePane()
     if (!p) return false
@@ -152,21 +156,32 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   }
   useEffect(() => {
     // A Code-rail click from another Bot or page sets this before this chat mounts.
-    if (active.current && applyPane()) { prevTabs.current = panel.tabs.length; return }
-    if (peekSide() && active.current) { consumeSide(); setPaneOpen(false); setSideOpen(true); prevTabs.current = panel.tabs.length; return }
+    if (active.current && applyPane()) { snapSide(); return }
+    if ((peekSide() || holdSide.current) && active.current) {
+      consumeSide(); holdSide.current = false
+      setPaneOpen(false); setSideOpen(true); snapSide(); return
+    }
     if (peekSide()) return
     setSideOpen(false)
-    prevTabs.current = panel.tabs.length
+    snapSide()
   }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (panel.tabs.length > prevTabs.current) { setSideOpen(true); setPaneOpen(false) }
-    prevTabs.current = panel.tabs.length
-  }, [panel.tabs.length])
+    if (sideReveal({ n: prevTabs.current, active: prevActive.current }, { n: panel.tabs.length, active: panel.active }, !seenSide.current)) {
+      setSideOpen(true); setPaneOpen(false)
+    }
+    snapSide()
+  }, [panel.tabs.length, panel.active]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const offNew = on('new-conversation', () => { if (active.current) startFresh() })
     const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
     const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); setPaneOpen(false); setSideOpen(true) })
-    const offSide = on('show-side', () => { if (!active.current) return; setPaneOpen(false); setSideOpen(true) })
+    const offSide = on('show-side', () => {
+      if (!active.current) return
+      holdSide.current = true
+      consumeSide()
+      setPaneOpen(false); setSideOpen(true)
+      setTimeout(() => { holdSide.current = false }, 0)
+    })
     const offPane = on('open-pane', () => { if (active.current) applyPane() })
     return () => { offNew(); offStop(); offComputer(); offSide(); offPane() }
     // eslint-disable-next-line react-hooks/exhaustive-deps

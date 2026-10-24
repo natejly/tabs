@@ -1,5 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { SlotError } from '../../slots.js'
+import { log } from '../../log.js'
 import { errMsg } from '../../util.js'
 
 const FACT = /^(?:please\s+)?(?:remember(?:\s+that)?|i prefer|i(?:'d| would) rather|i (?:always|never)|my name is|i (?:live|work) (?:in|at)|i (?:like|hate)|call me)\s+(.+)$/i
@@ -45,7 +46,7 @@ export async function rememberFacts(ctx: Ctx, agentId: string, text: string): Pr
     try {
       await store.note(agentId, f, { scope: 'owner', source: 'owner' })
     } catch (e) {
-      console.error(`[plugin memory] fact skipped: ${errMsg(e)}`)
+      log.error('plugin', `[plugin memory] fact skipped: ${errMsg(e)}`)
       continue
     }
     have.push({ id: '', agentId, index: have.length, text: f, createdAt: Date.now(), scope: 'owner' })

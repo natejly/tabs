@@ -37,8 +37,8 @@ export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
 export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
-export type ProviderId = 'anthropic' | 'openai' | 'fireworks'
-export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks']
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
 export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Tweaker mode). */ price?: string }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
@@ -70,6 +70,8 @@ export interface Settings {
   theme: 'dark' | 'light' | 'system'
   /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
   taskLocation: 'host' | 'box'
+  /** How the Bot sees web pages on its computer. `screenshots` is pixels only; `map` adds a numbered page map. */
+  webPages: 'screenshots' | 'map'
   /** Chat message bubbles: auto = on unless Tweaker mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   autoReview: AutoReviewSettings
@@ -96,6 +98,8 @@ export interface Settings {
   activity: ActivitySettings
   /** Tweaker › Approvals: the Bot approves its own tool calls except the danger list. */
   assistant: AssistantSettings
+  /** Cheap yes/no helper for review, routing and gates. Off: those go straight to the regular reviewer or the owner. */
+  quickChecks: QuickCheckSettings
 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Tweaker mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
@@ -115,6 +119,18 @@ export interface AssistantSettings {
   danger: DangerId[]
 }
 export const DEFAULT_ASSISTANT: AssistantSettings = { decide: true, danger: [...DANGER_IDS] }
+
+/** Cheap yes/no helper. Local rows run on whatever local backend is active. */
+export interface QuickCheckModel { id: string; label: string; unavailable?: string }
+export const QUICK_CHECK_MODELS: readonly QuickCheckModel[] = [
+  { id: 'decisions:gpt-6-luna', label: 'OpenAI Decisions (GPT-6 Luna)' },
+  { id: 'openai:gpt-5-nano', label: 'GPT-5 nano' },
+  { id: 'local:qwen3-1.7b', label: 'Local model (Qwen3 1.7B)' },
+  { id: 'local:gemma-3-1b', label: 'Local model (Gemma 3 1B)' },
+]
+export const DEFAULT_QUICK_CHECK_MODEL = 'decisions:gpt-6-luna'
+export interface QuickCheckSettings { enabled: boolean; model: string }
+export const DEFAULT_QUICK_CHECKS: QuickCheckSettings = { enabled: true, model: DEFAULT_QUICK_CHECK_MODEL }
 export interface ActivitySettings {
   enabled: boolean
   /** '' = automatic: the cheap model of the Bot's provider. */
@@ -242,6 +258,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timezone: '',
   theme: 'dark',
   taskLocation: 'box',
+  webPages: 'screenshots',
   messageBubbles: 'auto',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
@@ -257,6 +274,7 @@ export const DEFAULT_SETTINGS: Settings = {
   crew: DEFAULT_CREW_SETTINGS,
   activity: { enabled: true, model: '' },
   assistant: DEFAULT_ASSISTANT,
+  quickChecks: DEFAULT_QUICK_CHECKS,
 }
 
 // ---- 1.1 Agents ----
@@ -949,7 +967,7 @@ export interface DisplayResponse { state: BoxState; display: DisplayStatus; widt
 export interface UsageRow {
   day: string
   agentId: string
-  source: Initiator | 'reviewer' | 'prewarm'
+  source: Initiator | 'reviewer' | 'prewarm' | 'triage'
   model: string
   inputTokens: number
   outputTokens: number
@@ -1128,12 +1146,14 @@ export interface VoiceInfo {
   openaiVoices: string[]
   transcriber: { chosen: string; effective?: string; openaiReady: boolean }
   local: LocalWhisperStatus
-  /** OpenAI key present */
+  /** OpenAI key is saved. Dictation and read-aloud only; there is no speech-to-speech session. */
   realtime: { available: boolean }
 }
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 /** `auto` follows whether an OpenAI key is saved. `local` or `openai` is a manual pick that stays when the key changes. */
 export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
+/** How the mic listens. `always` stays open (wake word can start it). `ptt` listens while fn or the mic is held. */
+export type ListenMode = 'always' | 'ptt'
 export interface VoiceSettings {
   /** Electron accelerator for the global quick-entry window. */
   shortcut: string
@@ -1149,14 +1169,25 @@ export interface VoiceSettings {
   vadSilenceMs: number
   /** Which model answers a spoken turn: Auto = the fast model for short chit-chat, else the Bot's own. */
   voiceModel: VoiceModelMode
-  /** Talk mode engine: the standard call, or OpenAI Realtime (audio streams to OpenAI both ways, relayed by the server). */
-  talkMode: 'standard' | 'realtime'
+  /** Kept so older settings files still load. Always the pipeline; a stored `realtime` is read as `standard`. */
+  talkMode: 'standard'
   /** Dictation engine. */
   stt: VoiceEngineChoice
-  /** Spoken-reply engine outside a hands-free session. */
+  /** Spoken-reply engine: read the reply aloud. */
   tts: VoiceEngineChoice
-  /** Local "Hey Boathouse" wake word. Off until the owner turns it on. */
+  /** Local "Hey Boathouse" wake word. Off until the owner turns it on. Starts an always-listening call. */
   wake: boolean
+  /** How the mic listens during a voice call. */
+  handsFree: ListenMode
+}
+export interface VoiceOverlayLine { id: number; who: 'user' | 'assistant' | 'status'; text: string }
+export interface VoiceOverlayState {
+  active: boolean
+  agentId: string | null
+  listen: ListenMode
+  muted: boolean
+  phase: 'listening' | 'speaking' | 'thinking'
+  lines: VoiceOverlayLine[]
 }
 /** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
@@ -1164,7 +1195,7 @@ export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hi
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'realtime', stt: 'auto', tts: 'auto', wake: false }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always' }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -1253,13 +1284,23 @@ export interface DesktopApi {
     openInputSettings?(): Promise<void>
     onWake?(cb: () => void): () => void
     onWakeState?(cb: (s: { armed: boolean; reason?: string }) => void): () => void
+    /** Main window: show the floating voice panel while a call is up. */
+    overlay?: {
+      sync(state: VoiceOverlayState): Promise<void>
+      onCommand(cb: (cmd: 'mute' | 'end') => void): () => void
+    }
+    /** Voice overlay window only (`#/voice`). */
+    overlayWindow?: {
+      onState(cb: (s: VoiceOverlayState) => void): () => void
+      command(cmd: 'settings' | 'chat' | 'mute' | 'end'): Promise<void>
+    }
   }
 }
 
 
 // ---- v3: plugins (P1-P3) ----
 // ---- capability slots ----
-export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'retrieval', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture'] as const
+export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'retrieval', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture', 'local-runtime'] as const
 export type SlotId = (typeof SLOT_IDS)[number]
 /** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
 export type Side = 'server' | 'agent' | 'client'

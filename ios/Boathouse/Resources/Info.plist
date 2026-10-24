@@ -32,7 +32,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Boathouse uses the microphone when you hold the mic button to dictate a message.</string>
+	<string>Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Boathouse transcribes on this phone when the Mac cannot.</string>
 	<key>UIBackgroundModes</key>

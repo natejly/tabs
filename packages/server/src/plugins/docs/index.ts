@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { BotFile, LibraryDocument } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { canvases, writeVersion } from '../canvas/tools.js'
@@ -32,7 +33,7 @@ export function migrateDocuments(ctx: Ctx): void {
       for (const o of os) ctx.tx.update(o.entryId, { kind: 'artifact', ...made } as never)
       docs.del(d.id) // last: until here the legacy document is still the source of truth
     } catch (e) {
-      console.error(`[docs] could not migrate document ${d.id}, left as it was: ${(e as Error).message}`) // one bad document (too large, say) must not block the rest
+      log.error('docs', `[docs] could not migrate document ${d.id}, left as it was: ${(e as Error).message}`) // one bad document (too large, say) must not block the rest
     }
   }
 }

@@ -10,6 +10,7 @@ import { controlFor, HANDBACK_GRACE_MS } from './control.js'
 import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
 import { classifyControl } from './password.js'
+import { rememberElements } from './pagemap.js'
 import { MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
 
 const tool = computer.tools.find((t) => t.name === 'computer')!
@@ -230,6 +231,32 @@ test('screenshot overlapping a takeover is not attached', async () => {
     assert.match(await p, /owner is controlling/)
     assert.equal(s.attached.length, 0)
   } finally { s.cleanup() }
+})
+
+test('click_element and type_element click the page-map center, and that point is still classified', async () => {
+  const f = fake()
+  const s = setup(f.sb)
+  s.ctx.settings.put({ webPages: 'map' })
+  rememberElements(s.agent.id, [{ n: 2, bbox: [10, 20, 30, 40] }])
+  const orig = probes.targetKind
+  let seen: unknown
+  probes.targetKind = async (_c, _id, input) => { seen = input.coordinate; return 'payment' }
+  const prep = { ctx: s.ctx, t: s.c.t, turn: s.turn, signal: s.c.signal }
+  try {
+    const click = await tool.prepare!({ action: 'click_element', element: 2 }, prep)
+    assert.deepEqual(click.coordinate, [25, 40])
+    assert.equal(click._sensitive, 'payment')
+    assert.deepEqual(seen, [25, 40])
+    const typed = await tool.prepare!({ action: 'type_element', element: 2, text: 'hi' }, prep)
+    assert.deepEqual(typed.coordinate, [25, 40])
+    assert.equal(typed._sensitive, 'payment')
+    assert.match(await tool.run({ action: 'click_element', element: 2 }, s.c), /Click element \[2\]/)
+    assert.deepEqual(f.inputs[0], { type: 'click', x: 25, y: 40 })
+    rememberElements(s.agent.id, [{ n: 2, bbox: [10, 20, 30, 40] }])
+    await tool.run({ action: 'type_element', element: 2, text: 'hi' }, s.c)
+    assert.deepEqual(f.inputs.slice(1), [{ type: 'click', x: 25, y: 40 }, { type: 'type', text: 'hi' }])
+    await assert.rejects(tool.run({ action: 'click_element', element: 9 }, s.c), /No element \[9\]/)
+  } finally { probes.targetKind = orig; s.cleanup() }
 })
 
 test('login, payment and send clicks stay an approval even under always-allow', async () => {

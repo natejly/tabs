@@ -1,7 +1,7 @@
 import type { Agent, ManifestItem } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { crewsOf } from '../crew/store.js'
-import { embedServer } from './llama.js'
+import { localEmbedCold, warmLocalEmbed } from '../local/index.js'
 
 const MAX_CHARS = 6000, TOP = 5
 
@@ -19,7 +19,7 @@ const locator = (m: Record<string, unknown>): string | undefined => {
 export async function notes(ctx: Ctx, agent: Agent, m: { text: string }): Promise<{ text: string; items?: ManifestItem[] } | undefined> {
   if (!ctx.settings.contextFor(agent).retrieveExcerpts || !ctx.plugins.idsFor(agent).includes('files') || m.text.trim().length < 12) return undefined
   // Never delay a turn on a cold local engine: warm it up for next time and skip the excerpts now.
-  if (ctx.slots.chosen('retrieval') === 'local' && embedServer.state() !== 'ready') { void embedServer.ensure().catch(() => {}); return undefined }
+  if (ctx.slots.chosen('retrieval') === 'local' && localEmbedCold(ctx)) { warmLocalEmbed(ctx); return undefined }
   let hits
   try {
     const r = ctx.slots.get('retrieval', { agent })

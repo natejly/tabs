@@ -5,8 +5,9 @@ import { SlotError } from '../../slots.js'
 import { VoiceError } from './errors.js'
 import { getOpenAiKey } from './key.js'
 import { slidingLimiter } from './limit.js'
-import { realtimeUpgrades } from './realtime.js'
+import { shouldEndCall } from '../../../../desktop/src/renderer/src/lib/talk/endCall.js'
 import { OPENAI_VOICES, speechFor } from './speech.js'
+import { triage } from '../../decisions.js'
 import { openAiFor, type Deps } from './transcriber.js'
 import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, whisperTranscriber, type WhisperDeps } from './whisper.js'
 import type { Ctx } from '../../ctx.js'
@@ -77,7 +78,6 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : 'Install whisper.cpp or add an OpenAI API key in Settings > General > Voice.' }
       }
     },
-    upgrades: (ctx) => realtimeUpgrades(ctx, deps),
     routes: (app, ctx) => {
       const allow = slidingLimiter(30, 60_000, deps.now) // final transcripts only: nothing else spends it, so the owner's turn is never starved
       const allowSpeak = slidingLimiter(120, 60_000, deps.now) // clause-sized chunks of a reply: many per minute
@@ -95,6 +95,13 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         const effective = st.state === 'ready' ? st.provider : !ctx.settings.get().capabilities.transcriber && has ? 'openai' : undefined
         const dictation = effective ? { available: true } : { available: false, reason: chosen === 'openai' ? 'no_key' : 'not_installed' }
         return c.json({ dictation, openaiVoices: has ? OPENAI_VOICES : [], transcriber: { chosen, effective, openaiReady: has }, local: localStatus(ctx), realtime: { available: has } })
+      })
+
+      app.post('/api/voice/end-check', async (c) => {
+        const b = (await c.req.json().catch(() => ({}))) as { text?: unknown }
+        const text = typeof b.text === 'string' ? b.text.slice(0, 500) : ''
+        const end = await shouldEndCall(text, (q, input) => triage(ctx, q, input, { source: 'voice-end' }))
+        return c.json({ end })
       })
 
       app.get('/api/voice/local', (c) => c.json(localStatus(ctx)))

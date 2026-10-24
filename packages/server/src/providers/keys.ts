@@ -5,16 +5,18 @@ import type { Ctx } from '../ctx.js'
 import { rememberSecret } from '../redact.js'
 import { open, seal } from '../secrets.js'
 import { HttpError } from '../util.js'
+import { endpointOf, listedLocal, saveEndpoint } from '../plugins/local/index.js'
 import { listFireworks } from './fireworks.js'
 import { describeModel } from './models.js'
 import { listOpenAI } from './openai.js'
 import { failure, ProviderError } from './wire.js'
 
-export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks' }
+export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local' }
 const ENV: Record<ProviderId, () => string | undefined> = {
   anthropic: () => apiKey(),
   openai: () => process.env.OPENAI_API_KEY || undefined,
   fireworks: () => process.env.FIREWORKS_API_KEY || undefined,
+  local: () => undefined,
 }
 interface Rec { id: ProviderId; enc: string; last4: string }
 const recs = (ctx: Ctx) => ctx.store<Rec>('provider_keys')
@@ -41,7 +43,9 @@ export async function listAnthropic(key: string, f: typeof fetch = fetch): Promi
   const j = (await res.json()) as { data?: { id: string }[] }
   return (j.data ?? []).flatMap((m) => describeModel('anthropic', m.id) ?? [])
 }
-const LIST: Record<ProviderId, (key: string, f?: typeof fetch) => Promise<ModelInfo[]>> = { anthropic: listAnthropic, openai: listOpenAI, fireworks: listFireworks }
+const LIST: Record<ProviderId, (key: string, f?: typeof fetch) => Promise<ModelInfo[]>> = {
+  anthropic: listAnthropic, openai: listOpenAI, fireworks: listFireworks, local: async () => [],
+}
 
 /** Plain-language reason a key check failed. */
 export function keyProblem(p: ProviderId, e: unknown): string {
@@ -62,6 +66,10 @@ const cacheKey = (ctx: Ctx, p: ProviderId) => `${ctx.cfg.dataRoot}:${p}`
 import { fakeModels } from './fake.js'
 
 export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): Promise<ProviderInfo> {
+  if (p === 'local') {
+    const models = await listedLocal(ctx).catch(() => [])
+    return { id: 'local', name: 'Local', connected: models.length > 0, source: null, models }
+  }
   const k = resolveKey(ctx, p)
   const base = { id: p, name: NAMES[p] }
   if (!k) return { ...base, connected: false, source: null, models: [] }
@@ -80,6 +88,7 @@ export const forgetModels = (ctx: Ctx, p: ProviderId): boolean => cache.delete(c
 
 /** PUT: check the key against the provider first; only a working key is stored. */
 export async function connect(ctx: Ctx, p: ProviderId, key: string, f?: typeof fetch): Promise<ProviderInfo> {
+  if (p === 'local') { saveEndpoint(ctx, endpointOf(ctx), key); forgetModels(ctx, p); return providerInfo(ctx, p, f) }
   try { await LIST[p](key, f) } catch (e) { throw new HttpError(400, keyProblem(p, e)) }
   storeKey(ctx, p, key)
   forgetModels(ctx, p)

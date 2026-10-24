@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { helpLine, isHelpAsk, showHelp, clearHelp } from '../renderer/src/lib/helpme'
-import { HOLD_FN, holdFnHint } from '../renderer/src/lib/micHint'
 import { PLAIN, TAILSCALE_STEP } from '../renderer/src/lib/plain'
 import { visibleSettingsPages } from '../renderer/src/lib/nav'
 import { PLAIN_ERROR, presenceLine, retryText, shownError } from '../renderer/src/lib/visibility'
@@ -20,17 +19,15 @@ test('help me and what is this explain the current screen in one sentence', () =
   assert.equal(isHelpAsk('What is this?'), true)
   assert.equal(isHelpAsk('help me book a table'), false)
   assert.equal(showHelp('help me', { view: 'chat' }), helpLine({ view: 'chat' }))
-  assert.match(helpLine({ view: 'chat' }), /Hold fn to talk/)
+  assert.equal(helpLine({ view: 'chat' }).includes('Hold fn'), false)
+  assert.match(helpLine({ view: 'chat' }), /microphone/)
   assert.match(helpLine({ view: 'settings' }), /Advanced/)
   assert.equal(JARGON.test(helpLine({ view: 'inbox' })), false)
   assert.equal(showHelp('hello', { view: 'chat' }), null)
   clearHelp()
 })
 
-test('the microphone hint shows once, and errors stay plain with a retry', () => {
-  assert.equal(holdFnHint(false), HOLD_FN)
-  assert.equal(holdFnHint(true), null)
-  assert.equal(PLAIN.micLabel.includes('Hold fn'), true)
+test('errors stay plain with a retry', () => {
   assert.equal(shownError('{"error":"nope"}', false), PLAIN_ERROR)
   assert.equal(shownError('{"error":"nope"}', true), '{"error":"nope"}')
   assert.equal(retryText([{ body: { kind: 'user_message', text: 'hi', initiator: 'user' } }, { body: { kind: 'error', message: 'x' } }]), 'hi')
