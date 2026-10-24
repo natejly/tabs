@@ -106,7 +106,8 @@ test('model selection: decisions, gpt-5-nano logprobs, local unavailable', () =>
   ctx.settings.put({ quickChecks: { model: 'local:qwen3-1.7b' } })
   assert.equal(localQuickReady('6789'), false)
   assert.equal(localQuickReady(String(1_000_000)), true)
-  assert.equal(QUICK_CHECK_MODELS.find((m) => m.id === 'local:gemma-3-1b')?.unavailable, 'Needs a newer llama.cpp')
+  assert.equal(QUICK_CHECK_MODELS.find((m) => m.id === 'local:qwen3-1.7b')?.label, 'Local model (Qwen3 1.7B)')
+  assert.equal(QUICK_CHECK_MODELS.find((m) => m.id === 'local:gemma-3-1b')?.label, 'Local model (Gemma 3 1B)')
   assert.equal(await triage(ctx, 'Is it fine?', 'hello'), null)
   assert.equal(hits.length, before)
 
