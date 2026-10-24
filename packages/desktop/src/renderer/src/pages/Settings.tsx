@@ -22,6 +22,7 @@ import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvan
 import { ContextPage } from './SettingsContext'
 import { VoiceSection } from './SettingsVoice'
 import { Apps } from './Apps'
+import { MemoryPage } from './SettingsMemory'
 import { Usage } from './Usage'
 import { PhoneAccess } from '../components/onboarding/PhoneAccess'
 import { DevicesPage } from './SettingsDevices'
@@ -38,6 +39,7 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'memory', label: 'Memory', icon: 'brain' },
   { id: 'computer', label: 'Computer', icon: 'terminal' },
   { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'devices', label: 'Devices', icon: 'computer' },
@@ -160,9 +162,10 @@ export function Settings() {
             </Sec>
             </>
           )}
+          {cur === 'memory' && <MemoryPage />}
           {cur === 'computer' && <ComputerSettings />}
           {cur === 'apps' && <Apps />}
-          {cur === 'devices' && <><PhoneAccess kind="row" /><DevicesPage /></>}
+          {cur === 'devices' && <>{advancedMode && <PhoneAccess kind="row" />}<DevicesPage /></>}
           
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}

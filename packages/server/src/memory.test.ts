@@ -93,6 +93,23 @@ test('HTTP: list the log, delete tombstones', async () => {
   })
 })
 
+test('HTTP: edit replaces the line and drops the summary that covered it', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    fill(ctx, a, 2)
+    await nap(ctx, a)
+    const app = createApp(ctx, 'tok'.repeat(20))
+    const h = { Authorization: `Bearer ${'tok'.repeat(20)}`, 'content-type': 'application/json' }
+    const list = async () => (await (await app.request(`/api/memories?agentId=${a}`, { headers: h })).json()) as { id: string; text: string }[]
+    const id = (await list())[0]!.id
+    assert.equal((await app.request(`/api/memories/${id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ text: 'fact changed' }) })).status, 200)
+    assert.deepEqual((await list()).map((m) => m.text), ['fact changed', 'fact 1'])
+    assert.equal(mem(ctx).node(a, 0, 2), undefined)
+    assert.equal((await app.request(`/api/memories/${id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ text: 'a\nb' }) })).status, 400)
+    assert.equal((await list())[0]!.text, 'fact changed')
+    assert.equal((await app.request('/api/memories/nope:9', { method: 'PATCH', headers: h, body: JSON.stringify({ text: 'x' }) })).status, 404)
+  })
+})
+
 test('HTTP: owner POST appends one line, validates like memory_note', async () => {
   await withCtx([], async ({ ctx, a }) => {
     const app = createApp(ctx, 'tok'.repeat(20))

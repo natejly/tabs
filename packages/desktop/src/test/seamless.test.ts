@@ -8,8 +8,8 @@ import { PLAIN_ERROR, presenceLine, retryText, shownError } from '../renderer/sr
 
 const JARGON = /\b(plugin|container|token|MCP|subagent)\b/i
 
-test('everyday settings keep one page and the Tweaker switch', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general'])
+test('everyday settings keep Memory and Devices, and the Tweaker switch', () => {
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'memory', 'devices'])
   assert.equal(PLAIN.tweakerSection, 'Advanced')
   assert.equal(PLAIN.tweakerLabel, 'Tweaker mode')
   for (const s of [PLAIN.tweakerHint, PLAIN.notifyHint, PLAIN.morningHint, PLAIN.welcomeBody]) assert.equal(JARGON.test(s), false, s)

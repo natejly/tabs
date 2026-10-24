@@ -91,6 +91,8 @@ export interface MemoryStore {
   wake(agentId: string, has: (tool: string) => boolean, o?: { agent?: Agent }): Promise<string | string[] | undefined>
   list(o?: { agentId?: string; scope?: MemoryScope }): Promise<MemoryLine[]>
   remove(id: string): Promise<boolean>
+  /** Replace one line's text. Absent on a provider that cannot edit. Summaries covering it should be dropped. */
+  edit?(id: string, text: string): Promise<boolean>
   /** Both scopes. */
   purgeSource(source: string): Promise<number>
   /** `bot` scope only: owner-scope lines a deleted Bot wrote stay. */
