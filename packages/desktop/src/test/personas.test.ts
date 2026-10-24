@@ -9,12 +9,12 @@ import { completeness, holdFor, MIN_HOLD_MS } from '../renderer/src/lib/talk/end
 import { createTalkState, DEFAULT_TALK_CFG, talkReduce } from '../renderer/src/lib/talk/machine'
 import { paneTabs } from '../renderer/src/lib/paneTabs'
 
-test('everyday: one welcome line, and settings is only General', () => {
+test('everyday: one welcome line, and settings is General, Memory and Devices', () => {
   assert.equal(PLAIN.welcomeTitle, 'Welcome')
   assert.match(PLAIN.welcomeBody, /microphone/i)
   assert.equal(PLAIN.welcomeAction, 'Got it')
-  assert.deepEqual(visibleSettingsPages(false), ['general'])
-  for (const hidden of ['apps', 'routines', 'devices', 'computer', 'usage', 'activity'] as const) {
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'memory', 'devices'])
+  for (const hidden of ['apps', 'routines', 'computer', 'usage', 'activity'] as const) {
     assert.equal(visibleSettingsPages(false).includes(hidden), false)
   }
   assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Tap the microphone to keep talking.')

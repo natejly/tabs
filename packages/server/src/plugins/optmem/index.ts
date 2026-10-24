@@ -100,6 +100,7 @@ function store(ctx: Ctx): MemoryStore {
       return o.scope === 'bot' ? all.filter((l) => l.scope === 'bot') : all
     },
     async remove(id) { return m.remove(id) },
+    async edit(id, text) { return m.edit(id, text) },
     async purgeSource(src) {
       let n = 0
       for (const l of legacy(ctx).list()) if (l.source === src) n += legacy(ctx).del(l.id) ? 1 : 0
