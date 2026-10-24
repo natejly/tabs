@@ -15,6 +15,7 @@ import { parsePairLink } from './remote'
 import { createQuickEntry } from './quick-entry'
 import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
+import { notchMainPlugin } from './notchPlugin'
 import { voiceMainPlugin } from './voicePlugin'
 import type { VoiceOverlay } from './voiceOverlay'
 import { runScreenshots } from './screenshot'
@@ -175,9 +176,11 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const ipc = registerIpc(() => mainWindow, ready, { quick, overlay: () => meetingsSlot.overlay, voice: () => voiceSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
     desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), quick, slot: voiceSlot }))
+    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
     desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('voice', true)
+    desktopPlugins.setEnabled('notch', true)
     desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())
     const win = open()
