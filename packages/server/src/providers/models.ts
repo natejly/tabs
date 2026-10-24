@@ -50,6 +50,7 @@ const TIERS: Record<ProviderId, { medium: string; low: string }> = {
   anthropic: { medium: DEFAULT_MODEL, low: REVIEWER_MODEL },
   openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
   fireworks: { medium: 'fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct', low: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' },
+  local: { medium: 'local:default', low: 'local:default' },
 }
 export const tierModel = (provider: ProviderId, tier: 'medium' | 'low'): string => TIERS[provider][tier]
 const openAiModel = (id: string) => OPENAI_MODELS.find((m) => m.id === id)

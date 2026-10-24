@@ -1,26 +1,18 @@
 import type { Ctx } from './ctx.js'
-import { LlamaServer, llamaInfo } from './plugins/retrieval/llama.js'
+import { runtimeFor } from './plugins/local/index.js'
+import { completionRows, isQuickLocal } from './plugins/local/runtime.js'
+export { localQuickReady } from './plugins/local/runtime.js'
 import { resolveKey } from './providers/keys.js'
 import { postJson } from './providers/wire.js'
 
 export const DECISIONS_MODEL = 'gpt-6-luna'
 export const QUICK_SURE = 0.95
-/**
- * llama.cpp build that can serve Qwen3 1.7B and Gemma 3 1B with logprobs.
- * ponytail: nothing shipping qualifies; lower this when `llama-server --version` loads those GGUFs.
- */
-export const LLAMA_QUICK_MIN = 1_000_000
-const LOCAL_GGUF: Record<string, string> = {
-  'local:qwen3-1.7b': 'ggml-org/Qwen3-1.7B-GGUF:Q8_0',
-  'local:gemma-3-1b': 'ggml-org/gemma-3-1b-it-GGUF:Q8_0',
-}
 
 export const hasOpenAIKey = (ctx: Ctx): boolean => !!resolveKey(ctx, 'openai')
-export const localQuickReady = (version: string | undefined): boolean => Number(version || 0) >= LLAMA_QUICK_MIN
 
 export function quickModelAvailable(ctx: Ctx, id = ctx.settings.get().quickChecks.model): boolean {
   if (id === 'decisions:gpt-6-luna' || id === 'openai:gpt-5-nano') return hasOpenAIKey(ctx)
-  if (id in LOCAL_GGUF) return localQuickReady(llamaInfo()?.version)
+  if (isQuickLocal(id)) return !!runtimeFor(ctx, 'logprobs')?.logprobs
   return false
 }
 
@@ -113,30 +105,9 @@ async function responsesChoice(ctx: Ctx, prompt: string, labels: string[], o: Op
   return bestLabel(responseRows(j), labels)
 }
 
-function llamaRows(j: { completion_probabilities?: { probs?: { tok_str?: string; token?: string; logprob?: number; prob?: number }[] }[] }): { token: string; logprob: number }[] {
-  return (j.completion_probabilities?.[0]?.probs ?? []).flatMap((p) => {
-    const token = String(p.tok_str ?? p.token ?? '')
-    if (typeof p.logprob === 'number') return [{ token, logprob: p.logprob }]
-    if (typeof p.prob === 'number' && p.prob > 0) return [{ token, logprob: Math.log(p.prob) }]
-    return []
-  })
-}
-
 /** llama-server `/completion` logprobs. `base` is `http://127.0.0.1:<port>`. */
 export async function llamaChoice(base: string, prompt: string, labels: string[], f: typeof fetch, signal?: AbortSignal): Promise<{ option: string; probability: number } | null> {
-  const res = await f(`${base}/completion`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, signal,
-    body: JSON.stringify({ prompt, n_predict: 1, temperature: 0, n_probs: Math.max(labels.length, 5), cache_prompt: false }),
-  })
-  if (!res.ok) throw new Error(`llama-server ${res.status}`)
-  return bestLabel(llamaRows((await res.json()) as { completion_probabilities?: { probs?: { tok_str?: string; token?: string; logprob?: number; prob?: number }[] }[] }), labels)
-}
-
-const locals = new Map<string, LlamaServer>()
-const localServer = (id: string) => {
-  let s = locals.get(id)
-  if (!s) { s = new LlamaServer(() => ['-hf', LOCAL_GGUF[id]!, '-c', '2048']); locals.set(id, s) }
-  return s
+  return bestLabel(await completionRows(base, prompt, labels.length, f, signal), labels)
 }
 
 const yesNo = (question: string, input: string) => `Answer with the single word yes or no.\nQuestion: ${question}\n\n${input}`
@@ -150,10 +121,11 @@ function asYes(r: { option: string; probability: number } | null): number | null
 async function choiceOn(ctx: Ctx, question: string, options: string[], input: string, o: Opts): Promise<{ option: string; probability: number } | null> {
   const model = ctx.settings.get().quickChecks.model
   if (model === 'openai:gpt-5-nano') return responsesChoice(ctx, options.length === 2 && options[0] === 'yes' ? yesNo(question, input) : choosePrompt(question, options, input), options, o)
-  if (model in LOCAL_GGUF) {
-    if (!localQuickReady(llamaInfo()?.version)) return null
-    const { port } = await localServer(model).ensure()
-    return llamaChoice(`http://127.0.0.1:${port}`, options[0] === 'yes' ? yesNo(question, input) : choosePrompt(question, options, input), options, o.fetch ?? globalThis.fetch, o.signal)
+  if (isQuickLocal(model)) {
+    const rt = runtimeFor(ctx, 'logprobs')
+    if (!rt?.logprobs) return null
+    const prompt = options[0] === 'yes' ? yesNo(question, input) : choosePrompt(question, options, input)
+    return bestLabel(await rt.logprobs({ model, prompt, n: Math.max(options.length, 5), signal: o.signal }), options)
   }
   const answers = await decisionsCall(ctx, input, [{ name: 'q', instructions: question, ...(options[0] === 'yes' ? {} : { options }) }], o)
   const a = answers.find((x) => x.name === 'q') ?? answers[0]
