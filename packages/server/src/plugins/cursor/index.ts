@@ -74,7 +74,7 @@ const tools: ToolDef[] = [{
     const out = await go(c.ctx, { agentId: c.t.agent.id, repo, prompt, model, title, resume })
     if (out.startsWith('Started cursor-agent (')) {
       const id = out.slice(out.indexOf('(') + 1, out.indexOf(')'))
-      eventLine(c.ctx, c.t.tAgentId, c.t.tSessionId || c.t.agent.currentSessionId, `Started coding ${quoted(title)}`, { kind: 'code', id })
+      eventLine(c.ctx, c.t.tAgentId || c.t.agent.id, c.t.tSessionId || c.t.agent.currentSessionId, `Started coding ${quoted(title)}`, { kind: 'code', id })
     }
     return out
   },

@@ -8,6 +8,6 @@ export const quoted = (s: string): string => `“${s.replace(/[“”"\n]/g, '')
 
 /** Persist one system line on the chat. Not an assistant message. */
 export function eventLine(ctx: Ctx, agentId: string, sessionId: string, text: string, open?: EventOpen): void {
-  if (!text.trim() || !sessionId) return
+  if (!agentId || !sessionId || !text.trim()) return
   ctx.tx.add(agentId, sessionId, { kind: 'event_line', text, ...(open ? { open } : {}) })
 }
