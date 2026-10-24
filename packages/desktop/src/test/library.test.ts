@@ -32,7 +32,7 @@ test('files merge in as kind "file", filterable by Bot', () => {
   assert.deepEqual(libraryRows(docs, cvs, { kind: 'all', q: 'BRIEF' }, fls).map((r) => r.id), ['f1'])
 })
 
-import { AUTHOR_OPTIONS, deletable, KIND_OPTIONS, panelItemOf } from '../renderer/src/lib/library'
+import { deletable, panelItemOf } from '../renderer/src/lib/library'
 const item = (o: object) => ({ id: 'x', pluginId: 'files', kind: 'file', title: 'a.md', createdAt: 0, updatedAt: 0, author: 'bot', ...o }) as never
 test('library items: side-panel items open in the panel and can be deleted; Google files open outside and cannot', () => {
   const f = item({ agentId: 'a1', open: { type: 'file', id: 'f1', version: 3, fileKind: 'pdf' } })
@@ -41,6 +41,4 @@ test('library items: side-panel items open in the panel and can be deleted; Goog
   const g = item({ kind: 'google', external: { url: 'https://docs.google.com/document/d/1/edit', provider: 'google' } })
   assert.equal(panelItemOf(g), undefined)
   assert.equal(deletable(g), false)
-  assert.deepEqual(KIND_OPTIONS.map(([v]) => v), ['', 'doc', 'canvas', 'file', 'code', 'upload', 'google'])
-  assert.deepEqual(AUTHOR_OPTIONS.map(([v]) => v), ['', 'bot', 'owner'])
 })

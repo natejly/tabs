@@ -1,4 +1,4 @@
-import type { BotFile, Canvas, LibraryDocument } from '@boathouse/protocol'
+import type { BotFile, Canvas, LibraryDocument, LibraryItem } from '@boathouse/protocol'
 import type { PanelItem } from './panel'
 
 export type LibraryRow = PanelItem & { updatedAt: number; agentId?: string }
@@ -17,12 +17,6 @@ export function libraryRows(docs: LibraryDocument[], canvases: Omit<Canvas, 'htm
   }
   return rows.filter((r) => !q || r.title.toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt)
 }
-
-import type { LibraryItem, LibraryKind } from '@boathouse/protocol'
-
-export const KIND_LABEL: Record<LibraryKind, string> = { doc: 'Doc', canvas: 'Canvas', file: 'File', upload: 'Upload', code: 'Code', google: 'Google' }
-export const KIND_OPTIONS: [string, string][] = [['', 'All kinds'], ['doc', 'Docs'], ['canvas', 'Canvases'], ['file', 'Files'], ['code', 'Code'], ['upload', 'Uploads'], ['google', 'Google']]
-export const AUTHOR_OPTIONS: [string, string][] = [['', 'Anyone'], ['bot', 'Made by the Bot'], ['owner', 'Yours']]
 
 /** How a row opens: in the side panel, or outside the app for Google files. */
 export const panelItemOf = (i: LibraryItem): PanelItem | undefined =>
