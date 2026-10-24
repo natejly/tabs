@@ -2,6 +2,7 @@ import type { FC, ReactNode } from 'react'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
 import { VoiceAdvanced, VoiceSection } from '../pages/SettingsVoice'
+import { MeetingHost } from './meetings/MeetingHost'
 import { TalkProvider } from './TalkProvider'
 import { VoiceHost } from './VoiceHost'
 import { VoicePanel } from './VoicePanel'
@@ -11,6 +12,7 @@ const PANEL: Record<string, Record<string, FC<{ agentId?: string }>>> = {
     host: VoiceHost,
     widget: ({ agentId }) => (agentId ? <VoicePanel agentId={agentId} /> : null),
   },
+  meetings: { host: MeetingHost },
 }
 const SETTING: Record<string, Record<string, FC>> = {
   voice: { voice: VoiceSection, engines: VoiceAdvanced },
