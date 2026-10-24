@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { api } from '../api'
 import { on } from './bus'
-import { desktopPlugins, type PluginSnapshot } from './pluginHost'
+import { CODING_SERVER_IDS, desktopPlugins, enabledDesktopIds, type PluginSnapshot } from './pluginHost'
 
 export function useDesktopPlugins(): PluginSnapshot {
   return useSyncExternalStore(desktopPlugins.subscribe, desktopPlugins.snapshot, desktopPlugins.snapshot)
@@ -14,7 +14,7 @@ export function usePluginSync() {
     let gen = 0
     const apply = (off: string[]) => {
       const before = desktopPlugins.snapshot().enabled.join('\n')
-      desktopPlugins.sync(desktopPlugins.ids().filter((id) => !off.includes(id)))
+      desktopPlugins.sync(enabledDesktopIds(desktopPlugins.ids(), off))
       if (desktopPlugins.snapshot().enabled.join('\n') !== before) void window.desktop?.pluginsRefresh?.()
     }
     const pull = () => {
@@ -26,8 +26,12 @@ export function usePluginSync() {
     const t = setInterval(pull, 2000)
     const off = on('plugins:changed', (d) => {
       const e = d as { id?: string; enabled?: boolean }
-      if (!e?.id || !desktopPlugins.ids().includes(e.id)) return
-      desktopPlugins.setEnabled(e.id, !!e.enabled)
+      if (!e?.id) return
+      const family = CODING_SERVER_IDS.some((id) => id === e.id)
+      const known = desktopPlugins.ids().includes(e.id)
+      if (!known && !family) return
+      if (e.id === 'coding' && !e.enabled) desktopPlugins.setEnabled('coding', false)
+      else if (known && e.id !== 'coding') desktopPlugins.setEnabled(e.id, !!e.enabled)
       void window.desktop?.pluginsRefresh?.()
       pull()
     })
