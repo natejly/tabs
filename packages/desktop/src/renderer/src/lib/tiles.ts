@@ -4,11 +4,15 @@ export type Zone = 'left' | 'right' | 'top' | 'bottom'
 export type Rect = { x: number; y: number; w: number; h: number }
 export type Path = ('a' | 'b')[]
 
-export const MAX_TILES = 4
 export const MIN_RATIO = 0.15
+/** Preferred cell size. Below this the grid compacts, then scrolls once it hits the compact floor. */
 export const MIN_W = 280
 export const MIN_H = 200
+export const COMPACT_W = 200
+export const COMPACT_H = 140
+export const TILE_GAP = 8
 const KEY = 'tiles.layout'
+const MIN_KEY = 'tiles.minimized'
 
 const isLeaf = (n: TileNode): n is { bot: string } => 'bot' in n
 export const leaves = (n: TileNode | null): string[] => (!n ? [] : isLeaf(n) ? [n.bot] : [...leaves(n.a), ...leaves(n.b)])
@@ -44,7 +48,6 @@ export function insert(layout: TileNode | null, target: string, newBot: string, 
   const base = layout ?? { bot: target }
   const tiled = leaves(base)
   if (newBot === target || !tiled.includes(target)) return layout
-  if (!tiled.includes(newBot) && tiled.length >= MAX_TILES) return layout
   const rest = strip(base, newBot) ?? { bot: target }
   const dir = zone === 'left' || zone === 'right' ? 'row' : 'col'
   const first = zone === 'left' || zone === 'top'
@@ -88,7 +91,7 @@ export function neighbor(rects: Record<string, Rect>, from: string, dir: Zone): 
   return best
 }
 
-/** Validates persisted JSON: unknown bots and bad shapes are dropped; fewer than two tiles (or more than MAX_TILES) means no layout. */
+/** Validates persisted JSON: unknown bots and bad shapes are dropped; fewer than two tiles means no layout. */
 export function sanitize(raw: unknown, known: Iterable<string>): TileNode | null {
   const ok = new Set(known), seen = new Set<string>()
   const walk = (v: unknown): TileNode | null => {
@@ -103,7 +106,54 @@ export function sanitize(raw: unknown, known: Iterable<string>): TileNode | null
     return !a ? b : !b ? a : { dir: o.dir, a, b, ratio: clampRatio(Number(o.ratio)) }
   }
   const n = walk(raw)
-  return n && !isLeaf(n) && leaves(n).length <= MAX_TILES ? n : null
+  return n && !isLeaf(n) ? n : null
+}
+
+/**
+ * Columns and rows for `n` tiles on a w×h stage.
+ * Prefers chat-shaped cells (a bit taller than wide), then fewer empty cells.
+ * A cell under MIN is a penalty; under the compact floor is refused unless nothing else fits.
+ * ponytail: O(n) search. Fine for a handful of bots; a closed form if this ever tiles dozens.
+ */
+export function gridShape(n: number, w: number, h: number): { cols: number; rows: number } {
+  if (n <= 1) return { cols: 1, rows: 1 }
+  let best = { cols: 1, rows: n, score: Infinity }
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols)
+    const cw = w / cols, ch = h / rows
+    const cramped = cw < COMPACT_W || ch < COMPACT_H
+    const tight = cw < MIN_W || ch < MIN_H
+    const aspect = cw / Math.max(ch, 1)
+    const empty = cols * rows - n
+    const score = (cramped ? 1000 : 0) + (tight ? 20 : 0) + empty * 2 + Math.abs(Math.log(aspect / 0.9)) * 12
+    if (score < best.score) best = { cols, rows, score }
+  }
+  return { cols: best.cols, rows: best.rows }
+}
+
+export interface Grid { cols: number; rows: number; rects: Record<string, Rect>; contentW: number; contentH: number; scroll: boolean }
+
+/** Equal cells in reading order. Compacts between the compact floor and MIN; scrolls once a cell would be smaller than the floor. */
+export function gridOf(ids: string[], w: number, h: number): Grid {
+  if (!ids.length || w <= 0 || h <= 0) return { cols: 1, rows: 1, rects: {}, contentW: Math.max(0, w), contentH: Math.max(0, h), scroll: false }
+  const { cols, rows } = gridShape(ids.length, w, h)
+  const natW = w / cols, natH = h / rows
+  const cellW = natW < COMPACT_W ? COMPACT_W : natW
+  const cellH = natH < COMPACT_H ? COMPACT_H : natH
+  const contentW = Math.max(w, cellW * cols)
+  const contentH = Math.max(h, cellH * rows)
+  const rects: Record<string, Rect> = {}
+  ids.forEach((id, i) => {
+    const c = i % cols, r = Math.floor(i / cols)
+    rects[id] = { x: c * cellW + TILE_GAP / 2, y: r * cellH + TILE_GAP / 2, w: Math.max(0, cellW - TILE_GAP), h: Math.max(0, cellH - TILE_GAP) }
+  })
+  return { cols, rows, rects, contentW, contentH, scroll: contentW > w + 0.5 || contentH > h + 0.5 }
+}
+
+/** Bots still drawn as tiles. Ids in `minimized` that are not tiled are ignored. */
+export function openIds(ids: readonly string[], minimized: Iterable<string>): string[] {
+  const hide = new Set(minimized)
+  return ids.filter((id) => !hide.has(id))
 }
 
 export function loadLayout(known: Iterable<string>): TileNode | null {
@@ -111,6 +161,16 @@ export function loadLayout(known: Iterable<string>): TileNode | null {
 }
 export function saveLayout(n: TileNode | null): void {
   try { n ? localStorage.setItem(KEY, JSON.stringify(n)) : localStorage.removeItem(KEY) } catch { /* private mode etc. */ }
+}
+
+export function loadMinimized(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(MIN_KEY) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch { return [] }
+}
+export function saveMinimized(ids: readonly string[]): void {
+  try { ids.length ? localStorage.setItem(MIN_KEY, JSON.stringify([...ids])) : localStorage.removeItem(MIN_KEY) } catch { /* private mode etc. */ }
 }
 
 const FOCUS = 'tiles.focus'

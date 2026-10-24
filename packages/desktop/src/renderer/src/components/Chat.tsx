@@ -260,7 +260,6 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
       {tile && (
         <>
           <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
-          <Tip label="Close tile"><button className="btn ghost icon" aria-label={`Close ${name}`} onClick={tile.close}><Icon name="x" /></button></Tip>
         </>
       )}
       <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
@@ -291,9 +290,10 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             </>
           )}
           {items.map((it, i) => {
-            if (it.type === 'tools') return advancedMode
-              ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
-              : <div key={`t-${it.entries[0].entryId}`} className="tool-line hint" role="status">{it.summary}</div>
+            if (it.type === 'tools') {
+              if (!advancedMode) return null // normal mode: no tool lines
+              return <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
+            }
             if (it.type === 'subagent') return <div key={`s-${it.taskId}`}><SubagentFold title={it.title} entries={it.entries} /></div>
             const r = runs[i]
             const wrapped = !!(bubbles && r.side)
