@@ -7,6 +7,7 @@ test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
   assert.equal(settingsPage('activity'), 'activity')
   assert.equal(settingsPage('settings:system'), 'system')
+  assert.equal(settingsPage('settings:computer'), 'computer')
   assert.equal(settingsPage('settings:apps'), 'apps')
   assert.equal(settingsPage(viewTarget('apps')), 'apps')
   assert.equal(settingsPage('settings:plugins'), 'apps')

@@ -1,0 +1,17 @@
+name: Full QA suite
+on:
+  schedule:
+    - cron: '0 8 * * *' # nightly, 4 AM ET
+  workflow_dispatch:
+jobs:
+  full:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: build }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:full

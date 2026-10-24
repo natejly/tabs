@@ -23,6 +23,7 @@ import { stoppable } from '../lib/replies'
 import { describeTool } from './entries/ToolCard'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
+import { WorkingMark } from './WorkingMark'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import type { PaneTab } from '../lib/commands'
@@ -290,10 +291,9 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             </>
           )}
           {items.map((it, i) => {
-            if (it.type === 'tools') {
-              if (!advancedMode) return null // normal mode: no tool lines
-              return <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
-            }
+            if (it.type === 'tools') return advancedMode
+              ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
+              : null
             if (it.type === 'subagent') return <div key={`s-${it.taskId}`}><SubagentFold title={it.title} entries={it.entries} /></div>
             const r = runs[i]
             const wrapped = !!(bubbles && r.side)
@@ -305,10 +305,11 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             )
             return wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
           })}
-          {advancedMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
+          {live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && <Presence agent={presence} />}
-          {crew && (advancedMode ? !!thinking : busy || pending || drafting) && <div className="crew-thinking" role="status">{advancedMode && <span className="dot thinking" aria-hidden="true" />} {advancedMode ? thinking : 'working…'}</div>}
+          {crew && advancedMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
+          {crew && !advancedMode && (busy || pending || drafting) && presence?.status !== 'thinking' && presence?.status !== 'working' && <WorkingMark />}
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>

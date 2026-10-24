@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import WebSocket, { WebSocketServer } from 'ws'
@@ -111,6 +112,25 @@ export function relay(o: { client: Sock; upstream: Sock; voice: string; silence:
   else upstream.once('open', hello)
 }
 
+/** E2E stand-in: accepts the session update and never dials OpenAI. */
+function e2eUpstream(): Sock {
+  const ee = new EventEmitter()
+  const sock: Sock = {
+    readyState: OPEN,
+    send(data: string) {
+      let t = ''
+      try { t = JSON.parse(data).type } catch { return }
+      if (t === 'session.update') ee.emit('message', JSON.stringify({ type: 'session.updated' }))
+    },
+    close() { this.readyState = 3; ee.emit('close') },
+    on: (ev, fn) => ee.on(ev, fn),
+    once: (ev, fn) => ee.once(ev, fn),
+    ping() {},
+    terminate() { this.close() },
+  }
+  return sock
+}
+
 export function realtimeUpgrades(ctx: Ctx, deps: Deps = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false, handleProtocols: (p) => [...p].find((x) => x.startsWith('bearer.')) ?? false })
   const allowSpeak = deps.allowSpeak ?? slidingLimiter(120, 60_000, deps.now) // ponytail: its own window, not shared with POST /speak
@@ -135,7 +155,8 @@ export function realtimeUpgrades(ctx: Ctx, deps: Deps = {}) {
       wss.handleUpgrade(req, socket, head, (ws) => {
         const key = getOpenAiKey(ctx)
         if (!key) return void ws.close(1008, 'no key')
-        const upstream = (deps.connect ?? ((url, headers) => new WebSocket(url, { headers })))(UPSTREAM, { authorization: `Bearer ${key}` })
+        const connect = deps.connect ?? (process.env.BOATHOUSE_VOICE_MOCK === '1' ? () => e2eUpstream() : (url: string, headers: Record<string, string>) => new WebSocket(url, { headers }))
+        const upstream = connect(UPSTREAM, { authorization: `Bearer ${key}` })
         relay({ client: ws, upstream, voice, silence, allowSpeak, audit: (a) => ctx.audit.log('voice.realtime', undefined, a) })
       })
     },

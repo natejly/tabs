@@ -44,8 +44,9 @@ export function xdotoolArgs(a: DisplayAction): string[] {
   }
 }
 
-export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | 'isolated'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, target: number | 'cdp'): Promise<DisplayStream> } {
+export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | 'isolated'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** CLI that execs socat. Docker when omitted. */ bin?: string; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, target: number | 'cdp'): Promise<DisplayStream> } {
   const { box, run, name } = o
+  const bin = o.bin ?? 'docker'
   const spawn: Spawn = o.spawn ?? ((c, a) => nodeSpawn(c, a, { stdio: ['pipe', 'pipe', 'ignore'] }))
   const ensuring = new Map<string, Promise<'ready' | 'unavailable'>>()
   const streams = new Map<string, Set<DisplayStream>>()
@@ -67,8 +68,8 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
   /** A raw byte pipe inside the box (one `docker exec socat` per pipe): to 127.0.0.1:<port>, or `'cdp'`, the browser's unix socket (only `chrome` can open it). Not wrapped in busy(): a watching window must not keep an idle box awake. */
   async function openPipe(id: string, target: number | 'cdp'): Promise<DisplayStream> {
     const child = target === 'cdp'
-      ? spawn('docker', ['exec', '-i', '-u', 'chrome', name(id), 'socat', '-', 'UNIX-CONNECT:/home/chrome/run/cdp.sock'])
-      : spawn('docker', ['exec', '-i', name(id), 'socat', '-', `TCP:127.0.0.1:${int(target, 1, 65535, 'port')}`])
+      ? spawn(bin, ['exec', '-i', '-u', 'chrome', name(id), 'socat', '-', 'UNIX-CONNECT:/home/chrome/run/cdp.sock'])
+      : spawn(bin, ['exec', '-i', name(id), 'socat', '-', `TCP:127.0.0.1:${int(target, 1, 65535, 'port')}`])
     let closed = false
     const closeCbs: (() => void)[] = []
     const set = streams.get(id) ?? streams.set(id, new Set()).get(id)!

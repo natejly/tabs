@@ -1,11 +1,13 @@
 import type { Entry } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, getConnection, speakBlob, transcribe, voiceInfo } from '../api'
+import { api, getConnection, transcribe, voiceInfo } from '../api'
 import { on } from '../lib/bus'
 import { micHint } from '../lib/micHint'
 import { recordOwnSend } from '../lib/ownSend'
 import { bearerProtocol, wsUrl } from '../lib/screen'
 import { cleanForSpeech, pickEngine } from '../lib/speech'
+import { playSpeakStream, setSpeakGain } from '../lib/speaker'
+import { markTurn } from '../lib/voiceRoute'
 import { createBargeIn } from '../lib/talk/bargein'
 import { createSentenceChunker } from '../lib/talk/chunk'
 import { holdFor, QUIET_MS } from '../lib/talk/endpoint'
@@ -69,8 +71,6 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
   let echo = false // the current utterance began while our own TTS played, below barge level
   let bargeCut = false // ...unless it then lasted: that is the owner talking over us
   let lastLevel = 0
-  let audio: HTMLAudioElement | null = null
-  const prefetched = new Map<string, Promise<Blob>>()
   const adapter = createReplyAdapter(agentId, floorSeq)
   const chunker = createSentenceChunker({ clean: cleanForSpeech })
 
@@ -84,8 +84,8 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
   const filler = createFillerScheduler({ after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t) }, say: (t) => { if (!state.pending.length) queue.enqueue(t) } })
   const barge = createBargeIn({
     level: DEFAULT_TALK_CFG.bargeLevel,
-    duck: () => { if (audio) audio.volume = DUCK_VOLUME; out.gain.value = DUCK_VOLUME },
-    restore: () => { if (audio) audio.volume = 1; out.gain.value = 1 },
+    duck: () => { out.gain.value = DUCK_VOLUME; setSpeakGain(DUCK_VOLUME) },
+    restore: () => { out.gain.value = 1; setSpeakGain(1) },
     cut: () => { bargeCut = true; dispatch({ type: 'speechStart', level: DEFAULT_TALK_CFG.bargeLevel, ttsPlaying: true }) },
   })
 
@@ -119,16 +119,6 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
   let ws: WebSocket | null = null
   const stt = createTurnStt({ run: (pcm, kind) => transcribe(wavBlob(pcm, SAMPLE_RATE), { fast: true, partial: kind === 'partial', spec: kind === 'spec', ...(kind === 'final' ? {} : { signal: sttAbort.signal }) }).then((t) => t.trim()) })
 
-  const play = (blob: Blob, signal: AbortSignal) => new Promise<void>((resolve) => {
-    const url = URL.createObjectURL(blob)
-    const a = new Audio(url)
-    audio = a
-    a.onplaying = () => { barge.playbackStarted(); filler.audio(); markLat('audio') }
-    const done = () => { URL.revokeObjectURL(url); signal.removeEventListener('abort', done); if (audio === a) audio = null; resolve() }
-    a.onended = done; a.onerror = done
-    signal.addEventListener('abort', () => { a.pause(); done() })
-    a.play().catch(done)
-  })
   const queue = createSpeechQueue({
     speak: async (text, signal) => {
       if (engine === 'realtime') {
@@ -140,14 +130,10 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
         if (!signal.aborted) await new Promise<void>((r) => { const t = setTimeout(r, Math.max(0, playhead - ac.currentTime) * 1000); signal.addEventListener('abort', () => { clearTimeout(t); r() }, { once: true }) })
         signal.removeEventListener('abort', abort)
       } else if (engine === 'local') await window.desktop!.voice.say(text)
-      else {
-        const p = prefetched.get(text) ?? speakBlob(text, settings.openaiVoice, signal)
-        prefetched.delete(text)
-        await p.then((b) => (signal.aborted ? undefined : play(b, signal)))
-      }
+      else await playSpeakStream(text, settings.openaiVoice, signal)
       if (!signal.aborted && replyLines.delete(text)) played.push(text) // played to the end (a cut chunk is not counted as heard)
     },
-    prefetch: engine === 'openai' ? (text, signal) => { const p = speakBlob(text, settings.openaiVoice, signal); prefetched.set(text, p); p.catch(() => prefetched.delete(text)); return p } : undefined,
+    prefetch: undefined,
     onState: (playing) => { if (playing) { filler.audio(); if (engine === 'local') barge.playbackStarted(); markLat('audio') } else barge.playbackStopped(); dispatch({ type: 'tts', playing }) },
     onError: () => {},
   })
@@ -162,7 +148,7 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
     try { proc.disconnect(); src.disconnect() } catch { /* already disconnected */ }
     stream.getTracks().forEach((t) => t.stop())
     void ac.close().catch(() => {})
-    queue.stop(); prefetched.clear(); audio?.pause(); void window.desktop!.voice.stopSaying()
+    queue.stop(); void window.desktop!.voice.stopSaying()
     h.level.current = 0
     h.onEnd(reasonOf)
   }
@@ -171,10 +157,10 @@ async function openCall(agentId: string, h: { level: { current: number }; onLate
 
   function run(a: TalkAction) {
     switch (a.type) {
-      case 'stopSpeech': muteReply = true; if (queue.speaking || replyLines.size) cutOff = played.join(' '); replyLines.clear(); filler.audio(); barge.playbackStopped(); chunker.flush(); queue.stop(); prefetched.clear(); audio?.pause(); void window.desktop!.voice.stopSaying(); break
+      case 'stopSpeech': muteReply = true; if (queue.speaking || replyLines.size) cutOff = played.join(' '); replyLines.clear(); filler.audio(); barge.playbackStopped(); chunker.flush(); queue.stop(); void window.desktop!.voice.stopSaying(); break
       case 'interrupt': api.interrupt(agentId).catch(() => {}); break
       case 'send':
-        muteReply = false; recordOwnSend(agentId); filler.turnSent()
+        muteReply = false; recordOwnSend(agentId); markTurn(agentId, 'handsfree', a.text); filler.turnSent()
         { const heard = cutOff; cutOff = null; played.length = 0
         api.sendPrompt(agentId, a.text, undefined, undefined, undefined, undefined, undefined, { model: settings.voiceModel, ...(heard !== null ? { heard } : {}) }).catch((e) => { h.toast(e instanceof Error ? e.message : 'Could not send'); dispatch({ type: 'botBusy', busy: false }) }) }
         break
@@ -284,7 +270,9 @@ export function TalkProvider({ children }: { children: ReactNode }) {
     opening.current = true
     try {
       let mic = await v.micStatus()
-      if (mic === 'not-determined' && (await v.askMic())) mic = 'granted'
+      const mockAudio = (window as unknown as { __voiceMockAudio?: boolean }).__voiceMockAudio
+      if (mockAudio) mic = 'granted'
+      else if (mic === 'not-determined' && (await v.askMic())) mic = 'granted'
       const info = await voiceInfo().catch(() => null)
       const rtOn = (await v.getSettings()).talkMode === 'realtime' && !!info?.realtime.available // Realtime transcribes upstream: no dictation needed
       const hint = micHint({ dictation: rtOn ? { available: true } : info?.dictation ?? { available: true }, mic })
