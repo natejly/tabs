@@ -152,8 +152,11 @@ const pace = {
   after: paceChunks(spoken.chunks, { wpm: NATURAL_WPM, synthMs: TTS_FIRST_BYTE_MS, prefetch: true }),
 }
 const fromFirstToken = (p: { firstTokenToAudio: number }) => p.firstTokenToAudio - spoken.firstTokenAt
-const panelInChat = /VoicePanel/.test(read('packages/desktop/src/renderer/src/components/Chat.tsx'))
-  && /className="chat"/.test(read('packages/desktop/src/renderer/src/components/Chat.tsx'))
+const chatSrc = read('packages/desktop/src/renderer/src/components/Chat.tsx')
+const panelInChat = /className="chat"/.test(chatSrc)
+  && /<PluginPanels slot="chat"/.test(chatSrc)
+  && /<VoicePanel /.test(read('packages/desktop/src/renderer/src/components/PluginSurfaces.tsx'))
+  && /id: 'widget', kind: 'panel', slot: 'chat'/.test(read('packages/desktop/src/renderer/src/lib/pluginHost.ts'))
 const settings = read('packages/desktop/src/renderer/src/components/VoicePanel.tsx')
 const settingsPopover = /aria-label="Voice settings"/.test(settings) && /speechWpm/.test(settings)
 const notAppSettings = !/settings:general/.test(read('packages/desktop/src/main/voiceOverlay.ts'))
