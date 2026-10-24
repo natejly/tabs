@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { DEFAULT_MODEL } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { errMsg, uid } from '../../util.js'
+import { errMsg, HttpError, uid } from '../../util.js'
 import { addWorktree, git } from '../claude-code/git.js'
 
 export const DEFAULT_CURSOR_MODEL = 'grok-4.7-high'
@@ -84,6 +84,8 @@ interface Proc {
   pid?: number
   stdout: NodeJS.ReadableStream | null
   stderr: NodeJS.ReadableStream | null
+  /** Present only when a test or a future pty supplies one. Production stdin stays closed so -p does not wait on it. */
+  resize?(cols: number, rows: number): void
   kill(signal?: NodeJS.Signals): boolean
   on(ev: 'close', fn: (code: number | null) => void): void
   on(ev: 'error', fn: (err: Error) => void): void
@@ -97,6 +99,8 @@ export interface Job {
   title: string
   resume?: string
   taskId: string
+  /** Owner viewport, applied to the follow-up process. The live -p process has no pty to resize. */
+  term?: { cols: number; rows: number }
   onSpawn?(proc: Proc & { pid?: number }, cwd: string): void
 }
 
@@ -107,7 +111,7 @@ export interface Sink {
 }
 
 interface Hooks {
-  spawn(cmd: string, args: string[], cwd: string): Proc
+  spawn(cmd: string, args: string[], cwd: string, term?: { cols: number; rows: number }): Proc
   worktree(repo: string, name: string): Promise<string>
   gitFiles(cwd: string): Promise<string[]>
   cwdFor(sessionId: string): string | undefined
@@ -117,24 +121,93 @@ interface Hooks {
 const remembered = new Map<string, string>()
 
 export const hooks: Hooks = {
-  spawn: (cmd, args, cwd) => spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }) as ChildProcess,
+  // ponytail: stdin stays closed. cursor-agent -p takes the prompt as an argument and would block if stdin were a pipe. Owner text is queued and started with --resume after this process exits.
+  spawn: (cmd, args, cwd, term) => spawn(cmd, args, {
+    cwd, stdio: ['ignore', 'pipe', 'pipe'],
+    ...(term ? { env: { ...process.env, COLUMNS: String(term.cols), LINES: String(term.rows) } } : {}),
+  }) as ChildProcess,
   worktree: async (repo, name) => (await addWorktree(repo, name, 'HEAD', '.cursor')).path,
   gitFiles: async (cwd) => (await git(cwd, ['status', '--porcelain'])).split('\n').map((l) => l.slice(3).trim()).filter(Boolean),
   cwdFor: (id) => remembered.get(id),
   remember: (id, cwd) => { remembered.set(id, cwd) },
 }
 
-interface Queued { job: Job & { cwd: string }; sink: Sink }
+interface Queued { job: Job & { cwd: string }; sink: Sink; owner?: boolean }
 interface Live {
   cwd: string
   sessionId?: string
   queue: Queued[]
   proc: Proc
+  taskId: string
+  agentId: string
+  model: string
+  title: string
+  cols?: number
+  rows?: number
+  pendingOwner: (Job & { cwd: string })[]
 }
 
 const byCtx = new WeakMap<Ctx, Map<string, Live>>()
 const livesOf = (ctx: Ctx) => byCtx.get(ctx) ?? (byCtx.set(ctx, new Map()), byCtx.get(ctx)!)
+const ownerLines = new WeakMap<Ctx, Map<string, string[]>>()
+const linesOf = (ctx: Ctx) => ownerLines.get(ctx) ?? (ownerLines.set(ctx, new Map()), ownerLines.get(ctx)!)
 const slug = (t: string) => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'cursor'
+const quietSink = (): Sink => ({ signal: new AbortController().signal, progress() {}, finish() {} })
+
+function liveByTask(ctx: Ctx, taskId: string): Live | undefined {
+  for (const l of livesOf(ctx).values()) if (l.taskId === taskId) return l
+  return undefined
+}
+
+/** What the coding page shows: owner lines, and whether that task's process is still the live one. */
+export function runView(ctx: Ctx, taskId: string): { live: boolean; lines: string[] } {
+  return { live: !!liveByTask(ctx, taskId), lines: linesOf(ctx).get(taskId) ?? [] }
+}
+
+function ownerJob(live: Live, text: string): Job & { cwd: string } {
+  return {
+    agentId: live.agentId, repo: live.cwd, cwd: live.cwd, prompt: text, model: live.model, title: live.title, taskId: live.taskId,
+    ...(live.sessionId ? { resume: live.sessionId } : {}), ...(live.cols && live.rows ? { term: { cols: live.cols, rows: live.rows } } : {}),
+  }
+}
+
+function applySize(live: Live, cols: number, rows: number): void {
+  live.cols = cols
+  live.rows = rows
+  live.proc.resize?.(cols, rows)
+  const term = { cols, rows }
+  for (const q of live.queue) if (q.owner) q.job.term = term
+  for (const j of live.pendingOwner) j.term = term
+}
+
+function flushOwner(live: Live): void {
+  if (!live.sessionId || !live.pendingOwner.length) return
+  for (const job of live.pendingOwner.splice(0).reverse()) {
+    job.resume = live.sessionId
+    live.queue.unshift({ job, sink: quietSink(), owner: true })
+  }
+}
+
+/**
+ * Owner text for a live cursor run. It does not kill the process or touch its stdin.
+ * The line is queued and started with --resume when this process exits on its own.
+ */
+export function ownerInput(ctx: Ctx, taskId: string, text?: string, size?: { cols: number; rows: number }): void {
+  const live = liveByTask(ctx, taskId)
+  if (!live) throw new HttpError(409, 'The session is not running')
+  if (size) applySize(live, size.cols, size.rows)
+  const t = text?.trim() ?? ''
+  if (!t) {
+    if (size) return
+    throw new HttpError(400, 'Nothing to send')
+  }
+  const cur = linesOf(ctx).get(taskId) ?? []
+  cur.push(t.slice(0, 500))
+  linesOf(ctx).set(taskId, cur.slice(-50))
+  const job = ownerJob(live, t)
+  if (!live.sessionId) live.pendingOwner.push(job)
+  else live.queue.unshift({ job, sink: quietSink(), owner: true })
+}
 
 /** One process per Bot. A follow-up is queued and started later with --resume. Stdin is not a pipe. */
 export async function beginRun(ctx: Ctx, job: Job, sink: Sink, h: Hooks = hooks): Promise<'started' | 'queued'> {
@@ -150,16 +223,16 @@ export async function beginRun(ctx: Ctx, job: Job, sink: Sink, h: Hooks = hooks)
 }
 
 function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): void {
-  const proc = h.spawn('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume }), job.cwd)
+  const proc = h.spawn('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume }), job.cwd, job.term)
   job.onSpawn?.(proc, job.cwd)
-  const live: Live = { cwd: job.cwd, sessionId: job.resume, queue: [], proc }
+  const live: Live = { cwd: job.cwd, sessionId: job.resume, queue: [], proc, taskId: job.taskId, agentId: job.agentId, model: job.model, title: job.title, cols: job.term?.cols, rows: job.term?.rows, pendingOwner: [] }
   livesOf(ctx).set(job.agentId, live)
   let parsed = empty()
   let buf = ''
   let last = 0
   const take = (line: string) => {
     parsed = ingest(parsed, line)
-    if (parsed.sessionId) { live.sessionId = parsed.sessionId; h.remember(parsed.sessionId, job.cwd) }
+    if (parsed.sessionId) { live.sessionId = parsed.sessionId; h.remember(parsed.sessionId, job.cwd); flushOwner(live) }
     const bit = parsed.lines.at(-1)
     if (bit && Date.now() - last >= 250) { last = Date.now(); sink.progress(bit) }
   }

@@ -30,7 +30,7 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
 export const ALL_TABS = ['Details', 'Coding', 'Library', 'Computer', 'Context'] as const
 export type Tab = (typeof ALL_TABS)[number]
 /** Context (what is in the prompt) is Tweaker mode only. Tool runs use the live side panel, not a tab. */
-export const tabsFor = (tweaker: boolean): readonly Tab[] => ALL_TABS.filter((t) => t !== 'Context' || tweaker)
+export const tabsFor = (tweaker: boolean): readonly Tab[] => (tweaker ? ALL_TABS : ['Details', 'Library'])
 const tabKey = (id: string) => `pane-tab:${id}`
 const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
   try {
@@ -130,14 +130,14 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
           <PlanCard todos={plan} tweaker={advancedMode} />
         </section>
       )}
-      <SubagentList tasks={work} now={now} onOpen={(t) => setOpenId(t.id)} />
-      {jobs.length > 0 && (
+      {advancedMode && <SubagentList tasks={work} now={now} onOpen={(t) => setOpenId(t.id)} />}
+      {advancedMode && jobs.length > 0 && (
         <section className="pane-section">
           <h3 className="pane-title">Tasks</h3>
           <TaskList tasks={jobs} />
         </section>
       )}
-      {mine.length > 0 && (
+      {advancedMode && mine.length > 0 && (
         <section className="pane-section">
           <h3 className="pane-title">Routines</h3>
           <RoutineList routines={mine} />
@@ -150,16 +150,18 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
 }
 
 function Library({ agent }: { agent: Agent }) {
-  const { setEditor } = useApp()
+  const { setEditor, advancedMode } = useApp()
   return (
     <>
-      <section className="pane-section">
-        <div className="row gap">
-          <h3 className="pane-title grow">Instructions</h3>
-          <button className="btn sm" onClick={() => setEditor({ agent })}>Edit</button>
-        </div>
-        {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
-      </section>
+      {advancedMode && (
+        <section className="pane-section">
+          <div className="row gap">
+            <h3 className="pane-title grow">Instructions</h3>
+            <button className="btn sm" onClick={() => setEditor({ agent })}>Edit</button>
+          </div>
+          {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
+        </section>
+      )}
       <section className="pane-section">
         <h3 className="pane-title">Files</h3>
         <BotFiles agent={agent} viewOnly />

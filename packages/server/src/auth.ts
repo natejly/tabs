@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import type { MiddlewareHandler } from 'hono'
-import type { Principal } from '@boathouse/protocol'
+import { isTailnetIpv4, type Principal } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 
 export type { Principal }
@@ -9,16 +9,25 @@ const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
 
 const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
 
+const socketAddr = (c: { env?: unknown }): string | undefined =>
+  (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
+
 /** Only the owner's own Mac, directly: not through a proxy (Tailscale serve and friends add forwarding headers). */
 export function isLoopback(c: { req: { header(n: string): string | undefined }; env?: unknown }): boolean {
-  const addr = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
+  const addr = socketAddr(c)
   if (!addr || !LOOPBACK.includes(addr)) return false
   return !c.req.header('x-forwarded-for') && !c.req.header('forwarded') && !c.req.header('tailscale-user-login')
 }
 
+/** The TCP peer is in 100.64.0.0/10. Headers are ignored. This does not skip the pairing code. */
+export function isTailnet(c: { env?: unknown }): boolean {
+  const addr = socketAddr(c)
+  return !!addr && isTailnetIpv4(addr)
+}
+
 /** Rate-limit key per client. Headers are trusted only from the local tailscale proxy, the only thing that can reach a 127.0.0.1-bound server over loopback with them. */
 export function clientKey(c: { req: { header(n: string): string | undefined }; env?: unknown }): string {
-  const addr = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
+  const addr = socketAddr(c)
   if (!addr || !LOOPBACK.includes(addr)) return addr ?? 'unknown'
   return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('tailscale-user-login') || 'loopback'
 }

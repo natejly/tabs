@@ -17,7 +17,9 @@ import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
 import { meetingsOn } from '../lib/meetings/prefs'
-import { handsFreeButton, markTurn, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
+import { showHelp } from '../lib/helpme'
+import { shownError } from '../lib/visibility'
+import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -46,7 +48,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, advancedMode, setEditor, openBeside, settings, refreshAgents } = useApp()
+  const { agents, crews, advancedMode, setEditor, openBeside, settings, refreshAgents, view, page } = useApp()
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
   const warm = () => { if (!isCrew) api.prewarm(agentId) }
@@ -220,12 +222,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     else dropped.current.add(d.key)
   }
 
+  const talk = useTalk()
+  const voiceFor = (t: string) => spokenVoice(talk.active && talk.agentId === agentId ? 'handsfree' : 'typed', t)
   const submit = async (payload: Payload, queue = false) => {
     setSending(true)
     setError(null)
     last.current = { ...payload, queue }
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue, undefined, payload.replyTo)
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue, voiceFor(payload.text), payload.replyTo)
       last.current = null
     } catch (e) {
       setError(errText(e))
@@ -245,6 +249,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
+    if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
     onPending?.(true)
     markTurn(agentId, 'typed', t)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId }
@@ -261,7 +266,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   const stop = () => api.interrupt(agentId).catch((e) => setError(errText(e)))
 
-  const talk = useTalk()
   const hands = handsFreeButton(talk.active && talk.agentId === agentId)
   const recording = usePttRecording()
   const wakeArmed = useWakeArmed()
@@ -283,7 +287,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             void submit(p, p.queue)
           } : undefined}
         >
-          {error}
+          {shownError(error, advancedMode)}
         </Banner>
       )}
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
@@ -339,42 +343,41 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           </div>
         )}
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
-        <textarea
-          ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
-          placeholder={halted ? 'Stopped' : isCrew ? `Message the crew… type @ to tag a Bot` : `Message ${agentName}…`}
-          onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-          onFocus={warm}
-          onPaste={(e) => {
-            const files = [...e.clipboardData.files]
-            if (files.length) { e.preventDefault(); void addFiles(files) }
-          }}
-          onKeyDown={(e) => {
-            if (popup) {
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
-              if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
-              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
-            }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(advancedMode && e.altKey) }
-          }}
-        />
         <div className="composer-row">
           <Tip label="Attach files" side="top"><button type="button" className="btn ghost icon" aria-label="Attach files" disabled={halted} onClick={() => fileInput.current?.click()}>
             <Icon name="plus" />
           </button></Tip>
-          {!isCrew && (
-            <Tip label={hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label="Hands-free voice" aria-pressed={hands.pressed} title={hands.label} disabled={halted} onClick={() => emit('talk:toggle', agentId)}>
-              <Icon name="mic" />
-              {hands.live && <span className="boat-live" aria-hidden="true" />}
-            </button></Tip>
-          )}
+          <textarea
+            ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
+            placeholder={halted ? 'Stopped' : isCrew ? `Message the crew… type @ to tag a Bot` : `Message ${agentName}…`}
+            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onFocus={warm}
+            onPaste={(e) => {
+              const files = [...e.clipboardData.files]
+              if (files.length) { e.preventDefault(); void addFiles(files) }
+            }}
+            onKeyDown={(e) => {
+              if (popup) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
+                if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
+              }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(advancedMode && e.altKey) }
+            }}
+          />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          <span className="spacer" />
-          {!isCrew && (
+          {advancedMode && !isCrew && (
             <span className="composer-model">
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />
             </span>
+          )}
+          {!isCrew && (
+            <Tip label={hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={hands.label} aria-pressed={hands.pressed} title={hands.label} disabled={halted} onClick={() => emit('talk:toggle', agentId)}>
+              <Icon name="mic" />
+              {hands.live && <span className="boat-live" aria-hidden="true" />}
+            </button></Tip>
           )}
           {showStop ? (
             <Tip label="Stop (⌘.)" side="top"><button type="button" className="btn danger primary icon send" onClick={stop} aria-label="Stop">

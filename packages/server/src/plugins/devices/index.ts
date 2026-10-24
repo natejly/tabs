@@ -1,9 +1,10 @@
 import crypto from 'node:crypto'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { PLATFORMS } from '@boathouse/protocol'
+import { isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
 import type { Device, Entry, PairCompleteResponse, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
-import { clientKey, isLoopback, ownerOnly } from '../../auth.js'
+import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
+import { clientKey, isLoopback, isTailnet, ownerOnly } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
@@ -89,7 +90,8 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
   })
   app.post('/pair/complete', async (c) => {
     const login = c.req.header('tailscale-user-login')
-    if (!isLoopback(c) && !login) return c.json({ error: 'Pair from the same computer or over Tailscale' }, 403)
+    // Tailnet peers (socket address in 100.64.0.0/10) may try a code. The code is still required. LAN and public stay closed.
+    if (!isLoopback(c) && !isTailnet(c) && !login) return c.json({ error: 'Pair from the same computer or over Tailscale' }, 403)
     const ip = clientKey(c)
     const p = pairing(ctx)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts' }, 429)
@@ -107,6 +109,16 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
 }
 
 function routes(app: Hono, ctx: Ctx): void {
+  app.use('/api/bind', ownerOnly)
+  app.get('/api/bind', (c) => c.json(bindView(ctx)))
+  app.put('/api/bind', async (c) => {
+    const b = z.object({ host: z.string().max(64).nullable() }).parse(await c.req.json())
+    const host = b.host === null ? null : b.host.trim()
+    if (host !== null && !isTailnetBindHost(host)) throw new HttpError(400, 'host must be an IPv4 address in 100.64.0.0/10')
+    writeExtraBind(ctx, host)
+    await listenExtra(host)
+    return c.json(bindView(ctx))
+  })
   // Before the owner gate on purpose: the app checks its own token here at launch.
   app.get('/api/devices/me', (c) => {
     const p = c.get('principal' as never) as Principal | undefined
