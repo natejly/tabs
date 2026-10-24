@@ -77,6 +77,18 @@ const lastSync = new Map<string, number>()
 const syncTimers = new Map<string, NodeJS.Timeout>()
 const SYNC_MS = 500
 
+/** A new turn begins: fresh turn id, remember the brief, and fold in notes queued while idle. */
+function beginTurn(s: Rec, text: string): string {
+  s.turnId = uid().slice(0, 6)
+  s.lastBrief = text
+  const n = s.pendingNotes
+  delete s.pendingNotes
+  return n?.length ? `[Notes queued while you were idle]\n${n.map((x) => `- ${x}`).join('\n')}\n\n${text}` : text
+}
+const stale = (s: Rec, expected?: string): void => {
+  if (expected && expected !== s.turnId) throw new HttpError(409, `Stale turn: expected ${expected} but the session is on turn ${s.turnId ?? '(none)'}; check claude_code_status and retry`)
+}
+
 const userMsg = (text: string, priority?: 'now' | 'next'): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
 
 /** Persist, and sync the chat card: at most one update per 500 ms per session unless `force` (a trailing flush follows a skipped one). */
@@ -334,7 +346,7 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
   try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const abort = new AbortController()
   const input = new PushQueue<SDKUserMessage>()
-  input.push(userMsg(first))
+  input.push(userMsg(beginTurn(s, first)))
   s.stderrTail = ''
   const model = s.model ?? c.model
   const options: Options = {
@@ -371,7 +383,7 @@ export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
 const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; parent?: Rec['parent'] }): Promise<Rec | CodeNeedsConfirm> {
   const ask = admit(ctx, o.confirm, o.agentId)
   if (ask) return ask
   const repo = repoOf(ctx, o.repoId)
@@ -399,7 +411,7 @@ export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; 
   }
   const rec: Rec = {
     id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent',
-    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(),
+    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(),
   }
   await startSession(ctx, rec)
   return sessions(ctx).get(rec.id) ?? rec
@@ -411,8 +423,9 @@ const need = (ctx: Ctx, id: string): Rec => {
   return s
 }
 
-export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }): Promise<void> {
+export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string): Promise<void> {
   const s = need(ctx, id)
+  stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running; resume it first')
   if (size) { l.cols = size.cols; l.rows = size.rows }
@@ -421,17 +434,20 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     throw new HttpError(400, 'Nothing to send')
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
-  l.input.push(userMsg(text, priority))
+  const wake = s.state === 'idle'
+  l.input.push(userMsg(wake ? beginTurn(s, text) : text, priority))
+  if (!wake) (s.lastBrief = text, save(ctx, s))
   note(ctx, s, `Owner${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}`)
-  if (s.state === 'idle') {
+  if (wake) {
     delete l.idleAt
     s.step = 'Thinking'
     setState(ctx, s, 'running')
   }
 }
 
-export async function interrupt(ctx: Ctx, id: string): Promise<void> {
+export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): Promise<void> {
   const s = need(ctx, id)
+  stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running')
   if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
@@ -440,6 +456,15 @@ export async function interrupt(ctx: Ctx, id: string): Promise<void> {
   denyWaiting(ctx, s)
   l.idleAt = clock.now()
   setState(ctx, s, 'idle')
+}
+
+/** Queue FYI context for the session's next turn. Never wakes it or touches the live input. */
+export function queueNote(ctx: Ctx, id: string, text: string): void {
+  const s = need(ctx, id)
+  if (!text.trim()) throw new HttpError(400, 'Nothing to send')
+  s.pendingNotes = [...(s.pendingNotes ?? []), text.trim().slice(0, 2000)].slice(-50)
+  note(ctx, s, `Queued note: ${text.trim().slice(0, 500)}`)
+  save(ctx, s)
 }
 
 export async function stop(ctx: Ctx, id: string): Promise<void> {
