@@ -7,7 +7,9 @@ export type Rec = CodeSession & { cardId?: string; stderrTail?: string }
 export const sessions = (ctx: Ctx) => ctx.store<Rec>('claude_code_sessions')
 export const merges = (ctx: Ctx) => ctx.store<CodeMergeJob>('claude_code_merges')
 const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_code_config')
-export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => s
+/** Missing origin on an old record is 'agent'. 'user' is only an explicit hand-open. */
+export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
+export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s) })
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli' }
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
