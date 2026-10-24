@@ -17,10 +17,10 @@ const run = async (script: ConstructorParameters<typeof FakeClaude>[0]) => {
 
 test('style: a textless first tool round does not get a stock acknowledgement', async () => {
   const a = await run([[toolUse('t1', 'memory_note', { text: 'x' })], [text('Done.')]])
-  assert.deepEqual(a.map((b) => b.kind), ['user_message', 'tool_call', 'assistant_text'])
+  assert.deepEqual(a.map((b) => b.kind), ['user_message', 'tool_call', 'event_line', 'assistant_text'])
   assert.equal(a.some((b) => b.kind === 'assistant_text' && b.text === 'On it, checking now.'), false)
   const b = await run([[text('On it.'), toolUse('t1', 'memory_note', { text: 'x' })], [text('Done.')]])
-  assert.deepEqual(b.map((x) => x.kind), ['user_message', 'assistant_text', 'tool_call', 'assistant_text'])
+  assert.deepEqual(b.map((x) => x.kind), ['user_message', 'assistant_text', 'tool_call', 'event_line', 'assistant_text'])
   assert.equal(b[1].kind === 'assistant_text' && b[1].text, 'On it.')
 })
 

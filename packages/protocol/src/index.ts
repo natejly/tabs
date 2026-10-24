@@ -878,6 +878,8 @@ export type EntryBody =
       toolUseId?: string
     }
   | { kind: 'error'; message: string; code?: string }
+  /** One centered chat line for something the agent just did. Never an assistant message. */
+  | { kind: 'event_line'; text: string; /** Opens Settings or the side panel. Absent when nothing is left to open. */ open?: { kind: 'routine' | 'todo' | 'memory' | 'subagent' | 'code'; id?: string } }
   | { kind: 'notice'; text: string }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
   | { kind: 'plan'; todos: PlanItem[] }

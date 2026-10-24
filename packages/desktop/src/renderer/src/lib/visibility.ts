@@ -4,7 +4,7 @@ import { formatTokens, formatUsd } from './format'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
-  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report',
+  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report', 'event_line',
 ])
 
 /** Read and search tools: one collapsed line in the chat, never a card. */

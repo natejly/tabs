@@ -34,6 +34,7 @@ struct EntryRow: View {
                 } }
             } }
         case .notice(let n): Text(n.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity)
+        case .eventLine(let e): Text(e.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity).multilineTextAlignment(.center)
         case .error(let e):
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
