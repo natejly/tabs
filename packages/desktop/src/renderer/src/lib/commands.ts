@@ -1,4 +1,5 @@
-export type PaneTab = 'Details' | 'Coding' | 'Library' | 'Computer' | 'Context'
+import type { PaneTab } from './paneTabs'
+export type { PaneTab }
 /** What a command may do; Composer/Chat supply the real implementations. */
 export interface CommandEnv {
   newChat(): void

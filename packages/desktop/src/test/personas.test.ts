@@ -7,7 +7,7 @@ import { PLAIN } from '../renderer/src/lib/plain'
 import { startersFor } from '../renderer/src/lib/starters'
 import { completeness, holdFor, MIN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
 import { createTalkState, DEFAULT_TALK_CFG, talkReduce } from '../renderer/src/lib/talk/machine'
-import { tabsFor } from '../renderer/src/components/RightPane'
+import { paneTabs } from '../renderer/src/lib/paneTabs'
 
 test('everyday: one welcome line, and settings is only General', () => {
   assert.equal(PLAIN.welcomeTitle, 'Welcome')
@@ -25,11 +25,13 @@ test('everyday: one welcome line, and settings is only General', () => {
   assert.equal(findCommand('code', false), undefined)
 })
 
-test('everyday and coder: the Bot panel follows Tweaker mode', () => {
-  assert.deepEqual([...tabsFor(false)], ['Details', 'Library'])
-  assert.ok(tabsFor(true).includes('Coding'))
-  assert.ok(tabsFor(true).includes('Computer'))
-  assert.equal(tabsFor(false).includes('Coding'), false)
+test('everyday and coder: activity tabs show only while that work is on', () => {
+  const idle = { tweaker: false, meeting: false, subagents: false, coding: false }
+  assert.deepEqual(paneTabs(idle), ['Details', 'Library'])
+  assert.deepEqual(paneTabs({ ...idle, tweaker: true }), ['Details', 'Library', 'Computer', 'Context'])
+  assert.equal(paneTabs({ ...idle, tweaker: true }).includes('Coding'), false)
+  assert.ok(paneTabs({ ...idle, coding: true }).includes('Coding'))
+  assert.ok(paneTabs({ ...idle, tweaker: true }).includes('Computer'))
 })
 
 test('productivity: Routines is a Tweaker settings page', () => {
