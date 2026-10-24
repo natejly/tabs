@@ -5,7 +5,7 @@ import { retrievalContract } from '../../slots.contract.js'
 import type { Retrieval } from '../../slots.js'
 import { CAP, chunk, chunkKindOf } from './chunk.js'
 import { FakeEmbedder } from './fake.js'
-import { combine, RagStore, RAG_SCHEMA, type Embedder } from './store.js'
+import { combine, ensureRankColumns, rankBoost, RagStore, RAG_SCHEMA, type Embedder } from './store.js'
 
 const store = (embedder?: Embedder) => {
   const db = new Database(':memory:')
@@ -84,6 +84,55 @@ test('chunk: the hard cap is never exceeded', () => {
   }
   assert.deepEqual(chunk('text', 't', 'same input ' + big), chunk('text', 't', 'same input ' + big))
 })
+test('rank boost stays under the phrase gap: importance, then recency, then use-count', () => {
+  const now = Date.now(), old = now - 400 * 86_400_000
+  const imp = rankBoost({ updatedAt: old, importance: 1, uses: 0 }, now)
+  const fresh = rankBoost({ updatedAt: now, importance: 0, uses: 0 }, now)
+  const used = rankBoost({ updatedAt: old, importance: 0, uses: 20 }, now)
+  const stale = rankBoost({ updatedAt: old, importance: 0, uses: 0 }, now)
+  assert.ok(imp > fresh && fresh > used && used > stale)
+  assert.ok(1.2 > 1.1 + rankBoost({ updatedAt: now, importance: 1, uses: 100 }, now))
+})
+
+test('older rag_docs gain importance and uses; a returned memory counts a use, a file does not', async () => {
+  const bare = new Database(':memory:')
+  bare.exec('CREATE TABLE rag_docs(id TEXT PRIMARY KEY, owner TEXT, kind TEXT, ref TEXT, title TEXT, hash TEXT, embedder TEXT, source TEXT, updated_at INTEGER, state TEXT, fails INTEGER DEFAULT 0, next_at INTEGER)')
+  for (const s of RAG_SCHEMA.slice(1)) bare.exec(s)
+  ensureRankColumns(bare)
+  const cols = (bare.prepare('PRAGMA table_info(rag_docs)').all() as { name: string }[]).map((c) => c.name)
+  assert.ok(cols.includes('importance') && cols.includes('uses'))
+  bare.close()
+
+  const db = new Database(':memory:')
+  for (const s of RAG_SCHEMA) db.exec(s)
+  const s = new RagStore(db)
+  const doc = (id: string, kind: 'memory' | 'file', extra: { importance?: number; uses?: number } = {}) => s.upsert({ id, owner: 'o', kind, ref: id, title: id, text: 'quokka sanctuary', updatedAt: 1, ...extra })
+  doc('m', 'memory', { uses: 2 })
+  doc('f', 'file')
+  await s.search('quokka sanctuary', { owners: ['o'] })
+  const uses = (id: string) => (db.prepare('SELECT uses FROM rag_docs WHERE id = ?').get(id) as { uses: number }).uses
+  assert.equal(uses('m'), 3)
+  assert.equal(uses('f'), 0)
+  doc('m', 'memory', { importance: 0.8 })
+  assert.equal((db.prepare('SELECT importance, uses FROM rag_docs WHERE id = ?').get('m') as { importance: number; uses: number }).importance, 0.8)
+  assert.equal(uses('m'), 3)
+})
+
+test('a reranker that fails leaves the fusion order; one that scores reorders the top hits', async () => {
+  const text = 'Harbor migration cutoff is March.'
+  const ids = async (rerank?: (q: string, docs: string[]) => Promise<number[] | null>) => {
+    const db = new Database(':memory:')
+    for (const s of RAG_SCHEMA) db.exec(s)
+    const store = new RagStore(db, undefined, () => true, rerank)
+    for (const id of ['a', 'b']) store.upsert({ id, owner: 'o', kind: 'memory', ref: id, title: 'memory', text, updatedAt: 1 })
+    return (await store.search('Harbor migration cutoff', { owners: ['o'] })).map((h) => h.docId)
+  }
+  const base = await ids()
+  assert.deepEqual(await ids(async () => { throw new Error('down') }), base)
+  assert.deepEqual(await ids(async () => null), base)
+  assert.deepEqual(await ids(async () => [0, 1]), [base[1], base[0]])
+})
+
 test('combine: semantic top beats a noisy keyword top; phrase hits lead; both lists beat one', () => {
   const kw = (id: string, score: number, phrase = false) => ({ id, score, phrase })
   const sem: [string, number][] = [['s1', 0.9], ...Array.from({ length: 8 }, (_, i): [string, number] => [`m${i}`, 0.6 - i * 0.01]), ['n', 0.5]]
