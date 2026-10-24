@@ -79,7 +79,7 @@ export class PolicyModel implements ClaudeClient {
   requests: TurnRequest[] = []
   summaries = 0
   async review(r: ReviewRequest): Promise<unknown> {
-    this.summaries++
+    if (r.user.startsWith('Kind:')) this.summaries++ // index summaries only; capture and decide reviews share this client
     const title = /Title: (.*)/.exec(r.user)?.[1] ?? ''
     const body = r.user.split('\n\n').slice(1).join('\n\n').replace(/<[^>]+>/g, ' ').split('\n').map((l) => l.trim()).find(Boolean) ?? ''
     return { summary: body.slice(0, 100) || title, openWhen: `you need details about ${title}` }
