@@ -4,12 +4,20 @@ import { optNum, S, str, type ToolCtx, type ToolDef, type TurnState } from '../.
 import { controlFor } from './control.js'
 import { SCREEN } from './docker-display.js'
 import { browserFor } from './browser.js'
+import { clickTarget, passwordFocused, type Sensitive } from './password.js'
 import { sandboxFor, type DisplayAction, type SandboxDisplay } from './sandbox.js'
 
 /** Acting actions per turn before the tool stops. */
 export const MAX_ACTIONS_PER_TURN = 60
 export const MAX_WAIT_S = 10
 const OWNER_HAS_IT = 'The owner is controlling the screen right now. Stop and wait; take a fresh screenshot before you act again.'
+const PASSWORD_FIELD = 'A password field is focused and the owner has the screen. Do not type; wait until they hand it back.'
+
+/** Swappable in tests. Defaults ask the browser and fail closed to "can't tell". */
+export const probes = {
+  password: (ctx: ToolCtx['ctx'], id: string) => passwordFocused(ctx, id),
+  targetKind: (ctx: ToolCtx['ctx'], id: string, input: Record<string, unknown>): Promise<Sensitive | undefined> => clickTarget(ctx, id, input),
+}
 const THUMB_WIDTH = 320
 const THUMB_MAX_BYTES = 40_000
 
@@ -74,16 +82,30 @@ const label = (i: Record<string, unknown>): string => {
   }
 }
 
-async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; height: number }> {
+/** A still taken while the owner held the screen is not attached, so it never lands in the transcript. */
+async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; height: number; kept: boolean }> {
   const id = c.t.agent.id
+  const control = controlFor(c.ctx)
+  const epoch = control.epoch(id)
+  if (control.active(id) || control.blocksBot(id)) return { width: 0, height: 0, kept: false }
   const full = await d.screenshot(id, { maxWidth: SCREEN.width })
+  if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
   let thumb: Thumb | undefined
   try {
     const t = await d.screenshot(id, { maxWidth: THUMB_WIDTH })
+    if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
     if (t.jpegBase64.length * 0.75 <= THUMB_MAX_BYTES) thumb = { dataBase64: t.jpegBase64, width: t.width, height: t.height }
   } catch { /* the thumbnail is a nicety */ }
   c.attach?.([{ mediaType: 'image/jpeg', dataBase64: full.jpegBase64 }], thumb)
-  return full
+  return { ...full, kept: true }
+}
+
+async function held(c: ToolCtx, action: string): Promise<string> {
+  const id = c.t.agent.id
+  const control = controlFor(c.ctx)
+  if (action === 'type' && control.active(id) && await probes.password(c.ctx, id)) return PASSWORD_FIELD
+  if (control.handoffPending(id) && !control.active(id)) return 'You asked the owner to take the screen. Stop and wait.'
+  return OWNER_HAS_IT
 }
 
 export const computerTool: ToolDef = {
@@ -103,6 +125,13 @@ export const computerTool: ToolDef = {
   required: ['action'],
   // Looking is free; changing the screen goes through the `computer` approval surface.
   surface: (i) => (typeof i.action === 'string' && SILENT.has(i.action) ? undefined : 'computer'),
+  // Login, payment and send clicks still ask even when the surface is set to always-allow. Best-effort: only when the browser can see the control.
+  prepare: async (input, c) => {
+    if (typeof input.action !== 'string' || !input.action.includes('click')) return input
+    const kind = await probes.targetKind(c.ctx, c.t.agent.id, input).catch(() => undefined)
+    return kind ? { ...input, _sensitive: kind } : input
+  },
+  destructive: (i) => i._sensitive === 'login' || i._sensitive === 'payment' || i._sensitive === 'send',
   gateWhenTainted: true,
   // Typed text and keys can be passwords: the audit log and approval rule keep the length only (`textChars`).
   auditRedact: ['text'],
@@ -119,7 +148,7 @@ export const computerTool: ToolDef = {
     const d = sb.display
     if (!d) throw new Error('This computer has no screen.')
     const control = controlFor(ctx)
-    if (control.blocksBot(id)) return OWNER_HAS_IT
+    if (control.blocksBot(id)) return held(c, action)
     if ((await d.ensure(id)) === 'unavailable') throw new Error('This computer has no screen yet: the display image is not built. Ask the owner to run "pnpm box:build" and reset your computer in Settings.')
 
     const acting = !SILENT.has(action)
@@ -129,7 +158,7 @@ export const computerTool: ToolDef = {
       counts.set(c.turn, n)
     }
     // The awaits above can outlast the owner reaching for the mouse: ask again right before acting.
-    if (control.blocksBot(id)) return OWNER_HAS_IT
+    if (control.blocksBot(id)) return held(c, action)
     const raw = rawCoord(i)
     ctx.audit.log('computer_action', id, { agentId: id, action, ...(raw ? { coordinate: raw } : {}), ...(typeof i.text === 'string' ? { textLen: i.text.length } : {}) })
     control.botActed(id)
@@ -149,16 +178,19 @@ export const computerTool: ToolDef = {
       // The browser belongs to its own user, so the Bot cannot start it from its shell: the first look starts it.
       if (sb.isolated && sb.pipe) await browserFor(ctx, c.t.agent).ensure(id).catch(() => undefined)
       const s = await shot(c, d)
+      if (!s.kept) return OWNER_HAS_IT
       return `Screenshot attached (${s.width}x${s.height}).`
     }
     const da = toDisplayAction(i)!
+    if (da.type === 'type' && control.active(id)) return held(c, action)
     if (action === 'mouse_move') {
       await d.input(id, da)
       return `Moved the pointer to [${raw![0]}, ${raw![1]}].`
     }
     await d.input(id, da)
     await timing.sleep(timing.settleMs)
-    await shot(c, d)
+    const s = await shot(c, d)
+    if (!s.kept) return OWNER_HAS_IT
     return cap(`Done: ${label(i)}. A fresh screenshot is attached.`)
   },
 }

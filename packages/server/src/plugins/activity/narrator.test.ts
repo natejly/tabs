@@ -10,14 +10,25 @@ const rig = (summarize: (p: string) => Promise<string | undefined>, throttleMs =
   return { n, lines, prompts }
 }
 
-test('fallback labels come from the tool name', () => {
-  assert.equal(fallbackLabel('gmail_search'), 'Searching…')
-  assert.equal(fallbackLabel('web_search'), 'Searching…')
-  assert.equal(fallbackLabel('gmail_read'), 'Reading email…')
-  assert.equal(fallbackLabel('box_shell'), 'Running a command…')
-  assert.equal(fallbackLabel('file_read'), 'Reading a file…')
-  assert.equal(fallbackLabel('mystery'), 'Thinking…')
-  assert.equal(fallbackLabel(undefined), 'Thinking…')
+test('fallback labels are short phrases from the tool name, never its input', () => {
+  const want: Record<string, string> = {
+    bash: 'Running a command', box_shell: 'Running a command', host_shell: 'Running a command', host_session_send: 'Running a command',
+    file_read: 'Reading a file', box_read_file: 'Reading a file', host_read_file: 'Reading a file', output_read: 'Reading a file',
+    file_edit: 'Editing a file', file_create: 'Writing a file', host_write_file: 'Writing a file', box_write_file: 'Writing a file',
+    grep: 'Finding files', glob: 'Finding files', file_search: 'Finding files', file_list: 'Finding files', box_list_directory: 'Finding files',
+    web_search: 'Searching the web', web_fetch: 'Reading a page', computer: 'Using the computer',
+    ask_bot: 'Asking a helper', spawn_subagent: 'Asking a helper', task: 'Asking a helper',
+    memory_recall: 'Checking memory', conversation_search: 'Checking memory',
+    gmail_search: 'Reading email', gmail_read: 'Reading email', gmail_send: 'Writing an email',
+    calendar_events: 'Checking the calendar', docs_read: 'Reading a document',
+  }
+  for (const [tool, label] of Object.entries(want)) {
+    assert.equal(fallbackLabel(tool), label, tool)
+    assert.ok(!/[/\\]/.test(label), label)
+  }
+  assert.equal(fallbackLabel('mystery'), 'Thinking')
+  assert.equal(fallbackLabel(undefined), 'Thinking')
+  assert.equal(fallbackLabel('cat /etc/passwd'), 'Thinking')
 })
 
 test('cleanLine: one line, no quotes, at most 12 words', () => {
@@ -25,6 +36,7 @@ test('cleanLine: one line, no quotes, at most 12 words', () => {
   assert.equal(cleanLine('a b c d e f g h i j k l m n o')!.split(' ').length, 12)
   assert.equal(cleanLine('  '), undefined)
   assert.equal(cleanLine(5), undefined)
+  assert.equal(cleanLine('Reading /etc/passwd'), undefined)
 })
 
 test('summarizer input is scrubbed: secrets, sensitive keys, long values; tool output never included', () => {
@@ -53,7 +65,7 @@ test('model pick: owner choice, Haiku on Anthropic, nano on OpenAI, none elsewhe
 test('throttle: a tool call shows its label at once; summaries come at most once per window and only with new activity', async () => {
   const { n, lines, prompts } = rig(async () => 'Summarized step…', 400)
   n.tool('a', 't1', 'gmail_search', { q: 'acme' })
-  assert.deepEqual(lines, ['Searching…']) // immediate, no model call yet
+  assert.deepEqual(lines, ['Reading email']) // immediate, no model call yet
   n.tool('a', 't1', 'gmail_search', { q: 'acme' }) // same call updating: ignored
   n.tool('a', 't2', 'gmail_read', { id: '1' })
   n.thinking('a', 'reading it')
@@ -81,7 +93,7 @@ test('end cancels a pending call, drops a late result and clears the line', asyn
   release('Late line…')
   await sleep(80)
   assert.equal(prompts.length, 1)
-  assert.deepEqual(lines, ['Reading a web page…', null])
+  assert.deepEqual(lines, ['Reading a page', null])
   n.end('a') // already ended: no second clear
   assert.equal(lines.length, 2)
 })
@@ -92,7 +104,17 @@ test('errors keep the fallback label and stop retrying after two failures', asyn
   for (let i = 0; i < 4; i++) { await sleep(25); n.thinking('a', `step ${i}`) }
   await sleep(40)
   assert.equal(prompts.length, 2)
-  assert.deepEqual(lines, ['Running a command…'])
+  assert.deepEqual(lines, ['Running a command'])
+})
+
+test('a tool call publishes the phrase, not the command or path', async () => {
+  const { n, lines } = rig(async () => undefined, 400)
+  n.tool('a', 't1', 'bash', { command: 'cat /etc/passwd', token: 'sk-ant-secret' })
+  assert.equal(lines[0], 'Running a command')
+  await sleep(30)
+  assert.ok(lines.every((l) => l === 'Running a command'))
+  n.end('a')
+  assert.equal(lines.at(-1), null)
 })
 
 test('shimmer is static text under prefers-reduced-motion', () => {

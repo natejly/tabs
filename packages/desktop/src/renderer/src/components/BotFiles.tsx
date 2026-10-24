@@ -2,7 +2,7 @@ import type { Agent, BotFile, Crew, TrashItem } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { baseOf, buildTree, dirOf, dropFolder, folderChoices, join, pathOf, visible, type TreeNode } from '../lib/filetree'
+import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, folderChoices, join, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
 import { ACCEPT, checkUpload, displayName, SUPPORTED } from '../lib/uploads'
 import { EmptyState, Skeleton, Tip } from '../ui'
 import { Icon, type IconName } from './icons'
@@ -11,12 +11,11 @@ const ICON: Record<string, IconName> = { image: 'image', xlsx: 'sheet', csv: 'sh
 const BINARY = new Set(['pdf', 'docx', 'xlsx', 'image', 'other'])
 type FileRow = Omit<BotFile, 'text'> & { size: number }
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
-const MIME = 'application/x-boathouse-file'
 const DAY = 86_400_000
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
 /** The Bot's (or, with `section`, the crew's shared) files as a folder tree: upload (button or drop), drag to move, Reveal in Finder, Trash. Needs the Files plugin. */
-export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: Crew; onOpen?(): void }) {
+export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; section?: Crew; onOpen?(): void; viewOnly?: boolean }) {
   const owner = (section ?? agent)!
   const ownerKind = section ? ('crew' as const) : undefined
   const forWhom = section ? `every Bot in ${section.name}` : owner.name
@@ -67,14 +66,26 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
     e.preventDefault(); e.stopPropagation()
     setOver(null)
     const folder = dropFolder(target)
-    const id = e.dataTransfer.getData(MIME)
-    if (id) { const f = files?.find((x) => x.id === id); if (f) void move(f, folder) } else void upload(e.dataTransfer.files, folder)
+    const drag = unpackDrag(e.dataTransfer.getData(FILE_MIME))
+    if (drag) {
+      const local = files?.find((x) => x.id === drag.id)
+      const same = !!local && (!drag.agentId || (drag.agentId === owner.id && drag.ownerKind === ownerKind))
+      if (same && local) void move(local, folder)
+      else if (!viewOnly) void api.transferFile(drag.id, owner.id, ownerKind, folder).then(() => load()).catch(fail)
+    } else if (!viewOnly) void upload(e.dataTransfer.files, folder)
   }
   const dragOver = (e: React.DragEvent, folder: string) => { e.preventDefault(); e.stopPropagation(); setOver(folder) }
+  const place = async (id?: string) => {
+    const loc: { dir: string; file?: string } = id ? await api.fileLocation(id) : await api.filesRoot(owner.id, ownerKind)
+    return loc.file ?? loc.dir
+  }
   const reveal = async (id?: string) => {
+    try { await window.desktop.revealPath(await place(id)) } catch (e) { fail(e) }
+  }
+  const openInApp = async (id: string) => {
     try {
-      const loc: { dir: string; file?: string } = id ? await api.fileLocation(id) : await api.filesRoot(owner.id, ownerKind)
-      await window.desktop.revealPath(loc.file ?? loc.dir)
+      const ok = await window.desktop.openPath(await place(id))
+      if (!ok) setToast('Could not open that file.')
     } catch (e) { fail(e) }
   }
   const trashFile = async (f: FileRow) => {
@@ -99,7 +110,7 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
     return (
       <li key={f.id} className={`ftree-item${more === f.id ? ' expanded' : ''}`}>
         <div className={`ftree-row${over === `file:${f.id}` ? ' drop-over' : ''}`} draggable
-          onDragStart={(e) => { e.dataTransfer.setData(MIME, f.id); e.dataTransfer.effectAllowed = 'move' }}
+          onDragStart={(e) => { e.dataTransfer.setData(FILE_MIME, packDrag({ id: f.id, agentId: owner.id, ownerKind })); e.dataTransfer.effectAllowed = 'copyMove' }}
           onDragOver={(e) => dragOver(e, `file:${f.id}`)} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
           <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }}
             onClick={() => { onOpen?.(); openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, agent?.id) }}>
@@ -118,6 +129,7 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
                 {choices.map((c) => <option key={c} value={c}>{c || 'Top level'}</option>)}
               </select>
             </label>
+            {canReveal() && <button type="button" className="btn sm" onClick={() => void openInApp(f.id)}>Open in default app</button>}
             {canReveal() && <button type="button" className="btn sm" onClick={() => void reveal(f.id)}>Reveal in Finder</button>}
             <button type="button" className="btn sm danger" onClick={() => void trashFile(f)}>Move to Trash</button>
           </div>
@@ -176,8 +188,8 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
       <span className="hint">Always available to {forWhom}.</span>
       <div className="row gap ftree-bar">
         {canReveal() && !showTrash && <Tip label="Show the folder in Finder"><button type="button" className="btn sm" onClick={() => void reveal()}>Reveal in Finder</button></Tip>}
-        {!showTrash && <button type="button" className="btn sm" onClick={() => setNaming('')}>New folder</button>}
-        {!showTrash && <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>}
+        {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => setNaming('')}>New folder</button>}
+        {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>}
         <span className="grow" />
         <button type="button" className="btn sm" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)}>{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</button>
         <input ref={pick} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
@@ -193,7 +205,7 @@ export function BotFiles({ agent, section, onOpen }: { agent?: Agent; section?: 
             </form>
           )}
           {files === null ? <Skeleton lines={2} /> : files.length === 0 && folders.length === 0 ? (
-            <EmptyState title={`No files. Upload or drop ${SUPPORTED.toLowerCase()}.`} />
+            viewOnly ? null : <EmptyState title={`No files. Upload or drop ${SUPPORTED.toLowerCase()}.`} />
           ) : (
             <ul className="ftree" role="tree">
               {rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth) : fileRow(node, depth)))}

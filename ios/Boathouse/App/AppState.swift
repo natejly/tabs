@@ -11,6 +11,8 @@ struct PendingFile: Identifiable, Equatable {
     var url: URL
 }
 
+struct ScreenRoute: Identifiable, Equatable { var id: String }
+
 @MainActor
 @Observable
 final class AppState {
@@ -32,6 +34,10 @@ final class AppState {
     var toast: String?
     var locked = false
     var path: [NavDestination] = []
+    /// The Bot whose screen is open. A handoff push sets this.
+    var screen: ScreenRoute?
+    /// Open the screen already holding control (the handoff card's Take control).
+    var takeScreen = false
     /// Set by a deep link; the chat scrolls to this entry once it is on screen.
     var focusEntry: String?
     var loadingOlder = Set<String>()
@@ -196,6 +202,10 @@ final class AppState {
         guard let link = DeepLink.parse(url) else { return }
         switch link {
         case .chat(let id, let entry): open(agentId: id, entry: entry)
+        case .screen(let id):
+            open(agentId: id)
+            screen = ScreenRoute(id: id)
+        case .inbox(let id): Task { await openInbox(id) }
         case .pair(let u, let code):
             if phase == .unpaired { pendingPair = (u, code) }
         }
@@ -206,6 +216,14 @@ final class AppState {
     func open(agentId: String, entry: String? = nil) {
         focusEntry = entry
         path = [.chat(agentId)]
+    }
+
+    /// `boathouse://inbox/<id>`: open the chat the row points at when it has one.
+    func openInbox(_ id: String) async {
+        path = [.inbox]
+        guard let item = try? await api?.inbox(includeArchived: true).items.first(where: { $0.id == id }),
+              let href = item.href, case .chat(let agent, let entry) = DeepLink.parse(href: href) else { return }
+        open(agentId: agent, entry: entry)
     }
 
     // MARK: data
@@ -265,7 +283,9 @@ final class AppState {
         switch e.event {
         case "entry":
             guard let en = try? dec.decode(Entry.self, from: d) else { return }
+            let fresh = !(entries[en.agentId] ?? []).contains { $0.entryId == en.entryId }
             merge([en], into: en.agentId)
+            if fresh && ChatParity.wantsHaptic(en) { Haptics.nudge() }
             dirty.insert(en.agentId); scheduleSave()
         case "agent":
             guard let a = try? dec.decode(Agent.self, from: d) else { return }
@@ -301,13 +321,13 @@ final class AppState {
     // MARK: sending
 
     /// Online: upload documents, then sendPrompt. Offline or a dropped connection: the message goes to the outbox.
-    func send(agentId: String, text: String, images: [ImageInput], files: [PendingFile], mode: SendPromptRequest.Mode) async {
+    func send(agentId: String, text: String, images: [ImageInput], files: [PendingFile], replyTo: String? = nil, mode: SendPromptRequest.Mode) async {
         let messageId = UUID().uuidString
         if let api, banner.canWrite {
             do {
                 var ids: [String] = []
                 for f in files { ids.append(try await api.uploadAttachment(agentId: agentId, fileURL: f.url, name: f.name, mime: f.mime).id) }
-                try await api.sendPrompt(SendPromptRequest(agentId: agentId, messageId: messageId, text: text, images: images, attachments: ids, mode: mode))
+                try await api.sendPrompt(SendPromptRequest(agentId: agentId, messageId: messageId, text: text, images: images, attachments: ids, replyTo: replyTo, mode: mode))
                 return
             } catch let e as APIError where !e.isTransient {
                 if e == .unauthorized { unauthorized = true; recomputeBanner() }
@@ -315,7 +335,7 @@ final class AppState {
                 return
             } catch { /* fall through to the outbox */ }
         }
-        await outboxStore.add(agentId: agentId, text: text, images: images, files: files.map { ($0.name, $0.mime, $0.url) }, messageId: messageId)
+        await outboxStore.add(agentId: agentId, text: text, images: images, files: files.map { ($0.name, $0.mime, $0.url) }, messageId: messageId, replyTo: replyTo)
         outbox = await outboxStore.items()
     }
 
@@ -327,8 +347,8 @@ final class AppState {
     func retryOutbox(_ id: String) async { await outboxStore.retry(messageId: id); await replayOutbox() }
     func deleteOutbox(_ id: String) async { await outboxStore.remove(messageId: id); outbox = await outboxStore.items() }
 
-    func interrupt(_ agentId: String) async {
-        do { _ = try await api?.interrupt(agentId: agentId) } catch { show(error.localizedDescription) }
+    func interrupt(_ agentId: String, messageId: String? = nil) async {
+        do { _ = try await api?.interrupt(agentId: agentId, messageId: messageId) } catch { show(error.localizedDescription) }
     }
 
     func loadFloor(_ crewId: String) async {
@@ -345,7 +365,7 @@ final class AppState {
 
     func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
         guard let api else { return }
-        do { try await api.resolveApproval(a.approvalId, r) }
+        do { try await api.resolveApproval(a.approvalId, r); Haptics.nudge() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
         catch { show(error.localizedDescription) }
     }

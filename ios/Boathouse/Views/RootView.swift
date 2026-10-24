@@ -17,6 +17,7 @@ struct RootView: View {
                         .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
+                .sheet(item: $s.screen) { route in ScreenView(agentId: route.id) }
             }
             if state.locked && state.phase == .ready { LockView() }
         }

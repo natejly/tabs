@@ -4,7 +4,8 @@ import { api, errText } from '../api'
 import { useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { emit, on } from '../lib/bus'
-import { chipState, dropFiles, retrying } from '../lib/drop'
+import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
+import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
@@ -16,6 +17,8 @@ import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
 import { meetingsOn } from '../lib/meetings/prefs'
+import { handsFreeButton, markTurn, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
+import { useTalk } from './TalkProvider'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -183,11 +186,31 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   // Files can be dropped anywhere in the window (Electron would otherwise just ignore a drop outside the composer). Other drop zones preventDefault first.
   const add = useRef(addFiles)
   add.current = addFiles
+  const attachLibrary = async (id: string) => {
+    const f = await api.file(id)
+    const body = f.blobId ? new Blob([await api.bytes(`/api/files/${id}/blob`)]) : new Blob([f.text], { type: 'text/plain' })
+    await add.current([new File([body], f.name, { type: body.type || 'application/octet-stream' })])
+  }
+  const attachRef = useRef(attachLibrary)
+  attachRef.current = attachLibrary
   useEffect(() => {
+    const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .chat-area')
     const has = (e: DragEvent) => active.current && !!dropFiles(e)
-    const over = (e: DragEvent) => { if (has(e)) { e.preventDefault(); setDragging(true) } }
+    const over = (e: DragEvent) => {
+      if (active.current && hasLibraryDrag(e) && inChat(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; setDragging(true); return }
+      if (has(e)) { e.preventDefault(); setDragging(true) }
+    }
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
-    const drop = (e: DragEvent) => { const fs = active.current ? dropFiles(e) : null; setDragging(false); if (fs) { e.preventDefault(); void add.current(fs) } }
+    const drop = (e: DragEvent) => {
+      setDragging(false)
+      if (active.current && hasLibraryDrag(e) && inChat(e)) {
+        const drag = unpackDrag(e.dataTransfer?.getData(FILE_MIME) ?? '')
+        if (drag) { e.preventDefault(); void attachRef.current(drag.id).catch((err) => setAttachErr(errText(err))) }
+        return
+      }
+      const fs = active.current ? dropFiles(e) : null
+      if (fs) { e.preventDefault(); void add.current(fs) }
+    }
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop) }
   }, [])
@@ -223,6 +246,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const t = text.trim()
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
     onPending?.(true)
+    markTurn(agentId, 'typed', t)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId }
     setReply(null)
     setText('')
@@ -237,6 +261,10 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   const stop = () => api.interrupt(agentId).catch((e) => setError(errText(e)))
 
+  const talk = useTalk()
+  const hands = handsFreeButton(talk.active && talk.agentId === agentId)
+  const recording = usePttRecording()
+  const wakeArmed = useWakeArmed()
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
   const showStop = busy && !hasContent
   const stoppedMsg = error && /stopped/i.test(error)
@@ -259,6 +287,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </Banner>
       )}
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
+      {recording && <div className="ptt-bar" role="status" aria-label="Recording"><span className="ptt-boat" aria-hidden="true"><i /><i /><i /><i /><i /></span><span>Listening</span></div>}
+      {wakeArmed && !recording && <div className="wake-arm hint" role="status">Listening for Hey Boathouse</div>}
       {popup && (
         <ul id={listId} className="slash-pop" role="listbox" aria-label={mq ? 'Mention a Bot or crew' : 'Commands'}>
           {items.map((it, i) => (
@@ -332,6 +362,12 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           <Tip label="Attach files" side="top"><button type="button" className="btn ghost icon" aria-label="Attach files" disabled={halted} onClick={() => fileInput.current?.click()}>
             <Icon name="plus" />
           </button></Tip>
+          {!isCrew && (
+            <Tip label={hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label="Hands-free voice" aria-pressed={hands.pressed} title={hands.label} disabled={halted} onClick={() => emit('talk:toggle', agentId)}>
+              <Icon name="mic" />
+              {hands.live && <span className="boat-live" aria-hidden="true" />}
+            </button></Tip>
+          )}
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <span className="spacer" />

@@ -72,18 +72,22 @@ export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawF
 export const voiceLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local'))).json()
 export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/voice/local/install', { method: 'POST' })) }
 export const setWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }))).json()
-export async function transcribe(blob: Blob, o: { fast?: boolean; partial?: boolean; spec?: boolean; language?: string; signal?: AbortSignal } = {}): Promise<string> {
+export async function transcribe(blob: Blob, o: { fast?: boolean; partial?: boolean; spec?: boolean; language?: string; engine?: 'local' | 'openai'; signal?: AbortSignal } = {}): Promise<string> {
   const qs = new URLSearchParams()
   if (o.fast) qs.set('fast', '1')
   if (o.partial) qs.set('partial', '1')
   if (o.spec) qs.set('spec', '1')
   if (o.language) qs.set('language', o.language)
+  if (o.engine) qs.set('engine', o.engine)
   const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob, signal: o.signal }))
   return ((await res.json()) as { text: string }).text
 }
 export async function speakBlob(text: string, voice: string, signal?: AbortSignal): Promise<Blob> {
-  const res = await rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice }), signal }))
-  return res.blob()
+  return (await speakResponse(text, voice, signal)).blob()
+}
+/** The WAV body, still streaming, so playback can start on the first samples. */
+export async function speakResponse(text: string, voice: string, signal?: AbortSignal): Promise<Response> {
+  return rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice }), signal }))
 }
 
 export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false): Promise<T> {
@@ -338,6 +342,8 @@ export const api = {
   uploadFile: (agentId: string, file: File, ownerKind?: 'crew', folder?: string) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, undefined, ownerKind, folder),
   fileTree: (agentId: string, ownerKind?: 'crew') => req<FileTree>('GET', `/api/files/tree${q({ agentId, ownerKind })}`),
   moveFile: (agentId: string, id: string, to: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files/move', { agentId, id, to, ownerKind }),
+  /** Move a file onto another Bot or crew. `to` is the destination folder ('' = top). */
+  transferFile: (id: string, agentId: string, ownerKind: 'crew' | undefined, to: string) => req<Omit<BotFile, 'text'>>('POST', '/api/files/transfer', { id, agentId, ...(ownerKind ? { ownerKind } : {}), to }),
   makeFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ path: string }>('POST', '/api/files/folder', { agentId, path, ownerKind }),
   deleteFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ removed: number }>('DELETE', `/api/files/folder${q({ agentId, path, ownerKind })}`),
   trash: async (agentId: string, ownerKind?: 'crew') => list<TrashItem>(await req('GET', `/api/files/trash${q({ agentId, ownerKind })}`), 'items'),
@@ -402,7 +408,7 @@ export const api = {
   // live view (the `computer` plugin)
   display: (agentId: string) => req<DisplayResponse>('GET', `/api/agents/${agentId}/display`),
   wakeDisplay: (agentId: string) => req<DisplayResponse>('POST', `/api/agents/${agentId}/display/wake`),
-  setDisplayControl: (agentId: string, on: boolean) => req<{ control: boolean }>('POST', `/api/agents/${agentId}/display/control`, { on }),
+  setDisplayControl: (agentId: string, on: boolean, note?: string) => req<{ control: boolean }>('POST', `/api/agents/${agentId}/display/control`, { on, ...(note ? { note } : {}) }),
   /** A current screenshot as an object URL (revoke it when done). */
   displayShot: async (agentId: string): Promise<string> => {
     const conn = await getConnection()

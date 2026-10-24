@@ -52,3 +52,20 @@ export const folderChoices = (files: TreeFile[], folders: string[]): string[] =>
 
 /** Where a drop lands: the folder of a drop target, a file's own folder, or the top. */
 export const dropFolder = (target?: { type: 'folder' | 'file'; path: string }): string => (!target ? '' : target.type === 'folder' ? target.path : dirOf(target.path))
+
+/** Drag payload for a Bot or crew file. Chat reads it to attach; another folder reads it to move. */
+export const FILE_MIME = 'application/x-boathouse-file'
+export interface FileDrag { id: string; agentId: string; ownerKind?: 'crew' }
+export const packDrag = (f: FileDrag): string => JSON.stringify({ id: f.id, agentId: f.agentId, ...(f.ownerKind ? { ownerKind: f.ownerKind } : {}) })
+/** Accepts the JSON payload and the older raw-id payload. */
+export function unpackDrag(raw: string): FileDrag | null {
+  if (!raw) return null
+  if (raw.startsWith('{')) {
+    try {
+      const j = JSON.parse(raw) as Partial<FileDrag>
+      if (typeof j.id !== 'string') return null
+      return { id: j.id, agentId: typeof j.agentId === 'string' ? j.agentId : '', ...(j.ownerKind === 'crew' ? { ownerKind: 'crew' as const } : {}) }
+    } catch { return null }
+  }
+  return { id: raw, agentId: '' }
+}

@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Thumb } from '@boathouse/protocol'
 import { buildSnapshot } from '../../snapshot.js'
-import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
 import { toolSurface } from '../../tools/types.js'
 import { auditView } from '../../toolpipeline.js'
 import { controlFor, HANDBACK_GRACE_MS } from './control.js'
 import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
-import { MAX_ACTIONS_PER_TURN, timing, toDisplayAction } from './tool.js'
+import { classifyControl } from './password.js'
+import { MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
 
 const tool = computer.tools.find((t) => t.name === 'computer')!
 timing.settleMs = 0
@@ -201,6 +202,53 @@ test('run: the owner taking control while the screen is still starting stops the
     assert.equal(f.inputs.length, 0)
     assert.equal(f.shots.length, 0)
   } finally { s.cleanup() }
+})
+
+test('password field: while the owner holds the screen a type is refused and nothing is sent', async () => {
+  const f = fake()
+  const s = setup(f.sb)
+  const orig = probes.password
+  probes.password = async () => true
+  try {
+    controlFor(s.ctx).start(s.agent.id)
+    assert.match(await tool.run({ action: 'type', text: 'hunter2' }, s.c), /password field/)
+    assert.equal(f.inputs.length, 0)
+    assert.ok(!JSON.stringify(s.ctx.audit.list()).includes('hunter2'))
+  } finally { probes.password = orig; s.cleanup() }
+})
+
+test('screenshot overlapping a takeover is not attached', async () => {
+  let entered = false
+  let release!: (v: { jpegBase64: string; width: number; height: number }) => void
+  const f = fake({ screenshot: () => { entered = true; return new Promise((r) => { release = r }) } })
+  const s = setup(f.sb)
+  try {
+    const p = tool.run({ action: 'screenshot' }, s.c)
+    await waitFor(() => entered)
+    controlFor(s.ctx).start(s.agent.id)
+    release({ jpegBase64: 'QUJD', width: 8, height: 8 })
+    assert.match(await p, /owner is controlling/)
+    assert.equal(s.attached.length, 0)
+  } finally { s.cleanup() }
+})
+
+test('login, payment and send clicks stay an approval even under always-allow', async () => {
+  assert.equal(classifyControl('Sign in'), 'login')
+  assert.equal(classifyControl('Pay now'), 'payment')
+  assert.equal(classifyControl('Send'), 'send')
+  assert.equal(classifyControl('Next'), undefined)
+  assert.equal(tool.destructive?.({ action: 'left_click' }), false)
+  for (const kind of ['login', 'payment', 'send'] as const) assert.equal(tool.destructive?.({ action: 'left_click', _sensitive: kind }), true, kind)
+  const f = fake()
+  const s = setup(f.sb)
+  const orig = probes.targetKind
+  probes.targetKind = async () => 'payment'
+  try {
+    const prepared = await tool.prepare!({ action: 'left_click', coordinate: [10, 20] }, { ctx: s.ctx, t: s.c.t, turn: s.turn, signal: s.c.signal })
+    assert.equal(prepared._sensitive, 'payment')
+    assert.equal(tool.destructive?.(prepared), true)
+    assert.equal(toolSurface(tool, { action: 'left_click' }), 'computer')
+  } finally { probes.targetKind = orig; s.cleanup() }
 })
 
 test('box_shell: refused while the owner controls the screen and during the handback grace, then runs again', async () => {

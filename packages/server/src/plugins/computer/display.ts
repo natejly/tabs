@@ -9,10 +9,11 @@ import type { Ctx } from '../../ctx.js'
 import { makeAuthenticate } from '../../auth.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { errMsg, HttpError } from '../../util.js'
-import { controlFor } from './control.js'
+import type { Principal } from '@boathouse/protocol'
+import { controlFor, NOTE_MAX } from './control.js'
 import { SCREEN } from './docker-display.js'
 import { RfbClientFilter } from './rfb-filter.js'
-import { overridden, sandboxFor, type DisplayStream } from './sandbox.js'
+import { overridden, sandboxFor, type DisplayAction, type DisplayStream } from './sandbox.js'
 
 export const MAX_VIEWERS = 2
 export const WS_IDLE_MS = 10 * 60_000
@@ -20,6 +21,9 @@ export const WS_MAX_BYTES = 8 * 1024 * 1024
 export const WAKE_GAP_MS = 5_000
 export const SHOT_GAP_MS = 1_000
 export const BUILD_HINT = 'pnpm box:build'
+export const FRAME_FAST_MS = 400
+export const FRAME_SLOW_MS = 2_000
+const FRAME_CAP = 30
 const WS_PATH = /^\/api\/agents\/([^/]+)\/display\/ws$/
 const SERVER_HELLO = 'RFB 003.008\n'
 
@@ -34,21 +38,37 @@ export const closeViewers = (agentId: string, why = 'closed'): void => {
   for (const w of [...(viewers.get(agentId) ?? [])]) w.close(1001, why)
 }
 
+/** One JPEG part of the multipart frame stream. */
+export function frameChunk(jpeg: Buffer): Buffer {
+  return Buffer.concat([Buffer.from(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpeg.length}\r\n\r\n`), jpeg, Buffer.from('\r\n')])
+}
+
+/** The screen belongs to the owner and their paired devices. */
+function ownerOrDevice(c: { get(k: string): unknown }): void {
+  const who = c.get('principal') as Principal | undefined
+  if (!who || (who.kind !== 'owner' && who.kind !== 'device')) throw new HttpError(403, 'Only the owner can do that')
+}
+
 const botOr404 = (ctx: Ctx, id: string) => {
   const a = ctx.agents.get(id)
   if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
   return a
 }
 
+const offlineHint = (ctx: Ctx, id: string): string =>
+  ctx.slots.chosen('sandbox', ctx.agents.get(id)) === 'apple-container'
+    ? 'Apple containers are not available. Install the container CLI and refresh.'
+    : 'Docker is not available. Start Docker and refresh.'
+
 async function describe(ctx: Ctx, id: string): Promise<DisplayResponse> {
-  // A provider that needs setup (no Docker) has no box to ask: answer with the hint instead of a 503 from the slot.
+  // A provider that needs setup (no Docker, or no `container` CLI) has no box to ask: answer with the hint instead of a 503 from the slot.
   const agent = ctx.agents.get(id)
-  if (!overridden(ctx) && ctx.slots.status('sandbox', agent ? { agent } : {}).state !== 'ready') return { state: 'unavailable', display: 'unavailable', width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id), imageHint: 'Docker is not available. Start Docker and refresh.' }
+  if (!overridden(ctx) && ctx.slots.status('sandbox', agent ? { agent } : {}).state !== 'ready') return { state: 'unavailable', display: 'unavailable', width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id), imageHint: offlineHint(ctx, id) }
   const sb = sandboxFor(ctx, id)
   const [state, display] = await Promise.all([sb.state(id), sb.display ? sb.display.status(id) : Promise.resolve('unavailable' as const)])
   return {
     state, display, width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id),
-    ...(display === 'unavailable' ? { imageHint: state === 'unavailable' ? 'Docker is not available. Start Docker and refresh.' : `Build the display image: ${BUILD_HINT}, then reset this Bot's computer.` } : {}),
+    ...(display === 'unavailable' ? { imageHint: state === 'unavailable' ? offlineHint(ctx, id) : `Build the display image: ${BUILD_HINT}, then reset this Bot's computer.` } : {}),
   }
 }
 
@@ -67,17 +87,75 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
     await d.ensure(id)
     return c.json(await describe(ctx, id))
   })
-  const body = z.object({ on: z.boolean() })
+  const body = z.object({ on: z.boolean(), note: z.string().max(NOTE_MAX).optional() })
   app.post('/api/agents/:id/display/control', async (c) => {
+    ownerOrDevice(c)
     const id = botOr404(ctx, c.req.param('id')).id
-    const { on } = body.parse(await c.req.json())
+    const { on, note } = body.parse(await c.req.json())
     const ctl = controlFor(ctx)
+    const text = !on && note?.trim() ? note.trim() : undefined
+    let handed = false
     if (on) {
       if ((await describe(ctx, id)).display !== 'ready') throw new HttpError(409, 'The screen is not on')
       ctl.start(id)
-    } else ctl.stop(id)
-    ctx.audit.log('display_control', id, { agentId: id, on })
+    } else handed = ctl.stop(id, text)
+    ctx.audit.log('display_control', id, { agentId: id, on, reason: on ? 'takeover' : 'handback', ...(text && handed ? { noteChars: text.length } : {}) })
     return c.json({ control: ctl.active(id) })
+  })
+  const inputBody = z.object({
+    type: z.enum(['click', 'type', 'key']),
+    x: z.number().int().optional(),
+    y: z.number().int().optional(),
+    text: z.string().max(2000).optional(),
+    keys: z.string().max(40).optional(),
+  })
+  app.post('/api/agents/:id/display/input', async (c) => {
+    ownerOrDevice(c)
+    const id = botOr404(ctx, c.req.param('id')).id
+    const b = inputBody.parse(await c.req.json())
+    const ctl = controlFor(ctx)
+    if (!ctl.active(id)) throw new HttpError(409, 'Take control before typing or tapping')
+    const d = sandboxFor(ctx, id).display
+    if (!d || (await d.status(id)) !== 'ready') throw new HttpError(409, 'The screen is not on')
+    let action: DisplayAction
+    if (b.type === 'click') {
+      if (b.x === undefined || b.y === undefined) throw new HttpError(400, 'A tap needs x and y')
+      if (b.x < 0 || b.y < 0 || b.x >= d.size.width || b.y >= d.size.height) throw new HttpError(400, 'That tap is off the screen')
+      action = { type: 'click', x: b.x, y: b.y }
+    } else if (b.type === 'type') {
+      if (!b.text) throw new HttpError(400, 'Nothing to type')
+      action = { type: 'type', text: b.text }
+    } else {
+      if (!b.keys) throw new HttpError(400, 'Name a key')
+      action = { type: 'key', keys: b.keys }
+    }
+    await d.input(id, action)
+    // What the owner typed is never stored: the audit row keeps a length, not the characters.
+    ctx.audit.log('display_input', id, { agentId: id, type: b.type, ...(b.text ? { textLen: b.text.length } : {}), ...(b.keys ? { textLen: b.keys.length } : {}) })
+    return c.json({ ok: true })
+  })
+  app.get('/api/agents/:id/display/frames', async (c) => {
+    ownerOrDevice(c)
+    const id = botOr404(ctx, c.req.param('id')).id
+    const d = sandboxFor(ctx, id).display
+    if (!d || (await d.status(id)) !== 'ready') throw new HttpError(409, 'The screen is not on')
+    const n = Math.min(FRAME_CAP, Math.max(1, Number(c.req.query('n')) || 1))
+    const gap = c.req.query('pace') === 'slow' ? FRAME_SLOW_MS : FRAME_FAST_MS
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        try {
+          for (let i = 0; i < n; i++) {
+            const s = await d.screenshot(id, { maxWidth: gap === FRAME_SLOW_MS ? 480 : 800 })
+            controller.enqueue(new Uint8Array(frameChunk(Buffer.from(s.jpegBase64, 'base64'))))
+            if (i + 1 < n) await new Promise<void>((r) => { timer = setTimeout(r, gap) })
+          }
+        } catch { /* the viewer went away, or the screen did */ }
+        finally { clearTimeout(timer); try { controller.close() } catch { /* already closed */ } }
+      },
+      cancel() { clearTimeout(timer) },
+    })
+    return new Response(stream, { headers: { 'content-type': 'multipart/x-mixed-replace; boundary=frame', 'cache-control': 'no-store' } })
   })
   app.get('/api/agents/:id/display/screenshot', async (c) => {
     const id = botOr404(ctx, c.req.param('id')).id
