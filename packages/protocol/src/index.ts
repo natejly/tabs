@@ -103,6 +103,8 @@ export interface Settings {
   quickChecks: QuickCheckSettings
   /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default off. */
   planFallback: boolean
+  /** Reorder the top retrieval hits with a local llama.cpp reranker. Off by default; search is unchanged when no model is configured. */
+  rerank: boolean
 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Tweaker mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
@@ -159,6 +161,8 @@ export interface LoopSettings {
   spillChars: number
   contextEditing: boolean
   compaction: boolean
+  /** Fold older turns into summaries the Bot writes. Off leaves the transcript as it is. */
+  ctxtree: boolean
   codeMode: boolean
   subagentMaxConcurrent: number
   subagentMaxRounds: number
@@ -215,6 +219,7 @@ export const DEFAULT_LOOP: LoopSettings = {
   spillChars: 25_000,
   contextEditing: true,
   compaction: true,
+  ctxtree: false,
   codeMode: true,
   subagentMaxConcurrent: 4,
   subagentMaxRounds: 15,
@@ -279,6 +284,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assistant: DEFAULT_ASSISTANT,
   quickChecks: DEFAULT_QUICK_CHECKS,
   planFallback: false,
+  rerank: false,
 }
 
 // ---- 1.1 Agents ----

@@ -9,7 +9,7 @@ import Database from 'better-sqlite3'
 import type { RagDoc, RagHit } from '../slots.js'
 import { FakeEmbedder } from '../plugins/retrieval/fake.js'
 import { LlamaEmbedder, LlamaServer, llamaPath } from '../plugins/retrieval/llama.js'
-import { RAG_SCHEMA, RagStore, type Embedder } from '../plugins/retrieval/store.js'
+import { RAG_SCHEMA, RagStore, type Embedder, type Reranker } from '../plugins/retrieval/store.js'
 
 
 type D = Omit<RagDoc, 'updatedAt' | 'kind' | 'ref'> & { kind?: RagDoc['kind']; ref?: string }
@@ -689,6 +689,31 @@ const MEMORIES: D[] = [
 ]
 
 export const DOCS: D[] = [...NOTES, ...CODE, ...SHEETS, ...TRANSCRIPTS, ...PDFS, ...MEMORIES]
+
+const RANK_DAY = 86_400_000
+const RANK_TEXT = 'Harbor migration cutoff is March.'
+/** Same text four times, so the keyword score ties and recency, importance and use-count decide. */
+export function rankDocs(now = Date.now()): RagDoc[] {
+  const base = { owner: 'bot-a', kind: 'memory' as const, ref: 'memory', title: 'memory', text: RANK_TEXT }
+  return [
+    { ...base, id: 'rank-old', updatedAt: now - 400 * RANK_DAY, importance: 0, uses: 0 },
+    { ...base, id: 'rank-fresh', updatedAt: now, importance: 0, uses: 0 },
+    { ...base, id: 'rank-important', updatedAt: now - 400 * RANK_DAY, importance: 1, uses: 0 },
+    { ...base, id: 'rank-used', updatedAt: now - 400 * RANK_DAY, importance: 0, uses: 20 },
+  ]
+}
+export const RANK_QUERY = 'Harbor migration cutoff'
+/** importance, then recency, then use-count, then a stale unused line. */
+export const RANK_ORDER = ['rank-important', 'rank-fresh', 'rank-used', 'rank-old']
+
+/** Plants the rank set and returns doc ids best first. A reranker that returns null or throws leaves RANK_ORDER. */
+export async function rankOrder(rerank?: Reranker): Promise<string[]> {
+  const db = new Database(':memory:')
+  for (const s of RAG_SCHEMA) db.exec(s)
+  const store = new RagStore(db, undefined, () => true, rerank)
+  for (const d of rankDocs()) store.upsert(d)
+  return (await store.search(RANK_QUERY, { owners: ['bot-a'], k: 10 })).map((h) => h.docId)
+}
 
 export interface Question { q: string; doc: string; type: 'keyword' | 'paraphrase' | 'isolation'; /** substring the best chunk of the expected doc should contain */ at?: string }
 const K = (q: string, doc: string, at?: string): Question => ({ q, doc, type: 'keyword', at })

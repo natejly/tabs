@@ -175,3 +175,17 @@ export class LlamaReranker {
   }
   stop(): void { this.server.stop() }
 }
+
+let reranker: LlamaReranker | undefined
+/** Scores from the local reranker, or null when it is not configured or fails. Never throws for a missing model. */
+export async function llamaRerank(query: string, documents: string[], signal?: AbortSignal): Promise<number[] | null> {
+  signal?.throwIfAborted()
+  if (!process.env.BOATHOUSE_LLAMA_RERANKER || documents.length < 2) return null
+  try {
+    reranker ??= new LlamaReranker()
+    return await reranker.rerank(query, documents)
+  } catch (e) {
+    if (signal?.aborted) throw e
+    return null
+  }
+}
