@@ -5,7 +5,7 @@ import { chunk, chunkKindOf } from './chunk.js'
 import type { Embedder } from './embedder.js'
 
 export const RAG_SCHEMA: string[] = [
-  `CREATE TABLE IF NOT EXISTS rag_docs(id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, title TEXT NOT NULL, hash TEXT NOT NULL, embedder TEXT, source TEXT, updated_at INTEGER NOT NULL, state TEXT NOT NULL, fails INTEGER NOT NULL DEFAULT 0, next_at INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS rag_docs(id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, title TEXT NOT NULL, hash TEXT NOT NULL, embedder TEXT, source TEXT, updated_at INTEGER NOT NULL, state TEXT NOT NULL, fails INTEGER NOT NULL DEFAULT 0, next_at INTEGER, importance REAL NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS rag_docs_owner ON rag_docs(owner, kind)`,
   `CREATE TABLE IF NOT EXISTS rag_chunks(id TEXT PRIMARY KEY, doc_id TEXT NOT NULL, n INTEGER NOT NULL, text TEXT NOT NULL, meta TEXT NOT NULL, hash TEXT NOT NULL, vec BLOB)`,
   `CREATE INDEX IF NOT EXISTS rag_chunks_doc ON rag_chunks(doc_id, n)`,
@@ -22,7 +22,31 @@ export const queryText = (q: string) => q
 export interface SearchOpts { owners: string[]; kinds?: RagDoc['kind'][]; ref?: string; folder?: string; k?: number; signal?: AbortSignal; /** Run a single ranked list instead of the fusion (eval). */ only?: 'keyword' | 'semantic' }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
-const TOP = 50, PER_DOC = 3, BATCH = 16
+const TOP = 50, PER_DOC = 3, BATCH = 16, RERANK_TOP = 20
+const DAY_MS = 86_400_000
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
+const clampUses = (n: number) => Math.max(0, Math.floor(n))
+
+/** Older databases predate these columns. CREATE IF NOT EXISTS does not add them. */
+export function ensureRankColumns(db: Database.Database): void {
+  const names = new Set((db.prepare('PRAGMA table_info(rag_docs)').all() as { name: string }[]).map((c) => c.name))
+  if (!names.has('importance')) db.exec('ALTER TABLE rag_docs ADD COLUMN importance REAL NOT NULL DEFAULT 0')
+  if (!names.has('uses')) db.exec('ALTER TABLE rag_docs ADD COLUMN uses INTEGER NOT NULL DEFAULT 0')
+}
+
+/**
+ * Added after fusion. Weights sum to 0.09, under the 0.1 gap between a phrase hit (+1.2) and the best non-phrase (1.1),
+ * so an exact phrase still leads. Recency halves every 30 days; use-count saturates at 20.
+ * ponytail: fixed weights, retune when a ranked eval says a signal is too weak or too strong.
+ */
+export function rankBoost(s: { updatedAt: number; importance?: number; uses?: number }, now = Date.now()): number {
+  const recency = 0.5 ** (Math.max(0, now - s.updatedAt) / DAY_MS / 30)
+  const use = Math.min(1, Math.log1p(clampUses(s.uses ?? 0)) / Math.log1p(20))
+  return 0.03 * recency + 0.05 * clamp01(s.importance ?? 0) + 0.01 * use
+}
+
+/** null = off, no model, or the reranker failed. The caller keeps fusion order. */
+export type Reranker = (q: string, documents: string[], signal?: AbortSignal) => Promise<number[] | null>
 
 /** A keyword hit: positive bm25 score, from the exact-phrase query, and holding every content token (`all`). */
 export interface KwHit { id: string; score: number; phrase: boolean; all?: boolean }
@@ -57,21 +81,24 @@ interface OwnerCache { at: number; ids: string[]; kind: string[]; ref: string[];
 export class RagStore {
   private cache = new Map<string, OwnerCache>()
   /** `active` says whether this store's embedder is the one the owner chose; an inactive store never writes or reads vectors. */
-  constructor(private db: Database.Database, private embedder?: Embedder, private active: () => boolean = () => true) {}
+  constructor(private db: Database.Database, private embedder?: Embedder, private active: () => boolean = () => true, private reranker?: Reranker) { ensureRankColumns(db) }
   private get emb(): Embedder | undefined { return this.active() ? this.embedder : undefined }
 
   private drop(owner: string) { this.cache.delete(owner) }
 
   upsert(doc: RagDoc): void {
     const hash = sha(doc.title + '\0' + doc.text)
-    const old = this.db.prepare('SELECT hash, owner FROM rag_docs WHERE id = ?').get(doc.id) as { hash: string; owner: string } | undefined
-    if (old && old.hash === hash) return
+    const old = this.db.prepare('SELECT hash, owner, updated_at, importance, uses FROM rag_docs WHERE id = ?').get(doc.id) as { hash: string; owner: string; updated_at: number; importance: number; uses: number } | undefined
+    if (old && old.hash === hash) {
+      if (doc.updatedAt !== old.updated_at || doc.importance !== undefined || doc.uses !== undefined) this.db.prepare('UPDATE rag_docs SET updated_at = ?, importance = COALESCE(?, importance), uses = COALESCE(?, uses) WHERE id = ?').run(doc.updatedAt, doc.importance === undefined ? null : clamp01(doc.importance), doc.uses === undefined ? null : clampUses(doc.uses), doc.id)
+      return
+    }
     const kind = doc.chunker ?? (doc.kind === 'memory' ? 'memory' : doc.kind === 'meeting' ? 'transcript' : chunkKindOf(doc.title))
     const keep = new Map<string, { embedder: string; vec: Buffer }[]>() // unchanged chunks keep their vectors, whatever embedder holds them
     if (old) for (const r of this.db.prepare('SELECT c.hash, v.embedder, v.vec FROM rag_chunks c JOIN rag_vecs v ON v.chunk_id = c.id WHERE c.doc_id = ?').all(doc.id) as { hash: string; embedder: string; vec: Buffer }[]) keep.set(r.hash, [...(keep.get(r.hash) ?? []), r])
     this.db.transaction(() => {
       this.wipe(doc.id)
-      this.db.prepare('INSERT INTO rag_docs(id, owner, kind, ref, title, hash, source, updated_at, state, fails, next_at) VALUES (?,?,?,?,?,?,?,?,?,0,NULL)').run(doc.id, doc.owner, doc.kind, doc.ref, doc.title, hash, doc.source ?? null, doc.updatedAt, 'queued')
+      this.db.prepare('INSERT INTO rag_docs(id, owner, kind, ref, title, hash, source, updated_at, state, fails, next_at, importance, uses) VALUES (?,?,?,?,?,?,?,?,?,0,NULL,?,?)').run(doc.id, doc.owner, doc.kind, doc.ref, doc.title, hash, doc.source ?? null, doc.updatedAt, 'queued', clamp01(doc.importance ?? old?.importance ?? 0), clampUses(doc.uses ?? old?.uses ?? 0))
       const ins = this.db.prepare('INSERT INTO rag_chunks(id, doc_id, n, text, meta, hash) VALUES (?,?,?,?,?,?)')
       const vec = this.db.prepare('INSERT OR REPLACE INTO rag_vecs(chunk_id, embedder, vec) VALUES (?,?,?)')
       const fts = this.db.prepare('INSERT INTO rag_fts(chunk_id, doc_id, text) VALUES (?,?,?)')
@@ -242,10 +269,24 @@ export class RagStore {
     o.signal?.throwIfAborted()
     const fused = combine(kwList, semList)
     if (!fused.length) return []
-    const rows = this.db.prepare(`SELECT c.id, c.text, c.meta, d.id AS doc_id, d.owner, d.kind, d.ref, d.title, d.source FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE c.id IN (${fused.map(() => '?').join(',')})`).all(...fused.map((f) => f[0])) as { id: string; text: string; meta: string; doc_id: string; owner: string; kind: string; ref: string; title: string; source: string | null }[]
+    const rows = this.db.prepare(`SELECT c.id, c.text, c.meta, d.id AS doc_id, d.owner, d.kind, d.ref, d.title, d.source, d.updated_at, d.importance, d.uses FROM rag_chunks c JOIN rag_docs d ON d.id = c.doc_id WHERE c.id IN (${fused.map(() => '?').join(',')})`).all(...fused.map((f) => f[0])) as { id: string; text: string; meta: string; doc_id: string; owner: string; kind: string; ref: string; title: string; source: string | null; updated_at: number; importance: number; uses: number }[]
     const byId = new Map(rows.map((r) => [r.id, r]))
+    let ranked = fused.map(([id, score]) => {
+      const r = byId.get(id)
+      return [id, score + (r ? rankBoost({ updatedAt: r.updated_at, importance: r.importance, uses: r.uses }) : 0)] as [string, number]
+    }).sort((a, b) => b[1] - a[1])
+    if (this.reranker) {
+      const present = ranked.filter(([id]) => byId.has(id))
+      const head = present.slice(0, RERANK_TOP), headIds = new Set(head.map(([id]) => id)), tail = ranked.filter(([id]) => !headIds.has(id))
+      if (head.length > 1) {
+        try {
+          const scores = await this.reranker(q, head.map(([id]) => byId.get(id)!.text), o.signal)
+          if (scores && scores.length === head.length && scores.every((n) => Number.isFinite(n))) ranked = [...head.map(([id], i) => [id, scores[i]!] as [string, number]).sort((a, b) => b[1] - a[1]), ...tail]
+        } catch (e) { if (o.signal?.aborted) throw e } // model missing or the process failed: fusion order stands
+      }
+    }
     const kw = new Set(kwList.map((x) => x.id)), bar = (this.embedder?.minSim ?? 0) + 0.08, per = new Map<string, number>(), hits: RagHit[] = []
-    for (const [id, score] of fused) {
+    for (const [id, score] of ranked) {
       const r = byId.get(id)
       if (!r || (per.get(r.doc_id) ?? 0) >= PER_DOC) continue
       per.set(r.doc_id, (per.get(r.doc_id) ?? 0) + 1)
@@ -253,6 +294,8 @@ export class RagStore {
       hits.push({ docId: r.doc_id, owner: r.owner, kind: r.kind, ref: r.ref, title: r.title, chunk: r.text, meta: JSON.parse(r.meta) as Record<string, unknown>, score, ...(r.source ? { source: r.source } : {}), ...(sim !== undefined ? { sim } : {}), ...(isKw ? { kw: true } : {}), strong: isKw || (sim ?? 0) >= bar })
       if (hits.length >= (o.k ?? 10)) break
     }
+    const used = [...new Set(hits.filter((h) => h.kind === 'memory').map((h) => h.docId))]
+    if (used.length) this.db.prepare(`UPDATE rag_docs SET uses = uses + 1 WHERE id IN (${used.map(() => '?').join(',')})`).run(...used)
     return hits
   }
 }

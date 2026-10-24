@@ -8,6 +8,7 @@ import { kvGet, kvSet } from './db.js'
 import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat.js'
 import { wrapRoutinePayload } from './payload.js'
 import { jobBlocks } from './jobs.js'
+import { autorecall } from './autorecall.js'
 import { contextLine, stampHistoryCache } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
@@ -688,13 +689,15 @@ export class Loop {
     const settings = ctx.settings.get()
     try {
       const snap = this.snapshotFor(agent, agent.currentSessionId) // once: tools and system must come from the same snapshot, buildSystem awaits
+      const warm = [{ role: 'user' as const, content: 'warmup' }]
       await ctx.claude.prewarm({
         model: ctx.settings.modelFor(agent),
         system: await buildSystem(ctx, agent, snap),
-        messages: [{ role: 'user', content: 'warmup' }],
+        messages: warm,
         tools: snap.params,
         effort: settings.effort,
         thinkingDisplay: settings.loop.thinkingDisplay,
+        compaction: compactionOf(ctx, agent, agent.currentSessionId, ctx.settings.contextFor(agent).compaction, warm),
         agentId,
       })
       return { warmed: true }
@@ -852,15 +855,19 @@ export class Loop {
           : Promise.resolve([])
         hint = m.text
         const view = agentForTurn(ctx, t.agent, t.tSessionId)
+        const recallP = source === 'user' ? autorecall(ctx, t.agent, m.text) : Promise.resolve(undefined)
         const [notes, att] = await Promise.all([
           notesP,
           this.attachmentContent(t, m.attachments),
         ])
         system = await buildSystem(ctx, view, this.snapshotFor(view, t.mSessionId, { hint, extra: o.extraTools }), o.thread)
+        const recalled = await recallP
         const noted: { text: string }[] = []
         for (const n of notes) if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])) }
+        if (recalled) noteItems.push(...recalled.items)
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.timezone()) },
+          ...(recalled ? [{ type: 'text' as const, text: recalled.text }] : []),
           ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
           ...this.replyNote(m.replyTo),
@@ -1050,12 +1057,12 @@ export class Loop {
         const call = () => {
           const history = pruneImages(withNative(ctx.msgs.load(t.mSessionId), o.native))
           const model = o.model ?? ctx.settings.modelFor(t.agent)
-          let messages = lastRound ? withFinalNote(history) : history
+          let messages = foldMessages(ctx, t.agent, t.mSessionId, lastRound ? withFinalNote(history) : history)
           if (providerOf(model) === 'anthropic') messages = stampHistoryCache(messages)
           const request: TurnRequest = {
               model, system, messages, tools: snap.params,
               effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
-              thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: cx.compaction, clear: { trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast },
+              thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: compactionOf(ctx, t.agent, t.mSessionId, cx.compaction, messages), clear: { trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast },
               ...(lastRound ? { toolChoice: 'none' as const } : {}),
               ...(snap.defs.some((d) => d.streamInput) ? { streamTools: snap.defs.filter((d) => d.streamInput).map((d) => d.name) } : {}),
           }
@@ -1441,6 +1448,29 @@ function userHint(ctx: Ctx, session: string): string {
 
 const FINAL_NOTE =
   '<system-note>This is your last allowed step and tools are turned off. Reply with a short summary of what you did, what you found, and what is still left, so the owner can pick it up from here.</system-note>'
+
+/** Plugin message views, oldest registration first. A thrown hook leaves the list it was given. */
+function foldMessages(ctx: Ctx, agent: Agent, sessionId: string, messages: Msg[]): Msg[] {
+  let out = messages
+  for (const p of ctx.plugins.activeFor(agent)) {
+    try {
+      const v = p.viewMessages?.(ctx, agent, sessionId, out)
+      if (v) out = v
+    } catch (e) { log.error('plugin', `[plugin ${p.id}] viewMessages failed: ${errMsg(e)}`) }
+  }
+  return out
+}
+
+/** First plugin that returns a boolean decides. Otherwise the Context compaction setting. */
+function compactionOf(ctx: Ctx, agent: Agent, sessionId: string, setting: boolean, messages: Msg[]): boolean {
+  for (const p of ctx.plugins.activeFor(agent)) {
+    try {
+      const n = p.serverCompaction?.(ctx, agent, sessionId, { setting, messages })
+      if (typeof n === 'boolean') return n
+    } catch (e) { log.error('plugin', `[plugin ${p.id}] serverCompaction failed: ${errMsg(e)}`) }
+  }
+  return setting
+}
 
 /** L6: the request-only note on the last round (not stored in the session history). */
 function withFinalNote(msgs: Msg[]): Msg[] {
