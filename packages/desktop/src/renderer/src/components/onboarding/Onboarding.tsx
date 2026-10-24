@@ -12,6 +12,7 @@ import { botInput, botNameOk, botPatch, NAME_MAX, ROLE_MAX, type BotDraft } from
 import { CARD_COPY, connectedIds, imessageComingSoon, onboardingCards } from './cards'
 import { chipsFor } from './examplePrompts'
 import { FIELD_MAX, newNotes, parseOwnerNotes, type About } from './profile'
+import { PLAIN } from '../../lib/plain'
 import { nextStep, prevStep, type Step } from './steps'
 
 const TITLES: Record<Step, string> = { 1: 'Welcome to Boathouse', 2: 'About you', 3: 'Meet another Bot', 4: 'Connect apps', 5: 'Try it' }
@@ -20,7 +21,7 @@ const PALETTE = Object.entries(COLORS)
 
 /** First-run welcome tour (also replayed from Settings). Server decides when to show it; every step is skippable. */
 export function Onboarding() {
-  const { agents, refreshAgents, select, navigate } = useApp()
+  const { agents, refreshAgents, select, navigate, advancedMode } = useApp()
   const main = agents.find((a) => a.isMain) ?? agents[0]
   const [mode, setMode] = useState<'closed' | 'open' | 'away'>('closed')
   const [step, setStep] = useState<Step>(1)
@@ -91,6 +92,14 @@ export function Onboarding() {
   const connect = (id: string, go = false) => { openAppNext(id, go); setMode('away'); navigate('apps') }
 
   if (mode === 'closed' || !main) return null
+  if (!advancedMode) {
+    return (
+      <Modal size="sm" title={PLAIN.welcomeTitle} label="Welcome" onClose={finish}
+        footer={<button className="btn primary" onClick={finish}>{PLAIN.welcomeAction}</button>}>
+        <p className="ob-lead">{PLAIN.welcomeBody}</p>
+      </Modal>
+    )
+  }
   if (mode === 'away') return <button className="btn primary ob-pill" onClick={() => { setMode('open'); setStep(4); navigate('chat') }}>Continue welcome tour</button>
 
   const nameBad = bot.name.trim() !== '' && !botNameOk(bot.name)

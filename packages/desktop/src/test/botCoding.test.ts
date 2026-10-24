@@ -10,10 +10,9 @@ import { CodingSessionList } from '../renderer/src/components/code/BotCoding'
 import { codingRows, confirmedStatus } from '../renderer/src/lib/code/rows'
 import { subagentRows } from '../renderer/src/lib/subagents'
 
-test('tabsFor: Details, Coding, Library, Computer; Context only in Tweaker mode', () => {
-  assert.deepEqual([...tabsFor(false)], ['Details', 'Coding', 'Library', 'Computer'])
-  assert.ok(tabsFor(true).includes('Context'))
-  assert.ok(!tabsFor(false).includes('Context'))
+test('tabsFor: everyday chat is Details and Library; Coding, Computer, and Context stay in Tweaker mode', () => {
+  assert.deepEqual([...tabsFor(false)], ['Details', 'Library'])
+  assert.deepEqual([...tabsFor(true)], ['Details', 'Coding', 'Library', 'Computer', 'Context'])
 })
 
 test('session transcript is read-only; a finished tool call is muted text', () => {
