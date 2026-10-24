@@ -14,6 +14,7 @@ import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
 import { SubagentThread } from './SubagentThread'
 import { codingRows } from '../lib/code/rows'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { codingActive, PANE_TABS, paneTabs, shownPaneTab, subagentsRunning, type PaneTab } from '../lib/paneTabs'
 import { CodingSessions, useBotSessions } from './code/BotCoding'
 import { useRecorder } from './meetings/hooks'
@@ -46,14 +47,15 @@ const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
 export function RightPane({ agent, request, plan, onClose }: { agent: Agent; request?: { tab: Tab; focus?: string; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
   const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
   const { advancedMode, tasks } = useApp()
+  const codingOn = useDesktopPlugins().enabled.includes('coding')
   const rec = useRecorder()
-  const { sessions } = useBotSessions(agent.id)
+  const { sessions } = useBotSessions(agent.id, codingOn)
   const TABS = useMemo(() => paneTabs({
     tweaker: advancedMode,
     meeting: !!(rec.meeting && rec.meeting.agentId === agent.id && rec.phase !== 'idle'),
     subagents: subagentsRunning(tasks, agent.id),
-    coding: codingActive(sessions ? codingRows(sessions, tasks, [], agent.id) : []),
-  }), [advancedMode, rec.meeting, rec.phase, agent.id, tasks, sessions])
+    coding: codingOn && codingActive(sessions ? codingRows(sessions, tasks, [], agent.id) : []),
+  }), [advancedMode, rec.meeting, rec.phase, agent.id, tasks, sessions, codingOn])
   const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(agent.id, PANE_TABS), TABS))
   const [focus, setFocus] = useState<string | undefined>()
   const seenReq = useRef<number | null>(null)
@@ -97,7 +99,7 @@ export function RightPane({ agent, request, plan, onClose }: { agent: Agent; req
         {tab === 'Details' && <Details agent={agent} plan={plan} />}
         {tab === 'Meetings' && <Meetings agent={agent} />}
         {tab === 'Subagents' && <Subagents agent={agent} />}
-        {tab === 'Coding' && <CodingSessions agentId={agent.id} focus={focus} />}
+        {tab === 'Coding' && codingOn && <CodingSessions agentId={agent.id} focus={focus} />}
         {tab === 'Library' && <Library agent={agent} />}
         {tab === 'Computer' && <Computer agent={agent} />}
         {tab === 'Context' && advancedMode && <ContextPanel agent={agent} onTab={pick} />}
@@ -134,7 +136,8 @@ function Activity({ agent }: { agent: Agent }) {
 function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
   const { tasks, routines, advancedMode } = useApp()
   const work = tasks.filter((t) => t.agentId === agent.id)
-  const jobs = work.filter((t) => t.kind !== 'subagent')
+  const codingOn = useDesktopPlugins().enabled.includes('coding')
+  const jobs = work.filter((t) => t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
   const mine = routines.filter((r) => r.agentId === agent.id)
   return (
     <>

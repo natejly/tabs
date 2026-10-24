@@ -13,7 +13,8 @@ import type { Overlay } from './overlay'
 import { pairWithHome } from './pairing'
 import { parsePairLink } from './remote'
 import { createQuickEntry } from './quick-entry'
-import { desktopPlugins } from '../renderer/src/lib/pluginHost'
+import { codingMainPlugin } from './codingPlugin'
+import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { voiceMainPlugin } from './voicePlugin'
 import type { VoiceOverlay } from './voiceOverlay'
 import { runScreenshots } from './screenshot'
@@ -64,8 +65,7 @@ async function syncDesktopPlugins() {
     const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` } })
     if (!r.ok) return
     const s = (await r.json()) as { disabledPlugins?: string[] }
-    const off = new Set(s.disabledPlugins ?? [])
-    desktopPlugins.sync(desktopPlugins.ids().filter((id) => !off.has(id)))
+    desktopPlugins.sync(enabledDesktopIds(desktopPlugins.ids(), s.disabledPlugins ?? []))
   } catch (e) { console.error('[desktop] plugins:', e) }
 }
 
@@ -175,8 +175,10 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const ipc = registerIpc(() => mainWindow, ready, { quick, overlay: () => meetingsSlot.overlay, voice: () => voiceSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
     desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), quick, slot: voiceSlot }))
+    desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('voice', true)
+    desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())
     const win = open()
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
