@@ -1,12 +1,14 @@
 // Pure voice helpers (no electron imports) so they can be unit-tested with fakes.
-import { DEFAULT_VOICE_SETTINGS, toSpeakable, VOICE_MODEL_MODES, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_VOICE_SETTINGS, toSpeakable, VOICE_MODEL_MODES, type HandsFreeChoice, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
 import { permissionAllowed, type PermDetails } from './permissions'
 
 // ---- settings ----
 const SHORTCUT_MAX = 64
 const NAME_RE = /^[\w .()'-]{1,80}$/
 const ENGINES: VoiceEngineChoice[] = ['auto', 'local', 'openai']
+const HANDS: HandsFreeChoice[] = ['auto', 's2s', 'pipeline']
 const engine = (v: unknown): v is VoiceEngineChoice => (ENGINES as unknown[]).includes(v)
+const hands = (v: unknown): v is HandsFreeChoice => (HANDS as unknown[]).includes(v)
 
 export function voiceWithDefaults(raw: unknown): VoiceSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<VoiceSettings>
@@ -43,6 +45,7 @@ export function validateVoicePatch(p: unknown): { patch: Partial<VoiceSettings> 
         break
       case 'voiceModel': if (!(VOICE_MODEL_MODES as unknown[]).includes(val)) return { error: 'Invalid voice model' }; out.voiceModel = val as VoiceSettings['voiceModel']; break
       case 'talkMode': if (val !== 'standard' && val !== 'realtime') return { error: 'Invalid talk mode' }; out.talkMode = val; break
+      case 'handsFree': if (!hands(val)) return { error: 'Invalid hands-free mode' }; out.handsFree = val; break
       default: return { error: `Unknown setting ${k}` }
     }
   }
