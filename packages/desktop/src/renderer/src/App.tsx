@@ -8,6 +8,7 @@ import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
 import { TalkProvider } from './components/TalkProvider'
+import { VoiceHost } from './components/VoiceHost'
 import { Avatar, EmptyState, MarkOnWater } from './ui'
 
 const Inbox = lazy(() => import('./pages/Inbox').then((m) => ({ default: m.Inbox })))
@@ -24,6 +25,7 @@ function Shell() {
       <Sidebar />
       <main className="main">
         <HaltedBanner />
+        <VoiceHost />
         <MeetingHost />
         <CodeDockHost />
         {view === 'chat' && (selectedCrew

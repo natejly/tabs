@@ -4,7 +4,7 @@ import { api, errText, installWhisper, setWhisperModel, voiceLocal } from '../ap
 import { Field } from '../ui'
 
 /** The Transcription engine select and, for local whisper, install / Model size / download progress. Shared by Settings > Voice and Apps > Meetings. */
-export function TranscriberFields({ info, setInfo, refresh }: { info: VoiceInfo | null; setInfo: (f: (i: VoiceInfo | null) => VoiceInfo | null) => void; refresh(): void }) {
+export function TranscriberFields({ info, setInfo, refresh, hideSelect = false }: { info: VoiceInfo | null; setInfo: (f: (i: VoiceInfo | null) => VoiceInfo | null) => void; refresh(): void; hideSelect?: boolean }) {
   const [err, setErr] = useState<string | null>(null)
   const local = info?.local
   const working = !!(local?.installing || local?.download)
@@ -17,14 +17,14 @@ export function TranscriberFields({ info, setInfo, refresh }: { info: VoiceInfo 
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (e) { setErr(errText(e)) } refresh() }
   return (
     <>
-      <Field label="Transcription">
+      {!hideSelect && <Field label="Transcription">
         {(id) => (
           <select id={id} value={info?.transcriber.chosen ?? 'openai'} onChange={(e) => void act(() => api.setCapability('transcriber', e.target.value))}>
             <option value="local" disabled={!local?.ready && info?.transcriber.chosen !== 'local'}>Local (whisper.cpp){local?.ready ? '' : ' - not set up'}</option>
             <option value="openai" disabled={!info?.transcriber.openaiReady && info?.transcriber.chosen !== 'openai'}>OpenAI{info?.transcriber.openaiReady ? '' : ' - needs an OpenAI key'}</option>
           </select>
         )}
-      </Field>
+      </Field>}
       {local && !local.binary && (
         <div className="field">
           {local.brew

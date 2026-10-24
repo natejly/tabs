@@ -6,10 +6,12 @@ import { resolve } from 'node:path'
 // Extra Mach-O files under Resources, signed explicitly (with the same identity + inherit entitlements) when signing is on.
 // osx-sign also walks Resources for binaries; listing them makes the intent explicit and fails loudly if one goes missing.
 const bin = resolve(import.meta.dirname, '../../.stage/bin')
+const wakeBin = 'boathouse-wake.app/Contents/MacOS/boathouse-wake'
 const binaries = [
   'Contents/Resources/server/node_modules/better-sqlite3/build/Release/better_sqlite3.node',
   'Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude',
-  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.')).map((f) => `Contents/Resources/bin/${f}`) : []),
+  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.') && f !== 'boathouse-wake.app').map((f) => `Contents/Resources/bin/${f}`) : []),
+  ...(existsSync(resolve(bin, wakeBin)) ? [`Contents/Resources/bin/${wakeBin}`] : []),
 ]
 
 export default {
@@ -33,7 +35,8 @@ export default {
     binaries,
     notarize: Boolean(process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID),
     extendInfo: {
-      NSMicrophoneUsageDescription: 'Boathouse uses the microphone for voice conversations and meeting transcription.',
+      NSMicrophoneUsageDescription: 'Boathouse uses the microphone for voice conversations, push-to-talk, and the on-device wake phrase.',
+      NSSpeechRecognitionUsageDescription: 'Boathouse uses on-device speech recognition to notice the wake phrase Hey Boathouse. That audio stays on this Mac.',
       NSScreenCaptureUsageDescription: 'Boathouse captures the screen and system audio to record and summarize meetings.',
       NSAppleEventsUsageDescription: 'Boathouse controls Messages to read and send iMessages on your behalf.',
     },
