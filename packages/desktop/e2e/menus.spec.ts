@@ -8,10 +8,9 @@ async function go(page: Page, label: string) {
     if (label !== 'Settings') await page.locator('.set-nav').getByRole('tab', { name: label, exact: true }).click()
     return
   }
-  const name = label === 'New bot' ? 'New agent' : label
   await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill(name)
-  await page.getByRole('option', { name, exact: true }).click()
+  await page.locator('.palette input').fill(label)
+  await page.getByRole('option', { name: label, exact: true }).click()
   await expect(page.locator('.palette')).toHaveCount(0)
 }
 
