@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { log } from '../../log.js';
 import { DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
 import { codeEventText, termAppend } from './term.js'
@@ -5,13 +6,15 @@ import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions
 import type { Ctx } from '../../ctx.js'
 
 /** The stored record: a CodeSession plus private bookkeeping that never leaves the server. */
-export type Rec = CodeSession & { cardId?: string; stderrTail?: string }
+export type Rec = CodeSession & { cardId?: string; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; pendingNotes?: string[] }
+/** Every session event, for claude_code_wait: (sessionId, event). */
+export const codeBus = new EventEmitter().setMaxListeners(0)
 export const sessions = (ctx: Ctx) => ctx.store<Rec>('claude_code_sessions')
 export const merges = (ctx: Ctx) => ctx.store<CodeMergeJob>('claude_code_merges')
 const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_code_config')
 /** Missing origin on an old record is 'agent'. 'user' is only an explicit hand-open. */
 export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
-export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s) })
+export const pub = ({ cardId: _c, stderrTail: _s, pendingNotes: _n, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s) })
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli' }
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
@@ -61,6 +64,7 @@ export function addEvent(ctx: Ctx, sessionId: string, ev: EventBody): CodeEvent 
   ctx.db.prepare('INSERT INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)').run(sessionId, seq, ctx.vault?.scrubAll?.(json) ?? json)
   if (seq > KEEP) ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=? AND seq<=?').run(sessionId, seq - KEEP)
   termAppend(ctx, sessionId, codeEventText(full))
+  codeBus.emit('event', sessionId, full)
   return full
 }
 export const events = (ctx: Ctx, sessionId: string, after = 0, limit = 200): CodeEvent[] =>
