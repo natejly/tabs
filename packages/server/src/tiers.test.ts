@@ -15,6 +15,9 @@ test('tierModel maps each provider to medium and low', () => {
 test('voice defaults prefer OpenAI realtime', () => {
   assert.equal(DEFAULT_VOICE_SETTINGS.engine, 'openai')
   assert.equal(DEFAULT_VOICE_SETTINGS.talkMode, 'realtime')
+  assert.equal(DEFAULT_VOICE_SETTINGS.stt, 'auto')
+  assert.equal(DEFAULT_VOICE_SETTINGS.tts, 'auto')
+  assert.equal(DEFAULT_VOICE_SETTINGS.wake, false)
 })
 
 test('lowModel follows the Bot provider; an explicit reviewer pick wins', () => {

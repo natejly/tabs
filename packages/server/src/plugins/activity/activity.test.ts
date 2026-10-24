@@ -14,7 +14,7 @@ test('activity plugin: tool call -> label, summary via cheap model idle clears; 
     ctx.agents.setStatus(main.id, 'working')
     ctx.hub.activityViewers = 1 // a simple-chat client is subscribed
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'gmail_search', input: { q: 'Acme', token: 'secret-value' }, status: 'running', startedAt: 1 })
-    assert.equal(got[0], 'Searching…')
+    assert.equal(got[0], 'Reading email')
     await waitFor(() => got.includes('Searching your inbox for the Acme invoice…'))
     assert.equal(claude.reviews[0]!.model, 'anthropic:claude-haiku-5-5')
     assert.ok(!claude.reviews[0]!.user.includes('secret-value'))
@@ -25,6 +25,30 @@ test('activity plugin: tool call -> label, summary via cheap model idle clears; 
     const n = got.length
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u2', name: 'web_fetch', input: {}, status: 'running', startedAt: 2 })
     assert.equal(got.length, n)
+  } finally {
+    ctx.plugins.stop()
+    cleanup()
+  }
+})
+
+test('activity plugin: no cheap model publishes the static phrase and does not call a model', async () => {
+  const claude = new FakeClaude([])
+  const { ctx, cleanup } = makeCtx(claude)
+  const got: (string | null)[] = []
+  ctx.hub.subscribe((ch, p) => { if (ch === 'activity') got.push((p as { line: string | null }).line) })
+  ctx.plugins.start()
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.settings.put({ model: 'fireworks:llama' })
+    ctx.agents.setStatus(main.id, 'working')
+    ctx.hub.activityViewers = 1
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'bash', input: { command: 'cat /etc/passwd' }, status: 'running', startedAt: 1 })
+    assert.equal(got[0], 'Running a command')
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(claude.reviews.filter((r) => r.source === 'activity').length, 0)
+    assert.ok(!got.join('\n').includes('/etc'))
+    ctx.agents.setStatus(main.id, 'idle')
+    assert.equal(got.at(-1), null)
   } finally {
     ctx.plugins.stop()
     cleanup()

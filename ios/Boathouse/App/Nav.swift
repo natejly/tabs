@@ -5,6 +5,7 @@ enum NavDestination: Hashable {
     case chat(String)          // Bot id
     case crew(String)          // Crew id
     case botEditor(String)     // Bot id
+    case files(String)         // Bot id
     case inbox, tasks, routines, library, apps
     case settings              // the server's Settings pages (general, plugins, usage, activity), not the app sheet
 }
@@ -16,6 +17,7 @@ struct DestinationView: View {
         case .chat(let id): ChatView(id: id)
         case .crew(let id): CrewView(id: id)
         case .botEditor(let id): BotEditorView(id: id)
+        case .files(let id): FilesView(agentId: id)
         case .inbox: InboxView()
         case .tasks: TasksView()
         case .routines: RoutinesView()

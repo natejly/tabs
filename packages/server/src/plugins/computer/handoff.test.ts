@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ensureToken } from '../../config.js'
+import { createApp } from '../../http.js'
+import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import { widgetPoster } from '../../toolpipeline.js'
+import type { ToolCtx, TurnState } from '../../tools/types.js'
+import { controlFor } from './control.js'
+import { notify } from './handoff.js'
+import computer from './index.js'
+import { useSandbox, type Sandbox } from './sandbox.js'
+
+const tool = computer.tools.find((t) => t.name === 'request_handoff')!
+
+function setup() {
+  const m = makeCtx(new FakeClaude([]))
+  const sb = { exec: async () => ({ output: '', exitCode: 0 }), display: { size: { width: 1280, height: 800 }, ensure: async () => 'ready' as const, status: async () => 'ready' as const, screenshot: async () => ({ jpegBase64: '', width: 1, height: 1 }), input: async () => {}, view: async () => ({ kind: 'url' as const, url: 'x' }) } } as unknown as Sandbox
+  useSandbox(m.ctx, sb)
+  const agent = m.ctx.agents.ensureMain()
+  const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source: 'user' }
+  const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+  const c = { ctx: m.ctx, t, signal: new AbortController().signal, toolUseId: 'u', toolEntryId: '', authorizedBy: 'standing', tail() {}, attach() {}, source: 'user', isChild: false, turn, widget: widgetPoster(m.ctx, 'computer', t, turn, 'u') } as unknown as ToolCtx
+  return { ...m, agent, c }
+}
+
+test('request_handoff: card, push, pause until handback; the note reaches the next turn and not the audit log', async () => {
+  const sent: { click?: string; message: string }[] = []
+  const orig = notify.send
+  notify.send = async (_ctx, _id, m) => { sent.push(m); return 'sent' }
+  const s = setup()
+  try {
+    const p = tool.run({ reason: '2fa', message: 'Type the code from your phone' }, s.c)
+    await waitFor(() => s.ctx.tx.page(s.agent.id).some((e) => e.body.kind === 'widget' && e.body.type === 'computer.handoff'))
+    const w = s.ctx.tx.page(s.agent.id).find((e) => e.body.kind === 'widget')!
+    assert.ok(w.body.kind === 'widget' && w.body.data && (w.body.data as { reason: string }).reason === '2fa')
+    assert.equal(sent[0]?.click, `boathouse://screen/${s.agent.id}`)
+    assert.equal(controlFor(s.ctx).blocksBot(s.agent.id), true)
+    const asked = s.ctx.audit.list().find((e) => e.kind === 'display_handoff')!
+    assert.equal((asked.data as { messageChars: number }).messageChars, 'Type the code from your phone'.length)
+    assert.ok(!JSON.stringify(s.ctx.audit.list()).includes('Type the code'))
+    controlFor(s.ctx).start(s.agent.id)
+    controlFor(s.ctx).stop(s.agent.id, 'code is 000000')
+    assert.match(await p, /code is 000000/)
+    assert.match(String(computer.context!(s.ctx, s.agent, () => true)), /code is 000000/)
+    assert.ok(!JSON.stringify(s.ctx.audit.list()).includes('000000'))
+  } finally { notify.send = orig; s.cleanup() }
+})
+
+test('request_handoff: cancel ends the wait and the card', async () => {
+  const orig = notify.send
+  notify.send = async () => 'unconfigured'
+  const s = setup()
+  const token = ensureToken(s.ctx.cfg.dataRoot)
+  const app = createApp(s.ctx, token)
+  try {
+    const p = tool.run({ reason: 'help', message: 'The page wants a human' }, s.c)
+    await waitFor(() => s.ctx.tx.page(s.agent.id).some((e) => e.body.kind === 'widget'))
+    const id = s.ctx.tx.page(s.agent.id).find((e) => e.body.kind === 'widget')!.entryId
+    const res = await app.request(`/api/widgets/${id}/action`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'cancel' }) })
+    assert.equal(res.status, 200)
+    assert.match(await p, /cancelled/)
+    assert.equal(controlFor(s.ctx).blocksBot(s.agent.id), false)
+  } finally { notify.send = orig; s.cleanup() }
+})

@@ -1112,9 +1112,13 @@ export interface VoiceInfo {
   realtime: { available: boolean }
 }
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
+/** `auto` follows whether an OpenAI key is saved. `local` or `openai` is a manual pick that stays when the key changes. */
+export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
 export interface VoiceSettings {
   /** Electron accelerator for the global quick-entry window. */
   shortcut: string
+  /** Used when the fn key cannot be captured. Press starts dictation, press again sends. */
+  pttShortcut: string
   /** Talk mode: read the Bot's replies aloud. */
   talk: boolean
   engine: 'local' | 'openai'
@@ -1127,6 +1131,12 @@ export interface VoiceSettings {
   voiceModel: VoiceModelMode
   /** Talk mode engine: the standard call, or OpenAI Realtime (audio streams to OpenAI both ways, relayed by the server). */
   talkMode: 'standard' | 'realtime'
+  /** Dictation engine. */
+  stt: VoiceEngineChoice
+  /** Spoken-reply engine outside a hands-free session. */
+  tts: VoiceEngineChoice
+  /** Local "Hey Boathouse" wake word. Off until the owner turns it on. */
+  wake: boolean
 }
 /** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
@@ -1134,7 +1144,7 @@ export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hi
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'realtime' }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'realtime', stt: 'auto', tts: 'auto', wake: false }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -1173,6 +1183,8 @@ export interface DesktopApi {
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
+  /** Open a file with the operating system's default app. Desktop only. */
+  openPath(file: string): Promise<boolean>
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
   /** Native folder picker; the absolute path, or null when cancelled. */
@@ -1210,6 +1222,13 @@ export interface DesktopApi {
     stopSaying(): Promise<void>
     listVoices(): Promise<{ name: string; lang: string }[]>
     quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void> }
+    /** fn key, or the fallback shortcut when fn cannot be captured. */
+    onPtt?(cb: (phase: 'down' | 'up') => void): () => void
+    pttMode?(): Promise<'fn' | 'shortcut'>
+    /** Opens the Input Monitoring privacy pane. */
+    openInputSettings?(): Promise<void>
+    onWake?(cb: () => void): () => void
+    onWakeState?(cb: (s: { armed: boolean; reason?: string }) => void): () => void
   }
 }
 

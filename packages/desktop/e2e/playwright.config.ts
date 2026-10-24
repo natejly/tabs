@@ -19,7 +19,7 @@ const uireg = [
 
 export default defineConfig<Env>({
   testDir: '.',
-  testMatch: '*.spec.ts',
+  testMatch: '**/*.spec.ts', // includes e2e/pr/ scoped specs
   workers: 1, // one Electron + one throwaway server at a time (the gate caps total load)
   timeout: 60_000,
   expect: { timeout: 7_000 },

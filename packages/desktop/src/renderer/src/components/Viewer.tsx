@@ -29,10 +29,10 @@ export function Viewer(props: Props) {
   return <Suspense fallback={loading}><DocCanvasView {...props} /></Suspense>
 }
 
-/** Old `{ type: 'code', id: 'home' }` links open the Coding sessions tab. */
+/** Old `{ type: 'code', id: 'home' }` links open the Coding tab. */
 function CodeHome({ onClose }: { onClose?: () => void }) {
-  useEffect(() => { requestPane('Coding sessions'); onClose?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  return <p className="hint">Opening Coding sessions…</p>
+  useEffect(() => { requestPane('Coding'); onClose?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return <p className="hint">Opening Coding…</p>
 }
 
 /** A file tab may not know its kind yet (artifact cards carry no kind): ask the server once. */
@@ -44,5 +44,5 @@ function FileSwitch(props: Props) {
     if (!item.kind) api.file(item.id).then((f) => setKind(f.kind)).catch(() => setKind('md')) // a 404 or error shows in the text view
   }, [item.id, item.kind])
   if (!kind) return loading
-  return isBinaryFile(kind) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} /></Suspense>
+  return isBinaryFile(kind) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} startEditing={kind !== 'md'} /></Suspense>
 }

@@ -2,6 +2,8 @@ import Foundation
 
 public enum DeepLink: Equatable, Sendable {
     case chat(agentId: String, entryId: String?)
+    case screen(agentId: String)
+    case inbox(String)
     case pair(url: URL, code: String)
 
     /// `boathouse://chat/<agentId>?entry=<id>`, `boathouse://pair?url=<https url>&code=<code>`, and the https `/open?agent=&entry=` fallback.
@@ -18,6 +20,14 @@ public enum DeepLink: Equatable, Sendable {
             let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
             guard !id.isEmpty else { return nil }
             return .chat(agentId: id, entryId: q["entry"].flatMap { $0.isEmpty ? nil : $0 })
+        case "screen":
+            let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
+            guard !id.isEmpty else { return nil }
+            return .screen(agentId: id)
+        case "inbox":
+            let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
+            guard !id.isEmpty else { return nil }
+            return .inbox(id)
         case "pair":
             guard let raw = q["url"], let u = URL(string: raw), u.scheme == "https" || u.scheme == "http", let code = q["code"], !code.isEmpty else { return nil }
             return .pair(url: u, code: code)

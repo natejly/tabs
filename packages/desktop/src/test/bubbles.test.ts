@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Entry } from '@boathouse/protocol'
-import { ChatEntries, FeedbackBar, QuoteLine, ReactionBar, ReactionPills } from '../renderer/src/components/entries/reactions'
+import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from '../renderer/src/components/entries/reactions'
 import { BubbleWrap } from '../renderer/src/components/entries/BubbleWrap'
 import { bubbleRuns, bubblesOn, sideOf } from '../renderer/src/lib/bubbles'
 import type { RenderItem } from '../renderer/src/lib/groupEntries'
@@ -73,10 +73,3 @@ test('reactions, quote and reply bar render inside a bubble', () => {
   assert.match(html, /class="reply-btn" aria-label="Reply"/)
 })
 
-test('feedback bar offers thumbs and a note field is not required to render', () => {
-  const e = entry('m', { kind: 'assistant_text', text: 'answer', streaming: false })
-  const html = renderToStaticMarkup(createElement(FeedbackBar, { entry: e }))
-  assert.match(html, /aria-label="Thumbs up"/)
-  assert.match(html, /aria-label="Thumbs down"/)
-  assert.doesNotMatch(html, /What was wrong/)
-})

@@ -21,5 +21,7 @@ test('retrieval and transcriber default to OpenAI with a key, local without; exp
     assert.equal(ctx.slots.chosen('transcriber'), 'openai')
     ctx.settings.put({ capabilities: { retrieval: 'local' } })
     assert.equal(ctx.slots.chosen('retrieval'), 'local')
+    ctx.settings.put({ capabilities: { transcriber: 'local' } })
+    assert.equal(ctx.slots.chosen('transcriber'), 'local')
   } finally { if (had) process.env.OPENAI_API_KEY = had; fs.rmSync(root, { recursive: true, force: true }) }
 })

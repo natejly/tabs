@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useApp } from '../context'
-import { insert, leaves, loadFocus, loadLayout, sanitize, saveFocus, saveLayout, zoneAt, zoneRect, type Rect, type TileNode, type Zone } from '../lib/tiles'
+import { withMotion } from '../lib/motion'
+import { insert, leaves, loadFocus, loadLayout, sanitize, saveFocus, saveLayout, saveMinimized, zoneAt, zoneRect, type Rect, type TileNode, type Zone } from '../lib/tiles'
 import { Chat } from './Chat'
 import { Tiles } from './Tiles'
 
@@ -12,9 +13,17 @@ export function ChatArea() {
   const { selected, agents, select } = useApp()
   const ids = useMemo(() => agents.map((a) => a.id), [agents])
   const [layout, setLayout] = useState<TileNode | null>(() => loadLayout(ids))
-  const [drop, setDrop] = useState<{ zone: Zone; rect: Rect } | null>(null)
+  const [drop, setDrop] = useState<{ zone: Zone; rect: Rect; bot: string } | null>(null)
   const dragId = useRef<string | null>(null)
-  useEffect(() => setLayout((l) => { const s = sanitize(l, ids); return JSON.stringify(s) === JSON.stringify(l) ? l : s }), [ids])
+  useEffect(() => setLayout((l) => {
+    const s = sanitize(l, ids)
+    if (!s) saveMinimized([])
+    return JSON.stringify(s) === JSON.stringify(l) ? l : s
+  }), [ids])
+  const commit = useCallback((l: TileNode | null) => {
+    if (!l) saveMinimized([])
+    withMotion(() => setLayout(l))
+  }, [])
   useEffect(() => saveLayout(layout), [layout])
   // The id is unreadable during dragover, so remember it from the sidebar tile (data-id) when the drag starts.
   useEffect(() => {
@@ -43,7 +52,7 @@ export function ChatArea() {
     const zone = zoneAt(e.clientX, e.clientY, rect)
     const base = tiled ? layout : null
     const next = insert(base, target, id, zone)
-    return next === base ? null : { id, next, zone, rect }
+    return next === base ? null : { id, next, zone, rect, bot: target }
   }
   const over = (e: DragEvent<HTMLDivElement>) => {
     const p = plan(e)
@@ -53,21 +62,21 @@ export function ChatArea() {
     const host = e.currentTarget.getBoundingClientRect()
     const z = zoneRect(p.zone, p.rect)
     const rect = { x: z.x - host.left, y: z.y - host.top, w: z.w, h: z.h }
-    setDrop((d) => (d && d.zone === p.zone && d.rect.x === rect.x && d.rect.y === rect.y && d.rect.w === rect.w && d.rect.h === rect.h ? d : { zone: p.zone, rect }))
+    setDrop((d) => (d && d.bot === p.bot && d.zone === p.zone && d.rect.x === rect.x && d.rect.y === rect.y && d.rect.w === rect.w && d.rect.h === rect.h ? d : { zone: p.zone, rect, bot: p.bot }))
   }
   const dropped = (e: DragEvent<HTMLDivElement>) => {
     const p = plan(e)
     setDrop(null)
     if (!p) return
     e.preventDefault()
-    setLayout(p.next)
+    commit(p.next)
     select(p.id)
   }
 
   if (!selected) return null
   return (
-    <div className="chat-area" onDragOver={over} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null) }} onDrop={dropped}>
-      {tiled ? <Tiles layout={layout!} onLayout={setLayout} /> : <Chat key={selected.id} />}
+    <div className={`chat-area${drop && !tiled ? ' drop-target' : ''}`} onDragOver={over} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null) }} onDrop={dropped}>
+      {tiled ? <Tiles layout={layout!} onLayout={commit} dropBot={drop?.bot} /> : <Chat key={selected.id} />}
       {drop && <div className="tile-drop-preview" data-zone={drop.zone} style={{ left: drop.rect.x, top: drop.rect.y, width: drop.rect.w, height: drop.rect.h }} aria-hidden="true" />}
     </div>
   )

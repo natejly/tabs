@@ -28,6 +28,35 @@ export function controlBar(s: ControlState, live: boolean, botName: string): { t
 }
 export const viewOnly = (s: ControlState): boolean => !s.on
 
+// ---- one shared view: thumbnail, panel and fullscreen ----
+export type ViewSize = 'thumb' | 'panel' | 'full'
+/** 0 when the only view is a thumbnail or the window is in the background; 6 when someone is looking at the panel or fullscreen. */
+export function paceQuality(sizes: ViewSize[], hidden: boolean): 0 | 6 {
+  if (hidden || !sizes.some((s) => s !== 'thumb')) return 0
+  return 6
+}
+/** The live canvas sits in the largest view. The others get a slow snapshot of it. */
+export function winningView(sizes: ViewSize[]): ViewSize | undefined {
+  const rank: Record<ViewSize, number> = { full: 3, panel: 2, thumb: 1 }
+  return [...sizes].sort((a, b) => rank[b] - rank[a])[0]
+}
+
+const takeover = new Set<string>()
+/** The handoff card asked this Bot's screen to be taken. The Screen card consumes it when it mounts. */
+export function requestTakeover(id: string): void { if (id) takeover.add(id) }
+export function consumeTakeover(id: string): boolean { return takeover.delete(id) }
+
+/** True while a `computer` action is in flight in the recent transcript: that's when the inline thumbnail shows. */
+export function botUsingScreen(entries: { body: { kind: string; name?: string; status?: string } }[]): boolean {
+  const from = Math.max(0, entries.length - 40)
+  for (let i = entries.length - 1; i >= from; i--) {
+    const b = entries[i]!.body
+    if (b.kind === 'user_message') return false
+    if (b.kind === 'tool_call' && b.name === 'computer' && b.status === 'running') return true
+  }
+  return false
+}
+
 // ---- connection ----
 export type Conn = 'idle' | 'connecting' | 'live' | 'retrying' | 'failed'
 /** Delay before reconnect attempt n (0-based): 1 s doubling to 8 s; null after MAX_RETRIES. */
