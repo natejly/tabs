@@ -2,7 +2,7 @@
 
 Grounded in the tree this file shipped with, not in `docs/guide/BOATHOUSE.md` (that guide still names screens the app no longer uses). `/tmp/audit-report.md` (2026-10-23, `b30ed1d7`) is the bug list for a non-technical person with Tweaker mode off. This note does not repeat it. Where that list is stale, the workflow says so. Anything not read in code is marked **guess**.
 
-Tweaker mode is off by default. The settings list then is only General (`visibleSettingsPages` in `packages/desktop/src/renderer/src/lib/nav.ts`). Computer, Apps, Usage, Activity, and Routines are hidden until it is on (`PLAIN_HIDDEN`). Devices, Models, Context, Approvals, Limits, System, and Loop stay in the Tweaker group.
+Tweaker mode is off by default. The settings list then is General, Appearance, Apps, and Devices (`visibleSettingsPages` in `packages/desktop/src/renderer/src/lib/nav.ts`). Memory, Computer, Usage, Activity, and Routines are hidden until it is on (`PLAIN_HIDDEN`). Models, Context, Approvals, Limits, System, and Loop stay in the Tweaker group.
 
 Automated checks live in `packages/server/src/personas/scenarios.test.ts` and `packages/desktop/src/test/personas.test.ts`. `scripts/qa-hourly.sh` runs them. They lock behavior that works today. A gap below is not a failing test.
 
@@ -13,7 +13,7 @@ Automated checks live in `packages/server/src/personas/scenarios.test.ts` and `p
 1. First open. A fresh install (`show` on `GET /api/onboarding`, `packages/server/src/plugins/onboarding/index.ts`) posts a setup card into the main Bot's chat (`Onboarding.tsx` starts that and does not open the tour). With Tweaker mode off the card is one screen: "Welcome", "Hold the microphone and say what you need.", "Got it" (`packages/desktop/src/renderer/src/widgets/onboarding/index.tsx`, copy in `lib/plain.ts`). Got it calls the `finish` action, which completes setup from whatever step the server is on, including the first one (`onboarding/index.ts`).
 2. The chat is "Say hello to …". Typing "help me" or "what is this?" answers locally: hold fn, or tap the microphone (`lib/helpme.ts`). Enter sends. The microphone button is the large one (`Composer.tsx`).
 3. The left rail is Bots, Inbox, Files, Settings (`Sidebar.tsx`). Inbox is "things waiting for you." Files is saved notes and documents.
-4. Settings → General is phone alerts, the morning note, and Tweaker mode (`Settings.tsx`). Nothing else is in the menu.
+4. Settings lists General, Appearance, Apps, and Devices, each with one plain line (`Settings.tsx`, `lib/plain.ts`). General is phone alerts and Tweaker mode. Memory, Quick checks, and the morning note are on General only while Tweaker mode is on.
 5. The Bot panel is Details and Library (`tabsFor` in `RightPane.tsx`). Coding, Computer, and Context are not there.
 
 Audit #2 is partly stale: the everyday card is one screen, and `finish` does not walk the Cursor / Claude / API-key checklist. That checklist is still the card when Tweaker mode is on. The six-step welcome tour (name, another Bot, connect apps, Tailscale) still opens only from Replay, and Replay is inside the Tweaker block of General (`Settings.tsx`).
@@ -27,18 +27,18 @@ Audit #2 is partly stale: the everyday card is one screen, and `finish` does not
 
 ### Where it falls short
 
-- Theme, time zone, and voice setup are still inside the Tweaker block of General (`Settings.tsx`). The Talk toast still says to set up whisper.cpp or an OpenAI key in Settings > Voice (`TalkProvider.tsx`). Audit #3, the settings half.
+- Light and dark are on Appearance. Time zone and voice setup stay inside the Tweaker block of General (`Settings.tsx`). The Talk toast still says to set up whisper.cpp or an OpenAI key in Settings > Voice (`TalkProvider.tsx`). Audit #3, the settings half.
 - Details shows nothing unless Tweaker mode is on or a plan is in progress. Routines, tasks, and activity in that tab are gated on Tweaker mode (`RightPane.tsx`). There is still no list of what a Bot remembers. Audit #5. `/memory` opens that tab (`lib/commands.ts`).
 - Library files on a Bot are view-only. Upload, new folder, and drop are off, and an empty folder draws nothing (`RightPane.tsx` passes `viewOnly`; `BotFiles.tsx`). Audit #6.
 - Stop disappears as soon as the box has text (`Composer.tsx`, `showStop`). Enter while a turn is running steers it. Alt+Enter queues only when Tweaker mode is on. Audit #7.
-- A deep link to Apps, Routines, or Devices with Tweaker mode off is drawn as General (`Settings.tsx` falls back when the page is not in `visibleSettingsPages`). "Open in Apps" does not open Apps.
+- A deep link to Routines or Computer with Tweaker mode off is drawn as General (`Settings.tsx` falls back when the page is not in `visibleSettingsPages`). Apps and Devices stay on the list.
 - Chrome logins on the Computer tab are still view-only (`ChromeImport.tsx`). That tab is Tweaker-only now, so Pat never sees it. Audit #1 still describes the missing Import button.
-- Pairing a phone is still the Devices page, Tweaker-only. Audit #4.
+- Pairing a phone is the Devices page, which is on the everyday list. Audit #4.
 
 ### Scenario checks
 
 1. **[auto]** Fresh setup: start the card and press the finish action once. Setup is done without a passing Gmail, Cursor, or API-key check.
-2. **[auto]** Tweaker mode off: the settings list is only General. Apps, Routines, Devices, and Computer are absent, so a hidden page id cannot stay selected.
+2. **[auto]** Tweaker mode off: the settings list is General, Appearance, Apps, and Devices. Memory, Routines, and Computer are absent, so a hidden page id cannot stay selected.
 3. **[auto]** Tweaker mode off: slash commands offer talk, remember, and guide, and omit code, computer, model, and edit. "help me" in chat is the microphone sentence.
 4. **[auto]** The Bot panel with Tweaker mode off is Details and Library.
 5. Stop stays visible while a turn is running and the box has text. Not automated (the flag is inside `Composer.tsx`). Today it does not.
@@ -81,12 +81,12 @@ Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding,
 
 ### Day
 
-1. Connect Google. The tools are Gmail, Calendar, Tasks, Drive, Docs, and Sheets (`plugins/google/index.ts`). The plugin is off until something turns it on (`defaultEnabled: false`). The Apps page that connects an account is hidden with Tweaker mode off (`PLAIN_HIDDEN`), and a navigation to it falls back to General (`Settings.tsx`).
+1. Connect Google. The tools are Gmail, Calendar, Tasks, Drive, Docs, and Sheets (`plugins/google/index.ts`). The plugin is off until something turns it on (`defaultEnabled: false`). The Apps page that connects an account is on the everyday settings list (`Settings.tsx`).
 2. "Summarize unread email" is a starter when the Bot has the Google plugin (`lib/starters.ts`). The Bot uses `gmail_search` and `gmail_read`. A draft is `gmail_draft`. Sending is `gmail_send`, which is outbound and goes through a hold the owner can cancel (`google/tools.ts`).
 3. "What is on my calendar today" uses `calendar_events` across calendars the owner has switched on. Creating an event is `calendar_create`, which has a review step and is outbound (`plugins/google/index.ts`).
 4. "Remind me to call the bank at 3pm" is parsed as a one-shot routine (`routineIntent` in `feel.ts`). The routines plugin creates it from that sentence and tells the model to confirm in one sentence, without asking again (`plugins/routines/index.ts`). "every weekday morning, check the inbox" is a cron at 08:00 on weekdays.
 5. The list those creates land in is `scheduler.list`, which `GET /api/routines` returns and Settings → Routines renders (`pages/Routines.tsx`). That page is hidden with Tweaker mode off. The Details tab also hides its Routines section unless Tweaker mode is on (`RightPane.tsx`).
-6. Morning note is on the plain General page (`plain.ts`, `Settings.tsx`). The briefings plugin is off by default (`plugins/briefings/index.ts`). **Guess:** delivery of the morning note was not exercised here; the audit marked that suspected.
+6. Morning note is on General only while Tweaker mode is on (`plain.ts`, `Settings.tsx`). The briefings plugin is off by default (`plugins/briefings/index.ts`). **Guess:** delivery of the morning note was not exercised here; the audit marked that suspected.
 
 ### What works
 
@@ -97,7 +97,7 @@ Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding,
 ### Where it falls short
 
 - With Tweaker mode off there is no screen that shows a routine just created from chat. Settings → Routines and the Details list are both Tweaker-only. The chat sentence is the only confirmation.
-- Connecting Gmail is an Apps page Pat cannot open. Audit #18's "installer page on the default list" is stale: Apps is now hidden entirely, which blocks the account connection too.
+- Connecting Gmail is the Apps page, which is on the everyday list.
 - Webhook routines still tell the owner to turn on "Allow incoming webhooks", and that switch is in the Tweaker block of General (audit #17, `Settings.tsx`).
 
 ### Scenario checks
@@ -107,7 +107,7 @@ Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding,
 3. **[auto]** `gmail_search`, `gmail_draft`, and `gmail_send` exist; send and `calendar_create` have a review step and are outbound. `calendar_events` exists.
 4. **[auto]** Settings with Tweaker mode on includes Routines. With it off, Routines is not in the list.
 5. Create a routine from chat and see the row on Settings → Routines without turning Tweaker mode on. Not automated. Today the page is hidden, so this fails.
-6. Connect Gmail from the plain settings list. Not automated. Today Apps is not on that list.
+6. Connect Gmail from the plain settings list. Not automated. Apps is on that list.
 
 ## 4. Research — web, files, reports
 

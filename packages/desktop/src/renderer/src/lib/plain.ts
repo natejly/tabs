@@ -6,6 +6,13 @@ export const PLAIN = {
   notifyHint: 'A ping on your phone when something needs you.',
   morningLabel: 'Morning note',
   morningHint: 'A short note each morning about your day.',
+  /** One sentence under each everyday settings section. Tweaker mode does not show these. */
+  sectionHint: {
+    general: 'Phone alerts, and more settings if you need them.',
+    appearance: 'Light, dark, or the same as this computer.',
+    apps: 'Accounts and features you can turn on.',
+    devices: 'Pair a phone with this computer.',
+  },
   welcomeTitle: 'Welcome',
   welcomeBody: 'Hold the microphone and say what you need.',
   welcomeAction: 'Got it',

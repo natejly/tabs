@@ -22,7 +22,7 @@ const MODEL_HINT: Record<VoiceModelMode, string> = {
   fast: 'Every spoken turn uses a small fast model of the same provider. Fastest, but it may think less on hard questions.',
 }
 
-/** Cheap yes/no helper. Shown in normal settings; risky actions still ask the owner. */
+/** Cheap yes/no helper. Shown on General while Tweaker mode is on; risky actions still ask the owner. */
 export function QuickChecks({ save }: { save: Save }) {
   const { settings } = useApp()
   const { list } = useProviders()
