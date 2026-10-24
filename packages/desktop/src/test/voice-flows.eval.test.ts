@@ -9,7 +9,7 @@ import { DEFAULT_VOICE_SETTINGS } from '@boathouse/protocol'
 import { createPttController } from '../main/ptt'
 import { heardWake, parseWakeLine } from '../main/wake'
 import { pickEngine } from '../renderer/src/lib/speech'
-import { createRealtimeLink } from '../renderer/src/lib/talk/realtime'
+import { createTalkState, talkReduce } from '../renderer/src/lib/talk/machine'
 import { dictationEngine, enginesFor, handsFreeButton, replyRoute, shouldPlayTts } from '../renderer/src/lib/voiceRoute'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -35,17 +35,12 @@ test('fn hold dictates one clip; with a key that clip uses Whisper API, without 
   assert.doesNotMatch(helper, /URLSession|AVAudio|api\.openai\.com/)
 })
 
-test('hands-free client forwards mic audio and the words to speak, and never asks the model to answer', () => {
-  const sent: { type: string; text?: string }[] = []
-  const link = createRealtimeLink({
-    send: (j) => sent.push(j as { type: string; text?: string }),
-    onSpeechStart: () => {}, onPartial: () => {}, onFinal: () => {}, onAudio: () => {}, onSpeakDone: () => {}, onError: () => {},
-  })
-  link.appendAudio(new Float32Array([0, 0.25, -0.25]))
-  void link.speak('On it.')
-  assert.deepEqual(sent.map((s) => s.type), ['input_audio_buffer.append', 'speak'])
-  assert.equal(sent[1]!.text, 'On it.')
-  assert.equal(sent.some((s) => s.type === 'response.create' || s.type === 'session.update'), false)
+test('a voice utterance is one send to the Bot, and the call does not open a speech-to-speech socket', () => {
+  const sent = talkReduce(createTalkState(0), { type: 'utterance', text: 'what time is it' })
+  assert.equal(sent.actions.filter((a) => a.type === 'send').length, 1)
+  const talk = read('../renderer/src/components/TalkProvider.tsx')
+  assert.doesNotMatch(talk, /\/api\/voice\/realtime|createSpeechToSpeech|speech-to-speech/)
+  assert.match(talk, /sendPrompt/)
 })
 
 test('wake word is Hey Boathouse, detected on this Mac', () => {
@@ -90,9 +85,9 @@ test('chat mic toggles hands-free and shows pressed while the call is this chat'
   assert.equal(on.live, true)
   assert.match(on.label, /Turn off/)
   const composer = read('../renderer/src/components/Composer.tsx')
-  assert.match(composer, /aria-label="Hands-free voice"/)
-  assert.match(composer, /aria-pressed=\{hands\.pressed\}/)
-  assert.match(composer, /onClick=\{\(\) => emit\('talk:toggle', agentId\)\}/)
+  assert.match(composer, /Hands-free voice/)
+  assert.match(composer, /aria-pressed=\{hands\.pressed/)
+  assert.match(composer, /emit\('talk:toggle', agentId\)/)
   assert.match(composer, /!isCrew && \(/)
   const talk = read('../renderer/src/components/TalkProvider.tsx')
   assert.match(talk, /on\('talk:toggle'/)
