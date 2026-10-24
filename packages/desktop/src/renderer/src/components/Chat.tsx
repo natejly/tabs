@@ -263,7 +263,6 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
       {tile && (
         <>
           <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
-          <Tip label="Close tile"><button className="btn ghost icon" aria-label={`Close ${name}`} onClick={tile.close}><Icon name="x" /></button></Tip>
         </>
       )}
       <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
