@@ -1,8 +1,21 @@
 import { loadCheckpoint, nextStep, saveCheckpoint, stepsFrom } from '../checkpoint.js'
-import { S, type ToolDef } from './types.js'
+import { eventLine, quoted } from '../eventline.js'
+import { S, type ToolCtx, type ToolDef } from './types.js'
 import { PLAN_PARALLEL_CAP, applyPlan, formatPlan } from './planDag.js'
 
 const STATUSES = ['pending', 'in_progress', 'completed', 'cancelled', 'failed']
+
+/** One line per new todo and per todo that just became completed. Quiet turns stay quiet. */
+function noteTodos(c: ToolCtx, prev: { id?: string; content: string; status: string }[] | undefined, next: { id: string; content: string; status: string }[]): void {
+  if (c.turn.quiet) return
+  const before = new Map((prev ?? []).map((t, i) => [t.id ?? String(i + 1), t]))
+  const session = c.t.tSessionId || c.t.agent.currentSessionId
+  for (const t of next) {
+    const old = before.get(t.id)
+    const text = !old ? `New task ${quoted(t.content)}` : old.status !== 'completed' && t.status === 'completed' ? `Completed task ${quoted(t.content)}` : ''
+    if (text) eventLine(c.ctx, c.t.tAgentId, session, text, { kind: 'todo' })
+  }
+}
 
 /** L5: replaces the whole list; one plan card per turn, updated in place. */
 export const planTools: ToolDef[] = [
@@ -50,6 +63,7 @@ export const planTools: ToolDef[] = [
         else turn.planEntryId = ctx.tx.add(t.tAgentId, t.sideSessionId ?? t.tSessionId, { kind: 'plan', todos: result.todos }, t.author).entryId
       }
       saveCheckpoint(ctx.db, t.agent.id, { sessionId: t.mSessionId, source: c.source, todos: steps, effects: same ? same.effects : [] })
+      noteTodos(c, prev, result.todos)
       const nxt = nextStep(steps)
       return formatPlan(result) + (nxt ? `\nNext: ${nxt.id} ${nxt.content}.` : '')
     },
