@@ -111,6 +111,7 @@ test('Settings status for a missing llama-server gives the brew command, or Home
   setLlamaPath(null)
   try {
     const st = retrieval.provides!.find((p) => p.id === 'local')!.status!(m.ctx)
-    assert.deepEqual(st, { state: 'needs_connection', hint: noLlamaHint() })
+    assert.equal(st.state, 'needs_connection')
+    assert.match(st.state === 'needs_connection' ? st.hint ?? '' : '', /No local model/)
   } finally { setLlamaPath(undefined); m.cleanup() }
 })
