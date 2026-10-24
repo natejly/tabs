@@ -3,8 +3,17 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
+import { createApp } from '../../http.js'
 import { PRODUCT_PROMPT } from '../../prompt.js'
-import { beginRun, cursorArgs, cursorModel, ingest, reportOf, type Job, type Sink } from './run.js'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import type { PluginManifest } from '../types.js'
+import { beginRun, cursorArgs, cursorModel, ingest, reportOf, runView, type Job, type Sink } from './run.js'
+
+const devPlugin: PluginManifest = {
+  id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal',
+  tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true,
+  principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined),
+}
 
 test('cursor-agent argv is non-interactive, and a follow-up resumes instead of pasting', () => {
   assert.deepEqual(cursorArgs({ prompt: 'fix it', model: 'grok-4.7-high' }).slice(0, 8), ['-p', '--force', '--output-format', 'stream-json', '--model', 'grok-4.7-high', '--', 'fix it'])
@@ -66,4 +75,53 @@ test('a follow-up to a running job is a new --resume process, and stdin is never
   assert.match(done[0] ?? '', /src\/a\.ts/)
   assert.match(done[0] ?? '', /typecheck passed/)
   assert.equal(procs[0]!.stdinReads, 0)
+})
+
+test('owner text during a cursor run is queued, not typed into stdin, and only the owner token is accepted', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [devPlugin])
+  const app = createApp(ctx, 'tok')
+  const calls: { args: string[]; term?: { cols: number; rows: number } }[] = []
+  let kills = 0
+  let stdinReads = 0
+  let resized: number[] = []
+  const ee = new EventEmitter()
+  const stdout = new PassThrough()
+  const proc = Object.assign(ee, { stdout, stderr: new PassThrough(), kill: () => { kills++; return true }, resize: (c: number, r: number) => { resized = [c, r] } })
+  Object.defineProperty(proc, 'stdin', { get() { stdinReads++; throw new Error('stdin') } })
+  const h = {
+    spawn(_cmd: string, args: string[], _cwd: string, term?: { cols: number; rows: number }) {
+      calls.push({ args, term })
+      return proc
+    },
+    worktree: async () => '/wt',
+    gitFiles: async () => ['src/a.ts'],
+    cwdFor: () => '/wt',
+    remember: () => {},
+  }
+  const post = (token: string, body: unknown) => app.request('/api/cursor/runs/t1/input', {
+    method: 'POST', headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, body: JSON.stringify(body),
+  })
+  try {
+    const job: Job = { agentId: 'a', repo: '/repo', prompt: 'fix it', model: 'grok-4.7-high', title: 'Fix', taskId: 't1' }
+    const summaries: string[] = []
+    assert.equal(await beginRun(ctx, job, { signal: new AbortController().signal, progress() {}, finish: (_ok, summary) => { summaries.push(summary) } }, h), 'started')
+    assert.equal((await post('dev-tok', { text: 'nope' })).status, 403)
+    assert.equal((await post('', { text: 'nope' })).status, 401)
+    assert.equal((await post('tok', { cols: 100, rows: 40 })).status, 200)
+    assert.deepEqual(resized, [100, 40])
+    stdout.write(`${JSON.stringify({ type: 'system', session_id: 'ses_1' })}\n`)
+    assert.equal((await post('tok', { text: 'hello from me' })).status, 200)
+    assert.equal(calls.length, 1)
+    assert.equal(kills, 0)
+    assert.equal(stdinReads, 0)
+    assert.equal(runView(ctx, 't1').live, true)
+    assert.deepEqual(runView(ctx, 't1').lines, ['hello from me'])
+    ee.emit('close', 0)
+    await new Promise((r) => setImmediate(r))
+    assert.equal(calls.length, 2)
+    assert.ok(calls[1]!.args.includes('--resume') && calls[1]!.args.at(-1) === 'hello from me')
+    assert.deepEqual(calls[1]!.term, { cols: 100, rows: 40 })
+    assert.match(summaries[0] ?? '', /src\/a\.ts/)
+    assert.doesNotMatch(summaries[0] ?? '', /hello from me/)
+  } finally { cleanup() }
 })

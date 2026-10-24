@@ -1590,6 +1590,8 @@ export interface CodeSession {
   prompt: string
   model?: string
   source: Initiator
+  /** Who opened it. 'agent' for tools, pick-repo, and routines. 'user' only when the owner attached or opened it. Old records omit it and read as 'agent'. It does not lock input. */
+  origin?: 'user' | 'agent'
   /** From the SDK init message; what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState

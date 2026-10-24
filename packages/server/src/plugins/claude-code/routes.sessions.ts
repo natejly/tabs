@@ -26,7 +26,10 @@ const Config = z.object({
 /** The repo's shared .git dir as an absolute realpath: equal for a checkout and its worktrees. */
 const commonDir = async (cwd: string): Promise<string> => fs.realpathSync(path.resolve(cwd, (await git(cwd, ['rev-parse', '--git-common-dir'])).trim()))
 
-const Steer = z.object({ text: z.string().min(1).max(4000), priority: z.enum(['now', 'next']).optional() })
+const Steer = z.object({
+  text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(),
+  cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
+}).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
@@ -77,9 +80,10 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map(pub)))
   app.get('/api/claude-code/sessions/:id', (c) => c.json(pub(get(c.req.param('id')))))
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
+    if ((c as unknown as { get(k: string): { kind?: string } | undefined }).get('principal')?.kind !== 'owner') return c.json({ error: 'Only the home device can do that' }, 403)
     const b = await body(c, Steer)
     get(c.req.param('id'))
-    await steer(ctx, c.req.param('id'), b.text, b.priority)
+    await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined)
     return c.json({ ok: true })
   })
   app.post('/api/claude-code/sessions/:id/interrupt', async (c) => (get(c.req.param('id')), await interrupt(ctx, c.req.param('id')), c.json({ ok: true })))
