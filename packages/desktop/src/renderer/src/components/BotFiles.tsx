@@ -109,29 +109,29 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
     const f = n.file
     return (
       <li key={f.id} className={`ftree-item${more === f.id ? ' expanded' : ''}`}>
-        <div className={`ftree-row${over === `file:${f.id}` ? ' drop-over' : ''}`} draggable
+        <div className={`ftree-row${over === `file:${f.id}` ? ' drop-over' : ''}`} draggable={!viewOnly}
           onDragStart={(e) => { e.dataTransfer.setData(FILE_MIME, packDrag({ id: f.id, agentId: owner.id, ownerKind })); e.dataTransfer.effectAllowed = 'copyMove' }}
           onDragOver={(e) => dragOver(e, `file:${f.id}`)} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
           <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }}
-            onClick={() => { onOpen?.(); openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, agent?.id) }}>
+            onClick={() => { onOpen?.(); openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: /\.md$/i.test(f.name) ? 'md' : f.kind }, agent?.id) }}>
             <Icon name={ICON[f.kind] ?? 'file'} size={13} />
             <span className="truncate item-title grow">{displayName(n.name)}</span>
             {BINARY.has(f.kind) && <span className="badge">{f.kind}</span>}
             {f.delivered && <span className="badge ok">Delivered</span>}
             <span className="hint tnum">{kb(f.size)}{BINARY.has(f.kind) ? '' : ` · v${f.version}`}</span>
           </button>
-          <Tip label="Actions"><button type="button" className="btn ghost sm icon" aria-label={`Actions for ${n.name}`} aria-expanded={more === f.id} onClick={() => setMore(more === f.id ? null : f.id)}>⋯</button></Tip>
+          {(!viewOnly || canReveal()) && <Tip label="More"><button type="button" className="btn ghost sm icon" aria-label={`More for ${n.name}`} aria-expanded={more === f.id} aria-haspopup="menu" onClick={() => setMore(more === f.id ? null : f.id)}>⋯</button></Tip>}
         </div>
         {more === f.id && (
-          <div className="ftree-more row gap" style={{ ['--depth' as string]: depth }}>
-            <label className="check hint">Move to
+          <div className="ftree-more row gap" style={{ ['--depth' as string]: depth }} role="menu">
+            {!viewOnly && <label className="check hint">Move to
               <select className="select" aria-label={`Move ${n.name} to`} value={dirOf(n.path)} onChange={(e) => void move(f, e.target.value)}>
                 {choices.map((c) => <option key={c} value={c}>{c || 'Top level'}</option>)}
               </select>
-            </label>
-            {canReveal() && <button type="button" className="btn sm" onClick={() => void openInApp(f.id)}>Open in default app</button>}
-            {canReveal() && <button type="button" className="btn sm" onClick={() => void reveal(f.id)}>Reveal in Finder</button>}
-            <button type="button" className="btn sm danger" onClick={() => void trashFile(f)}>Move to Trash</button>
+            </label>}
+            {!viewOnly && canReveal() && <button type="button" className="btn sm" role="menuitem" onClick={() => void openInApp(f.id)}>Open in default app</button>}
+            {canReveal() && <button type="button" className="btn sm" role="menuitem" onClick={() => void reveal(f.id)}>Reveal in Finder</button>}
+            {!viewOnly && <button type="button" className="btn sm danger" role="menuitem" onClick={() => void trashFile(f)}>Move to Trash</button>}
           </div>
         )}
       </li>
@@ -150,7 +150,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
             <span className="truncate item-title grow">{n.name}</span>
             <span className="hint tnum">{n.count}</span>
           </button>
-          <Tip label="Move the folder's files to Trash"><button type="button" className="btn ghost sm icon ftree-actions" aria-label={`Move ${n.name} to Trash`} onClick={() => void trashFolder(n.path)}><Icon name="trash" size={12} /></button></Tip>
+          {!viewOnly && <Tip label="Move the folder's files to Trash"><button type="button" className="btn ghost sm icon ftree-actions" aria-label={`Move ${n.name} to Trash`} onClick={() => void trashFolder(n.path)}><Icon name="trash" size={12} /></button></Tip>}
         </div>
       </li>
     )
@@ -185,15 +185,15 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
   return (
     <div className={`stack gap${over === '' ? ' drop-over' : ''}`}
       onDragOver={(e) => dragOver(e, '')} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e)}>
-      <span className="hint">Always available to {forWhom}.</span>
-      <div className="row gap ftree-bar">
+      {!viewOnly && <span className="hint">Always available to {forWhom}.</span>}
+      {!viewOnly && <div className="row gap ftree-bar">
         {canReveal() && !showTrash && <Tip label="Show the folder in Finder"><button type="button" className="btn sm" onClick={() => void reveal()}>Reveal in Finder</button></Tip>}
         {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => setNaming('')}>New folder</button>}
         {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>}
         <span className="grow" />
         <button type="button" className="btn sm" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)}>{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</button>
         <input ref={pick} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
-      </div>
+      </div>}
       {toast && <div className="toast-region" role="alert"><div className="toast">{toast}</div></div>}
       {showTrash ? trashView : (
         <>

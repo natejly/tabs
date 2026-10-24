@@ -15,8 +15,7 @@ export function LiveStatus() {
   return (
     <span className="row gap wrap">
       <span className="mt-dot" aria-hidden="true" />
-      <span role="status">{recording ? pillLabel(now - r.localStart, r.hasThem) : writingLabel(m.pending)}</span>
-      <button className="btn sm" onClick={() => openBeside({ type: 'meeting', id: m.id, title: m.title }, m.agentId)}>Open</button>
+      <button type="button" className="btn ghost sm" role="status" onClick={() => openBeside({ type: 'meeting', id: m.id, title: m.title }, m.agentId)}>{recording ? pillLabel(now - r.localStart, r.hasThem) : writingLabel(m.pending)}</button>
       {recording && <button className="btn sm danger" onClick={() => void recorder.stop()}>Stop</button>}
     </span>
   )

@@ -21,7 +21,7 @@ import { getRetrieval } from '../../retrieval.js'
 import { captureSetup, getTranscriber, transcriberHint } from './slots.js'
 import { env, meetings, pub, segBus, segments, segsOf, speakers, syncCard, type Rec } from './store.js'
 import { unindexMeeting } from './rag.js'
-import { summarize } from './summarize.js'
+import { cancelNotesFile, queueMeeting, scheduleNotesFile, summarize } from './summarize.js'
 
 export const STALE_MS = 180_000
 const MAX_CHUNK = 5 * 1024 * 1024
@@ -171,10 +171,17 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
   })
 
   app.put('/api/meetings/:id/notes', async (c) => {
-    const m = get(ctx, c.req.param('id'))
+    const id = c.req.param('id')
+    get(ctx, id)
     const { text } = z.object({ text: z.string() }).parse(await c.req.json().catch(() => ({})))
     if (Buffer.byteLength(text) > 200_000) return c.json({ error: 'Notes are too long; max 200 KB' }, 413)
-    return c.json(pub(meetings(ctx).put({ ...m, notes: text })))
+    const saved = await queueMeeting(id, () => {
+      const m = get(ctx, id)
+      const next = meetings(ctx).put({ ...m, notes: text })
+      if (next.state === 'recording' || next.state === 'processing') scheduleNotesFile(ctx, id)
+      return next
+    })
+    return c.json(pub(saved))
   })
 
   app.post('/api/meetings/:id/chunks', async (c) => {
@@ -277,8 +284,13 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     void finish(ctx, id, wait)
     return m
   }
-  app.post('/api/meetings/:id/end', (c) => {
-    const m = get(ctx, c.req.param('id'))
+  app.post('/api/meetings/:id/end', async (c) => {
+    const id = c.req.param('id')
+    const b = z.object({ text: z.string().optional() }).parse(await c.req.json().catch(() => ({})))
+    if (b.text !== undefined && Buffer.byteLength(b.text) > 200_000) return c.json({ error: 'Notes are too long; max 200 KB' }, 413)
+    let m = get(ctx, id)
+    if (b.text !== undefined) m = await queueMeeting(id, () => meetings(ctx).put({ ...get(ctx, id), notes: b.text! }))
+    cancelNotesFile(id)
     return c.json({ ...pub(m.state === 'recording' ? start(m.id, true) : m), pending: inflight.get(m.id)?.size ?? 0 })
   })
   app.post('/api/meetings/:id/summarize', (c) => {

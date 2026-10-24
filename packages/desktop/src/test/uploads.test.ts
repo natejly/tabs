@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkUpload, displayName, isBinaryFile, kindOfName, viewerFor, ACCEPT, SUPPORTED } from '../renderer/src/lib/uploads'
+import { checkUpload, displayName, isBinaryFile, kindOfName, markdownNotes, viewerFor, ACCEPT, SUPPORTED } from '../renderer/src/lib/uploads'
 import { visibleRows, rowsHeight } from '../renderer/src/lib/sheet'
 import { containsMath, mermaidClosed, prepMath } from '../renderer/src/lib/md'
 import { pageCsp } from '../main/remote'
@@ -34,6 +34,10 @@ test('viewerFor maps kinds to viewers; only pdf/docx/xlsx/image files are binary
   assert.equal(viewerFor('docx'), 'text')
   assert.equal(viewerFor('md'), 'text')
   assert.deepEqual(['pdf', 'docx', 'xlsx', 'image', 'csv', 'md', 'txt', 'json'].map(isBinaryFile), [true, true, true, true, false, false, false, false])
+  assert.equal(markdownNotes('md', 'Meeting'), true)
+  assert.equal(markdownNotes('other', 'Meeting - 2026-10-24.md'), true)
+  assert.equal(markdownNotes('text', 'notes.md'), true)
+  assert.equal(markdownNotes('pdf', 'a.pdf'), false)
 })
 
 test('displayName strips control chars and shortens long names around the extension', () => {
