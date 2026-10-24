@@ -1,0 +1,81 @@
+import { log } from './log.js';
+import fs from 'node:fs'
+import path from 'node:path'
+import { redactSecrets, redactValue } from './redact.js'
+
+/** Plug a service in later (`setErrorReporter`). The default does nothing. */
+export interface ErrorReporter {
+  report(err: unknown, ctx?: Record<string, unknown>): void
+}
+
+const noop: ErrorReporter = { report() {} }
+let reporter: ErrorReporter = noop
+export function setErrorReporter(r: ErrorReporter | null): void { reporter = r ?? noop }
+
+export interface ErrorRecord {
+  ts: string
+  source: string
+  scope: string
+  msg: string
+  botId?: string
+}
+
+const recent: ErrorRecord[] = []
+const MAX = 100
+let root = ''
+
+export function initErrors(dataRoot: string): void {
+  root = !dataRoot || dataRoot === ':memory:' ? '' : dataRoot
+}
+
+export function clearErrors(): void { recent.length = 0 }
+export function recentErrors(): ErrorRecord[] { return recent.slice() }
+
+function text(err: unknown): string {
+  if (err instanceof Error) return err.message
+  if (typeof err === 'string') return err
+  try { return JSON.stringify(err) } catch { return String(err) }
+}
+
+/** Never throws. Newest first, capped in memory; `logs/errors.jsonl` is append-only. ponytail: no rotation on the jsonl, cap the file if it grows. */
+export function recordError(err: unknown, ctx: { source: string; scope?: string; botId?: string; fields?: Record<string, unknown> }): void {
+  const rec: ErrorRecord = {
+    ts: new Date().toISOString(),
+    source: ctx.source,
+    scope: ctx.scope ?? 'error',
+    msg: redactSecrets(text(err)),
+    ...(ctx.botId ? { botId: ctx.botId } : {}),
+  }
+  recent.unshift(rec)
+  if (recent.length > MAX) recent.pop()
+  const fields = redactValue({ ...(err instanceof Error && err.stack ? { stack: err.stack } : {}), ...ctx.fields }) as Record<string, unknown>
+  log.error(rec.scope, rec.msg, { source: rec.source, ...(rec.botId ? { botId: rec.botId } : {}), ...fields })
+  try { reporter.report(err, { source: rec.source, scope: rec.scope, ...(rec.botId ? { botId: rec.botId } : {}) }) } catch { /* a reporter must not break the caller */ }
+  if (!root || !fs.existsSync(root)) return
+  try {
+    const logs = path.join(root, 'logs')
+    fs.mkdirSync(logs, { recursive: true, mode: 0o700 })
+    const f = path.join(logs, 'errors.jsonl')
+    if (!fs.existsSync(f)) { fs.closeSync(fs.openSync(f, 'a', 0o600)); fs.chmodSync(f, 0o600) }
+    fs.appendFileSync(f, `${JSON.stringify({ ...rec, fields })}\n`)
+  } catch { /* drop */ }
+}
+
+export function onUncaughtException(err: unknown): void {
+  recordError(err, { source: 'uncaughtException', scope: 'process' })
+  process.exit(1)
+}
+
+export function onUnhandledRejection(err: unknown): void {
+  recordError(err, { source: 'unhandledRejection', scope: 'process' })
+}
+
+/** Returns an unsubscribe so tests can remove the listeners. */
+export function installProcessHandlers(): () => void {
+  process.on('uncaughtException', onUncaughtException)
+  process.on('unhandledRejection', onUnhandledRejection)
+  return () => {
+    process.off('uncaughtException', onUncaughtException)
+    process.off('unhandledRejection', onUnhandledRejection)
+  }
+}

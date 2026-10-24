@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -36,7 +37,7 @@ export const sources = {
           const ev = toEv(e, tz)
           if (ev) out.set(`${ev.title}|${ev.start}`, ev)
         }
-      } catch (e) { console.error(`[briefings] calendar failed: ${e instanceof Error ? e.message : e}`) }
+      } catch (e) { log.error('briefings', `[briefings] calendar failed: ${e instanceof Error ? e.message : e}`) }
     }
     return [...out.values()].sort((x, y) => x.start - y.start)
   },
@@ -54,7 +55,7 @@ export const sources = {
           const h = (n: string): string => (m.payload?.headers ?? []).find((x: { name: string }) => x.name.toLowerCase() === n)?.value ?? ''
           rows.push({ at: Number(m.internalDate) || 0, from: h('from').replace(/\s*<[^>]*>\s*$/, '').replace(/^"|"$/g, '') || h('from'), subject: h('subject') })
         }
-      } catch (e) { console.error(`[briefings] gmail failed: ${e instanceof Error ? e.message : e}`) }
+      } catch (e) { log.error('briefings', `[briefings] gmail failed: ${e instanceof Error ? e.message : e}`) }
     }
     return any ? { count, recent: rows.sort((x, y) => y.at - x.at).slice(0, 5).map(({ from, subject }) => ({ from, subject })) } : undefined
   },

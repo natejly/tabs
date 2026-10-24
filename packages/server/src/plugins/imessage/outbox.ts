@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'
@@ -83,7 +84,7 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
 }
 
 export function startOutbox(ctx: Ctx): () => void {
-  const t = setInterval(() => void sweep(ctx).catch((e) => console.error('[imessage] outbox sweep failed:', errMsg(e))), TICK_MS)
+  const t = setInterval(() => void sweep(ctx).catch((e) => log.error('imessage', '[imessage] outbox sweep failed:', { extra: errMsg(e) })), TICK_MS)
   t.unref()
   void sweep(ctx).catch(() => {}) // boot: anything long overdue becomes "Not sent"
   return () => clearInterval(t)

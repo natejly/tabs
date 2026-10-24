@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -141,7 +142,7 @@ async function runJob(ctx: Ctx, job: CodeMergeJob): Promise<void> {
       actions: [{ id: 'push', label: 'Push' }],
     })
     ping(ctx, s.agentId, 'QA passed, ready to push')
-  } catch (e) { console.error('[claude-code] merge notify failed:', errMsg(e)) }
+  } catch (e) { log.error('claude-code', '[claude-code] merge notify failed:', { extra: errMsg(e) }) }
 }
 
 // ---- public API ----
