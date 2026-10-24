@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DisplayResponse } from '@boathouse/protocol'
-import { bearerProtocol, controlBar, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, retryDelay, screenView, stepControl, viewOnly, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
+import { bearerProtocol, botUsingScreen, consumeTakeover, controlBar, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, paceQuality, requestTakeover, retryDelay, screenView, stepControl, viewOnly, winningView, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
 
 const run = (events: ControlEvent[]) => {
   let s: ControlState = INITIAL_CONTROL
@@ -62,6 +62,29 @@ test('marker: coordinates from the approval detail, scaled to percentages of the
   assert.equal(coordFromDetail('Type "hello"'), undefined)
   assert.deepEqual(markerPercent([640, 400]), { left: '50.00%', top: '50.00%' })
   assert.deepEqual(markerPercent([5000, -3]), { left: '100.00%', top: '0.00%' })
+})
+
+test('pace: a thumbnail or a background window is the slow gear; the panel and fullscreen stay full', () => {
+  assert.equal(paceQuality(['thumb'], false), 0)
+  assert.equal(paceQuality(['panel'], true), 0)
+  assert.equal(paceQuality(['thumb', 'panel'], false), 6)
+  assert.equal(paceQuality(['full'], false), 6)
+  assert.equal(winningView(['thumb', 'panel']), 'panel')
+  assert.equal(winningView(['panel', 'full', 'thumb']), 'full')
+})
+
+test('thumbnail shows only while a computer action is running', () => {
+  const call = (status: string) => ({ body: { kind: 'tool_call', name: 'computer', status } })
+  assert.equal(botUsingScreen([call('running')]), true)
+  assert.equal(botUsingScreen([call('done')]), false)
+  assert.equal(botUsingScreen([call('running'), { body: { kind: 'user_message' } }]), false)
+  assert.equal(botUsingScreen([{ body: { kind: 'tool_call', name: 'box_shell', status: 'running' } }]), false)
+})
+
+test('takeover request is consumed once', () => {
+  requestTakeover('bot-1')
+  assert.equal(consumeTakeover('bot-1'), true)
+  assert.equal(consumeTakeover('bot-1'), false)
 })
 
 test('controlBar: says who has the screen; hidden when not live', () => {

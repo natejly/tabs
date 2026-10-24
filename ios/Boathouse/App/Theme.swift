@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Desktop tokens (styles.css): near-black, one accent, hairline borders.
 enum Theme {
@@ -24,6 +25,10 @@ extension View {
         background(fill, in: RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.border, lineWidth: 0.5))
     }
+}
+
+enum Haptics {
+    static func nudge() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
 }
 
 struct AccentButtonStyle: ButtonStyle {

@@ -5,6 +5,9 @@ export interface DropLike { defaultPrevented: boolean; dataTransfer: { types: re
 export const dropFiles = (e: DropLike): File[] | null =>
   !e.defaultPrevented && e.dataTransfer?.types.includes('Files') ? [...Array.from(e.dataTransfer.files)] : null
 
+/** A file dragged out of the Files tree (not a Finder file). */
+export const hasLibraryDrag = (e: DropLike): boolean => !e.defaultPrevented && !!e.dataTransfer?.types.includes('application/x-boathouse-file')
+
 export interface Chip { ref?: unknown; error?: string }
 export const chipState = (docs: readonly Chip[]) => {
   const uploading = docs.some((d) => !d.ref && !d.error)

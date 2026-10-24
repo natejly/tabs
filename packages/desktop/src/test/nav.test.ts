@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SURFACES, type Mode } from '@boathouse/protocol'
-import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, resolvePage, settingsPage, viewTarget } from '../renderer/src/lib/nav'
+import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
@@ -26,6 +26,9 @@ test('retired page ids alias to their new home', () => {
   }
   assert.equal(resolvePage('apps'), 'apps')
   assert.deepEqual([...ADVANCED_PAGES], ['devices', 'models', 'context', 'approvals', 'limits', 'system', 'loop'])
+  assert.deepEqual(visibleSettingsPages(false), ['general'])
+  assert.ok(visibleSettingsPages(true).includes('computer'))
+  assert.ok(visibleSettingsPages(true).includes('apps'))
 })
 
 test('autonomy is one mode, or mixed when surfaces disagree', () => {

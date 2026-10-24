@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import { VOICE_PROSE_INSTRUCTION, type Entry } from '@boathouse/protocol'
 import { mem } from './plugins/optmem/optmem.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
@@ -258,6 +258,25 @@ test('loop: a fast spoken turn keeps the Bot (same system, tools, cache markers)
   } finally {
     cleanup()
   }
+})
+
+test('loop: a spoken turn carries the prose instruction; a typed turn does not', async () => {
+  const claude = new FakeClaude([[text('Hi!')], [text('Ok.')], [text('Sure.')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const last = (i: number) => JSON.stringify(claude.calls[i].messages.at(-1))
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'p1', text: 'hey how are you', voice: { model: 'same' } })
+    await ctx.loop.idle(main.id)
+    await send(ctx, main.id, 'p2', 'what time is it')
+    await ctx.loop.idle(main.id)
+    await send(ctx, main.id, 'p3', 'read that out loud')
+    await ctx.loop.idle(main.id)
+    assert.match(last(0), /This is a voice conversation/)
+    assert.equal(last(0).includes(VOICE_PROSE_INSTRUCTION), true)
+    assert.equal(last(1).includes(VOICE_PROSE_INSTRUCTION), false)
+    assert.equal(last(2).includes(VOICE_PROSE_INSTRUCTION), true)
+  } finally { cleanup() }
 })
 
 test('delegation: a Bot without the agents plugin is not budgeted', async () => {

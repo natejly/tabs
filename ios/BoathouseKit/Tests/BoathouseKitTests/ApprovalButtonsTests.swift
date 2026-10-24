@@ -18,7 +18,7 @@ final class ApprovalButtonsTests: XCTestCase {
     func testTouchIdHasNoButtonsAndANote() {
         let ui = ApprovalRules.ui(approval(strength: "touchid"), nowMs: 0)
         XCTAssertEqual(ui.buttons, [])
-        XCTAssertEqual(ui.note, "Needs Touch ID on your Mac")
+        XCTAssertEqual(ui.note, "Needs your Mac")
     }
     func testExpired() {
         XCTAssertEqual(ApprovalRules.ui(approval(.expired), nowMs: 0).buttons, [.makeRule])

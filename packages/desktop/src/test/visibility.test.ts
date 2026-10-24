@@ -44,6 +44,7 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
   assert.equal(decisionWidget('shop.purchase'), true)
   assert.equal(decisionWidget('claude-code.pick_repo'), true)
   assert.equal(decisionWidget('claude-code.session'), false)
+  assert.equal(decisionWidget('computer.handoff'), true)
   const session = e({ kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', data: {}, fallback: 'Coding', state: 'active' })
   assert.equal(visibleEntry(session, false), false)
   assert.equal(visibleEntry(session, true), false)
@@ -54,7 +55,8 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
 
 test('errors are plain in simple mode, raw in Tweaker mode', () => {
   const raw = '{"type":"error","error":{"message":"overloaded"}}'
-  assert.match(errorView({ kind: 'error', message: raw }, false).text, /Something went wrong/)
+  assert.equal(errorView({ kind: 'error', message: raw }, false).text, 'Something went wrong. Try again.')
+  assert.equal(errorView({ kind: 'error', message: raw }, false).retry, true)
   assert.equal(errorView({ kind: 'error', message: raw }, false).detail, undefined)
   assert.equal(errorView({ kind: 'error', message: raw, code: 'x' }, true).detail, `${raw}\n(x)`)
   assert.equal(errorView({ kind: 'error', message: 'Stopped: the Bot repeated the same action' }, false).text, 'Stopped: the Bot repeated the same action')

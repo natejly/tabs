@@ -94,6 +94,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:testRemoteServer', (s) => testServer(String(s?.url), String(s?.token ?? '').trim()))
   handle('desktop:tailscaleStatus', () => tailscale.status())
   handle('desktop:tailscaleServe', () => tailscale.serve())
+  handle('desktop:tailscaleIp', () => tailscale.tailscaleIp())
+  handle('desktop:tailscaleReachable', (ip) => {
+    const u = new URL(serverUrl())
+    return tailscale.reachable(String(ip ?? ''), u.port || String(process.env.PORT ?? 4000))
+  })
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
   handle('desktop:machineId', () => machineId())
   handle('desktop:stopAll', () => stopAll())
@@ -135,6 +140,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
     shell.showItemInFolder(file)
     return true
+  })
+  handle('desktop:openPath', async (file) => {
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
+    return !(await shell.openPath(file))
   })
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {

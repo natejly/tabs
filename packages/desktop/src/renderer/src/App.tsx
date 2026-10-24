@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { ChatArea } from './components/ChatArea'
 import { CodeDockHost } from './components/code/CodeDockHost'
 import { Dock } from './components/Dock'
@@ -9,7 +9,17 @@ import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
 import { TalkProvider } from './components/TalkProvider'
 import { VoiceHost } from './components/VoiceHost'
+import { clearHelp, useHelpLine } from './lib/helpme'
 import { Avatar, EmptyState, MarkOnWater } from './ui'
+
+function HelpNote() {
+  const text = useHelpLine()
+  const { view, page } = useApp()
+  const skip = useRef(true)
+  useEffect(() => { if (skip.current) { skip.current = false; return }; clearHelp() }, [view, page])
+  if (!text) return null
+  return <div className="help-line" role="status"><p>{text}</p></div>
+}
 
 const Inbox = lazy(() => import('./pages/Inbox').then((m) => ({ default: m.Inbox })))
 const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })))
@@ -25,6 +35,7 @@ function Shell() {
       <Sidebar />
       <main className="main">
         <HaltedBanner />
+        <HelpNote />
         <VoiceHost />
         <MeetingHost />
         <CodeDockHost />

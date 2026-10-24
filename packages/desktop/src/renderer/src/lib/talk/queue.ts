@@ -1,3 +1,5 @@
+import { toSpeakable } from '@boathouse/protocol'
+
 export interface SpeechQueueOpts {
   speak(text: string, signal: AbortSignal): Promise<void>
   /** Warm the next item (e.g. fetch TTS audio) while the current one plays. */
@@ -29,7 +31,9 @@ export function createSpeechQueue(o: SpeechQueueOpts) {
   }
   return {
     enqueue(text: string): void {
-      pending.push({ text, pre: false })
+      const spoken = toSpeakable(text)
+      if (!spoken) return
+      pending.push({ text: spoken, pre: false })
       if (!running) void run()
       else if (pending.length === 1) prefetchNext()
     },

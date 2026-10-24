@@ -1,16 +1,17 @@
 import crypto from 'node:crypto'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { PLATFORMS } from '@boathouse/protocol'
+import { isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
 import type { Device, Entry, PairCompleteResponse, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
-import { clientKey, isLoopback, ownerOnly } from '../../auth.js'
+import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
+import { clientKey, isLoopback, isTailnet, ownerOnly } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import { Pairing } from './pairing.js'
-import { pingReason } from './rules.js'
+import { phoneClick, pingReason } from './rules.js'
 
 interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number }
 
@@ -29,11 +30,20 @@ function newPhoneTopic(): string {
   for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)]
   return out
 }
-const settings = (ctx: Ctx) => ctx.store<{ id: string; topicSealed: string }>('device_settings')
+const settings = (ctx: Ctx) => ctx.store<{ id: string; topicSealed?: string; origin?: string }>('device_settings')
+function serveOrigin(ctx: Ctx): string | undefined {
+  return settings(ctx).get('serve')?.origin
+}
+function rememberServe(ctx: Ctx, url: string): void {
+  try {
+    const u = new URL(url)
+    if (u.protocol === 'https:') settings(ctx).put({ id: 'serve', origin: u.origin })
+  } catch { /* a bad pair URL just leaves the app-scheme click */ }
+}
 /** Made on first ask and kept; the phone subscribes to it in the ntfy app. */
 function phoneTopic(ctx: Ctx): string {
   const cur = settings(ctx).get('phone')
-  if (cur) return open(ctx.cfg.dataRoot, cur.topicSealed)
+  if (cur?.topicSealed) return open(ctx.cfg.dataRoot, cur.topicSealed)
   const topic = newPhoneTopic()
   settings(ctx).put({ id: 'phone', topicSealed: seal(ctx.cfg.dataRoot, topic) })
   return topic
@@ -63,7 +73,7 @@ function watchPhone(ctx: Ctx): () => void {
     }
     if (done.size > 2000) done.clear() // ponytail: forgets old keys wholesale; a re-sent old entry could ping twice, which is harmless
     done.add(`${e.entryId}:${reason}`)
-    post(DEFAULT_SERVER, phoneTopic(ctx), { title: 'Boathouse', message: 'Check Boathouse', urgent: reason === 'approval', click: `boathouse://chat/${e.agentId}?entry=${e.entryId}` })
+    post(DEFAULT_SERVER, phoneTopic(ctx), { title: 'Boathouse', message: 'Check Boathouse', urgent: reason === 'approval', click: phoneClick(serveOrigin(ctx), e.agentId, e.entryId) })
       .catch((err) => ctx.audit.log('phone_ping_failed', undefined, { error: err instanceof Error ? err.name : 'error' })) // never the topic
   })
 }
@@ -80,7 +90,8 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
   })
   app.post('/pair/complete', async (c) => {
     const login = c.req.header('tailscale-user-login')
-    if (!isLoopback(c) && !login) return c.json({ error: 'Pair from the same computer or over Tailscale' }, 403)
+    // Tailnet peers (socket address in 100.64.0.0/10) may try a code. The code is still required. LAN and public stay closed.
+    if (!isLoopback(c) && !isTailnet(c) && !login) return c.json({ error: 'Pair from the same computer or over Tailscale' }, 403)
     const ip = clientKey(c)
     const p = pairing(ctx)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts' }, 429)
@@ -98,6 +109,16 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
 }
 
 function routes(app: Hono, ctx: Ctx): void {
+  app.use('/api/bind', ownerOnly)
+  app.get('/api/bind', (c) => c.json(bindView(ctx)))
+  app.put('/api/bind', async (c) => {
+    const b = z.object({ host: z.string().max(64).nullable() }).parse(await c.req.json())
+    const host = b.host === null ? null : b.host.trim()
+    if (host !== null && !isTailnetBindHost(host)) throw new HttpError(400, 'host must be an IPv4 address in 100.64.0.0/10')
+    writeExtraBind(ctx, host)
+    await listenExtra(host)
+    return c.json(bindView(ctx))
+  })
   // Before the owner gate on purpose: the app checks its own token here at launch.
   app.get('/api/devices/me', (c) => {
     const p = c.get('principal' as never) as Principal | undefined
@@ -111,6 +132,7 @@ function routes(app: Hono, ctx: Ctx): void {
   })
   app.post('/api/devices/pair/start', async (c) => {
     const { url } = z.object({ url: z.string().url().max(500) }).parse(await c.req.json())
+    rememberServe(ctx, url)
     return c.json(pairing(ctx).start(url) satisfies PairStartResponse)
   })
   app.get('/api/devices', (c) => {

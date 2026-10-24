@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		007EE585A3002531986A03EF /* SettingsPagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44533D4ABD292C0F54B24F7 /* SettingsPagesView.swift */; };
+		F11E0002A1B2C3D4E5F60718 /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E0001A1B2C3D4E5F60718 /* FilesView.swift */; };
+		F11E0004A1B2C3D4E5F60718 /* VoiceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E0003A1B2C3D4E5F60718 /* VoiceSession.swift */; };
 		1E68CF3B3074FE40023CBC51 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */; };
 		28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */; };
 		2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58CF760F204812DB14313A2C /* CrewView.swift */; };
@@ -20,6 +22,7 @@
 		60879D5B974611B3BF252277 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BEFEC110F1F53B64CB867833 /* Assets.xcassets */; };
 		6D4A85E33B0AD58761B7374B /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B87701408791CDE01F28539 /* CameraPicker.swift */; };
 		85D9818462FBC9ED8B21A069 /* EntryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09A335D0FA733EB7E1E93E7 /* EntryRow.swift */; };
+		C4E8A1B09D2F4A6E8B1C3D50 /* ScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5F9B2C10E304B7F9C2D4E61 /* ScreenView.swift */; };
 		8C07E1D845B6556CA0C42638 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01251DA2E716F8C738B963D5 /* SidebarView.swift */; };
 		8F03D799298458A48C674DC6 /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AC77CC1BA7372E5D275AABD /* TasksView.swift */; };
 		95CB543A5E81480A38EB2C0C /* Nav.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23BD754273B3290972F99303 /* Nav.swift */; };
@@ -39,6 +42,8 @@
 
 /* Begin PBXFileReference section */
 		01251DA2E716F8C738B963D5 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		F11E0001A1B2C3D4E5F60718 /* FilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesView.swift; sourceTree = "<group>"; };
+		F11E0003A1B2C3D4E5F60718 /* VoiceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSession.swift; sourceTree = "<group>"; };
 		0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		17EB783CE44B740BD4387381 /* PairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingView.swift; sourceTree = "<group>"; };
 		1AC77CC1BA7372E5D275AABD /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
@@ -58,6 +63,7 @@
 		867AA394469F1D2FBF0676FA /* ViewerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewerSheet.swift; sourceTree = "<group>"; };
 		93F7D037D23CA81CE28BD142 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		A09A335D0FA733EB7E1E93E7 /* EntryRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryRow.swift; sourceTree = "<group>"; };
+		D5F9B2C10E304B7F9C2D4E61 /* ScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenView.swift; sourceTree = "<group>"; };
 		A1B6972135E9E9AA1725F38B /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
 		ACD320B2DADA69E5158E127E /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalCardView.swift; sourceTree = "<group>"; };
@@ -103,6 +109,7 @@
 				BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */,
 				ACD320B2DADA69E5158E127E /* ChatView.swift */,
 				A09A335D0FA733EB7E1E93E7 /* EntryRow.swift */,
+				D5F9B2C10E304B7F9C2D4E61 /* ScreenView.swift */,
 			);
 			path = Chat;
 			sourceTree = "<group>";
@@ -188,6 +195,7 @@
 			children = (
 				93F7D037D23CA81CE28BD142 /* AppState.swift */,
 				6EA841B151029260F95F8E3E /* BoathouseApp.swift */,
+				F11E0003A1B2C3D4E5F60718 /* VoiceSession.swift */,
 				3328527A94D2D7E37D9124A1 /* Keychain.swift */,
 				E97E6F50E7F92E5A624BAE08 /* Lock.swift */,
 				23BD754273B3290972F99303 /* Nav.swift */,
@@ -202,6 +210,7 @@
 				5141832205748EA8E95495E2 /* AppsView.swift */,
 				3D48C066798403A29145FBCF /* BotEditorView.swift */,
 				58CF760F204812DB14313A2C /* CrewView.swift */,
+				F11E0001A1B2C3D4E5F60718 /* FilesView.swift */,
 				A1B6972135E9E9AA1725F38B /* InboxView.swift */,
 				82FB10EC898A522B2D8E9E71 /* LibraryView.swift */,
 				CED9593555C43774738878DB /* RoutinesView.swift */,
@@ -305,6 +314,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				B7810E8EFE3FC3F2AF853C42 /* AppSettingsSheet.swift in Sources */,
+				F11E0002A1B2C3D4E5F60718 /* FilesView.swift in Sources */,
+				F11E0004A1B2C3D4E5F60718 /* VoiceSession.swift in Sources */,
 				EDB6EA3E2A4199C2B5DC4F18 /* AppState.swift in Sources */,
 				28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */,
 				C9BCD1EFB4EEE1CF5FDB5A93 /* AppsView.swift in Sources */,
@@ -315,6 +326,7 @@
 				1E68CF3B3074FE40023CBC51 /* ComposerView.swift in Sources */,
 				2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */,
 				85D9818462FBC9ED8B21A069 /* EntryRow.swift in Sources */,
+				C4E8A1B09D2F4A6E8B1C3D50 /* ScreenView.swift in Sources */,
 				38E1237AF1CFF4E17EE98056 /* ImageProcessing.swift in Sources */,
 				A0C3F2EBCB033FDED0B70797 /* InboxView.swift in Sources */,
 				FF869FE3DFFDBDB53D7D46A3 /* Keychain.swift in Sources */,

@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { routeVoiceModel } from './voiceRoute.js'
+import { VOICE_PROSE_INSTRUCTION } from '@boathouse/protocol'
+import { routeVoiceModel, spokenPreface } from './voiceRoute.js'
 
 const S = 'anthropic:claude-sonnet-5-5', H = 'anthropic:claude-haiku-5-5'
 const auto = (text: string, botModel = S) => routeVoiceModel({ mode: 'auto', text, botModel })
+
+test('prose instruction is on spoken turns and absent on typed chat', () => {
+  assert.equal(spokenPreface(true, 'hey how are you'), VOICE_PROSE_INSTRUCTION)
+  assert.equal(spokenPreface(false, 'please read that out loud'), VOICE_PROSE_INSTRUCTION)
+  assert.equal(spokenPreface(false, 'what time is it'), undefined)
+})
 
 test('auto: short chit-chat goes fast', () => {
   for (const t of ['hey how are you', 'thanks, that was great', 'tell me a joke', "I'm feeling kind of tired", 'good morning', 'yeah sounds good', 'why is the sky blue'])
