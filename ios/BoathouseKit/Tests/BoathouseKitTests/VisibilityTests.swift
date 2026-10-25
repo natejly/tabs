@@ -33,6 +33,32 @@ final class VisibilityTests: XCTestCase {
         for b in hidden { XCTAssertFalse(Visibility.isShown(entry(b)), b.kind) }
     }
 
+    func testSimpleModeFilters() {
+        func widget(_ t: String) -> EntryBody { .widget(WidgetBody(pluginId: nil, type: t, data: nil, fallback: "f", state: nil, note: nil, toolUseId: nil)) }
+        func text(_ t: String, streaming: Bool? = nil) -> EntryBody { .assistantText(AssistantTextBody(text: t, streaming: streaming)) }
+        XCTAssertTrue(Visibility.isShown(entry(widget("core.choice"))))
+        XCTAssertTrue(Visibility.isShown(entry(widget("shop.Checkout"))))
+        XCTAssertFalse(Visibility.isShown(entry(widget("canvas.preview"))))
+        XCTAssertFalse(Visibility.isShown(entry(widget("claude-code.session"))))
+        XCTAssertFalse(Visibility.isShown(entry(text("On it."))))
+        XCTAssertFalse(Visibility.isShown(entry(text("Working on it! On it"))))
+        XCTAssertFalse(Visibility.isShown(entry(text("  "))))
+        XCTAssertTrue(Visibility.isShown(entry(text("", streaming: true))))
+        XCTAssertTrue(Visibility.isShown(entry(text("On it, then I will email Sam."))))
+        XCTAssertNil(Visibility.presenceLine("Working on it"))
+        XCTAssertEqual(Visibility.presenceLine(" Running tests "), "Running tests")
+        XCTAssertEqual(Visibility.surfaceError("HTTP 500 boom"), "Something went wrong. Try again.")
+        XCTAssertEqual(Visibility.surfaceError("Stopped by you"), "Stopped by you")
+    }
+
+    func testPlainPlugins() throws {
+        func row(_ j: String) throws -> AppRow { try JSONDecoder().decode(AppRow.self, from: Data(j.utf8)) }
+        XCTAssertTrue(try row(#"{"id":"memory","name":"M","kind":"builtin","enabledGlobally":true}"#).plainPlugin)
+        XCTAssertFalse(try row(#"{"id":"claude-code","name":"C","kind":"builtin","app":true}"#).plainPlugin)
+        XCTAssertFalse(try row(#"{"id":"pkg:x","name":"X","kind":"builtin","enabledGlobally":false}"#).plainPlugin)
+        XCTAssertTrue(try row(#"{"id":"pkg:y","name":"Y","kind":"builtin","enabledGlobally":true}"#).plainPlugin)
+    }
+
     func testErrorText() {
         XCTAssertEqual(Visibility.errorText("Out of credit"), "Out of credit")
         XCTAssertEqual(Visibility.errorText("{\"error\":1}"), "Something went wrong. Try again.")

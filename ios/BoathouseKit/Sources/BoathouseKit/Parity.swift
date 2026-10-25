@@ -4,17 +4,19 @@ import Foundation
 
 // MARK: - Settings pages
 
-/// The Settings pages the phone shows. Mirrors lib/nav.ts SETTINGS_PAGES minus ADVANCED_PAGES, Voice (v2) and Devices (owner-only routes).
+/// The Settings pages the phone shows: `visibleSettingsPages(false)` in lib/nav.ts (Tweaker off) minus Appearance (the phone follows the system), Apps accounts and Devices.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case general, plugins, usage, activity
+    case general, plugins
     public var id: String { rawValue }
     public var title: String {
-        switch self { case .general: return "General"; case .plugins: return "Plugins"; case .usage: return "Usage"; case .activity: return "Activity" }
+        switch self { case .general: return "General"; case .plugins: return "Plugins" }
     }
     /// ADVANCED_PAGES from the desktop: reachable only with Tweaker mode on, which the phone never has.
     public static let tweakerPages = ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers"]
-    /// Everything that must never appear: the Tweaker pages, voice, and the Devices page.
-    public static let neverShown = tweakerPages + ["voice", "devices"]
+    /// PLAIN_HIDDEN in lib/nav.ts: pages that disappear with Tweaker mode off.
+    public static let plainHidden = ["memory", "computer", "usage", "activity", "routines"]
+    /// Everything that must never appear: the Tweaker pages, the plain-hidden pages, voice, and the Devices page.
+    public static let neverShown = tweakerPages + plainHidden + ["voice", "devices"]
 }
 
 // MARK: - Bot editor (general + proactivity)
@@ -243,6 +245,15 @@ public struct AppRow: Codable, Equatable, Sendable, Identifiable {
     public var version: String?
     public var alwaysOn: Bool?
     public var enabledGlobally: Bool?
+    public var app: Bool?
+    /// Present on installed packages (`GET /api/plugins/manage`); only its presence matters.
+    public var package: JSONValue?
+
+    /// Settings > Apps without Tweaker mode: built-in plugins always show, installed packages only while on (`groupPage`).
+    public var plainPlugin: Bool {
+        if package != nil || id.hasPrefix("pkg:") { return enabledGlobally ?? true }
+        return kind == "builtin" && app != true
+    }
 
     /// lib/apps.ts `pillOf`.
     public var pill: String {
