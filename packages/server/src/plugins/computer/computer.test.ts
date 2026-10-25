@@ -19,6 +19,7 @@ import computer, { dockerInstalled } from './index.js'
 import { diskFiles } from '../files/disk.js'
 import { filesDir } from '../files/paths.js'
 
+process.env.BOATHOUSE_BIN_DIRS = '' // "not installed" tests set PATH to an empty dir; the extra bin dirs would still find a real install
 // ---- path validation ----
 test('boxPath: home and /tmp only, relative and ~ resolve, traversal and NUL rejected', () => {
   assert.equal(boxPath('report.pdf'), '/home/box/report.pdf')

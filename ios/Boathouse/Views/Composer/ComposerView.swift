@@ -57,7 +57,6 @@ struct ComposerView: View {
             .padding(.horizontal, 12)
         }
         .padding(.vertical, 6)
-        .background(Theme.bg)
         #if DEBUG
         .task {
             guard files.isEmpty, let p = ProcessInfo.processInfo.environment["BH_PDF"] else { return }
