@@ -17,9 +17,9 @@ function fakeDocker() {
   return { calls, docker }
 }
 
-test('H9: run flags are hardened, no env/host mounts; idle stop after inactivity', async () => {
+test('H9: run flags are hardened, no env/host mounts; the box is never stopped on idle', async () => {
   const f = fakeDocker()
-  const box = createDockerBox('img', { idleMs: 40, docker: f.docker })
+  const box = createDockerBox('img', { docker: f.docker })
   await box.exec('a1', 'echo hi')
   const run = f.calls.find((c) => c[0] === 'run')!
   const joined = run.join(' ')
@@ -31,12 +31,12 @@ test('H9: run flags are hardened, no env/host mounts; idle stop after inactivity
   assert.deepEqual(run.filter((_, i) => run[i - 1] === '-v'), ['boathouse-box-a1:/home/box', 'boathouse-box-a1-chrome:/home/chrome']) // only named volumes
   assert.ok(!f.calls.some((c) => c[0] === 'stop'))
   await new Promise((r) => setTimeout(r, 120))
-  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'boathouse-box-a1']])
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [])
 })
 
-test('stop: stops the box, clears the idle timer, keeps the volumes', async () => {
+test('stop: stops the box, keeps the volumes', async () => {
   const f = fakeDocker()
-  const box = createDockerBox('img', { idleMs: 40, docker: f.docker })
+  const box = createDockerBox('img', { docker: f.docker })
   await box.exec('a1', 'echo hi')
   await box.stop!('a1')
   await new Promise((r) => setTimeout(r, 120))
@@ -228,7 +228,7 @@ test('an existing grokbot-box container is renamed and not recreated', async () 
     if (args[0] === 'volume') return { ...ok, code: 1, stderr: 'no such volume' }
     return ok
   }
-  await createDockerBox('img', { docker, idleMs: 60_000 }).exec('a1', 'true')
+  await createDockerBox('img', { docker }).exec('a1', 'true')
   assert.ok(calls.some((c) => c[0] === 'rename' && c[1] === 'grokbot-box-a1' && c[2] === 'boathouse-box-a1'))
   assert.ok(calls.some((c) => c[0] === 'start' && c[1] === 'boathouse-box-a1'))
   assert.ok(!calls.some((c) => c[0] === 'run'))
@@ -258,16 +258,16 @@ test('a box that fell back to the plain node image is replaced once the display 
   assert.ok(calls.some((c) => c[0] === 'run' && c.includes(DISPLAY_BOX_IMAGE)), 'recreated from the display image')
 })
 
-test('adoptRunning: boxes already running at server start get an idle timer', async () => {
+test('adoptRunning: boxes already running at server start are not stopped', async () => {
   const calls: string[][] = []
   const docker: DockerFn = async (args) => {
     calls.push(args)
     return { stdout: args[0] === 'ps' && args[2] === 'label=boathouse.clone=1' ? 'boathouse-box-a1\nboathouse-box-a2\nother\n' : '', stderr: '', combined: '', code: 0 }
   }
-  const box = createDockerBox('img', { idleMs: 30, docker })
+  const box = createDockerBox('img', { docker })
   await box.adoptRunning!()
   await new Promise((r) => setTimeout(r, 100))
-  assert.deepEqual(calls.filter((c) => c[0] === 'stop').sort(), [['stop', 'boathouse-box-a1'], ['stop', 'boathouse-box-a2']])
+  assert.deepEqual(calls.filter((c) => c[0] === 'stop'), [])
 })
 
 test('same tag, different image ID (the image was rebuilt): an idle box is replaced, volumes kept; same ID is left alone', async () => {

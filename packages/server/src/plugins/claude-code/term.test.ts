@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
-import { TERM_CAP, TERM_PAGE, codeEventText, termAppend, termRead, termSeed, tmuxArgs } from './term.js'
+import { TERM_CAP, TERM_PAGE, codeEventText, termAppend, termRead, termSeed, tmuxArgs, sendKeysArgs, termList, termRegister } from './term.js'
+import { claudeArgs, assertSafeArgs } from './interactive.js'
 
 const ctx = {} as Ctx
 
@@ -53,4 +54,27 @@ test('code events become terminal text; status does not', () => {
   assert.equal(codeEventText({ kind: 'text', text: 'Hi' }), 'Hi\n')
   assert.match(codeEventText({ kind: 'tool_use', name: 'Bash', input: { command: 'ls' } }), /Bash/)
   assert.equal(codeEventText({ kind: 'status' }), '')
+})
+
+test('send-keys: text is literal, control bytes and arrows are named keys, unknown escapes are dropped', () => {
+  assert.deepEqual(sendKeysArgs('bh1', 'ls -la\r'), [['send-keys', '-t', 'bh1', '-l', '--', 'ls -la'], ['send-keys', '-t', 'bh1', 'Enter']])
+  assert.deepEqual(sendKeysArgs('bh1', '\x03\x1b[A\x7f'), [['send-keys', '-t', 'bh1', 'C-c', 'Up', 'BSpace']])
+  assert.deepEqual(sendKeysArgs('bh1', '-rf $(x)'), [['send-keys', '-t', 'bh1', '-l', '--', '-rf $(x)']]) // never parsed as a flag or shell
+  assert.deepEqual(sendKeysArgs('bh1', '\x1b[99;9q'), [])
+})
+
+test('terminal registry lists newest first per Bot', () => {
+  const c = {} as Ctx
+  const mk = (id: string, agentId: string, startedAt: number) => termRegister(c, { id, agentId, cli: 'Cursor', title: id, startedAt, live: () => true })
+  mk('a', 'b1', 1); mk('b', 'b1', 2); mk('c', 'b2', 3)
+  assert.deepEqual(termList(c, 'b1').map((e) => e.id), ['b', 'a'])
+})
+
+test('interactive claude argv: prompt positional, mode mapped, never a bypass flag', () => {
+  assert.deepEqual(claudeArgs({ prompt: 'fix it', mode: 'ask' }), ['--permission-mode', 'default', '--', 'fix it'])
+  assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'auto', model: 'sonnet', cont: true }), ['--permission-mode', 'acceptEdits', '--model', 'sonnet', '--continue', '--', 'x'])
+  assert.equal(claudeArgs({ prompt: 'x', mode: 'allowed' })[1], 'default')
+  for (const a of [claudeArgs({ prompt: '--dangerously-skip-permissions', mode: 'ask' })]) assert.ok(!a.slice(0, -1).some((x) => /dangerous|bypass/i.test(x))) // the prompt is after --
+  assert.throws(() => assertSafeArgs(['--dangerously-skip-permissions', '--', 'x']))
+  assert.throws(() => assertSafeArgs(['--permission-mode', 'bypassPermissions']))
 })
