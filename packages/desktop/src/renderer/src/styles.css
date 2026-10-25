@@ -472,6 +472,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .chat-title h1 { margin: 0; font-size: var(--fs-3); line-height: var(--lh-2); font-weight: 600; }
 .status { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 12px; line-height: 16px; }
 .transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-5); }
+.transcript-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.chat-jump { position: absolute; right: var(--s-5); bottom: var(--s-3); box-shadow: var(--shadow-1); }
 .transcript-col { width: 100%; max-width: var(--col-w); margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-4); }
 .transcript-col > .empty-state { padding-top: 10vh; }
 .load-earlier { color: var(--text-3); }
