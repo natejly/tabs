@@ -262,6 +262,9 @@ struct BotAvatar: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     /// True for ~1.2s after busy -> idle: eyes glance down-right at the reply.
     @State private var replyLook = false
+    /// Idle-only state: eyes shut for a blink, and the glance offset during the glance window.
+    @State private var shut = false
+    @State private var idleLook = CGSize.zero
 
     var body: some View {
         let status = agent?.status ?? .idle
@@ -272,6 +275,23 @@ struct BotAvatar: View {
         Group {
             if anim == .none {
                 face(AvatarPose())
+            } else if anim == .blink {
+                // Idle bots (most of a list) draw once and only re-render for the 0.2 s of each blink.
+                face(AvatarPose(eye: shut ? 0.1 : 1, lx: idleLook.width, ly: idleLook.height))
+                    .task(id: period) {
+                        // Same beat as AvatarAnim.glance: blink, glance 0.5s later (~1.15s), closing blink at cycle end.
+                        func blink() async { shut = true; try? await Task.sleep(for: .milliseconds(180)); shut = false }
+                        while !Task.isCancelled {
+                            try? await Task.sleep(for: .seconds(max(0.1, glance.blinkAt - 0.18)))
+                            await blink()
+                            try? await Task.sleep(for: .milliseconds(500))
+                            withAnimation(.easeInOut(duration: 0.25)) { idleLook = CGSize(width: glance.dx, height: glance.dy) }
+                            try? await Task.sleep(for: .milliseconds(1150))
+                            withAnimation(.easeInOut(duration: 0.25)) { idleLook = .zero }
+                            try? await Task.sleep(for: .seconds(max(0.1, glance.cycle - glance.blinkAt - 1.65 - 0.18)))
+                            await blink()
+                        }
+                    }
             } else {
                 Color.clear.keyframeAnimator(initialValue: AvatarPose(), repeating: true) { _, p in
                     face(p)
@@ -347,7 +367,7 @@ struct CrewAvatar: View {
             }
         }
         .frame(width: size, height: size)
-        .background(.ultraThinMaterial, in: shape)
+        .background(Theme.surface2, in: shape)
         .overlay(shape.strokeBorder(Theme.text3.opacity(0.25), lineWidth: 0.5))
         .accessibilityHidden(true)
     }

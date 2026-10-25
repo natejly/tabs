@@ -29,7 +29,7 @@ import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { buildPresentation } from './present.js'
 import { SURFACE_TITLES } from '@boathouse/protocol'
-import { claimsDone, dangerHit, DONE_NUDGE, isNarration, loadMemo, looksVerified, recoveryNote, resumeBlock, rollMemo, saveMemo, STEER_ACK } from './feel.js'
+import { claimsDone, dangerHit, DONE_NUDGE, errorNudge, GIVEUP_CONTINUES, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo, STEER_ACK } from './feel.js'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
@@ -123,6 +123,9 @@ class Guard {
   verified = false
   wrotePlan = false
   toolFails = 0
+  /** Tool names called this turn. */
+  used = new Set<string>()
+  giveUps = 0
 }
 const canon = (v: unknown): string =>
   v && typeof v === 'object'
@@ -1040,6 +1043,7 @@ export class Loop {
     }
     let finalText = ''
     let nudged = false
+    const persistence = loopCfg.persistence
     const turnStart = Date.now()
     const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0, usd: 0, tools: 0 }
 
@@ -1126,6 +1130,16 @@ export class Loop {
           ctx.msgs.append(t.mSessionId, { role: 'user', content: [{ type: 'text', text: DONE_NUDGE }] })
           continue
         }
+        // Gave up with routes untried: send it back, bounded by persistence.
+        if (!quiet && (source === 'user' || source === 'task') && !lastRound && guard.denied === 0 && guard.giveUps < GIVEUP_CONTINUES[persistence] && givesUp(finalText)) {
+          const untried = untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used)
+          if (untried.length) {
+            guard.giveUps++
+            this.blankText(t, finalText)
+            ctx.msgs.append(t.mSessionId, { role: 'user', content: [{ type: 'text', text: giveUpNudge(untried) }] })
+            continue
+          }
+        }
         // The owner spoke while this reply was being written: keep the turn going with it rather than ending behind it.
         const late = await o.steer?.()
         if (!late?.length) return finalText
@@ -1159,14 +1173,14 @@ export class Loop {
         continue
       }
 
-      // H2: identical call 3x in a row, or more than 25 calls to one tool, stops the run before anything else runs.
+      // H2: identical call 3x in a row, or more than 40 calls to one tool, stops the run before anything else runs.
       const repeated = uses.find((u) => {
         const key = `${u.name}:${canon(u.input)}`
         guard.streak = key === guard.last ? guard.streak + 1 : 1
         guard.last = key
         const n = (guard.perTool.get(u.name) ?? 0) + 1
         guard.perTool.set(u.name, n)
-        return guard.streak >= 3 || n > 25
+        return guard.streak >= 3 || n > 40
       })
       if (repeated) {
         const results = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Stopped: repeated action' }))
@@ -1225,6 +1239,7 @@ export class Loop {
     const started = Date.now()
     const { ctx } = this
     const { t, signal } = o
+    guard.used.add(u.name)
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
     let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
@@ -1375,9 +1390,10 @@ export class Loop {
       return finish('done', cap(out), false)
     } catch (e) {
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
-      const note = recoveryNote(guard.toolFails)
+      const err = scrub(errMsg(e))
+      const note = errorNudge(u.name, err.split('\n')[0], guard.toolFails, ctx.settings.get().loop.persistence, untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used))
       guard.toolFails++
-      return finish('error', `${scrub(errMsg(e))}\n${note}`, true)
+      return finish('error', `${err}\n${note}`, true)
     }
   }
 
