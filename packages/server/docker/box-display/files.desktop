@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Exec=box-term files
+Icon=/usr/share/icons/Adwaita/48x48/legacy/system-file-manager.png

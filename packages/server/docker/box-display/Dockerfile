@@ -5,7 +5,7 @@ FROM node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28b
 # apt packages are deliberately NOT version-pinned: Debian stable drops the old version from the archive on any point or security update, so a pin breaks
 # the build (chromium=155... did). The base image digest above is the reproducibility anchor. xvfb: virtual X display. openbox: tiny window manager. chromium: the Bot's browser. x11vnc: RFB server (loopback only, no password:
 # nothing reaches it except through the Boathouse server). xdotool/scrot/imagemagick: input, screenshots, JPEG resize. socat: byte pipe
-# for the server's `docker exec`. x11-xserver-utils: xsetroot (desktop colour). tint2: the dock (launchers). xterm: the Terminal. fonts: pages render text and emoji.
+# for the server's `docker exec`. x11-xserver-utils: xsetroot (desktop colour). tint2: the dock (launchers). lxterminal (+ jetbrains mono): the Terminal, xterm its fallback. pcmanfm + adwaita-icon-theme: the file manager. fonts: pages render text and emoji.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
     openbox \
@@ -14,6 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     x11-xserver-utils \
     tint2 \
     xterm \
+    lxterminal \
+    pcmanfm \
+    adwaita-icon-theme \
+    fonts-jetbrains-mono \
     xdotool \
     scrot \
     imagemagick \
@@ -38,5 +42,7 @@ COPY chromium-wrapper /usr/local/bin/chromium
 # Browser libraries in the Bot's shell use that headed wrapper too.
 COPY box-env.sh /etc/profile.d/box-env.sh
 COPY tint2rc /etc/xdg/tint2/tint2rc
-COPY browser.desktop terminal.desktop /usr/local/share/boathouse/
+# System-wide lxterminal defaults (read when ~/.config/lxterminal is absent).
+COPY lxterminal.conf /usr/share/lxterminal/lxterminal.conf
+COPY browser.desktop terminal.desktop files.desktop /usr/local/share/boathouse/
 RUN chmod 755 /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser /usr/local/bin/box-cdp-broker /usr/local/bin/box-provision /usr/local/bin/box-term /usr/local/bin/box-term-listen /usr/local/bin/chromium && chmod 644 /etc/profile.d/box-env.sh
