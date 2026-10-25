@@ -48,7 +48,7 @@ function Tile({ label, tip = label, active, className = '', id, list, main, shor
 }
 
 type Menu =
-  | { kind: 'agent'; agent: Agent; x: number; y: number; confirm: boolean }
+  | { kind: 'agent'; agent: Agent; x: number; y: number; confirm: boolean; del?: boolean }
   | { kind: 'crew'; crew: Crew; x: number; y: number; confirm: 'delete' | null; files?: number }
 
 /** Small inline popover to name a crew, anchored to a rail tile. Rename saves on blur; a new crew is only made on Enter. */
@@ -278,18 +278,21 @@ export function Sidebar() {
   const agentMenu = (m: Extract<Menu, { kind: 'agent' }>): MenuItem[] => {
     const a = m.agent
     const isHome = a === home
-    const base: MenuItem[] = [
-      m.confirm
-        ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(a.id).catch(() => {}) } }
-        : { label: 'New chat', icon: 'newchat', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: true }) },
-      ...(devMode ? [{ label: `Edit ${a.name}`, icon: 'edit' as const, onSelect: () => setEditor({ agent: a }) }] : []),
-    ]
-    const tail: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
-    if (!devMode) return [...base, { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } }]
-    if (isHome) return [...base, ...tail]
+    const newChat: MenuItem = m.confirm
+      ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(a.id).catch(() => {}) } }
+      : { label: 'New chat', icon: 'newchat', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: true }) }
+    const edit: MenuItem = { label: 'Edit', icon: 'edit', onSelect: () => setEditor({ agent: a }) }
+    const unread: MenuItem = { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } }
+    const copyId: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
+    if (isHome) return [edit, unread, newChat, ...copyId]
     const pinned = layout.pins.includes(a.id)
     const mine = a.homeCrewId && crewIds.includes(a.homeCrewId) ? a.homeCrewId : undefined
+    const remove: MenuItem = m.del
+      ? { label: `Delete ${a.name}? Click to confirm`, icon: 'check', danger: true, onSelect: () => { api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) } }
+      : { label: 'Delete', icon: 'x', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, del: true }) }
     return [
+      edit,
+      unread,
       { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) },
       {
         label: 'Move to crew', icon: 'folder', sub: [
@@ -298,12 +301,14 @@ export function Sidebar() {
           ...(mine ? [{ label: 'Remove from crew', onSelect: () => apply(removeFromCrew(layout, a.id)) }] : []),
         ],
       },
-      ...base,
-      { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } },
-      ...tail,
+      newChat,
+      ...copyId,
       'sep',
       { label: a.hidden ? 'Show in sidebar' : 'Hide from sidebar', icon: 'eyeoff', onSelect: () => { api.updateAgent(a.id, { hidden: !a.hidden }).catch(() => {}) } },
       ...(a.archived ? [{ label: 'Bring back', icon: 'check' as const, onSelect: () => bringBack(a) }] : [{ label: 'Archive…', icon: 'x' as const, onSelect: () => setDialog({ kind: 'archive', agent: a }) }]),
+      { label: 'Replace…', icon: 'sparkle', onSelect: () => setDialog({ kind: 'merge', agent: a }) },
+      'sep',
+      remove,
     ]
   }
   const crewMenu = (m: Extract<Menu, { kind: 'crew' }>): MenuItem[] => {
@@ -321,8 +326,8 @@ export function Sidebar() {
       },
     }
     const remove: MenuItem = m.confirm === 'delete'
-      ? { label: `Delete crew${n ? ` and ${n} file${n === 1 ? '' : 's'}` : ''}? Click to confirm`, icon: 'check', onSelect: () => { api.deleteCrew(c.id, true).then(() => { if (selectedId === c.id) navigate('chat'); resync() }).catch(resync) } }
-      : { label: 'Delete crew', icon: 'x', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: 'delete' }) }
+      ? { danger: true, label: `Delete crew${n ? ` and ${n} file${n === 1 ? '' : 's'}` : ''}? Click to confirm`, icon: 'check', onSelect: () => { api.deleteCrew(c.id, true).then(() => { if (selectedId === c.id) navigate('chat'); resync() }).catch(resync) } }
+      : { label: 'Delete crew', icon: 'x', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, confirm: 'delete' }) }
     return [
       { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(c.id) },
       { label: 'Color', icon: 'sparkle', sub: CREW_COLORS.map((col) => ({ label: COLOR_LABEL[col], checked: col === c.color, onSelect: () => { api.updateCrew(c.id, { color: col }).catch(() => {}) } })) },
