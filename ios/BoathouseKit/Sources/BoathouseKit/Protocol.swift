@@ -543,6 +543,18 @@ public struct Crew: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
+public struct MergeResult: Codable, Equatable, Sendable { public var files: Int; public var routines: Int; public var memories: Int }
+
+extension CrewLayout {
+    /// Same as desktop pin/unpin: add to the end, or drop.
+    public func pinning(_ id: String, _ on: Bool) -> CrewLayout {
+        var l = self
+        l.pins.removeAll { $0 == id }
+        if on { l.pins.append(id) }
+        return l
+    }
+}
+
 public struct CrewLayout: Codable, Equatable, Hashable, Sendable {
     public var order: [String]
     public var pins: [String]
