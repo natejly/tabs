@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import type { SendPromptResponse } from '@boathouse/protocol'
+import { PRODUCT_PROMPT } from './prompt.js'
+import { FakeClaude, makeCtx } from './testutil.js'
+import { backgroundLaunch, boxProbeScript, commitsSince, jobContext, jobWake, parseBoxProbe, parsePid, pidAlive, progressGrounded, readTail, shellJobKind } from './jobs.js'
+
+test('readTail reads the end of a file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-tail-'))
+  try {
+    const f = path.join(dir, 'log')
+    fs.writeFileSync(f, `${'a'.repeat(50_000)}END`)
+    assert.equal(readTail(f, 10), `${'a'.repeat(7)}END`)
+    assert.equal(readTail(path.join(dir, 'missing')), '')
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a progress claim needs an event, a log line, or a commit', () => {
+  assert.equal(progressGrounded({}), false)
+  assert.equal(progressGrounded({ event: '   ' }), false)
+  assert.equal(progressGrounded({ event: 'finished' }), true)
+  assert.equal(progressGrounded({ log: 'built ok' }), true)
+  assert.equal(progressGrounded({ commit: 'abc123 fix' }), true)
+  assert.match(PRODUCT_PROMPT, /Do not claim a job is progressing/)
+  assert.match(PRODUCT_PROMPT, /log/)
+  assert.match(PRODUCT_PROMPT, /commit/)
+  const bare = jobContext([{ id: 'j', kind: 'shell', title: 'build', status: 'running' }])
+  assert.match(bare, /no log growth yet/)
+  assert.doesNotMatch(bare, /%|almost|succeed/i)
+})
+
+test('job wake is only supervisor facts', () => {
+  const text = jobWake({ kind: 'shell', title: 'npm test', status: 'failed', exitCode: 2, logTail: 'boom', commits: ['abc123 fix the thing'] })
+  assert.match(text, /status: failed/)
+  assert.match(text, /exitCode: 2/)
+  assert.match(text, /boom/)
+  assert.match(text, /abc123 fix the thing/)
+  assert.match(jobWake({ kind: 'subagent', title: 'bg', status: 'done', worker: 'w1', result: 'ok' }), /Background subagent task "bg" finished[\s\S]*task \{worker: "w1"\}/)
+})
+
+test('box probe checks the stored pid and never searches by name', () => {
+  const cmd = boxProbeScript(4321, '/tmp/bh-0123456789abcdef.log')
+  assert.match(cmd, /kill -0 4321/)
+  assert.doesNotMatch(cmd, /pgrep|pkill/)
+  assert.throws(() => boxProbeScript(4321, '/tmp/other.log'))
+  const parsed = parseBoxProbe('ALIVE\nBYTES:12\nCODE:0\nTAIL\nhi\n')
+  assert.deepEqual(parsed, { alive: true, bytes: 12, exitCode: 0, tail: 'hi\n' })
+  assert.equal(parseBoxProbe('ran: something'), null)
+  assert.equal(parseBoxProbe('nope'), null)
+})
+
+test('background launch detaches, logs, and prints a pid', () => {
+  const id = '0123456789abcdef0123456789abcdef'
+  const { cmd, log } = backgroundLaunch(id, 'npm run build')
+  assert.equal(log, `/tmp/bh-${id}.log`)
+  assert.match(cmd, /setsid bash -lc/)
+  assert.match(cmd, /echo \$!/)
+  assert.match(cmd, new RegExp(log.replaceAll('/', '\\/')))
+  assert.equal(shellJobKind('npm run build'), 'build')
+  assert.equal(shellJobKind('cursor agent --print'), 'cli')
+  assert.equal(shellJobKind('ls'), 'shell')
+  assert.equal(parsePid('nohup: ignoring input\n4242\n'), 4242)
+  assert.equal(parsePid('ran: setsid bash'), undefined)
+})
+
+test('commitsSince lists commits after the job started', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-job-git-'))
+  try {
+    execFileSync('git', ['init'], { cwd: dir })
+    execFileSync('git', ['config', 'user.email', 't@example.com'], { cwd: dir })
+    execFileSync('git', ['config', 'user.name', 't'], { cwd: dir })
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'a')
+    execFileSync('git', ['add', 'a.txt'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'hello job'], { cwd: dir })
+    assert.match(commitsSince(dir, Date.now() - 60_000).join('\n'), /hello job/)
+    assert.deepEqual(commitsSince(dir, Date.now() + 60_000), [])
+    assert.deepEqual(commitsSince(path.join(dir, 'missing'), 0), [])
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+const orphan = (): number => Number(execFileSync('sh', ['-c', 'sleep 120 >/dev/null 2>&1 & echo $!']).toString().trim())
+
+test('supervisor records the newest commit on a coding job', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-job-commit-'))
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    execFileSync('git', ['init'], { cwd: dir })
+    execFileSync('git', ['config', 'user.email', 't@example.com'], { cwd: dir })
+    execFileSync('git', ['config', 'user.name', 't'], { cwd: dir })
+    const agent = ctx.agents.ensureMain().id
+    const { task } = ctx.tasks.start(agent, 'cli', 'code', undefined, { cwd: dir, where: 'host', watchPid: false })
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'a')
+    execFileSync('git', ['add', 'a.txt'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'panel commit'], { cwd: dir })
+    await ctx.tasks.tick()
+    assert.match(ctx.tasks.get(task.id)?.commit ?? '', /panel commit/)
+  } finally {
+    cleanup()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('supervisor reattaches a live pid, closes a dead one, and wakes once on a stall', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const wakes: string[] = []
+  ctx.loop.sendPrompt = async (req) => {
+    wakes.push(req.text)
+    return { dispatched: true, mode: 'queued' } as SendPromptResponse
+  }
+  const agent = ctx.agents.ensureMain().id
+  const pid = orphan()
+  const log = path.join(ctx.cfg.dataRoot, 'jobs', 'manual.log')
+  try {
+    assert.equal(ctx.settings.get().loop.jobStallMin, 10)
+    const { task } = ctx.tasks.start(agent, 'shell', 'sleep', undefined, { pid, watchPid: true, logPath: log, where: 'host' })
+    fs.mkdirSync(path.dirname(log), { recursive: true })
+    fs.writeFileSync(log, 'started\n')
+    assert.equal(pidAlive(pid), true)
+    ctx.tasks.recover()
+    assert.equal(ctx.tasks.get(task.id)?.status, 'running')
+    const t0 = Date.now()
+    await ctx.tasks.tick(t0)
+    await ctx.tasks.tick(t0 + 11 * 60_000)
+    assert.ok(ctx.tasks.get(task.id)?.stalledAt)
+    assert.equal(wakes.length, 1)
+    assert.match(wakes[0]!, /status: stalled/)
+    assert.match(wakes[0]!, /started/)
+    await ctx.tasks.tick(t0 + 20 * 60_000)
+    assert.equal(wakes.length, 1)
+    process.kill(pid, 'SIGKILL')
+    const deadline = Date.now() + 2000
+    while (pidAlive(pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20))
+    fs.writeFileSync(`${log}.exit`, '9')
+    await ctx.tasks.tick()
+    const done = ctx.tasks.get(task.id)!
+    assert.equal(done.status, 'failed')
+    assert.equal(done.exitCode, 9)
+    assert.match(wakes.at(-1)!, /status: failed/)
+    assert.match(wakes.at(-1)!, /exitCode: 9/)
+  } finally {
+    if (pidAlive(pid)) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }
+    cleanup()
+  }
+})
+
+test('an owned child exit is the process event, not a name search', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.loop.sendPrompt = async () => ({ dispatched: true, mode: 'queued' }) as SendPromptResponse
+  const agent = ctx.agents.ensureMain().id
+  const child = spawn('sh', ['-c', 'sleep 0.3; exit 3'], { stdio: 'ignore' })
+  try {
+    const { task } = ctx.tasks.start(agent, 'build', 'build', undefined, { watchPid: false })
+    ctx.tasks.watch(task.id, child)
+    await new Promise<void>((resolve) => child.once('exit', () => resolve()))
+    await new Promise((r) => setImmediate(r))
+    const t = ctx.tasks.get(task.id)!
+    assert.equal(t.status, 'failed')
+    assert.equal(t.exitCode, 3)
+    assert.equal(t.pid, child.pid)
+  } finally {
+    cleanup()
+  }
+})

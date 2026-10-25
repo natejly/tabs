@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { uiComponentsDoc } from '@grokbot/protocol'
+import { uiComponentsDoc } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { rank } from '../../toolsearch.js'
@@ -105,6 +105,12 @@ test('state: only declared vars, lazily dropped when the spec stops declaring th
   await s.call('ui_edit', { id, baseVersion: 1, ops: [{ op: 'replace_all', spec: 'root = Text("hi")' }] })
   assert.deepEqual(await (await s.req(`/api/genui/${id}/state`)).json(), { state: {} })
   assert.equal((await s.req('/api/genui/zzz/state')).status, 404)
+}))
+
+test('closing a UI only saves state: no agent turn is started', withS(async (s) => {
+  const id = await s.render()
+  await s.req(`/api/genui/${id}/state`, 'PUT', { state: { n: 4 } }) // the unmount flush
+  assert.equal(s.sent.length, 0)
 }))
 
 test('send: right session, only declared vars, clamped; 409 closed; 404 unknown', withS(async (s) => {

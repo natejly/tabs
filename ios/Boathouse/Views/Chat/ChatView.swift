@@ -1,0 +1,328 @@
+import BoathouseKit
+import SwiftUI
+
+struct ChatView: View {
+    @Environment(AppState.self) private var state
+    let id: String
+    var isCrew = false
+    @State private var viewing: ViewerItem?
+    @State private var didInitialScroll = false
+    @State private var reply: ReplyDraft?
+    @State private var voice = VoiceSession()
+    @State private var atBottom = true
+    /// Follow the newest message until the owner drags the list; reaching the bottom again re-pins.
+    @State private var pinned = true
+    @State private var revealed = false
+    @State private var settle: Task<Void, Never>?
+    @Environment(\.dismiss) private var dismiss
+    @State private var showCrewSettings = false
+    @State private var confirmStop = false
+    private var crewMembers: [Agent] { (state.crew(id)?.memberIds ?? []).compactMap { state.agent($0) } }
+
+    private var agent: Agent? { state.agent(id) }
+
+    var body: some View {
+        let raw = state.entries[id] ?? []
+        let list = state.shown(id)
+        let queued = state.outbox.filter { $0.agentId == id }
+        let visible: [Entry] = list.filter { !Typing.hidden($0) }
+        let marks: [String: SpeakerRuns.Mark] = isCrew ? SpeakerRuns.marks(visible) : [:]
+        let typers: [String] = typing(list)
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        if !(state.entries[id] ?? []).isEmpty {
+                            Button("Load earlier messages") { pinned = false; Task { await state.loadOlder(id) } }
+                                .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
+                        }
+                        ForEach(visible) { e in
+                            entryRow(e, raw: raw, list: list, marks: marks, proxy: proxy).id(e.entryId)
+                        }
+                        ForEach(queued) { OutboxBubble(item: $0) }
+                        ForEach(typers, id: \.self) { who in typingRow(who) }
+                        Color.clear.frame(height: 1).id("bottom")
+                            .onAppear { atBottom = true; pinned = true }.onDisappear { atBottom = false }
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                // Open at the newest message, and stay pinned there as late messages and images grow the content.
+                .defaultScrollAnchor(.bottom)
+                .modifier(PinBottomOnResize())
+                .opacity(revealed || list.isEmpty ? 1 : 0)
+                .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in pin(false) })
+                .onChange(of: list.last?.updatedSeq) { _, _ in follow(proxy) }
+                // Any row edited above the newest one (a streamed or grown reply) can push the bottom down.
+                .onChange(of: list.map(\.updatedSeq).max()) { _, _ in follow(proxy) }
+                .modifier(OnContentHeight { follow(proxy) })
+                .onChange(of: queued.count) { _, _ in pinned = true; follow(proxy) }
+                .onChange(of: list.count) { _, _ in focusIfNeeded(proxy, list); follow(proxy) }
+                .onChange(of: state.transcriptLoads[id]) { _, _ in follow(proxy) }
+                .onAppear { focusIfNeeded(proxy, list); follow(proxy) }
+                .onDisappear { settle?.cancel() }
+                .overlay(alignment: .bottomTrailing) {
+                    if !atBottom {
+                        Button { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } label: {
+                            BHIcon(name: "chevron", size: 20).rotationEffect(.degrees(90)).foregroundStyle(Theme.text)
+                                .frame(width: 44, height: 44).background(Theme.surface2, in: Circle())
+                                .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
+                        }
+                        .padding(.trailing, 16).padding(.bottom, 10).transition(.opacity)
+                        .accessibilityLabel("Scroll to latest")
+                    }
+                }
+                .animation(.easeInOut(duration: 0.15), value: atBottom)
+                .safeAreaInset(edge: .bottom, spacing: 0) { ComposerView(agentId: id, isCrew: isCrew, reply: $reply, voice: voice) }
+            }
+        }
+        .background(Theme.bg)
+        .environment(voice)
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) { topBar }
+        .task(id: id) {
+            await state.loadTranscript(id)
+            if let a = agent, a.markedUnread == true { _ = try? await state.api?.updateAgent(id, AgentPatch(markedUnread: false)) }
+        }
+        .sheet(item: $viewing) { ViewerSheet(item: $0) }
+        .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
+        .confirmationDialog("Stop this crew?", isPresented: $confirmStop, titleVisibility: .visible) {
+            Button("Stop crew", role: .destructive) { Task { await state.stopCrew(id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Every Bot rowing in this crew's thread holds water. You can send the next message afterwards.") }
+        #if DEBUG
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("-uiPreviewViewer"), let a = list.compactMap({ e -> AttachmentRef? in if case .userMessage(let m) = e.body { return m.attachments?.first }; return nil }).first else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            viewing = ViewerItem(kind: .attachment(a.id), title: a.name)
+        }
+        #endif
+    }
+
+    /// Same busy condition as the composer; the typing dots cover the streaming case.
+    @ViewBuilder
+    private func entryRow(_ e: Entry, raw: [Entry], list: [Entry], marks: [String: SpeakerRuns.Mark], proxy: ScrollViewProxy) -> some View {
+        let row = EntryRow(entry: e, agentId: id, entries: raw, stopIds: ChatParity.stoppable(list), reply: $reply, viewing: $viewing) { entryId in
+            withAnimation { proxy.scrollTo(entryId, anchor: .center) }
+        }
+        if let m = marks[e.entryId] { SpeakerRow(mark: m, agent: state.agent(m.speaker)) { row } } else { row }
+    }
+
+    @ViewBuilder
+    private func typingRow(_ who: String) -> some View {
+        Group {
+            if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: state.agent(who)) { TypingBubble() } }
+            else { TypingBubble() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Bots typing with no text yet: one set of dots per bot.
+    private func typing(_ list: [Entry]) -> [String] {
+        if isCrew {
+            guard let f = state.crewFloors[id], f.running else { return [] }
+            return Typing.crew(thinking: f.thinking, list: list)
+        }
+        return Typing.bot(id, busy: (agent?.status ?? .idle) != .idle, list: list)
+    }
+
+    private func working(_ list: [Entry]) -> Bool {
+        let busy = isCrew ? state.crewFloors[id]?.running == true : (agent?.status ?? .idle) != .idle
+        if case .assistantText(let m) = list.last?.body, m.streaming == true { return false }
+        return busy
+    }
+
+    private func pin(_ on: Bool) { pinned = on; if !on { settle?.cancel(); revealed = true } }
+
+    /// Jump to the bottom while pinned, then again after LazyVStack measures real row heights and images or
+    /// markdown finish laying out: one `scrollTo` lands short on estimated heights. Reveal after the last jump.
+    private func follow(_ proxy: ScrollViewProxy) {
+        guard pinned, state.focusEntry == nil, !(state.entries[id] ?? []).isEmpty else { return }
+        proxy.scrollTo("bottom", anchor: .bottom)
+        settle?.cancel()
+        settle = Task { @MainActor in
+            for ms in [16, 60, 150, 300, 600, 1000] {
+                try? await Task.sleep(for: .milliseconds(ms))
+                guard !Task.isCancelled, pinned else { return }
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { proxy.scrollTo("bottom", anchor: .bottom) }
+                if ms >= 150 { revealed = true }
+            }
+        }
+    }
+
+    private func focusIfNeeded(_ proxy: ScrollViewProxy, _ list: [Entry]) {
+        if let f = state.focusEntry, list.contains(where: { $0.entryId == f }) {
+            pinned = false; settle?.cancel()
+            withAnimation { proxy.scrollTo(f, anchor: .center) }
+            state.focusEntry = nil
+            didInitialScroll = true; revealed = true
+        } else if !didInitialScroll, !list.isEmpty, state.focusEntry == nil {
+            proxy.scrollTo("bottom", anchor: .bottom)
+            didInitialScroll = true
+        }
+    }
+
+    private func circle(_ icon: String, rotate: Double = 0) -> some View {
+        BHIcon(name: icon, size: 22).rotationEffect(.degrees(rotate)).foregroundStyle(Theme.text)
+            .frame(width: 44, height: 44).background(Theme.surface2, in: Circle())
+            .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
+    }
+
+    private var topBar: some View {
+        HStack {
+            Button { dismiss() } label: { circle("chevron", rotate: 180) }.accessibilityLabel("Back")
+            Spacer(minLength: 8)
+            header
+            Spacer(minLength: 8)
+            Menu {
+                if !isCrew {
+                    NavigationLink(value: NavDestination.files(id)) { Label("Files", systemImage: "folder") }
+                    NavigationLink(value: NavDestination.botEditor(id)) { Label("Bot details", systemImage: "info.circle") }
+                    Button { state.screen = ScreenRoute(id: id) } label: { Label("Bot's computer", systemImage: "display") }
+                    Button { state.terminals = ScreenRoute(id: id) } label: { Label("Terminals", systemImage: "terminal") }
+                } else {
+                    Button { showCrewSettings = true } label: { Label("Crew settings", systemImage: "gearshape") }
+                    if state.crewFloors[id]?.running == true {
+                        Button(role: .destructive) { confirmStop = true } label: { Label("Stop crew", systemImage: "stop.circle") }.disabled(!state.canWrite)
+                    }
+                    ForEach(crewMembers) { a in NavigationLink(value: NavDestination.chat(a.id)) { Label(a.name, systemImage: "person") } }
+                }
+            } label: { circle("moreH") }.accessibilityLabel("More")
+        }
+        .padding(.horizontal, 16).padding(.vertical, 6).background(Theme.bg)
+    }
+
+    @ViewBuilder private var header: some View {
+        if isCrew { crewHeader } else { botHeader }
+    }
+
+    /// Crew chats: only the member bots, compact avatar + name, centered between back and ⋯.
+    private var crewHeader: some View {
+        HStack(spacing: 10) {
+            ForEach(crewMembers.prefix(4)) { a in
+                HStack(spacing: 4) {
+                    BotAvatar(agent: a, size: 22)
+                    Text(a.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                }
+            }
+            if crewMembers.count > 4 { Text("+\(crewMembers.count - 4)").font(.system(size: 13)).foregroundStyle(Theme.text3) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(crewMembers.map(\.name).joined(separator: ", "))
+        .accessibilityIdentifier("crewMemberStack")
+        .frame(height: 44).frame(maxWidth: 260)
+    }
+
+    private var botHeader: some View {
+        HStack(spacing: 8) {
+            BotAvatar(agent: agent, size: 28)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(state.name(of: id)).font(.system(size: 17, weight: .medium)).lineLimit(1)
+                if let a = agent, a.status != .idle {
+                    Text(Visibility.presenceLine(state.activity[id]) ?? a.status.call).font(.system(size: 11)).foregroundStyle(Theme.text3).lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, 10).frame(height: 44)
+        .frame(maxWidth: 220)
+    }
+}
+
+/// Group chats: the sender's name over the first bubble of a run, their avatar at the bottom-left of the last.
+private struct SpeakerRow<Content: View>: View {
+    let mark: SpeakerRuns.Mark
+    let agent: Agent?
+    @ViewBuilder var content: Content
+    private let size: CGFloat = 26
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            Group {
+                if mark.last { BotAvatar(agent: agent, size: size).accessibilityIdentifier("speakerAvatar") }
+                else { Color.clear }
+            }
+            .frame(width: size, height: size)
+            VStack(alignment: .leading, spacing: 2) {
+                if mark.first, let agent {
+                    Text(agent.name).font(.caption2).foregroundStyle(Theme.text3).padding(.leading, 12)
+                        .accessibilityIdentifier("speakerName")
+                }
+                content
+            }
+        }
+    }
+}
+
+/// iOS 18+: content height changes (images decoding, markdown and widgets laying out) re-pin while following.
+private struct OnContentHeight: ViewModifier {
+    var changed: () -> Void
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height }) { old, new in
+                if abs(new - old) > 1 { changed() }
+            }
+        } else { content }
+    }
+}
+
+/// iOS 18+: keep the bottom anchored when content changes size (images, late messages).
+private struct PinBottomOnResize: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) { content.defaultScrollAnchor(.bottom, for: .sizeChanges) } else { content }
+    }
+}
+
+struct OutboxBubble: View {
+    @Environment(AppState.self) private var state
+    let item: OutboxItem
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            Text(item.text.isEmpty ? "(attachment)" : item.text)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Theme.userBubble.opacity(0.6), in: RoundedRectangle(cornerRadius: 18)).foregroundStyle(Theme.text3)
+            HStack(spacing: 12) {
+                Text(item.lastError.map(Visibility.surfaceError) ?? "Not sent yet").font(.caption).foregroundStyle(item.lastError == nil ? Theme.text3 : Theme.bad)
+                Button("Retry") { Task { await state.retryOutbox(item.messageId) } }.font(.caption.weight(.semibold))
+                Button("Delete", role: .destructive) { Task { await state.deleteOutbox(item.messageId) } }.font(.caption.weight(.semibold))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// Small boat bobbing over a ripple while a Bot or crew is working (mirrors the desktop WorkingMark).
+/// iMessage-style typing indicator: three dots in a small grey bubble. Static dots with Reduce Motion.
+struct TypingBubble: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { i in
+                    let phase = reduceMotion ? 0 : max(0, sin((t * 2 * .pi / 1.2) - Double(i) * 0.7))
+                    Circle().fill(Theme.text3).frame(width: 7, height: 7)
+                        .opacity(0.45 + 0.55 * phase).offset(y: -2 * phase)
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement().accessibilityLabel("Typing").accessibilityIdentifier("typingIndicator")
+    }
+}
+
+struct WorkingMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var up = false
+
+    var body: some View {
+        ZStack {
+            SVGPath.parse("M4 23c5 2.2 9-2.2 14 0s9 2.2 14 0 9-2.2 14 0 9 2.2 10 0")
+                .stroke(Theme.text2, style: StrokeStyle(lineWidth: 1.4, lineCap: .round)).opacity(up ? 0.35 : 0.8)
+            SVGPath.parse("M16 14h24l-3.5 6H19.5z").fill(Theme.text2).offset(y: up ? -1.5 : 0)
+        }
+        .frame(width: 56, height: 28)
+        .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { up = true } } }
+        .accessibilityElement().accessibilityLabel("Working")
+    }
+}

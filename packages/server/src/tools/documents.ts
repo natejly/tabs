@@ -1,8 +1,9 @@
-import { canvases, writeVersion } from '../plugins/canvas/tools.js'
+import { compileCanvas } from '../plugins/canvas/compile.js'
+import { canvases, SELF_REVIEW, writeVersion } from '../plugins/canvas/tools.js'
 import { createFile, files, freePath, writeFile } from '../plugins/files/tools.js'
 import { readRange, RANGE_PROPS } from './range.js'
 import { changeField, unavailable } from '../plugins/files/change.js'
-import type { LibraryDocument } from '@grokbot/protocol'
+import type { LibraryDocument } from '@boathouse/protocol'
 import { uid } from '../util.js'
 import { S, str, type ToolDef } from './types.js'
 
@@ -13,10 +14,10 @@ export const documentTools: ToolDef[] = [
   {
     name: 'write_document',
     description:
-      "Write a document (report, notes, a small web page). Markdown becomes one of your Bot files; html becomes a canvas. Either opens beside the chat and the owner can edit it with you. Pass documentId (the file or canvas id) to replace one you wrote earlier. Use for deliverables longer than a chat reply.",
+      "Write a document (report, notes, a small interactive page). Markdown becomes one of your Bot files; tsx becomes a canvas. Either opens beside the chat and the owner can edit it with you. Pass documentId (the file or canvas id) to replace one you wrote earlier. Use for deliverables longer than a chat reply.",
     properties: {
       title: S('Document title'),
-      format: { type: 'string', enum: ['markdown', 'html'], description: 'markdown, or a self-contained html page' },
+      format: { type: 'string', enum: ['markdown', 'tsx'], description: 'markdown, or a TSX canvas module (see the canvas guide)' },
       content: S('Full document content'),
       documentId: S('Id of an existing file or canvas to replace'),
     },
@@ -26,7 +27,7 @@ export const documentTools: ToolDef[] = [
       const content = String(i.content ?? '')
       const id = typeof i.documentId === 'string' ? i.documentId : undefined
       if (!id) return { title: `Save document ${String(i.title)}?`, fields: [changeField('', content)] }
-      const prev = i.format === 'html' ? canvases(ctx).get(id) : files(ctx).get(id)
+      const prev = i.format === 'tsx' ? canvases(ctx).get(id) : files(ctx).get(id)
       if (!prev || prev.agentId !== o.agent.id) return unavailable('document', id, 'no such document')
       const old = 'html' in prev ? prev.html : prev.text
       return { title: `Replace document ${String('title' in prev ? prev.title : prev.name)}?`, fields: [changeField(old, content)] }
@@ -37,13 +38,15 @@ export const documentTools: ToolDef[] = [
       const agentId = c.t.agent.id
       const prevId = typeof i.documentId === 'string' ? i.documentId : undefined
       const card = (type: 'file' | 'canvas', id: string, t: string, version: number) => c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'artifact', type, id, title: t, version }, c.t.author)
-      if (i.format === 'html') {
+      if (i.format === 'html') throw new Error('html canvases are no longer written; use format "tsx" (a TSX canvas module) or "markdown"')
+      if (i.format === 'tsx') {
+        compileCanvas(content)
         const prev = prevId ? canvases(c.ctx).get(prevId) : undefined
         const now = Date.now()
         const src = source ?? prev?.source
-        const cv = writeVersion(c.ctx, { ...(prev?.agentId === agentId ? prev : { id: uid(), agentId, version: 0, createdAt: now }), title, html: content, updatedAt: now, ...(src ? { source: src } : {}) }, 'agent')
+        const cv = writeVersion(c.ctx, { ...(prev?.agentId === agentId ? prev : { id: uid(), agentId, version: 0, createdAt: now }), title, html: content, format: 'tsx', updatedAt: now, ...(src ? { source: src } : {}) }, 'agent')
         card('canvas', cv.id, cv.title, cv.version)
-        return `${prev ? 'Updated' : 'Saved'} document ${cv.id} (canvas, version ${cv.version})`
+        return `${prev ? 'Updated' : 'Saved'} document ${cv.id} (canvas, version ${cv.version}). ${SELF_REVIEW}`
       }
       const found = prevId ? files(c.ctx).get(prevId) : undefined
       const prev = found && !found.ownerKind && !found.blobId && found.kind === 'md' ? found : undefined // never overwrite a crew file, an upload or a non-markdown file

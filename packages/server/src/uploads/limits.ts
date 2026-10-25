@@ -1,4 +1,4 @@
-import type { UploadKind } from '@grokbot/protocol'
+import type { UploadKind } from '@boathouse/protocol'
 
 export const MB = 1_048_576
 // There is no cap on how many files or bytes an owner may attach: the original is streamed to disk whole. What stays below

@@ -1,25 +1,28 @@
-import crypto from 'node:crypto'
+import { log } from './log.js';
 import os from 'node:os'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { BADGE_CHOICES, BLADE_PATTERNS, MODES, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@grokbot/protocol'
-import type { CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@grokbot/protocol'
+import { BADGE_CHOICES, BLADE_PATTERNS, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@boathouse/protocol'
+import type { CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import { makeAuthenticate, ownerOnly, type Principal } from './auth.js'
 import type { Ctx } from './ctx.js'
+import { searchAll } from './search.js'
 import { contextOverride } from './settings.js'
 import { hookRoutes } from './hooks.js'
 import { SlotError, slotRoutes } from './slots.js'
-import { errMsg, HttpError } from './util.js'
+import { feedbackLine } from './feel.js'
+import { recentErrors, recordError } from './errors.js'
+import { enqueueSSE } from './events.js'
+import { errMsg, HttpError, uid } from './util.js'
 
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
 const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
-const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
@@ -46,7 +49,7 @@ const agentPatch = z.object({
   roleFrom: z.string().max(2000),
   badge: z.enum(BADGE_CHOICES),
   proactivity: z.object({
-    heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440) }),
+    heartbeat: z.object({ enabled: z.boolean(), everyMinutes: z.number().int().min(30).max(1440), decisionsGate: z.boolean().optional() }),
     activeHours: z.object({ start: hhmm, end: hhmm }).nullable(),
     digestTime: hhmm.nullable(),
   }),
@@ -63,14 +66,9 @@ const sendPrompt = z.object({
   attachments: z.array(z.string().min(1)).max(10).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
+  replyTo: z.string().min(1).optional(),
   voice: z.object({ model: z.enum(['auto', 'same', 'fast']), heard: z.string().max(2000).optional() }).optional(),
 }).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
-
-/** The owner-token check (constant time), shared with plugin `upgrades` handlers that authenticate a websocket themselves. */
-export function makeAuthed(token: string): (given?: string) => boolean {
-  const want = digest(token)
-  return (given) => !!given && crypto.timingSafeEqual(digest(given), want)
-}
 
 /** `principal` rides on the Hono context; createApp stays a plain `Hono` so plugins' sub-apps compose. */
 const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal } }>
@@ -84,7 +82,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: err.message }, 503)
     if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }, 400)
     if (err instanceof SyntaxError) return c.json({ error: 'Invalid JSON body' }, 400)
-    console.error('[http]', err)
+    recordError(err, { source: 'http', scope: 'http' })
     return c.json({ error: 'Internal error' }, 500)
   })
 
@@ -118,11 +116,11 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/events', (c) => {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
-    const wantsActivity = c.req.query('activity') === '1' // simple chat only; Tweaker mode shows the real thinking instead
+    const wantsActivity = c.req.query('activity') === '1' // simple chat only; Dev mode shows the real thinking instead
     const presented = bearer(c) ?? c.req.query('token')
     return streamSSE(c, async (stream) => {
       if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
-      const send = (event: string, data: unknown) => void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
+      const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
       // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
       const off = ctx.hub.subscribe((ch, p) => {
         if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
@@ -134,14 +132,20 @@ export function createApp(ctx: Ctx, token: string): Hono {
       while (!stream.aborted) {
         await stream.sleep(SSE_HEARTBEAT_MS)
         if (stream.aborted || !authenticate(presented)) break // revoked: the stream ends within one heartbeat
-        if (!stream.aborted) await stream.write(': heartbeat\n\n').catch(() => {})
+        if (!stream.aborted) await send.after(() => stream.write(': heartbeat\n\n'))
       }
     })
   })
 
   // ---- agents ----
   app.get('/api/agents', (c) => c.json(ctx.agents.list()))
-  app.post('/api/agents', async (c) => c.json(ctx.agents.create(agentPatch.partial().parse(await c.req.json())), 201))
+  app.get('/api/agents/previews', (c) => c.json(ctx.tx.lastTexts()))
+  app.post('/api/agents', async (c) => {
+    const input = agentPatch.partial().parse(await c.req.json())
+    const a = ctx.agents.create(input)
+    for (const p of ctx.plugins.list()) void Promise.resolve().then(() => p.onAgentCreate?.(ctx, a, input)).catch((e) => log.error('plugin', `[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
+    return c.json(a, 201)
+  })
   app.patch('/api/agents/:id', async (c) => c.json(ctx.agents.update(c.req.param('id'), agentPatch.partial().parse(await c.req.json()))))
   app.delete('/api/agents/:id', async (c) => {
     const id = c.req.param('id')
@@ -151,7 +155,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.loop.interrupt(id)
     for (const r of ctx.scheduler.list(id)) ctx.scheduler.remove(r.id)
     for (const p of ctx.plugins.list()) {
-      try { await p.onAgentDelete?.(ctx, id) } catch (e) { console.error(`[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
+      try { await p.onAgentDelete?.(ctx, id) } catch (e) { log.error('plugin', `[plugin ${p.id}] onAgentDelete failed: ${errMsg(e)}`) }
     }
     ctx.agents.remove(id)
     return c.json({ ok: true })
@@ -168,7 +172,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
     return c.json(await contextReport(ctx, a))
   })
-  // Tweaker › Context live preview: the prompt's weight under unsaved settings.
+  // Dev mode › Context live preview: the prompt's weight under unsaved settings.
   app.post('/api/agents/:id/context/preview', async (c) => {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
@@ -208,12 +212,50 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ ok: true })
   })
   app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
+  app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)) }))
+  app.get('/api/errors', (c) => c.json({ errors: recentErrors() }))
+  app.get('/api/search', (c) => c.json({ hits: searchAll(ctx, c.req.query('q') ?? '') }))
   app.get('/api/audit', (c) =>
     c.json(ctx.audit.list({ agentId: c.req.query('agentId') || undefined, limit: Number(c.req.query('limit')) || 200, before: c.req.query('before') || undefined })),
   )
+  app.post('/api/entries/:entryId/reactions', async (c) => {
+    const { emoji, on } = z.object({ emoji: z.enum(REACTION_EMOJI), on: z.boolean() }).parse(await c.req.json())
+    const e = ctx.tx.get(c.req.param('entryId'))
+    if (!e || (e.body.kind !== 'user_message' && e.body.kind !== 'assistant_text')) throw new HttpError(404, 'No such message')
+    const had = (e.body.reactions ?? []).some((r) => r.emoji === emoji && r.by === 'owner')
+    const rest = (e.body.reactions ?? []).filter((r) => !(r.emoji === emoji && r.by === 'owner'))
+    const updated = ctx.tx.update(e.entryId, { reactions: on ? [...rest, { emoji, by: 'owner' as const, at: Date.now() }] : rest })
+    // Warm emoji: the Bot sees a notice at the start of its next turn. Others: a hidden turn it may answer with no text.
+    const bot = e.authorAgentId ?? e.agentId
+    if (on && !had && e.body.kind === 'assistant_text' && ctx.agents.get(bot)?.kind === 'bot') {
+      if (e.body.plain || ['❤️', '😂', '🎉', '🙏'].includes(emoji)) ctx.suggestions.addNotice(bot, `Owner reacted ${emoji} to your message "${e.body.text.slice(0, 80)}"`)
+      else if (!ctx.settings.get().halted)
+        void ctx.loop.sendPrompt({
+          agentId: bot, messageId: uid(), hidden: true, initiator: 'user', why: `Owner reacted ${emoji}`,
+          text: `<reaction emoji="${emoji}" message_id="${e.entryId}">${e.body.text.slice(0, 300).replaceAll('<', '‹')}</reaction>\nThe owner reacted to your message above. 👍/✅ on a question, plan or proposal means yes/approved: go ahead and do it now without asking again. 👎/❓ means something was off: briefly ask what to change, or retry with a fixed answer if the problem is obvious. 👀/😮 or a reaction on a message that asked nothing: usually no reply is needed. If no reply is needed, end the turn with no text at all.`,
+        }).catch((err) => log.error('server', 'reaction turn failed', { extra: errMsg(err) }))
+    }
+    return c.json({ entry: updated })
+  })
+  app.post('/api/entries/:entryId/feedback', async (c) => {
+    const { vote, note } = z.object({ vote: z.enum(['up', 'down']).nullable(), note: z.string().max(500).optional() }).parse(await c.req.json())
+    const e = ctx.tx.get(c.req.param('entryId'))
+    if (!e || e.body.kind !== 'assistant_text') throw new HttpError(404, 'No such reply')
+    const updated = ctx.tx.update(e.entryId, { feedback: vote ? { vote, ...(note?.trim() ? { note: note.trim().slice(0, 240) } : {}) } : undefined })
+    const line = vote ? feedbackLine(vote, note ?? '', e.body.text) : undefined
+    const bot = e.authorAgentId ?? e.agentId
+    if (line && ctx.agents.get(bot)?.kind === 'bot') {
+      try {
+        const store = ctx.slots.get('memory', { agent: ctx.agents.get(bot) })
+        const have = await store.list({ agentId: bot, scope: 'bot' })
+        if (!have.some((l) => l.text === line)) await store.note(bot, line, { scope: 'bot', source: 'owner' })
+      } catch (err) { if (!(err instanceof SlotError)) log.error('feedback', '[feedback] memory skipped', { extra: errMsg(err) }) }
+    }
+    return c.json({ entry: updated })
+  })
   app.post('/api/interrupt', async (c) => {
-    const { agentId } = z.object({ agentId: z.string() }).parse(await c.req.json())
-    return c.json({ hadActiveRun: ctx.loop.interrupt(agentId) })
+    const { agentId, messageId } = z.object({ agentId: z.string(), messageId: z.string().optional() }).parse(await c.req.json())
+    return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId) })
   })
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
@@ -224,6 +266,11 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   // ---- tasks / routines / memories / library ----
   app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
+  app.get('/api/tasks/:id/log', (c) => {
+    const t = ctx.tasks.get(c.req.param('id'))
+    if (!t) throw new HttpError(404, 'No such task')
+    return c.json({ tail: ctx.tasks.tail(t.id) })
+  })
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
 
 

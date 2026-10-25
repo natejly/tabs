@@ -3,7 +3,7 @@ import { closeSync, openSync, readFileSync } from 'node:fs'
 import { getRemoteServer } from './local-settings'
 import { sseBackoffMs } from './logic'
 import { app } from 'electron'
-import { dataFile, forkPackaged, launchSpec, logsDir } from './paths'
+import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { LOCAL_URL, normalizeServerUrl, resolveServer, type RemoteServer } from './remote'
 import { lifecycle } from './state'
 
@@ -19,9 +19,17 @@ async function healthy(): Promise<boolean> {
   }
 }
 
-/** Resolves once the server answers /health; spawns it if it is down (rejects after 20 s). Remote mode never spawns: it retries with backoff until the app quits. */
+/** Resolves once the server answers /health; spawns it if it is down (rejects after 20 s). Remote mode never spawns: it retries with backoff until the app quits. E2E never spawns either: Playwright already started the server, and a second one would boot on the same data dir and mark live sessions idle. */
 export async function ensureServer(): Promise<void> {
   if (await healthy()) return
+  if (process.env.BOATHOUSE_E2E === '1') {
+    const deadline = Date.now() + 20_000
+    while (Date.now() < deadline) {
+      if (await healthy()) return
+      await sleep(400)
+    }
+    throw new Error('E2E server did not become healthy within 20 s')
+  }
   if (remoteServer()) {
     for (let attempt = 0; !lifecycle.isQuitting; ) {
       await sleep(sseBackoffMs(attempt++))
@@ -29,7 +37,8 @@ export async function ensureServer(): Promise<void> {
     }
     throw new Error('Quit while waiting for the remote server')
   }
-  const { BOATHOUSE_GH_TOKEN: _updaterToken, ...env } = process.env // the updater token is for the main process only
+  const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
+  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot() })
   let exited = false
   if (app.isPackaged) {
     const child = forkPackaged('server', [], scrubUndefined(env))

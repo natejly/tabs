@@ -1,6 +1,6 @@
 // The renderer's one adapter for the `audio-capture` slot. Today it reads GET /api/meetings/setup; when the server serves
 // /api/capabilities, only the setup -> (providers, resolved) mapping here changes.
-import type { CaptureProviderId, MeetingSetup, SckFrame } from '@grokbot/protocol'
+import type { CaptureProviderId, MeetingSetup, SckFrame } from '@boathouse/protocol'
 
 export type Pick = 'auto' | CaptureProviderId
 /** What this device can do that the server cannot know. */
@@ -49,8 +49,9 @@ export function resolveProvider(setup: MeetingSetup | null, pick: Pick, local: L
 
 // ---- implementations (browser only) ----
 export interface Source { stream: MediaStream; stop(): Promise<void> }
-export const micStream = (deviceId?: string) =>
-  navigator.mediaDevices.getUserMedia({ audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: true, noiseSuppression: true } })
+// Chromium on macOS uses the system AEC; server-side dedup is the backstop.
+export const micStream = (deviceId?: string, o: { withSystem?: boolean } = {}) =>
+  navigator.mediaDevices.getUserMedia({ audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: true, noiseSuppression: true, ...(o.withSystem ? { autoGainControl: false } : {}) } })
 
 /** PCM s16le mono frames from the macOS helper -> one MediaStream track via AudioContext, frames scheduled back to back. */
 async function startSck(onLost?: () => void): Promise<Source> {

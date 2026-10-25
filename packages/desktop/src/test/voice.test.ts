@@ -1,19 +1,32 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { createQuickShortcut, createSpeaker, filterVoices, mediaAllowed, parseVoices, validateAccelerator, validateVoicePatch, voiceWithDefaults, type ExecFileFn, type SayChild } from '../main/voice'
+import { SAY_WPM, createQuickShortcut, createSpeaker, filterVoices, mediaAllowed, parseVoices, preferredSayVoice, validateAccelerator, validateVoicePatch, voiceWithDefaults, type ExecFileFn, type SayChild } from '../main/voice'
+import { DEFAULT_SETTINGS, DEFAULT_VOICE_SETTINGS, MAX_WPM } from '@boathouse/protocol'
 
 test('voice: voiceModel accepts auto/same/fast only', () => {
   for (const m of ['auto', 'same', 'fast']) assert.deepEqual(validateVoicePatch({ voiceModel: m }), { patch: { voiceModel: m } })
   for (const m of ['slow', '', 1, null]) assert.ok('error' in (validateVoicePatch({ voiceModel: m }) as object))
 })
 
-test('voice: talkMode accepts standard/realtime only', () => {
-  for (const m of ['standard', 'realtime']) assert.deepEqual(validateVoicePatch({ talkMode: m }), { patch: { talkMode: m } })
+test('voice: handsFree is how the mic listens; old speech-to-speech values become always listening', () => {
+  assert.deepEqual(validateVoicePatch({ handsFree: 'always' }), { patch: { handsFree: 'always' } })
+  for (const t of ['live', 'apple']) assert.deepEqual(validateVoicePatch({ transcriber: t }), { patch: { transcriber: t } })
+  assert.ok('error' in (validateVoicePatch({ transcriber: 'whisper' }) as object))
+  assert.deepEqual(validateVoicePatch({ handsFree: 'ptt' }), { patch: { handsFree: 'always' } })
+  for (const m of ['auto', 's2s', 'pipeline', 'speech-to-speech']) assert.deepEqual(validateVoicePatch({ handsFree: m }), { patch: { handsFree: 'always' } })
+  for (const m of ['realtime', '', 1, null]) assert.ok('error' in (validateVoicePatch({ handsFree: m }) as object))
+  assert.equal(voiceWithDefaults({ handsFree: 's2s' }).handsFree, 'always')
+  assert.equal(voiceWithDefaults({}).handsFree, 'always')
+})
+
+test('voice: talkMode is the pipeline; a stored realtime value is read as standard', () => {
+  assert.deepEqual(validateVoicePatch({ talkMode: 'standard' }), { patch: { talkMode: 'standard' } })
+  assert.deepEqual(validateVoicePatch({ talkMode: 'realtime' }), { patch: { talkMode: 'standard' } })
   for (const m of ['fast', '', 1, null]) assert.ok('error' in (validateVoicePatch({ talkMode: m }) as object))
-  assert.equal(voiceWithDefaults({}).talkMode, 'standard')
+  assert.equal(voiceWithDefaults({ talkMode: 'realtime' }).talkMode, 'standard')
 })
 
 test('validateAccelerator', () => {
@@ -110,7 +123,7 @@ test('say: text on stdin, never argv; allowlisted voice only', async () => {
   const p = s.say('-v evil; rm -rf')
   await new Promise((r) => setTimeout(r, 5))
   assert.equal(calls[0].file, '/usr/bin/say')
-  assert.deepEqual(calls[0].args, ['-v', 'Alex', '-f', '-'])
+  assert.deepEqual(calls[0].args, ['-v', 'Alex', '-r', String(SAY_WPM), '-f', '-'])
   assert.equal(calls[0].stdin, '-v evil; rm -rf')
   calls[0].finish()
   await p // resolves on normal exit
@@ -119,9 +132,25 @@ test('say: text on stdin, never argv; allowlisted voice only', async () => {
   const s2 = speaker(calls2, '../../bin/sh')
   const p2 = s2.say('hi')
   await new Promise((r) => setTimeout(r, 5))
-  assert.deepEqual(calls2[0].args, ['-f', '-'], 'unknown voice dropped')
+  assert.deepEqual(calls2[0].args, ['-r', String(SAY_WPM), '-f', '-'], 'unknown voice dropped')
   calls2[0].finish()
   await p2
+})
+
+test('say: with no voice saved, prefer Samantha when it is installed', () => {
+  assert.equal(preferredSayVoice(['Alex', 'Samantha'], undefined), 'Samantha')
+  assert.equal(preferredSayVoice(['Alex'], undefined), undefined)
+  assert.equal(preferredSayVoice(['Alex', 'Samantha'], 'Alex'), 'Alex')
+  assert.equal(preferredSayVoice(['Samantha'], 'Nope'), undefined)
+})
+test('say: markdown is spoken as prose', async () => {
+  const calls: Call[] = []
+  const s = speaker(calls)
+  const p = s.say('**hello** `there`')
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(calls[0].stdin, 'hello there')
+  calls[0].finish()
+  await p
 })
 
 test('say: a second call kills the first; stopSaying kills and resolves', async () => {
@@ -166,29 +195,85 @@ test('say: stopSaying while the voice list is still loading means it never start
 })
 
 test('voice patch validation', () => {
-  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard' })
-  assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 700)
+  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', transcriber: 'live', tts: 'auto', wake: false, handsFree: 'always', speechWpm: 190 })
+  assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 500)
   assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300, talk: true }), { patch: { vadSilenceMs: 300, talk: true } })
   for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: 1 }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])
     assert.ok('error' in validateVoicePatch(bad), JSON.stringify(bad))
 })
 
 test('local settings: defaults, 0600, invalid patch rejected, rejected shortcut persists nothing', async () => {
-  process.env.GROKBOT_DATA_ROOT = mkdtempSync(join(tmpdir(), 'voice-ls-'))
+  process.env.BOATHOUSE_DATA_ROOT = mkdtempSync(join(tmpdir(), 'voice-ls-'))
   const ls = await import('../main/local-settings')
   assert.equal(ls.getVoice().shortcut, 'Alt+Space')
   const bad = ls.setVoice({ vadSilenceMs: 10 })
   assert.equal(bad.ok, false)
-  assert.equal(ls.getVoice().vadSilenceMs, 700)
+  assert.equal(ls.getVoice().vadSilenceMs, 500)
   const r = ls.setVoice({ talk: true, sayVoice: 'Alex' })
   assert.ok(r.ok && r.settings.talk && r.settings.sayVoice === 'Alex')
-  assert.equal(statSync(join(process.env.GROKBOT_DATA_ROOT, 'settings.json')).mode & 0o777, 0o600)
+  assert.equal(statSync(join(process.env.BOATHOUSE_DATA_ROOT, 'settings.json')).mode & 0o777, 0o600)
   const conflict = ls.setVoice({ shortcut: 'Alt+Q', talk: false }, () => ({ ok: false, error: 'in use' }))
   assert.deepEqual(conflict, { ok: false, error: 'That shortcut is in use' })
   assert.equal(ls.getVoice().talk, true)
   assert.equal(ls.getVoice().shortcut, 'Alt+Space')
-  ls.setAdvancedMode(true)
+  ls.setDevMode(true)
   assert.equal(ls.getVoice().sayVoice, 'Alex', 'other writers keep voice')
   assert.equal(ls.setVoice({ sayVoice: '' }).ok, true)
   assert.equal(ls.getVoice().sayVoice, undefined)
+})
+
+test('local settings: legacy advancedMode key is read, then replaced by devMode on write', async () => {
+  process.env.BOATHOUSE_DATA_ROOT = mkdtempSync(join(tmpdir(), 'devmode-ls-'))
+  writeFileSync(join(process.env.BOATHOUSE_DATA_ROOT, 'settings.json'), JSON.stringify({ advancedMode: true, halted: true }))
+  const ls = await import('../main/local-settings')
+  assert.equal(ls.getDevMode(), true)
+  ls.setDevMode(false)
+  const saved = JSON.parse(readFileSync(join(process.env.BOATHOUSE_DATA_ROOT, 'settings.json'), 'utf8'))
+  assert.deepEqual(saved, { halted: true, devMode: false })
+  assert.equal(ls.getDevMode(), false)
+})
+
+test('settings defaults: webhooks on, voice 190 wpm, faster top speed, hands-free always', () => {
+  assert.equal(DEFAULT_SETTINGS.allowWebhooks, true)
+  assert.equal(DEFAULT_SETTINGS.quickChecks.enabled, true)
+  assert.equal(DEFAULT_SETTINGS.budget.ntfy, true)
+  assert.equal(DEFAULT_VOICE_SETTINGS.speechWpm, 190)
+  assert.ok(MAX_WPM > 220)
+  assert.deepEqual(validateVoicePatch({ speechWpm: MAX_WPM }), { patch: { speechWpm: MAX_WPM } })
+  assert.ok('error' in (validateVoicePatch({ speechWpm: MAX_WPM + 5 }) as object))
+  assert.equal(voiceWithDefaults({ handsFree: 'ptt' }).handsFree, 'always')
+})
+
+test('render: say writes WAV to a temp file (text on stdin) and the bytes come back for in-page playback', async () => {
+  const calls: Call[] = []
+  const files = new Map<string, Uint8Array>()
+  const s = createSpeaker({
+    execFile: fakeExec(calls), getVoice: () => 'Alex', getWpm: () => 160, locale: 'en-US', platform: 'darwin',
+    tmpPath: () => '/tmp/x.wav',
+    readAndRemove: async (p) => { const b = files.get(p) ?? null; files.delete(p); return b },
+  })
+  const p = s.render('Hello there.')
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(calls.length, 1)
+  const a = calls[0]!.args
+  assert.ok(a.includes('-o') && a[a.indexOf('-o') + 1] === '/tmp/x.wav')
+  assert.ok(a.includes('--file-format=WAVE'))
+  assert.ok(a.includes('-f') && a[a.indexOf('-f') + 1] === '-')
+  assert.ok(!a.includes('Hello there.'))
+  assert.equal(calls[0]!.stdin, 'Hello there.')
+  files.set('/tmp/x.wav', new Uint8Array([82, 73, 70, 70]))
+  calls[0]!.finish(null)
+  assert.deepEqual(await p, new Uint8Array([82, 73, 70, 70]))
+  assert.equal(files.size, 0)
+})
+
+test('render: stop() during rendering returns null; no temp support returns null', async () => {
+  const calls: Call[] = []
+  const s = createSpeaker({ execFile: fakeExec(calls), getVoice: () => undefined, platform: 'darwin', tmpPath: () => '/tmp/y.wav', readAndRemove: async () => new Uint8Array([1]) })
+  const p = s.render('Hi.')
+  await new Promise((r) => setTimeout(r, 5))
+  s.stop()
+  calls[0]?.finish(null)
+  assert.equal(await p, null)
+  assert.equal(await speaker([]).render('Hi.'), null)
 })

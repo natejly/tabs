@@ -1,4 +1,4 @@
-import type { AuditEvent } from '@grokbot/protocol'
+import type { AuditEvent } from '@boathouse/protocol'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'

@@ -1,11 +1,11 @@
+import { resolveDataRoot } from '@boathouse/protocol/dataroot'
 import electron, { type UtilityProcess } from 'electron' // default import: named `app` doesn't exist outside Electron, which would break unit tests
 import { createWriteStream, mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-/** Data root (never ~/.grokbot). Created 0700. */
+/** Data root (never ~/.grokbot). Created 0700. An existing ~/.grokbot-clone is kept until ~/.boathouse has data. */
 export function dataRoot(): string {
-  const root = process.env.GROKBOT_DATA_ROOT || join(homedir(), '.grokbot-clone')
+  const root = resolveDataRoot()
   mkdirSync(root, { recursive: true, mode: 0o700 })
   return root
 }
@@ -33,8 +33,8 @@ export function launchSpec(name: 'server' | 'daemon'): { cmd: string; args: stri
  */
 export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Record<string, string>): UtilityProcess {
   env = { ...env }
-  delete env.GROKBOT_FAKE_PROVIDER // test-harness switches never reach a packaged build
-  delete env.GROKBOT_NO_DAEMON
+  delete env.BOATHOUSE_FAKE_PROVIDER // test-harness switches never reach a packaged build
+  delete env.BOATHOUSE_NO_DAEMON
   const child = electron.utilityProcess.fork(join(process.resourcesPath, name, `${name}.mjs`), args, {
     cwd: process.resourcesPath,
     env: { ...env, BOATHOUSE_RESOURCES: process.resourcesPath },

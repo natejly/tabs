@@ -6,7 +6,7 @@ Size: Large. About 2 to 3 weeks for one engineer, or 6 to 8 Sonnet tasks. (1) Pl
 
 ## Why
 
-Grok Bot has a vault: "securely save to vault", service-account password managers, passkey-approved purchases. The owner wants the Bot to call an API or run an authenticated command without the value ever being in the model's context. Today the only options are pasting a password into chat (transcript, logs, model) or doing it by hand.
+Boathouse has a vault: "securely save to vault", service-account password managers, passkey-approved purchases. The owner wants the Bot to call an API or run an authenticated command without the value ever being in the model's context. Today the only options are pasting a password into chat (transcript, logs, model) or doing it by hand.
 
 Success looks like this: the owner saves "GitHub token" once. Later the Bot writes `{{vault:github}}` into a `vault_http` header or a `box_shell` command, the owner taps Allow (or has marked it "use without asking"), the server swaps in the real value at the last moment, and nothing the model, the transcript, the logs or the renderer sees ever contains it.
 

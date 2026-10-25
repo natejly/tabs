@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotExchange, Entry } from '@grokbot/protocol'
+import type { BotExchange, Entry } from '@boathouse/protocol'
 import { makeCtx, waitFor, FakeBox } from '../../testutil.js'
 import { Cast } from '../crew/testcast.js'
 import { BOT_MSG, exchanges, refusal, saveExchange, setMuted } from './exchange.js'

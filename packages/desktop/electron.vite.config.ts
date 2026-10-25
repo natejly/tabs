@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 
 // The package is ESM, but sandboxed preloads must be CommonJS (and main uses __dirname), so emit .cjs.
 const cjs = { format: 'cjs' as const, entryFileNames: '[name].cjs' }
-const deps = () => externalizeDepsPlugin({ exclude: ['@grokbot/protocol', 'electron-updater'] })
+const deps = () => externalizeDepsPlugin({ exclude: ['@boathouse/protocol', 'electron-updater'] })
 
 export default defineConfig({
   main: { plugins: [deps()], build: { rollupOptions: { output: cjs } } },

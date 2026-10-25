@@ -1,4 +1,4 @@
-import type { StageResponse } from '@grokbot/protocol'
+import type { StageResponse } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { formatSize, patchLineClass, reviewWarnings, summarizeDiff } from '../../lib/plugins'
@@ -54,7 +54,7 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
     >
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="row gap">
-        <AppIcon icon={p.icon} name={p.name} size={44} />
+        <AppIcon icon={p.icon} name={p.name} size={44} homepage={p.homepage} />
         <div className="grow stack">
           <strong>{p.name} <span className="hint">v{p.version}{p.author ? ` by ${p.author}` : ''}</span></strong>
           <span className="hint">{p.description}</span>
@@ -66,7 +66,7 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
       {done !== null && (
         <div className="card" role="status">
           <div className="row gap"><strong className="grow">Installed, currently {done ? 'on' : 'off'}.</strong><span className="hint">Turn on</span><Switch label={`Turn on ${p.name}`} checked={done} onChange={turn} /></div>
-          <span className="hint">Then choose which Bots use it on the Apps page.</span>
+          <span className="hint desc">Then choose which Bots use it in Settings &gt; Apps.</span>
         </div>
       )}
       {done === null && !upToDate && warnings.map((w) => <Banner key={w} kind="warn">{w}</Banner>)}
@@ -90,7 +90,7 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
       {p.guide && (
         <section className="stack gap" aria-label="Guide text">
           <h3 className="sec-title">Guide text</h3>
-          <p className="hint">Added to what a Bot is told whenever it has this package.</p>
+          <p className="hint desc">Added to what a Bot is told whenever it has this package.</p>
           <pre className="card pre-wrap mono">{p.guide}</pre>
         </section>
       )}

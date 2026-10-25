@@ -9,11 +9,11 @@ import { diskFiles } from './disk.js'
 import { filesDir } from './paths.js'
 import { files, versions } from './tools.js'
 
-// Needs a running Docker and the image: GROKBOT_DOCKER_TESTS=1 [GROKBOT_BOX_IMAGE=node:20-bookworm] pnpm test
+// Needs a running Docker and the image: BOATHOUSE_DOCKER_TESTS=1 [BOATHOUSE_BOX_IMAGE=node:20-bookworm] pnpm test
 // The data folder must be somewhere Docker can mount (the home folder is, the system temp folder is not on Colima), so it sits under the cwd.
-test('real Docker box: /home/box/files is the Bot\'s folder (read-write both ways), the watcher adopts what the shell writes, and the file tools see it', { skip: !process.env.GROKBOT_DOCKER_TESTS, timeout: 240_000 }, async () => {
+test('real Docker box: /home/box/files is the Bot\'s folder (read-write both ways), the watcher adopts what the shell writes, and the file tools see it', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 240_000 }, async () => {
   const root = fs.mkdtempSync(path.join(process.cwd(), '.tmp-mount-'))
-  const ctx = createCtx({ claude: new FakeClaude([]), cfg: loadConfig({ GROKBOT_BOX_IMAGE: process.env.GROKBOT_BOX_IMAGE ?? 'node:20-bookworm' }, root) })
+  const ctx = createCtx({ claude: new FakeClaude([]), cfg: loadConfig({ BOATHOUSE_BOX_IMAGE: process.env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm' }, root) })
   const a = ctx.agents.ensureMain().id
   const box = ctx.slots.get('sandbox', { agent: ctx.agents.get(a)! })
   const dir = filesDir(root, { id: a, shared: false })

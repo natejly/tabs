@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { accounts, net, sealRefresh } from './client.js'
@@ -99,7 +99,7 @@ const ev = { id: 'e1', summary: 'Standup', start: { dateTime: '2026-10-21T14:00:
 test('calendar_create from input', async () => {
   const p = await present('calendar_create', { title: 'Lunch', start: '2026-10-21T12:00', end: '2026-10-21T13:00', attendees: ['bob@x.com'] })
   assert.equal(p.items![0]!.primary, 'Lunch')
-  assert.match(p.items![0]!.secondary!, /Wed, Oct 21, 12:00 PM.*1:00 PM/)
+  assert.match(p.items![0]!.secondary!, /^Wed Oct 21 · 12–1 PM$/)
   assert.deepEqual(p.fields!.find((f) => f.label === 'Attendees'), { label: 'Attendees', value: 'bob@x.com' })
 })
 
@@ -108,7 +108,7 @@ test('calendar_update and delete look up the event', async () => {
   const u = await present('calendar_update', { id: 'e1', title: 'Standup 2', start: '2026-10-21T15:00', end: '2026-10-21T15:30' })
   assert.equal(u.items![0]!.primary, 'Standup')
   assert.equal(u.fields!.find((f) => f.label === 'New title')!.value, 'Standup 2')
-  assert.match(u.fields!.find((f) => f.label === 'New time')!.value, /3:00/)
+  assert.match(u.fields!.find((f) => f.label === 'New time')!.value, /^Wed Oct 21 · 3–3:30 PM$/)
   const d = await present('calendar_delete', { id: 'e1' })
   assert.equal(d.title, 'Delete event?')
   assert.equal(d.items![0]!.primary, 'Standup')

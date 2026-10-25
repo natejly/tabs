@@ -1,4 +1,4 @@
-import type { Entry, EntryBody } from '@grokbot/protocol'
+import type { Entry, EntryBody } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Msg } from './claude.js'
@@ -78,6 +78,14 @@ export class Transcript {
     return b?.kind === 'user_message' ? b.text : ''
   }
 
+  /** Newest owner/assistant text per agent (raw, capped): the expanded sidebar's preview line. Held and still-empty entries are skipped. */
+  lastTexts(): Record<string, string> {
+    const w = "kind IN ('user_message','assistant_text') AND json_extract(data,'$.body.text')<>'' AND COALESCE(json_extract(data,'$.body.held'),0)=0"
+    // bare column + MAX(seq): SQLite takes t from the max row, one pass
+    const rows = this.db.prepare(`SELECT agent_id AS id, substr(json_extract(data,'$.body.text'),1,400) AS t, MAX(seq) FROM entries WHERE ${w} GROUP BY agent_id`).all() as { id: string; t: string }[]
+    return Object.fromEntries(rows.map((r) => [r.id, r.t]))
+  }
+
   /** The tool_call entry for a Claude tool_use id (restart recovery). */
   toolCall(toolUseId: string): Entry | undefined {
     const r = this.db.prepare("SELECT data FROM entries WHERE kind='tool_call' AND json_extract(data,'$.body.toolUseId')=? LIMIT 1").get(toolUseId)
@@ -99,6 +107,19 @@ export class Transcript {
       .sort((a, b) => b.n - a.n) // stable: newest first within equal scores
       .slice(0, limit)
       .map((x) => x.e)
+  }
+
+  /** Palette search: every query word must appear. ponytail: newest 4000 text rows, FTS5 if this gets slow. */
+  searchText(query: string, limit = 8): Entry[] {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length) return []
+    const textOf = (e: Entry) => (e.body.kind === 'user_message' || e.body.kind === 'assistant_text' ? e.body.text.toLowerCase() : '')
+    return this.db
+      .prepare("SELECT data FROM entries WHERE kind IN ('user_message','assistant_text') ORDER BY updated_seq DESC LIMIT 4000")
+      .all()
+      .map(row)
+      .filter((e) => !(e.body.kind === 'assistant_text' && e.body.streaming) && words.every((w) => textOf(e).includes(w)))
+      .slice(0, limit)
   }
 
   /**
@@ -169,6 +190,20 @@ export class Messages {
   last(sessionId: string): Msg | undefined {
     const r = this.db.prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId)
     return r ? (JSON.parse((r as { data: string }).data) as Msg) : undefined
+  }
+  /** Add a note to the last user message, or append one. A second `<resume>` note is ignored. */
+  appendNote(sessionId: string, text: string): void {
+    const row = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId) as { id: number; data: string } | undefined
+    if (row) {
+      const m = JSON.parse(row.data) as Msg
+      if (m.role === 'user') {
+        const content = typeof m.content === 'string' ? [{ type: 'text' as const, text: m.content }] : m.content
+        if (content.some((b) => b.type === 'text' && b.text.includes('<resume>'))) return
+        this.db.prepare('UPDATE messages SET data=? WHERE id=?').run(JSON.stringify({ ...m, content: [...content, { type: 'text', text }] }), row.id)
+        return
+      }
+    }
+    this.append(sessionId, { role: 'user', content: text })
   }
   /**
    * If the session ends with unanswered tool_use blocks (crash/restart), answer them so the next request is valid.

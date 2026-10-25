@@ -1,4 +1,4 @@
-import type { WidgetActionResponse } from '@grokbot/protocol'
+import type { WidgetActionResponse } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
@@ -18,7 +18,7 @@ const rec = (v: unknown): Record<string, unknown> => {
 }
 
 // ---- core.confirm / core.choice ----
-interface Choice { title: string; body?: string; options: { id: string; label: string }[] }
+interface Choice { title: string; body?: string; options: { id: string; label: string }[]; multi: boolean; other: boolean }
 interface Confirm { title: string; body?: string; label: string }
 const head = (d: Record<string, unknown>) => ({ title: clip(d.title, 'title', 200), ...(d.body ? { body: clip(d.body, 'body', 2000) } : {}) })
 const parseChoice = (v: unknown): Choice => {
@@ -27,7 +27,7 @@ const parseChoice = (v: unknown): Choice => {
   if (!Array.isArray(o) || o.length < 2 || o.length > 6) throw new Error('"options" must list 2-6 choices')
   const options = o.map((x) => ({ id: clip(rec(x).id, 'id', 40), label: clip(rec(x).label, 'label', 80) }))
   if (new Set(options.map((x) => x.id)).size !== options.length) throw new Error('option ids must be unique')
-  return { ...head(d), options }
+  return { ...head(d), options, multi: d.multi === true, other: d.other !== false }
 }
 const parseConfirm = (v: unknown): Confirm => ({ ...head(rec(v)), label: clip(rec(v).label, 'label', 40) })
 
@@ -36,8 +36,16 @@ async function answer(ctx: Ctx, w: WidgetEntry, label: string): Promise<{ state:
   const agent = ctx.agents.get(w.agentId)
   if (!agent || agent.currentSessionId !== w.sessionId) throw new HttpError(409, 'Conversation closed')
   const title = (w.body.data as { title: string }).title
-  await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"] ${label}`, initiator: 'user', queue: true }) // a tap answers its card; it never steers a turn or skips other cards
-  return { state: 'done', note: label }
+  await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"] ${label}`, replyTo: w.entryId, initiator: 'user', queue: true }) // a tap answers its card; it never steers a turn or skips other cards
+  return { state: 'done', note: label.slice(0, 200) }
+}
+
+/** The owner closes the card without answering: no turn, just a notice for the Bot's next one. */
+const dismiss: WidgetAction = {
+  async run(ctx, w) {
+    ctx.suggestions.addNotice(w.agentId, `Owner dismissed your question "${(w.body.data as { title: string }).title}" without answering.`)
+    return { state: 'done', note: 'Dismissed' }
+  },
 }
 
 export const coreWidgets: Record<string, WidgetType> = {
@@ -45,13 +53,21 @@ export const coreWidgets: Record<string, WidgetType> = {
     parse: parseChoice,
     actions: {
       answer: {
-        input: { option: { type: 'string', max: 40 } },
+        // `options` = newline-joined ids (multi); `other` = free text.
+        input: { option: { type: 'string', max: 40 }, options: { type: 'string', max: 300 }, other: { type: 'string', max: 500 } },
         async run(ctx, w, input) {
-          const hit = (w.body.data as Choice).options.find((o) => o.id === input.option)
-          if (!hit) throw new HttpError(400, 'Not one of the options')
-          return answer(ctx, w, hit.label)
+          const d = w.body.data as Choice
+          const ids = typeof input.options === 'string' ? input.options.split('\n').filter(Boolean) : typeof input.option === 'string' ? [input.option] : []
+          const other = typeof input.other === 'string' ? input.other.trim() : ''
+          if (!ids.length && !other) throw new HttpError(400, 'Pick an option or write an answer')
+          if (ids.length > 1 && !d.multi) throw new HttpError(400, 'Pick one option')
+          if (other && !d.other) throw new HttpError(400, 'Free text is not allowed here')
+          const labels = ids.map((id) => d.options.find((o) => o.id === id)?.label ?? '')
+          if (labels.includes('')) throw new HttpError(400, 'Not one of the options')
+          return answer(ctx, w, [...labels, ...(other ? [`Other: ${other}`] : [])].join(', '))
         },
       },
+      dismiss,
     },
   },
   'core.confirm': {
@@ -59,6 +75,7 @@ export const coreWidgets: Record<string, WidgetType> = {
     actions: {
       confirm: { run: (ctx, w) => answer(ctx, w, (w.body.data as Confirm).label) },
       decline: { run: (ctx, w) => answer(ctx, w, 'No') },
+      dismiss,
     },
   },
 }
@@ -71,11 +88,13 @@ export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string; sin
 
 export const askOwner: ToolDef = {
   name: 'ask_owner',
-  description: 'Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice, or confirm for a yes/no. The answer arrives as their next message; end your turn after asking.',
+  description: 'Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice (multi: true lets them tick several), or confirm for a yes/no. Choices also offer a free-text "Other" unless other is false. Use only when you genuinely can\'t tell what the owner wants and the answer changes what you do. Don\'t ask for confirmations you can decide yourself; just do it and say so. The answer arrives as their next message; end your turn after asking.',
   properties: {
     title: S('The question, short'),
     body: S('Optional detail'),
     options: { type: 'array', items: { type: 'object', properties: { id: S('Short id'), label: S('Button text') }, required: ['id', 'label'] }, description: '2-6 choices (omit for yes/no)' },
+    multi: { type: 'boolean', description: 'Options become checkboxes (several may be picked)' },
+    other: { type: 'boolean', description: 'Offer a free-text "Other" answer on a choice (default true)' },
     confirm: { type: 'object', properties: { label: S('Button text, e.g. "Go ahead"') }, description: 'Yes/no card with this affirmative label' },
   },
   required: ['title'],
@@ -85,7 +104,7 @@ export const askOwner: ToolDef = {
     const opts = Array.isArray(i.options) ? (i.options as { id: string; label: string }[]) : undefined
     const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
     const posted = opts
-      ? c.widget('core.choice', { ...base, options: opts }, `${base.title}: ${opts.map((o) => o.label).join(' / ')}. Reply with your pick.`)
+      ? c.widget('core.choice', { ...base, options: opts, ...(i.multi === true ? { multi: true } : {}), ...(i.other === false ? { other: false } : {}) }, `${base.title}: ${opts.map((o) => o.label).join(' / ')}. Reply with your pick.`)
       : c.widget('core.confirm', { ...base, label }, `${base.title} (${label} / No). Reply to answer.`)
     if (!posted) return 'No card was shown (no owner view here). Ask in plain text instead.'
     return 'Asked; the answer arrives as the next message.'

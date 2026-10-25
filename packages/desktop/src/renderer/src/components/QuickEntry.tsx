@@ -1,6 +1,7 @@
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
+import { showHelp } from '../lib/helpme'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
 import { vd } from '../lib/voiceApi'
 
@@ -44,6 +45,8 @@ export function QuickEntry() {
   const send = async (openMain: boolean) => {
     const t = text.trim()
     if (!t || !bot) return
+    const line = showHelp(t, { view: 'chat' })
+    if (line) { setNote(line); setText(''); return }
     try {
       await api.sendPrompt(bot.id, t)
       pick(bot.id); setText(''); draft.clear()
@@ -67,7 +70,7 @@ export function QuickEntry() {
       </select>
       <textarea ref={area} rows={1} aria-label="Message" autoFocus value={text} placeholder={bot ? `Ask ${bot.name} anything` : 'Ask anything'}
         disabled={down} onChange={(e) => setText(e.target.value)} onKeyDown={key} />
-      {(down || note) && <div className="hint quick-note error-text" role="status">{down ? "Can't reach the Boathouse server. Is the app running?" : note}</div>}
+      {(down || note) && <div className={`hint quick-note${down ? ' error-text' : ''}`} role="status">{down ? "Can't reach the Boathouse server. Is the app running?" : note}</div>}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 // Pure format parsers; run inside extract.worker.ts, never on the server's event loop.
-import type { UploadKind } from '@grokbot/protocol'
+import type { UploadKind } from '@boathouse/protocol'
 import mammoth from 'mammoth'
 import { definePDFJSModule, extractText, getDocumentProxy } from 'unpdf'
 import * as XLSX from 'xlsx'

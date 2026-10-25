@@ -1,8 +1,9 @@
-import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@grokbot/protocol'
+import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
 import { toolSurface, type Target, type ToolCtx, type ToolDef, type TurnState } from './tools/types.js'
 import { redactSecrets, redactValue } from './redact.js'
+import { eventLine, quoted } from './eventline.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 
 export const ENTRY_OUTPUT_MAX = 20_000
@@ -33,6 +34,10 @@ export function auditView(redact: readonly string[] | undefined, input: Record<s
 export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; auditRedact?: ToolDef['auditRedact']; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string; thumb?: Thumb }): void {
   ctx.tx.update(entryId, { status: a.status, output: cap(redactSecrets(a.output), ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now(), ...(a.thumb ? { thumb: a.thumb } : {}) })
   ctx.audit.log('tool_call', agentId, { tool: a.tool, input: redactValue(a.input && typeof a.input === 'object' ? auditView(a.auditRedact, a.input as Record<string, unknown>) : a.input), surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
+  if (a.status !== 'done' || a.tool !== 'memory_note' || !a.output.startsWith('Saved')) return
+  const text = a.input && typeof a.input === 'object' ? (a.input as { text?: unknown }).text : undefined
+  const e = ctx.tx.get(entryId)
+  if (e && typeof text === 'string' && text.trim()) eventLine(ctx, e.agentId, e.sessionId, `Saved a memory ${quoted(text)}`, { kind: 'memory' })
 }
 
 /** `ToolCtx.widget` for one tool call: declared type, parsed data, 16 KB, 5 per call, nothing on quiet turns. */

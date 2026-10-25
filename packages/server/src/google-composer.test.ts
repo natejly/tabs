@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { createApp } from './http.js'
-import { accounts, net, sealRefresh } from './plugins/google/client.js'
+import { accounts, FULL_PERMS, LEGACY_SCOPES, net, sealRefresh } from './plugins/google/client.js'
 import { drafts, safeUrl } from './plugins/google/widgets.js'
 import { HOLD_MS, outbox, sweep } from './plugins/google/outbox.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
@@ -49,6 +49,7 @@ async function mk() {
   const post = (p: string, body?: unknown) => req('POST', p, body ?? {})
   const start = (await (await post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/callback' })).json()) as { url: string }
   await post('/api/apps/google/connect', { step: 'finish', code: 'c', state: new URL(start.url).searchParams.get('state') })
+  for (const a of accounts(m.ctx).list()) accounts(m.ctx).put({ ...a, perms: FULL_PERMS, granted: LEGACY_SCOPES }) // a new account is Read; these tests exercise every tool
   const t = { agent: m.ctx.agents.get(main.id)!, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId }
   const run = (name: string, input: Record<string, unknown>) => {
     const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
@@ -258,6 +259,7 @@ test('owner edits From while approving gmail_send: any connected account works, 
   const post = (p: string, body?: unknown) => app.request(p, { method: 'POST', headers: H, body: JSON.stringify(body ?? {}) })
   const start = (await (await post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/callback' })).json()) as { url: string }
   await post('/api/apps/google/connect', { step: 'finish', code: 'c', state: new URL(start.url).searchParams.get('state') })
+  for (const a of accounts(m.ctx).list()) accounts(m.ctx).put({ ...a, perms: FULL_PERMS, granted: LEGACY_SCOPES }) // a new account is Read; these tests exercise every tool
   const first = accounts(m.ctx).list()[0]!
   accounts(m.ctx).put({ id: 'b', email: 'b@x.com', color: 'teal', refresh: sealRefresh(m.ctx, 'ref-b'), connectedAt: 1 })
   await app.request(`/api/apps/google/bots/${main.id}`, { method: 'PUT', headers: H, body: JSON.stringify({ allowed: [first.id], default: first.id }) })

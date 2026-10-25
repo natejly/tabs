@@ -1,53 +1,83 @@
-import type { Entry } from '@grokbot/protocol'
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Entry, PlanItem } from '@boathouse/protocol'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
+import { nearBottom } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
-import { on } from '../lib/bus'
+import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
+import { consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
+import { freshArrive, noteArrive } from '../lib/arrive'
+import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
+import { botUsingScreen } from '../lib/screen'
+import { surfaceError } from '../lib/chatSend'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
-import { panelInit, type PanelAction } from '../lib/panel'
+import { paneWasOpenAfterReveal, panelInit, restorePaneTab, sideReveal, sideView, type PanelAction } from '../lib/panel'
+import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
-import { BotLabel } from './BotId'
-import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
+import { Avatar, Banner, CrewAvatar, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
+import { PluginPanels } from './PluginSurfaces'
+
 import { EntryView } from './entries/EntryView'
+import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
-import { ToolGroup } from './entries/ToolGroup'
+import { ChatEntries, SelectionQuote } from './entries/reactions'
+import { stoppable } from '../lib/replies'
+import { describeTool } from './entries/ToolCard'
+import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
+import { TypingIndicator } from './TypingIndicator'
+import { typingBots } from '../lib/typing'
+import { ScreenThumb } from './ScreenCard'
+import { WorkingMark } from './WorkingMark'
+import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import type { PaneTab } from '../lib/commands'
-import { RightPane } from './RightPane'
-import { SidePanel } from './SidePanel'
+import { useTile } from '../lib/tileContext'
+
+const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
+const SidePanel = lazy(() => import('./SidePanel').then((m) => ({ default: m.SidePanel })))
 
 const PAGE = 100
 
 /**
- * A Bot's 1:1 chat, or (a crew selected) the crew thread. `embedded` renders just transcript + composer, for the crew view
- * which supplies its own header.
+ * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle)
+ * and may swap the transcript + composer for `view`.
  */
-export function Chat({ embedded = false }: { embedded?: boolean }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, advancedMode, focusEntry, setFocusEntry } = useApp()
+export function Chat({ header: crewHeader, view }: { header?: (toggle: React.ReactNode) => React.ReactNode; view?: React.ReactNode }) {
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
-  const [entries, setEntries] = useState<Entry[]>([])
-  const [loaded, setLoaded] = useState(false)
-  const [hasMore, setHasMore] = useState(false)
+  const agentId = (crew ?? agent)!.id
+  const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
+  // Stale-while-revalidate: a cached chat renders on the first frame (no skeleton); load() refreshes it behind.
+  const cached = useRef(getChat(chatKey(agentId, sessionId))).current
+  const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
+  const [entries, setEntries] = useState<Entry[]>(cached?.entries ?? [])
+  const [loaded, setLoaded] = useState(!!cached)
+  const [hasMore, setHasMore] = useState(cached?.hasMore ?? false)
   const [ctxTick, setCtxTick] = useState(0)
-  const [hasPrev, setHasPrev] = useState(false)
+  const [hasPrev, setHasPrev] = useState(cached?.hasPrev ?? false)
   const [paneOpen, setPaneOpen] = useState(false)
-  const [paneReq, setPaneReq] = useState<{ tab: PaneTab; n: number } | null>(null)
+  const paneOpenRef = useRef(false)
+  paneOpenRef.current = paneOpen
+  const paneWasOpen = useRef(false)
+  const paneBeforeSide = useRef(false) // 'show-side' flips pane→side before the viewer's reveal effect runs, which would otherwise see the pane as already closed
+  const [sideOpen, setSideOpen] = useState(false)
+  const [paneReq, setPaneReq] = useState<{ tab: PaneTab; focus?: string; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState<Live[]>([])
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
-  const agentId = (crew ?? agent)!.id
+  const tile = useTile()
+  const active = useRef(true) // split-screen: window shortcuts and bus events act only in the focused tile
+  active.current = !tile || tile.focused
   const panel = panels[agentId] ?? panelInit
   const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])
 
   // Only the current session plus any the user revealed; replayed/updated entries of other sessions are ignored.
-  const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
   useEffect(() => setLive([]), [agentId, sessionId])
   const shown = useRef(new Set<string>())
   const add = useCallback((incoming: Entry[]) => setEntries((cur) => mergeEntries(cur, incoming.filter((e) => shown.current.has(e.sessionId)))), [])
@@ -62,14 +92,14 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   // ⌘I / Ctrl+I toggles the details pane.
   useEffect(() => {
-    if (crew) return
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { e.preventDefault(); setPaneOpen((v) => !v) }
+      if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { if (!active.current) return; e.preventDefault(); setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  const [loadGen, setLoadGen] = useState(0)
   const [confirming, setConfirming] = useState(false)
   useEffect(() => { if (!confirming) return; const t = setTimeout(() => setConfirming(false), 4000); return () => clearTimeout(t) }, [confirming])
   useEffect(() => setConfirming(false), [agentId])
@@ -78,24 +108,36 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     ;(crew ? api.freshCrew(crew.id) : api.freshSession(agentId)).catch((e) => setError(errText(e)))
   }
 
-  const load = useCallback(() => {
+  const load = useCallback((force = false) => {
     let cancelled = false
     setError(null)
     shown.current = new Set([sessionId])
-    setEntries([])
-    setHasPrev(false)
+    const c = force ? undefined : getChat(chatKey(agentId, sessionId))
+    setEntries(c?.entries ?? [])
+    setHasPrev(c?.hasPrev ?? false)
+    if (c) { setHasMore(c.hasMore); setLoaded(true) }
     api.transcript(agentId, undefined, PAGE, sessionId)
       .then((r) => {
         if (cancelled) return
-        add(r.entries)
-        setHasMore(r.entries.length >= PAGE)
+        const { gap } = dropGap(c?.entries, [], r.entries, PAGE)
+        if (gap) { const from = r.entries[0]!.seq; setEntries((cur) => cur.filter((e) => e.seq >= from)); setHasPrev(false) } // stale cache, hole before the page: start over from the page
+        add(r.entries) // merges into the cached/live entries by id and updatedSeq, never replaces them
+        const older = !gap && !!c?.entries[0] && !!r.entries[0] && c.entries[0].seq < r.entries[0].seq // cache already reaches further back
+        setHasMore(older ? c!.hasMore : r.entries.length >= PAGE)
+        setLoadGen((n) => n + 1)
         setLoaded(true)
-        probe(r.entries[0]?.seq)
+        if (!older) probe(r.entries[0]?.seq)
+        fetched.current = true
       })
       .catch((e) => { if (!cancelled) { setError(errText(e)); setLoaded(true) } })
     return () => { cancelled = true }
   }, [agentId, sessionId, add, probe])
   useEffect(() => load(), [load])
+  useEffect(() => on('refresh-chat', () => load(true)), [load])
+  const fetched = useRef(false)
+  useEffect(() => { fetched.current = false }, [agentId, sessionId])
+  // Keep the cache current (cheap Map write; storage is debounced inside).
+  useEffect(() => { if (loaded && entries.length) putChat(chatKey(agentId, sessionId), { entries, hasMore, hasPrev }, fetched.current) }, [loaded, entries, hasMore, hasPrev, agentId, sessionId])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
 
   // Wait for the transcript so `since` starts from what we already have.
@@ -112,7 +154,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
         // Turn boundary: an owner message clears "don't auto-open". Replays of old entries must not reopen anything.
         if (m.data.createdAt < mountedAt.current - 10_000) return
-        if (b.kind === 'user_message' && b.initiator === 'user') dispatch({ t: 'ownerMessage' })
+        if (b.kind === 'user_message' && b.initiator === 'user') { atBottom.current = true; setShowJump(false); dispatch({ t: 'ownerMessage' }) } // sending jumps back to the newest, even when scrolled up to an old message
         else if (b.kind === 'artifact') dispatch({ t: 'artifact', item: { type: b.type, id: b.id, title: b.title, version: b.version } })
       },
     },
@@ -120,11 +162,52 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   )
 
 
+  useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
+  const prevTabs = useRef(0)
+  const prevActive = useRef<string | null>(null)
+  const seenSide = useRef(false)
+  const holdSide = useRef(false)
+  const snapSide = () => { prevTabs.current = panel.tabs.length; prevActive.current = panel.active; seenSide.current = true }
+  const applyPane = () => {
+    const p = consumePane()
+    if (!p) return false
+    setSideOpen(false); setPaneOpen(true)
+    setPaneReq((r) => ({ tab: p.tab as PaneTab, focus: p.focus, n: (r?.n ?? 0) + 1 }))
+    return true
+  }
   useEffect(() => {
-    const offNew = on('new-conversation', startFresh)
-    const offStop = on('stop-run', () => { (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
-    const offComputer = on('open-computer', () => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab: 'Computer', n: (r?.n ?? 0) + 1 })) })
-    return () => { offNew(); offStop(); offComputer() }
+    // A Code-rail click from another Bot or page sets this before this chat mounts.
+    if (active.current && applyPane()) { snapSide(); return }
+    if ((peekSide() || holdSide.current) && active.current) {
+      consumeSide(); holdSide.current = false
+      setPaneOpen(false); setSideOpen(true); snapSide(); return
+    }
+    if (peekSide()) return
+    setSideOpen(false)
+    snapSide()
+  }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (sideReveal({ n: prevTabs.current, active: prevActive.current }, { n: panel.tabs.length, active: panel.active }, !seenSide.current)) {
+      paneWasOpen.current = paneWasOpenAfterReveal(paneOpenRef.current, sideOpen, paneWasOpen.current || paneBeforeSide.current)
+      paneBeforeSide.current = false
+      setSideOpen(true); setPaneOpen(false)
+    }
+    snapSide()
+  }, [panel.tabs.length, panel.active]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const offNew = on('new-conversation', () => { if (active.current) startFresh() })
+    const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
+    const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); setPaneOpen(false); setSideOpen(true) })
+    const offSide = on('show-side', () => {
+      if (!active.current) return
+      holdSide.current = true
+      if (paneOpenRef.current) paneBeforeSide.current = true
+      consumeSide()
+      setPaneOpen(false); setSideOpen(true)
+      setTimeout(() => { holdSide.current = false }, 0)
+    })
+    const offPane = on('open-pane', () => { if (active.current) applyPane() })
+    return () => { offNew(); offStop(); offComputer(); offSide(); offPane() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
@@ -152,21 +235,50 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   // Auto-scroll only while the user is at the bottom.
   const scroller = useRef<HTMLDivElement>(null)
-  const atBottom = useRef(true)
-  const onScroll = () => {
-    const el = scroller.current!
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-  }
+  const atBottom = useRef(!restoreTop.current && (cached?.atBottom ?? true))
+  const [showJump, setShowJump] = useState(restoreTop.current !== null)
+  const onScroll = () => { const el = scroller.current!; atBottom.current = nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current) }
+  const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
+  const firstScroll = useRef(true)
+  useEffect(() => { if (firstScroll.current) { firstScroll.current = false; return } atBottom.current = true; setShowJump(false) }, [agentId, sessionId])
+  const col = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const c = col.current
+    if (!c) return
+    const ro = new ResizeObserver(() => { const el = scroller.current; if (el && atBottom.current && !anchor.current) el.scrollTop = el.scrollHeight })
+    ro.observe(c)
+    return () => ro.disconnect()
+  }, [])
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
+    if (restoreTop.current !== null) { el.scrollTop = restoreTop.current; restoreTop.current = null }
+    else if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
     else if (atBottom.current) el.scrollTop = el.scrollHeight
-  }, [entries, agent?.status, floor?.thinking.length])
+  }, [entries, live, agent?.status, floor?.thinking.length])
 
-  const items = useMemo(() => groupEntries(entries.filter((e) => visibleEntry(e, advancedMode))), [entries, advancedMode])
+  const feed = useMemo(() => entries.filter((e) => visibleEntry(e, devMode)), [entries, devMode])
+  const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
+  const plan = useMemo(() => {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const b = entries[i]!.body
+      if (b.kind === 'plan') return b.todos
+    }
+    return undefined as PlanItem[] | undefined
+  }, [entries])
+  const arrive = useRef(freshArrive())
+  const arriveGen = useRef(0)
+  const resetArrive = loaded && arriveGen.current !== loadGen
+  if (resetArrive) arriveGen.current = loadGen
+  const arrived = noteArrive(arrive.current, feed, { loaded, animate: !devMode, reset: resetArrive })
+  if (arrived !== arrive.current) arrive.current = arrived
 
-  const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
+  const bubbles = bubblesOn(settings?.messageBubbles, devMode)
+  const runs = useMemo(() => bubbleRuns(items), [items])
+  const senders = useMemo(() => (crew ? senderRuns(items) : null), [items, crew])
+
+  const shared = useMemo(() => ({ entries, stopIds: stoppable(entries) }), [entries])
+  const totals = useMemo(() => (devMode ? conversationTotals(entries) : null), [entries, devMode])
 
   // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
   useEffect(() => {
@@ -181,50 +293,111 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     setTimeout(() => el.classList.remove('entry-flash'), 2200) // no cleanup: clearing the request re-runs this effect
   }, [loaded, focusEntry, agentId, setFocusEntry])
 
+  const [pending, setPending] = useState(false)
+  useEffect(() => { if (agent && agent.status !== 'idle') setPending(false) }, [agent])
+  const backTab = panel.tabs.length === 0 ? restorePaneTab(paneWasOpen.current, currentPane()?.tab) : null
+  useEffect(() => {
+    if (!backTab) return
+    paneWasOpen.current = false
+    setSideOpen(false)
+    setPaneOpen(true)
+    setPaneReq((r) => ({ tab: backTab as PaneTab, focus: currentPane()?.focus, n: (r?.n ?? 0) + 1 }))
+  }, [backTab])
   if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : agent!.status !== 'idle'
+  const drafting = !devMode && entries.some((e) => e.sessionId === sessionId && e.body.kind === 'assistant_text' && e.body.streaming)
+  const presence = agent && (pending || drafting) && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
+  // Plain mode: three dots per active Bot until its reply text starts streaming.
+  const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) ? [agent.id] : []
+  const typing = devMode ? [] : typingBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
-  const header = agent && (
+  const toggle = (
+    <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
+      <button type="button" data-shortcut="details" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
+        aria-pressed={paneOpen} onClick={() => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }}>
+        <Icon name="panel" />
+      </button>
+    </Tip>
+  )
+  const header = crew ? crewHeader?.(toggle) : agent && (
     <header className="chat-head">
-      <Avatar agent={agent!} size="md" />
       <div className="chat-title">
-        <BotLabel agent={agent!} heading meta={<span className="status"><span className={`dot ${agent!.status}`} aria-hidden="true" /> {agentStatusLabel(agent!.status)}</span>} />
+        <h1 className="truncate">{agent.name}</h1>
+        <span className={`dot ${agent.status}`} role="img" aria-label={agentStatusLabel(agent.status)} />
       </div>
       <span className="spacer" />
-      <Tip label={`${paneOpen ? 'Hide' : 'Show'} details (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}I)`}>
-        <button className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide details' : 'Show details'}
-          aria-pressed={paneOpen} onClick={() => setPaneOpen((v) => !v)}>
-          <Icon name="panel" />
-        </button>
-      </Tip>
+      {tile && (
+        <>
+          <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
+        </>
+      )}
+      {toggle}
     </header>
   )
   const body = (
     <>
-      <div className="transcript" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
-        <div className="transcript-col">
+      <div className="transcript-wrap">
+      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
+        <ChatEntries.Provider value={shared}>
+        <div className="transcript-col" ref={col}>
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
           {!loaded && <SkeletonList rows={4} />}
-          {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{error}</Banner>}
+          {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {loaded && !error && entries.length === 0 && (
-            <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <Icon name="folder" size={22} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
+            <>
+              <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={56} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
+              {agent && !crew && (
+                <div className="chip-row starters">
+                  {startersFor(agent).map((s) => <button key={s} type="button" className="chip" onClick={() => emit('prefill', s)}>{s}</button>)}
+                </div>
+              )}
+            </>
           )}
-          {items.map((it) => it.type === 'tools'
-            ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
-            : (
-              <div key={it.entry.entryId} id={`entry-${it.entry.entryId}`} className={it.entry.body.kind === 'widget' ? 'entry-widget' : undefined}>
-                <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} />
+          {items.map((it, i) => {
+            if (it.type === 'tools') return devMode
+              ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
+              : null
+            if (it.type === 'subagent') return <div key={`s-${it.taskId}`}><SubagentFold title={it.title} entries={it.entries} /></div>
+            const r = runs[i]
+            const wrapped = !!(bubbles && r.side)
+            const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
+            const view = (
+              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : ''].filter(Boolean).join(' ') || undefined}>
+                <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
               </div>
-            ))}
-          {live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
-          {agent && <Presence agent={agent} />}
-          {thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
+            )
+            const out = wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
+            const sr = senders?.[i]
+            const who = sr?.sender ? agents.find((a) => a.id === sr.sender) : undefined
+            if (!sr?.sender) return out
+            // Group chats: name above the first bubble of a run, avatar beside the last (iMessage style).
+            return (
+              <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
+                <span className="sender-avatar" aria-hidden={!sr.last}>{sr.last && who && <Avatar agent={who} size="sm" />}</span>
+                <div className="sender-body">
+                  {sr.first && <div className="sender-name">{who?.name ?? 'A Bot'}</div>}
+                  {out}
+                </div>
+              </div>
+            )
+          })}
+          {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
+          {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
+          {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
+          {presence && devMode && <Presence agent={presence} />}
+          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} />)}
+          {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
+          {crew && !devMode && typing.length === 0 && (busy || pending) && !drafting && <WorkingMark />}
         </div>
+        <SelectionQuote agentId={agentId} />
+        </ChatEntries.Provider>
+      </div>
+      {showJump && <button className="btn icon chat-jump" onClick={jump} aria-label="Jump to latest"><span style={{ display: 'flex', transform: 'rotate(90deg)' }}><Icon name="chevron" /></span></button>}
       </div>
 
       {totals && totals.turns > 0 && (
@@ -241,19 +414,42 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
         </div>
       )}
-      <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy} waiting={waiting} halted={halted}
+      <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
         onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
         onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
     </>
   )
-  if (embedded) return body
+  const shownSide = backTab ? null : sideView(sideOpen, panel.tabs, panel.active)
   return (
     <div className="chat-layout">
-      <section className="chat" aria-label={`Chat with ${name}`}>
+      <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {header}
-        {body}
+        {view ?? body}
+        {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>
-      {panel.tabs.length > 0 ? <SidePanel state={panel} dispatch={dispatch} /> : paneOpen && <RightPane agent={agent!} request={paneReq} />}
+      {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => setSideOpen(false)} />}
+      {(shownSide === 'file' || shownSide === 'code') && <Suspense fallback={null}><SidePanel state={panel} dispatch={dispatch} /></Suspense>}
+      {!shownSide && (paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={null}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
     </div>
+  )
+}
+
+function LiveToolPanel({ entries, live, onClose }: { entries: Entry[]; live: Live[]; onClose(): void }) {
+  const tools = entries.flatMap((e) => (e.body.kind === 'tool_call' ? [e.body] : []))
+  const t = [...tools].reverse().find((x) => x.status === 'running') ?? tools.at(-1)
+  const stream = [...live].reverse().find((l) => !l.done)
+  const described = t ? describeTool(t) : null
+  const title = described?.label ?? stream?.name ?? 'working…'
+  const preview = described?.preview
+  const tail = (t?.outputTail ?? t?.output ?? stream?.input ?? '').split('\n').slice(-12).join('\n')
+  return (
+    <aside className="live-panel" aria-label="Tool running">
+      <div className="row gap">
+        <strong className="grow">{t || stream ? 'working…' : 'Nothing running'}</strong>
+        <button type="button" className="btn ghost icon" aria-label="Close tool panel" onClick={onClose}><Icon name="x" /></button>
+      </div>
+      <div className="truncate">{title}{preview ? ` · ${preview}` : ''}</div>
+      {tail && <pre className="live-panel-out">{tail}</pre>}
+    </aside>
   )
 }

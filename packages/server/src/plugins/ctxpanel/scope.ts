@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import type { Agent, ContextOverride } from '@grokbot/protocol'
-import { TOOL_SEARCH_MODES } from '@grokbot/protocol'
+import type { Agent, ContextOverride } from '@boathouse/protocol'
+import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 

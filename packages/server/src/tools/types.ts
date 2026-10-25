@@ -1,4 +1,4 @@
-import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb } from '@grokbot/protocol'
+import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb } from '@boathouse/protocol'
 import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
 
@@ -10,6 +10,8 @@ export interface Target {
   mSessionId: string // Claude message history session
   author?: string // authorAgentId on entries (the Bot speaking in a shared thread)
   via?: string // tool_use id of the call this turn runs inside (an ask_bot side session): its tool cards group under that call
+  /** Subagent transcript (`sub:<taskId>`). Owner-facing cards stay on `tSessionId`. */
+  sideSessionId?: string
 }
 
 /** Mutable per-turn state shared by every tool call of one runConversation. */
@@ -27,6 +29,10 @@ export interface TurnState {
   /** Source of the run (suggestions are held for proactive turns, S3). */
   source: Initiator
   why?: string
+  /** Set by `reply_to`: the entry this turn's remaining text replies to (default: the message the turn answers). */
+  replyTo?: string
+  /** The owner message this turn answers (`react` defaults to it). */
+  messageId?: string
 }
 
 export interface ToolCtx {
@@ -43,6 +49,8 @@ export interface ToolCtx {
   source: Initiator
   /** Subagent children may not spawn more subagents. */
   isChild: boolean
+  /** Subagent tool allowlist. Undefined = the default set (no terminal tools for a child). */
+  grant?: readonly string[]
   turn: TurnState
   /** Set when {{vault:...}} placeholders were filled in: may this host receive them (every redirect hop must pass)? */
   vaultAllows?: (host: string) => boolean

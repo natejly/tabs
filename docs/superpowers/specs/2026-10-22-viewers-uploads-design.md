@@ -8,7 +8,7 @@ Base: build on the integration branch after `swarm/files` and `swarm/providers` 
 
 ## Why
 
-Grok renders markdown, PDF, xlsx, Mermaid and an HTML preview. Claude Desktop reads PDFs. Today the composer takes images only, Bot files take text only (the files spec lists "PDF and DOCX import" as a non-goal), and the Viewer shows only markdown and sandboxed HTML. The owner can't drop in a contract, a spreadsheet or a diagram and expect the Bot to understand and show it.
+Boathouse renders markdown, PDF, xlsx, Mermaid and an HTML preview. Claude Desktop reads PDFs. Today the composer takes images only, Bot files take text only (the files spec lists "PDF and DOCX import" as a non-goal), and the Viewer shows only markdown and sandboxed HTML. The owner can't drop in a contract, a spreadsheet or a diagram and expect the Bot to understand and show it.
 
 Success looks like this:
 
@@ -189,7 +189,7 @@ Desktop (`packages/desktop/src/test`, logic only, no DOM libs):
 
 - Attachment accept/reject helper (types, sizes, counts, messages), the `kind` to viewer mapping, `pageCsp` includes `worker-src` and `font-src` and still has no `unsafe-eval`, the sheet virtualization window math, the "contains math" and "closed mermaid fence" detectors, and the filename display sanitizer.
 
-Smoke via the screenshot hook: extend `GROKBOT_SCREENSHOT` (`packages/desktop/src/main/screenshot.ts`) with a `viewers` step that opens a built-in demo fixture of each kind in the side panel (served from the dev mock in `lib/mock.ts`, no server needed) and captures `viewer-pdf.png`, `viewer-sheet.png`, `viewer-image.png`, `viewer-markdown.png` (mermaid + KaTeX), and `composer-chips.png`. The hook also collects `console-message` and CSP violation events during the step and fails if any are seen.
+Smoke via the screenshot hook: extend `BOATHOUSE_SCREENSHOT` (`packages/desktop/src/main/screenshot.ts`) with a `viewers` step that opens a built-in demo fixture of each kind in the side panel (served from the dev mock in `lib/mock.ts`, no server needed) and captures `viewer-pdf.png`, `viewer-sheet.png`, `viewer-image.png`, `viewer-markdown.png` (mermaid + KaTeX), and `composer-chips.png`. The hook also collects `console-message` and CSP violation events during the step and fails if any are seen.
 
 Manual / screenshot checklist (the builder looks at each PNG, per the repo's screenshot rule):
 

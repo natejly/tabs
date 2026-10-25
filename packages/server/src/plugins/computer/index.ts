@@ -1,40 +1,41 @@
-import type { BoxResponse } from '@grokbot/protocol'
-import { accessSync, constants } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { log } from '../../log.js';
+import type { BoxResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { HttpError } from '../../util.js'
+import { errMsg, HttpError } from '../../util.js'
 import type { ToolDef, TurnState } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { controlFor } from './control.js'
 import { createBoxBrowser } from './browser.js'
 import { closeViewers, displayRoutes, displayUpgrades } from './display.js'
-import { boxName, createDockerBox, dockerCli } from './docker.js'
+import { appleBackend, cliOnPath, containerInstalled, dockerBackend, wrapBackend, type ComputerBackend } from './backend.js'
+import { boxName, containerCli, createDockerBox, dockerCli } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
 import { sandboxFor } from './sandbox.js'
+import { buildImageSoon, runSetup, setupRoutes, underTest } from './setup.js'
 import { computerTool } from './tool.js'
+import { handoffTool } from './handoff.js'
 import { deliveredIn, deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
 import { boxTools } from './tools.js'
 import { computerWidgets, plainName } from './widgets.js'
 
+const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { log.error('plugin', `[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } })
+
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
-const docker = (ctx: Ctx) => {
-  const box = createDockerBox(ctx.cfg.boxImage, { maxRunning: ctx.cfg.maxBoxes, mounts: (id) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { console.error(`[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } }) })
-  // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container.
-  const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: ctx.cfg.boxImage })
+const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
+  const raw = backend.kind === 'apple-container' ? containerCli : dockerCli
+  const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx), onFallback: () => buildImageSoon(backend.kind) })
+  // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
+  const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin })
+  void box.adoptRunning?.().catch(() => {})
   return Object.assign(box, { display, pipe: display.openPipe })
 }
 
-/** Is the docker CLI on PATH? Status is read on every render and turn, so the answer is cached for 30 s. */
-let dockerSeen: { at: number; path: string; ok: boolean } | null = null
-export const dockerInstalled = (): boolean => {
-  const path = process.env.PATH ?? ''
-  if (dockerSeen && dockerSeen.path === path && Date.now() - dockerSeen.at < 30_000) return dockerSeen.ok
-  const exe = process.platform === 'win32' ? 'docker.exe' : 'docker'
-  const ok = path.split(delimiter).some((d) => { try { accessSync(join(d, exe), constants.X_OK); return true } catch { return false } })
-  dockerSeen = { at: Date.now(), path, ok }
-  return ok
-}
+/** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
+export const dockerInstalled = (): boolean => cliOnPath('docker')
+
+const SETUP = 'Open Settings › System to set up Bot computers.'
+const APPLE_MISSING = `Apple containers aren't installed. ${SETUP}`
 
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
 const usedBox = new WeakSet<TurnState>()
@@ -49,7 +50,7 @@ const computer: PluginManifest = {
   icon: 'terminal',
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
-  tools: [...base, computerTool],
+  tools: [...base, computerTool, handoffTool],
   // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools only.
   forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: base }),
   hot: ['box_shell', 'box_read_file', 'box_write_file', 'box_list_directory', 'deliver'],
@@ -60,18 +61,34 @@ const computer: PluginManifest = {
   requires: 'box',
   consumes: ['sandbox'],
   provides: [
-    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: docker,
-      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: 'Install Docker to give Bots their own computer' }) },
+    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: sandboxOf(dockerBackend),
+      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: SETUP }) },
+    { slot: 'sandbox', id: 'apple-container', label: 'Apple containers', description: 'One lightweight Linux VM per Bot, via Apple\'s container CLI', impl: sandboxOf(appleBackend),
+      status: () => (containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }) },
     { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: (ctx) => createBoxBrowser((id) => sandboxFor(ctx, id)),
-      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: "Runs in the Bot's computer, which needs Docker" }) },
+      status: (ctx) => {
+        const apple = ctx.slots.chosen('sandbox') === 'apple-container'
+        if (apple) return containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }
+        return dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: `The browser runs in the Bot's computer. ${SETUP}` }
+      } },
   ],
+  // First run: start the runtime and build the box image without a terminal. Skipped under tests, like the health check.
+  start: (ctx) => {
+    if (underTest()) return () => {}
+    const t = setTimeout(() => void runSetup(ctx), 5_000)
+    t.unref()
+    return () => clearTimeout(t)
+  },
   // ponytail: resets the Bot's chosen sandbox only; a box left on another provider after a switch is not reaped.
   upgrades: displayUpgrades,
   // Prompt bytes stay as they were: the how-to lives in the tool description, and this block appears only after the owner took the screen.
   context(ctx, agent, has) {
-    return has('computer') && controlFor(ctx).takenSinceAction(agent.id) !== undefined
-      ? 'The owner took control of your screen since you last acted. Take a fresh screenshot before you act.'
-      : undefined
+    if (!has('computer')) return undefined
+    const ctl = controlFor(ctx)
+    if (ctl.takenSinceAction(agent.id) === undefined) return undefined
+    const note = ctl.noteFor(agent.id)
+    const base = 'The owner took control of your screen since you last acted. Take a fresh screenshot before you act.'
+    return note ? `${base}\nThe owner left a note: ${note}` : base
   },
   onAgentDelete: (ctx, id) => {
     closeViewers(id, 'Bot deleted')
@@ -80,6 +97,7 @@ const computer: PluginManifest = {
   },
   routes(app, ctx) {
     displayRoutes(app, ctx)
+    setupRoutes(app, ctx)
     const answer = async (id: string, act?: 'reset' | 'stop'): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)
       const provider = ctx.slots.chosen('sandbox', agent)
@@ -87,12 +105,12 @@ const computer: PluginManifest = {
         if (agent?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
         const box = ctx.slots.get('sandbox', { agent })
         if (act === 'reset') {
-          await box.reset(id)
+          try { await box.reset(id) } catch (e) { throw e instanceof HttpError ? e : new HttpError(503, errMsg(e)) }
           ctx.audit.log('box_reset', id, { agentId: id })
         } else {
           closeViewers(id, 'stopped')
           if (controlFor(ctx).stop(id)) ctx.audit.log('display_control', id, { agentId: id, on: false, reason: 'stopped' })
-          await box.stop?.(id)
+          try { await box.stop?.(id) } catch (e) { throw e instanceof HttpError ? e : new HttpError(503, errMsg(e)) }
           ctx.audit.log('box_stop', id, { agentId: id })
         }
         return { state: await box.state(id), provider, label: box.label(id) }

@@ -1,12 +1,12 @@
 # Chrome login import into the Bot's computer
 
-Status: design, 2026-10-22. It builds on the plugin hooks, the apps/tool-policy spec (`2026-10-21-apps-google-mcp-design.md`), `packages/server/src/secrets.ts` (providers swarm), the capability-slots spec (`2026-10-22-capability-slots-design.md`, implemented: the `browser` slot), and the live-view spec (the `box` browser provision with a CDP endpoint). Reference: Grok Bot `sand_import_chrome_cookies`, `listChromeCookieAllowItems`, `importChromeCookies`, `listCookieOriginGrants`, `putCookieOriginGrants`.
+Status: design, 2026-10-22. It builds on the plugin hooks, the apps/tool-policy spec (`2026-10-21-apps-google-mcp-design.md`), `packages/server/src/secrets.ts` (providers swarm), the capability-slots spec (`2026-10-22-capability-slots-design.md`, implemented: the `browser` slot), and the live-view spec (the `box` browser provision with a CDP endpoint). Reference: Boathouse `sand_import_chrome_cookies`, `listChromeCookieAllowItems`, `importChromeCookies`, `listCookieOriginGrants`, `putCookieOriginGrants`.
 
 Size: medium-large, about 1,800-2,500 LOC including tests (daemon `chrome.ts` + sqlite3 reader + decrypt + tests ~600; protocol and executor/bridge wiring ~150; server plugin with routes, grants and CDP inject/revoke ~500; renderer picker + grants list + tests ~500). Roughly 2-3 Sonnet-days once the real `browser:box` provision exists. The live-view work is a hard prerequisite and is not counted.
 
 ## Why
 
-The Bot's computer has its own browser, and it is signed in to nothing. Making the owner log in to every site by hand inside the live view is slow, and impossible for sites with passkeys or 2FA. Grok Bot lets the owner copy selected logins from the Mac's Chrome into the Bot's browser. We do the same, but only for sites the owner picks, and the raw cookies never rest anywhere except the box's browser profile.
+The Bot's computer has its own browser, and it is signed in to nothing. Making the owner log in to every site by hand inside the live view is slow, and impossible for sites with passkeys or 2FA. Boathouse lets the owner copy selected logins from the Mac's Chrome into the Bot's browser. We do the same, but only for sites the owner picks, and the raw cookies never rest anywhere except the box's browser profile.
 
 ## Goals
 
@@ -103,7 +103,7 @@ Chrome-import is implemented and tested against a fake browser provider plugin (
 
 ### Desktop UI (Apps → Computer → Chrome logins)
 
-Grok Bot simplicity: one list, one button.
+Boathouse simplicity: one list, one button.
 
 - Empty state: "Let the Bot use your Chrome logins on sites you choose." Button **Choose sites…**.
 - Picker (modal): search box over `origins` (client-side filter by substring), rows `github.com · 14 cookies · used 2 days ago`, checkboxes, **Import 3 sites**. Sites already granted are shown ticked and labelled "Imported".

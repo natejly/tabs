@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { makeCtx, waitFor } from '../../testutil.js'
 import { Cast } from './testcast.js'
 

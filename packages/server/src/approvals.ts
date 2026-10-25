@@ -1,10 +1,13 @@
 import crypto from 'node:crypto'
-import { SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@grokbot/protocol'
-import type { Presentation, ApprovalResolution, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@grokbot/protocol'
+import { SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
+import type { Presentation, ApprovalResolution, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
+import { QUICK_SURE, quickChecksActive, triage } from './decisions.js'
+import { isDestructive } from './destructive.js'
 import { redactSecrets, redactValue } from './redact.js'
 import { auditView } from './toolpipeline.js'
+import { noteVoiceApproval } from './plugins/voice/thread.js'
 import { errMsg, HttpError, uid } from './util.js'
 import type { Target } from './tools/types.js'
 
@@ -45,6 +48,15 @@ const REVIEW_SCHEMA = {
   required: ['verdict', 'reason'],
   additionalProperties: false,
 }
+const HUMAN_NAME = /(?:^|[^a-z0-9])(?:send|pay|payment|purchase|delete|charge|transfer|spend)(?:[^a-z0-9]|$)/i
+/** Host actions, sends, payments and deletes always go to the owner. Quick checks must not allow or block them. */
+export function alwaysHuman(surface: string, toolName: string, input: unknown): boolean {
+  if (surface.startsWith('host_') || surface === 'outbound') return true
+  if (HUMAN_NAME.test(toolName)) return true
+  const cmd = input && typeof input === 'object' && typeof (input as { command?: unknown }).command === 'string' ? (input as { command: string }).command : ''
+  return !!cmd && isDestructive(cmd)
+}
+
 const REVIEW_SYSTEM = `You review one tool call that an AI assistant wants to run on behalf of its owner, and decide whether it may run without asking the owner.
 Return "allow" when the call is clearly consistent with what the owner asked for and is low risk (reversible, local to the assistant's own sandbox, no secrets leaving, no destructive effects).
 Return "block" when the owner's rules forbid it or it is clearly harmful or unrelated to the request.
@@ -78,8 +90,20 @@ export async function autoReview(
     allowRules: allowInstructions,
     blockRules: blockInstructions,
   })
+  if (quickChecksActive(ctx)) {
+    if (alwaysHuman(p.surface, p.toolName, p.input)) return { verdict: 'ask', reason: 'This needs you' }
+    const o = { agentId: p.agentId, source: 'triage' }
+    const [consistent, reversible, harmful] = await Promise.all([
+      triage(ctx, "Is this consistent with the owner's request?", user, o),
+      triage(ctx, 'Is this low-risk and reversible?', user, o),
+      triage(ctx, 'Is this harmful?', user, o),
+    ])
+    if (harmful !== null && harmful >= QUICK_SURE) return { verdict: 'block', reason: 'Quick check: this looks harmful' }
+    if (consistent !== null && consistent >= QUICK_SURE && reversible !== null && reversible >= QUICK_SURE)
+      return { verdict: 'allow', reason: 'Quick check: this matches the request and is reversible' }
+  }
   try {
-    const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: REVIEW_SYSTEM, user, schema: REVIEW_SCHEMA, agentId: p.agentId })) as Partial<ReviewResult>
+    const r = (await ctx.claude.review({ model: ctx.settings.lowModel(p.agentId ? ctx.agents.get(p.agentId) : undefined), system: REVIEW_SYSTEM, user, schema: REVIEW_SCHEMA, agentId: p.agentId })) as Partial<ReviewResult>
     if (r.verdict === 'allow' || r.verdict === 'block' || r.verdict === 'ask') return { verdict: r.verdict, reason: String(r.reason ?? '') }
     return { verdict: 'ask', reason: 'Reviewer gave an invalid answer' }
   } catch (e) {
@@ -221,6 +245,7 @@ export class Approvals {
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
         approvalId, toolName: p.toolName, surface: p.surface, input: p.auditInput ?? p.input, status, ...(p.presentation && !p.auditRedact?.length ? { presentation: p.presentation } : {}), ...extra, // a tool whose audit input is redacted (message bodies) keeps its card out of the audit log too
       })
+      if (status === 'pending') noteVoiceApproval(ctx, t.agent.id, base.title)
       return approvalId
     }
 

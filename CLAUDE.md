@@ -21,10 +21,10 @@ Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in onl
 ## UI rules
 
 - When the valid values are a known set (models, providers, Bots, crews, timezones, devices), use a select or searchable dropdown, never free text.
-- The power-user switch is called "Tweaker mode" in all copy. The internal key `advancedMode` stays.
+- The power-user switch is called "Dev mode" in all copy. The internal key is `devMode` (renamed from `advancedMode` / localStorage `boathouse.tweaker`; both old keys are still read as fallbacks).
 
 ## Working on this repo
 
-- The owner's dev app runs from the `build` worktree on `localhost:4000` with data in `~/.grokbot-clone`. Never use that port or data dir for tests. Give every throwaway server or Electron run its own `PORT`, `GROKBOT_DATA_ROOT` and `--user-data-dir`.
+- The owner's dev app runs from the `build` worktree on `localhost:4000` with data in `~/.boathouse`, or `~/.grokbot-clone` when that folder already has data. Never use that port or those data dirs for tests. Give every throwaway server or Electron run its own `PORT`, `BOATHOUSE_DATA_ROOT` and `--user-data-dir`.
 - Kill only processes you started (by PID). Never use pattern kills like `pkill -f`.
-- Keep `pnpm typecheck && pnpm test` green. Run `pnpm e2e` (Playwright) for UI changes.
+- QA per change: write a scoped spec at `packages/desktop/e2e/pr/<branch-slug>.spec.ts` for your changes and run `pnpm typecheck && pnpm test:scoped`. Do NOT run the full suite (`pnpm e2e`, `pnpm test`, `pnpm test:full`) per PR; it runs nightly and before rebuilds. See `docs/testing.md`.

@@ -1,4 +1,4 @@
-import { normalizeLayout, type Agent, type Crew, type CrewLayout, type CrewsState } from '@grokbot/protocol'
+import { normalizeLayout, type Agent, type Crew, type CrewLayout, type CrewsState } from '@boathouse/protocol'
 
 // Pure rail model + layout edits (unit-tested). Every edit takes a normalized layout and returns a new one; the Sidebar PUTs it.
 
@@ -44,6 +44,30 @@ export function railModel(agents: A[], st: CrewsState, opts: { keep?: string | n
   })
   bench.sort((x, y) => Number(!!x.archived) - Number(!!y.archived) || last(y) - last(x))
   return { pinned, crews, recent: recent.map((a) => a.id), bench: bench.map((a) => ({ id: a.id, archived: !!a.archived })) }
+}
+
+/** Bots the rail doesn't list: hidden (except the open one), plus archived when there's no Bench (`withArchived`). Hidden first. */
+export function unlistedBots<T extends A>(bots: T[], keep: string | null | undefined, withArchived: boolean): T[] {
+  return bots.filter((a) => a.archived ? withArchived : a.hidden && a.id !== keep).sort((x, y) => Number(!!x.archived) - Number(!!y.archived))
+}
+
+export interface RailSection { crew: Crew | null; ids: string[] }
+/**
+ * Expanded rail: one section per crew in layout order (its home members), then Unassigned (null crew) with the rest of Pinned + Recent.
+ * Archived Bots never show; hidden ones only when open (`keep`). Bench stays off the list.
+ */
+export function railSections(m: RailModel, agents: A[], keep?: string | null): RailSection[] {
+  const bots = new Map(agents.map((a) => [a.id, a]))
+  const shown = (id: string) => { const a = bots.get(id); return !!a && !a.archived && (!a.hidden || id === keep) }
+  const secs = m.crews.map((t): RailSection => ({ crew: t.crew, ids: t.homeMembers.filter(shown) }))
+  const placed = new Set(secs.flatMap((s) => s.ids))
+  const rest = [...m.pinned, ...m.recent].filter((id) => shown(id) && !placed.has(id))
+  return rest.length ? [...secs, { crew: null, ids: rest }] : secs
+}
+
+/** Expanded sidebar: each crew stays one grouped row (never split into member rows); only ungrouped Bots get their own rows. */
+export function wideRail(secs: RailSection[]): { crews: NonNullable<RailSection['crew']>[]; chats: string[] } {
+  return { crews: secs.flatMap((s) => (s.crew ? [s.crew] : [])), chats: secs.flatMap((s) => (s.crew ? [] : s.ids)) }
 }
 
 const without = (l: string[], id: string) => l.filter((x) => x !== id)

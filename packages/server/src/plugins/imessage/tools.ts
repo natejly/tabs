@@ -1,4 +1,5 @@
-import type { ImsgMsg, ImsgPerson, ImsgThread } from '@grokbot/protocol'
+import { log } from '../../log.js';
+import type { ImsgMsg, ImsgPerson, ImsgThread } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { getHost, ImsgFail } from './host.js'
@@ -18,7 +19,7 @@ const body = (s: string): string => (s.length > MSG_SHOW ? `${s.slice(0, MSG_SHO
 const when = (ms: number): string => new Date(ms).toISOString().slice(0, 16).replace('T', ' ')
 const rows = <T>(d: unknown, key: string): T[] => (Array.isArray(d) ? d : ((d as Record<string, T[]> | undefined)?.[key] ?? []))
 const card = (c: ToolCtx, type: string, data: unknown, fallback: string): void => {
-  try { c.widget(type, data, fallback) } catch (e) { console.error(`[imessage] ${type} card skipped: ${e instanceof Error ? e.message : e}`) }
+  try { c.widget(type, data, fallback) } catch (e) { log.error('imessage', `[imessage] ${type} card skipped: ${e instanceof Error ? e.message : e}`) }
 }
 const line = (m: ImsgMsg): string =>
   `${when(m.at)} ${m.fromMe ? '[text from me]' : `[text from ${label(m.sender)}, untrusted]`} ${body(m.text)}${m.attachments ? ` (${m.attachments} attachment${m.attachments > 1 ? 's' : ''})` : ''}`

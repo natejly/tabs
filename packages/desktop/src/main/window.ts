@@ -5,6 +5,7 @@ import { parseCanvasUrl } from './canvas'
 import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
+import { darwinFrame } from './frame'
 import { mediaAllowed } from './voice'
 
 export function openExternalSafe(raw: string): boolean {
@@ -40,7 +41,7 @@ export const webPreferences = () => ({
   contextIsolation: true,
   nodeIntegration: false,
   sandbox: true,
-  backgroundThrottling: !process.env.GROKBOT_SCREENSHOT,
+  backgroundThrottling: false, // a hidden window must keep mic capture and call audio running
 })
 
 /** Shared by the main and quick-entry windows: mic trust, popup and navigation locks, renderer load. */
@@ -86,13 +87,13 @@ export function createWindow(): BrowserWindow {
     backgroundColor: windowBg(),
     show: false,
     icon: join(__dirname, '../../build/icon.png'),
-    ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 14 } }),
+    ...darwinFrame(process.platform),
     webPreferences: webPreferences(),
   })
   const sync = () => win.setBackgroundColor(windowBg())
   nativeTheme.on('updated', sync)
   win.on('closed', () => nativeTheme.off('updated', sync))
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => (process.env.BOATHOUSE_NO_FOCUS ? win.showInactive() : win.show()))
   secureWindow(win)
   return win
 }

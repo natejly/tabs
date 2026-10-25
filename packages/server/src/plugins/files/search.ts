@@ -2,6 +2,7 @@ import { execFile, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
+import { SlotError } from '../../slots.js'
 import { diskFiles } from './disk.js'
 import { cleanRel, foldKey, resolveIn, type OwnerRef } from './paths.js'
 
@@ -9,10 +10,10 @@ export interface Hit { n: number; id: string; path: string; line: number; text: 
 const MAX_HITS = 30, PER_FILE = 3, LINE_MAX = 240
 
 let rg: string | null | undefined
-/** ripgrep if this machine has one (the app bundles none: a JS scan covers its absence). GROKBOT_RG overrides. */
+/** ripgrep if this machine has one (the app bundles none: a JS scan covers its absence). BOATHOUSE_RG overrides. */
 export function rgPath(): string | null {
   if (rg !== undefined) return rg
-  const candidates = [process.env.GROKBOT_RG, 'rg', '/opt/homebrew/bin/rg', '/usr/local/bin/rg', '/usr/bin/rg'].filter((c): c is string => !!c)
+  const candidates = [process.env.BOATHOUSE_RG, 'rg', '/opt/homebrew/bin/rg', '/usr/local/bin/rg', '/usr/bin/rg'].filter((c): c is string => !!c)
   rg = candidates.find((c) => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0) ?? null
   return rg
 }
@@ -82,3 +83,15 @@ export async function searchFiles(ctx: Ctx, owners: OwnerRef[], q: string, folde
 /** One line per hit with its [n] citation; what file_search returns to the model. */
 export const showHits = (hits: Hit[]): string =>
   hits.length ? hits.map((h) => `[${h.n}] ${h.shared ? '@crew/' : ''}${h.path}:${h.line}: ${h.text}  (id ${h.id})`).join('\n') : 'No matches.'
+
+/** Search by meaning and words through the retrieval slot. undefined = no provider is ready. Hits are mapped to files that still exist. */
+export async function searchHybrid(ctx: Ctx, owners: OwnerRef[], q: string, folder?: string): Promise<Hit[] | undefined> {
+  let hits
+  try { hits = await ctx.slots.get('retrieval').search(q, { owners: owners.map((o) => o.id), kinds: ['file'], ...(folder ? { folder: cleanRel(folder) } : {}), k: 12 }) } catch (e) { if (e instanceof SlotError) return undefined; throw e }
+  const store = diskFiles(ctx), out: Hit[] = []
+  for (const h of hits) {
+    if (!store.get(h.ref)) continue // deleted since it was indexed
+    out.push({ n: out.length + 1, id: h.ref, path: h.title, line: Number(h.meta.line ?? 1), text: clip(h.chunk.replace(/\s+/g, ' ').trim()), shared: owners.find((o) => o.id === h.owner)?.shared ?? false, ...(h.source ? { source: h.source } : {}) })
+  }
+  return out
+}

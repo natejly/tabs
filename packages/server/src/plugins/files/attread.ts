@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { blobPath } from '../../uploads/blobs.js'
 import { ExtractError, extractFile, gridFile } from '../../uploads/extract.js'

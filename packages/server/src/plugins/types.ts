@@ -1,12 +1,12 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { Agent, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef } from '@grokbot/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef, ContextSource } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { Provision } from '../slots.js'
-import type { SlotId } from '@grokbot/protocol'
+import type { SlotId } from '@boathouse/protocol'
 import type { Target, ToolDef, TurnState } from '../tools/types.js'
 
 /** One openable thing in the context index. */
@@ -54,6 +54,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   suggestable?: boolean
   /** A runtime plugin that still needs its first connection (an MCP server a package declared): shown on Apps with a Connect button. */
   connectFirst?(ctx: Ctx): { auth: 'none' | 'bearer' } | undefined
+  /** How the owner connects this plugin while it needs_connection (default: Google -> oauth, MCP -> mcp, else open its app page). */
+  connectVia?(ctx: Ctx): ConnectVia | undefined
   /** Runtime readiness. Default ready. `needs_connection` / `error` plugins contribute no tools. */
   status?(ctx: Ctx): PluginStatus
   /** P6: drop anything this plugin stored when it is disconnected (its own stores; generic purge handles outputs; `purgeSource` handles the rest). */
@@ -76,7 +78,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   principal?(ctx: Ctx, token: string): Principal | undefined
   /**
    * Websocket upgrades this plugin serves, matched against the request path (no query). Boot-time only, like `routes`.
-   * The handler authenticates the caller itself (`makeAuthed` from http.ts) and owns the socket; a path no plugin matches is destroyed.
+   * The handler authenticates the caller itself (`makeAuthenticate` from auth.ts, so paired-device tokens work too) and owns the socket; a path no plugin matches is destroyed.
    */
   upgrades?(ctx: Ctx): { pattern: RegExp; handle(req: IncomingMessage, socket: Duplex, head: Buffer, match: RegExpMatchArray): void }[]
   /** Interactive cards this plugin can post (`ctx.widget`), by namespaced type ('google.email'). */
@@ -89,6 +91,15 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   ambient?: boolean
   /** Names one of this plugin's `context` blocks for the context panel (default: the plugin's name, group 'plugin'). Metadata only. */
   contextInfo?(block: string): { label: string; group: ContextGroup } | undefined
+  /**
+   * Extra context-panel sources. `cover` marks transcript indexes those sources replace.
+   * `compaction` is the last fold, including the sources from just before it.
+   */
+  contextSources?(ctx: Ctx, agent: Agent, sessionId: string): {
+    sources: Omit<ContextSource, 'cachedTokens'>[]
+    cover?(index: number): boolean
+    compaction?: { turns: number; before: number; after: number; sources: Omit<ContextSource, 'cachedTokens'>[] }
+  } | undefined
   /** What this plugin's context blocks put into the prompt, for the turn manifest. Metadata only; must be cheap. */
   injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[] | Promise<ManifestItem[]>
   /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */
@@ -97,6 +108,10 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   turnAgent?(ctx: Ctx, agent: Agent, sessionId: string): Agent
   /** Called with every model request a chat turn sends (the exact request view). Must not throw or mutate. */
   onRequest?(ctx: Ctx, info: { agentId: string; sessionId: string; request: TurnRequest }): void
+  /** Message list for the model. The stored transcript is not changed. undefined leaves the list. */
+  viewMessages?(ctx: Ctx, agent: Agent, sessionId: string, messages: Msg[]): Msg[] | undefined
+  /** Server compaction for this request. undefined keeps `setting`. false turns it off. true asks for it. */
+  serverCompaction?(ctx: Ctx, agent: Agent, sessionId: string, o: { setting: boolean; messages: Msg[] }): boolean | undefined
   /** Order of this plugin's `context` blocks (default 0, lower first; ties keep registration order). A late value keeps volatile blocks at the end of the cached prefix. */
   contextOrder?: number
   /**
@@ -117,6 +132,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   library?(ctx: Ctx, q: { agentId?: string }): (LibraryItem & { text?: string })[]
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
   viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
+  /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns in a Bot's own chat. Must be fast; never throws (errors are logged). */
+  notes?(ctx: Ctx, agent: Agent, m: { text: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
@@ -129,6 +146,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
   onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
+  /** The owner created a Bot through the API (not the main Bot, not an internal create). Not awaited by the request; errors are logged, never fatal. */
+  onAgentCreate?(ctx: Ctx, agent: Agent, input: AgentInput): void | Promise<void>
   /** Host folders to mount read-write into this Bot's box (created if missing). Read when the box is made; a box made without one is replaced when idle. */
   boxMounts?(ctx: Ctx, agentId: string): { host: string; dest: string }[]
   /** Delete what came from `sourcePluginId`; return the count. */
@@ -159,6 +178,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   }
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
   start?(ctx: Ctx): () => void
+  /** Called at the end of recover(), after the main Bot exists. */
+  booted?(ctx: Ctx): void
 }
 
 export interface TurnDone {

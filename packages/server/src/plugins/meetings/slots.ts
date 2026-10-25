@@ -1,4 +1,4 @@
-import type { CaptureProviderId, CaptureProviderInfo } from '@grokbot/protocol'
+import type { CaptureProviderId, CaptureProviderInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { transcriberFor } from '../voice/index.js'
 import type { Transcriber } from '../../slots.js'
@@ -30,7 +30,7 @@ export function transcriberHint(ctx: Ctx): string {
   const st = ctx.slots.status('transcriber')
   const name = st.provider ? ctx.slots.providers('transcriber').find((p) => p.p.id === st.provider)?.p.label ?? st.provider : undefined
   const why = st.state === 'needs_connection' ? st.hint : st.state === 'error' ? st.error : undefined
-  return `${name ? `Transcription: ${name} — ` : ''}${why || 'Set up transcription in Settings > Voice'}`
+  return `${name ? `Transcription: ${name} — ` : ''}${why || "Set up transcription on this app's page."}`
 }
 
 type Decl = Omit<CaptureProviderInfo, 'available' | 'reason'>

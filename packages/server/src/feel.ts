@@ -1,0 +1,297 @@
+import type { DangerId } from '@boathouse/protocol'
+import type { DB } from './db.js'
+import { kvGet, kvSet } from './db.js'
+import type { Ctx } from './ctx.js'
+
+export const GAP_MS = 30 * 60 * 1000
+export const CHECKIN_MS = 20 * 60 * 1000
+export const STEER_ACK = 'Got it. Folding that in.'
+export const DONE_NUDGE = 'You said this is done. Verify it (the tests, the merge, or the commit) before you say done. If you cannot, say the true state in one sentence: waiting on X, or failed because Y. Do not invent a result.'
+export const CORRECTION_PREFIX = 'Correction: '
+export const CONFIRMED_PREFIX = 'Confirmed: '
+
+const clip = (s: string): string => {
+  let out = s.replace(/\s+/g, ' ').trim()
+  while (Buffer.byteLength(out) > 280 && out.length) out = out.slice(0, -1)
+  return out
+}
+
+/** Memory line for a thumb, or nothing when a down vote has no note. */
+export function feedbackLine(vote: 'up' | 'down', note: string, reply: string): string | undefined {
+  if (vote === 'down') {
+    const n = note.trim()
+    return n ? clip(CORRECTION_PREFIX + n) : undefined
+  }
+  const body = reply.replace(/\s+/g, ' ').trim()
+  return body ? clip(CONFIRMED_PREFIX + body) : undefined
+}
+
+const NARR = /^(let me|i'll|i will|i'm going to|i am going to|now i|looking|checking|reading|opening|running|going to|first,? i|next,? i|alright|okay,?\s+i|sure,|one moment|hang on)\b/i
+const MILE = /\b(blocked|waiting on|failed|decided|instead|can't|cannot|found|result|plan|because|error)\b/i
+
+const STOCK_OPENERS = new Set([
+  'on it', 'on it, checking now', 'working on it', 'checking now', 'checking', 'let me check', "i'll check", "i will check",
+  'looking into it', 'looking into this', 'sure', 'got it', 'one moment', 'hang on',
+])
+
+/** First sentence, lowercased, without a trailing period. */
+export function openerOf(text: string): string {
+  const line = text.trim().split('\n')[0] ?? ''
+  const sentence = line.split(/(?<=[.!])\s/)[0] ?? line
+  return sentence.replace(/[.!]+$/, '').trim().toLowerCase()
+}
+
+/** Stock openers used more than once. Empty when each opener is used at most once. */
+export function repeatedStockOpeners(turns: string[]): string[] {
+  const seen = new Map<string, number>()
+  const flagged: string[] = []
+  for (const t of turns) {
+    const o = openerOf(t)
+    if (!STOCK_OPENERS.has(o)) continue
+    const n = (seen.get(o) ?? 0) + 1
+    seen.set(o, n)
+    if (n === 2) flagged.push(o)
+  }
+  return flagged
+}
+
+/** Mid-task filler. A milestone (result, decision, blocker, plan change) is not filler. */
+export function isNarration(text: string): boolean {
+  const t = text.trim()
+  if (!t || t.length > 240 || t.includes('\n')) return false
+  if (MILE.test(t)) return false
+  return NARR.test(t)
+}
+
+/** A claim that work finished, not a bare "Done." */
+export function claimsDone(text: string): boolean {
+  if (/\b(not done|isn't done|is not done|waiting on|failed because)\b/i.test(text)) return false
+  return /\b(all set|merged|committed|tests pass|shipped|it's done|it is done)\b/i.test(text)
+}
+
+const cmdOf = (input: Record<string, unknown>): string => (typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : '')
+
+/** A test, merge, or commit that actually succeeded. */
+export function looksVerified(name: string, input: Record<string, unknown>, output: string, isError: boolean): boolean {
+  if (isError) return false
+  const cmd = cmdOf(input)
+  if (/\b(pnpm test|npm test|vitest|pytest|go test|cargo test|pnpm typecheck)\b/.test(cmd)) return /\b(pass|ok|success)\b/i.test(output)
+  return /\bgit\s+(commit|merge)\b/.test(cmd) && name !== ''
+}
+
+export function recoveryNote(priorFails: number): string {
+  return priorFails === 0
+    ? 'Tool failed. Diagnose the error, then retry once in a different way. Do not guess a result.'
+    : 'The retry failed too. Stop. Report the exact blocker to the owner. Do not guess or invent a result.'
+}
+
+const segs = (cmd: string) => cmd.replace(/['"]/g, '').split(/&&|\|\||;|\||\n/)
+const words = (seg: string) => seg.trim().split(/\s+/).filter(Boolean)
+
+function forcePush(cmd: string): boolean {
+  return segs(cmd).some((seg) => {
+    const w = words(seg)
+    if (/^(echo|printf)$/.test(w[0] ?? '')) return false
+    const g = w.indexOf('git')
+    if (g < 0) return false
+    const i = w.indexOf('push', g)
+    return i > 0 && w.slice(i + 1).some((a) => a === '--force' || a.startsWith('--force-with-lease') || a === '--force-if-includes' || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a))
+  })
+}
+
+function deleteOutside(cmd: string, cwd?: string): boolean {
+  if (!/\b(rm|unlink|rmdir|shred)\b/.test(cmd)) return false
+  const skip = new Set(['rm', 'unlink', 'rmdir', 'shred', 'sudo', 'doas', 'env', 'command'])
+  const paths = segs(cmd).flatMap((seg) => words(seg).filter((p) => !p.startsWith('-') && !skip.has(p)))
+  const root = cwd ? cwd.replace(/\/$/, '') : ''
+  const outside = (p: string) => {
+    if (p === '.' || p.startsWith('./')) return false
+    if (p === '/' || p.startsWith('~') || p.startsWith('$HOME') || p.includes('..')) return true
+    if (!p.startsWith('/')) return false
+    if (!root) return true
+    return p !== root && !p.startsWith(root + '/')
+  }
+  return paths.some(outside)
+}
+
+const SEND_NAME = /(^|_)(send|mail|imessage|sms)(_|$)|send_thing/i
+const SEND_CMD = /\b(sendmail|mailx)\b|\bmail\s+-s\b/i
+const PAY = /\b(purchase|checkout|stripe|venmo|paypal)\b|\b(pay|charge|buy)\b(?!\.)/i
+const SYSTEM = /\b(sudo|doas|launchctl|systemctl|diskutil|shutdown|reboot|halt|poweroff|csrutil|nvram|pfctl|mkfs)\b|\bdefaults\s+write\b/i
+const SECRET = /(\.ssh|id_rsa|\.env\b|credentials|keychain|security\s+find-|api[_-]?key|secret[_-]?key|AWS_SECRET|GITHUB_TOKEN)/i
+const EGRESS = /\b(curl|wget|nc|ncat|scp|rsync|pbcopy|mail|sendmail)\b/
+
+function secretExfil(cmd: string, blob: string): boolean {
+  if (/\b(printenv|^env| env)\b/.test(` ${cmd}`) && EGRESS.test(cmd)) return true
+  return SECRET.test(blob) && EGRESS.test(cmd)
+}
+
+export interface DangerOpts { outbound?: boolean; cwd?: string }
+
+/** First enabled danger rule this call matches. */
+export function dangerHit(name: string, input: Record<string, unknown>, enabled: readonly string[], o: DangerOpts = {}): DangerId | undefined {
+  const on = (id: DangerId) => enabled.includes(id)
+  const cmd = cmdOf(input)
+  const blob = `${name} ${cmd}`.slice(0, 4000)
+  if (on('force-push') && forcePush(cmd)) return 'force-push'
+  if (on('delete-outside') && deleteOutside(cmd, o.cwd ?? (name.startsWith('box_') ? '/home/box' : undefined))) return 'delete-outside'
+  if (on('send') && (o.outbound || SEND_NAME.test(name) || SEND_CMD.test(cmd))) return 'send'
+  if (on('payment') && PAY.test(blob)) return 'payment'
+  if (on('secrets') && secretExfil(cmd, blob)) return 'secrets'
+  if (on('system') && SYSTEM.test(cmd)) return 'system'
+  return undefined
+}
+
+const WATCH = /\b(?:keep an eye on|let me know when|ping me when|tell me when)\b\s+(.{3,80})/i
+const EVERY_MORNING = /\bevery (?:weekday )?morning\b/i
+const EVERY_DAY = /\b(?:every day|daily|each day)\b/i
+const EVERY_WEEK = /\b(?:every week|each week|every monday)\b/i
+const UNSURE = /\b(?:maybe|sometimes|occasionally|if you think|when you can)\b/i
+
+export interface RoutineIntent {
+  action: 'create' | 'offer'
+  name: string
+  prompt: string
+  cron: string
+  until?: boolean
+  /** Epoch ms for a one-shot reminder. */
+  onceAt?: number
+  reminder?: string
+}
+
+const REMIND = /\bremind me(?:\s+(?:to|about|that))?\s+(.{3,120})/i
+const CLOCK = /\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i
+
+/** Minutes from local now until h:mi in `tz`. Negative when that clock time already passed today. */
+function localDelta(now: number, tz: string, h: number, mi: number): number {
+  try {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now))
+    const n = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0)
+    return ((h - n('hour')) * 60 + (mi - n('minute'))) * 60_000
+  } catch {
+    const d = new Date(now)
+    return ((h - d.getHours()) * 60 + (mi - d.getMinutes())) * 60_000
+  }
+}
+
+/** Next epoch for "at 3pm" / "tomorrow at 9am". Undefined when there is no clock time. */
+export function remindAt(line: string, now = Date.now(), tz = 'UTC'): number | undefined {
+  const m = CLOCK.exec(line)
+  if (!m) return undefined
+  let h = Number(m[1])
+  const mi = Number(m[2] ?? 0)
+  if (h < 1 || h > 12 || mi > 59) return undefined
+  const ap = m[3]!.toLowerCase()
+  if (ap === 'pm' && h < 12) h += 12
+  if (ap === 'am' && h === 12) h = 0
+  let delta = localDelta(now, tz, h, mi)
+  if (/\btomorrow\b/i.test(line)) delta += 24 * 60 * 60_000
+  let at = now + delta
+  if (at <= now + 1000) at += 24 * 60 * 60_000
+  return at
+}
+
+/** Recurring / watch / remind phrasing. A question that is not a watch is ignored. */
+export function routineIntent(text: string, now = Date.now(), tz = 'UTC'): RoutineIntent | null {
+  const line = text.trim().split('\n')[0]?.trim() ?? ''
+  if (!line || line.length > 400) return null
+  const watch = WATCH.exec(line)
+  const recurring = EVERY_MORNING.test(line) || EVERY_DAY.test(line) || EVERY_WEEK.test(line)
+  const rem = !watch && !recurring ? REMIND.exec(line) : null
+  if (!watch && !recurring && !rem) return null
+  if (line.includes('?') && !watch) return null
+  const unsure = UNSURE.test(line)
+  if (watch) {
+    const what = watch[1].replace(/[.!]+$/, '').trim().slice(0, 60)
+    const cron = '0 * * * *'
+    const base = { name: `Watch: ${what}`.slice(0, 80), cron, until: true, prompt: `Check whether this happened: ${what}. If it did, call routine_report and stop the watch with done:true. If not, reply NO_REPLY.` }
+    return unsure ? { action: 'offer', ...base } : { action: 'create', ...base }
+  }
+  if (rem) {
+    const what = rem[1].replace(/\b(?:tomorrow\s+)?at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i, '').replace(/[.!]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 60)
+    const at = remindAt(line, now, tz)
+    const base = { name: `Reminder: ${what || 'reminder'}`.slice(0, 80), cron: at ? '' : '0 9 * * *', prompt: line, ...(at ? { onceAt: at, reminder: `Time to ${what || 'do that'}.`.slice(0, 200) } : {}) }
+    return unsure || !at ? { action: 'offer', ...base } : { action: 'create', ...base }
+  }
+  const cron = EVERY_WEEK.test(line) ? '0 9 * * 1' : EVERY_MORNING.test(line) && /weekday/.test(line) ? '0 8 * * 1-5' : EVERY_MORNING.test(line) ? '0 8 * * *' : '0 9 * * *'
+  const base = { name: line.replace(/[.!]+$/, '').slice(0, 80), cron, prompt: line }
+  return unsure ? { action: 'offer', ...base } : { action: 'create', ...base }
+}
+
+export interface MemoTodo { id: string; content: string; status: string }
+export interface ThreadMemo { summary: string; todos: MemoTodo[]; updatedAt: number }
+
+const memoKey = (sessionId: string) => `thread:${sessionId}`
+
+export function loadMemo(db: DB, sessionId: string): ThreadMemo | undefined {
+  const raw = kvGet(db, memoKey(sessionId))
+  if (!raw) return undefined
+  try {
+    const m = JSON.parse(raw) as ThreadMemo
+    if (!m || typeof m.summary !== 'string' || !Array.isArray(m.todos) || typeof m.updatedAt !== 'number') return undefined
+    return m
+  } catch { return undefined }
+}
+
+export function saveMemo(db: DB, sessionId: string, m: ThreadMemo): void {
+  kvSet(db, memoKey(sessionId), JSON.stringify(m))
+}
+
+const MEMO_LINES = 8
+const ACK = /^(on it|ok|okay|sure|got it|done)[.!]?$/i
+
+/** Rolling resume: keep results and open asks, drop filler, newest eight lines. */
+export function rollMemo(prev: ThreadMemo | undefined, user: string, assistant: string, todos: MemoTodo[], now: number): ThreadMemo {
+  const userBit = user.trim().replace(/\s+/g, ' ').slice(0, 160)
+  const asst = assistant.trim().replace(/\s+/g, ' ')
+  const keep = asst && !isNarration(asst) && !ACK.test(asst) ? asst.slice(0, 220) : ''
+  const line = keep ? `${userBit} → ${keep}` : userBit ? `Open: ${userBit}` : ''
+  const prevLines = (prev?.summary ?? '').split('\n').filter((l) => l && l !== line && !(keep && l === `Open: ${userBit}`))
+  const lines = [...prevLines, line].filter(Boolean)
+  const seen = new Set<string>()
+  const uniq: string[] = []
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (seen.has(lines[i]!)) continue
+    seen.add(lines[i]!)
+    uniq.push(lines[i]!)
+  }
+  uniq.reverse()
+  while (uniq.length > MEMO_LINES) {
+    const open = uniq.findIndex((l) => l.startsWith('Open:'))
+    if (open >= 0) uniq.splice(open, 1)
+    else uniq.shift()
+  }
+  return { summary: uniq.join('\n'), todos, updatedAt: now }
+}
+
+/** Injected after a restart or a long gap. Undefined when the chat is still warm. */
+export function resumeBlock(m: ThreadMemo, now: number, restart: boolean): string | undefined {
+  if (!restart && now - m.updatedAt < GAP_MS) return undefined
+  if (!m.summary && !m.todos.length) return undefined
+  const open = m.todos.filter((t) => t.status === 'pending' || t.status === 'in_progress' || t.status === 'failed')
+  return [
+    '<resume>',
+    'Continue from this. Do not ask the owner to repeat it.',
+    m.summary ? `Summary:\n${m.summary}` : '',
+    open.length ? `Open:\n${open.map((t) => `- ${t.id} ${t.content} (${t.status})`).join('\n')}` : 'No open todos.',
+    '</resume>',
+  ].filter(Boolean).join('\n')
+}
+
+/** A one-shot check that wakes the Bot to report a long job. Removed when the job finishes. */
+export function scheduleCheckin(ctx: Ctx, agentId: string, taskId: string, title: string): string {
+  const r = ctx.scheduler.create(agentId, {
+    name: `Check: ${title}`.slice(0, 80),
+    prompt: `Background job "${title}" (task ${taskId}). Tell the owner only if the state changed, you need a decision, or you are blocked. One or two sentences: done, waiting on X, or failed because Y. If nothing changed, reply NO_REPLY.`,
+    trigger: { kind: 'once', at: Date.now() + CHECKIN_MS },
+  })
+  kvSet(ctx.db, `checkin:${taskId}`, r.id)
+  return r.id
+}
+
+export function clearCheckin(ctx: Ctx, taskId: string): void {
+  const id = kvGet(ctx.db, `checkin:${taskId}`)
+  if (!id) return
+  kvSet(ctx.db, `checkin:${taskId}`, '')
+  try { ctx.scheduler.remove(id) } catch { /* already gone */ }
+}

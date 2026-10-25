@@ -1,4 +1,4 @@
-import type { ImsgPane, ImsgPerson, ImsgStatus } from '@grokbot/protocol'
+import type { ImsgPane, ImsgPerson, ImsgStatus } from '@boathouse/protocol'
 
 export type PermKey = ImsgPane
 export type PermState = 'ok' | 'missing' | 'unknown' | 'unavailable'

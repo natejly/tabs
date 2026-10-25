@@ -1,4 +1,4 @@
-import type { Presentation, RoutineTrigger } from '@grokbot/protocol'
+import type { Presentation, RoutineTrigger } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { ToolDef } from '../../tools/types.js'
 import { scheduleWords } from './words.js'

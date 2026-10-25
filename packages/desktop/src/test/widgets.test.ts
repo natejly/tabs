@@ -4,14 +4,15 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { isWidgetUrl } from '@grokbot/protocol'
+import { isWidgetUrl } from '@boathouse/protocol'
+import { renderers as botintro, saveInput } from '../renderer/src/widgets/botintro'
 import { renderers as core } from '../renderer/src/widgets/core'
 import { renderers as google } from '../renderer/src/widgets/google'
 import { renderers as imessage } from '../renderer/src/widgets/imessage'
 import { confirmStep, CONFIRM_MS, createActor, type WidgetProps } from '../renderer/src/widgets/kit'
 import { WidgetFrame } from '../renderer/src/widgets/WidgetFrame'
 
-const all = { ...core, ...google, ...imessage }
+const all = { ...botintro, ...core, ...google, ...imessage }
 const calls: string[] = []
 const act = async (a: string) => (calls.push(a), true)
 const html = (type: string, data: unknown, state: WidgetProps['state'] = 'active') =>
@@ -24,6 +25,8 @@ const email = (o: object = {}) => ({ id: 'a', threadId: 't', from: { name: 'Sam'
 const thr = (o: object = {}) => ({ id: 'c1', title: 'Sam', handles: ['+15550100'], isGroup: false, lastAt: Date.now(), unread: 1, last: 'see you at 5', ...o })
 const msg = (i: number, o: object = {}) => ({ id: i, thread: 'c1', fromMe: i % 2 === 0, sender: 'Sam', at: Date.UTC(2026, 9, 20 + (i >> 2), 14, i), text: `m${i}`, attachments: 0, ...o })
 const fixtures: Record<string, unknown[]> = {
+  'botintro.offer': [{ title: 'Set me up?' }, { title: long, body: long }, { title: evil + rtl, body: rtl }],
+  'botintro.summary': [{ role: 'r', tasks: '', scope: '' }, { role: long, tasks: long, scope: evil + rtl, checkInMinutes: 90 }],
   'imessage.threads': [{ threads: [] }, { threads: [thr(), thr({ title: long, last: long, unread: 0 }), thr({ title: evil + rtl, last: '<img src=x onerror=alert(1)>', handles: [] })], stale: true }, { threads: Array.from({ length: 200 }, (_, i) => thr({ id: `t${i}` })) }, { threads: [null, 5, 'x', { lastAt: 'bad' }] }],
   'imessage.thread': [
     { thread: thr(), messages: [] },
@@ -160,7 +163,9 @@ import { reviews } from '../renderer/src/widgets/google'
 const NY = 'America/New_York'
 const ge = (id: string, title: string, start: string, end: string, o: object = {}) => ({ id, title, start, end, allDay: false, ...o })
 const day = [ge('a', 'Standup', '2026-10-21T10:00:00-04:00', '2026-10-21T10:30:00-04:00', { color: '#fa573c', calendar: 'Work' }), ge('b', 'Holiday', '2026-10-21', '2026-10-22', { allDay: true })]
-const review = (mode = 'create', pending = true) => renderToStaticMarkup(createElement(reviews['google.eventReview']!, {
+import { EventEditor } from '../renderer/src/widgets/google/review'
+import { eventLine, shortList } from '../renderer/src/widgets/google/calgrid'
+const review = (mode = 'create', pending = true) => renderToStaticMarkup(createElement(EventEditor, {
   pending, onEdits() {},
   data: { mode, tz: NY, date: '2026-10-21', proposed: { title: 'Sync', start: '2026-10-21T10:15:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: ['a@b.co'], calendarId: 'primary', meet: false }, events: day, calendars: [{ id: 'primary', name: 'Me' }, { id: 'w', name: 'Work' }], locked: {} },
 }))
@@ -195,12 +200,22 @@ test('review: proposed event is dashed and badged New, the overlap is named, the
   assert.match(out, /movable event/)
   assert.match(out, /value="2026-10-21T10:15"/)
 })
+test('review: default is a compact summary with an Edit button; resolved has none', () => {
+  const lite = renderToStaticMarkup(createElement(reviews['google.eventReview']!, { pending: true, onEdits() {}, data: { mode: 'create', tz: NY, proposed: { title: 'Sync', start: '2026-10-21T10:15:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: ['a@b.co'], calendarId: 'primary' } } }))
+  assert.match(lite, /Sync/); assert.match(lite, /Wed Oct 21 · 10:15–11 AM/); assert.match(lite, />Edit</); assert.doesNotMatch(lite, /<input|<select/)
+})
+test('eventLine and shortList', () => {
+  assert.equal(eventLine('2026-10-28T15:00', '2026-10-28T16:00', false), 'Wed Oct 28 · 3–4 PM')
+  assert.equal(eventLine('2026-10-28T11:30', '2026-10-28T13:00', false), 'Wed Oct 28 · 11:30 AM–1 PM')
+  assert.equal(eventLine('2026-10-28', '2026-10-29', true), 'Wed Oct 28 · All day')
+  assert.equal(shortList(['a', 'b', 'c', 'd', 'e']), 'a, b +3')
+})
 test('review: not pending means read only (no drag, no remove buttons, inputs disabled)', () => {
   const out = review('create', false)
   assert.doesNotMatch(out, /movable event/); assert.doesNotMatch(out, /Remove a@b.co/); assert.match(out, /disabled/)
 })
 test('review: hostile title is text', () => {
-  const out = renderToStaticMarkup(createElement(reviews['google.eventReview']!, { pending: true, onEdits() {}, data: { mode: 'create', tz: NY, date: '2026-10-21', proposed: { title: evil, start: '2026-10-21T10:00:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: [], calendarId: 'primary', meet: false }, events: [ge('x', evil, '2026-10-21T10:00:00-04:00', '2026-10-21T11:00:00-04:00')] } }))
+  const out = renderToStaticMarkup(createElement(EventEditor, { pending: true, onEdits() {}, data: { mode: 'create', tz: NY, date: '2026-10-21', proposed: { title: evil, start: '2026-10-21T10:00:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: [], calendarId: 'primary', meet: false }, events: [ge('x', evil, '2026-10-21T10:00:00-04:00', '2026-10-21T11:00:00-04:00')] } }))
   assert.ok(!out.includes('<script'))
   assert.doesNotThrow(() => renderToStaticMarkup(createElement(reviews['google.eventReview']!, { pending: true, onEdits() {}, data: {} })))
 })
@@ -221,4 +236,21 @@ test('imessage thread: bubbles, group sender, attachment chip, 600-char cut, col
 test('imessage threads: one row per thread with snippet and unread dot', () => {
   const out = html('imessage.threads', { threads: [thr(), thr({ id: 'c2', title: 'Ann', unread: 0 })] })
   assert.match(out, /Sam/); assert.match(out, /see you at 5/); assert.equal(out.match(/unread-dot/g)?.length, 1)
+})
+
+test('botintro: offer and summary register; summary shows editable fields only while active', () => {
+  assert.ok(botintro['botintro.offer'] && botintro['botintro.summary'])
+  const offer = html('botintro.offer', { title: 'Set me up?', body: 'A few questions' })
+  assert.match(offer, /Ask me/); assert.match(offer, /No thanks/)
+  assert.doesNotMatch(html('botintro.offer', { title: 'x' }, 'done'), /<button/)
+  const d = { role: 'Chief of staff', tasks: 'Triage mail', scope: 'No spending', checkInMinutes: 120 }
+  const out = html('botintro.summary', d)
+  assert.match(out, /maxLength="32"/i); assert.match(out, /<textarea/); assert.match(out, /Every 2 hours/); assert.match(out, /Don&#x27;t save/)
+  assert.match(html('botintro.summary', { ...d, checkInMinutes: 0 }), /No scheduled check-ins/)
+  const ro = html('botintro.summary', d, 'done')
+  assert.doesNotMatch(ro, /<textarea|<input|<button/); assert.match(ro, /Triage mail/)
+})
+
+test('botintro: save sends the edited values', () => {
+  assert.deepEqual(saveInput(' Editor ', 'a\nb', 'c'), { role: 'Editor', tasks: 'a\nb', scope: 'c' })
 })

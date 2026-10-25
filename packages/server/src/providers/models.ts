@@ -1,4 +1,4 @@
-import { PROVIDER_IDS, type ModelInfo, type ProviderId } from '@grokbot/protocol'
+import { DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type ModelInfo, type ProviderId } from '@boathouse/protocol'
 
 /** '<provider>:<id>'; a bare id is anthropic's. */
 export function splitModel(m: string): { provider: ProviderId; id: string } {
@@ -45,6 +45,14 @@ export const OPENAI_MODELS: OpenAiModel[] = [
 export const OPENAI_DEFAULT = 'openai:gpt-6.1-sol'
 /** The cheap model for background work (activity line, summaries, role refinement, fast spoken turns). */
 export const OPENAI_CHEAP = 'openai:gpt-6-luna'
+/** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
+const TIERS: Record<ProviderId, { medium: string; low: string }> = {
+  anthropic: { medium: DEFAULT_MODEL, low: REVIEWER_MODEL },
+  openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
+  fireworks: { medium: 'fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct', low: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' },
+  local: { medium: 'local:default', low: 'local:default' },
+}
+export const tierModel = (provider: ProviderId, tier: 'medium' | 'low'): string => TIERS[provider][tier]
 const openAiModel = (id: string) => OPENAI_MODELS.find((m) => m.id === id)
 const money = (n: number) => `$${n}`
 const priceHint = (m: OpenAiModel) => `${money(m.in)} / ${money(m.out)} per 1M`
@@ -64,10 +72,12 @@ const KNOWN: [RegExp, string, string?][] = [
   [/^claude-haiku/, 'Claude Haiku', 'Fast'],
 ]
 const SKIP = /embed|whisper|tts|audio|realtime|transcribe|dall-e|image|moderation|davinci|babbage|computer-use|search-preview/i
+/** Voice, images, embeddings and moderation stay off the chat catalog. */
+export const isChatModel = (id: string): boolean => !SKIP.test(id)
 
 /** `id` is the bare provider id; the caller prefixes it. Returns undefined for models that are not chat models. */
 export function describeModel(provider: ProviderId, id: string, contextWindow?: number): ModelInfo | undefined {
-  if (SKIP.test(id)) return undefined
+  if (!isChatModel(id)) return undefined
   if (provider === 'openai') {
     const m = openAiModel(id)
     return m && { id: `openai:${id}`, label: m.label, ...(m.ctx ? { contextWindow: m.ctx } : {}), ...(m.hint ? { hint: m.hint } : {}), group: m.latest ? 'latest' : 'older', price: priceHint(m) }

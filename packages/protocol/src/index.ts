@@ -37,9 +37,10 @@ export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
 export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
-export type ProviderId = 'anthropic' | 'openai' | 'fireworks'
-export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks']
-export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Tweaker mode). */ price?: string }
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
+export type BillingSource = 'subscription' | 'api_key' | 'local'
+export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local' }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
   id: ProviderId
@@ -67,7 +68,19 @@ export interface Settings {
   effort: Effort
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
-  theme: 'dark' | 'light' | 'system'
+  theme: 'dark' | 'light' | 'system' | 'cream'
+  fontFamily: 'system' | 'inter' | 'serif' | 'mono'
+  density: 'compact' | 'default' | 'comfortable'
+  accent: 'default' | 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'green' | 'graphite'
+  radius: 'default' | 'sharp' | 'round'
+  chatWidth: 'narrow' | 'default' | 'wide'
+  /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
+  taskLocation: 'host' | 'box'
+  /** Chat message bubbles: auto = on unless Dev mode. */
+  messageBubbles: 'auto' | 'on' | 'off'
+  /** Style guide bots follow when building canvases (canvas_style). `custom` uses dashboardStylePrompt. */
+  dashboardStyle: 'apple-hig' | 'editorial' | 'terminal' | 'boathouse' | 'custom'
+  dashboardStylePrompt: string
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** Global per-tool override keyed by full tool name; missing = the plugin's default. */
@@ -84,13 +97,51 @@ export interface Settings {
   allowWebhooks: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
-  /** How much of the prompt goes to memory, files and tools (Tweaker › Context). Per-Bot overrides: `Agent.context`. */
+  /** How much of the prompt goes to memory, files and tools (Dev mode › Context). Per-Bot overrides: `Agent.context`. */
   context: ContextSettings
-  /** Tweaker › Crew and the main Bot's routing. */
+  /** Dev mode › Crew and the main Bot's routing. */
   crew: CrewSettings
-  /** Simple chat's live "what it's doing" line (Tweaker › Models). */
+  /** Simple chat's live "what it's doing" line (Dev mode › Models). */
   activity: ActivitySettings
+  /** Dev mode › Approvals: the Bot approves its own tool calls except the danger list. */
+  assistant: AssistantSettings
+  /** Cheap yes/no helper for review, routing and gates. Off: those go straight to the regular reviewer or the owner. */
+  quickChecks: QuickCheckSettings
+  /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default off. */
+  planFallback: boolean
+  /** Reorder the top retrieval hits with a local llama.cpp reranker. Off by default; search is unchanged when no model is configured. */
+  rerank: boolean
 }
+/** Actions that still need the owner, even when the Bot decides other approvals. Editable in Dev mode. */
+export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
+export type DangerId = (typeof DANGER_IDS)[number]
+export const DANGER_LABELS: Record<DangerId, string> = {
+  'delete-outside': 'Irreversible deletes outside the workspace',
+  'force-push': 'Force pushes',
+  send: 'Sending email or messages to others',
+  payment: 'Purchases or payments',
+  secrets: 'Credential exfiltration',
+  system: 'System-level changes',
+}
+export interface AssistantSettings {
+  /** True: auto-approve tool calls that are not on the danger list. */
+  decide: boolean
+  /** Enabled danger ids. A call that matches still needs the owner. */
+  danger: DangerId[]
+}
+export const DEFAULT_ASSISTANT: AssistantSettings = { decide: true, danger: [...DANGER_IDS] }
+
+/** Cheap yes/no helper. Local rows run on whatever local backend is active. */
+export interface QuickCheckModel { id: string; label: string; unavailable?: string }
+export const QUICK_CHECK_MODELS: readonly QuickCheckModel[] = [
+  { id: 'decisions:gpt-6-luna', label: 'OpenAI Decisions (GPT-6 Luna)' },
+  { id: 'openai:gpt-5-nano', label: 'GPT-5 nano' },
+  { id: 'local:qwen3-1.7b', label: 'Local model (Qwen3 1.7B)' },
+  { id: 'local:gemma-3-1b', label: 'Local model (Gemma 3 1B)' },
+]
+export const DEFAULT_QUICK_CHECK_MODEL = 'decisions:gpt-6-luna'
+export interface QuickCheckSettings { enabled: boolean; model: string }
+export const DEFAULT_QUICK_CHECKS: QuickCheckSettings = { enabled: true, model: DEFAULT_QUICK_CHECK_MODEL }
 export interface ActivitySettings {
   enabled: boolean
   /** '' = automatic: the cheap model of the Bot's provider. */
@@ -107,7 +158,7 @@ export interface CrewSettings {
   /** Most Bot-started floors may spend across all crews per rolling hour, in USD. */
   botGlobalHourlyUsd: number
 }
-export const DEFAULT_CREW_SETTINGS: CrewSettings = { costCapUsd: 0.5, concierge: 'auto', botHourlyUsd: 1, botGlobalHourlyUsd: 3 }
+export const DEFAULT_CREW_SETTINGS: CrewSettings = { costCapUsd: 1, concierge: 'auto', botHourlyUsd: 1, botGlobalHourlyUsd: 3 }
 export interface LoopSettings {
   thinkingDisplay: 'summarized' | 'omitted'
   maxRounds: number
@@ -116,16 +167,20 @@ export interface LoopSettings {
   spillChars: number
   contextEditing: boolean
   compaction: boolean
+  /** Fold older turns into summaries the Bot writes. Off leaves the transcript as it is. */
+  ctxtree: boolean
   codeMode: boolean
   subagentMaxConcurrent: number
   subagentMaxRounds: number
+  /** Wake the owning Bot when a background job's log has not grown for this many minutes. */
+  jobStallMin: number
   /** "About you": owner facts shown to every Bot (<= PROFILE_MAX chars). Migrated from the old globalInstructions. */
   profile: string
 }
 export const PROFILE_MAX = 2000
 export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
 export const TOOL_SEARCH_MODES: ToolSearchMode[] = ['auto', 'native', 'local', 'off']
-/** The knobs of Tweaker › Context. The first seven live in `Settings.context`; the last three stay in `Settings.loop`. */
+/** The knobs of Dev mode › Context. The first seven live in `Settings.context`; the last three stay in `Settings.loop`. */
 export interface ContextSettings {
   /** Lines of a Bot's own memory shown at wake. */
   ownWakeLines: number
@@ -143,13 +198,15 @@ export interface ContextSettings {
   heartbeatExchanges: number
   /** Context table of contents: files, canvases, docs, skills, past chats and stored tool outputs become a one-line-each index the Bot opens on demand. */
   contextIndex: boolean
+  /** Passages of the Bot's own files that match the owner's message are added to it, with citations. */
+  retrieveExcerpts: boolean
 }
 /** What a turn actually uses: global settings with the Bot's overrides on top. */
 export type ResolvedContext = ContextSettings & Pick<LoopSettings, 'toolSearch' | 'spillChars' | 'compaction'>
 export type ContextOverride = Partial<ResolvedContext>
-export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4, contextIndex: false }
+export const DEFAULT_CONTEXT: ContextSettings = { ownWakeLines: 96, sharedWakeLines: 24, filesInlineTokens: 20_000, clearTrigger: 120_000, clearKeep: 6, clearAtLeast: 20_000, heartbeatExchanges: 4, contextIndex: false, retrieveExcerpts: true }
 /** Server-enforced [min, max] per field. */
-export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex'>, [number, number]> = {
+export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' | 'compaction' | 'contextIndex' | 'retrieveExcerpts'>, [number, number]> = {
   ownWakeLines: [8, 400], sharedWakeLines: [4, 200], filesInlineTokens: [0, 100_000],
   clearTrigger: [10_000, 1_000_000], clearKeep: [1, 50], clearAtLeast: [1_000, 200_000],
   spillChars: [100, 1_000_000], heartbeatExchanges: [0, 20],
@@ -157,9 +214,9 @@ export const CONTEXT_LIMITS: Record<Exclude<keyof ResolvedContext, 'toolSearch' 
 export type ContextPresetId = 'lean' | 'balanced' | 'generous'
 /** Balanced is exactly the built-in behaviour. */
 export const CONTEXT_PRESETS: Record<ContextPresetId, ResolvedContext> = {
-  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2, contextIndex: false },
+  lean: { ownWakeLines: 32, sharedWakeLines: 12, filesInlineTokens: 5000, toolSearch: 'auto', clearTrigger: 60_000, clearKeep: 3, clearAtLeast: 10_000, compaction: true, spillChars: 10_000, heartbeatExchanges: 2, contextIndex: false, retrieveExcerpts: false },
   balanced: { ...DEFAULT_CONTEXT, toolSearch: 'auto', compaction: true, spillChars: 25_000 },
-  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8, contextIndex: false },
+  generous: { ownWakeLines: 200, sharedWakeLines: 64, filesInlineTokens: 50_000, toolSearch: 'auto', clearTrigger: 200_000, clearKeep: 12, clearAtLeast: 30_000, compaction: true, spillChars: 60_000, heartbeatExchanges: 8, contextIndex: false, retrieveExcerpts: true },
 }
 export const DEFAULT_LOOP: LoopSettings = {
   thinkingDisplay: 'summarized',
@@ -168,13 +225,40 @@ export const DEFAULT_LOOP: LoopSettings = {
   spillChars: 25_000,
   contextEditing: true,
   compaction: true,
+  ctxtree: false,
   codeMode: true,
   subagentMaxConcurrent: 4,
   subagentMaxRounds: 15,
+  jobStallMin: 10,
   profile: '',
 }
-export interface Budget { dailyUsdPerBot: number; dailyUsdTotal: number }
-export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20 }
+export const BUDGET_FEATURES = ['chat', 'routines', 'tasks', 'heartbeat', 'agents', 'claude-code', 'background'] as const
+export type BudgetFeature = (typeof BUDGET_FEATURES)[number]
+/** The budget feature a usage `source` counts toward. */
+export function featureOf(source: string): BudgetFeature {
+  switch (source) {
+    case 'user': return 'chat'
+    case 'routine': return 'routines'
+    case 'task': return 'tasks'
+    case 'heartbeat': return 'heartbeat'
+    case 'agent': case 'crew-router': return 'agents'
+    case 'claude-code': return 'claude-code'
+    default: return 'background'
+  }
+}
+/** Daily USD limits, 0/absent = off. */
+export interface Budget {
+  dailyUsdPerBot: number
+  dailyUsdTotal: number
+  perProvider: Partial<Record<ProviderId, number>>
+  perFeature: Partial<Record<BudgetFeature, number>>
+  /** false = limits only alert, calls keep going. */
+  hardStop: boolean
+  /** Also push alerts to the phone (notify plugin). */
+  ntfy: boolean
+}
+export const DEFAULT_BUDGET: Budget = { dailyUsdPerBot: 5, dailyUsdTotal: 20, perProvider: {}, perFeature: {}, hardStop: true, ntfy: true }
+export const BUDGET_ALERT_PCTS = [50, 80, 100] as const
 /** The host's current IANA zone, read at call time. */
 export const systemTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 /** The effective zone for a Settings.timezone value ('' follows the system). */
@@ -187,6 +271,15 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  fontFamily: 'system',
+  density: 'default',
+  accent: 'default',
+  radius: 'default',
+  chatWidth: 'default',
+  taskLocation: 'box',
+  messageBubbles: 'auto',
+  dashboardStyle: 'apple-hig',
+  dashboardStylePrompt: '',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   toolPolicy: {},
@@ -195,11 +288,15 @@ export const DEFAULT_SETTINGS: Settings = {
   halted: false,
   disabledPlugins: [],
   pluginCatalog: '',
-  allowWebhooks: false,
+  allowWebhooks: true,
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
   crew: DEFAULT_CREW_SETTINGS,
   activity: { enabled: true, model: '' },
+  assistant: DEFAULT_ASSISTANT,
+  quickChecks: DEFAULT_QUICK_CHECKS,
+  planFallback: false,
+  rerank: false,
 }
 
 // ---- 1.1 Agents ----
@@ -236,7 +333,7 @@ export interface Agent {
   hidden?: boolean
   /** Owner chose "Mark as unread"; cleared when the chat is opened. */
   markedUnread?: boolean
-  /** Tweaker › Context overrides for this Bot; missing field = the global setting. */
+  /** Dev mode › Context overrides for this Bot; missing field = the global setting. */
   context?: ContextOverride
   /** Per-Bot capability provider overrides; missing slot = the global setting. */
   capabilities?: Partial<Record<SlotId, string>>
@@ -252,7 +349,8 @@ export interface Agent {
   createdAt: number
 }
 export interface Proactivity {
-  heartbeat: { enabled: boolean; everyMinutes: number }
+  /** decisionsGate (opt-in): an OpenAI Decisions check skips the full turn when nothing looks worth it; sends the heartbeat summary to OpenAI. */
+  heartbeat: { enabled: boolean; everyMinutes: number; decisionsGate?: boolean }
   activeHours: { start: string; end: string } | null
   digestTime: string | null
 }
@@ -350,11 +448,13 @@ export function normalizeLayout(layout: CrewLayout, agents: Pick<Agent, 'id' | '
 }
 
 // ---- 1.7 Routines / Tasks / Memory / Library / Machines ----
-export type TaskKind = 'subagent' | 'shell'
+export type TaskKind = 'subagent' | 'shell' | 'cli' | 'build'
 export type TaskStatus = 'running' | 'done' | 'failed' | 'cancelled'
 export interface Task {
   id: string
   agentId: string
+  /** Chat the job was started from. */
+  sessionId?: string
   kind: TaskKind
   title: string
   status: TaskStatus
@@ -363,6 +463,24 @@ export interface Task {
   result?: string
   startedAt: number
   endedAt?: number
+  /** OS pid, on this machine or inside the Bot's computer (`where`). */
+  pid?: number
+  /** Identity when there is no pid (subagent, coding session, tmux). */
+  handle?: string
+  logPath?: string
+  cwd?: string
+  exitCode?: number | null
+  where?: 'host' | 'box'
+  boxAgentId?: string
+  /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
+  watchPid?: boolean
+  logBytes?: number
+  /** When the log last grew. */
+  logAt?: number
+  /** Set while a stall notice is outstanding. Cleared when the log grows. */
+  stalledAt?: number
+  /** Newest commit the supervisor saw in `cwd` since the job started (`%h %s`). */
+  commit?: string
 }
 export type RoutineTrigger =
   | { kind: 'cron'; cron: string }
@@ -436,7 +554,10 @@ export interface Canvas {
   agentId: string
   title: string
   version: number
+  /** The body: html for a legacy canvas, TSX source when format is 'tsx'. */
   html: string
+  /** Missing = 'html'. */
+  format?: 'html' | 'tsx'
   createdAt: number
   updatedAt: number
   /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
@@ -448,6 +569,7 @@ export interface CanvasVersion {
   canvasId: string
   version: number
   html: string
+  format?: 'html' | 'tsx'
   title: string
   createdAt: number
   author: 'agent' | 'owner'
@@ -469,6 +591,8 @@ export interface LibraryItem {
   delivered?: boolean
   /** Search only: the line of the text that matched, when the title did not. */
   match?: string
+  /** First bit of the text, for a row thumbnail. */
+  preview?: string
   /** Opens in the side-panel viewer. */
   open?: { type: 'canvas' | 'doc' | 'file'; id: string; version?: number; fileKind?: string }
   /** Opens outside the app (https on the Google web apps only). */
@@ -510,7 +634,7 @@ export interface BotFile {
   delivered?: number
 }
 /** GET /api/files/tree: every file and every folder (empty ones too) of a Bot or section. */
-export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number }> }
+export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number; preview?: string }> }
 /** A deleted file waiting in the Trash (30 days). */
 export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
 /** One search hit; `n` is the [n] citation. */
@@ -562,12 +686,35 @@ export interface PairStartRequest { url: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number }
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
 export interface PairCompleteResponse { deviceId: string; deviceToken: string }
-export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean }
+export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
+  /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
+  enableUrl?: string }
+/** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
+export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
+
+/** IPv4 inside 100.64.0.0/10. A leading `::ffff:` (the socket form of a mapped address) counts. */
+export function isTailnetIpv4(addr: string): boolean {
+  let v = addr.trim().toLowerCase()
+  if (v.startsWith('::ffff:')) v = v.slice(7)
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(v)
+  if (!m) return false
+  const parts = m.slice(1)
+  if (parts.some((p) => p.length > 1 && p.startsWith('0'))) return false
+  const o = parts.map(Number)
+  if (o.some((n) => n > 255)) return false
+  return o[0] === 100 && o[1]! >= 64 && o[1]! <= 127
+}
+
+/** Plain IPv4 in 100.64.0.0/10. The only address the server will bind besides 127.0.0.1. */
+export function isTailnetBindHost(host: string): boolean {
+  return !host.includes(':') && isTailnetIpv4(host)
+}
 
 // ---- 1.5 Tool names ----
 export const TOOL_NAMES = [
   'box_shell', 'box_read_file', 'box_write_file', 'box_list_directory',
   'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
+  'host_session_start', 'host_session_send', 'host_session_read', 'host_session_stop',
   'web_search', 'web_fetch',
   'memory_note', 'memory_nap', 'memory_recall', 'memory_zoom', 'memory_forget', 'conversation_search',
   'routine_create', 'routine_update', 'routine_delete', 'routine_list', 'routine_report',
@@ -583,6 +730,10 @@ export const TOOL_SURFACES: Partial<Record<ToolName, Surface>> = {
   host_read_file: 'host_read',
   host_list_directory: 'host_read',
   host_write_file: 'host_write',
+  host_session_start: 'host_shell',
+  host_session_send: 'host_shell',
+  host_session_read: 'host_read',
+  host_session_stop: 'host_shell',
   routine_create: 'automation_write',
   routine_update: 'automation_write',
   routine_delete: 'automation_write',
@@ -613,7 +764,7 @@ export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
 /** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
 export type ApprovalStrength = 'normal' | 'touchid'
-/** What the turn has used so far, stamped on its assistant text when that text is final (Tweaker-mode footer). usd is 0 when the model has no known price. */
+/** What the turn has used so far, stamped on its assistant text when that text is final (Dev-mode footer). usd is 0 when the model has no known price. */
 export interface TurnStats {
   model: string
   inputTokens: number
@@ -627,6 +778,8 @@ export interface TurnStats {
   toolCalls: number
   /** What went into this turn (injected or opened). Metadata only; never prompt text. */
   manifest?: ManifestItem[]
+  /** Which connection paid for the last model call in this turn. */
+  billing?: BillingSource
 }
 
 /** One thing that went into a turn: injected into the prompt, or opened by the Bot. */
@@ -644,10 +797,16 @@ export type WidgetState = 'active' | 'done' | 'failed'
 export interface WidgetActionRequest { action: string; input?: Record<string, unknown> }
 export interface WidgetActionResponse { entry: Entry }
 
+export const REACTION_EMOJI = ['👍', '❤️', '😂', '✅', '👀', '🎉', '😮', '🙏', '👎', '❓'] as const
+export type ReactionEmoji = (typeof REACTION_EMOJI)[number]
+/** One per (emoji, by) on an entry. */
+export interface Reaction { emoji: ReactionEmoji; by: 'owner' | 'bot'; at: number }
+export interface ReactionRequest { emoji: ReactionEmoji; on: boolean }
+
 /** Discriminated on `kind`. */
 export type EntryBody =
-  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
+  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string; /** Thumbs on this reply. A down vote with a note is stored as a bot-scoped Correction memory. */ feedback?: { vote: 'up' | 'down'; note?: string } }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'
@@ -666,6 +825,8 @@ export type EntryBody =
       tainted?: boolean
       /** Ran inside another call (the tool_use id of the ask_bot card this Bot's side session belongs to). */
       via?: string
+      /** Set on task/spawn_subagent: the child transcript lives in session `sub:<taskId>`. */
+      taskId?: string
     }
   | {
       kind: 'approval'
@@ -693,7 +854,7 @@ export type EntryBody =
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
-  | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled'; result?: string }
+  | { kind: 'task_event'; taskId: string; taskKind: TaskKind; title: string; event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; result?: string }
   | { kind: 'document'; documentId: string; title: string }
   | { kind: 'artifact'; type: 'canvas' | 'doc' | 'file' | 'ui'; id: string; title: string; version?: number }
   | {
@@ -733,6 +894,8 @@ export type EntryBody =
       toolUseId?: string
     }
   | { kind: 'error'; message: string; code?: string }
+  /** One centered chat line for something the agent just did. Never an assistant message. */
+  | { kind: 'event_line'; text: string; /** Opens Settings or the side panel. Absent when nothing is left to open. */ open?: { kind: 'routine' | 'todo' | 'memory' | 'subagent' | 'code'; id?: string } }
   | { kind: 'notice'; text: string }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
   | { kind: 'plan'; todos: PlanItem[] }
@@ -767,11 +930,11 @@ export interface Entry {
 // ---- 1.3 HTTP API shapes ----
 /** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
 export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number }
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** entryId of the message being replied to. */ replyTo?: string }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** A spoken turn (/talk): which model class answers it. */ voice?: { model: VoiceModelMode; /** Barge-in: what of the previous spoken reply was actually played ("" = none). */ heard?: string } }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
-export interface InterruptRequest { agentId: string }
+export interface InterruptRequest { agentId: string; /** Stop only the turn answering this message. */ messageId?: string }
 export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
 export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
@@ -789,22 +952,49 @@ export interface ContextResponse {
   sources?: ContextSource[]
   /** Ids of sources that end an explicit cache breakpoint. */
   breakpoints?: string[]
-  /** Estimated tokens of the whole next request, and what is left of the window. */
+  /** Estimated tokens of the whole next request. */
   estimated?: number
+  /** Tokens left in the window: window - used. */
   free?: number
   /** The last request's real usage. */
   lastTurn?: { input: number; output: number; cacheRead: number; cacheWrite: number }
   /** Tools announced but not loaded (deferred), not counted above. */
   deferredTools?: number
+  /** The latest compaction, with the sources from just before it. */
+  compaction?: ContextCompaction
+}
+export type ContextKind = 'system' | 'tools' | 'memory' | 'files' | 'chat' | 'results' | 'summary'
+export interface ContextCompaction {
+  /** Turns folded by the last compaction. */
+  turns: number
+  /** Token estimate of what that compaction replaced. */
+  before: number
+  /** Token estimate of the summary that replaced it. */
+  after: number
+  /** Sources as they stood just before. */
+  sources: ContextSource[]
+}
+/** Read-only view of one summary block (what ctx_expand would open). */
+export interface ContextBlock {
+  id: string
+  summary: string
+  range: string
+  tokens: number
+  /** Covered messages, capped. Empty when the block folds other blocks. */
+  text: string
+  children: { id: string; summary: string; tokens: number }[]
 }
 export interface ContextSource {
   id: string
   label: string
   group: 'system' | 'plugin' | 'memory' | 'files' | 'index' | 'tools' | 'conversation' | 'attachments' | 'message'
+  kind: ContextKind
   tokens: number
   /** Tokens of this source inside the prefix the last request read from cache. */
   cachedTokens: number
   plugin?: string
+  /** Set on summary tiles: the ctxtree block id. */
+  blockId?: string
 }
 /** GET /api/agents/:id/ctxpanel: the panel's other data. */
 export interface CtxPanelResponse {
@@ -826,6 +1016,21 @@ export interface ExactRequest {
 }
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
 export interface BoxResponse { state: BoxState; provider: string; label: string }
+/** Settings > System: Bot computer setup (container runtime + box image). `GET /api/setup/box`. */
+export interface BoxRuntimeInfo { id: 'apple-container' | 'docker'; label: string; installed: boolean; running: boolean; flavor?: 'colima' | 'orbstack' | 'docker-desktop' }
+export interface BoxImageInfo { state: 'idle' | 'building' | 'ready' | 'error'; tag: string; lines: string[]; step?: number; steps?: number; error?: string }
+export interface SetupBoxStatus {
+  runtimes: BoxRuntimeInfo[]
+  /** The sandbox provider in use (`docker` or `apple-container`). */
+  chosen: string
+  /** A runtime is being started / installed right now. */
+  starting: boolean
+  startError?: string
+  install: { how: 'brew' | 'download'; label: string; state: 'idle' | 'installing' | 'done' | 'error'; error?: string }
+  image: BoxImageInfo
+  arch: string
+  macos?: number
+}
 /** A tiny JPEG kept on a tool_call entry (max 320 px wide, 40 KB). */
 export interface Thumb { dataBase64: string; width: number; height: number }
 /** Live view of a Bot's screen (the `computer` plugin). `asleep`: the box is stopped or the display is not up. `unavailable`: no display image. */
@@ -834,7 +1039,7 @@ export interface DisplayResponse { state: BoxState; display: DisplayStatus; widt
 export interface UsageRow {
   day: string
   agentId: string
-  source: Initiator | 'reviewer' | 'prewarm'
+  source: Initiator | 'reviewer' | 'prewarm' | 'triage'
   model: string
   inputTokens: number
   outputTokens: number
@@ -843,10 +1048,12 @@ export interface UsageRow {
   usd: number
   /** false = no price known for this model: usd is 0 and the UI shows "—". */
   priced?: boolean
+  /** Which connection paid. Subscription rows are unpriced. */
+  billing?: BillingSource
 }
 export interface UsageResponse {
   rows: UsageRow[]
-  today: { total: number; perBot: Record<string, number> }
+  today: { total: number; perBot: Record<string, number>; perProvider: Partial<Record<ProviderId, number>>; perFeature: Partial<Record<BudgetFeature, number>> }
   budget: Settings['budget']
 }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
@@ -899,9 +1106,11 @@ export interface SseChannelMap {
   activity: { agentId: string; line: string | null }
   /** Transient: a streaming tool call's input so far. */
   toolinput: ToolInputEvent
+  /** A finished voice handoff: the short line the call should read out. Not a chat entry. */
+  voice: { type: 'summary'; agentId: string; text: string }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
@@ -984,11 +1193,15 @@ export interface LocalSettings {
   localRoot?: string
   halted?: boolean
   /** Desktop only: show Tasks, Routines, models and approval controls; absent = off. */
+  devMode?: boolean
+  /** Pre-rename name of `devMode`; read as a fallback only. */
   advancedMode?: boolean
   /** Desktop only: use this Boathouse server instead of the local one. Holds a secret; settings.json is 0600. */
   remoteServer?: ServerConnection | null
   /** Desktop only: per-device voice settings (absent = defaults). */
   voice?: VoiceSettings
+  /** Desktop only: meeting overlay shortcuts (absent = defaults). */
+  overlay?: OverlaySettings
 }
 export interface LocalWhisperStatus {
   /** whisper-cli path, null = not installed */
@@ -1011,34 +1224,102 @@ export interface VoiceInfo {
   openaiVoices: string[]
   transcriber: { chosen: string; effective?: string; openaiReady: boolean }
   local: LocalWhisperStatus
-  /** OpenAI key present */
+  /** OpenAI key is saved. Dictation and read-aloud only; there is no speech-to-speech session. */
   realtime: { available: boolean }
 }
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
+/** `auto` follows whether an OpenAI key is saved. `local` or `openai` is a manual pick that stays when the key changes. */
+export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
+/** Call transcription. `live` streams to gpt-live-transcribe; `apple` is on-device SFSpeechRecognizer. Either falls back to the other when down. */
+export type Transcriber = 'live' | 'apple'
+/** Events from the on-device Apple recognizer helper (macOS). */
+export type AppleSttEvent = { t: 'ready' } | { t: 'partial'; text: string } | { t: 'final'; text: string } | { t: 'error'; message: string } | { t: 'exit' }
+/** How the mic listens. `always` stays open (wake word can start it). `ptt` listens while fn or the mic is held. */
+export type ListenMode = 'always' | 'ptt'
 export interface VoiceSettings {
   /** Electron accelerator for the global quick-entry window. */
   shortcut: string
+  /** Used when the fn key cannot be captured. Press starts dictation, press again sends. */
+  pttShortcut: string
   /** Talk mode: read the Bot's replies aloud. */
   talk: boolean
   engine: 'local' | 'openai'
-  /** macOS `say` voice; absent = system default. */
+  /** macOS `say` voice. Absent prefers Samantha, Ava, or Zoe when installed, otherwise the system voice. */
   sayVoice?: string
   openaiVoice: string
   /** Silence that ends a spoken turn, 300..2000 ms. */
   vadSilenceMs: number
   /** Which model answers a spoken turn: Auto = the fast model for short chit-chat, else the Bot's own. */
   voiceModel: VoiceModelMode
-  /** Talk mode engine: the standard call, or OpenAI Realtime (audio streams to OpenAI both ways, relayed by the server). */
-  talkMode: 'standard' | 'realtime'
+  /** Kept so older settings files still load. Always the pipeline; a stored `realtime` is read as `standard`. */
+  talkMode: 'standard'
+  /** Dictation engine. */
+  stt: VoiceEngineChoice
+  /** Voice-call transcriber. Defaults to `live`. */
+  transcriber?: Transcriber
+  /** Spoken-reply engine: read the reply aloud. */
+  tts: VoiceEngineChoice
+  /** Local "Hey Boathouse" wake word. Off until the owner turns it on. Starts an always-listening call. */
+  wake: boolean
+  /** How the mic listens during a voice call. */
+  handsFree: ListenMode
+  /** Spoken pace in words per minute. The slider's default is a conversational rate. */
+  speechWpm: number
 }
+export interface VoiceOverlayLine { id: number; who: 'user' | 'assistant' | 'status'; text: string }
+export interface VoiceOverlayState {
+  active: boolean
+  agentId: string | null
+  listen: ListenMode
+  muted: boolean
+  phase: 'listening' | 'speaking' | 'thinking'
+  lines: VoiceOverlayLine[]
+}
+/** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
+export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
+export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
+export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
+/** What the notch pill is showing. Idle (`voice.active` and meeting both false) hides it. */
+export interface NotchState {
+  voice: { active: boolean; muted: boolean; level: number[] }
+  meeting: { recording: boolean; transcribing: boolean; startedAt: number | null }
+}
+/** Desktop-only notch pill. Absent stored values use the defaults in the desktop app. */
+export interface NotchPrefs {
+  on: boolean
+  hideFullscreen: boolean
+  fallback: boolean
+  /** Display id from the desktop, or '' for automatic. */
+  display: string
+}
+export interface NotchDisplay { id: string; label: string }
+export type NotchCommand =
+  | { op: 'mute' }
+  | { op: 'end' }
+  | { op: 'stop' }
+  | { op: 'openQuickChat' }
+  | { op: 'submit'; text: string }
+  | { op: 'open' }
 export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', talk: false, engine: 'local', openaiVoice: 'alloy', vadSilenceMs: 700, voiceModel: 'auto', talkMode: 'standard' }
+/** Conversational speech, about one person talking to another. */
+export const NATURAL_WPM = 160
+/** Default live voice speed. The slider runs MIN_WPM..MAX_WPM. */
+export const DEFAULT_WPM = 190
+export const MIN_WPM = 120
+export const MAX_WPM = 300
+/**
+ * OpenAI `speed` 1.0 is the API default and lands slow of conversation.
+ * `speed` multiplies this baseline. macOS `say -r` is already words per minute, so it uses `speechWpm` directly.
+ */
+export const OPENAI_WPM_AT_1 = 145
+export const speechSpeed = (wpm: number): number => Math.min(4, Math.max(0.25, Math.round((wpm / OPENAI_WPM_AT_1) * 1000) / 1000))
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', transcriber: 'live', tts: 'auto', wake: false, handsFree: 'always', speechWpm: DEFAULT_WPM }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
 export interface LocalExecSupervisorState { pid: number; at: number }
-export interface CredentialIpcMessage { type: 'grokbot-local-exec-credential'; credential: string; machineId: string }
+export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential'; credential: string; machineId: string }
 
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
@@ -1049,16 +1330,22 @@ export interface DesktopApi {
   tailscaleStatus?(): Promise<TailscaleStatus>
   /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
   tailscaleServe?(): Promise<TailscaleStatus>
+  /** Stop publishing the server on the tailnet (`tailscale serve --https=443 off`) and return the new status. */
+  tailscaleUnserve?(): Promise<TailscaleStatus>
+  /** Tailscale installed, and its tailnet IPv4 from `tailscale ip -4` when there is one. */
+  tailscaleIp?(): Promise<{ installed: boolean; ip?: string }>
+  /** HTTP GET `http://ip:port/health` with a short timeout. */
+  tailscaleReachable?(ip: string): Promise<boolean>
   /** Pair this computer with a home server using a code from its QR. */
   pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string }>
   /** This computer's stable machine id (the daemon's). */
   machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>
   setLocalToolPermission(p: PermissionLevel): Promise<void>
-  /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS. */
-  setTheme(t: 'dark' | 'light' | 'system'): Promise<void>
-  getAdvancedMode(): Promise<boolean>
-  setAdvancedMode(on: boolean): Promise<void>
+  /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS, 'cream' is light. */
+  setTheme(t: Settings['theme']): Promise<void>
+  getDevMode(): Promise<boolean>
+  setDevMode(on: boolean): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>
   /** Takes effect after a restart. Rejects on an invalid URL. */
   setRemoteServer(s: ServerConnection | null): Promise<void>
@@ -1072,6 +1359,8 @@ export interface DesktopApi {
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
+  /** Open a file with the operating system's default app. Desktop only. */
+  openPath(file: string): Promise<boolean>
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
   /** Native folder picker; the absolute path, or null when cancelled. */
@@ -1096,6 +1385,8 @@ export interface DesktopApi {
     reveal(secretId: string, reason: string): Promise<string>
   }
   meetings?: MeetingsDesktopApi
+  /** Ask the main process to re-read which plugins are enabled. */
+  pluginsRefresh?(): Promise<void>
   /** Dictation, quick entry and spoken replies (macOS). Mic capture itself happens in the renderer. */
   voice: {
     getSettings(): Promise<VoiceSettings>
@@ -1106,21 +1397,45 @@ export interface DesktopApi {
     openMicSettings(): Promise<void>
     /** Speaks with local `say`; resolves when the utterance finished OR was stopped (never rejects). */
     say(text: string): Promise<void>
+    /** Local speech rendered to WAV bytes for in-page playback (echo-cancellable); null when unavailable. */
+    sayAudio?(text: string): Promise<Uint8Array | null>
     stopSaying(): Promise<void>
+    /** On-device Apple speech (macOS helper). `appleSttOpen` resolves false when the helper cannot start. */
+    appleSttOpen?(): Promise<boolean>
+    /** 'S' start (payload: sample rate), 'A' PCM16LE audio, 'C' commit, 'D' discard. */
+    appleSttSend?(kind: 'S' | 'A' | 'C' | 'D', payload?: Uint8Array): void
+    appleSttClose?(): Promise<void>
+    onAppleStt?(cb: (e: AppleSttEvent) => void): () => void
     listVoices(): Promise<{ name: string; lang: string }[]>
     quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void> }
+    /** fn key, or the fallback shortcut when fn cannot be captured. */
+    onPtt?(cb: (phase: 'down' | 'up') => void): () => void
+    pttMode?(): Promise<'fn' | 'shortcut'>
+    /** Opens the Input Monitoring privacy pane. */
+    openInputSettings?(): Promise<void>
+    onWake?(cb: () => void): () => void
+    onWakeState?(cb: (s: { armed: boolean; reason?: string }) => void): () => void
+  }
+  /** Menu-bar pill. Does not replace the floating voice widget. */
+  notch?: {
+    getSettings(): Promise<NotchPrefs>
+    setSettings(patch: Partial<NotchPrefs>): Promise<NotchPrefs>
+    displays(): Promise<NotchDisplay[]>
+    state(s: NotchState): Promise<void>
+    reply(text: string): Promise<void>
+    onCommand(cb: (c: NotchCommand) => void): () => void
   }
 }
 
 
 // ---- v3: plugins (P1-P3) ----
 // ---- capability slots ----
-export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture'] as const
+export const SLOT_IDS = ['sandbox', 'browser', 'memory', 'search', 'transcriber', 'notify', 'credential-store', 'retrieval', 'local-exec', 'browser-logins', 'secure-approval', 'audio-capture', 'local-runtime'] as const
 export type SlotId = (typeof SLOT_IDS)[number]
 /** Where a slot's implementation runs: the server, the owner's machine (daemon), or the client in use. */
 export type Side = 'server' | 'agent' | 'client'
-export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram'
-export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram']
+export type Platform = 'darwin' | 'win32' | 'linux' | 'web' | 'telegram' | 'ios'
+export const PLATFORMS: readonly Platform[] = ['darwin', 'win32', 'linux', 'web', 'telegram', 'ios']
 export interface CapabilitySlot {
   id: SlotId; label: string; side: Side; default: string | 'auto'
   /** One choice for the whole app: no per-Bot override. */
@@ -1146,12 +1461,20 @@ export interface AudioCapture {
 
 export type PluginState = 'enabled' | 'available' | 'needs_connection' | 'error' | 'needs_review'
 export type AppKind = 'builtin' | 'account' | 'mcp'
+/** How the owner connects an app that needs it (AppRow.connect). */
+export type ConnectVia =
+  | { kind: 'oauth' } // sign in through the browser (signIn(row.id))
+  | { kind: 'mcp' } // ConnectMcpDialog (URL / bearer)
+  | { kind: 'key'; provider: string; label: string } // inline API key field, saved through the existing provider-key API
+  | { kind: 'open'; target: string; label?: string } // a navigate() target (e.g. 'settings:plugins'), or 'app' = this app's own page
 export interface SkillRef { name: string }
 /** The serializable part of a plugin manifest (tools are names here). */
 export interface PluginManifestDto {
   id: string
   name: string
   icon: string
+  /** Site of the service behind it: the Apps page shows that domain's favicon when there is no bundled mark. */
+  homepage?: string
   version: string
   /** <= 100 chars, shown only in the catalog. */
   description: string
@@ -1166,6 +1489,8 @@ export interface PluginManifestDto {
   kind?: AppKind
   /** Not an app card (a host for routes and storage, or not Bot-facing). */
   hidden?: boolean
+  /** An external service the owner connects, listed under Apps although it is built in (Claude Code). */
+  app?: boolean
   defaultEnabled: boolean
   /** Slots this plugin implements / uses (no implementations here). */
   provides?: { slot: SlotId; id: string; label: string }[]
@@ -1189,12 +1514,17 @@ export interface AppRow {
   id: string
   name: string
   icon: string
+  homepage?: string
   description: string
   kind: AppKind
   state: 'ready' | 'needs_connection' | 'error' | 'needs_review'
   error?: string
   /** Setup the owner must do first (shown instead of Connect). */
   hint?: string
+  /** Built in but presented as an app (Claude Code). */
+  app?: boolean
+  /** Present while state is needs_connection and the app is on: how to connect it. */
+  connect?: ConnectVia
   account?: { label: string }
   /** Agent ids that have this plugin enabled. */
   usedBy: string[]
@@ -1252,8 +1582,25 @@ export type PickedPackage = { kind: 'folder'; name: string; files: Record<string
 export type ConnectStep = { step?: string; [k: string]: unknown }
 
 // ---- v3: plan (L5) ----
-export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled'
-export interface PlanItem { content: string; status: PlanStatus }
+export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled' | 'failed'
+/** Derived view. `waiting` is pending on unfinished dependencies. `blocked` is pending for some other reason. `ready` is pending and runnable. The rest match `status`. */
+export type PlanState = 'waiting' | 'blocked' | 'ready' | 'in_progress' | 'completed' | 'failed' | 'cancelled'
+export interface PlanItem {
+  content: string
+  status: PlanStatus
+  /** Stable id. The server assigns s1, s2, ... when the model omits it. */
+  id?: string
+  /** Ids that must be completed first. When no item sets this, the list is a chain. */
+  dependsOn?: string[]
+  /** What a finished step produced. */
+  result?: string
+  /** Why a failed or blocked item is not running. */
+  reason?: string
+  /** Upstream id that caused a cascade failure. */
+  blockedBy?: string
+  /** Server-computed. Absent on older cards. */
+  state?: PlanState
+}
 
 // ---- v3: skills (K) ----
 export type SkillStatus = 'ok' | 'changed'
@@ -1343,10 +1690,155 @@ export interface Meeting {
   error?: string
   /** Chunks still being transcribed (GET one meeting and POST end only; the local engine can lag a long recording). */
   pending?: number
+  /** The last expanded notes (markdown) and when they were made. */
+  expanded?: string
+  expandedAt?: number
 }
-export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string }
+/** `speaker` is a `MeetingSpeaker` id (`them` track only); `t1` is the end in ms when the engine gave timestamps. */
+export interface MeetingSegment { id: string; meetingId: string; track: 'me' | 'them'; seq: number; t0: number; text: string; speaker?: string; t1?: number }
+/** A voice remembered across meetings. `print` is the voiceprint (server-internal; stripped from API responses). */
+export interface MeetingSpeaker { id: string; name: string; print: number[]; meetings: number; updatedAt: number }
+/** One passage of the owner's documents that matches a query. */
+export interface RetrievalHit { source: 'file' | string; title: string; snippet: string; score: number; /** Good enough for an unprompted live hint. */ strong?: boolean; fileId?: string; agentId?: string; path?: string; line?: number }
+/** A live answer: documents that match a question heard in a meeting. */
+export interface MeetingHint { id: string; meetingId: string; segmentId: string; t0: number; query: string; hits: RetrievalHit[]; createdAt: number }
+/** Server-side meeting settings. `notesModel: ''` = the reviewer model. */
+export interface MeetingPrefs {
+  notesModel: string
+  summary: boolean
+  liveExpand: boolean
+  liveAnswers: boolean
+  diarize: boolean
+  /** '' = fastest model of the Bot's provider */
+  assistModel: string
+  /** Answer questions heard in the meeting in the overlay without a keypress. */
+  autoAnswer: boolean
+  /** Pause (ms) after the other side stops talking before the overlay chunk is cut: lower = faster answers, more mid-sentence cuts. */
+  fastSilenceMs: number
+  /** Second look at a heard question before the overlay answers it. 'local': embedding check on this Mac (also catches indirect asks); 'openai': sends the question line and the line before it to OpenAI Decisions (needs a key). */
+  questionCheck: 'off' | 'local' | 'openai'
+}
+export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true, assistModel: '', autoAnswer: true, fastSilenceMs: 700, questionCheck: 'local' }
+const QUESTION_START = /^(who|what|when|where|why|how|which|do we|did we|can we|could we|should we|what about|remind me|any update)\b/i
+/** Does this transcript line sound like a question? */
+export const looksLikeQuestion = (text: string): boolean => text.includes('?') || QUESTION_START.test(text.trim())
+export type MeetingAssistKind = 'question' | 'say' | 'screen'
+/** Stream events of an overlay assist answer. */
+export type MeetingAssistEvent = { sources: { title: string; fileId?: string }[] } | { t: string } | { done: true; model: string } | { error: string } | { veto: true }
 /** `data` of the `meetings.card` widget. */
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
+
+// ---- claude code (plugins/claude-code) ----
+export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string }
+export interface CodePermissions {
+  /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
+  mode: 'ask' | 'auto' | 'allowed'
+  /** For 'allowed': SDK tool names (Edit, WebFetch, mcp__x__y) or shell command prefixes (git, gh, pnpm test). */
+  allowedTools: string[]
+  /** Owner-only switch, off by default: run everything without asking. Force-push and hard reset still ask. */
+  skipPermissions: boolean
+}
+export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false }
+export interface CodeConfig {
+  repos: CodeRepo[]
+  maxBudgetUsd: number
+  idleCloseMin: number
+  /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
+  auth: 'apiKey' | 'cli'
+  model?: string
+  /** Absolute path to the claude CLI; empty = auto-detect. */
+  cliPath?: string
+  defaultAgentId?: string
+  permissions?: CodePermissions
+  /** Run Claude Code and Cursor in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
+  interactive?: boolean
+}
+export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
+export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
+export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
+export interface CodeSession {
+  id: string
+  agentId: string
+  repoId: string
+  cwd: string
+  branch?: string
+  title: string
+  prompt: string
+  model?: string
+  source: Initiator
+  /** Who opened it. 'agent' for tools, pick-repo, and routines. 'user' only when the owner attached or opened it. Old records omit it and read as 'agent'. It does not lock input. */
+  origin?: 'user' | 'agent'
+  /** From the SDK init message; what resume uses. */
+  sdkSessionId?: string
+  state: CodeSessionState
+  /** A subprocess is attached (false after stop, idle close, crash or restart). */
+  live: boolean
+  step?: string
+  /** Paths the session edited or wrote, relative to cwd (capped at 200). */
+  files: string[]
+  costUsd: number
+  turns: number
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  lastText?: string
+  waiting?: { approvalId: string; title: string }
+  error?: string
+  createdAt: number
+  startedAt?: number
+  endedAt?: number
+  merge?: { jobId: string; state: CodeMergeJob['state'] }
+}
+interface CodeEventBase { seq: number; at: number }
+export type CodeEvent = CodeEventBase &
+  (
+    | { kind: 'text'; text: string }
+    | { kind: 'tool_use'; id: string; name: string; input: unknown }
+    | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
+    | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
+    | { kind: 'status'; state: CodeSessionState }
+    | { kind: 'note'; text: string }
+  )
+export interface CodeMergeJob {
+  id: string
+  sessionId: string
+  repoId: string
+  branch: string
+  cwd: string
+  mode: 'qa' | 'merge'
+  state: (typeof CODE_MERGE_STATES)[number]
+  qaCommand?: string
+  qaExit?: number
+  /** Last 20 KB of QA output. */
+  qaTail?: string
+  error?: string
+  createdAt: number
+  startedAt?: number
+  endedAt?: number
+  mergedInto?: string
+  pushedAt?: number
+}
+/** `data` of the `claude-code.session` widget. */
+export interface CodeCardData {
+  sessionId: string
+  title: string
+  repo: string
+  branch?: string
+  state: CodeSessionState
+  live: boolean
+  step?: string
+  /** First 30. */
+  files: string[]
+  filesCount: number
+  costUsd: number
+  turns: number
+  startedAt: number
+  endedAt?: number
+  waiting?: { approvalId: string; title: string }
+  merge?: { jobId: string; state: CodeMergeJob['state'] }
+}
+export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
+/** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
+export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
+export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number; mergeRunning: boolean; mergeReady: number }
 export interface UpcomingMeeting { id: string; title: string; startsAt: number; attendees: string[]; link?: string }
 /** One `audio-capture` provider as the server declares it (platforms absent = any client). */
 export interface CaptureProviderInfo { id: CaptureProviderId; label: string; platforms?: string[]; available: boolean; reason?: string }
@@ -1370,6 +1862,41 @@ export interface MeetingsDesktopApi {
   }
   /** Main keeps the window-close prompt ("Keep recording?") and the sleep blocker in sync with this. */
   setRecording(on: boolean): Promise<void>
+  /** Main window: the assist overlay window and its global shortcuts. */
+  overlay: {
+    toggle(): Promise<void>
+    show(): Promise<void>
+    isVisible(): Promise<boolean>
+    onVisible(cb: (on: boolean) => void): () => void
+    getSettings(): Promise<OverlaySettings>
+    setSettings(patch: Partial<OverlaySettings>): Promise<{ ok: true; settings: OverlaySettings } | { ok: false; error: string }>
+  }
+  /** Overlay window only (#/overlay). */
+  overlayWindow: {
+    hide(): Promise<void>
+    setCompact(on: boolean): Promise<void>
+    captureScreen(): Promise<{ ok: true; image: { mediaType: 'image/jpeg'; data: string } } | { ok: false; reason: 'denied' | 'error'; message: string }>
+    openScreenSettings(): Promise<void>
+    openMain(): Promise<void>
+    onCommand(cb: (cmd: 'say' | 'screen') => void): () => void
+    getSettings(): Promise<OverlaySettings>
+    onSettings(cb: (s: OverlaySettings) => void): () => void
+  }
 }
+/** `GET /api/search?q=` hit. `fileType` set for library docs, canvases, and Bot files. */
+export type SearchKind = 'chat' | 'file' | 'task' | 'routine'
+export interface SearchHit {
+  kind: SearchKind
+  id: string
+  title: string
+  detail?: string
+  agentId?: string
+  /** Set when the hit is a message, so the client can scroll to it. */
+  entryId?: string
+  fileType?: 'doc' | 'canvas' | 'file'
+  version?: number
+}
+
 export { isPublicSuffix, registrableDomain } from './psl.js'
+export { SPOKEN_CODE, SPOKEN_SENTENCES, SPOKEN_WORDS, takeSpoken, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
 export * from './bui/index.js'

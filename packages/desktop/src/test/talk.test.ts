@@ -4,10 +4,11 @@ import { createSegmenter } from '../renderer/src/lib/talk/vad'
 import { encodeWav } from '../renderer/src/lib/talk/wav'
 import { chunkSentences, createSentenceChunker } from '../renderer/src/lib/talk/chunk'
 import { createSpeechQueue } from '../renderer/src/lib/talk/queue'
-import { createFillerGate, fillerFor } from '../renderer/src/lib/talk/filler'
 import { formatElapsed, pillLabel } from '../renderer/src/lib/talk/pill'
 import { createTalkState, talkReduce, type TalkEvent, type TalkState } from '../renderer/src/lib/talk/machine'
 import { findCommand, matchCommands, type CommandEnv } from '../renderer/src/lib/commands'
+import { createReplyAdapter } from '../renderer/src/lib/talk/replies'
+import type { Entry, EntryBody } from '@boathouse/protocol'
 
 const SR = 1000 // 1 sample = 1 ms keeps the arithmetic obvious
 const frame = (ms: number, amp: number) => new Float32Array(ms).fill(amp)
@@ -93,12 +94,12 @@ test('chunker: streams token by token and flushes the tail', () => {
   assert.deepEqual(c.flush(), ['This is the tail'])
 })
 
-test('chunker: code fences skipped, even split across deltas', () => {
+test('chunker: a code fence, even split across deltas, is one spoken phrase', () => {
   const c = createSentenceChunker()
   const out: string[] = []
   for (const d of ['Here you go. ', '``', '`js\nconst a = 1. b\n``', '`\nThat is all, thanks. ']) out.push(...c.push(d))
   out.push(...c.flush())
-  assert.deepEqual(out, ['Here you go.', 'That is all, thanks.'])
+  assert.deepEqual(out, ['Here you go.', "there's a code block in the chat.", 'That is all, thanks.'])
 })
 
 test('chunker: newline boundaries, overlong split, clean option', () => {
@@ -108,11 +109,19 @@ test('chunker: newline boundaries, overlong split, clean option', () => {
   assert.ok(parts.length >= 2 && parts.every((p) => p.length <= 200))
   assert.equal(parts.join(' ').replace(/\s+/g, ' '), long)
   assert.deepEqual(chunkSentences('**Hello there, friend.** Next: `x`.', { clean: (s) => s.replace(/[*`]/g, '') }), ['Hello there, friend.', 'Next: x.'])
-  assert.deepEqual(chunkSentences('Real words here, ok. ```\ncode\n```', { clean: (s) => s.replace(/code/g, '') }), ['Real words here,', 'ok.'])
+  assert.deepEqual(chunkSentences('Real words here, ok. ```\ncode\n```', { clean: (s) => s.replace(/code/g, '') }), ['Real words here,', 'ok.', "there's a code block in the chat."])
 })
 
 const deferred = () => { let res!: () => void, rej!: (e: unknown) => void; const p = new Promise<void>((a, b) => { res = a; rej = b }); return { p, res, rej } }
 const tick = () => new Promise((r) => setImmediate(r))
+
+test('queue speaks prose, not markdown', async () => {
+  const spoken: string[] = []
+  const q = createSpeechQueue({ speak: async (t) => { spoken.push(t) } })
+  q.enqueue('**Hello** there')
+  await q.idle()
+  assert.deepEqual(spoken, ['Hello there'])
+})
 
 test('queue: ordered, one at a time, prefetches next', async () => {
   const log: string[] = []
@@ -210,7 +219,7 @@ test('machine: a pending approval pauses the call (nothing sent) until it resolv
   assert.deepEqual(run(r.s, { type: 'utterance', text: 'hi' }).actions, ['send'])
 })
 
-test('machine: a tool starting is activity but says nothing itself (the filler scheduler decides)', () => {
+test('machine: a tool starting is activity but says nothing itself', () => {
   const r = run(createTalkState(0), { type: 'toolStart', name: 'calendar_events' }, { type: 'toolStart', name: 'web_search' })
   assert.deepEqual(r.actions, [])
 })
@@ -231,20 +240,6 @@ test('machine: manual end stops speech and ends once', () => {
   assert.deepEqual(r.actions, ['stopSpeech', 'end'])
 })
 
-test('filler: names map, default, gate with fake clock', () => {
-  assert.equal(fillerFor('calendar_events'), 'Checking your calendar')
-  assert.equal(fillerFor('web_search'), 'Searching the web')
-  assert.equal(fillerFor('file_read'), 'Looking at your files')
-  assert.equal(fillerFor('gmail_search'), 'Checking your email')
-  assert.equal(fillerFor('memory_note'), 'Working on that')
-  assert.equal(fillerFor('mystery'), 'Working on that')
-  let t = 0
-  const g = createFillerGate(4000, () => t)
-  assert.deepEqual([g.allow(), g.allow()], [true, false])
-  t = 4000
-  assert.equal(g.allow(), true)
-})
-
 test('pill: elapsed and label', () => {
   assert.equal(formatElapsed(192_000), '03:12')
   assert.equal(formatElapsed(0), '00:00')
@@ -259,12 +254,18 @@ test('/talk command', () => {
   assert.ok(matchCommands('ta', false).some((c) => c.name === 'talk'))
 })
 
-import { createReplyAdapter } from '../renderer/src/lib/talk/replies'
-import type { Entry, EntryBody } from '@grokbot/protocol'
-
 const ent = (entryId: string, body: EntryBody, o: Partial<Entry> = {}): Entry =>
   ({ seq: 1, updatedSeq: 1, entryId, agentId: 'a', sessionId: 's', body, createdAt: 1000, ...o })
 const at = (text: string, streaming: boolean): EntryBody => ({ kind: 'assistant_text', text, streaming })
+
+test('replies: a wiped draft is a retract, not a second reading', () => {
+  const r = createReplyAdapter('a', 0)
+  assert.equal(r.feed(ent('e1', at('Hello there.', true), { seq: 2 })).delta, 'Hello there.')
+  const w = r.feed(ent('e1', at('', false), { seq: 2 }))
+  assert.equal(w.retract, true)
+  assert.equal(w.delta, '')
+  assert.equal(r.feed(ent('e2', at('The real reply.', false), { seq: 4 })).delta, 'The real reply.')
+})
 
 test('replies: growing assistant text is diffed into deltas, final flagged', () => {
   const r = createReplyAdapter('a', 0)

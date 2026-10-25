@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import type { Msg } from './claude.js'
-import { makeAuthed } from './http.js'
 import { pruneImages, SCREENSHOT_STUB } from './transcript.js'
 import { surfaceOf } from './toolpipeline.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
@@ -12,14 +11,6 @@ import { S, toolSurface, type ToolDef } from './tools/types.js'
 const img = (d = 'AAAA') => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: d } })
 const result = (id: string, ...imgs: ReturnType<typeof img>[]): Msg => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: 'ok' }, ...imgs] }] })
 const imageCount = (ms: Msg[]) => JSON.stringify(ms).split('"type":"image"').length - 1
-
-test('makeAuthed: constant-time owner token check', () => {
-  const a = makeAuthed('secret')
-  assert.equal(a('secret'), true)
-  assert.equal(a('secreT'), false)
-  assert.equal(a(''), false)
-  assert.equal(a(undefined), false)
-})
 
 test('toolSurface/surfaceOf: a function surface decides per input; undefined falls through to the other rules', () => {
   const def = { surface: (i: Record<string, unknown>) => (i.action === 'screenshot' ? undefined : 'computer') } as ToolDef

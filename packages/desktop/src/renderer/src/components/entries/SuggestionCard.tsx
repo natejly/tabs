@@ -1,4 +1,4 @@
-import type { EntryBody } from '@grokbot/protocol'
+import type { EntryBody } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
@@ -11,7 +11,7 @@ const STATUS = { accepted: 'Accepted', dismissed: 'Dismissed' } as const
 
 /** A Bot's proposal (skill, Bot, crew, routine, app): read the full text, then Accept or Dismiss. */
 export function SuggestionCard({ s }: { s: Suggestion }) {
-  const { navigate } = useApp()
+  const { navigate, devMode } = useApp()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -21,7 +21,7 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
     try { await fn() } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <div className={`suggestion${s.held ? ' held' : ''}`} role="group" aria-label={s.title}>
+    <div className={`suggestion${devMode && s.held ? ' held' : ''}`} role="group" aria-label={s.title}>
       <div className="approval-head">
         <strong className="approval-title">{s.title}</strong>
         {s.status !== 'open' && <span className={`badge ${s.status === 'accepted' ? 'ok' : ''}`}>{STATUS[s.status]}</span>}
@@ -41,7 +41,10 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
           <button className="btn sm" disabled={busy} onClick={() => act(() => api.dismissSuggestion(s.suggestionId))}>Dismiss</button>
         </div>
       )}
-      {s.status === 'accepted' && (s.payload.kind === 'skill' || s.payload.kind === 'integration') && (
+      {s.status === 'accepted' && s.payload.kind === 'integration' && s.note === 'needs connection' && (
+        <div><button className="btn sm primary" onClick={() => navigate(`connect:${(s.payload as { pluginId: string }).pluginId}`)}>Connect</button></div>
+      )}
+      {s.status === 'accepted' && (s.payload.kind === 'skill' || (s.payload.kind === 'integration' && s.note !== 'needs connection')) && (
         <div><button className="btn sm ghost" onClick={() => navigate('apps')}>Open in Apps</button></div>
       )}
     </div>

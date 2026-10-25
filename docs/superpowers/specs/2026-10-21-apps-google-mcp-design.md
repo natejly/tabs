@@ -218,7 +218,7 @@ The desktop has **no UI** for any of it, so agent proposals are currently invisi
   - an expandable full text, which is the skill body for skills;
   - **Accept** and **Dismiss**, using the existing suggestion accept/dismiss routes in `http.ts`. Check the exact routes.
   - An accepted skill appears in Apps → Skills and is enabled only for the proposing Bot.
-- **Grok Bot parity:** Grok Bot puts skills inside its plugins/marketplace surface with per-Bot "Add skill". Here they live on the Apps page next to accounts and MCP servers, so there is one place to manage what a Bot can do.
+- **Boathouse parity:** Boathouse puts skills inside its plugins/marketplace surface with per-Bot "Add skill". Here they live on the Apps page next to accounts and MCP servers, so there is one place to manage what a Bot can do.
 
 ## Decisions from the builder check (Claude's calls)
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile, Canvas, LibraryDocument } from '@grokbot/protocol'
+import type { BotFile, Canvas, LibraryDocument } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { migrateDocuments } from './plugins/docs/index.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
@@ -10,7 +10,7 @@ const turn = () => ({ quiet: false, tainted: false, sources: new Set<string>(), 
 const write = (ctx: Ctx, a: string, input: Record<string, unknown>) =>
   ctx.plugins.get('docs')!.tools[0]!.run(input, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn: turn() } as never) as Promise<string>
 
-test('write_document: markdown becomes a Bot file, html a canvas, documentId revises', async () => {
+test('write_document: markdown becomes a Bot file, tsx a canvas, html rejected, documentId revises', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const a = ctx.agents.ensureMain().id
@@ -22,8 +22,10 @@ test('write_document: markdown becomes a Bot file, html a canvas, documentId rev
     await write(ctx, a, { title: 'Plan', format: 'markdown', content: '# v2', documentId: id })
     assert.equal(diskFiles(ctx).get(id)!.version, 2)
     assert.equal(diskFiles(ctx).list().length, 1)
-    const c = await write(ctx, a, { title: 'Page', format: 'html', content: '<p>x</p>' })
-    assert.ok(ctx.store<Canvas>('canvases').get(/document (\S+) /.exec(c)![1]!))
+    const c = await write(ctx, a, { title: 'Page', format: 'tsx', content: 'export default () => <p>x</p>' })
+    assert.equal(ctx.store<Canvas>('canvases').get(/document (\S+) /.exec(c)![1]!)!.format, 'tsx')
+    await assert.rejects(write(ctx, a, { title: 'Page', format: 'html', content: '<p>x</p>' }), /no longer written.*tsx/)
+    await assert.rejects(write(ctx, a, { title: 'Bad', format: 'tsx', content: 'export default () => <p>' }), /Compile error/)
     assert.equal(ctx.store<LibraryDocument>('documents').list().length, 0)
   } finally { cleanup() }
 })

@@ -3,7 +3,7 @@
  *
  * The helper is native/sck/main.swift (ScreenCaptureKit). It streams `[u32 LE len][s16le mono 48k PCM]` frames on stdout
  * and prints `READY` / `ERR <sentence>` on stderr.
- * Build: `pnpm --filter @grokbot/desktop build:sck` (also part of `build`, darwin only) compiles it with swiftc to
+ * Build: `pnpm --filter @boathouse/desktop build:sck` (also part of `build`, darwin only) compiles it with swiftc to
  * resources/native/boathouse-sck (gitignored).
  * Lookup (binaryPath in meetings.ts): packaged -> process.resourcesPath/bin/boathouse-sck (staged by scripts/package.mjs); dev -> resources/native next to
  * the package; otherwise, on darwin with swiftc, it is compiled on first use into <userData>/bin/boathouse-sck.
@@ -15,15 +15,24 @@ import { FrameParser } from './pcmFrames'
 export const SAMPLE_RATE = 48000
 export const STOPPED = 'The system audio helper stopped unexpectedly.'
 
-export type Spawn = (bin: string) => ChildProcess
+export type Spawn = (bin: string, exclude: number[]) => ChildProcess
 export interface SckDeps {
   spawn: Spawn
   /** Resolves the helper binary path, building it if needed; throws a plain sentence on failure. */
   binary: () => Promise<string>
   onFrame: (f: { sampleRate: number; pcm: Buffer }) => void
   onError: (message: string) => void
+  /** Notch helper window ids. Passed to the helper and excluded from the capture filter. */
+  exclude?: () => readonly number[]
   readyTimeoutMs?: number
   killAfterMs?: number
+}
+
+/** Positive window ids, de-duplicated. The capture helper drops anything that is not in this list. */
+export function captureExclusions(ids: readonly number[]): number[] {
+  const out: number[] = []
+  for (const n of ids) if (Number.isInteger(n) && n > 0 && !out.includes(n)) out.push(n)
+  return out.slice(0, 32)
 }
 
 export function createSck(d: SckDeps) {
@@ -36,7 +45,7 @@ export function createSck(d: SckDeps) {
     let bin: string
     try { bin = await d.binary() } finally { starting = false }
     if (child) throw new Error('System audio capture is already running.')
-    const p = d.spawn(bin)
+    const p = d.spawn(bin, captureExclusions(d.exclude?.() ?? []))
     child = p
     const parser = new FrameParser((pcm) => { if (pcm.length % 2 === 0) d.onFrame({ sampleRate: SAMPLE_RATE, pcm }) }) // s16 frames are even-sized; a torn one would throw in the renderer
     return new Promise<void>((resolve, reject) => {
@@ -96,8 +105,13 @@ export interface BinDeps {
   compile: (src: string, dest: string) => Promise<void>
   rename: (from: string, to: string) => void
   mkdir: (dir: string) => void
+  /** Replaces the default "not built" sentence. */
+  missing?: string
+  /** Replaces the default compile-failure sentence. */
+  buildError?: string
 }
 const NOT_BUILT = 'System audio capture is not available: the helper is not built and swiftc was not found.'
+const BUILD_FAIL = 'Could not build the system audio helper.'
 
 /**
  * Finds the helper, or compiles the repo source ONCE into `out` (userData/bin). The compile goes to a temp name and is renamed,
@@ -107,10 +121,10 @@ export function createBinaryResolver(d: BinDeps) {
   let building: Promise<string> | null = null
   const built = () => d.shipped() ?? (d.exists(d.out) ? d.out : undefined)
   const build = async (): Promise<string> => {
-    if (!d.exists(d.src) || !(await d.hasSwiftc())) throw new Error(NOT_BUILT)
+    if (!d.exists(d.src) || !(await d.hasSwiftc())) throw new Error(d.missing ?? NOT_BUILT)
     d.mkdir(d.out.slice(0, d.out.lastIndexOf('/')))
     const tmp = `${d.out}.building`
-    try { await d.compile(d.src, tmp) } catch { throw new Error('Could not build the system audio helper.') }
+    try { await d.compile(d.src, tmp) } catch { throw new Error(d.buildError ?? BUILD_FAIL) }
     d.rename(tmp, d.out)
     return d.out
   }

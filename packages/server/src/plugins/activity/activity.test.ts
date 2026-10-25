@@ -14,7 +14,7 @@ test('activity plugin: tool call -> label, summary via cheap model idle clears; 
     ctx.agents.setStatus(main.id, 'working')
     ctx.hub.activityViewers = 1 // a simple-chat client is subscribed
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'gmail_search', input: { q: 'Acme', token: 'secret-value' }, status: 'running', startedAt: 1 })
-    assert.equal(got[0], 'Searching…')
+    assert.equal(got[0], 'Reading email')
     await waitFor(() => got.includes('Searching your inbox for the Acme invoice…'))
     assert.equal(claude.reviews[0]!.model, 'anthropic:claude-haiku-5-5')
     assert.ok(!claude.reviews[0]!.user.includes('secret-value'))
@@ -31,7 +31,31 @@ test('activity plugin: tool call -> label, summary via cheap model idle clears; 
   }
 })
 
-test('activity plugin: no subscribed simple-chat client (Tweaker mode) -> no summary calls; vault values are scrubbed from the prompt', async () => {
+test('activity plugin: no cheap model publishes the static phrase and does not call a model', async () => {
+  const claude = new FakeClaude([])
+  const { ctx, cleanup } = makeCtx(claude)
+  const got: (string | null)[] = []
+  ctx.hub.subscribe((ch, p) => { if (ch === 'activity') got.push((p as { line: string | null }).line) })
+  ctx.plugins.start()
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.settings.put({ model: 'fireworks:llama' })
+    ctx.agents.setStatus(main.id, 'working')
+    ctx.hub.activityViewers = 1
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'bash', input: { command: 'cat /etc/passwd' }, status: 'running', startedAt: 1 })
+    assert.equal(got[0], 'Running a command')
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(claude.reviews.filter((r) => r.source === 'activity').length, 0)
+    assert.ok(!got.join('\n').includes('/etc'))
+    ctx.agents.setStatus(main.id, 'idle')
+    assert.equal(got.at(-1), null)
+  } finally {
+    ctx.plugins.stop()
+    cleanup()
+  }
+})
+
+test('activity plugin: no subscribed simple-chat client (Dev mode) -> no summary calls; vault values are scrubbed from the prompt', async () => {
   const claude = new FakeClaude([], () => ({ line: 'Doing a thing' }))
   const { ctx, cleanup } = makeCtx(claude)
   ctx.vault = { scrubAll: (t: string) => t.replaceAll('hunter2', '[vault]') } as typeof ctx.vault
@@ -65,13 +89,13 @@ test('/events?activity=1 counts as a viewer and is the only stream that gets act
   try {
     const plain = await open('')
     assert.equal(ctx.hub.activityViewers, 0)
-    const tweaker = await open('&activity=1')
+    const dev = await open('&activity=1')
     assert.equal(ctx.hub.activityViewers, 1)
     ctx.hub.publish('activity', { agentId: 'a', line: 'Searching…' })
-    assert.match(await text(tweaker.reader), /event: activity/)
+    assert.match(await text(dev.reader), /event: activity/)
     ctx.hub.publish('agent', { id: 'zz' } as never)
     assert.doesNotMatch(await text(plain.reader), /activity/) // the plain stream's first frame is the agent one
-    await tweaker.close()
+    await dev.close()
     await waitFor(() => ctx.hub.activityViewers === 0)
     await plain.close()
   } finally {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { completeness, holdFor, MIN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
+import { canSpeculate, completeness, firstAudioMs, holdFor, MIN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
 import { createSegmenter } from '../renderer/src/lib/talk/vad'
 import { createBargeIn } from '../renderer/src/lib/talk/bargein'
-import { fillerFor, createFillerScheduler } from '../renderer/src/lib/talk/filler'
+import { createEarlyTurn } from '../renderer/src/lib/talk/early'
 import { createLatencyTracker, fmtLatency } from '../renderer/src/lib/talk/latency'
 import { chunkSentences, createSentenceChunker } from '../renderer/src/lib/talk/chunk'
 
@@ -19,13 +19,20 @@ test('endpoint: completeness reads punctuation and trailing connectors', () => {
 })
 test('endpoint: hold is 300 for a finished sentence, the ceiling for a trailing-off one, clamped to the setting', () => {
   assert.equal(holdFor({ text: 'Okay, thanks.', maxMs: 1000 }), MIN_HOLD_MS)
+  assert.equal(holdFor({ text: 'what time is it', maxMs: 500 }), MIN_HOLD_MS) // short and not trailing off
   assert.equal(holdFor({ text: 'and then', maxMs: 700 }), 700)
   assert.equal(holdFor({ text: 'and then', maxMs: 1500 }), 1500)
   assert.equal(holdFor({ maxMs: 700 }), 500) // no transcript yet: the middle
-  assert.equal(holdFor({ text: 'Remind me about the dentist', maxMs: 700 }), 500)
-  assert.equal(holdFor({ text: 'Remind me about the dentist', maxMs: 700, tailDrop: true }), 400) // a falling voice shortens the wait
+  assert.equal(holdFor({ text: 'I wanted to talk through the whole plan for the trip before we book anything at all tomorrow', maxMs: 700 }), 500)
+  assert.equal(holdFor({ text: 'I wanted to talk through the whole plan for the trip before we book anything at all tomorrow', maxMs: 700, tailDrop: true }), 400)
   assert.equal(holdFor({ text: 'Done.', maxMs: 300 }), 300)
   assert.equal(holdFor({ text: 'x.', maxMs: 100 }), 300) // never below the floor
+})
+test('endpoint: a finished phrase starts the model before the hold ends', () => {
+  assert.equal(canSpeculate('what time is it'), true)
+  assert.equal(canSpeculate('and then'), false)
+  assert.equal(firstAudioMs({ text: 'what time is it', maxMs: 500, sttMs: 180, ttftMs: 220, ttsMs: 140 }), 620)
+  assert.equal(firstAudioMs({ text: 'and then', maxMs: 500, sttMs: 180, ttftMs: 220, ttsMs: 140 }), 860)
 })
 
 // ---- segmenter: adaptive hold, quiet, progress, tail ----
@@ -51,11 +58,14 @@ test('segmenter: quiet fires once at the short threshold, the turn ends at the d
   assert.equal(got[0]!.quietLen, quietLen)
   assert.ok(got[0]!.endedAgoMs >= 300)
 })
-test('segmenter: speech resuming after quiet invalidates the speculative transcript', () => {
+test('segmenter: speech resuming after quiet tells the caller and invalidates the speculative transcript', () => {
+  let resumes = 0
   const got: { endedAgoMs: number; quietLen: number | null }[] = []
   let quiets = 0
-  const s = createSegmenter({ sampleRate: SR, quietMs: 250, silenceMs: 500, onQuiet: () => { quiets++ }, onUtterance: (_p, _m, i) => { got.push(i) } })
-  feed(s, 600, 0.1); feed(s, 300, 0); feed(s, 400, 0.1) // a thinking pause, then more
+  const s = createSegmenter({ sampleRate: SR, quietMs: 250, silenceMs: 500, onResume: () => { resumes++ }, onQuiet: () => { quiets++ }, onUtterance: (_p, _m, i) => { got.push(i) } })
+  feed(s, 600, 0.1); feed(s, 300, 0); assert.equal(resumes, 0)
+  feed(s, 400, 0.1) // a thinking pause, then more
+  assert.equal(resumes, 1)
   assert.equal(quiets, 1)
   feed(s, 260, 0); assert.equal(quiets, 2)
   feed(s, 260, 0)
@@ -85,15 +95,40 @@ function barge(opts: { echoMs?: number } = {}) {
   const b = createBargeIn({ ...opts, duck: () => log.push('duck'), restore: () => log.push('restore'), cut: () => log.push('cut') })
   return { b, log }
 }
-test('barge-in: speech over our voice ducks on the first frame and cuts once it lasts', () => {
+test('barge-in: speech over our voice ducks on the first frame and cuts within 200 ms', () => {
   const { b, log } = barge()
   b.playbackStarted()
-  for (let i = 0; i < 3; i++) b.frame(0.01, 64) // 192 ms of quiet, past the echo window
-  assert.equal(b.frame(0.1, 64), false)
-  assert.deepEqual(log, ['duck']) // audio is already out of the way within one frame (<= 64 ms)
-  b.frame(0.1, 64); b.frame(0.1, 64)
-  assert.equal(b.frame(0.1, 64), true) // 256 ms of speech >= 200 ms
+  b.frame(0, 160) // past the echo window
+  assert.equal(b.frame(0.1, 64), false) // 64 ms, ducked, not yet a turn
+  assert.deepEqual(log, ['duck'])
+  assert.equal(b.frame(0.1, 64), true) // 128 ms of speech
   assert.deepEqual(log, ['duck', 'cut'])
+})
+test('early turn: the same phrase is one model call; more speech drops it', async () => {
+  const calls: string[] = []
+  let release: (v: { said: string; handoff: boolean }) => void = () => {}
+  const early = createEarlyTurn((text, signal, onDelta) => {
+    calls.push(text)
+    return new Promise((res, rej) => {
+      release = res
+      signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+      onDelta('Hi.')
+    })
+  })
+  early.note('what time is it')
+  early.note('what time is it')
+  assert.deepEqual(calls, ['what time is it'])
+  early.note('and then')
+  assert.equal(calls.length, 1)
+  early.note('what time is it')
+  const spoken: string[] = []
+  const hit = early.take('what time is it')
+  assert.ok(hit)
+  const pending = hit!.speak((d) => spoken.push(d))
+  assert.deepEqual(spoken, ['Hi.'])
+  release({ said: 'Hi.', handoff: false })
+  assert.deepEqual(await pending, { said: 'Hi.', handoff: false })
+  assert.equal(early.take('what time is it'), null)
 })
 test('barge-in: a cough ducks then restores, and never cuts', () => {
   const { b, log } = barge()
@@ -121,54 +156,6 @@ test('barge-in: nothing happens while we are silent, and a new chunk restores a 
   assert.deepEqual(log, ['duck', 'restore'])
   b.playbackStopped(); b.frame(0.5, 64)
   assert.deepEqual(log, ['duck', 'restore'])
-})
-
-// ---- filler scheduler (fake clock) ----
-function fakeFiller(gapMs = 4000) {
-  let t = 0
-  const timers: { at: number; fn: () => void; dead: boolean }[] = []
-  const said: string[] = []
-  const s = createFillerScheduler({
-    gapMs, now: () => t, say: (x) => said.push(x),
-    after: (ms, fn) => { const k = { at: t + ms, fn, dead: false }; timers.push(k); return () => { k.dead = true } },
-  })
-  const advance = (ms: number) => { t += ms; for (const k of timers) if (!k.dead && k.at <= t) { k.dead = true; k.fn() } }
-  return { s, said, advance }
-}
-test('filler: silence for 1.2 s after a send says one sec', () => {
-  const { s, said, advance } = fakeFiller()
-  s.turnSent(); advance(1100); assert.deepEqual(said, [])
-  advance(100); assert.deepEqual(said, ['One sec'])
-})
-test('filler: audio before the deadline cancels it', () => {
-  const { s, said, advance } = fakeFiller()
-  s.turnSent(); advance(800); s.audio(); advance(2000)
-  assert.deepEqual(said, [])
-})
-test('filler: a running tool is named, from the tool, never invented', () => {
-  const { s, said, advance } = fakeFiller()
-  s.turnSent(); s.toolStarted('calendar_events'); advance(1200)
-  assert.deepEqual(said, ['Checking your calendar'])
-})
-test('filler: tools that write or send are never named as checking something', () => {
-  assert.equal(fillerFor('calendar_create'), 'Working on that')
-  assert.equal(fillerFor('gmail_send'), 'Working on that')
-  assert.equal(fillerFor('memory_note'), 'Working on that')
-  assert.equal(fillerFor('gmail_search'), 'Checking your email')
-})
-test('filler: at most one per 4 s across turns', () => {
-  const { s, said, advance } = fakeFiller()
-  s.turnSent(); advance(1200)
-  s.turnSent(); advance(1200) // 2.4 s since the first: blocked
-  assert.equal(said.length, 1)
-  advance(2000); s.turnSent(); advance(1200)
-  assert.equal(said.length, 2)
-})
-test('filler: a new send re-arms rather than stacking', () => {
-  const { s, said, advance } = fakeFiller()
-  s.turnSent(); advance(600); s.turnSent(); advance(1100)
-  assert.deepEqual(said, [])
-  advance(100); assert.equal(said.length, 1)
 })
 
 test('stt: partials are capped per call; stop() ends partials and speculation but a final still completes', async () => {

@@ -5,11 +5,15 @@ import { test } from 'node:test'
 import WebSocket from 'ws'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
-import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { upgradeListener } from '../../upgrade.js'
 import { controlFor } from './control.js'
+import { probes } from './tool.js'
+import type { PluginManifest } from '../types.js'
 import { limits } from './display.js'
-import { useSandbox, type DisplayStream, type Sandbox } from './sandbox.js'
+import { frameChunk } from './display.js'
+import computer from './index.js'
+import { useSandbox, type DisplayAction, type DisplayStream, type Sandbox } from './sandbox.js'
 
 const HELLO = Buffer.from('RFB 003.008\n')
 const key = Buffer.from([4, 1, 0, 0, 0, 0, 0, 65])
@@ -27,15 +31,18 @@ function fakeStream() {
   return s
 }
 
-async function setup(opts: { ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped' } = {}) {
-  const m = makeCtx(new FakeClaude([]))
+const devPlugin: PluginManifest = { id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined) }
+
+async function setup(opts: { ensureThrows?: boolean; ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped'; claude?: FakeClaude } = {}) {
+  const m = makeCtx(opts.claude ?? new FakeClaude([]), undefined, [devPlugin])
   const streams: ReturnType<typeof fakeStream>[] = []
+  const inputs: DisplayAction[] = []
   let execs = 0
   const sb = {
     exec: async () => (execs++, { output: '', exitCode: 0 }), state: async () => opts.state ?? ('running' as const),
     display: {
-      size: { width: 1280, height: 800 }, ensure: async () => opts.ensure ?? ('ready' as const), status: async () => 'ready' as const,
-      screenshot: async () => ({ jpegBase64: '/9j/', width: 640, height: 400 }), input: async () => {},
+      size: { width: 1280, height: 800 }, ensure: async () => { if (opts.ensureThrows) throw new Error('chown failed'); return opts.ensure ?? ('ready' as const) }, status: async () => 'ready' as const,
+      screenshot: async () => ({ jpegBase64: '/9j/', width: 640, height: 400 }), input: async (_i: string, a: DisplayAction) => void inputs.push(a),
       view: async () => ({ kind: 'rfb' as const, open: async () => { const s = fakeStream(); streams.push(s); return s } }),
     },
   } as unknown as Sandbox
@@ -54,7 +61,7 @@ async function setup(opts: { ensure?: 'ready' | 'unavailable'; state?: 'running'
     w.once('error', () => res({ ok: false, code: 0 })) // 0: the server dropped the socket without answering
   })
   const app = createApp(m.ctx, token)
-  return { ...m, agent, token, url, open, settle, streams, app, execs: () => execs, close: () => (server.closeAllConnections(), server.close(), m.cleanup()) }
+  return { ...m, agent, token, url, open, settle, streams, inputs, app, execs: () => execs, close: () => (server.closeAllConnections(), server.close(), m.cleanup()) }
 }
 
 test('ws auth: missing or wrong token 401, query-string token 400, bad Origin 403, unknown agent 404, container names in the path go nowhere', async () => {
@@ -65,9 +72,13 @@ test('ws auth: missing or wrong token 401, query-string token 400, bad Origin 40
     assert.deepEqual(await s.settle(s.open(s.url(s.agent.id, `?token=${s.token}`), [`bearer.${s.token}`])), { ok: false, code: 400 })
     assert.deepEqual(await s.settle(s.open(s.url(), [`bearer.${s.token}`], { Origin: 'https://evil.example' })), { ok: false, code: 403 })
     assert.deepEqual(await s.settle(s.open(s.url('nope'), [`bearer.${s.token}`])), { ok: false, code: 404 })
-    assert.deepEqual(await s.settle(s.open(s.url('grokbot-box-x/../../etc', ''), [`bearer.${s.token}`])), { ok: false, code: 0 }) // no route: socket destroyed
-    assert.deepEqual(await s.settle(s.open(s.url('grokbot-box-x', ''), [`bearer.${s.token}`])), { ok: false, code: 404 }) // a container name is not an agent
+    assert.deepEqual(await s.settle(s.open(s.url('boathouse-box-x/../../etc', ''), [`bearer.${s.token}`])), { ok: false, code: 0 }) // no route: socket destroyed
+    assert.deepEqual(await s.settle(s.open(s.url('boathouse-box-x', ''), [`bearer.${s.token}`])), { ok: false, code: 404 }) // a container name is not an agent
     assert.equal(s.streams.length, 0)
+    const dev = s.open(s.url(), ['bearer.dev-tok'])
+    assert.equal((await s.settle(dev)).ok, true) // a paired-device token is accepted
+    assert.equal(dev.protocol, 'bearer.dev-tok')
+    dev.close()
     assert.ok(s.ctx.audit.list().filter((e) => e.kind === 'auth_failure').length >= 2)
     assert.ok(!JSON.stringify(s.ctx.audit.list()).includes(s.token))
   } finally { s.close() }
@@ -192,6 +203,49 @@ test('ws: a client that talks past the handshake before the screen is up is cut 
   } finally { s.close() }
 })
 
+test('frames and input: owner or paired device, JPEG parts, taps only while in control, typed text stays out of the audit', async () => {
+  const s = await setup()
+  try {
+    const id = s.agent.id
+    const auth = { authorization: `Bearer ${s.token}`, 'content-type': 'application/json' }
+    const dev = { authorization: 'Bearer dev-tok', 'content-type': 'application/json' }
+    assert.equal((await s.app.request(`/api/agents/${id}/display/frames?n=1`)).status, 401)
+    assert.equal((await s.app.request(`/api/agents/${id}/display/input`, { method: 'POST', headers: auth, body: JSON.stringify({ type: 'click', x: 1, y: 2 }) })).status, 409)
+    const on = await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: dev, body: JSON.stringify({ on: true }) })
+    assert.equal(on.status, 200)
+    const typed = await s.app.request(`/api/agents/${id}/display/input`, { method: 'POST', headers: dev, body: JSON.stringify({ type: 'type', text: 'p@ssw0rd' }) })
+    assert.equal(typed.status, 200)
+    assert.deepEqual(s.inputs.at(-1), { type: 'type', text: 'p@ssw0rd' })
+    assert.ok(!JSON.stringify(s.ctx.audit.list()).includes('p@ssw0rd'))
+    const row = s.ctx.audit.list().find((e) => e.kind === 'display_input')!
+    assert.equal((row.data as { textLen: number }).textLen, 8)
+    const scroll = await s.app.request(`/api/agents/${id}/display/input`, { method: 'POST', headers: dev, body: JSON.stringify({ type: 'scroll', x: 10, y: 20, dir: 'up', amount: 2 }) })
+    assert.equal(scroll.status, 200)
+    assert.deepEqual(s.inputs.at(-1), { type: 'scroll', x: 10, y: 20, dir: 'up', amount: 2 })
+    const orig = probes.password
+    probes.password = async () => true
+    const blocked = await s.app.request(`/api/agents/${id}/display/input`, { method: 'POST', headers: dev, body: JSON.stringify({ type: 'type', text: 'hunter2' }) })
+    probes.password = orig
+    assert.equal(blocked.status, 409)
+    const blockedBody = await blocked.text()
+    assert.match(blockedBody, /password field/)
+    assert.ok(!blockedBody.includes('hunter2'))
+    assert.ok(!s.inputs.some((a) => a.type === 'type' && a.text === 'hunter2'))
+    const frames = await s.app.request(`/api/agents/${id}/display/frames?n=1&pace=slow`, { headers: dev })
+    assert.equal(frames.status, 200)
+    assert.match(frames.headers.get('content-type') ?? '', /multipart\/x-mixed-replace/)
+    const body = Buffer.from(await frames.arrayBuffer())
+    assert.ok(body.includes(Buffer.from('Content-Type: image/jpeg')))
+    assert.ok(body.includes(frameChunk(Buffer.from('/9j/', 'base64'))))
+    const back = await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: auth, body: JSON.stringify({ on: false, note: 'signed in' }) })
+    assert.equal(back.status, 200)
+    assert.match(String(computer.context!(s.ctx, s.agent, () => true)), /signed in/)
+    assert.ok(!JSON.stringify(s.ctx.audit.list().filter((e) => e.kind === 'display_control')).includes('signed in'))
+    assert.ok(JSON.stringify(s.ctx.audit.list()).includes('noteChars'))
+    await s.ctx.loop.idle(id)
+  } finally { s.close() }
+})
+
 test('ws: a stopped box is not woken by a viewer; the socket closes 1011 and nothing is exec\'d', async () => {
   const s = await setup({ state: 'stopped' })
   try {
@@ -200,5 +254,48 @@ test('ws: a stopped box is not woken by a viewer; the socket closes 1011 and not
     assert.equal(await closed, 1011)
     assert.equal(s.execs(), 0)
     assert.equal(s.streams.length, 0)
+  } finally { s.close() }
+})
+
+test('wake: a failing start is a 503 with the reason, and does not hold the wake gap', async () => {
+  const s = await setup({ ensureThrows: true })
+  try {
+    const wake = () => s.app.request(`/api/agents/${s.agent.id}/display/wake`, { method: 'POST', headers: { authorization: `Bearer ${s.token}` } })
+    const r = await wake()
+    assert.equal(r.status, 503)
+    assert.match(JSON.stringify(await r.json()), /chown failed/)
+    assert.equal((await wake()).status, 503, 'retry is not 429')
+  } finally { s.close() }
+})
+
+test('hand back with an instruction: the Bot resumes at once and acts on it', async () => {
+  let saw = ''
+  const claude = new FakeClaude([
+    (req) => (saw = JSON.stringify(req.messages ?? req), [toolUse('t1', 'computer', { action: 'left_click', coordinate: [100, 200] })]),
+    [text('Clicked Submit.')],
+  ])
+  const s = await setup({ claude })
+  try {
+    const id = s.agent.id
+    s.ctx.agents.update(id, { approvalModes: { computer: 'always-allow' } as never })
+    const auth = { authorization: `Bearer ${s.token}`, 'content-type': 'application/json' }
+    assert.equal((await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: auth, body: JSON.stringify({ on: true }) })).status, 200)
+    assert.equal((await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: auth, body: JSON.stringify({ on: false, note: 'click Submit' }) })).status, 200)
+    await waitFor(() => s.inputs.some((a) => a.type === 'click' && a.x === 100 && a.y === 200))
+    assert.match(saw, /click Submit/)
+    assert.equal(controlFor(s.ctx).blocksBot(id), false) // no grace after a handback with an instruction
+    await s.ctx.loop.idle(id)
+  } finally { s.close() }
+})
+
+test('hand back without a note keeps the grace period and starts no turn', async () => {
+  const claude = new FakeClaude([])
+  const s = await setup({ claude })
+  try {
+    const id = s.agent.id, auth = { authorization: `Bearer ${s.token}`, 'content-type': 'application/json' }
+    await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: auth, body: JSON.stringify({ on: true }) })
+    await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: auth, body: JSON.stringify({ on: false }) })
+    assert.equal(controlFor(s.ctx).blocksBot(id), true)
+    assert.equal(claude.calls.length, 0)
   } finally { s.close() }
 })

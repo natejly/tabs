@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../api'
 import type { CP } from './GenUi'
-import { genuiLink } from '@grokbot/protocol'
+import { genuiLink } from '@boathouse/protocol'
 import { isFileId, isImageType, safeLink, show } from './logic'
 
 /** Opens a UI link in the system browser through the same preload bridge widgets use. Returns false when the URL is not allowed. */

@@ -6,17 +6,22 @@ import { withGuards, type ClaudeClient } from './claude.js'
 import { loadConfig, type Config } from './config.js'
 import { COLLS, Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
+import { wireBudgetAlerts } from './budget.js'
 import { Inbox } from './inbox.js'
 import { Loop } from './loop.js'
 import { Outputs } from './outputs.js'
-import { BUILTIN, SLOT_DEFAULTS } from './plugins/builtin.js'
+import { resolveKey } from './providers/keys.js'
+import { BUILTIN, SLOT_DEFAULTS, SLOT_DYNAMIC } from './plugins/builtin.js'
 import { checkDeclarations, Plugins } from './plugins/registry.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { VaultHooks } from './tools/types.js'
 import { Slots } from './slots.js'
-import type { SlotId } from '@grokbot/protocol'
+import type { SlotId } from '@boathouse/protocol'
 import { Skills } from './skills.js'
 import { Suggestions } from './suggestions.js'
+import { initErrors } from './errors.js'
+import { initLog, log } from './log.js'
+import { Trace } from './trace.js'
 import { Triggers } from './plugins/routines/triggers.js'
 import { Scheduler } from './scheduler.js'
 import { SettingsStore } from './settings.js'
@@ -49,6 +54,7 @@ export interface Ctx {
   skills: Skills
   outputs: Outputs
   suggestions: Suggestions
+  trace: Trace
   inbox: Inbox
   /** Installed by the vault plugin at boot. */
   vault?: VaultHooks
@@ -58,6 +64,8 @@ export interface Ctx {
 
 export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>> }): Ctx {
   const cfg = o.cfg ?? loadConfig()
+  initLog(cfg.dataRoot)
+  initErrors(cfg.dataRoot)
   const manifests = [...BUILTIN, ...(o.plugins ?? [])]
   const decl = checkDeclarations(manifests)
   const db = openDb(cfg.dataRoot, decl)
@@ -66,9 +74,10 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   const audit = new Audit(db, cfg.dataRoot)
   const settings = new SettingsStore(db)
   const usage = new Usage(db, () => settings.get())
+  const trace = new Trace(cfg.dataRoot)
   const stores = new Map<string, Coll<object>>()
   const ctx = {
-    cfg, db, hub, tx, audit, usage, settings,
+    cfg, db, hub, tx, audit, usage, settings, trace,
     msgs: new Messages(db),
     agents: new Agents(db, hub, tx),
     // H1/H7: every model call is budget- and kill-switch-checked here.
@@ -76,6 +85,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
       usage,
       settings: () => settings.get(),
       audit: (k, a, d) => audit.log(k, a, d),
+      trace: (row) => trace.event(row),
       // Pause routines of the Bot (or all Bots when the total cap is hit). Heartbeats read usage.isPaused().
       onBudgetRefusal: (scope, agentId) => {
         for (const r of ctx.scheduler.list(scope === 'total' ? undefined : agentId)) if (!r.paused) ctx.scheduler.update(r.id, { paused: true })
@@ -91,11 +101,13 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   } as Ctx
   ctx.plugins = new Plugins(ctx)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
-  ctx.slots = new Slots(ctx, { ...SLOT_DEFAULTS, ...o.slotDefaults })
+  settings.keyed = (p) => !!resolveKey(ctx, p)
+  ctx.slots = new Slots(ctx, { ...SLOT_DEFAULTS, ...o.slotDefaults }, Object.fromEntries(Object.entries(SLOT_DYNAMIC).filter(([k]) => !o.slotDefaults?.[k as SlotId])))
   ctx.skills = new Skills(db, cfg.dataRoot, () => ctx.cfg.claudeSkillsDir)
   ctx.outputs = new Outputs(cfg.dataRoot)
   ctx.suggestions = new Suggestions(ctx)
   ctx.inbox = new Inbox(ctx)
+  wireBudgetAlerts(ctx)
   ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)
@@ -106,7 +118,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   return ctx
 }
 
-/** Boot-time recovery: nothing survives a restart mid-run. */
+/** Boot-time recovery. In-process work does not survive; a job with a live pid is reattached. */
 export async function recover(ctx: Ctx): Promise<void> {
   ctx.approvals.recover()
   ctx.tasks.recover()
@@ -118,12 +130,16 @@ export async function recover(ctx: Ctx): Promise<void> {
     try {
       await p.migrate?.(ctx)
     } catch (e) {
-      console.error(`[migrate] ${p.id}:`, errMsg(e))
+      log.error('migrate', `[migrate] ${p.id}:`, { extra: errMsg(e) })
     }
   }
+  ctx.plugins.syncInstalled() // installed apps default to on for every Bot
   ctx.plugins.start()
   ctx.inbox.reconcile() // after start: sources have settled, re-publish what still waits and drop the stale
   ctx.agents.ensureMain()
+  for (const p of ctx.plugins.list()) {
+    try { p.booted?.(ctx) } catch (e) { log.error('booted', `[booted] ${p.id}:`, { extra: errMsg(e) }) }
+  }
   ctx.outputs.sweep() // L3: 7-day expiry
   ctx.scheduler.start()
   ctx.loop.resume() // P6

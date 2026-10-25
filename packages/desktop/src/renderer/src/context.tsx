@@ -1,15 +1,19 @@
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@grokbot/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
-import { emit } from './lib/bus'
+import { emit, on, requestSide } from './lib/bus'
+import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
+import { appearanceVars, themeAttrs } from './lib/appearance'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
-import { SETTINGS_PAGES, VIEWS, settingsPage, type SettingsPage, type View } from './lib/nav'
+import { VIEWS, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
 import { BoathouseMark } from './ui'
 import { useEvents } from './useEvents'
+
+let appliedVars: string[] = []
 
 export type { View }
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
@@ -39,8 +43,8 @@ interface AppState {
   patchSettings(patch: Partial<Settings>): Promise<void>
   /** Desktop-local display preference (main/local-settings.ts). */
   /** Desktop-local: reveals the advanced Settings crews. */
-  advancedMode: boolean
-  setAdvancedMode(on: boolean): Promise<void>
+  devMode: boolean
+  setDevMode(on: boolean): Promise<void>
   /** Selected Settings page (remembered across launches). */
   page: SettingsPage
   setPage(p: SettingsPage): void
@@ -57,6 +61,8 @@ interface AppState {
   resume(): Promise<void>
   waitingCount: number
   unread: Set<string>
+  /** Raw newest owner/assistant text per Bot (expanded sidebar preview); live from 'entry' events. */
+  previews: Record<string, string>
   /** Last settled-turn outcome per Bot (drives the avatar's finished / failed reaction). */
   botEvents: Record<string, BotEvent>
   /** Transient live line per working Bot (server `activity` events); absent = none yet. */
@@ -64,7 +70,7 @@ interface AppState {
   markRead(id: string): void
   switcherOpen: boolean
   setSwitcherOpen(open: boolean): void
-  /** 'chat' | 'chat:<agentId>' | 'tasks' | 'routines' | 'library' | 'apps' | 'settings' | 'settings:<page>' | 'usage' | 'activity' (the last three open Settings at that page) */
+  /** 'chat' | 'chat:<agentId>' | 'library' | 'inbox' | 'settings' | 'settings:<page>' | 'usage' | 'activity' | 'routines' | 'tasks' (usage, activity, routines and tasks open Settings) */
   navigate(view: string): void
   selectedId: string | null
   /** The selected Bot; null while a crew is open. */
@@ -95,11 +101,19 @@ export const useActivePanelItem = (agentId: string): PanelItem | null => {
   const s = useApp().panels[agentId]
   return s?.tabs.find((t) => tabKey(t) === s.active) ?? null
 }
+/** Renders children as if `agent` were the selected Bot (a split-screen tile's chat). */
+export function ScopedBot({ agent, children }: { agent: Agent; children: ReactNode }) {
+  const v = useApp()
+  const value = useMemo(() => ({ ...v, selected: agent, selectedId: agent.id, selectedCrew: undefined }), [v, agent])
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
 export const useApp = (): AppState => {
   const v = useContext(Ctx)
   if (!v) throw new Error('useApp outside provider')
   return v
 }
+/** The assist window renders outside AppProvider. Callers there get null instead of a thrown tree. */
+export const useAppOptional = (): AppState | null => useContext(Ctx)
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
@@ -123,13 +137,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const panelDispatch = useCallback((agentId: string, a: PanelAction) => dispatchPanels({ agentId, a }), [])
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const [editor, setEditor] = useState<BotEditorState>(null)
+  const [previews, setPreviews] = useState<Record<string, string>>({})
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
   const [activity, setActivity] = useState<Record<string, string>>({})
-  const [advancedMode, setAdvancedModeState] = useState(false)
+  const [devMode, setDevModeState] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2000); return () => clearTimeout(t) }, [toast])
   const [page, setPageState] = useState<SettingsPage>(() => {
-    try { return SETTINGS_PAGES.find((p) => p === localStorage.getItem('settings-page')) ?? 'general' } catch { return 'general' }
+    try { return resolvePage(localStorage.getItem('settings-page') ?? '') ?? 'general' } catch { return 'general' }
   })
   const setPage = useCallback((p: SettingsPage) => { setPageState(p); try { localStorage.setItem('settings-page', p) } catch { /* private mode */ } }, [])
   const startedAt = useRef(Date.now())
@@ -144,6 +161,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null)])
     if (sec) setCrews(sec)
     setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
+    api.agentPreviews().then(setPreviews).catch(() => {}) // older servers have none
     api.inbox().then((r) => setInbox(r.items)).catch(() => {}) // older servers have no inbox
     setSelectedId((cur) => cur && (a.some((x) => x.id === cur) || sec?.crews.some((c) => c.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
   }, [])
@@ -160,22 +178,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t)
   }, [error, load])
 
-  useEffect(() => { window.desktop.getAdvancedMode?.().then(setAdvancedModeState).catch(() => {}) }, [])
-  const setAdvancedMode = useCallback(async (on: boolean) => {
-    setAdvancedModeState(on)
-    try { await window.desktop.setAdvancedMode(on) } catch (e) { setAdvancedModeState(!on); throw e }
+  useEffect(() => { window.desktop.getDevMode?.().then(setDevModeState).catch(() => {}) }, [])
+  // Global switch for CSS: `.desc` helper text is hidden unless Dev mode is on (see styles.css).
+  useEffect(() => { document.documentElement.toggleAttribute('data-dev', devMode) }, [devMode])
+  const setDevMode = useCallback(async (on: boolean) => {
+    setDevModeState(on)
+    try { await window.desktop.setDevMode(on) } catch (e) { setDevModeState(!on); throw e }
   }, [])
 
   // 'system' resolves via prefers-color-scheme, which main points at the OS (nativeTheme.themeSource).
   useEffect(() => {
     window.desktop.setTheme?.(settings.theme).catch(() => {})
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => { document.documentElement.dataset.theme = settings.theme === 'system' ? (mq.matches ? 'dark' : 'light') : settings.theme }
+    const root = document.documentElement
+    const apply = () => {
+      const t = themeAttrs(settings.theme, mq.matches)
+      root.dataset.theme = t.theme
+      if (t.tone) root.dataset.tone = t.tone; else delete root.dataset.tone
+      const vars = appearanceVars(settings, t.theme === 'dark')
+      for (const k of appliedVars) if (!(k in vars)) root.style.removeProperty(k)
+      for (const [k, val] of Object.entries(vars)) root.style.setProperty(k, val)
+      appliedVars = Object.keys(vars)
+    }
     apply()
     if (settings.theme !== 'system') return
     mq.addEventListener('change', apply)
     return () => mq.removeEventListener('change', apply)
-  }, [settings.theme])
+  }, [settings.theme, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()
@@ -233,9 +262,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!item.read) api.inboxRead(item.id, true).catch(() => {})
     openHref(item.href)
   }, [openHref])
-  const navigate = useCallback((target: string) => {
+  const navigate = useCallback((raw: string) => {
+    const target = viewTarget(raw)
     if (target.startsWith('inbox/') && target.length > 6) return void openInboxItem(target.slice(6))
     if (target.startsWith('chat:')) return select(target.slice(5))
+    if (target.startsWith('connect:') && target.length > 8) { openAppNext(target.slice(8), true); emit('apps:open'); setPage('apps'); return setView('settings') } // open the app's page and start its connect flow
     if (target === 'chat') {
       const a = agentsRef.current
       const main = a.find((x) => x.isMain) ?? a[0]
@@ -248,6 +279,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
 
   const stopAll = useCallback(async () => {
     setSettings((s) => ({ ...s, halted: true }))
@@ -260,11 +292,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
-  // Global shortcuts: ⌘K switcher, ⌘N new conversation, ⌘, settings, ⌘. stop current run (ctrl on non-mac).
+  // Global shortcuts: ⌘K switcher, ⌘N new conversation, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
+  const advRef = useRef(devMode)
+  advRef.current = devMode
+  const setAdvRef = useRef(setDevMode)
+  setAdvRef.current = setDevMode
+  // One path for the ⌘⇧T keydown, the View menu item (main sends navigate 'dev:toggle') and /dev.
+  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => setToast(on ? 'Dev mode on' : 'Dev mode off')).catch(() => {}) }
+  const toggleRef = useRef(toggleDevMode)
+  toggleRef.current = toggleDevMode
+  useEffect(() => {
+    const off = on('toggle-dev', () => toggleRef.current())
+    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current() })
+    return off
+  }, [])
   useEffect(() => {
     if (!ready) return
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
+      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); toggleDevMode(); return }
       if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
       if (e.key === 'k') { e.preventDefault(); setSwitcherOpen((o) => !o) }
       else if (e.key === 'n') {
@@ -281,12 +327,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
   useEvents({
-    activity: !advancedMode, // Tweaker mode shows real thinking; telling the server saves the summary calls
+    activity: !devMode, // Dev mode shows real thinking; telling the server saves the summary calls
     onOpen: () => { if (ready) void load().catch(() => {}) },
     onMessage: (m) => {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
+        if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && b.text) setPreviews((p) => ({ ...p, [e.agentId]: b.text.slice(0, 400) }))
         const ev = b.kind === 'error' ? 'failed' : (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) ? 'finished' : null
         if (ev && e.createdAt >= startedAt.current - 10_000) setBotEvents((m) => ({ ...m, [e.agentId]: { event: ev, at: e.createdAt } }))
         const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
@@ -305,22 +352,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'inbox') setInbox((l) => applyInbox(l, m.data))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
-  }, [ready, advancedMode])
+  }, [ready, devMode])
 
   const value = useMemo<AppState>(() => ({
     agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
     saveSettings: async (s) => { setSettings(s); setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(s)) }) },
     patchSettings: async (patch) => {
-      const next = { ...settingsRef.current, ...patch }
+      const cur = settingsRef.current
+      const next = { ...cur, ...patch, ...(patch.budget ? { budget: { ...cur.budget, ...patch.budget } } : {}) } // budget callers may send just the changed keys
       setSettings(next)
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
-    activity, advancedMode, setAdvancedMode, page, setPage,
+    activity, devMode, setDevMode, page, setPage,
     inbox, inboxUnread: unreadCount(inbox), focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
-    unread, botEvents, markRead, switcherOpen, setSwitcherOpen, navigate,
+    unread, previews, botEvents, markRead, switcherOpen, setSwitcherOpen, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
     selectedCrew: crews.crews.find((c) => c.id === selectedId),
@@ -330,14 +378,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openBeside: (item, agentId) => {
       const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
       if (!id) return
-      dispatchPanels({ agentId: id, a: { t: 'open', item } }); select(id)
+      requestSide()
+      dispatchPanels({ agentId: id, a: { t: 'open', item } })
+      select(id)
+      emit('show-side')
     },
     subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, botEvents, activity, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, previews, botEvents, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 
@@ -353,6 +404,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <>
       {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
+      {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
           <BoathouseMark size={72} motion="launch" />

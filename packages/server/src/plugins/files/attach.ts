@@ -1,4 +1,4 @@
-import type { AttachmentRef, UploadKind } from '@grokbot/protocol'
+import type { AttachmentRef, UploadKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
 import { HttpError, uid } from '../../util.js'

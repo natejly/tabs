@@ -1,5 +1,5 @@
-import type { Presentation } from '@grokbot/protocol'
-import type { Agent } from '@grokbot/protocol'
+import type { Presentation } from '@boathouse/protocol'
+import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { ToolDef } from '../../tools/types.js'
 

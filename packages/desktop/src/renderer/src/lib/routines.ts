@@ -1,4 +1,4 @@
-import type { PluginInfo, Routine } from '@grokbot/protocol'
+import type { PluginInfo, Routine } from '@boathouse/protocol'
 import { formatRelative, formatTime12 } from './format'
 
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -36,6 +36,16 @@ export function triggerChip(r: Routine, labels: Record<string, string> = {}): st
   if (t.kind === 'once') return `Once · ${when(t.at)}`
   if (t.kind === 'webhook') return 'Webhook'
   return labels[`${t.pluginId}.${t.event}`] ?? t.event
+}
+
+/** The muted line under a routine name: `Paused`, `Every 10 minutes`, `Once October 21 at 8:00 PM`. */
+export function routineSubtitle(r: Routine, labels: Record<string, string> = {}): string {
+  if (r.needs) return r.needs
+  if (r.state === 'done') return 'Done'
+  if (r.state === 'paused') return 'Paused'
+  const t = r.trigger
+  if (t.kind === 'once') { const d = new Date(t.at); return `Once ${d.toLocaleString(undefined, { month: 'long', day: 'numeric' })} at ${d.toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
+  return triggerChip(r, labels)
 }
 
 export function nextText(r: Routine, now: number): string {

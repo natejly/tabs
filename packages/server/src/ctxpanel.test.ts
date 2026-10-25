@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CtxPanelResponse, ExactRequest, ManifestItem } from '@grokbot/protocol'
+import type { CtxPanelResponse, ExactRequest, ManifestItem } from '@boathouse/protocol'
 import type { TurnRequest } from './claude.js'
 import { contextReport, layout, messageTokens, type Seg } from './context.js'
 import { createApp } from './http.js'
@@ -13,7 +13,7 @@ import { upsert } from './plugins/vault/store.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
-const seg = (id: string, tokens: number): Seg => ({ id, label: id, group: 'plugin', tokens })
+const seg = (id: string, tokens: number): Seg => ({ id, label: id, group: 'plugin', kind: 'system', tokens })
 
 test('layout: cached prefix fills sources in request order, partial at the boundary', () => {
   const r = layout([seg('a', 100), seg('b', 100), seg('c', 100)], 150, 300)
@@ -38,10 +38,10 @@ test('messageTokens: latest owner message, attachments and history are separate'
 })
 test('messageTokens: a tool_result user message is not the latest owner message', () => {
   const m = messageTokens([{ role: 'user', content: 'hello' }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'r'.repeat(4000) }] as never }])
-  assert.ok(m.latest < 10 && m.history > 900)
+  assert.ok(m.latest < 10 && m.results > 900 && m.history < 20)
 })
 
-test('contextReport: sources in request order, named per plugin block, free = window - estimate', async () => {
+test('contextReport: sources in request order, named per plugin block, free = window - used', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const a = ctx.agents.ensureMain()
@@ -54,7 +54,7 @@ test('contextReport: sources in request order, named per plugin block, free = wi
     assert.deepEqual(ids.slice(0, 2), ['Tools (always loaded)', 'System persona'])
     for (const l of ['Shared memory', 'Memory', 'Files inlined', 'Conversation', 'Latest message']) assert.ok(ids.includes(l), l)
     assert.ok(ids.indexOf('Shared memory') < ids.indexOf('Memory') && ids.indexOf('Memory') < ids.indexOf('Files inlined'), 'prompt order')
-    assert.equal(r.free, r.window - r.estimated!)
+    assert.equal(r.free, r.window - r.used)
     assert.equal(r.sources!.reduce((n, s) => n + s.tokens, 0), r.estimated)
     assert.deepEqual(r.lastTurn, { input: 100, output: 7, cacheRead: 900, cacheWrite: 0 })
     assert.ok(r.sources![0]!.cachedTokens > 0, 'tools are in the cached prefix')

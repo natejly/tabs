@@ -1,9 +1,9 @@
-import type { Agent, ApprovalResolution, EntryBody } from '@grokbot/protocol'
+import type { Agent, ApprovalResolution, EntryBody } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type FC } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { coordFromDetail, markerPercent } from '../../lib/screen'
-import { approvalOf, parseSites } from '../../lib/vault'
+import { approvalOf, keptSecret, parseSites, SECRET_SAVE_FAILED } from '../../lib/vault'
 import { Banner, Field, Kbd, useNow } from '../../ui'
 import type { ReviewProps } from '../../widgets/kit'
 import { Icon } from '../icons'
@@ -23,18 +23,43 @@ function badgeText(a: Approval, status: Approval['status']): string {
   }
 }
 
+const IRREGULAR: Record<string, string> = { run: 'ran', send: 'sent', write: 'wrote', read: 'read', make: 'made', set: 'set', get: 'got', find: 'found', put: 'put', show: 'showed', do: 'did' }
+/** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Fetched a.b": past-tense verb from the summary/title, target from the first item or the rest of the summary. */
+export function resolvedLine(a: Approval, status: Approval['status']): string {
+  const pres = a.presentation
+  const label = (pres?.title || a.title).replace(/\?+$/, '')
+  const [verb = '', ...rest] = (a.summary || label).split(/\s+/)
+  const v = verb.toLowerCase()
+  const past = !/^[a-z]+$/i.test(verb) ? '' : IRREGULAR[v] ?? (v.endsWith('e') ? `${v}d` : /[^aeiou]y$/.test(v) ? `${v.slice(0, -1)}ied` : `${v}ed`)
+  let target = (pres?.items?.[0]?.primary || rest.join(' ')).trim()
+  try { if (/^https?:\/\//i.test(target)) target = new URL(target).host } catch { /* keep as is */ }
+  if (target.length > 80) target = `${target.slice(0, 79)}…`
+  // A calendar item carries its time in `secondary`: keep it on the one-liner.
+  const when = pres?.items?.length === 1 && pres.items[0]!.icon === 'calendar' && pres.items[0]!.secondary ? ` \u00b7 ${pres.items[0]!.secondary}` : ''
+  if (when) target = `\u201c${target}\u201d`
+  const done = past && target ? `${past[0]!.toUpperCase()}${past.slice(1)} ${target}${when}` : label
+  switch (status) {
+    case 'approved': case 'auto_approved': return `\u2713 ${done}`
+    case 'expired': case 'skipped': return `${badgeText(a, status)}: ${label}`
+    default: return `\u2715 Declined ${past && target ? `${v} ${target}` : label.toLowerCase()}`
+  }
+}
+
 /** The Bot asked to save a secret: the owner types the value here. It goes to the server only, is cleared on submit and on unmount, and never appears in chat. */
-function RequestForm({ approval, request, busy, setBusy, setErr }: { approval: Approval; request: NonNullable<ReturnType<typeof approvalOf>['request']>; busy: boolean; setBusy(b: boolean): void; setErr(e: string | null): void }) {
+function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approval: Approval; request: NonNullable<ReturnType<typeof approvalOf>['request']>; busy: boolean; setBusy(b: boolean): void; setErr(e: string | null): void; dev: boolean }) {
   const [value, setValue] = useState('')
   const [shown, setShown] = useState(false)
   const [sites, setSites] = useState(request.sites.join(', '))
   const [tools, setTools] = useState(new Set(request.tools))
   useEffect(() => () => setValue(''), [])
   const save = async () => {
-    const v = value
-    setValue('')
     setBusy(true); setErr(null)
-    try { await api.answerVaultRequest(approval.approvalId, { value: v, tools: [...tools], sites: parseSites(sites) }) } catch (e) { setErr(errText(e)); setBusy(false) }
+    let ok = false
+    try {
+      await api.answerVaultRequest(approval.approvalId, { value, tools: [...tools], sites: parseSites(sites) })
+      ok = true
+    } catch (e) { setErr(dev ? errText(e) : SECRET_SAVE_FAILED); setBusy(false) }
+    setValue(keptSecret(ok, value))
   }
   return (
     <div className="stack">
@@ -62,17 +87,25 @@ function RequestForm({ approval, request, busy, setBusy, setErr }: { approval: A
   )
 }
 
+/** Loading and failure copy for a click approval's picture. Null once the picture is here. */
+export function shotCaption(failed: boolean, ready: boolean): string | null {
+  if (failed) return "Couldn't load the picture."
+  if (!ready) return 'Loading the picture…'
+  return null
+}
+
 /** What the Bot is about to click: a current screenshot with a marker at the target. Fetched only while the card waits for the owner. */
 function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) {
   const [src, setSrc] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let url: string | undefined
     let live = true
-    api.displayShot(agentId).then((u) => (live ? setSrc((url = u)) : URL.revokeObjectURL(u))).catch(() => {})
+    api.displayShot(agentId).then((u) => (live ? setSrc((url = u)) : URL.revokeObjectURL(u))).catch(() => { if (live) setFailed(true) })
     return () => { live = false; if (url) URL.revokeObjectURL(url) }
   }, [agentId])
   const at = coordFromDetail(detail)
-  if (!src) return null
+  if (!src) return <p className="hint" role="status">{shotCaption(failed, false)}</p>
   return (
     <div className="approval-shot">
       <img src={src} alt="The Bot's screen right now" />
@@ -82,11 +115,12 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
 }
 
 /** `reviews`: the plugins' editable previews by type (the app passes the registry; tests pass none). */
-export function ApprovalCardView({ approval, tweaker, agents, reviews = {}, agentId }: { approval: Approval; tweaker: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string }) {
+export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string }) {
   const { touchid, canAlways, request } = approvalOf(approval)
   const pres = approval.presentation
   const title = pres?.title || approval.title
   const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [rule, setRule] = useState<{ rule?: string } | null>(null)
   const [ruleErr, setRuleErr] = useState<{ info: boolean; text: string } | null>(null)
@@ -145,11 +179,14 @@ export function ApprovalCardView({ approval, tweaker, agents, reviews = {}, agen
 
   const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' ? 'muted' : 'bad'
 
+  const resolved = !pending
   return (
     <div
-      ref={ref} className={`approval ${tone}`} tabIndex={0} role="group" aria-label={`Approval: ${title}`}
+      ref={ref} className={`approval ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
+      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{resolvedLine(approval, status)}</button>}
+      {(!resolved || open) && <>
       <div className="approval-head">
         <span className="approval-title">{title}</span>
         <span className="row gap">
@@ -169,12 +206,12 @@ export function ApprovalCardView({ approval, tweaker, agents, reviews = {}, agen
         </>
       )}
       {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
-      {(pres || Review) && tweaker && approval.detail && <TechnicalDetails detail={approval.detail} />}
+      {(pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && expiring && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}
-      {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} />}
+      {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} dev={dev} />}
       {(pending || canRule) && !(pending && request) && (
         <div className="approval-actions">
           {pending && (
@@ -202,6 +239,7 @@ export function ApprovalCardView({ approval, tweaker, agents, reviews = {}, agen
       )}
       {ruleErr && <Banner kind={ruleErr.info ? 'info' : 'error'}>{ruleErr.text}</Banner>}
       {err && <div className="error-text" role="alert">{err}</div>}
+      </>}
     </div>
   )
 }

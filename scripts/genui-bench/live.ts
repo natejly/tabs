@@ -1,6 +1,6 @@
 // Real-provider eval for genui. Costs money, so it only runs with GENUI_BENCH_LIVE=1 plus a key
 // (ANTHROPIC_API_KEY, OPENAI_API_KEY and/or FIREWORKS_API_KEY). Otherwise it prints why and exits 0.
-//   GENUI_BENCH_LIVE=1 ANTHROPIC_API_KEY=... pnpm --filter @grokbot/protocol exec tsx ../../scripts/genui-bench/live.ts
+//   GENUI_BENCH_LIVE=1 ANTHROPIC_API_KEY=... pnpm --filter @boathouse/protocol exec tsx ../../scripts/genui-bench/live.ts
 // For each golden prompt the model gets UI_GUIDE + uiComponentsDoc() (standing in for the tool_search load of ui_components)
 // and a ui_render tool; the returned spec is parsed with parseBui. A case passes when root exists and no unknown
 // component/function/disallowed warning appears. GATE: Claude and OpenAI >= 90% clean; Fireworks is reported, not gating.

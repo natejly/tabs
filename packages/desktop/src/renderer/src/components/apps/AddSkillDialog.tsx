@@ -1,4 +1,4 @@
-import type { SkillCandidate } from '@grokbot/protocol'
+import type { SkillCandidate } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { Banner, Field, Modal, Segmented } from '../../ui'
@@ -50,7 +50,7 @@ export function AddSkillDialog({ onClose, onInstalled }: { onClose(): void; onIn
           ))}
         </ul>
       )}
-      <p className="hint">You can read the full text before turning a skill on for any Bot.</p>
+      <p className="hint desc">You can read the full text before turning a skill on for any Bot.</p>
     </Modal>
   )
 }

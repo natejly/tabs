@@ -1,5 +1,5 @@
-import type { AppRow, ToolPolicy } from '@grokbot/protocol'
-import { useEffect, useRef, useState } from 'react'
+import type { AppRow, ToolPolicy } from '@boathouse/protocol'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText, type McpServerInfo } from '../../api'
 import { useApp } from '../../context'
 import { pillOf } from '../../lib/apps'
@@ -9,9 +9,8 @@ import { ErrorBanner } from '../../pages/common'
 import { Avatar, Segmented, Switch } from '../../ui'
 import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
-import { ConnectMcpDialog } from './ConnectMcpDialog'
+import { ConnectButton } from './ConnectButton'
 import { appViews, viewsWhenNotReady } from './views'
-import { signIn } from './signIn'
 import { NotifySetup } from './NotifySetup'
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
@@ -47,9 +46,8 @@ function MemoryMove() {
   )
 }
 
-export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): void; onChanged(): void }) {
-  const { agents, navigate, advancedMode } = useApp()
-  const [connecting, setConnecting] = useState(false)
+export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; autoConnect?: boolean }) {
+  const { agents, navigate, devMode } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -79,25 +77,22 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
     <div className="page app-detail">
       <Back onBack={onBack} />
       <div className="page-head">
-        <AppIcon icon={row.icon} name={row.name} size={52} />
+        <AppIcon icon={row.icon} name={row.name} size={52} homepage={row.homepage} />
         <div className="grow">
           <h1 className="page-title">{row.name}</h1>
-          <div className="row gap wrap"><span className={`badge ${p.tone}`}>{p.label}</span>{row.account && <span className="hint">{row.account.label}</span>}</div>
-          <p className="hint">{row.description}</p>
+          <div className="row gap wrap">{p.label && <span className={`badge ${p.tone}`}>{p.label}</span>}{row.account && <span className="hint">{row.account.label}</span>}</div>
+          <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
-              {advancedMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:plugins')}>Change in Settings › Plugins</button>}
+              {devMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:apps')}>Change in Settings › Apps</button>}
               {row.id === 'memory' && <MemoryMove />}</div>
           ))}
         </div>
         <div className="page-actions">
-          {row.kind === 'account' && !connected && (row.hint
-            ? <span className="hint">{row.hint}</span>
-            : <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => act(() => signIn(row.id))}>{lbl?.connect ?? (row.account ? 'Sign in again' : 'Connect')}</button>)}
+          {row.connect && row.state === 'needs_connection' && <>{row.hint && <span className="hint">{row.hint}</span>}<ConnectButton row={row} onChanged={onChanged} autoStart={autoConnect} /></>}
           {row.kind === 'account' && (connected || !!row.account) && (confirming
             ? <><button className="btn danger primary" disabled={busy} onClick={disconnect}>{lbl ? `Confirm ${lbl.disconnect.toLowerCase()}` : 'Confirm disconnect'}</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
             : <button className="btn danger" disabled={busy} onClick={disconnect}>{lbl?.disconnect ?? 'Disconnect'}</button>)}
-          {row.kind === 'mcp' && row.connectFirst && row.enabledGlobally && <button className="btn primary" disabled={busy} onClick={() => setConnecting(true)}>Connect</button>}
           {row.kind === 'mcp' && !managed && (confirming
             ? <><button className="btn danger primary" disabled={busy} onClick={disconnect}>Confirm remove</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
             : <button className="btn danger" disabled={busy} onClick={disconnect}>Remove</button>)}
@@ -105,10 +100,11 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
         </div>
       </div>
       {managed && (
-        <p className="hint">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package in Settings.` : 'Installed as a plugin package.'}{' '}
-          <button type="button" className="btn ghost sm" onClick={() => navigate('settings:plugins')}>Manage in Settings &gt; Plugins</button></p>
+        <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package under Settings > Apps > Plugins.` : 'Installed as a plugin package.'}</p>
       )}
-      {!row.enabledGlobally && <p className="hint" role="status">Off in Settings. Turn it on in Settings &gt; Plugins before a Bot can use it.</p>}
+      {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. Turn it on here before a Bot can use it.{' '}
+        {(row.app || row.kind !== 'builtin') && <button type="button" className="btn sm" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))}>Turn on</button>}</p>}
+      {extra}
       {confirming && <p className="hint" role="status">{what}</p>}
       {row.state === 'needs_connection' && row.account && <p className="hint">Google sign-in expired. Sign in again to keep using it.</p>}
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />
@@ -157,7 +153,6 @@ export function AppDetail({ row, onBack, onChanged }: { row: AppRow; onBack(): v
           </ul>
         )}
       </section>
-      {connecting && <ConnectMcpDialog row={row} onClose={() => setConnecting(false)} onDone={() => { setConnecting(false); onChanged() }} />}
     </div>
   )
 }

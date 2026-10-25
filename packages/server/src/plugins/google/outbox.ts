@@ -1,4 +1,5 @@
-import type { InboxPublish } from '@grokbot/protocol'
+import { log } from '../../log.js';
+import type { InboxPublish } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'
@@ -158,7 +159,7 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
 }
 
 export function startOutbox(ctx: Ctx): () => void {
-  const t = setInterval(() => void sweep(ctx).catch((e) => console.error('[google] outbox sweep failed:', errMsg(e))), TICK_MS)
+  const t = setInterval(() => void sweep(ctx).catch((e) => log.error('google', '[google] outbox sweep failed:', { extra: errMsg(e) })), TICK_MS)
   t.unref()
   void sweep(ctx).catch(() => {}) // boot: anything long overdue becomes "Not sent"
   return () => clearInterval(t)
@@ -227,7 +228,7 @@ export function outboxRoutes(app: Hono, ctx: Ctx): void {
         card = { draftId: row.id, entryId: added.entryId }
       }
     } catch (err) {
-      console.error(`[google] edit: draft card skipped: ${errMsg(err)}`)
+      log.error('google', `[google] edit: draft card skipped: ${errMsg(err)}`)
     }
     return c.json({ ...data, ...(card ?? {}) })
   })

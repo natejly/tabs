@@ -1,37 +1,83 @@
-import type { PluginInfo, Routine, Task } from '@grokbot/protocol'
+import type { Routine, Task } from '@boathouse/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api, getConnection } from '../api'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
-import { maskUrl, statusLine, triggerChip, triggerLabels, webhookUrl } from '../lib/routines'
+import { subagentRows } from '../lib/subagents'
+import { visibleTasks } from '../lib/tasks'
+import { splitRoutines } from '../lib/routineSplit'
+import { Icon } from './icons'
+import { maskUrl, routineSubtitle, webhookUrl } from '../lib/routines'
+import { elapsed } from './Workers'
+import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
-import { ContextMenu, EmptyState, useNow, type MenuItem } from '../ui'
+import { ContextMenu, EmptyState, Switch, useNow, type MenuItem } from '../ui'
 
-export function TaskList({ tasks, showAgent }: { tasks: Task[]; showAgent?: boolean }) {
+/** Folded to one line; the result (markdown) shows on expand. */
+export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: Task; agent?: string; now: number; onError: (e: unknown) => void; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(!!defaultOpen)
+  return (
+    <li id={`task-${t.id}`} className="item-col task-row">
+      <button className="task-head row gap" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="task-caret" aria-hidden>{open ? '▾' : '▸'}</span>
+        <span className="grow truncate item-title" title={t.title}>{t.title}</span>
+        <span className={`badge ${t.status}`}>{t.status}</span>
+      </button>
+      {t.status === 'running' && t.result && <div className="hint truncate">{t.result.split('\n').at(-1)}</div>}
+      {open && (
+        <div className="task-body">
+          <div className="hint">
+            {{ shell: 'Shell', subagent: 'Subagent', cli: 'Coding', build: 'Build' }[t.kind]}{agent ? ` · ${agent}` : ''} · started {formatRelative(t.startedAt, now)}{t.pid ? ` · pid ${t.pid}` : ''}
+          </div>
+          {t.result && <div className="task-result"><Markdown text={t.result} /></div>}
+        </div>
+      )}
+      {t.status === 'running' && (
+        <div className="row"><button className="btn sm" onClick={() => api.cancelTask(t.id).catch(onError)}>Cancel</button></div>
+      )}
+    </li>
+  )
+}
+
+/** Status, the task, and elapsed time. A click opens the read-only conversation. Hidden when empty. */
+export function SubagentList({ tasks, now, onOpen }: { tasks: Task[]; now: number; onOpen(t: Task): void }) {
+  const rows = subagentRows(tasks, 0)
+  if (rows.length === 0) return null
+  return (
+    <section className="pane-section">
+      <h3 className="pane-title">Subagents</h3>
+      <ul className="list compact task-list">
+        {rows.map((t) => {
+          const end = t.status === 'running' ? now : (t.endedAt ?? now)
+          return (
+            <li key={t.id} className="item-col task-row">
+              <button type="button" className="task-head row gap" onClick={() => onOpen(t)}>
+                <span className="grow truncate item-title" title={t.title}>{t.title}</span>
+                <span className={`badge ${t.status}`}>{t.status}</span>
+                <span className="hint tnum">{elapsed(t.startedAt, end)}</span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+export function TaskList({ tasks, showAgent, empty = 'No tasks' }: { tasks: Task[]; showAgent?: boolean; empty?: string }) {
   const { agentName } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const now = useNow(30_000)
+  tasks = visibleTasks(tasks)
   if (tasks.length === 0) {
-    return <EmptyState title="No tasks" />
+    return <EmptyState title={empty} />
   }
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <ul className="list compact">
+      <ul className="list compact task-list">
         {[...tasks].sort((a, b) => b.startedAt - a.startedAt).map((t) => (
-          <li key={t.id} className="item-col">
-            <div className="row gap">
-              <span className="grow truncate item-title" title={t.title}>{t.title}</span>
-              <span className={`badge ${t.status}`}>{t.status}</span>
-            </div>
-            <div className="hint">
-              {t.kind === 'shell' ? 'Shell' : 'Subagent'}{showAgent ? ` · ${agentName(t.agentId)}` : ''} · started {formatRelative(t.startedAt, now)}
-            </div>
-            {t.result && <pre className="output">{t.result}</pre>}
-            {t.status === 'running' && (
-              <div className="row"><button className="btn sm" onClick={() => api.cancelTask(t.id).catch(setErr)}>Cancel</button></div>
-            )}
-          </li>
+          <TaskRow key={t.id} task={t} agent={showAgent ? agentName(t.agentId) : undefined} now={now} onError={setErr} />
         ))}
       </ul>
     </>
@@ -64,54 +110,53 @@ function ReminderRow({ routine: r, onError }: { routine: Routine; onError: (e: u
   )
 }
 
-export function RoutineList({ routines, showAgent }: { routines: Routine[]; showAgent?: boolean }) {
-  const { agentName } = useApp()
+export function RoutineList({ routines, tasks = [], showAgent }: { routines: Routine[]; tasks?: Task[]; showAgent?: boolean }) {
+  const { agentName, devMode } = useApp()
+  const runs = devMode ? visibleTasks(tasks) : []
   const [err, setErr] = useState<unknown>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
-  const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const now = useNow(30_000)
-  useEffect(() => { api.plugins().then(setPlugins).catch(() => {}) }, [])
-  const labels = useMemo(() => triggerLabels(plugins), [plugins])
-  const shown = routines.filter((r) => !removed.has(r.id))
+  const { visible: shown, completed } = splitRoutines(routines.filter((r) => !removed.has(r.id)))
+  const [showDone, setShowDone] = useState(false)
   const run = (p: Promise<unknown>) => p.catch(setErr)
-  if (shown.length === 0) {
+  if (shown.length === 0 && completed.length === 0 && runs.length === 0) {
     return <EmptyState title="No routines" />
   }
-  const target = shown.find((r) => r.id === menu?.id)
+  const target = [...shown, ...completed].find((r) => r.id === menu?.id)
   const items = (r: Routine): MenuItem[] => [
+    { label: 'Run now', icon: 'play' as const, onSelect: () => void run(api.runRoutine(r.id)) },
+    { label: 'Delete', icon: 'trash' as const, onSelect: () => del(r) },
+    'sep' as const,
     ...(r.trigger.kind === 'webhook'
       ? [{ label: 'Copy webhook URL', icon: 'copy' as const, onSelect: () => void run(copyWebhook(r.id)) }, { label: 'Regenerate secret', onSelect: () => { if (confirm('Regenerate the secret? The old URL stops working.')) void run(api.regenerateWebhook(r.id)) } }, 'sep' as const]
       : []),
-    { label: 'Delete', onSelect: () => { if (confirm(`Delete routine "${r.name}"?`)) void run(api.deleteRoutine(r.id).then(() => setRemoved((s) => new Set(s).add(r.id)))) } },
   ]
+  const del = (r: Routine) => { if (confirm(`Delete routine "${r.name}"?`)) void run(api.deleteRoutine(r.id).then(() => setRemoved((s) => new Set(s).add(r.id)))) }
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <ul className="list compact">
-        {shown.map((r) => (
-          <li key={r.id} className="item-col">
+      <ul className="list routine-card">
+        {[...shown, ...(showDone ? completed : [])].map((r) => (
+          <li key={r.id} id={`routine-${r.id}`} className="routine-row" onContextMenu={(e) => { e.preventDefault(); setMenu({ id: r.id, x: e.clientX, y: e.clientY }) }}>
             <div className="row gap">
-              <span className="grow truncate item-title" title={r.name}>{r.name}</span>
-              {r.until && <span className="badge info">Watch</span>}
-              <span className={`badge ${r.state === 'active' ? 'ok' : ''}`}>{r.state === 'active' ? 'Active' : r.state === 'done' ? 'Done' : 'Paused'}</span>
+              <div className="grow stack routine-main">
+                <span className="item-title wrap-any">{r.name}</span>
+                <span className="hint">{routineSubtitle(r)}{showAgent ? ` · ${agentName(r.agentId)}` : ''}</span>
+              </div>
+              <span className="routine-actions row">
+                <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={() => run(api.runRoutine(r.id))}><Icon name="play" /></button>
+                <button className="btn icon sm ghost" title="Delete" aria-label={`Delete ${r.name}`} onClick={() => del(r)}><Icon name="trash" /></button>
+              </span>
+              {r.state !== 'done' && <Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={() => run(api.setRoutinePaused(r.id, r.state === 'active'))} />}
             </div>
-            <div className="hint">
-              <span className="badge accent">{triggerChip(r, labels)}</span>
-              {r.trigger.kind === 'cron' && <> · <span className="mono">{r.cron}</span> · {r.timezone}</>}{showAgent ? ` · ${agentName(r.agentId)}` : ''}
-            </div>
-            <div className="hint">{statusLine(r, now)}</div>
             {r.reminder && <ReminderRow routine={r} onError={setErr} />}
             {r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
-            <div className="row gap">
-              <button className="btn sm" onClick={() => run(api.runRoutine(r.id))}>Run now</button>
-              {r.state !== 'done' && <button className="btn sm" onClick={() => run(api.setRoutinePaused(r.id, r.state === 'active'))}>{r.state === 'active' ? 'Pause' : 'Resume'}</button>}
-              <span className="spacer" />
-              <button className="btn sm ghost" aria-haspopup="menu" aria-label={`More actions for ${r.name}`} onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); setMenu({ id: r.id, x: b.left, y: b.bottom + 4 }) }}>More</button>
-            </div>
           </li>
         ))}
       </ul>
+      {runs.length > 0 && <ul className="list compact task-list">{runs.map((t) => <TaskRow key={t.id} task={t} agent={showAgent ? agentName(t.agentId) : undefined} now={now} onError={setErr} />)}</ul>}
+      {completed.length > 0 && <button className="btn sm ghost" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} completed ({completed.length})</button>}
       {menu && target && <ContextMenu x={menu.x} y={menu.y} items={items(target)} onClose={() => setMenu(null)} />}
     </>
   )

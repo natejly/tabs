@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import type { Sandbox } from '../../slots.js'
 import { createDockerBox, type BoxSpawnOpts } from '../computer/docker.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { useSandbox } from '../computer/sandbox.js'
 import vault from '../vault/index.js'
 import { upsert } from '../vault/store.js'
-import { callable, stubOf, tsType } from './index.js'
+import codePlugin, { callable, stubOf, tsType } from './index.js'
+import { buildSnapshot } from '../../snapshot.js'
 import { DENO, DENO_FLAGS, Lines, runCode, WRAPPER, type Bridge, type Limits } from './run.js'
 import type { CodeSandbox, SandboxProc } from './sandbox.js'
 
@@ -58,6 +59,44 @@ const run = (b: ScriptBox, o: { bridge?: Bridge; limits?: Partial<Limits>; signa
   runCode({ sandbox: sbOf(b), agentId: 'a', code: 'x', runId: 'r1', bridge: o.bridge ?? bridge(), signal: o.signal, limits: { timeoutMs: 60_000, hardMs: 600_000, maxCalls: 50, maxOutput: 100_000, ...o.limits } })
 
 // ---------- RPC framing ----------
+
+test('runCode: independent calls overlap, capped by maxParallel', async () => {
+  let inflight = 0, max = 0
+  const b = new ScriptBox(async (p) => {
+    p.emit(
+      { t: 'call', id: 1, name: 'a', input: {} },
+      { t: 'call', id: 2, name: 'b', input: {} },
+      { t: 'call', id: 3, name: 'c', input: {} },
+      { t: 'call', id: 4, name: 'd', input: {} },
+    )
+    await waitFor(() => p.replies.length === 4)
+    p.emit({ t: 'done', v: 'ok' })
+    p.exit(0)
+  })
+  await run(b, {
+    limits: { maxParallel: 2 },
+    bridge: bridge(async () => {
+      inflight++
+      max = Math.max(max, inflight)
+      await new Promise((r) => setTimeout(r, 40))
+      inflight--
+      return 'ok'
+    }),
+  })
+  assert.equal(max, 2)
+})
+
+test('callable: a child gets no terminal tools unless the grant names them', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    assert.ok(callable(ctx, a).some((t) => t.name === 'box_shell'))
+    assert.ok(!callable(ctx, a, true).some((t) => t.name === 'box_shell'))
+    const granted = callable(ctx, a, true, ['box_shell', 'todo_write']).map((t) => t.name)
+    assert.ok(granted.includes('box_shell') && granted.includes('todo_write'))
+    assert.ok(!granted.includes('host_shell'))
+  } finally { cleanup() }
+})
 
 test('Lines: frames split across chunks and several per chunk come out whole', () => {
   const l = new Lines()
@@ -390,7 +429,7 @@ test('describe: stubs for hot tools are in the execute description; the rest are
 // ---------- real Deno in a real Docker box (CODEMODE_DOCKER=1) ----------
 
 test('docker: real Deno runs code with tool calls, and malicious code cannot reach the network, files or env', { skip: !process.env.CODEMODE_DOCKER }, async () => {
-  const image = process.env.GROKBOT_BOX_IMAGE ?? 'node:20-bookworm'
+  const image = process.env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm'
   const box = createDockerBox(image)
   const agent = `codemode-test-${process.pid}`
   const sb: CodeSandbox = { exec: (a, c, o) => box.exec(a, c, o), writeFile: (a, p, c) => box.writeFile(a, p, c), spawn: (a, argv, o) => box.spawn!(a, argv, o) }
@@ -489,5 +528,24 @@ test('loop: a bridged screenshot hands the program text, never the image bytes',
     assert.match(reply, /Screenshot attached/)
     assert.ok(!reply.includes('QkFTRTY0SU1H') && !reply.includes('base64'))
     assert.ok(!JSON.stringify(s.ctx.msgs.load(s.main.currentSessionId)).includes('QkFTRTY0SU1H'), 'no image rides into the history for a bridged call')
+  } finally { s.cleanup() }
+})
+
+test('code mode is on for new Bots and granted once to existing ones; loop.codeMode hides execute', async () => {
+  assert.equal(codePlugin.defaultEnabled, true)
+  const s = setup([[text('hi')]], () => {})
+  try {
+    assert.ok(s.main.plugins!.includes('code'))
+    const old = s.ctx.agents.create({ name: 'Old', instructions: 'x', plugins: ['core'] })
+    assert.ok(!old.plugins!.includes('code'))
+    await codePlugin.migrate!(s.ctx)
+    assert.ok(s.ctx.agents.get(old.id)!.plugins!.includes('code'))
+    s.ctx.agents.update(old.id, { plugins: ['core'] })
+    await codePlugin.migrate!(s.ctx)
+    assert.deepEqual(s.ctx.agents.get(old.id)!.plugins, ['core'])
+    const snap = () => buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!, { provider: 'anthropic', session: s.main.currentSessionId })
+    assert.ok(snap().defs.some((d) => d.name === 'execute'))
+    s.ctx.settings.put({ loop: { codeMode: false } })
+    assert.ok(!snap().defs.some((d) => d.name === 'execute'))
   } finally { s.cleanup() }
 })

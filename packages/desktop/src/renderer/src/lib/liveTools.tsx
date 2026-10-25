@@ -1,4 +1,4 @@
-import type { ToolInputEvent } from '@grokbot/protocol'
+import type { ToolInputEvent } from '@boathouse/protocol'
 import type { ReactNode } from 'react'
 
 // A plugin whose tool streams its input (`streamInput`) registers how to draw it while the model writes it; the chat knows no tool names.

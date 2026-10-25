@@ -1,8 +1,9 @@
+import { log } from '../../log.js';
 import { AsyncLocalStorage } from 'node:async_hooks'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { parseFrontmatter } from '../../skills.js'
@@ -34,9 +35,9 @@ const SCHEMA = { type: 'object', properties: { summary: { type: 'string' }, open
 const PREFIX = 'ctxsum:'
 const keyOf = (agent: Agent, it: IndexItem): string => `${PREFIX}${agent.id}:${it.kind}:${it.id}`
 
-interface Pending { running: Map<string, Promise<void>>; failedUntil: Map<string, number>; startedAt: Map<string, number>; hour: number[] }
+interface Pending { running: Map<string, Promise<void>>; failedUntil: Map<string, number>; startedAt: Map<string, number>; hour: number[]; forgetAt: Map<string, number> }
 const pending = new WeakMap<Ctx, Pending>()
-const state = (ctx: Ctx): Pending => pending.get(ctx) ?? (pending.set(ctx, { running: new Map(), failedUntil: new Map(), startedAt: new Map(), hour: [] }), pending.get(ctx)!)
+const state = (ctx: Ctx): Pending => pending.get(ctx) ?? (pending.set(ctx, { running: new Map(), failedUntil: new Map(), startedAt: new Map(), hour: [], forgetAt: new Map() }), pending.get(ctx)!)
 /** Cost bounds: 4 in flight, a failed content waits 10 min, an edited item is re-summarized at most every 10 min, 60 calls an hour. */
 const RETRY_MS = 600_000, MAX_PARALLEL = 4, HOURLY_CAP = 60
 
@@ -47,7 +48,7 @@ export const withoutSummaries = <T>(fn: () => T): T => dry.run(true, fn)
 /** A summary is model text derived from content: no secret values (the vault scrubs every saved one) and no vault placeholders. */
 const clean = (ctx: Ctx, t: string): string => (ctx.vault?.scrubAll?.(t) ?? t).replace(/\{\{\s*vault:/gi, '{vault:')
 
-const stripped = (t: string): string => t.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
+const stripped = (t: string): string => t.replace(/^---[\s\S]*?---\s*/, '').replace(/```[\s\S]*?```/g, ' ').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
 /** Deterministic stand-in until a model summary exists (or without a provider): the item's first line. Untrusted items get none. */
 function fallbackOf(it: IndexItem): Summary {
   const first = it.untrusted ? '' : oneLine(it.fallback ?? stripped(it.text).split('\n').map((l) => l.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) ?? '', 100)
@@ -73,16 +74,18 @@ function queue(ctx: Ctx, agent: Agent, it: IndexItem): void {
   if ((st.failedUntil.get(`${key}:${h}`) ?? 0) > now || (have && now - (st.startedAt.get(key) ?? 0) < RETRY_MS)) return
   st.hour.push(now)
   st.startedAt.set(key, now)
+  const started = Date.now()
   const job = (async () => {
     try {
-      const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: SYSTEM, user: clean(ctx, `Kind: ${it.kind}\nTitle: ${it.title}\n\n${it.text.slice(0, 12_000)}`), schema: SCHEMA, agentId: agent.id })) as { summary?: unknown; openWhen?: unknown }
+      const r = (await ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user: clean(ctx, `Kind: ${it.kind}\nTitle: ${it.title}\n\n${it.text.slice(0, 12_000)}`), schema: SCHEMA, agentId: agent.id })) as { summary?: unknown; openWhen?: unknown }
       if (typeof r?.summary !== 'string' || !r.summary.trim()) throw new Error('no summary in reply')
       if (!ctx.agents.get(agent.id) || !on(ctx, ctx.agents.get(agent.id)!)) return // the Bot or the switch went away meanwhile: store nothing
+      if ((st.forgetAt.get(key) ?? 0) > started) return // the owner edited it while this summary was in flight: keep the stale line off
       kvSet(ctx.db, key, JSON.stringify({ h, s: oneLine(clean(ctx, r.summary), 120), o: oneLine(clean(ctx, typeof r.openWhen === 'string' && r.openWhen.trim() ? r.openWhen : `you need what "${it.title}" says`), 80) }))
     } catch (e) {
       st.failedUntil.set(`${key}:${h}`, now + RETRY_MS)
       if (st.failedUntil.size > 500) for (const [k, t] of st.failedUntil) if (t < now) st.failedUntil.delete(k)
-      if (!/closed|not open/i.test(errMsg(e))) console.error(`[ctxindex] summary failed: ${errMsg(e)}`)
+      if (!/closed|not open/i.test(errMsg(e))) log.error('ctxindex', `[ctxindex] summary failed: ${errMsg(e)}`)
     }
   })().finally(() => st.running.delete(key))
   st.running.set(key, job)
@@ -92,6 +95,12 @@ export async function summariesIdle(ctx: Ctx): Promise<void> {
   while (state(ctx).running.size) await Promise.all([...state(ctx).running.values()])
 }
 
+/** Drop one item's stored summary so the next turn cannot quote a copy from before the owner edited it. */
+export function forgetItem(ctx: Ctx, agentId: string, kind: string, id: string): void {
+  const key = `${PREFIX}${agentId}:${kind}:${id}`
+  state(ctx).forgetAt.set(key, Date.now())
+  ctx.db.prepare('DELETE FROM settings WHERE key=?').run(key)
+}
 /** Drop stored summaries: all of a Bot's (`keep` omitted), or those of items no longer in `keep`. Returns how many. */
 export function forgetSummaries(ctx: Ctx, agentId: string, keep?: Set<string>): number {
   const pre = `${PREFIX}${agentId}:`
@@ -104,7 +113,7 @@ export function forgetSummaries(ctx: Ctx, agentId: string, keep?: Set<string>): 
 export function sweepSummaries(ctx: Ctx): void {
   for (const a of ctx.agents.list()) {
     if (a.kind !== 'bot') continue
-    try { forgetSummaries(ctx, a.id, on(ctx, a) ? new Set(collect(ctx, a).map((it) => keyOf(a, it))) : undefined) } catch (e) { console.error(`[ctxindex] sweep failed: ${errMsg(e)}`) }
+    try { forgetSummaries(ctx, a.id, on(ctx, a) ? new Set(collect(ctx, a).map((it) => keyOf(a, it))) : undefined) } catch (e) { log.error('ctxindex', `[ctxindex] sweep failed: ${errMsg(e)}`) }
   }
 }
 
@@ -113,7 +122,7 @@ export function sweepSummaries(ctx: Ctx): void {
 /** Everything the Bot's active plugins offer, plus (via the core plugin) skills, past chats and outputs. */
 export function collect(ctx: Ctx, agent: Agent): IndexItem[] {
   return ctx.plugins.activeFor(agent).flatMap((m) => {
-    try { return m.index?.(ctx, agent) ?? [] } catch (e) { console.error(`[plugin ${m.id}] index failed: ${errMsg(e)}`); return [] }
+    try { return m.index?.(ctx, agent) ?? [] } catch (e) { log.error('plugin', `[plugin ${m.id}] index failed: ${errMsg(e)}`); return [] }
   })
 }
 
@@ -123,14 +132,14 @@ const byKindId = (a: IndexItem, b: IndexItem): number => (a.kind !== b.kind ? (a
 export function indexBlock(ctx: Ctx, agent: Agent, capTokens = INDEX_TOKENS): string | undefined {
   const items = collect(ctx, agent)
   if (!items.length) return undefined
-  const header = `Context index (${items.length} items). ${INDEX_RULE}\nOne line each: [id] kind · title — summary · ~tokens · updated · "open when". Open with file_read, canvas_read, document_read, conversation_read, skill or output_read; find with ctx_search {kind?, q}.`
+  const header = `Context index (${items.length} items). ${INDEX_RULE}\nOne line each: [id] kind · title - summary · ~tokens · updated · "open when". Open with file_read, canvas_read, document_read, conversation_read, skill or output_read; find with ctx_search {kind?, q}.`
   forgetSummaries(ctx, agent.id, new Set(items.map((it) => keyOf(agent, it)))) // deleted items take their summaries with them
   let room = capTokens * 4 - header.length
   const lines = new Map<IndexItem, string>()
   for (const it of [...items].sort((a, b) => b.updatedAt - a.updatedAt || byKindId(a, b))) {
     queue(ctx, agent, it)
     const sum = cached(ctx, agent, it)?.sum ?? fallbackOf(it)
-    const l = `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} — ${sum.s} · ~${approx(it.tokens ?? est(it.text.length))} tok · updated ${day(it.updatedAt)} · "open when: ${sum.o}"`
+    const l = `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} - ${sum.s} · ~${approx(it.tokens ?? est(it.text.length))} tok · updated ${day(it.updatedAt)} · "open when: ${sum.o}"`
     if (room - l.length - 1 < 0) continue
     room -= l.length + 1
     lines.set(it, l)
@@ -185,7 +194,7 @@ export const ctxTools: ToolDef[] = [
       const hits = rank([...docs.keys()], q, 8).map((d) => docs.get(d)!)
       if (!hits.length) return 'No matches. Try other words, or conversation_search for chat history.'
       for (const it of hits) if (it.untrusted) (c.turn.tainted = true, it.untrusted.source && c.turn.sources.add(it.untrusted.source))
-      return hits.map((it) => `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} · ~${it.tokens ?? est(it.text.length)} tok · updated ${day(it.updatedAt)}${snippet(it.text, words) ? ` — ${snippet(it.text, words)}` : ''}`).join('\n')
+      return hits.map((it) => `[${it.id}] ${it.kind} · ${oneLine(it.title, 80)} · ~${it.tokens ?? est(it.text.length)} tok · updated ${day(it.updatedAt)}${snippet(it.text, words) ? ` - ${snippet(it.text, words)}` : ''}`).join('\n')
     },
   },
   {

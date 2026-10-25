@@ -1,5 +1,6 @@
+import { log } from '../../log.js';
 import fs from 'node:fs'
-import type { BotFile } from '@grokbot/protocol'
+import type { BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { putBlob } from '../../uploads/blobs.js'
 import { byExt, cleanName, textKindOf } from '../../uploads/detect.js'
@@ -98,6 +99,6 @@ export async function extractAdopted(ctx: Ctx, ref: OwnerRef, id: string): Promi
       try { uploadFile(ctx, ref.id, p, undefined, { author: cur.author === 'bot' ? 'agent' : 'owner', ...(cur.source ? { source: cur.source } : {}), ...(cur.delivered ? { delivered: cur.delivered } : {}), folder: dirName(cur.path ?? cur.name) }) } catch (e) { sweep(ctx); throw e }
     })
   } catch (e) {
-    console.warn(`[files] "${f.path ?? f.name}" stays a plain file (no text could be read from it): ${(e as Error).message}`)
+    log.warn('files', `[files] "${f.path ?? f.name}" stays a plain file (no text could be read from it): ${(e as Error).message}`)
   }
 }

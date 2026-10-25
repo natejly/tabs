@@ -1,8 +1,9 @@
-import type { TriggerDef } from '@grokbot/protocol'
+import { log } from '../../log.js';
+import type { TriggerDef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { allowedFor } from './accounts.js'
-import { type Account, accounts, g } from './client.js'
+import { type Account, accounts, g, permsOf } from './client.js'
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 export const POLL_MS = 60_000
@@ -108,7 +109,7 @@ export async function pollGmail(ctx: Ctx, ids?: Set<string>): Promise<number> {
   let n = 0
   let err: unknown
   for (const a of accounts(ctx).list()) {
-    if (a.invalid || (ids && !ids.has(a.id))) continue
+    if (a.invalid || permsOf(a).gmail === 'off' || (ids && !ids.has(a.id))) continue
     try { n += await pollAccount(ctx, a) } catch (e) { err ??= e }
   }
   if (err) throw err
@@ -124,7 +125,7 @@ export function startGmailTrigger(ctx: Ctx): () => void {
     for (const c of cursors(ctx).list()) if (!w.has(c.id)) cursors(ctx).del(c.id)
     if (!w.size) return
     busy = true
-    pollGmail(ctx, w).catch((e) => console.error('[google] gmail trigger poll failed:', errMsg(e))).finally(() => (busy = false))
+    pollGmail(ctx, w).catch((e) => log.error('google', '[google] gmail trigger poll failed:', { extra: errMsg(e) })).finally(() => (busy = false))
   }, POLL_MS)
   t.unref()
   return () => clearInterval(t)

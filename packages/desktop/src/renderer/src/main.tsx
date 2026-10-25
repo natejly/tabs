@@ -1,17 +1,20 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { ApprovalGallery } from './components/ApprovalGallery'
-import { CalendarGallery } from './components/CalendarGallery'
-import { ImsgGallery } from './components/ImsgGallery'
-import { QuickEntry } from './components/QuickEntry'
-import { RowerGallery } from './components/RowerGallery'
-import { BotIdGallery } from './components/BotIdGallery'
-import { MarkGallery } from './components/MarkGallery'
 import './styles.css'
+import './motion.css'
 import './widgets/widgets.css'
 import './components/genui/genui.css'
 import './components/genui/register'
+
+const ApprovalGallery = lazy(() => import('./components/ApprovalGallery').then((m) => ({ default: m.ApprovalGallery })))
+const CalendarGallery = lazy(() => import('./components/CalendarGallery').then((m) => ({ default: m.CalendarGallery })))
+const ImsgGallery = lazy(() => import('./components/ImsgGallery').then((m) => ({ default: m.ImsgGallery })))
+const RowerGallery = lazy(() => import('./components/RowerGallery').then((m) => ({ default: m.RowerGallery })))
+const BotIdGallery = lazy(() => import('./components/BotIdGallery').then((m) => ({ default: m.BotIdGallery })))
+const MarkGallery = lazy(() => import('./components/MarkGallery').then((m) => ({ default: m.MarkGallery })))
+const QuickEntry = lazy(() => import('./components/QuickEntry').then((m) => ({ default: m.QuickEntry })))
+const Overlay = lazy(() => import('./components/overlay/Overlay').then((m) => ({ default: m.Overlay })))
 
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 
@@ -23,12 +26,15 @@ function Root() {
     window.addEventListener('hashchange', f)
     return () => window.removeEventListener('hashchange', f)
   }, [])
-  if (hash.startsWith('#approvals')) return <ApprovalGallery />
-  if (hash.startsWith('#mock-imessage-')) return <ImsgGallery key={hash} hash={hash} />
-  return hash === '#rowers' ? <RowerGallery /> : hash === '#calendar' ? <CalendarGallery /> : hash.startsWith('#botid') ? <BotIdGallery /> : hash === '#marks' ? <MarkGallery /> : <App />
+  if (hash.startsWith('#approvals')) return <Suspense fallback={null}><ApprovalGallery /></Suspense>
+  if (hash.startsWith('#mock-imessage-')) return <Suspense fallback={null}><ImsgGallery key={hash} hash={hash} /></Suspense>
+  return hash === '#rowers' ? <Suspense fallback={null}><RowerGallery /></Suspense> : hash === '#calendar' ? <Suspense fallback={null}><CalendarGallery /></Suspense> : hash.startsWith('#botid') ? <Suspense fallback={null}><BotIdGallery /></Suspense> : hash === '#marks' ? <Suspense fallback={null}><MarkGallery /></Suspense> : <App />
 }
 
 /** `#/quick` is the floating quick-entry window: it never mounts App (no second SSE stream). */
 const quick = location.hash === '#/quick'
 
-createRoot(document.getElementById('root')!).render(quick ? <QuickEntry /> : <Root />)
+/** `#/overlay` is the meetings assist window. The main process opens it only while meetings is enabled. */
+const overlay = location.hash === '#/overlay'
+
+createRoot(document.getElementById('root')!).render(<Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : <Root />}</Suspense>)

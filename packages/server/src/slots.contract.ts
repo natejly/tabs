@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AuthorizedBy, MemoryScope } from '@grokbot/protocol'
-import type { Browser, CredentialStore, LocalExec, MemoryStore, Notifier, SearchProvider, SecureApproval, Sandbox, Transcriber } from './slots.js'
+import type { AuthorizedBy, MemoryScope } from '@boathouse/protocol'
+import type { Browser, CredentialStore, LocalExec, MemoryStore, Notifier, RagDoc, Retrieval, SearchProvider, SecureApproval, Sandbox, Transcriber } from './slots.js'
 
 type Made<T> = () => T | Promise<T>
 const AGENT = 'contract-a'
@@ -296,5 +296,81 @@ export function secureApprovalContract(name: string, make: Made<SecureApprovalHa
     const c = await impl.challenge('ap2')
     expire()
     assert.equal(await impl.verify('ap2', proofFor(c)), false)
+  })
+}
+
+const rdoc = (id: string, text: string, o: Partial<RagDoc> = {}): RagDoc => ({ id, owner: 'o1', kind: 'file', ref: id, title: `docs/${id}.txt`, text, updatedAt: 1, ...o })
+export function retrievalContract(name: string, make: Made<Retrieval>): void {
+  const O = { owners: ['o1'] }
+  test(`${name}: search rejects an empty query`, async () => {
+    const r = await make()
+    await assert.rejects(r.search('', O))
+    await assert.rejects(r.search('   ', O))
+  })
+  test(`${name}: upsert, idle, search finds a doc by an exact word`, async () => {
+    const r = await make()
+    r.upsert(rdoc('a', 'The quarterly budget review is on Friday.'))
+    r.upsert(rdoc('b', 'Gardening tips for tomatoes and basil.'))
+    await r.idle()
+    const hits = await r.search('budget', O)
+    assert.equal(hits[0]?.docId, 'a')
+    assert.equal(hits[0]?.title, 'docs/a.txt')
+    assert.ok(hits[0]!.chunk.length > 0)
+  })
+  test(`${name}: a paraphrase finds the doc (hybrid only)`, async (t) => {
+    const r = await make()
+    if (r.mode !== 'hybrid') return t.skip('keyword mode')
+    r.upsert(rdoc('car', 'We are buying a car next month.'))
+    r.upsert(rdoc('garden', 'Gardening tips for tomatoes and basil.'))
+    r.upsert(rdoc('tax', 'File the annual tax return before April.'))
+    await r.idle()
+    assert.equal((await r.search('purchase an automobile', O))[0]?.docId, 'car')
+  })
+  test(`${name}: owners filter hides other owners' docs`, async () => {
+    const r = await make()
+    r.upsert(rdoc('a', 'shared secret word zebra', { owner: 'o1' }))
+    r.upsert(rdoc('b', 'shared secret word zebra', { owner: 'o2' }))
+    await r.idle()
+    assert.deepEqual((await r.search('zebra', { owners: ['o2'] })).map((h) => h.docId), ['b'])
+    assert.deepEqual((await r.search('zebra', { owners: ['o3'] })), [])
+  })
+  test(`${name}: kinds filter works`, async () => {
+    const r = await make()
+    r.upsert(rdoc('f', 'lighthouse keeper', { kind: 'file' }))
+    r.upsert(rdoc('m', 'lighthouse keeper', { kind: 'memory' }))
+    await r.idle()
+    assert.deepEqual((await r.search('lighthouse', { ...O, kinds: ['memory'] })).map((h) => h.docId), ['m'])
+  })
+  test(`${name}: remove and removeOwner hide docs`, async () => {
+    const r = await make()
+    r.upsert(rdoc('a', 'walrus colony'))
+    r.upsert(rdoc('b', 'walrus colony', { owner: 'o2' }))
+    await r.idle()
+    r.remove('a')
+    assert.deepEqual(await r.search('walrus', O), [])
+    assert.equal((await r.search('walrus', { owners: ['o2'] })).length, 1)
+    r.removeOwner('o2')
+    assert.deepEqual(await r.search('walrus', { owners: ['o2'] }), [])
+  })
+  test(`${name}: re-upserting identical text is a no-op; stats count docs and chunks`, async () => {
+    const r = await make()
+    r.upsert(rdoc('a', 'alpha beta gamma'))
+    r.upsert(rdoc('b', 'delta epsilon'))
+    await r.idle()
+    const before = r.stats()
+    assert.equal(before.docs, 2)
+    assert.ok(before.chunks >= 2)
+    r.upsert(rdoc('a', 'alpha beta gamma'))
+    await r.idle()
+    assert.deepEqual(r.stats(), before)
+    assert.equal(before.queued, 0)
+  })
+  test(`${name}: search honours an aborted signal`, async () => {
+    const r = await make()
+    r.upsert(rdoc('a', 'alpha beta gamma'))
+    await r.idle()
+    const ac = new AbortController()
+    ac.abort()
+    await assert.rejects(r.search('alpha', { ...O, signal: ac.signal }))
   })
 }

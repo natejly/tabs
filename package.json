@@ -4,13 +4,15 @@
   "type": "module",
   "packageManager": "pnpm@9.15.9",
   "scripts": {
-    "dev": "concurrently -n server,desktop -c blue,green \"pnpm --filter @grokbot/server dev\" \"pnpm --filter @grokbot/desktop dev\"",
+    "dev": "concurrently -n server,desktop -c blue,green \"pnpm --filter @boathouse/server dev\" \"pnpm --filter @boathouse/desktop dev\"",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
-    "box:build": "pnpm --filter @grokbot/server box:build",
+    "box:build": "pnpm --filter @boathouse/server box:build",
     "package": "node scripts/package.mjs",
-    "genui:bench": "pnpm --filter @grokbot/protocol exec tsx --test ../../scripts/genui-bench/gate.test.ts",
-    "e2e": "pnpm --filter @grokbot/desktop e2e"
+    "genui:bench": "pnpm --filter @boathouse/protocol exec tsx --test ../../scripts/genui-bench/gate.test.ts",
+    "e2e": "pnpm --filter @boathouse/desktop e2e",
+    "test:scoped": "node scripts/test-scoped.mjs",
+    "test:full": "pnpm typecheck && pnpm test && pnpm e2e"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

@@ -6,7 +6,7 @@ import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { VoiceError } from './errors.js'
-import { downloadModel, localStatus, setModel, setTools, whisperTranscriber } from './whisper.js'
+import { downloadModel, localStatus, parseTdrz, setModel, setTools, whisperTranscriber } from './whisper.js'
 
 beforeEach(() => { delete process.env.OPENAI_API_KEY; setTools({ whisper: '/fake/whisper-cli', brew: null, ffmpeg: '/fake/ffmpeg' }) })
 afterEach(() => { delete process.env.OPENAI_API_KEY; setTools(undefined) })
@@ -28,7 +28,7 @@ test('wav goes straight to whisper-cli; stdout is joined and trimmed; partial is
   try {
     const f = fakeExec()
     const t = whisperTranscriber(ctx, f)
-    assert.deepEqual(await t.transcribe(wav, { language: 'de' }), { text: 'hello world' })
+    assert.deepEqual(await t.transcribe(wav, { language: 'de' }), { text: 'hello world', engine: 'cli' })
     assert.equal(f.calls.length, 1)
     const a = f.calls[0]!.args
     assert.equal(f.calls[0]!.file, '/fake/whisper-cli')
@@ -73,12 +73,12 @@ test('provision status hints and localStatus', () => {
   const a = mk(), b = mk(false)
   try {
     setTools({ whisper: null, brew: '/fake/brew' })
-    assert.deepEqual(a.ctx.slots.status('transcriber'), { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > Voice', provider: 'local' })
+    assert.deepEqual(a.ctx.slots.status('transcriber'), { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > General > Voice.', provider: 'local' })
     assert.equal(localStatus(a.ctx).binary, null)
     assert.equal(localStatus(a.ctx).brew, true)
     setTools({ whisper: '/fake/whisper-cli' })
     assert.equal(b.ctx.slots.status('transcriber').state, 'needs_connection')
-    assert.equal((b.ctx.slots.status('transcriber') as { hint: string }).hint, 'Download the model in Settings > Voice')
+    assert.equal((b.ctx.slots.status('transcriber') as { hint: string }).hint, 'Download the whisper model in Settings > General > Voice.')
     assert.equal(a.ctx.slots.status('transcriber').state, 'ready')
     const s = localStatus(a.ctx)
     assert.equal(s.model, 'base.en')
@@ -134,7 +134,7 @@ test('routes: GET /api/voice shape; PUT model rejects unknown ids; install witho
   } finally { cleanup() }
 })
 
-test('owner never chose + local not set up + OpenAI key: dictation falls back to OpenAI; an explicit local choice does not', async () => {
+test('owner never chose + OpenAI key: dictation defaults to OpenAI; an explicit local choice does not', async () => {
   const { ctx, cleanup } = mk(false)
   try {
     storeKey(ctx, 'openai', 'sk-test-SECRETKEY1234')
@@ -142,7 +142,7 @@ test('owner never chose + local not set up + OpenAI key: dictation falls back to
     const h = { authorization: 'Bearer tok' }
     const j = (await (await app.request('/api/voice', { headers: h })).json()) as { dictation: unknown; transcriber: unknown }
     assert.deepEqual(j.dictation, { available: true })
-    assert.deepEqual(j.transcriber, { chosen: 'local', effective: 'openai', openaiReady: true })
+    assert.deepEqual(j.transcriber, { chosen: 'openai', effective: 'openai', openaiReady: true })
     assert.equal(ctx.plugins.get('voice')!.status!(ctx).state, 'ready')
     ctx.settings.put({ capabilities: { transcriber: 'local' } })
     const k = (await (await app.request('/api/voice', { headers: h })).json()) as { dictation: unknown }
@@ -158,7 +158,7 @@ test('tdrz model: -tdrz, English, speaker turns become newlines; prompt is passe
     setModel(ctx, 'small.en-tdrz')
     const f = fakeExec('hello [SPEAKER_TURN] world')
     const t = whisperTranscriber(ctx, f)
-    assert.deepEqual(await t.transcribe(wav, { language: 'de', prompt: 'Standup. hi' }), { text: 'hello\nworld' })
+    assert.deepEqual(await t.transcribe(wav, { language: 'de', prompt: 'Standup. hi' }), { text: 'hello\nworld', engine: 'cli' })
     const a = f.calls[0]!.args
     assert.ok(a.includes('-tdrz'))
     assert.equal(a[a.indexOf('-l') + 1], 'en')
@@ -173,5 +173,28 @@ test('tdrz model: -tdrz, English, speaker turns become newlines; prompt is passe
     open()
     await both
     assert.deepEqual(log, ['start', 'end', 'start', 'end'])
+  } finally { cleanup() }
+})
+
+test('parseTdrz: turns end at [SPEAKER_TURN]; a trailing line without the marker is its own turn', () => {
+  const out = parseTdrz('[00:00:00.000 --> 00:00:02.500]   Hello there.\n[00:00:02.500 --> 00:00:04.000]   How are you? [SPEAKER_TURN]\n[00:01:04.000 --> 00:01:05.250]   Fine, thanks.\n')
+  assert.deepEqual(out, [{ t0: 0, t1: 4000, text: 'Hello there. How are you?' }, { t0: 64000, t1: 65250, text: 'Fine, thanks.' }])
+})
+
+test('a -tdrz model runs without -nt and returns turns plus the wav; partial stays plain', async () => {
+  const { ctx, root, cleanup } = mk(false)
+  try {
+    fs.mkdirSync(path.join(root, 'whisper'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'whisper', 'ggml-small.en-tdrz.bin'), 'x')
+    setModel(ctx, 'small.en-tdrz')
+    const f = fakeExec('[00:00:00.000 --> 00:00:01.000]   hi [SPEAKER_TURN]\n[00:00:01.000 --> 00:00:02.000]   yo\n')
+    const t = whisperTranscriber(ctx, f)
+    const r = await t.transcribe(wav)
+    assert.deepEqual(r.turns, [{ t0: 0, t1: 1000, text: 'hi' }, { t0: 1000, t1: 2000, text: 'yo' }])
+    assert.equal(r.text, 'hi\nyo')
+    assert.equal(r.wav?.toString(), 'abc')
+    assert.ok(!f.calls[0]!.args.includes('-nt') && f.calls[0]!.args.includes('-tdrz'))
+    await t.partial!(wav)
+    assert.ok(f.calls[1]!.args.includes('-nt'))
   } finally { cleanup() }
 })

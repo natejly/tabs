@@ -1,4 +1,4 @@
-import { badgeFor, type Agent, type BadgeId } from '@grokbot/protocol'
+import { badgeFor, type Agent, type BadgeId } from '@boathouse/protocol'
 import { Icon, type IconName } from './icons'
 
 export const BADGE_ICON: Record<BadgeId, IconName> = {

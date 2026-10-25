@@ -1,3 +1,4 @@
+import { log } from '../../log.js';
 /**
  * The ONE place other code reaches the Bot's browser (this plugin, and Chrome import). Mirrors the `Browser` slot interface in
  * docs/superpowers/specs/2026-10-22-capability-slots-design.md; today it is Chromium inside the Bot's sandbox (`browser:box`).
@@ -10,7 +11,7 @@
  *   cdp.close()                                // always close; one docker exec pipe per client
  *   const off = b.onStart(agentId, cb)         // cb fires when `ensure` finds Chromium newly started; call off() to stop listening
  */
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Browser, Sandbox } from '../../slots.js'
 import { openCdp } from './cdp.js'
@@ -19,8 +20,9 @@ export type { Browser, CdpClient } from '../../slots.js'
 /** The name Chrome import's spec uses. */
 export type BoxBrowser = Browser
 
-/** Is the browser's broker (which owns Chromium and its DevTools socket) running? Checked as the browser's own user. */
-const UP = 'pgrep -u chrome -f box-cdp-broker >/dev/null && [ -S /home/chrome/run/cdp.sock ]'
+/** Is the browser's broker (which owns Chromium and its DevTools socket) running? Checked as the browser's own user. `[b]ox` so the pgrep's own `bash -lc` command line cannot match (it always did: the browser was never relaunched); -r skips zombies. */
+export const UP = "pgrep -r R,S,D -u chrome -f '[b]ox-cdp-broker' >/dev/null && [ -S /home/chrome/run/cdp.sock ]"
+
 
 /** Chromium inside a sandbox with a screen. Needs `sandbox.display`, `sandbox.exec` and `sandbox.pipe`. */
 export function createBoxBrowser(of: Sandbox | ((agentId: string) => Sandbox)): Browser {
@@ -37,7 +39,7 @@ export function createBoxBrowser(of: Sandbox | ((agentId: string) => Sandbox)): 
       if (await up(id)) return 'ready'
       const r = await sandbox.exec(id, 'box-browser', { timeoutSec: 40, as: 'screen' })
       if (r.exitCode !== 0) throw new Error(`The browser did not start: ${r.output.trim().slice(-300)}`)
-      for (const cb of [...(listeners.get(id) ?? [])]) try { cb() } catch (e) { console.error('[browser] onStart listener failed:', e) }
+      for (const cb of [...(listeners.get(id) ?? [])]) try { cb() } catch (e) { log.error('browser', '[browser] onStart listener failed:', { extra: e }) }
       return 'ready'
     },
     async cdp(id) {

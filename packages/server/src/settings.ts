@@ -1,18 +1,19 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@grokbot/protocol'
-import type { Agent, Mode, ResolvedContext, Settings, Surface, ToolSearchMode } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS, DANGER_IDS, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@boathouse/protocol'
+import type { Agent, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
-import { migrateOpenAi, normModel } from './providers/models.js'
+import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { HttpError } from './util.js'
 
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
-/** Every Tweaker › Context field, bounded; also validates a Bot's overrides. */
+/** Every Dev mode › Context field, bounded; also validates a Bot's overrides. */
 export const contextFields = z.object({
   ownWakeLines: lim('ownWakeLines'), sharedWakeLines: lim('sharedWakeLines'), filesInlineTokens: lim('filesInlineTokens'),
   clearTrigger: lim('clearTrigger'), clearKeep: lim('clearKeep'), clearAtLeast: lim('clearAtLeast'), heartbeatExchanges: lim('heartbeatExchanges'),
-  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(), contextIndex: z.boolean(),
+  toolSearch: z.enum(TOOL_SEARCH_MODES as [ToolSearchMode, ...ToolSearchMode[]]), spillChars: lim('spillChars'), compaction: z.boolean(), contextIndex: z.boolean(), retrieveExcerpts: z.boolean(),
 })
 export const contextOverride = contextFields.partial().strict()
+const usdCap = z.number().min(0).max(100_000)
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
 const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
 const patchSchema = z
@@ -22,18 +23,41 @@ const patchSchema = z
     reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(['dark', 'light', 'system']),
+    theme: z.enum(['dark', 'light', 'system', 'cream']),
+    fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
+    density: z.enum(['compact', 'default', 'comfortable']),
+    accent: z.enum(['default', 'blue', 'purple', 'pink', 'red', 'orange', 'green', 'graphite']),
+    radius: z.enum(['default', 'sharp', 'round']),
+    chatWidth: z.enum(['narrow', 'default', 'wide']),
+    messageBubbles: z.enum(['auto', 'on', 'off']),
+    dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
+    dashboardStylePrompt: z.string().max(8000),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
+    taskLocation: z.enum(['host', 'box']),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
     disabledPlugins: z.array(z.string().max(200)).max(500),
     pluginCatalog: z.string().max(300),
     allowWebhooks: z.boolean(),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
-    budget: z.object({ dailyUsdPerBot: z.number().min(0).max(100_000), dailyUsdTotal: z.number().min(0).max(100_000) }).partial(),
+    budget: z
+      .object({
+        dailyUsdPerBot: usdCap,
+        dailyUsdTotal: usdCap,
+        perProvider: z.record(z.enum(PROVIDER_IDS as [ProviderId, ...ProviderId[]]), usdCap),
+        perFeature: z.record(z.enum(BUDGET_FEATURES as unknown as [BudgetFeature, ...BudgetFeature[]]), usdCap),
+        hardStop: z.boolean(),
+        ntfy: z.boolean(),
+      })
+      .partial()
+      .strict(),
     activity: z.object({ enabled: z.boolean(), model: z.string().max(200) }).partial().strict(),
+    assistant: z.object({ decide: z.boolean(), danger: z.array(z.enum(DANGER_IDS as unknown as [DangerId, ...DangerId[]])).max(DANGER_IDS.length) }).partial().strict(),
+    quickChecks: z.object({ enabled: z.boolean(), model: z.string().min(1).max(200) }).partial().strict(),
+    planFallback: z.boolean(),
+    rerank: z.boolean(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -44,9 +68,11 @@ const patchSchema = z
         spillChars: contextFields.shape.spillChars,
         contextEditing: z.boolean(),
         compaction: z.boolean(),
+        ctxtree: z.boolean(),
         codeMode: z.boolean(),
         subagentMaxConcurrent: z.number().int().min(1).max(10),
         subagentMaxRounds: z.number().int().min(1).max(100),
+        jobStallMin: z.number().int().min(1).max(240),
         profile: z.string().max(20_000), // cap enforced in put() so an oversized pre-migration value can still round-trip
         /** Old name of `profile`, still accepted from old clients. */
         globalInstructions: z.string().max(20_000),
@@ -56,6 +82,13 @@ const patchSchema = z
   })
   .partial()
   .strict()
+
+const quickIds = new Set(QUICK_CHECK_MODELS.map((m) => m.id))
+const quickOf = (q?: { enabled?: boolean; model?: string }) => ({
+  ...DEFAULT_QUICK_CHECKS,
+  ...q,
+  model: q?.model && quickIds.has(q.model) ? q.model : DEFAULT_QUICK_CHECKS.model,
+})
 
 export class SettingsStore {
   constructor(private db: DB) {
@@ -68,6 +101,15 @@ export class SettingsStore {
       }
       kvSet(db, 'settings_tz_migrated', '1')
     }
+    // Crew cost cap doubled from $0.50 to $1.00: bump any stored value still at the old default.
+    if (!kvGet(db, 'settings_crew_cap_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.crew?.costCapUsd === 0.5) kvSet(db, 'settings', JSON.stringify({ ...s, crew: { ...s.crew, costCapUsd: 1 } }))
+      }
+      kvSet(db, 'settings_crew_cap_migrated', '1')
+    }
   }
 
   /** The effective IANA zone: the owner's choice, else the system's. */
@@ -75,7 +117,8 @@ export class SettingsStore {
 
   get(): Settings {
     const raw = kvGet(this.db, 'settings')
-    const s = raw ? (JSON.parse(raw) as Partial<Settings>) : {}
+    // `webPages` was a screenshots-only vs page-map choice; page maps are always on now, so a saved value is dropped.
+    const { webPages: _gone, ...s } = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & { webPages?: unknown }
     const { globalInstructions: old, ...l } = (s.loop ?? {}) as Partial<Settings['loop']> & { globalInstructions?: string }
     return {
       ...DEFAULT_SETTINGS,
@@ -90,6 +133,10 @@ export class SettingsStore {
       context: { ...DEFAULT_SETTINGS.context, ...s.context },
       crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
       activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
+      assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
+      quickChecks: quickOf(s.quickChecks),
+      planFallback: s.planFallback === true,
+      rerank: s.rerank === true,
     }
   }
 
@@ -108,7 +155,8 @@ export class SettingsStore {
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
   put(patch: unknown): Settings {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
-    const { halted: _halted, ...rest } = (patch ?? {}) as Record<string, unknown>
+    // webPages was removed (page maps are always on); an older client still sending it is accepted and ignored.
+    const { halted: _halted, webPages: _webPages, ...rest } = (patch ?? {}) as Record<string, unknown>
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
@@ -126,6 +174,10 @@ export class SettingsStore {
       context: { ...cur.context, ...p.context },
       crew: { ...cur.crew, ...p.crew },
       activity: { ...cur.activity, ...p.activity },
+      assistant: { ...cur.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
+      quickChecks: quickOf({ ...cur.quickChecks, ...p.quickChecks }),
+      planFallback: p.planFallback ?? cur.planFallback,
+      rerank: p.rerank ?? cur.rerank,
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return this.get()
@@ -133,7 +185,23 @@ export class SettingsStore {
 
   /** The Bot's override, else the global model ('' = use default). */
   modelFor(agent: Agent): string {
-    return this.turnModels.get(agent.id) ?? (agent.model ? normModel(agent.model) : this.get().model)
+    return this.turnModels.get(agent.id) ?? (agent.model ? normModel(agent.model) : this.globalModel())
+  }
+
+  /** Set by createCtx: does this provider have a key? Lets an untouched default follow the provider the owner actually connected. */
+  keyed?: (p: ProviderId) => boolean
+  /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
+  private globalModel(): string {
+    const m = this.get().model
+    return m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
+  }
+
+  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider. A local Bot stays on its own model. */
+  lowModel(agent?: Agent): string {
+    const r = this.get().reviewerModel
+    if (r !== REVIEWER_MODEL) return r
+    const m = agent ? this.modelFor(agent) : this.globalModel()
+    return providerOf(m) === 'local' ? m : tierModel(providerOf(m), 'low')
   }
 
   /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */

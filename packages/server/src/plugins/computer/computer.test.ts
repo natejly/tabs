@@ -4,8 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { BotFile, Entry } from '@grokbot/protocol'
-import type { BoxResponse } from '@grokbot/protocol'
+import type { BotFile, Entry } from '@boathouse/protocol'
+import type { BoxResponse } from '@boathouse/protocol'
 import { boxName, boxPath, COPY_CALL_MAX, createDockerBox, type DockerBinFn, type DockerFn } from './docker.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
@@ -19,6 +19,7 @@ import computer, { dockerInstalled } from './index.js'
 import { diskFiles } from '../files/disk.js'
 import { filesDir } from '../files/paths.js'
 
+process.env.BOATHOUSE_BIN_DIRS = '' // "not installed" tests set PATH to an empty dir; the extra bin dirs would still find a real install
 // ---- path validation ----
 test('boxPath: home and /tmp only, relative and ~ resolve, traversal and NUL rejected', () => {
   assert.equal(boxPath('report.pdf'), '/home/box/report.pdf')
@@ -56,7 +57,7 @@ test('copyOut: copies a plain file as raw bytes; refuses symlinks, directories, 
   const raw = Buffer.from([0, 255, 128, 10, 13])
   const ok = dockerFor('file 5\n', tarOf(raw))
   assert.deepEqual(await ok.box.copyOut!('a', 'x.bin'), raw)
-  assert.deepEqual(ok.calls.at(-1)!.slice(0, 3), ['exec', 'grokbot-box-a', 'sh'])
+  assert.deepEqual(ok.calls.at(-1)!.slice(0, 3), ['exec', 'boathouse-box-a', 'sh'])
   assert.equal(ok.calls.at(-1)!.at(-1), '/home/box/x.bin')
   assert.match(ok.calls.at(-1)!.join(' '), /tar -C \/ -cf -/)
   // a file swapped for a symlink between the probe and the copy arrives as a link entry
@@ -357,10 +358,26 @@ test('deleting a Bot calls the provider reset; /box and /box/reset answer from t
   } finally { cleanup() }
 })
 
+test('box reset/stop surface the sandbox failure reason as a 503, not Internal error', async () => {
+  const box = new FakeBox()
+  const boom = async () => { throw new Error('chown: changing ownership of /home/box/files: Operation not permitted') }
+  box.reset = boom
+  box.stop = boom
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), box)
+  try {
+    const id = ctx.agents.create({ name: 'B' }).id
+    for (const act of ['reset', 'stop']) {
+      const r = await call(ctx, 'POST', `/api/agents/${id}/box/${act}`)
+      assert.equal(r.status, 503)
+      assert.match(JSON.stringify(await r.json()), /Operation not permitted/)
+    }
+  } finally { cleanup() }
+})
+
 test('the docker provider labels with boxName and the plugin consumes only the sandbox', () => {
   assert.equal(createDockerBox('img').label('a1'), boxName('a1'))
   assert.deepEqual(computer.consumes, ['sandbox'])
-  assert.deepEqual(computer.provides?.map((p) => `${p.slot}:${p.id}`), ['sandbox:docker', 'browser:box'])
+  assert.deepEqual(computer.provides?.map((p) => `${p.slot}:${p.id}`), ['sandbox:docker', 'sandbox:apple-container', 'browser:box'])
 })
 
 test('sandbox engine: Docker is only ready when the docker CLI is on PATH', () => {
@@ -374,6 +391,22 @@ test('sandbox engine: Docker is only ready when the docker CLI is on PATH', () =
     assert.equal(dockerInstalled(), true)
   } finally {
     process.env.PATH = saved
+  }
+})
+
+test('live view: without the container CLI the display route names Apple containers', async () => {
+  const saved = process.env.PATH
+  const m = makeCtx(new FakeClaude([]), undefined, undefined, { sandbox: 'apple-container' })
+  try {
+    process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'nocontainer-'))
+    const main = m.ctx.agents.ensureMain()
+    const r = await createApp(m.ctx, 'tok').request(`/api/agents/${main.id}/display`, { headers: { authorization: 'Bearer tok' } })
+    assert.equal(r.status, 200)
+    const body = (await r.json()) as { imageHint?: string }
+    assert.match(body.imageHint ?? '', /Apple containers/)
+  } finally {
+    process.env.PATH = saved
+    m.cleanup()
   }
 })
 

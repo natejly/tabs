@@ -1,4 +1,4 @@
-import type { PackageDiff } from '@grokbot/protocol'
+import type { PackageDiff } from '@boathouse/protocol'
 import type { Files, Manifest } from './validate.js'
 
 const CONTEXT = 2

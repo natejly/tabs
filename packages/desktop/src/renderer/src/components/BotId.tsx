@@ -1,6 +1,6 @@
 // Reusable Bot identity pieces: blade swatch, role badge, avatar, label, chip, picker. Drop these in anywhere a Bot is named.
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { BLADE_COLORS, type Agent, type BladePattern as Pattern } from '@grokbot/protocol'
+import { BLADE_COLORS, type Agent, type BladePattern as Pattern } from '@boathouse/protocol'
 import { rankAgents } from '../lib/groupEntries'
 import { bladeFor, COLORS, patternInk } from '../lib/bean'
 import { Avatar } from '../ui'
@@ -8,7 +8,7 @@ import { BladePattern } from './BladePattern'
 import { Pebble } from './Pebble'
 
 export { RoleBadge, BADGE_ICON } from './RoleBadge'
-/** Avatar with its corner RoleBadge (every Avatar already has it; this name is for call sites that want to say so). */
+/** Alias of Avatar for call sites that want to say "Bot". */
 export const BotAvatar = Avatar
 
 type Who = { id?: string; name?: string; color?: string; blade?: string; role?: string }

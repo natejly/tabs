@@ -1,22 +1,42 @@
-import type { PlanItem, PlanStatus } from '@grokbot/protocol'
-import { S, type ToolDef } from './types.js'
+import { loadCheckpoint, nextStep, saveCheckpoint, stepsFrom } from '../checkpoint.js'
+import { eventLine, quoted } from '../eventline.js'
+import { S, type ToolCtx, type ToolDef } from './types.js'
+import { PLAN_PARALLEL_CAP, applyPlan, formatPlan } from './planDag.js'
 
-const STATUSES: PlanStatus[] = ['pending', 'in_progress', 'completed', 'cancelled']
-export const MAX_PLAN_ITEMS = 50
+const STATUSES = ['pending', 'in_progress', 'completed', 'cancelled', 'failed']
+
+/** One line per new todo and per todo that just became completed. Quiet turns stay quiet. */
+function noteTodos(c: ToolCtx, prev: { id?: string; content: string; status: string }[] | undefined, next: { id: string; content: string; status: string }[]): void {
+  if (c.turn.quiet) return
+  const before = new Map((prev ?? []).map((t, i) => [t.id ?? String(i + 1), t]))
+  const session = c.t.tSessionId || c.t.agent.currentSessionId
+  for (const t of next) {
+    const old = before.get(t.id)
+    const text = !old ? `New task ${quoted(t.content)}` : old.status !== 'completed' && t.status === 'completed' ? `Completed task ${quoted(t.content)}` : ''
+    if (text) eventLine(c.ctx, c.t.tAgentId, session, text, { kind: 'todo' })
+  }
+}
 
 /** L5: replaces the whole list; one plan card per turn, updated in place. */
 export const planTools: ToolDef[] = [
   {
     name: 'todo_write',
     description:
-      'Write your plan for a task with 3 or more steps: the full list every time (it replaces the previous list). Keep exactly one item in_progress, mark items completed as you finish them, cancelled if dropped. The owner sees it live.',
+      `Replace the whole task list (the owner sees it in the side panel). Follow the todo rules in your instructions: dependsOn, order, at most ${PLAN_PARALLEL_CAP} at once, Waiting versus Blocked, and resume at the first unfinished step. Cycles and unknown ids are rejected. Set a failed item back to pending to retry it; downstream items return to Waiting.`,
     properties: {
       todos: {
         type: 'array',
         description: 'The complete list',
         items: {
           type: 'object',
-          properties: { content: S('What to do, one short line'), status: { type: 'string', enum: STATUSES } },
+          properties: {
+            id: S('Stable id. Defaults to s1, s2, ... Referenced by dependsOn.'),
+            content: S('What to do, one short line'),
+            status: { type: 'string', enum: STATUSES },
+            dependsOn: { type: 'array', items: { type: 'string' }, description: 'Ids that must be completed first. Omit on every item to run in order.' },
+            reason: S('Why this item failed, when you mark it failed'),
+            result: S('What a finished step produced, when you have it'),
+          },
           required: ['content', 'status'],
           additionalProperties: false,
         },
@@ -25,22 +45,27 @@ export const planTools: ToolDef[] = [
     required: ['todos'],
     summary: () => 'Update plan',
     async run(i, c) {
-      const raw = i.todos
-      if (!Array.isArray(raw) || raw.length > MAX_PLAN_ITEMS) throw new Error(`todo_write failed because "todos" must be a list of at most ${MAX_PLAN_ITEMS} items. Send the full list again.`)
-      const todos: PlanItem[] = raw.map((x, n) => {
-        const o = (x ?? {}) as Record<string, unknown>
-        const content = typeof o.content === 'string' ? o.content.trim().slice(0, 300) : ''
-        if (!content || !STATUSES.includes(o.status as PlanStatus)) throw new Error(`todo_write failed because item ${n + 1} needs a "content" and a status of ${STATUSES.join(', ')}. Fix it and send the full list again.`)
-        return { content, status: o.status as PlanStatus }
-      })
       const { turn, ctx, t } = c
-      if (!turn.quiet) {
-        const prev = turn.planEntryId && ctx.tx.get(turn.planEntryId)
-        if (prev) ctx.tx.update(prev.entryId, { todos })
-        else turn.planEntryId = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'plan', todos }, t.author).entryId
+      const stored = turn.planEntryId ? ctx.tx.get(turn.planEntryId) : undefined
+      const prev = stored?.body.kind === 'plan' ? stored.body.todos : undefined
+      const prevCp = loadCheckpoint(ctx.db, t.agent.id)
+      const same = prevCp && prevCp.sessionId === t.mSessionId ? prevCp : undefined
+      const result = applyPlan(i.todos, prev)
+      if (same) {
+        for (const todo of result.todos) {
+          const old = same.todos.find((x) => x.id === todo.id)
+          if (old?.result && !todo.result) todo.result = old.result
+        }
       }
-      const done = todos.filter((x) => x.status === 'completed').length
-      return `Plan updated: ${done}/${todos.length} done.`
+      const steps = stepsFrom(result.todos)
+      if (!turn.quiet || t.sideSessionId) {
+        if (stored?.body.kind === 'plan') ctx.tx.update(stored.entryId, { todos: result.todos })
+        else turn.planEntryId = ctx.tx.add(t.tAgentId, t.sideSessionId ?? t.tSessionId, { kind: 'plan', todos: result.todos }, t.author).entryId
+      }
+      saveCheckpoint(ctx.db, t.agent.id, { sessionId: t.mSessionId, source: c.source, todos: steps, effects: same ? same.effects : [] })
+      noteTodos(c, prev, result.todos)
+      const nxt = nextStep(steps)
+      return formatPlan(result) + (nxt ? `\nNext: ${nxt.id} ${nxt.content}.` : '')
     },
   },
 ]

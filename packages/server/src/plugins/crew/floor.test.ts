@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
-import type { Agent, Crew, Entry } from '@grokbot/protocol'
+import type { Agent, Crew, Entry } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { makeCtx, waitFor } from '../../testutil.js'
 import { floorIdle } from './driver.js'
@@ -56,10 +56,11 @@ test('forced: an owner mention chip works without the name in the text; @everyon
 
 test('router: nobody ends the thread; low-confidence and unknown picks are dropped; at most two speak', run(async ({ cast, a, b, c, owner, said, idle }) => {
   cast.route = () => []
+  cast.say(a.id, { text: 'Welcome' })
   await owner('thanks all', 'r1')
   await idle()
-  assert.deepEqual(said(), [])
-  assert.equal(cast.reviews.length, 1)
+  assert.deepEqual(said(), ['Ann: Welcome']) // the owner's message always gets one reply
+  assert.equal(cast.reviews.length, 2) // the owner's pick, then the re-pick after Ann's reply (nobody)
   assert.match(cast.reviews[0]!.user, /Ann — Ann handles ann things\./) // the one-line role
   let first = true
   cast.route = () => { if (!first) return []; first = false; return [{ id: a.id, confidence: 0.3 }, { id: 'ghost', confidence: 0.99 }, { id: b.id, confidence: 0.8 }, { id: c.id, confidence: 0.7 }, { id: a.id, confidence: 0.65 }] }
@@ -67,7 +68,20 @@ test('router: nobody ends the thread; low-confidence and unknown picks are dropp
   await owner('who can help with the visa?', 'r2')
   await idle()
   // 0.3 dropped, ghost dropped, top two of the rest are Ben and Cy
-  assert.deepEqual(said().sort(), ['Ben: B says', 'Cy: C says'])
+  assert.deepEqual(said().slice(1).sort(), ['Ben: B says', 'Cy: C says'])
+}))
+
+test('regression: an owner message the router scores nobody for still gets one reply; a Bot follow-up the router scores nobody for ends the floor', run(async ({ cast, a, b, owner, said, idle }) => {
+  cast.route = () => []
+  cast.say(a.id, { text: 'Hi there' })
+  await owner('hello how is it going', 'g1')
+  await idle()
+  assert.deepEqual(said(), ['Ann: Hi there'])
+  cast.route = () => [{ id: b.id, confidence: 0.3 }]
+  cast.say(b.id, { text: 'Doing fine' })
+  await owner('and you?', 'g2')
+  await idle()
+  assert.deepEqual(said(), ['Ann: Hi there', 'Ben: Doing fine'])
 }))
 
 test('router: after a message the floor is re-picked; the conversation ends when the router says nobody', run(async ({ cast, a, b, owner, said, idle }) => {
@@ -104,7 +118,7 @@ test('pass: a pass then a message keeps the conversation going (the pass counter
 test('parallel thinking, serial posting: two picked Bots run at once and post in finish order', run(async ({ cast, a, b, owner, said, idle }) => {
   let n = 0
   cast.route = () => (++n === 1 ? pick(a.id, b.id) : [])
-  cast.say(a.id, { text: 'slow one', delay: 120 }).say(b.id, { text: 'fast one', delay: 10 })
+  cast.say(a.id, { text: 'slow one', delay: 80, waitFor: 2 }).say(b.id, { text: 'fast one', delay: 10, waitFor: 2 })
   await owner('both of you', 'pp1')
   await idle()
   assert.deepEqual(said(), ['Ben: fast one', 'Ann: slow one'])
@@ -121,28 +135,28 @@ test('a Bot that tags a crewmate hands over the floor; tags are not echoed back 
   assert.equal(cast.calls.filter((r) => r.agentId === a.id).length, 2)
 }))
 
-test('brake: at most 3 messages per Bot and 8 per owner message, then a quiet pause note', run(async ({ cast, a, b, c, owner, said, idle, notices }) => {
+test('brake: at most 6 messages per Bot and 16 per owner message, then a quiet pause note', run(async ({ cast, a, b, c, owner, said, idle, notices }) => {
   cast.route = () => []
-  // a ring of tags: A -> B -> C -> A ... would never end by itself
-  const ring = (me: string, next: string) => Array.from({ length: 6 }, () => ({ text: `msg @${next}`, id: me }))
+  // a ring of tags: A -> B -> C -> A ... would never end by itself; 8 steps each ensures enough to hit both caps
+  const ring = (me: string, next: string) => Array.from({ length: 8 }, () => ({ text: `msg @${next}`, id: me }))
   cast.say(a.id, ...ring(a.id, 'Ben')).say(b.id, ...ring(b.id, 'Cy')).say(c.id, ...ring(c.id, 'Ann'))
   await owner('@Ann start', 'b1')
   await idle()
-  assert.equal(said().length, 8)
-  assert.ok(Math.max(...[a, b, c].map((x) => said().filter((l) => l.startsWith(`${x.name}:`)).length)) <= 3)
+  assert.equal(said().length, 16)
+  assert.ok(Math.max(...[a, b, c].map((x) => said().filter((l) => l.startsWith(`${x.name}:`)).length)) <= 6)
   assert.deepEqual(notices(), [PAUSED_NOTICE])
 }))
 
-test('brake: 3 per Bot with two Bots', run(async ({ cast, a, b, owner, said, idle, notices }) => {
+test('brake: 6 per Bot with two Bots', run(async ({ cast, a, b, owner, said, idle, notices }) => {
   cast.route = () => []
-  cast.say(a.id, ...Array.from({ length: 6 }, () => ({ text: 'ping @Ben' }))).say(b.id, ...Array.from({ length: 6 }, () => ({ text: 'pong @Ann' })))
+  cast.say(a.id, ...Array.from({ length: 8 }, () => ({ text: 'ping @Ben' }))).say(b.id, ...Array.from({ length: 8 }, () => ({ text: 'pong @Ann' })))
   await owner('@Ann go', 'b2')
   await idle()
-  assert.equal(said().length, 6)
+  assert.equal(said().length, 12)
   assert.deepEqual(notices(), [PAUSED_NOTICE])
 }))
 
-test('brake: the cost cap stops the thread (Tweaker › Crew), and "continue" starts it again with a fresh budget', run(async ({ cast, ctx, a, owner, said, idle, notices }) => {
+test('brake: the cost cap stops the thread (Dev mode › Crew), and "continue" starts it again with a fresh budget', run(async ({ cast, ctx, a, owner, said, idle, notices }) => {
   ctx.settings.put({ crew: { costCapUsd: 0.01 } })
   cast.route = () => []
   cast.say(a.id, { text: 'long answer @Ben', usage: { input_tokens: 150_000, output_tokens: 20_000 } })
@@ -203,18 +217,19 @@ test('the crew thread is a shared thread: a provider switch keeps member history
   await owner('@Ann hi', 'x1')
   await idle()
   const sid = `${crew.threadSessionId}:${a.id}`
-  assert.ok(ctx.msgs.load(sid).length >= 2)
+  const before = ctx.msgs.load(sid).length
+  assert.ok(before >= 2)
   ctx.agents.update(a.id, { model: 'openai:gpt-5' })
   await owner('@Ann again', 'x2')
   await idle()
   const last = cast.calls.filter((r) => r.agentId === a.id).at(-1)!
   assert.equal(last.model, 'openai:gpt-5')
-  assert.ok(last.messages.length >= 3, 'history is carried across providers')
-  assert.match(JSON.stringify(last.messages), /hi/)
-  assert.match(JSON.stringify(last.messages), /again/)
+  assert.ok(last.messages.length > before, 'history is carried across providers')
+  assert.match(JSON.stringify(last.messages.at(-1)), /again/)
+  assert.doesNotMatch(JSON.stringify(last.messages.at(-1)), /@Ann hi/, 'the cursor did not reset: only the new turn is sent')
 }))
 
-test('the crew view feeds the thread transcript and floor routes', run(async ({ ctx, crew }) => {
+test('the crew view feeds the thread transcript and floor routes', run(async ({ ctx, crew, idle }) => {
   const { createApp } = await import('../../http.js')
   const req = async (app: ReturnType<typeof createApp>, path: string, init?: RequestInit) => { const r = await app.request(path, init); return { status: r.status, json: () => r.json() } }
   const app = createApp(ctx, 'tok')
@@ -225,6 +240,7 @@ test('the crew view feeds the thread transcript and floor routes', run(async ({ 
   assert.equal((await req(app, `/api/crews/${crew.id}/stop`, { method: 'POST', headers: H }).then((r) => r.json())).hadActiveRun, false)
   const sent = await req(app, '/api/sendPrompt', { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ agentId: crew.id, messageId: 'http1', text: 'hello crew' }) })
   assert.equal(sent.status, 200)
+  await idle() // the owner's message now always draws a reply; let the floor finish before cleanup
   const page = (await req(app, `/api/agents/${crew.id}/transcript`, { headers: H }).then((r) => r.json())) as { entries: Entry[] }
   assert.equal(page.entries.some((e) => e.body.kind === 'user_message' && e.body.text === 'hello crew'), true)
   assert.equal((await req(app, '/api/agents/nope/transcript', { headers: H })).status, 404)

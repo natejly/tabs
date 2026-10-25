@@ -1,7 +1,9 @@
 import { presentShell } from '../computer/present.js'
+import { blockDelegatedCli, hasCodingSkill } from '../coding/gate.js'
 import { isDestructive } from '../../destructive.js'
 import { Capture, cap } from '../../util.js'
 import { PLACEHOLDER } from '../vault/resolve.js'
+import { parsePid } from '../../jobs.js'
 import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
 /** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
@@ -47,8 +49,10 @@ export const hostTools: ToolDef[] = [
     present: presentShell('Run a command on your Mac?'),
     destructive: (i) => isDestructive(String(i.command ?? '')),
     async run(i, c) {
+      const command = str(i.command, 'command')
+      blockDelegatedCli(command, hasCodingSkill(c.t.agent))
       const out = new Capture()
-      const r = await exec(c).exec(str(i.command, 'command'), {
+      const r = await exec(c).exec(command, {
         cwd: typeof i.cwd === 'string' ? i.cwd : undefined, timeoutSec: optNum(i.timeoutSec) ?? 120, signal: c.signal, authorizedBy: c.authorizedBy, ...mid(i),
         onChunk: (s) => { out.push(s); c.tail(out.recent()) },
       })
@@ -96,4 +100,118 @@ export const hostTools: ToolDef[] = [
       return `Wrote ${content.length} characters to ${i.path}`
     },
   },
+  {
+    name: 'host_session_start',
+    description: "Start a persistent interactive terminal session (tmux) on the OWNER's computer for a program with no dedicated tool. Needs their approval. Not for cursor-agent; use cursor_run. Then host_session_send and host_session_read; stop with host_session_stop.",
+    properties: { name: S('Session name: letters, digits, _ or -, up to 64'), command: S('Program to run in the session'), cwd: S('Working directory on the owner computer') },
+    required: ['name', 'command'],
+    surface: 'host_shell',
+    prepare,
+    summary: (i) => `Start terminal session ${i.name}: ${String(i.command).split('\n')[0].slice(0, 200)}`,
+    detail: raw,
+    async run(i, c) {
+      const command = str(i.command, 'command')
+      blockDelegatedCli(command, hasCodingSkill(c.t.agent))
+      const cwd = typeof i.cwd === 'string' && i.cwd ? i.cwd : undefined
+      const target = sessionTarget(i.name)
+      const log = `/tmp/bh-tmux-${target}.log`
+      const out = await tmux(c, startCmd(i.name, command, cwd, log), i)
+      const pid = parsePid(out)
+      const home = typeof i.deviceId === 'string' && c.ctx.bridge.machines.get(i.deviceId)?.home === true
+      c.ctx.tasks.start(c.t.tAgentId, 'cli', `Terminal ${target}: ${command.slice(0, 80)}`, undefined, {
+        handle: `tmux:${target}`, sessionId: c.t.tSessionId, pid, logPath: home ? log : undefined, cwd, where: 'host',
+        // ponytail: only the home machine's pid is polled. A remote Mac's pid is a different machine, so kill(0) here would be the wrong process.
+        watchPid: !!(home && pid),
+      })
+      return `Started session ${i.name}. Use host_session_read to see its screen.`
+    },
+  },
+  {
+    name: 'host_session_send',
+    description: "Type into a terminal session on the OWNER's computer. Needs their approval. 'input' is typed literally, then Enter is pressed unless enter=false. 'key' sends a tmux key name (Enter, Escape, C-c, Up, Down, Tab) without typing it; input may be empty if key is given. Interactive apps take time to respond: poll host_session_read afterwards.",
+    properties: {
+      name: S('Session name'),
+      input: S('Text to type (may be empty if key is given)'),
+      key: S('tmux key name such as Enter, Escape, C-c, Up, Down, Tab'),
+      enter: { type: 'boolean', description: 'Press Enter after the input (default true)' },
+    },
+    required: ['name'],
+    surface: 'host_shell',
+    prepare,
+    summary: (i) => `Send to terminal session ${i.name}`,
+    detail: raw,
+    async run(i, c) {
+      await tmux(c, sendCmd(i.name, typeof i.input === 'string' ? i.input : '', typeof i.key === 'string' && i.key ? i.key : undefined, i.enter !== false), i)
+      return 'Sent. Poll host_session_read to see the result.'
+    },
+  },
+  {
+    name: 'host_session_read',
+    description: "Show the current screen (recent scrollback) of a terminal session on the OWNER's computer. Needs their approval. Interactive apps take time to respond, so poll this after host_session_send.",
+    properties: { name: S('Session name'), lines: { type: 'number', description: 'Lines of scrollback to include (default 100, max 2000)' } },
+    required: ['name'],
+    surface: 'host_read',
+    prepare,
+    summary: (i) => `Read terminal session ${i.name}`,
+    detail: raw,
+    async run(i, c) {
+      const lines = Math.min(2000, Math.max(1, Math.floor(optNum(i.lines) ?? 100)))
+      return cap((await tmux(c, readCmd(i.name, lines), i)).trimEnd() || '(empty screen)')
+    },
+  },
+  {
+    name: 'host_session_stop',
+    description: "Kill a terminal session on the OWNER's computer. Needs their approval.",
+    properties: { name: S('Session name') },
+    required: ['name'],
+    surface: 'host_shell',
+    prepare,
+    summary: (i) => `Stop terminal session ${i.name}`,
+    detail: raw,
+    async run(i, c) {
+      const target = sessionTarget(i.name)
+      await tmux(c, stopCmd(i.name), i)
+      c.ctx.tasks.finishHandle(`tmux:${target}`, 'cancelled', 'stopped', false)
+      return `Stopped session ${i.name}`
+    },
+  },
 ]
+
+/** Single-quote a value for a POSIX shell. */
+export const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
+const TMUX_CHECK = "command -v tmux >/dev/null || { echo 'tmux is not installed on the owner Mac (brew install tmux)'; exit 127; }; "
+/** Validated bare tmux session name (safe chars only); the bh- prefix keeps the Bot away from the owner's own sessions. */
+export function sessionTarget(name: unknown): string {
+  if (typeof name !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(name)) throw new Error('"name" must be 1-64 characters of letters, digits, _ or -')
+  return `bh-${name}`
+}
+export const startCmd = (name: unknown, command: string, cwd?: string, log?: string): string => {
+  const n = sessionTarget(name)
+  const base = `${TMUX_CHECK}tmux new-session -d -s ${q(n)} -x 200 -y 50${cwd ? ` -c ${q(cwd)}` : ''} ${q(command)}`
+  if (!log) return base
+  const t = q(`=${n}`)
+  // pipe-pane writes the log; the pane pid is how we watch the process. Not a screen scrape.
+  return `${base} && tmux pipe-pane -t ${t} -o ${q(`cat >> ${log}`)} && tmux display-message -p -t ${t} '#{pane_pid}'`
+}
+export function sendCmd(name: unknown, input: string, key: string | undefined, enter: boolean): string {
+  const n = sessionTarget(name)
+  const t = q(`=${n}`), p = q(`=${n}:`)
+  if (key !== undefined && !/^[A-Za-z0-9-]{1,32}$/.test(key)) throw new Error('"key" must be a tmux key name such as Enter, Escape, C-c, Up, Down, Tab')
+  if (!input && !key) throw new Error('Give "input" or "key"')
+  const parts = [`tmux has-session -t ${t}`]
+  if (input) parts.push(`tmux send-keys -t ${p} -l -- ${q(input)}`)
+  if (key) parts.push(`tmux send-keys -t ${p} ${q(key)}`)
+  if (input && enter) parts.push(`tmux send-keys -t ${p} Enter`)
+  return TMUX_CHECK + parts.join(' && ')
+}
+export function readCmd(name: unknown, lines: number): string {
+  const n = sessionTarget(name)
+  return `${TMUX_CHECK}tmux has-session -t ${q(`=${n}`)} 2>/dev/null || { echo 'No such session (it may have exited)'; exit 1; }; tmux capture-pane -p -J -t ${q(`=${n}:`)} -S -${lines}`
+}
+export const stopCmd = (name: unknown): string => `${TMUX_CHECK}tmux kill-session -t ${q(`=${sessionTarget(name)}`)}`
+
+async function tmux(c: ToolCtx, cmd: string, i: Record<string, unknown>): Promise<string> {
+  const r = await exec(c).exec(cmd, { timeoutSec: 30, signal: c.signal, authorizedBy: c.authorizedBy, ...mid(i) })
+  if (r.exitCode !== 0) throw new Error(`${(r.output || '').trim() || 'tmux failed'} [exit code: ${r.exitCode}]`)
+  return r.output
+}

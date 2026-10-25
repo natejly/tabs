@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import { buildPresentation, fallbackPresentation, humanizeKey, lookupTimeout, presentationText, sanitizePresentation, sanitizeText, TAINT_WARNING } from './present.js'
 import type { ToolDef } from './tools/types.js'
 

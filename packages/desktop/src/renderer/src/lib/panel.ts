@@ -1,6 +1,6 @@
 // Side-panel tab state. Pure so it's unit-tested; the app context keeps one per Bot so tabs survive leaving the chat view.
 /** `kind` (files and attachments): the file's kind, when the opener knows it; the Viewer asks the server otherwise. */
-export type PanelItem = { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'meeting' | 'ui'; id: string; title: string; version?: number; kind?: string; /** The version the owner is looking at while hand-editing (older than `version` once the Bot wrote). */ seen?: number }
+export type PanelItem = { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'meeting' | 'code' | 'ui'; id: string; title: string; version?: number; kind?: string; /** The version the owner is looking at while hand-editing (older than `version` once the Bot wrote). */ seen?: number }
 export interface PanelState { tabs: PanelItem[]; active: string | null; suppressed: boolean }
 export type PanelAction =
   | { t: 'open'; item: PanelItem }
@@ -14,6 +14,30 @@ export type PanelAction =
 export const MAX_TABS = 5
 export const panelInit: PanelState = { tabs: [], active: null, suppressed: false }
 export const tabKey = (i: Pick<PanelItem, 'type' | 'id'>) => `${i.type}:${i.id}`
+
+/** Right side panel: hidden until `open`. One of a Claude Code session, a file preview, or live activity. */
+export function sideView(open: boolean, tabs: PanelItem[], active: string | null): 'code' | 'file' | 'live' | null {
+  if (!open) return null
+  const tab = tabs.find((t) => tabKey(t) === active) ?? tabs.at(-1)
+  if (!tab) return 'live'
+  return tab.type === 'code' ? 'code' : 'file'
+}
+
+/** Closing the last viewer that covered the Bot panel returns to that panel's tab. Null keeps the side (the live tool view). */
+export function restorePaneTab(paneWasOpen: boolean, tab: string | null | undefined): string | null {
+  if (!paneWasOpen) return null
+  return tab || 'Library'
+}
+
+/** Whether the Bot panel was open before the viewer: kept while a viewer is already showing, so a Bot edit or a second tab can't forget it. */
+export const paneWasOpenAfterReveal = (paneOpen: boolean, sideOpen: boolean, was: boolean): boolean => paneOpen || (sideOpen && was)
+
+/** Open the viewer after the first snapshot when a tab is added, or the active tab is replaced (notes take the meeting tab's place). A close must not pop it back open. */
+export function sideReveal(prev: { n: number; active: string | null }, next: { n: number; active: string | null }, first: boolean): boolean {
+  if (first) return false
+  if (next.n > prev.n) return true
+  return next.n >= prev.n && !!next.active && next.active !== prev.active
+}
 
 function focus(s: PanelState, item: PanelItem): PanelState {
   const k = tabKey(item)

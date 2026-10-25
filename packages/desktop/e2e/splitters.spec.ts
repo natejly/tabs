@@ -2,14 +2,18 @@ import { test, expect, boxOf } from './fixtures'
 import type { Page } from '@playwright/test'
 
 async function go(page: Page, label: string) {
+  if (label === 'Settings') {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    return
+  }
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(label)
-  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: label, exact: true }).click()
   await expect(page.locator('.palette')).toHaveCount(0)
 }
 
 async function openPanel(page: Page) {
-  await page.getByRole('button', { name: 'Library' }).click()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
   await page.locator('.doc-item', { hasText: 'notes.md' }).click()
   await expect(page.locator('.side-panel')).toBeVisible()
 }
@@ -21,15 +25,17 @@ interface Spec {
   axis: 'x' | 'y'
   /** Direction of pointer travel (+1 = right/down) that grows the pane. */
   grow: 1 | -1
+  /** Narrower sizes snap to min, so one grow step from min jumps straight to this. */
+  snap?: number
   open(page: Page): Promise<void>
 }
 
 const SPECS: Spec[] = [
-  { name: 'sidebar rail', label: 'Resize sidebar', pane: '.rail', axis: 'x', grow: 1, open: async () => {} },
+  { name: 'sidebar rail', label: 'Resize sidebar', pane: '.rail', axis: 'x', grow: 1, snap: 150, open: async () => {} },
   { name: 'Settings sidebar', label: 'Resize settings sidebar', pane: '.set-nav-wrap', axis: 'x', grow: 1, open: (p) => go(p, 'Settings') },
   {
     name: 'Bot details pane', label: 'Resize Bot panel', pane: '.right-pane', axis: 'x', grow: -1,
-    open: async (p) => { await p.locator('.rail-bot').first().click(); await p.getByRole('button', { name: 'Show details' }).click() },
+    open: async (p) => { await p.locator('.rail-bot').first().click(); await p.getByRole('button', { name: 'Show side panel' }).click() },
   },
   { name: 'viewer side panel', label: 'Resize panel', pane: '.side-panel', axis: 'x', grow: -1, open: openPanel },
   {
@@ -112,7 +118,7 @@ for (const s of SPECS) {
       const growKey = s.axis === 'x' ? (s.grow === 1 ? 'ArrowRight' : 'ArrowLeft') : (s.grow === 1 ? 'ArrowDown' : 'ArrowUp')
       const shrinkKey = s.axis === 'x' ? (s.grow === 1 ? 'ArrowLeft' : 'ArrowRight') : (s.grow === 1 ? 'ArrowUp' : 'ArrowDown')
       await page.keyboard.press(growKey)
-      expect(await num(page, s, 'aria-valuenow')).toBe(Math.min(def + 16, max))
+      expect(await num(page, s, 'aria-valuenow')).toBe(Math.min(s.snap && def < s.snap ? s.snap : def + 16, max))
       await page.keyboard.press(shrinkKey)
       await page.keyboard.press(shrinkKey)
       expect(await num(page, s, 'aria-valuenow')).toBe(Math.max(def - 16, min))

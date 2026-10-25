@@ -1,4 +1,4 @@
-import type { DisplayResponse } from '@grokbot/protocol'
+import type { DisplayResponse } from '@boathouse/protocol'
 
 /** The Screen card's logic, kept free of React and noVNC so it can be tested. */
 
@@ -26,7 +26,38 @@ export function controlBar(s: ControlState, live: boolean, botName: string): { t
   if (!live) return { text: '', tone: '' }
   return s.on ? { text: `You're in control. ${botName} is paused.`, tone: 'control' } : { text: `${botName} is in control. You're watching.`, tone: 'watch' }
 }
+/** What Esc closes: fullscreen first, then the pop-out. Null leaves the key alone. */
+export const escapeTarget = (key: string, full: boolean, pop: boolean): 'full' | 'pop' | null => (key !== 'Escape' ? null : full ? 'full' : pop ? 'pop' : null)
 export const viewOnly = (s: ControlState): boolean => !s.on
+
+// ---- one shared view: thumbnail, panel and fullscreen ----
+export type ViewSize = 'thumb' | 'panel' | 'full'
+/** 0 when the only view is a thumbnail or the window is in the background; 6 when someone is looking at the panel or fullscreen. */
+export function paceQuality(sizes: ViewSize[], hidden: boolean): 0 | 6 {
+  if (hidden || !sizes.some((s) => s !== 'thumb')) return 0
+  return 6
+}
+/** The live canvas sits in the largest view. The others get a slow snapshot of it. */
+export function winningView(sizes: ViewSize[]): ViewSize | undefined {
+  const rank: Record<ViewSize, number> = { full: 3, panel: 2, thumb: 1 }
+  return [...sizes].sort((a, b) => rank[b] - rank[a])[0]
+}
+
+const takeover = new Set<string>()
+/** The handoff card asked this Bot's screen to be taken. The Screen card consumes it when it mounts. */
+export function requestTakeover(id: string): void { if (id) takeover.add(id) }
+export function consumeTakeover(id: string): boolean { return takeover.delete(id) }
+
+/** True while a `computer` action is in flight in the recent transcript: that's when the inline thumbnail shows. */
+export function botUsingScreen(entries: { body: { kind: string; name?: string; status?: string } }[]): boolean {
+  const from = Math.max(0, entries.length - 40)
+  for (let i = entries.length - 1; i >= from; i--) {
+    const b = entries[i]!.body
+    if (b.kind === 'user_message') return false
+    if (b.kind === 'tool_call' && b.name === 'computer' && b.status === 'running') return true
+  }
+  return false
+}
 
 // ---- connection ----
 export type Conn = 'idle' | 'connecting' | 'live' | 'retrying' | 'failed'
@@ -50,8 +81,13 @@ export function screenView(d: DisplayResponse | null, conn: Conn): ScreenView {
   if (conn === 'connecting') return { badge: { text: 'Starting', tone: '' }, placeholder: 'Connecting…', canWake: false, live: false }
   if (conn === 'retrying') return { badge: { text: 'Starting', tone: 'warn' }, placeholder: 'Reconnecting…', canWake: false, live: false }
   if (conn === 'failed') return { badge: { text: 'Disconnected', tone: 'warn' }, placeholder: 'Disconnected. Retry', canWake: true, live: false }
-  return d.display === 'asleep' ? { badge: { text: 'Asleep', tone: '' }, placeholder: 'Asleep. Click to wake', canWake: true, live: false } : { badge: { text: 'Starting', tone: '' }, placeholder: 'Connecting…', canWake: false, live: false }
+  return d.display === 'asleep' ? { badge: { text: 'Stopped', tone: '' }, placeholder: 'Stopped. Click to start', canWake: true, live: false } : { badge: { text: 'Starting', tone: '' }, placeholder: 'Connecting…', canWake: false, live: false }
 }
+
+/** Reset deletes the computer and its saved site logins. The Files folder on this Mac stays. */
+export const RESET_CONFIRM = "Reset this Bot's computer? Installed programs and saved site logins will be erased. Files in the Files list stay."
+export const BOX_STOP_FAIL = "Couldn't stop this Bot's computer. Try again."
+export const BOX_RESET_FAIL = "Couldn't reset this Bot's computer. Try again."
 
 // ---- approval card marker ----
 /** The last "(x, y)" in an action's detail line ("Click (640, 412)", "Drag (1, 2) to (3, 4)"). */

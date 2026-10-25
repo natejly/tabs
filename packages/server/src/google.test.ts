@@ -3,9 +3,9 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
-import type { AppRow, Entry } from '@grokbot/protocol'
+import type { AppRow, Entry } from '@boathouse/protocol'
 import { createApp } from './http.js'
-import { net } from './plugins/google/client.js'
+import { accounts, FULL_PERMS, LEGACY_SCOPES, net } from './plugins/google/client.js'
 import { HOLD_MS, outbox, STALE_MS, sweep } from './plugins/google/outbox.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
@@ -64,6 +64,7 @@ async function signIn(s: ReturnType<typeof mk>) {
   const state = new URL(start.url).searchParams.get('state')!
   const fin = await s.post('/api/apps/google/connect', { step: 'finish', code: 'the-code', state })
   assert.equal(fin.status, 200)
+  for (const a of accounts(s.ctx).list()) accounts(s.ctx).put({ ...a, perms: FULL_PERMS, granted: LEGACY_SCOPES }) // a new account is Read; these tests exercise every tool
   return { start, state }
 }
 
@@ -78,7 +79,7 @@ test('without client credentials the app asks for them instead of connecting', a
   s.cleanup()
 })
 
-test('connect start: PKCE S256, offline consent, all scopes, loopback redirect only', async () => {
+test('connect start: PKCE S256, offline consent, Read scopes, loopback redirect only', async () => {
   const s = mk()
   const r = (await (await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/callback' })).json()) as { url: string }
   const u = new URL(r.url)
@@ -86,7 +87,7 @@ test('connect start: PKCE S256, offline consent, all scopes, loopback redirect o
   const q = u.searchParams
   assert.deepEqual([q.get('client_id'), q.get('access_type'), q.get('prompt'), q.get('code_challenge_method'), q.get('response_type')], ['cid', 'offline', 'consent select_account', 'S256', 'code'])
   assert.equal(q.get('redirect_uri'), 'http://127.0.0.1:5555/callback')
-  for (const sc of ['openid', 'userinfo.email', 'gmail.modify', 'auth/calendar', 'auth/tasks', 'drive.readonly', 'drive.file', 'auth/documents', 'auth/spreadsheets']) assert.ok(q.get('scope')!.includes(sc), sc)
+  for (const sc of ['openid', 'userinfo.email', 'gmail.readonly', 'calendar.readonly', 'tasks.readonly', 'drive.readonly']) assert.ok(q.get('scope')!.includes(sc), sc)
   assert.ok(q.get('state')!.length >= 16)
   assert.equal((await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'https://evil.example/callback' })).status, 400)
   assert.equal((await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/other' })).status, 400)

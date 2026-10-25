@@ -1,25 +1,34 @@
-import type { ContextResponse, ContextSource, ManifestItem } from '@grokbot/protocol'
+import type { ContextKind, ContextSource, ManifestItem } from '@boathouse/protocol'
 import type { PanelItem } from './panel'
 
-export interface Slice { id: string; label: string; group: ContextSource['group'] | 'free'; tokens: number; pct: number }
-
-/** The stacked bar: every source, then free space, as shares of the window (the server did the counting). */
-export function slices(r: Pick<ContextResponse, 'sources' | 'window' | 'free'>): Slice[] {
-  const win = Math.max(r.window, 1)
-  const all = [...(r.sources ?? []).filter((s) => s.tokens > 0).map((s) => ({ id: s.id, label: s.label, group: s.group, tokens: s.tokens })), { id: 'free', label: 'Free space', group: 'free' as const, tokens: r.free ?? 0 }]
-  return all.map((s) => ({ ...s, pct: Math.min(100, (s.tokens / win) * 100) }))
+const KIND_LABEL: Record<ContextKind, string> = {
+  system: 'System', tools: 'Tools', memory: 'Memories', files: 'Files', chat: 'Chat', results: 'Results', summary: 'Summary',
 }
 
-/** Share of the estimated request that sits in the cached prefix. */
-export function cachedShare(sources: ContextSource[] | undefined): { cached: number; total: number; pct: number } {
-  const total = (sources ?? []).reduce((n, s) => n + s.tokens, 0)
-  const cached = (sources ?? []).reduce((n, s) => n + s.cachedTokens, 0)
-  return { cached, total, pct: total ? Math.round((cached / total) * 100) : 0 }
+/** Share of the window as a percent. Under 10% keeps one decimal so a small share does not round to 0. */
+export function pctOf(n: number, window: number): string {
+  const p = window > 0 ? (Math.max(0, n) / window) * 100 : 0
+  return `${p < 10 ? String(Math.round(p * 10) / 10).replace(/\.0$/, '') : Math.round(p)}%`
+}
+
+export interface LegendRow extends ContextSource { ids: string[] }
+/** Legend rows: memory and tools sources collapse into one row each; the row takes the first source's id. */
+export function legendRows(sources: ContextSource[]): LegendRow[] {
+  const out: LegendRow[] = []
+  const merged = new Map<string, LegendRow>()
+  for (const s of sources) {
+    if (s.tokens <= 0) continue
+    if (s.kind !== 'memory' && s.kind !== 'tools') { out.push({ ...s, ids: [s.id] }); continue }
+    const m = merged.get(s.kind)
+    if (m) { m.tokens += s.tokens; m.cachedTokens += s.cachedTokens; m.ids.push(s.id) }
+    else { const r = { ...s, label: KIND_LABEL[s.kind], ids: [s.id] }; merged.set(s.kind, r); out.push(r) }
+  }
+  return out
 }
 
 export type Target =
   | { t: 'beside'; item: PanelItem }
-  | { t: 'tab'; tab: 'Details' | 'Knowledge' }
+  | { t: 'tab'; tab: 'Details' | 'Library' }
   | { t: 'go'; to: string }
 
 /** Where clicking a manifest item goes; null = nothing to open (a search, a stored output). */
@@ -29,7 +38,7 @@ export function targetOf(i: ManifestItem): Target | null {
     case 'file': return { t: 'beside', item: { type: 'file', id: i.id, title: i.label } }
     case 'memory': return { t: 'tab', tab: 'Details' }
     case 'skill': return { t: 'go', to: 'apps' }
-    case 'tool': return { t: 'go', to: 'settings:plugins' }
+    case 'tool': return { t: 'go', to: 'settings:apps' }
     case 'index': return { t: 'go', to: 'settings:context' }
     default: return null
   }

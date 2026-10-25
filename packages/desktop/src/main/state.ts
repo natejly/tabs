@@ -1,10 +1,12 @@
 // Main-process view of the world, fed by the global SSE client. No electron imports.
-import type { AgentStatus } from '@grokbot/protocol'
+import type { AgentStatus } from '@boathouse/protocol'
 
 export const lifecycle = { isQuitting: false }
 
 export const state = {
   halted: false,
+  /** Settings › Notifications (`budget.ntfy`). On until the server says otherwise. */
+  notify: true,
   agents: new Map<string, { name: string; status: AgentStatus }>(),
   approvals: new Set<string>(), // pending approvalIds
 }

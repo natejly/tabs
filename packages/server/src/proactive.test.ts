@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent, Entry } from '@grokbot/protocol'
+import type { Agent, Entry } from '@boathouse/protocol'
 import type { BetaMessage, Block, ClaudeClient, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
@@ -515,5 +515,63 @@ test('agents: proactivity defaults, validation and interval floor; interruptAll 
     assert.equal(ctx.loop.hasActiveRun(main.id), false)
   } finally {
     cleanup()
+  }
+})
+
+/** Run `fn` with OPENAI_API_KEY set and globalThis.fetch answering Decisions calls with `answer` (or an HTTP 500). */
+async function withDecisions(answer: object | 500, fn: (reqs: string[]) => Promise<void>) {
+  const [k, f] = [process.env.OPENAI_API_KEY, globalThis.fetch]
+  const reqs: string[] = []
+  process.env.OPENAI_API_KEY = 'sk-test-gate'
+  globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+    reqs.push(String(init?.body))
+    return answer === 500 ? new Response('{"error":{"message":"boom"}}', { status: 500 }) : new Response(JSON.stringify(answer))
+  }) as typeof fetch
+  try { await fn(reqs) } finally { globalThis.fetch = f; if (k === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = k }
+}
+const gate = { heartbeat: { enabled: true, everyMinutes: 60, decisionsGate: true } }
+
+test('heartbeat decisionsGate: a low probability skips the full turn and audits gated', async () => {
+  await withDecisions({ answers: [{ type: 'predicate', name: 'q', probability: 0.05 }] }, async (reqs) => {
+    await withCtx([[text('NO_REPLY')]], async ({ ctx, claude, main }) => {
+      setPro(ctx, main.id, gate)
+      ctx.settings.put({ quickChecks: { enabled: true } })
+      assert.equal(await ctx.loop.heartbeat(main.id), true)
+      await ctx.loop.idle(main.id)
+      assert.equal(claude.calls.length, 0)
+      assert.equal(reqs.length, 1)
+      assert.deepEqual(auditRows(ctx, 'heartbeat').map((r) => [r.result, r.p]), [['gated', 0.05]])
+      assert.ok(ctx.agents.get(main.id)!.lastHeartbeatAt)
+    })
+  })
+})
+
+test('heartbeat decisionsGate does not call the helper when quick checks are off', async () => {
+  const [k, f] = [process.env.OPENAI_API_KEY, globalThis.fetch]
+  let n = 0
+  process.env.OPENAI_API_KEY = 'sk-test-gate'
+  globalThis.fetch = (async () => { n++; return new Response('{}', { status: 500 }) }) as typeof fetch
+  try {
+    await withCtx([[text('NO_REPLY')]], async ({ ctx, claude, main }) => {
+      setPro(ctx, main.id, gate)
+      assert.equal(await ctx.loop.heartbeat(main.id), true)
+      await ctx.loop.idle(main.id)
+      assert.equal(n, 0)
+      assert.equal(claude.calls.length, 1)
+    })
+  } finally { globalThis.fetch = f; if (k === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = k }
+})
+
+test('heartbeat decisionsGate: fails open on an HTTP error or refusal, and runs on a high probability', async () => {
+  for (const answer of [500, { answers: [{ type: 'refusal', name: 'q' }] }, { answers: [{ type: 'predicate', name: 'q', probability: 0.9 }] }] as const) {
+    await withDecisions(answer, async () => {
+      await withCtx([[text('NO_REPLY')]], async ({ ctx, claude, main }) => {
+        setPro(ctx, main.id, gate)
+        ctx.settings.put({ quickChecks: { enabled: true } })
+        await ctx.loop.heartbeat(main.id)
+        await ctx.loop.idle(main.id)
+        assert.equal(claude.calls.length, 1)
+      })
+    })
   }
 })

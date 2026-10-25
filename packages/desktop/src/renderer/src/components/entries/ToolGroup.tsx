@@ -1,8 +1,9 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { useState } from 'react'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 import { Thinking } from './EntryView'
+import { EntryView } from './EntryView'
 import { ToolCard } from './ToolCard'
 
 /** Consecutive tool calls: one entry = a single row; several = a collapsed "Ran 4 commands" group. */
@@ -26,6 +27,26 @@ export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summar
       {open && <div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} />
         : e.body.kind === 'assistant_text' ? <div key={e.entryId} className="tool-note"><Markdown text={e.body.text} /></div>
         : e.body.kind === 'thinking' ? <Thinking key={e.entryId} summary={e.body.summary} streaming={e.body.streaming} /> : null)}</div>}
+    </div>
+  )
+}
+
+/** Dev-only: the child transcript, collapsed under the turn that spawned it. */
+export function SubagentFold({ title, entries }: { title: string; entries: Entry[] }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="tool-group subagent-fold">
+      <button type="button" className="tool-group-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
+        <span>Subagent · {title}</span>
+      </button>
+      {open && (
+        <div className="tool-group-body">
+          {entries.length === 0
+            ? <span className="hint">No output yet</span>
+            : entries.map((e) => <EntryView key={e.entryId} entry={e} showAuthor={false} />)}
+        </div>
+      )}
     </div>
   )
 }

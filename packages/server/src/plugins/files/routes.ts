@@ -6,7 +6,7 @@ import { sweep } from './attach.js'
 import { diskFiles } from './disk.js'
 import type { OwnerRef } from './paths.js'
 import { searchFiles } from './search.js'
-import { fileMeta, files, deleteFile } from './tools.js'
+import { fileMeta, files, deleteFile, transferFile } from './tools.js'
 
 const owner = z.object({ agentId: z.string(), ownerKind: z.enum(['crew', 'section']).optional().transform((k) => (k ? ('crew' as const) : undefined)) })
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new HttpError(400, (e as Error).message) } }
@@ -28,10 +28,24 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
   /** Every file of the owner and every folder on disk (empty ones too), to draw the tree. */
   app.get('/api/files/tree', (c) => {
     const r = ref(q(c))
-    return c.json({ folders: store.folders(r), files: store.meta(r.id).filter((f) => !!f.ownerKind === r.shared).map(fileMeta) })
+    return c.json({
+      folders: store.folders(r),
+      files: store.meta(r.id).filter((f) => !!f.ownerKind === r.shared).map((f) => {
+        const row = fileMeta(f)
+        const clip = f.kind === 'image' || f.kind === 'other' ? '' : f.text.replace(/\s+/g, ' ').trim().slice(0, 160)
+        return clip ? { ...row, preview: clip } : row
+      }),
+    })
   })
   /** The folder itself, for Reveal in Finder. */
   app.get('/api/files/root', (c) => c.json({ dir: store.ensure(ref(q(c))) }))
+  /** Drag a file onto another Bot or crew. Same-owner drops are a plain move. */
+  app.post('/api/files/transfer', async (c) => {
+    const b = z.object({ id: z.string(), agentId: z.string(), ownerKind: z.enum(['crew', 'section']).optional(), to: z.string().optional() }).parse(await c.req.json())
+    const shared = !!b.ownerKind
+    if (shared ? !ctx.store('crews').get(b.agentId) : !ctx.agents.get(b.agentId)) throw new HttpError(404, shared ? 'No such crew' : 'No such Bot')
+    return c.json(fileMeta(guard(() => transferFile(ctx, b.id, { id: b.agentId, shared }, b.to ?? ''))))
+  })
   app.post('/api/files/move', async (c) => {
     const b = owner.extend({ id: z.string(), to: z.string() }).parse(await c.req.json())
     const r = ref(b)

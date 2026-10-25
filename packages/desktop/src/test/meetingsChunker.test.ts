@@ -75,3 +75,80 @@ test('stop leaves no recorder running even if the restart threw', async () => {
   await r.c.stop()
   assert.ok(r.recs.every((x) => !x.running))
 })
+
+// Fast mode: cut at speech then a 700 ms pause once the window is >= 4 s. rms is scripted by ms since start.
+function withFast(script: (ms: number) => number, fast = true) {
+  let t = 1000, tick: (() => void) | null = null
+  const chunks: Chunk[] = []
+  const c = createChunker({
+    track: 'them', startedAt: 1000, now: () => t, rms: () => script(t - 1000), fast: () => fast,
+    newRecorder: (): Rec => ({ start() {}, async stop() { return new Blob(['x']) } }),
+    onChunk: (x) => chunks.push(x), every: (fn) => { tick = fn; return () => { tick = null } },
+  })
+  const step = async (ms: number) => { for (let i = 0; i < ms; i += SAMPLE_MS) { t += SAMPLE_MS; tick?.() } await new Promise((r) => setImmediate(r)) }
+  return { c, chunks, step }
+}
+
+test('fast: cuts after speech then 700 ms of quiet once the window is >= 4 s', async () => {
+  const r = withFast((ms) => (ms < 4000 ? 0.2 : 0))
+  r.c.start()
+  await r.step(4600)
+  assert.equal(r.chunks.length, 0)
+  await r.step(200)
+  assert.equal(r.chunks.length, 1)
+  await r.c.stop()
+})
+
+test('fast: no cut before 4 s even with silence', async () => {
+  const r = withFast((ms) => (ms < 1000 ? 0.2 : 0))
+  r.c.start()
+  await r.step(3900)
+  assert.equal(r.chunks.length, 0)
+  await r.step(1000)
+  assert.equal(r.chunks.length, 1)
+  await r.c.stop()
+})
+
+test('fast: a window that never had speech is not cut early', async () => {
+  const r = withFast(() => 0)
+  r.c.start()
+  await r.step(6000)
+  await r.c.stop()
+  assert.equal(r.chunks.length, 0)
+})
+
+test('fast: still cuts at chunkMs while speech continues', async () => {
+  const r = withFast(() => 0.2)
+  r.c.start()
+  await r.step(CHUNK_MS + 200)
+  assert.equal(r.chunks.length, 1)
+  await r.c.stop()
+})
+
+test('fast off: a pause does not cut', async () => {
+  const r = withFast((ms) => (ms < 2000 ? 0.2 : 0), false)
+  r.c.start()
+  await r.step(10_000)
+  assert.equal(r.chunks.length, 0)
+  await r.c.stop()
+})
+
+test('fast mode cuts at the configured pause and reports the speech end', async () => {
+  let t = 1000, loud = true, tick: (() => void) | null = null
+  const chunks: Chunk[] = []
+  const c = createChunker({
+    track: 'them', startedAt: 1000, now: () => t, rms: () => (loud ? 0.2 : 0), fast: () => true, silenceMs: () => 500,
+    newRecorder: (): Rec => ({ start() {}, async stop() { return new Blob(['x']) } }),
+    onChunk: (x) => chunks.push(x), every: (fn) => { tick = fn; return () => { tick = null } },
+  })
+  const advance = async (ms: number) => { for (let i = 0; i < ms / SAMPLE_MS; i++) { t += SAMPLE_MS; tick?.() } await new Promise((r) => setImmediate(r)) }
+  c.start()
+  await advance(5000)
+  loud = false
+  const quietAt = t + SAMPLE_MS
+  await advance(400)
+  assert.equal(chunks.length, 0) // 400 ms of quiet < 500
+  await advance(200)
+  assert.equal(chunks.length, 1)
+  assert.deepEqual([chunks[0]!.fast, chunks[0]!.end], [true, quietAt])
+})

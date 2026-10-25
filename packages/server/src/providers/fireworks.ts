@@ -1,4 +1,4 @@
-import type { ModelInfo } from '@grokbot/protocol'
+import type { ModelInfo } from '@boathouse/protocol'
 import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
 import { describeModel, splitModel } from './models.js'
 import { failure, fnTools, parts, postJson, ProviderError, safeJson, sse, sysText, usageOf, type Caps } from './wire.js'
@@ -67,20 +67,21 @@ export function fromChat(c: { id?: string; model?: string; text: string; reasoni
   } as unknown as BetaMessage
 }
 
-export function createFireworks(o: { key(): string | undefined; fetch?: typeof fetch; base?: string }): ClaudeClient {
+export function createFireworks(o: { key(): string | undefined; fetch?: typeof fetch; base?: string | (() => string); name?: string }): ClaudeClient {
   const f = o.fetch ?? fetch
-  const base = o.base ?? BASE
-  const key = () => o.key() ?? (() => { throw new Error(NO_FIREWORKS_KEY) })()
+  const name = o.name ?? 'Fireworks'
+  const base = () => (typeof o.base === 'function' ? o.base() : o.base ?? BASE).replace(/\/$/, '')
+  const key = () => o.key() ?? (() => { throw new Error(name === 'Fireworks' ? NO_FIREWORKS_KEY : `No ${name} server is running`) })()
   return {
     async stream(req, h) {
       const body = { ...toChatRequest(req, splitModel(req.model).id), stream: true, stream_options: { include_usage: true } }
-      const res = await postJson('Fireworks', f, `${base}/chat/completions`, key(), body, req.signal)
+      const res = await postJson(name, f, `${base()}/chat/completions`, key(), body, req.signal)
       const acc = { text: '', reasoning: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }
       let started = false, thinkStarted = false
       for await (const e of sse(res)) {
         if (e.data === '[DONE]') break
         const d = JSON.parse(e.data)
-        if (d.error) throw new ProviderError('Fireworks', undefined, d.error.message ?? 'Stream error')
+        if (d.error) throw new ProviderError(name, undefined, d.error.message ?? 'Stream error')
         acc.id ??= d.id
         acc.model ??= d.model
         if (d.usage) acc.usage = d.usage
@@ -110,7 +111,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
       return fromChat(acc)
     },
     async review(req: ReviewRequest) {
-      const res = await postJson('Fireworks', f, `${base}/chat/completions`, key(), {
+      const res = await postJson(name, f, `${base()}/chat/completions`, key(), {
         model: splitModel(req.model).id,
         messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
         response_format: { type: 'json_schema', json_schema: { name: 'review', schema: req.schema } },

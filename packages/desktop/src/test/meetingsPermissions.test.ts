@@ -33,6 +33,13 @@ test('meetings: canvas frames, sub-frames, remote origins and a missing webConte
 })
 
 test('meetings: every other permission stays denied; clipboard write stays allowed', () => {
-  for (const p of ['display-capture', 'geolocation', 'notifications', 'camera', 'microphone', 'clipboard-read', 'fullscreen']) assert.equal(ok(p, { ...mainDev, mediaTypes: ['audio'] }, true, dev), false, p)
+  for (const p of ['display-capture', 'geolocation', 'notifications', 'camera', 'microphone', 'clipboard-read']) assert.equal(ok(p, { ...mainDev, mediaTypes: ['audio'] }, true, dev), false, p)
   assert.equal(ok('clipboard-sanitized-write', undefined, true), true)
+})
+
+test('fullscreen: only the app\'s own main frame', () => {
+  assert.equal(ok('fullscreen', { ...mainDev }, true, dev), true)
+  assert.equal(ok('fullscreen', { ...mainDev }, false, dev), false)
+  assert.equal(ok('fullscreen', { isMainFrame: false, requestingUrl: `${dev}/` }, true, dev), false)
+  assert.equal(ok('fullscreen', { isMainFrame: true, requestingUrl: 'https://evil.example/' }, true, dev), false)
 })

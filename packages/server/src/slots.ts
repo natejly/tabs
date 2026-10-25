@@ -1,5 +1,5 @@
-import { PLATFORMS, SLOT_IDS } from '@grokbot/protocol'
-import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, ProviderId, Side, SlotId } from '@grokbot/protocol'
+import { PLATFORMS, SLOT_IDS } from '@boathouse/protocol'
+import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, ProviderId, Side, SlotId } from '@boathouse/protocol'
 import type { Hono, Context } from 'hono'
 import { z } from 'zod'
 import type { ToolParam } from './claude.js'
@@ -12,8 +12,9 @@ export type { Platform, Side, SlotId }
 export const SLOTS: Record<SlotId, { label: string; side: Side; appWide?: true }> = {
   sandbox: { label: "Bot's computer", side: 'server' }, browser: { label: 'Browser', side: 'server' }, memory: { label: 'Memory', side: 'server' },
   search: { label: 'Web search', side: 'server' }, transcriber: { label: 'Transcription', side: 'server' }, notify: { label: 'Phone notifications', side: 'server' },
-  'credential-store': { label: 'Secret storage', side: 'server', appWide: true },
+  'credential-store': { label: 'Secret storage', side: 'server', appWide: true }, retrieval: { label: 'Document search', side: 'server', appWide: true },
   'local-exec': { label: "Owner's computer", side: 'agent' }, 'browser-logins': { label: "Owner's browser logins", side: 'agent', appWide: true }, 'secure-approval': { label: 'Approval confirmation', side: 'client' }, 'audio-capture': { label: 'Meeting audio', side: 'client' },
+  'local-runtime': { label: 'Local model', side: 'server', appWide: true },
 }
 
 // ---- sandbox ----
@@ -54,6 +55,8 @@ export interface Sandbox {
   reset(agentId: string): Promise<void>
   /** Stop the sandbox without erasing it; a later call starts it again. */
   stop?(agentId: string): Promise<void>
+  /** Arm the idle stop for boxes already running (server restarted). */
+  adoptRunning?(): Promise<void>
   /** Present when this kind of sandbox can have a screen. */
   display?: SandboxDisplay
   /** Raw byte pipe inside the sandbox: to 127.0.0.1:<port> (the screen's RFB), or `'cdp'`, the browser's DevTools socket that only the screen user can open. */
@@ -70,7 +73,7 @@ export interface Sandbox {
 }
 
 // ---- browser ----
-export interface CdpClient { send(method: string, params?: object): Promise<unknown>; close(): void }
+export interface CdpClient { send(method: string, params?: object, sessionId?: string): Promise<unknown>; close(): void }
 export interface Browser {
   /** Start the Bot's browser if needed (idempotent). */
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
@@ -83,7 +86,7 @@ export interface Browser {
 // ---- memory ----
 export interface MemoryStore {
   /** Returns the model-facing result text. `agentId` is the writer; for `owner` scope it is attribution only. Default scope `bot`. */
-  note(agentId: string, text: string, o?: { scope?: MemoryScope; source?: string; at?: number }): Promise<string>
+  note(agentId: string, text: string, o?: { scope?: MemoryScope; source?: string; at?: number; /** Retire this line id; the new line replaces it (soft-delete). */ supersedes?: string }): Promise<string>
   /** Default: both scopes. */
   recall(agentId: string, query: string, o?: { scope?: MemoryScope }): Promise<string>
   /** The context block for a turn, or undefined. `has` tells which tools the turn has. */
@@ -91,6 +94,8 @@ export interface MemoryStore {
   wake(agentId: string, has: (tool: string) => boolean, o?: { agent?: Agent }): Promise<string | string[] | undefined>
   list(o?: { agentId?: string; scope?: MemoryScope }): Promise<MemoryLine[]>
   remove(id: string): Promise<boolean>
+  /** Replace one line's text. Absent on a provider that cannot edit. Summaries covering it should be dropped. */
+  edit?(id: string, text: string): Promise<boolean>
   /** Both scopes. */
   purgeSource(source: string): Promise<number>
   /** `bot` scope only: owner-scope lines a deleted Bot wrote stay. */
@@ -109,7 +114,15 @@ export interface SearchProvider {
 export interface Transcriber {
   /** Optional cheap guess at a still-running utterance (rolling partials); callers fall back to `transcribe({ fast: true })`. */
   partial?(audio: { bytes: Buffer; mime: string }, o?: { language?: string }): Promise<{ text: string }>
-  transcribe(audio: { bytes: Buffer; mime: string }, o?: { prompt?: string; language?: string; /** Prefer speed over accuracy (a provider may pick a smaller model). */ fast?: boolean }): Promise<{ text: string }>
+  transcribe(audio: { bytes: Buffer; mime: string }, o?: { prompt?: string; language?: string; /** Prefer speed over accuracy (a provider may pick a smaller model). */ fast?: boolean }): Promise<{
+    text: string
+    /** Speaker turns with ms offsets inside the audio (local whisper with a `-tdrz` model only). */
+    turns?: { t0: number; t1: number; text: string }[]
+    /** Server-internal: the 16 kHz mono s16le wav whisper ran on; present only with `turns`, for voiceprints. Never stored or sent. */
+    wav?: Buffer
+    /** Local whisper only: which path ran (warm server or cold CLI), for latency logs. */
+    engine?: 'server' | 'cli'
+  }>
 }
 export interface Notifier { push(n: { title?: string; message: string; urgent?: boolean }): Promise<void> }
 export interface CredentialStore {
@@ -143,9 +156,35 @@ export interface SecureApproval {
   verify(approvalId: string, proof: Record<string, unknown>): Promise<boolean>
 }
 
+// ---- retrieval ----
+export type ChunkKind = 'text' | 'markdown' | 'pdf' | 'docx' | 'sheet' | 'code' | 'transcript' | 'memory'
+export interface RagDoc { id: string; owner: string; kind: 'file' | 'memory' | 'meeting'; ref: string; title: string; text: string; source?: string; updatedAt: number; chunker?: ChunkKind; /** 0..1 preference. Missing leaves the stored value. */ importance?: number; /** Times this doc was returned. Missing leaves the stored count. */ uses?: number }
+export interface RagHit { docId: string; owner: string; kind: string; ref: string; title: string; chunk: string; meta: Record<string, unknown>; score: number; source?: string; /** Cosine, when the chunk came from the semantic list. */ sim?: number; /** Came from the keyword list. */ kw?: boolean; /** A keyword match or a clearly relevant semantic one (the bar for unprompted excerpts). */ strong?: boolean }
+/** A local model server. Chat and completion are required; logprobs and embeddings are optional. */
+export interface LocalRuntime {
+  detect(): Promise<{ installed: boolean; running: boolean; version?: string }>
+  listModels(): Promise<{ id: string; label: string }[]>
+  chat(o: { model: string; messages: { role: string; content: string }[]; signal?: AbortSignal }): Promise<{ text: string }>
+  complete(o: { model: string; prompt: string; signal?: AbortSignal }): Promise<{ text: string }>
+  logprobs?(o: { model: string; prompt: string; n: number; signal?: AbortSignal }): Promise<{ token: string; logprob: number }[]>
+  embed?(texts: string[], o?: { model?: string; kind?: 'query' | 'document'; signal?: AbortSignal }): Promise<number[][]>
+}
+
+export interface Retrieval {
+  mode: 'hybrid' | 'keyword'
+  /** Queue (or re-queue) a document; a same-hash document is a no-op. */
+  upsert(doc: RagDoc): void
+  remove(docId: string): void
+  removeOwner(owner: string): void
+  search(q: string, o: { owners: string[]; kinds?: RagDoc['kind'][]; ref?: string; folder?: string; k?: number; signal?: AbortSignal; only?: 'keyword' | 'semantic' }): Promise<RagHit[]>
+  /** Wait until the queue is empty (tests, eval). */
+  idle(): Promise<void>
+  stats(): { docs: number; chunks: number; queued: number; failed?: number; paused?: string; embedder?: string }
+}
+
 export interface SlotImpl {
   sandbox: Sandbox; browser: Browser; memory: MemoryStore; search: SearchProvider; transcriber: Transcriber; notify: Notifier
-  'credential-store': CredentialStore; 'local-exec': LocalExec; 'browser-logins': BrowserLogins; 'secure-approval': SecureApproval
+  'credential-store': CredentialStore; retrieval: Retrieval; 'local-runtime': LocalRuntime; 'local-exec': LocalExec; 'browser-logins': BrowserLogins; 'secure-approval': SecureApproval
   /** Runs entirely in the client; the server only arbitrates. */
   'audio-capture': undefined
 }
@@ -196,7 +235,8 @@ const why = (st: PluginStatus): string => (st.state === 'error' ? st.error : st.
 /** `ctx.slots`. Knows nothing about any particular slot beyond the interface names. */
 export class Slots {
   private made = new WeakMap<object, SlotImpl[SlotId]>()
-  constructor(private ctx: Ctx, readonly defaults: Record<SlotId, string>) {}
+  /** `dynamic`: a default that depends on what is connected (used only while nothing is chosen). */
+  constructor(private ctx: Ctx, readonly defaults: Record<SlotId, string>, private dynamic: Partial<Record<SlotId, (ctx: Ctx) => string>> = {}) {}
 
   providers(slot: SlotId): { pluginId: string; p: Provision }[] {
     return this.ctx.plugins.list().flatMap((m) => (m.provides ?? []).filter((p) => p.slot === slot).map((p) => ({ pluginId: m.id, p })))
@@ -216,7 +256,7 @@ export class Slots {
 
   /** Bot override, else Settings.capabilities, else the slot default. Never consults readiness. */
   chosen(slot: SlotId, agent?: Agent): string {
-    return agent?.capabilities?.[slot] ?? this.ctx.settings.get().capabilities[slot] ?? this.defaults[slot]
+    return agent?.capabilities?.[slot] ?? this.ctx.settings.get().capabilities[slot] ?? this.dynamic[slot]?.(this.ctx) ?? this.defaults[slot]
   }
 
   /** `chosen`, with `auto` resolved to the single most specific available provider. */

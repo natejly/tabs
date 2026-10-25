@@ -1,5 +1,5 @@
-import { CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@grokbot/protocol'
-import type { Agent, AgentInput, AgentStatus, Proactivity } from '@grokbot/protocol'
+import { CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@boathouse/protocol'
+import type { Agent, AgentInput, AgentStatus, Proactivity } from '@boathouse/protocol'
 import { Coll, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Transcript } from './transcript.js'
@@ -20,7 +20,7 @@ function cleanProactivity(p: Proactivity): Proactivity {
   const every = Number(p.heartbeat?.everyMinutes)
   if (!Number.isFinite(every)) throw new HttpError(400, 'heartbeat.everyMinutes must be a number')
   return {
-    heartbeat: { enabled: !!p.heartbeat.enabled, everyMinutes: Math.max(30, Math.round(every)) },
+    heartbeat: { enabled: !!p.heartbeat.enabled, everyMinutes: Math.max(30, Math.round(every)), ...(p.heartbeat.decisionsGate ? { decisionsGate: true } : {}) },
     activeHours: p.activeHours ? { start: hm(p.activeHours.start, 'activeHours.start'), end: hm(p.activeHours.end, 'activeHours.end') } : null,
     digestTime: p.digestTime ? hm(p.digestTime, 'digestTime') : null,
   }
@@ -47,8 +47,9 @@ export class Agents {
 
   ensureMain(): Agent {
     const main = this.list().find((a) => a.isMain)
-    if (main && (main.name === 'Grok' || main.name === 'Stroke')) return this.update(main.id, { name: 'Boathouse' }) // rebrand migration; owner-chosen names untouched
-    return main ?? this.create({ name: 'Boathouse', emoji: '🤖' }, true)
+    // Rebrand the stock names only. A name the owner chose stays.
+    if (!main) return this.create({ name: 'Boathouse', emoji: '🤖' }, true)
+    return main.name === 'Grok' || main.name === 'Stroke' || main.name === 'aboathouse' ? this.update(main.id, { name: 'Boathouse' }) : main
   }
 
   create(input: AgentInput, isMain = false): Agent {

@@ -1,4 +1,4 @@
-import { genuiLink, MAX_TABLE_ROWS, partialJsonString } from '@grokbot/protocol'
+import { genuiLink, MAX_TABLE_ROWS, partialJsonString } from '@boathouse/protocol'
 // Pure logic for the genui renderer (no React, no DOM): state seeding, binding coercion, send payloads, data hygiene.
 export type Vars = Record<string, unknown>
 

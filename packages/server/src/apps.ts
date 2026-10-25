@@ -1,5 +1,5 @@
-import { CORE_PLUGIN } from '@grokbot/protocol'
-import type { AppRow } from '@grokbot/protocol'
+import { CORE_PLUGIN } from '@boathouse/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from './ctx.js'
@@ -20,9 +20,10 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
   try { account = m.account?.(ctx) } catch { /* shown without an account */ }
   const names = [...m.tools.map((t) => [t.name, t.description] as const), ...(m.serverTools ?? []).map((t) => [serverToolName(t), ''] as const)]
   return {
-    id: m.id, name: m.name, icon: m.icon, description: m.description, kind: kindOf(m), version: m.version, enabledGlobally: !ctx.plugins.isOff(m.id),
+    id: m.id, name: m.name, icon: m.icon, ...(m.homepage ? { homepage: m.homepage } : {}), description: m.description, kind: kindOf(m), version: m.version, enabledGlobally: !ctx.plugins.isOff(m.id),
     ...(m.source ? { source: m.source } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
     state: st.state, ...(st.state === 'error' ? { error: st.error } : {}), ...(st.state === 'needs_connection' && st.hint ? { hint: st.hint } : {}), ...(account ? { account } : {}),
+    ...(m.app ? { app: true } : {}), ...(st.state === 'needs_connection' && !ctx.plugins.isOff(m.id) ? { connect: ctx.plugins.connectVia(m) } : {}),
     usedBy: ctx.agents.list().filter((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes(m.id)).map((a) => a.id),
     tools: [
       ...names.map(([name, description]) => ({ name, description, outbound: m.outbound.includes(name), policy: ctx.plugins.policy(m.id, name) })),
@@ -51,7 +52,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     if (!a) throw new HttpError(404, 'No such agent')
     if (m.id === CORE_PLUGIN) throw new HttpError(400, 'Core cannot be turned off')
     if (a.kind !== 'bot') throw new HttpError(400, 'Only Bots have apps')
-    if (enabled && ctx.plugins.isOff(m.id)) throw new HttpError(400, `${m.name} is off in Settings. Turn it on in Settings > Plugins first.`)
+    if (enabled && ctx.plugins.isOff(m.id)) throw new HttpError(400, `${m.name} is off for the whole app. Turn it on ${m.app || m.connection ? 'from the Apps page' : 'in Settings > Plugins'} first.`)
     const cur = ctx.plugins.idsFor(a)
     const b = m.bundle?.(ctx) ?? {}
     const ids = [m.id, ...(b.plugins ?? [])]

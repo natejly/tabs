@@ -1,4 +1,4 @@
-import { AUTO_REVIEW_LIMITS } from '@grokbot/protocol'
+import { AUTO_REVIEW_LIMITS } from '@boathouse/protocol'
 
 /** Error message if the rule list cannot accept `text` as a new rule, else null. */
 export function validateNewRule(list: string[], text: string): string | null {
