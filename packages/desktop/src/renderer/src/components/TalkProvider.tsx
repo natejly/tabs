@@ -24,8 +24,6 @@ import { wavBlob } from '../lib/talk/wav'
 import { useEvents } from '../useEvents'
 import { statusLine } from '../lib/visibility'
 import { useApp } from '../context'
-import { clearSession, registerSession } from '../lib/dock'
-import { formatElapsed } from '../lib/talk/pill'
 import { showHelp } from '../lib/helpme'
 
 const SAMPLE_RATE = 16000
@@ -326,7 +324,7 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
   const level = useRef(0)
   const heldRef = useRef(false)
   const [muted, setMuted] = useState(false)
-  const { view, page, devMode, agents, select } = useApp()
+  const { view, page, devMode } = useApp()
   const dev = useRef(devMode)
   dev.current = devMode
   const place = useRef({ view, page })
@@ -391,23 +389,6 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [call, end])
-
-  // The dock icon is the way back to a call while another chat is open.
-  const name = agents.find((a) => a.id === call?.agentId)?.name ?? 'Bot'
-  useEffect(() => {
-    if (!call) return
-    const id = 'talk'
-    registerSession({
-      id, plugin: 'voice', icon: 'mic', label: `Talking with ${name}`, tone: 'live',
-      status: (now) => formatElapsed(now - call.startedAt),
-      controls: [
-        { id: 'open', label: 'Open chat', icon: 'chat', run: () => select(call.agentId) },
-        { id: 'mute', label: muted ? 'Unmute' : 'Mute', icon: 'mic', pressed: muted, run: () => mute(!muted) },
-        { id: 'end', label: 'End call', icon: 'x', danger: true, run: () => end('owner') },
-      ],
-    })
-    return () => clearSession(id)
-  }, [call, name, muted, mute, end, select])
 
   const value = useMemo<TalkCtx>(() => ({ active: !!call, agentId: call?.agentId ?? null, startedAt, level, start, end, toggle, muted, mute, hold }), [call, startedAt, muted, mute, hold, start, end, toggle])
   return (
