@@ -7,10 +7,10 @@ import { ACCEPT, checkUpload, displayName, SUPPORTED } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { EmptyState, Skeleton, Tip } from '../ui'
 import { FileThumb } from './FileThumb'
-import { Icon, type IconName } from './icons'
+import { kindIcon } from '../lib/thumb'
+import { Icon } from './icons'
 import { Viewer } from './Viewer'
 
-const ICON: Record<string, IconName> = { image: 'image', xlsx: 'sheet', csv: 'sheet' }
 const BINARY = new Set(['pdf', 'docx', 'xlsx', 'image', 'other'])
 type FileRow = Omit<BotFile, 'text'> & { size: number; preview?: string }
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
@@ -127,7 +127,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
               if (viewOnly) setViewing(item)
               else { onOpen?.(); openBeside(item, agent?.id) }
             }}>
-            {viewOnly ? <FileThumb preview={f.preview} title={n.name} image={f.kind === 'image'} id={f.id} /> : <Icon name={ICON[f.kind] ?? 'file'} size={13} />}
+            {viewOnly ? <FileThumb preview={f.preview} title={n.name} kind={f.kind} mediaType={f.mediaType} id={f.id} /> : <Icon name={kindIcon(f.kind)} size={13} />}
             <span className="truncate item-title grow">{displayName(n.name)}</span>
             {!viewOnly && BINARY.has(f.kind) && <span className="badge">{f.kind}</span>}
             {!viewOnly && f.delivered && <span className="badge ok">Delivered</span>}
@@ -181,7 +181,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
             const left = Math.max(0, Math.ceil((t.expiresAt - Date.now()) / DAY))
             return (
               <li key={t.tid} className="item-col">
-                <span className="truncate item-title row gap"><Icon name={ICON[t.kind] ?? 'file'} size={13} />{t.path}</span>
+                <span className="truncate item-title row gap"><Icon name={kindIcon(t.kind)} size={13} />{t.path}</span>
                 <span className="row gap">
                   <span className="hint grow tnum">{kb(t.size)} · removed in {left} day{left === 1 ? '' : 's'}</span>
                   <button type="button" className="btn sm" onClick={() => void restore(t)}>Restore</button>

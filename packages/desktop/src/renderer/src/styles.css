@@ -1828,3 +1828,5 @@ button.reaction-pill { cursor: pointer; }
 .vover-bot { display: flex; justify-content: flex-start; }
 .vover-bot .bubble { background: var(--bg); border: 1px solid var(--border); border-radius: 18px 18px 18px 6px; padding: var(--s-2) var(--s-4); max-width: 82%; }
 .vover-status { margin: 0; text-align: center; }
+.file-thumb-icon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 100%; color: var(--text-2); }
+.file-thumb-icon small { font-size: 7px; line-height: 1; text-transform: uppercase; }
