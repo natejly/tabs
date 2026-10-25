@@ -52,17 +52,11 @@ struct VoiceSettingsSection: View {
     @State private var info: VoiceInfo?
     @State private var picked = VoiceStore.picked
 
-    private var deviceVoices: [AVSpeechSynthesisVoice] {
-        let lang = AVSpeechSynthesisVoice.currentLanguageCode()
-        let all = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == lang }
-        return Array((all.isEmpty ? AVSpeechSynthesisVoice.speechVoices() : all).prefix(12))
-    }
-
     var body: some View {
         Section {
             Picker("Voice", selection: $picked) {
                 Text("System").tag("device:")
-                ForEach(deviceVoices, id: \.identifier) { v in Text(v.name).tag("device:\(v.identifier)") }
+                ForEach(VoiceStore.deviceVoices, id: \.identifier) { v in Text(v.name).tag("device:\(v.identifier)") }
                 if let voices = info?.openaiVoices, !voices.isEmpty {
                     ForEach(voices, id: \.self) { v in Text(v).tag("openai:\(v)") }
                 }
