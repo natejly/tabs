@@ -11,6 +11,7 @@ import { formatRelative } from '../lib/format'
 import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
 import { Viewer } from './Viewer'
+import { FullView } from './FullView'
 import type { PanelItem } from '../lib/panel'
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
@@ -66,7 +67,8 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
   const [focus, setFocus] = useState<string | undefined>()
   // A file opened from Files fills the whole pane, with a back arrow to the list.
   const [doc, setDoc] = useState<PanelItem | null>(null)
-  useEffect(() => setDoc(null), [id])
+  const [docFull, setDocFull] = useState(false)
+  useEffect(() => { setDoc(null); setDocFull(false) }, [id])
   const seenReq = useRef<number | null>(null)
   useEffect(() => { setTab(shownPaneTab(loadTab(id, PANE_TABS), TABS)); setFocus(undefined) }, [id, devMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => {
@@ -102,7 +104,8 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
           <div className="pane-doc-bar">
             <Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => setDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>
           </div>
-          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen />
+          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen actions={<button type="button" className="btn sm ghost" onClick={() => setDocFull(true)}>Fullscreen</button>} />
+          {docFull && <FullView onBack={() => setDocFull(false)}><Viewer key={`full:${doc.type}:${doc.id}`} item={doc} fullscreen /></FullView>}
         </div>
       ) : (
       <div className="right-pane-in">

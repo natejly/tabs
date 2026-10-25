@@ -228,14 +228,21 @@ export class Tasks {
     if (!t.boxAgentId || !t.pid || !t.logPath) return null
     const agent = this.ctx.agents.get(t.boxAgentId)
     if (!agent) return null
-    const r = await this.ctx.slots.get('sandbox', { agent }).exec(agent.id, boxProbeScript(t.pid, t.logPath), { timeoutSec: 15 })
+    const box = this.ctx.slots.get('sandbox', { agent })
+    // Never start a computer just to check on a job: a stopped or removed box took its jobs with it.
+    const state = await box.state(agent.id)
+    if (state === 'stopped' || state === 'absent') return { alive: false, bytes: 0, exitCode: null, tail: '' }
+    if (state !== 'running') return null
+    const r = await box.exec(agent.id, boxProbeScript(t.pid, t.logPath), { timeoutSec: 15 })
     return parseBoxProbe(r.output)
   }
 
   private async boxKill(t: Task): Promise<void> {
     const agent = t.boxAgentId ? this.ctx.agents.get(t.boxAgentId) : undefined
     if (!agent || !t.pid) return
-    await this.ctx.slots.get('sandbox', { agent }).exec(agent.id, `kill -TERM ${t.pid} 2>/dev/null || true`, { timeoutSec: 10 })
+    const box = this.ctx.slots.get('sandbox', { agent })
+    if ((await box.state(agent.id)) !== 'running') return // nothing to kill in a computer that is off
+    await box.exec(agent.id, `kill -TERM ${t.pid} 2>/dev/null || true`, { timeoutSec: 10 })
   }
 
   private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'): void {
