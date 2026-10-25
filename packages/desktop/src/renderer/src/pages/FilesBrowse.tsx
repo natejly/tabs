@@ -2,6 +2,7 @@ import type { Agent, FileTree } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { FileThumb } from '../components/FileThumb'
+import { FullView } from '../components/FullView'
 import { Viewer } from '../components/Viewer'
 import { Icon } from '../components/icons'
 import { useApp } from '../context'
@@ -107,11 +108,12 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
   )
 }
 
-/** Browse: each Bot, then each crew, on the left. The file opens on the right. */
+/** Browse: each Bot, then each crew, on the left. A file opens full screen. */
 export function FilesBrowse({ q }: { q: string }) {
   const { agents, crews, subscribeCanvas, openBeside } = useApp()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<{ item: PanelItem; agentId: string } | null>(null)
+  const [full, setFull] = useState(false)
   const [rev, setRev] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => subscribeCanvas((m) => {
@@ -147,13 +149,11 @@ export function FilesBrowse({ q }: { q: string }) {
     <>
       <nav className="files-tree" aria-label="All files">
         <ul className="ftree">
-          {shown.map((o) => <OwnerTree key={o.id} owner={o} open={needle ? true : open.has(o.id)} onToggle={() => toggle(o.id)} selected={selected?.item.id} onSelect={(item) => setSelected({ item, agentId: o.id })} rev={rev} q={q} />)}
+          {shown.map((o) => <OwnerTree key={o.id} owner={o} open={needle ? true : open.has(o.id)} onToggle={() => toggle(o.id)} selected={selected?.item.id} onSelect={(item) => { setSelected({ item, agentId: o.id }); setFull(true) }} rev={rev} q={q} />)}
         </ul>
       </nav>
-      <div className="files-main">
-        {toast && <p className="error-text pad" role="alert">{toast}</p>}
-        {selected && <Viewer item={selected.item} actions={actions} />}
-      </div>
+      {toast && <p className="error-text pad" role="alert">{toast}</p>}
+      {full && selected && <FullView onClose={() => setFull(false)}><Viewer item={selected.item} actions={actions} /></FullView>}
     </>
   )
 }

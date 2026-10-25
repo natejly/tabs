@@ -117,3 +117,11 @@ test('the Bot panel being open is remembered across Bot edits while a viewer sho
   assert.equal(paneWasOpenAfterReveal(false, true, false), false)
   assert.equal(restorePaneTab(paneWasOpenAfterReveal(false, true, true), 'Details'), 'Details')
 })
+
+test('live view opening over the Bot panel, then a canvas, still restores the panel tab on close', () => {
+  // pane open → show-side flips pane closed + side open (recorded as paneBeforeSide) → canvas tab reveal
+  const was = paneWasOpenAfterReveal(false, true, true)
+  assert.equal(restorePaneTab(was, 'Details'), 'Details')
+  // a live view the owner opened with the pane already closed never restores a pane
+  assert.equal(restorePaneTab(paneWasOpenAfterReveal(false, true, false), 'Details'), null)
+})

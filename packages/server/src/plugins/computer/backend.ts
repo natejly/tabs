@@ -120,6 +120,13 @@ function imageOf(row: Record<string, unknown>): string {
   return ''
 }
 
+function digestOf(row: Record<string, unknown>): string {
+  const img = config(row).image
+  const holder = img && typeof img === 'object' ? img : config(row)
+  const d = (holder as { descriptor?: { digest?: unknown } }).descriptor?.digest
+  return typeof d === 'string' ? d : ''
+}
+
 function mountsOf(row: Record<string, unknown>): string {
   const m = config(row).mounts
   if (!Array.isArray(m)) return ''
@@ -180,8 +187,14 @@ export const appleBackend: ComputerBackend = {
       if (!row) return absent(result)
       const tmpl = args[2] ?? ''
       if (tmpl.includes('State.Running')) return { ...result, stdout: stateOf(row) === 'running' ? 'true' : 'false', code: 0 }
+      // Apple has no image ID on a container; the image descriptor digest is the same value `image inspect` reports as the id.
+      if (tmpl.includes('{{.Image}}')) return { ...result, stdout: digestOf(row), code: 0 }
       if (tmpl.includes('Config.Image')) return { ...result, stdout: imageOf(row), code: 0 }
       if (tmpl.includes('Mounts') || tmpl.includes('Destination')) return { ...result, stdout: mountsOf(row), code: 0 }
+    }
+    if (args[0] === 'image' && args[1] === 'inspect' && args[2] === '-f' && (args[3] ?? '').includes('.Id')) {
+      const row = rows(result.stdout)[0]
+      return row ? { ...result, stdout: digestOf(row), code: 0 } : result
     }
     if (args[0] === 'ps') {
       const want = labelFilter(args)

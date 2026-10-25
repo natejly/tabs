@@ -41,10 +41,10 @@ const SidePanel = lazy(() => import('./SidePanel').then((m) => ({ default: m.Sid
 const PAGE = 100
 
 /**
- * A Bot's 1:1 chat, or (a crew selected) the crew thread. `embedded` renders just transcript + composer, for the crew view
- * which supplies its own header.
+ * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle)
+ * and may swap the transcript + composer for `view`.
  */
-export function Chat({ embedded = false }: { embedded?: boolean }) {
+export function Chat({ header: crewHeader, view }: { header?: (toggle: React.ReactNode) => React.ReactNode; view?: React.ReactNode }) {
   const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
@@ -62,6 +62,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const paneOpenRef = useRef(false)
   paneOpenRef.current = paneOpen
   const paneWasOpen = useRef(false)
+  const paneBeforeSide = useRef(false) // 'show-side' flips pane→side before the viewer's reveal effect runs, which would otherwise see the pane as already closed
   const [sideOpen, setSideOpen] = useState(false)
   const [paneReq, setPaneReq] = useState<{ tab: PaneTab; focus?: string; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -89,7 +90,6 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   // ⌘I / Ctrl+I toggles the details pane.
   useEffect(() => {
-    if (crew) return
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { if (!active.current) return; e.preventDefault(); setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }
@@ -186,7 +186,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (sideReveal({ n: prevTabs.current, active: prevActive.current }, { n: panel.tabs.length, active: panel.active }, !seenSide.current)) {
-      paneWasOpen.current = paneWasOpenAfterReveal(paneOpenRef.current, sideOpen, paneWasOpen.current)
+      paneWasOpen.current = paneWasOpenAfterReveal(paneOpenRef.current, sideOpen, paneWasOpen.current || paneBeforeSide.current)
+      paneBeforeSide.current = false
       setSideOpen(true); setPaneOpen(false)
     }
     snapSide()
@@ -198,6 +199,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     const offSide = on('show-side', () => {
       if (!active.current) return
       holdSide.current = true
+      if (paneOpenRef.current) paneBeforeSide.current = true
       consumeSide()
       setPaneOpen(false); setSideOpen(true)
       setTimeout(() => { holdSide.current = false }, 0)
@@ -307,7 +309,15 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
-  const header = agent && (
+  const toggle = (
+    <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
+      <button type="button" data-shortcut="details" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
+        aria-pressed={paneOpen} onClick={() => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }}>
+        <Icon name="panel" />
+      </button>
+    </Tip>
+  )
+  const header = crew ? crewHeader?.(toggle) : agent && (
     <header className="chat-head">
       <div className="chat-title">
         <h1 className="truncate">{agent.name}</h1>
@@ -319,12 +329,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
         </>
       )}
-      <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
-        <button type="button" data-shortcut="details" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
-          aria-pressed={paneOpen} onClick={() => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }}>
-          <Icon name="panel" />
-        </button>
-      </Tip>
+      {toggle}
     </header>
   )
   const body = (
@@ -395,17 +400,16 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     </>
   )
   const shownSide = backTab ? null : sideView(sideOpen, panel.tabs, panel.active)
-  if (embedded) return body
   return (
     <div className="chat-layout">
-      <section className="chat" aria-label={`Chat with ${name}`}>
+      <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {header}
-        {body}
+        {view ?? body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>
       {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => setSideOpen(false)} />}
       {(shownSide === 'file' || shownSide === 'code') && <Suspense fallback={null}><SidePanel state={panel} dispatch={dispatch} /></Suspense>}
-      {!shownSide && (paneOpen || !!backTab) && agent && <Suspense fallback={null}><RightPane agent={agent} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
+      {!shownSide && (paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={null}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
     </div>
   )
 }
