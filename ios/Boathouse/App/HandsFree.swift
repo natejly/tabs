@@ -25,6 +25,8 @@ final class HandsFree {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var silence: Task<Void, Never>?
+    /// When the current playback began, for the barge-in grace window.
+    private var playStart: Date?
     private var ticker: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private let synth = AVSpeechSynthesizer()
@@ -67,6 +69,7 @@ final class HandsFree {
     func send(_ event: TalkEvent) {
         let r = TalkMachine.reduce(machine, event)
         machine = r.state
+        if machine.ttsPlaying { if playStart == nil { playStart = Date() } } else { playStart = nil }
         for a in r.actions {
             switch a {
             case .stopSpeech: stopSpeaking()
@@ -297,13 +300,17 @@ final class HandsFree {
 
     private func heard(_ text: String, final: Bool, gen: Int) {
         guard gen == generation, !text.isEmpty else { return }
-        // ponytail: any words while we speak count as barge-in; voice-chat echo cancellation keeps our own voice out
-        if heardNow.isEmpty, machine.ttsPlaying { Haptics.nudge(); send(.speechStart) }
+        // Same as desktop: ignore the first 150 ms of each playback (echo onset), then any words barge in.
+        if heardNow.isEmpty, machine.ttsPlaying {
+            guard BargeIn.allowed(playbackStartedAt: playStart) else { return }
+            Haptics.nudge(); send(.speechStart)
+        }
         heardNow = text
         silence?.cancel()
         if final { finish() } else if !ptt {
-            let wait = VoiceStore.pause
-            silence = Task { try? await Task.sleep(for: .seconds(wait)); if !Task.isCancelled { finish() } }
+            // Adaptive end-of-turn like desktop: a finished phrase ends after ~300 ms, a trailing one waits for the pause setting.
+            let wait = Endpoint.holdMs(text: text, maxMs: Int(VoiceStore.pause * 1000))
+            silence = Task { try? await Task.sleep(for: .milliseconds(wait)); if !Task.isCancelled { finish() } }
         }
     }
 

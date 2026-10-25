@@ -11,6 +11,9 @@ struct ChatView: View {
     @State private var voice = VoiceSession()
     @State private var atBottom = true
     @Environment(\.dismiss) private var dismiss
+    @State private var showCrewSettings = false
+    @State private var confirmStop = false
+    private var crewMembers: [Agent] { (state.crew(id)?.memberIds ?? []).compactMap { state.agent($0) } }
 
     private var agent: Agent? { state.agent(id) }
 
@@ -68,6 +71,11 @@ struct ChatView: View {
             if let a = agent, a.markedUnread == true { _ = try? await state.api?.updateAgent(id, AgentPatch(markedUnread: false)) }
         }
         .sheet(item: $viewing) { ViewerSheet(item: $0) }
+        .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
+        .confirmationDialog("Stop this crew?", isPresented: $confirmStop, titleVisibility: .visible) {
+            Button("Stop crew", role: .destructive) { Task { await state.stopCrew(id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Every Bot rowing in this crew's thread holds water. You can send the next message afterwards.") }
         #if DEBUG
         .task {
             guard ProcessInfo.processInfo.arguments.contains("-uiPreviewViewer"), let a = list.compactMap({ e -> AttachmentRef? in if case .userMessage(let m) = e.body { return m.attachments?.first }; return nil }).first else { return }
@@ -113,14 +121,39 @@ struct ChatView: View {
                     NavigationLink(value: NavDestination.botEditor(id)) { Label("Bot details", systemImage: "info.circle") }
                     Button { state.screen = ScreenRoute(id: id) } label: { Label("Mac screen", systemImage: "display") }
                 } else {
-                    NavigationLink(value: NavDestination.crew(id)) { Label("Crew", systemImage: "person.3") }
+                    Button { showCrewSettings = true } label: { Label("Crew settings", systemImage: "gearshape") }
+                    if state.crewFloors[id]?.running == true {
+                        Button(role: .destructive) { confirmStop = true } label: { Label("Stop crew", systemImage: "stop.circle") }.disabled(!state.canWrite)
+                    }
+                    ForEach(crewMembers) { a in NavigationLink(value: NavDestination.chat(a.id)) { Label(a.name, systemImage: "person") } }
                 }
             } label: { circle("moreH") }.accessibilityLabel("More")
         }
         .padding(.horizontal, 16).padding(.vertical, 6).background(Theme.bg)
     }
 
-    private var header: some View {
+    @ViewBuilder private var header: some View {
+        if isCrew { crewHeader } else { botHeader }
+    }
+
+    /// Crew chats: only the member bots, compact avatar + name, centered between back and ⋯.
+    private var crewHeader: some View {
+        HStack(spacing: 10) {
+            ForEach(crewMembers.prefix(4)) { a in
+                HStack(spacing: 4) {
+                    BotAvatar(agent: a, size: 22)
+                    Text(a.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                }
+            }
+            if crewMembers.count > 4 { Text("+\(crewMembers.count - 4)").font(.system(size: 13)).foregroundStyle(Theme.text3) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(crewMembers.map(\.name).joined(separator: ", "))
+        .accessibilityIdentifier("crewMemberStack")
+        .frame(height: 44).frame(maxWidth: 260)
+    }
+
+    private var botHeader: some View {
         HStack(spacing: 8) {
             BotAvatar(agent: agent, size: 28)
             VStack(alignment: .leading, spacing: 0) {
