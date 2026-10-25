@@ -245,16 +245,16 @@ struct ChatView: View {
     }
 }
 
-/// Group chats: the sender's name over the first bubble of a run, their avatar at the bottom-left of the last.
+/// Group chats: the sender's name over the first bubble of a run, their avatar at the top-left of the first.
 private struct SpeakerRow<Content: View>: View {
     let mark: SpeakerRuns.Mark
     let agent: Agent?
     @ViewBuilder var content: Content
     private let size: CGFloat = 26
     var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
+        HStack(alignment: .top, spacing: 8) {
             Group {
-                if mark.last { BotAvatar(agent: agent, size: size).accessibilityIdentifier("speakerAvatar") }
+                if mark.first { BotAvatar(agent: agent, size: size).accessibilityIdentifier("speakerAvatar") }
                 else { Color.clear }
             }
             .frame(width: size, height: size)
